@@ -213,6 +213,23 @@ names_guarded_file() {
     return 1
 }
 
+names_phase() {
+    case "$1" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
+    return 1
+}
+deny_phase() {
+    REMEDY="$PHASE_SAYS"
+    deny "$1"
+}
+PHASE_SAYS="    ~/.himmel/phase holds the program hooks ask. Only the operator places or removes
+    it, with scripts/himmel/phase-program.sh in their own terminal. Plain reads
+    and the Read tool stay allowed. There is no env bypass."
+phase_path() {
+    fold_to "$1"
+    case "$FOLDED" in */.himmel/phase|*/.himmel/phase/*|.himmel/phase|.himmel/phase/*) return 0 ;; esac
+    return 1
+}
+
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
 
 PASSWD_CFG="" PASSWD_DONE=0
@@ -274,6 +291,7 @@ names_guarded_physically() {
     while IFS= read -r r; do
         [ -n "$r" ] || continue
         names_guarded_file "$r" && return 0
+        phase_path "$r" && return 0
         station_path "$r" && return 0
         roles_path "$r" && return 0
         fold_to "$r"
@@ -296,11 +314,13 @@ raw_names_guarded_physically() {
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-himmel-config-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     names_guarded_file "$input" && deny "jq not found and the payload names a guarded .himmel config file (fail-closed)"
+    names_phase "$input" && deny_phase "jq not found and the payload names ~/.himmel/phase (fail-closed)"
     raw_names_guarded_physically && deny "jq not found and a path in the payload resolves to a guarded .himmel config file (fail-closed)"
     exit 0
 fi
 if ! printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1; then
     names_guarded_file "$input" && deny "unparseable payload names a guarded .himmel config file (fail-closed)"
+    names_phase "$input" && deny_phase "unparseable payload names ~/.himmel/phase (fail-closed)"
     raw_names_guarded_physically && deny "unparseable payload has a path that resolves to a guarded .himmel config file (fail-closed)"
     exit 0
 fi
@@ -340,6 +360,7 @@ deny_station_env() {
 check_one() {
     local t="$1" p="$2" r cfg_r fp fr
     [ -n "$p" ] || return 0
+    phase_path "$p" && deny_phase "$t targets $p"
     station_path "$p" && deny "$t targets station config $p"
     roles_path "$p" && deny "$t targets the API role map $p: only the operator maps roles (config UI, or node scripts/lib/api-roles.mjs write at their own prompt)"
     fold_to "$p"; fp="$FOLDED"
@@ -348,6 +369,7 @@ check_one() {
         */.himmel/outside-pr-approvals.jsonl|.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json|.himmel/outside-contributors.json) deny "$t targets $p: approvals come from the operator's Telegram approve reply and the allowlist is operator-edited; a worker must not write either store" ;;
     esac
     r=$(hook_resolve_m "$p" 2>/dev/null) || deny "$t target $p could not be resolved (fail-closed)"
+    phase_path "$r" && deny_phase "$t target $p resolves into ~/.himmel/phase ($r)"
     station_path "$r" && deny "$t target $p resolves to station config"
     roles_path "$r" && deny "$t target $p resolves to the API role map ($r)"
     cfg_r=$(hook_resolve_m "$CFG_REAL" 2>/dev/null) || deny "$t: the config path could not be resolved (fail-closed)"
@@ -479,6 +501,7 @@ case "$tool" in
                     /*|"") ;;
                     *) [ -n "$pcwd" ] && p="$pcwd/$p" ;;
                 esac
+                phase_path "$p" && deny_phase "apply_patch targets $p in ~/.himmel/phase"
                 station_path "$p" && deny "apply_patch targets station config $p"
                 roles_path "$p" && deny "apply_patch targets the API role map $p"
                 case "$p" in
@@ -494,6 +517,7 @@ EOF
             resolved=$(hook_resolve_m "${cand[@]}" 2>/dev/null) || deny "apply_patch paths could not be resolved (an oversized path?); split the patch"
             fold_to "$cfg_res"; f_cfg_res="$FOLDED"
             while IFS= read -r r; do
+                phase_path "$r" && deny_phase "an apply_patch target resolves into ~/.himmel/phase ($r)"
                 station_path "$r" && deny "an apply_patch target resolves to station config"
                 roles_path "$r" && deny "an apply_patch target resolves to the API role map ($r)"
                 fold_to "$r"; f_r="$FOLDED"
@@ -658,11 +682,56 @@ EOF
 }
 check_config_cli
 
+phase_home_made_up() {
+    local got r
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$1" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
+    got=$(hook_resolve_m "$1/.himmel/phase") || return 1
+    fold_to "$got"; got="$FOLDED"
+    for r in "$POLICY_HOME" "${HOME:-/nonexistent}"; do
+        r=$(hook_resolve_m "$r/.himmel/phase") || return 1
+        fold_to "$r"
+        [ "$got" != "$FOLDED" ] || return 1
+    done
+    return 0
+}
+
+check_phase_program() {
+    # shellcheck disable=SC2016
+    local t seg w made seen verb nl=$'\n' sub='$(' tick='`'
+    case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
+    t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
+    t="${t//"$sub"/$nl}"
+    t="${t//"$tick"/$nl}"
+    t="${t//[;&|()]/$nl}"
+    set -f
+    while IFS= read -r seg; do
+        made="" seen=0 verb=""
+        for w in $seg; do
+            if [ "$seen" = 1 ]; then verb="$w"; break; fi
+            case "$w" in HOME=*) made="${w#HOME=}"; continue ;; *=*|-*|[0-9]*) continue ;; esac
+            fold_to "${w##*/}"
+            case "$FOLDED" in
+                phase-program.sh) seen=1 ;;
+                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|'!'|'{') ;;
+                *) break ;;
+            esac
+        done
+        [ "$seen" = 1 ] || continue
+        case "$verb" in count|state) continue ;; esac
+        phase_home_made_up "$made" || deny_phase "a session runs phase-program.sh ${verb:-with no word} on the real home (a test puts HOME=<its own absolute folder> in front)"
+    done <<EOF
+$t
+EOF
+    set +f
+}
+check_phase_program
+
 cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
 [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
 
 himmel_config_dir() {
-    case "$1" in .himmel|*/.himmel) return 0 ;; esac
+    case "$1" in .himmel|*/.himmel|.himmel/phase|*/.himmel/phase) return 0 ;; esac
     case "${1%/*}" in
         .himmel|*/.himmel)
             # shellcheck disable=SC2053 # The final component is intentionally a glob.
@@ -817,7 +886,7 @@ if config_dir_mutation; then
     deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
 
-if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then
+if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" && ! names_phase "$cmd" && ! names_phase "$lc"; then
     names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
 fi
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
@@ -833,6 +902,7 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
 fi
 
+if names_phase "$lc"; then REMEDY="$PHASE_SAYS"; fi
 LC_ALL=C
 export LC_ALL
 case "$cmd" in
