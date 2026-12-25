@@ -172,9 +172,9 @@ jitter, same grace as the tool census) into:
   reset, which is how `increase()` invents phantom spikes. Once at least one
   log in the fold was readable, both actions (`skip`, `deny`) are emitted, `0`
   included, so a quiet box renders Normal rather than NoData; when every log
-  that exists failed to read, neither series is emitted at all, and the two
-  Grafana rules reading this metric use `noDataState: NoData` for exactly that
-  case.
+  that exists failed to read, neither series is emitted at all while
+  `hook_chain_skip_log_unreadable` still reports the unreadable count (> 0), so
+  `HimmelHookChainLogUnreadable` alerts on it after 10m (warn).
 
 No log found anywhere emits both actions at `0` plus a
 `# hook_chain_budget_events_recent: skip log absent, reporting 0` comment.
@@ -703,34 +703,21 @@ a nested `severity = warn` route on the SAME contact point at a 168h (7d)
 repeat, so a warn-severity alert still delivers but far less often than a
 page.
 
-**`noDataState` policy (corrected after a measured
-false-alert bug):** the criterion is what the query returns in the HEALTHY
-case, not whether `refId A` happens to be a bare selector. `NoData` is
-correct only when the healthy query still returns a PRESENT series valued 0
-— so an EMPTY result means the series' absence IS the alarm. When `refId A`
-instead embeds a comparison, that comparison is a PromQL filter, so the
-healthy case returns an empty vector — `NoData` there turns "healthy" into a
-firing `DatasourceNoData` alert. 9 of the original 14 rules had exactly that shape;
-measured live, Grafana reported `grafana_alerting_alerts{state="nodata"} 9`
-against `{state="alerting"} 0` while sending ~125 Telegram messages/day for
-~2/day of genuine alerts. The 3 of those 9 still shipped
-(`HimmelFlowLastSuccessAgeExceeded`, `HimmelWatcherDown`,
-`HimmelLunaInboxBacklogRising`; the other 6 were Windows-only and are gone)
-use `noDataState: OK`, as do `HimmelFlowRunTruncated` and `HimmelFlowRunError`
-since the event-time rewrite (their refId A is now a recency filter). `HimmelFlowRunStalled`
-keeps `KeepLast` (see its comment in `rules.yaml`); the remaining 4
-(`HimmelSessionDead` and the
-three hook-chain rules — `HimmelHookChainBudgetPressure`,
-`HimmelHookChainBudgetDenials`, `HimmelHookChainLogUnreadable`) keep the
-`NoData` default — for the hook-chain rules, refId A IS a bare metric
-selector, unlike the OK rules, but their series genuinely goes absent when
-`hookChainMetrics`/`defaultHookChainSkipLogPaths` (flow-exporter.ts) fails to
-read the skip log (or enumerate the worktrees directory, for
-`HimmelHookChainLogUnreadable`), and that absence is a fault worth alerting on, not a healthy filter match. Full
-per-rule reasoning + the code smell that flags a rule needing `OK`
-(`refId B`'s `gt -1` evaluator) lives in `rules.yaml`'s header comment —
-this table is the enforced expectation in
-`test-promtool-validation.sh`.
+**`noDataState` policy:** no rule in `provisioning/alerting/rules.yaml` uses
+`noDataState: NoData`. `HimmelFlowRunStalled` keeps `KeepLast` so scrape gaps
+do not bypass `keepFiringFor`; every other rule uses `noDataState: OK`. Dark
+data (an exporter that is up with `up{job="flow-exporter"} == 1`, yet missing
+expected session or hook-chain series) is expressed once by
+`HimmelObservabilityDarkData` (`himmel_observability_dark_data`, `warn`,
+`for: 10m`, `noDataState: OK`), watching
+`(absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)`.
+`flow_run_outcome_total` is left out of that rule because `flow-exporter.ts`
+omits it on a station with no configured flows or no flow runs in the 14-day
+window. When every skip log is unreadable, `hook_chain_skip_log_unreadable > 0`
+still fires `HimmelHookChainLogUnreadable` (`warn`, `for: 10m`) rather than the
+page-level `HimmelHookChainBudgetDenials` NoData after 5m; a down exporter
+fires only `HimmelWatcherDown` without redundant NoData noise. The expected
+per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
 ### Failure-mode coverage
 

@@ -344,7 +344,7 @@ groups:
                 - evaluator: { type: gt, params: [0] }
               datasource: { type: __expr__, uid: __expr__ }
               refId: B
-        noDataState: NoData
+        noDataState: OK
         execErrState: Alerting
         for: 10m
         keepFiringFor: 10m
@@ -394,7 +394,7 @@ groups:
                 - evaluator: { type: gt, params: [10] }
               datasource: { type: __expr__, uid: __expr__ }
               refId: B
-        noDataState: NoData
+        noDataState: OK
         execErrState: Alerting
         for: 5m
         labels:
@@ -422,7 +422,7 @@ groups:
                 - evaluator: { type: gt, params: [2] }
               datasource: { type: __expr__, uid: __expr__ }
               refId: B
-        noDataState: NoData
+        noDataState: OK
         execErrState: Alerting
         for: 5m
         labels:
@@ -458,7 +458,7 @@ groups:
                 - evaluator: { type: gt, params: [0] }
               datasource: { type: __expr__, uid: __expr__ }
               refId: B
-        noDataState: NoData
+        noDataState: OK
         execErrState: Alerting
         for: 10m
         labels:
@@ -616,3 +616,31 @@ groups:
           severity: warn
         annotations:
           summary: 'scheduled eval {{ $labels.eval }} has no ledger series: it never ran or its ledger is gone'
+
+      - uid: himmel_observability_dark_data
+        title: "Observability metrics absent while exporter is up"
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: (absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+              datasource: { type: __expr__, uid: __expr__ }
+              refId: B
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'

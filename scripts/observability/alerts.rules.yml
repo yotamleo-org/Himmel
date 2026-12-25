@@ -258,3 +258,11 @@ groups:
           severity: warn
         annotations:
           summary: 'scheduled eval {{ $labels.eval }} has no ledger series: it never ran or its ledger is gone'
+
+      - alert: HimmelObservabilityDarkData
+        expr: (absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
