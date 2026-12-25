@@ -285,7 +285,7 @@ oxa=$ox/anchor
 OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
 offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
 offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list offbox-scan-no-run-row offbox-scan-deferred
-offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list offbox-scan-old-base"
+offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list offbox-scan-old-base offbox-scan-base-unreadable"
 ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
 ox_pin() {
     local sum
@@ -654,7 +654,19 @@ ox_case_offbox_scan_no_result() {
     ox_says 'whole-tree scan without a pass: scripts/t/test-daily.sh'
     ox_cert no
 }
+ox_case_offbox_scan_base_unreadable() {
+    local mb
+    mb=$(git -C "$W" rev-parse origin/main) && git -C "$W" rm -q scripts/ci/final-check-scans.txt &&
+        git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm 'no list' || exit 1
+    ox_shim git 'if [[ "$*" == "ls-tree --full-tree '"$mb"' "* || "$*" == "cat-file -e '"$mb"':"* ]]; then exit 128; fi
+exec '"$(command -v git)"' "$@"'
+    OX_LIST=ok
+    ox_check 1
+    ox_says 'cannot read the merge base'
+    ox_cert no
+}
 ox_case_offbox_scan_no_list() {
+    git -C "$W" cat-file -e origin/main:scripts/ci/final-check-scans.txt || ox_fail 'control: the merge base has no list'
     git -C "$W" rm -q scripts/ci/final-check-scans.txt && git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm 'no list' && tip=$(git -C "$W" rev-parse HEAD) || exit 1
     OX_LIST=ok
     ox_check 1
