@@ -275,7 +275,11 @@ rows the page opens on Breakdown.
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
+Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
+beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
+in groups by what it waits for. A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
 line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
 number that depends on it, and asks again after two seconds.

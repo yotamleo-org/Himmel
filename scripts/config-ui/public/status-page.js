@@ -144,6 +144,10 @@ export function statusPage(page) {
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
     if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView({ ...m, owed: needsOf().owed }, seen, go)];
+    if (m.work && ["live", "waves"].includes(ui.view)) {
+      const line = writtenLine(m.work, "ledger", Date.now());
+      ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
+    }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }

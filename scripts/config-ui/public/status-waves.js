@@ -50,7 +50,7 @@ const px = (el, at) => { for (const [k, v] of Object.entries(at)) el.style.setPr
 const classes = (...list) => list.filter(Boolean).join(" ");
 const NW = 224, NH = 86, CW = 296, RH = 106, TOP = 40;
 /** Waiting cards drawn at one blocker, cards drawn in the chart, and cards of one group under it, before "Show more". */
-const FAN = 5, DRAWN = 60, FLAT = 20, MORE = 40;
+const FAN = 3, DRAWN = 60, FLAT = 20, MORE = 40;
 
 /** Groups of tied cards, the largest first. */
 function groupsOf(nodes, edges) {
@@ -97,24 +97,32 @@ export function foldFans(nodes, edges, layer, loops, open = []) {
   return under;
 }
 
-/** Each group with its own rows. folds: the drawn blocker -> how many cards are folded under it; that line gets a place too. */
-function places(groups, edges, layer, folds) {
-  const up = new Map(), pos = new Map();
-  for (const [a, b] of edges) if (!up.has(b)) up.set(b, a);
+/**
+ * Each group with its own rows: a card stands beside the first card that waits for it, and what holds back the most comes first.
+ * folds: the drawn blocker -> how much is folded under it; that line gets a place too. holds: how many cards wait for a card.
+ */
+export function places(groups, edges, layer, folds, holds) {
+  const up = new Map(), down = new Map(), pos = new Map(), most = (a, b) => (holds.get(b) ?? 0) - (holds.get(a) ?? 0);
+  for (const [a, b] of edges) if (layer.get(a) < layer.get(b) && !(layer.get(up.get(b)) >= layer.get(a))) up.set(b, a);
+  for (const [b, a] of up) down.set(a, [...(down.get(a) ?? []), b]);
   let top = TOP, last = 0;
   for (const group of groups) {
-    const cols = new Map(), y = (k) => pos.get(up.get(k))?.y ?? 0;
-    const put = (k, l) => {
-      if (!cols.has(l)) cols.set(l, []);
-      cols.get(l).push(k);
-    };
-    for (const k of group) put(k, layer.get(k));
-    for (const k of group) if (folds.has(k)) { up.set(`+${k}`, k); put(`+${k}`, layer.get(k) + 1); }
-    for (const l of [...cols.keys()].sort((a, b) => a - b)) {
-      cols.get(l).sort((a, b) => y(a) - y(b)).forEach((k, i) => pos.set(k, { x: l * CW, y: top + i * RH }));
+    const free = [];
+    const put = (k, l, from) => {
+      const next = (down.get(k) ?? []).sort(most).map((b) => [b, layer.get(b)]);
+      if (folds.has(k)) next.push([`+${k}`, l + 1]);
+      let row = Math.max(from, free[l] ?? 0);
+      next.forEach(([b, at], i) => {
+        const got = put(b, at, row);
+        if (!i) row = got;
+      });
+      free[l] = row + 1;
       last = Math.max(last, l);
-    }
-    top += Math.max(...[...cols.values()].map((c) => c.length)) * RH + 18;
+      pos.set(k, { x: l * CW, y: top + row * RH });
+      return row;
+    };
+    for (const k of group.filter((x) => !up.has(x)).sort(most)) put(k, layer.get(k), 0);
+    top += free.reduce((a, b) => Math.max(a, b), 0) * RH + 18;
   }
   return { pos, last, width: last * CW + NW, height: top };
 }
@@ -139,8 +147,8 @@ function cardMaker(model, ui, go, here, by) {
   };
 }
 
-function chart(ui, go, { layer, loops }, groups, edges, folds, here, by, card) {
-  const { pos, last, width, height } = places(groups, edges, layer, folds), loop = new Set(loops);
+function chart(ui, go, { layer, loops }, groups, edges, folds, holds, here, by, card) {
+  const { pos, last, width, height } = places(groups, edges, layer, folds, holds), loop = new Set(loops);
   const dag = px(make("div", "w21-dag"), { width, height }), heads = make("div", "w21-wvs");
   for (let l = 0; l <= last; l++) {
     const h = px(make("div", "w21-wv"), { left: l * CW, width: NW });
@@ -211,7 +219,7 @@ function looseGroups(loose, ui, go, card) {
       const flat = make("div", "w21-flat");
       flat.append(...list.slice(0, shown).map((t) => card(t.key)));
       group.append(flat);
-      if (list.length > shown) group.append(btn("w21-more", `Show more · ${fmt(list.length - shown)} left`, () => keep({ rows: shown + MORE })));
+      if (list.length > shown) group.append(btn("w21-more", `Show more · ${fmt(weigh(list.slice(shown)))} left`, () => keep({ rows: shown + MORE })));
     }
     box.append(group);
   }
@@ -255,17 +263,19 @@ export function waves(given, ui, go) {
   const card = cardMaker(model, ui, go, here, by);
   if (!nodes.size) root.append(make("div", "w21-none", "Nothing here waits on anything else."));
   else {
-    const under = foldFans(nodes, edges, found.layer, found.loops, ui.wfans), groups = groupsOf(nodes, edges), room = ui.wdrawn ?? DRAWN, drawn = [], folds = new Map();
+    const under = foldFans(nodes, edges, found.layer, found.loops, ui.wfans), groups = groupsOf(nodes, edges), room = ui.wdrawn ?? DRAWN, drawn = [], folds = new Map(), holds = new Map();
+    const size = (keys) => weigh(keys.flatMap((k) => here.get(k) ?? []));
+    for (const [a] of edges) holds.set(a, (holds.get(a) ?? 0) + 1);
     let seen = 0, left = 0;
     for (const group of groups) {
-      if (seen >= room) { left += group.length; continue; }
+      if (seen >= room) { left += size(group); continue; }
       const now = group.filter((k) => !under.has(k));
-      for (const k of group) if (under.has(k)) folds.set(under.get(k), (folds.get(under.get(k)) ?? 0) + 1);
+      for (const k of group) if (under.has(k)) folds.set(under.get(k), (folds.get(under.get(k)) ?? 0) + size([k]));
       drawn.push(now);
       seen += now.length;
     }
     const shown = new Set(drawn.flat());
-    root.append(chart(ui, go, found, drawn, edges.filter(([a, b]) => shown.has(a) && shown.has(b)), folds, here, by, card));
+    root.append(chart(ui, go, found, drawn, edges.filter(([a, b]) => shown.has(a) && shown.has(b)), folds, holds, here, by, card));
     if (left) root.append(btn("w21-more", `Show more · ${fmt(left)} left`, () => go({ wdrawn: room + MORE })));
     root.append(make("div", "w21-hint", `Dashed box: a blocker outside this version${work ? ", this list" : ""} or these filters. Red line: a loop. A step picked in the header keeps its tickets bright and dims the rest.`));
   }

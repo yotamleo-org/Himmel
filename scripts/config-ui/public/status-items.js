@@ -119,15 +119,15 @@ export function whose(t) {
   return [t.rows.length > 1 && `${t.rows.length} rows`, places.join(", "), people.join(", ")].filter(Boolean).join(" · ");
 }
 
-/** What an entry tied to no other is waiting for: [id, heading, how its words begin]. */
+/** What an entry tied to no other is waiting for: [id, heading, its words]. */
 export const KINDS = [
-  ["free", "Can start now"], ["flight", "In flight"], ["person", "Waits for a person", "waits for a person"], ["run", "Waits for a test run", "waits for a test run"],
-  ["judge", "Waits for a judge", "waits for a judge"], ["date", "Waits for a date", "waits until"], ["other", "Waits for something else"], ["later", "In the backlog or needs a design"],
+  ["free", "Can start now"], ["flight", "In flight"], ["person", "Waits for a person", /^waits for a person/], ["run", "Waits for a test run", /^waits for a test run/],
+  ["judge", "Waits for a judge", /^waits for a judge/], ["date", "Waits for a date", /^waits (until|for a date)/], ["other", "Waits for something else"], ["later", "In the backlog or needs a design"],
 ];
 export function kindOf(t) {
   if (stageOf(t.step) !== "todo") return "flight";
   const tags = tagsOf(t);
-  if (tags.length) return KINDS.find(([, , start]) => start && tags.some((tag) => tag.startsWith(start)))?.[0] ?? "other";
+  if (tags.length) return KINDS.find(([, , words]) => words && tags.some((tag) => words.test(tag)))?.[0] ?? "other";
   return READY.has(t.step) ? "free" : t.step === "todo/waits" ? "other" : "later";
 }
 /** The short form for a narrow column. */

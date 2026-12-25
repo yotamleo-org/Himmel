@@ -295,7 +295,7 @@ export function live(given, ui, go) {
     first = false;
     grid.append(b);
     for (const t of tickets.slice(0, shown)) track(grid, model, go, waits, cols, colOf, label, t);
-    if (tickets.length > shown) grid.append(btn("w21-more w21-wide", `Show more · ${fmt(tickets.length - shown)} left`, () => go({ lshown: shown + 40 })));
+    if (tickets.length > shown) grid.append(btn("w21-more w21-wide", `Show more · ${fmt(weigh(tickets.slice(shown)))} left`, () => go({ lshown: shown + 40 })));
   };
   if (stage) {
     band(stage.id, `Inside “${stage.label}”`, !stage.unread && stage.steps.some((x) => x.live) ? fmt(weigh(mine)) : "–", INSIDE[stage.id], [...mine].sort(by));
