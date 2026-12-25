@@ -231,4 +231,11 @@ check    "10: ...with the exact refusal" "$out" "verdict-go: HIMMEL_REPO (rel) i
 rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$tmp/gone" bash "$KIT/verdict-go.sh" q10g GO "$HEAD40" --pr 77 --evidence-file "$EV" 2>&1)" || rc=$?
 check    "10: a HIMMEL_REPO that is not a directory -> rc 2 and the exact refusal" "$rc|$out" "2|verdict-go: the gated checkout HIMMEL_REPO ($tmp/gone) is not a directory; nothing ran"
 
+: > "$LOG"
+rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$GATED" bash "$KIT/verdict-go.sh" v1 GO "$HEAD40" --pr 77 --evidence-file "$EV" --worker-doc rel/brief.md 2>&1)" || rc=$?
+check    "V1: a relative --worker-doc rc 0" "$rc" 0
+contains "V1: go.sh gets the full path" "$(grep '^go ' "$LOG")" "[--worker-doc] [$NOWHERE/rel/brief.md]"  # read-sink-ok: the test's own sandbox log
+run v1t GO "$HEAD40" --pr 77 --evidence-file "$EV" --worker-doc /abs/brief.md --trust
+contains "V1: the trust-reviewed call gets it too" "$(grep '^go ' <<< "$log")" "[--worker-doc] [/abs/brief.md]"
+
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails failure(s)"; exit 1; }

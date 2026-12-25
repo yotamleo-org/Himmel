@@ -50,6 +50,79 @@ grepq "$body" -Ex 'mac=[0-9a-f]{64}' \
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
+BR="$GO_TMP/br"; mkdir -p "$BR/root"
+BR_DOC="$BR/worker.md"; BR_NAMED="$BR/named.md"; BR_CHIEF="$BR/chief.md"; BR_LIST="$BR/chief.fleet.json"
+BR_GO="$BR/root/.locks/go/77.$SHA"
+printf '# chief\n' > "$BR_CHIEF"
+br_list() { jq -n --arg d "$BR_DOC" '{workers:[{label:"w1",doc:$d,lane:"native"}]}' > "$BR_LIST"; }
+br_doc() { local f="$1"; shift; { printf '> **Completes ticket:** %s\n' "$@"; printf '\n## Results\n\n- 10:00 READY 77 x GREEN\n'; } > "$f"; }
+br_run() {
+  rc=0; out=$(HANDOVER_DIR="$BR/root" bash "$SCRIPT" --no-deliver --doc "$BR_CHIEF" "$@" 77 "$SHA" 2>&1) || rc=$?
+  body=$(cat "$BR_GO" 2>/dev/null)
+}
+br_fresh() { rm -f "$BR_GO"; br_list; br_doc "$BR_DOC" "$1"; }
+br_says_no() {
+  check "$1: exit 0" "$rc" 0
+  contains "$1: the note names the document" "$out" "go: brief - $2 says Completes ticket: no"
+  contains "$1: the GO file says so" "$body" "brief=says-no"
+  check "$1: the path is the last line" "${out##*$'\n'}" "$BR_GO"
+}
+br_not_compared() {
+  check "$1: exit 0" "$rc" 0
+  contains "$1: the note says no brief was compared" "$out" "go: brief - no worker brief was compared for PR #77"
+  contains "$1: the GO file says so" "$body" "brief=not-compared"
+  check "$1: the path is the last line" "${out##*$'\n'}" "$BR_GO"
+}
+br_silent() {
+  check "$1: exit 0" "$rc" 0
+  check "$1: no note" "$(grep -c '^go: brief' <<< "$out")" 0
+  check "$1: no brief= line" "$(grep -c '^brief=' <<< "$body")" 0
+}
+br_gate() { bash -c '. "$1"; go_gate_contract 77 "$2" "$3" o/r' _ "$HERE/../../lib/go-gate.sh" "$SHA" "$BR/root" 2>&1; }
+
+br_fresh no; br_run --contract yes
+br_says_no "N1 the listed brief says no" "$BR_DOC"
+check "N8 the gate still reads the contract of a says-no file" "$(br_gate)" yes
+br_fresh yes; br_run --contract yes
+br_silent "N2 the brief says yes"
+br_fresh no
+READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n' br_run --contract no
+br_silent "N3 the brief says no, --contract no"
+rm -f "$BR_GO" "$BR_LIST"; br_run --contract yes
+br_not_compared "N4 no brief"
+check "N8 the gate still reads the contract of a not-compared file" "$(br_gate)" yes
+br_fresh yes; rm -f "$BR_LIST"; br_doc "$BR_NAMED" no; br_run --contract yes --worker-doc "$BR_NAMED"
+br_says_no "N5 the named brief says no" "$BR_NAMED"
+br_fresh yes; br_run --contract yes --worker-doc "$BR/absent.md"
+br_not_compared "N6 the named brief is missing"
+contains "N6: the note names the file" "$out" "(cannot read $BR/absent.md)"
+br_fresh no; br_doc "$BR_NAMED" yes; br_run --contract yes --worker-doc "$BR_NAMED"
+br_says_no "N7 the named brief says yes, the list says no" "$BR_DOC"
+br_fresh yes; printf '{' > "$BR_LIST"; br_run --contract yes
+br_not_compared "N9 the list of workers is broken"
+contains "N9: the note names the list" "$out" "(cannot read $BR_LIST)"
+br_fresh yes; printf '## Results\n\n- 10:00 READY 77 x GREEN\n' > "$BR_DOC"; br_run --contract yes
+br_not_compared "N10 the brief has no line"
+br_fresh yes; printf '## Results\n\n> **Completes ticket:** yes\n- 10:00 READY 77 x GREEN\n' > "$BR_DOC"; br_run --contract yes
+br_not_compared "N10 the line stands below Results"
+br_fresh yes; br_doc "$BR_DOC" yes no; br_run --contract yes
+br_says_no "N11 one brief says yes and no" "$BR_DOC"
+for br_mode in "--repo a/b --trust-reviewed q" "--fix-main-red 5"; do
+  br_fresh yes; br_doc "$BR_NAMED" yes
+  rc=0
+  # shellcheck disable=SC2086  # word-splitting the mode IS the point
+  out=$(HANDOVER_DIR="$BR/root" bash "$SCRIPT" $br_mode --worker-doc "$BR_NAMED" 77 "$SHA" 2>&1) || rc=$?
+  check "N12 [$br_mode]: exit 2" "$rc" 2
+  contains "N12 [$br_mode]: the message names the option" "$out" "go: --worker-doc belongs to a himmel merge GO"
+done
+br_fresh yes; rm -f "$BR_LIST"; br_run --contract yes
+br_not_compared "N14 first call without a brief"
+br_doc "$BR_NAMED" no; br_run --contract yes --worker-doc "$BR_NAMED"
+br_says_no "N14 second call with it" "$BR_NAMED"
+check "N14: one brief= line" "$(grep -c '^brief=' <<< "$body")" 1
+br_fresh no; printf -- '- 11:00 READY 78 y GREEN\n' >> "$BR_DOC"; br_run --contract yes
+br_says_no "N15 an older READY line names this PR" "$BR_DOC"
+
 I6_ROOT="$GO_TMP/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
 export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
 I6_SID=11111111-1111-4111-8111-111111111111

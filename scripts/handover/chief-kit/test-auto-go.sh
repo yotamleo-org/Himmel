@@ -974,6 +974,7 @@ for p6rc in 12 4; do
     esac
     lacks    "P6 go.sh exit $p6rc: auto-go never passes --pred-override" "$(cat "$tmp/p6-argv.log" 2>/dev/null)" "--pred-override"
     contains "P6 go.sh exit $p6rc: auto-go passes --no-deliver" "$(cat "$tmp/p6-argv.log" 2>/dev/null)" "--no-deliver"
+    contains "A1 go.sh exit $p6rc: auto-go passes the worker's brief" "$(cat "$tmp/p6-argv.log" 2>/dev/null)" "--worker-doc $WORKER "
 done
 
 gofresh; mkdir -p "$(dirname "$AUDIT")"; printf 'keep\n' > "$tmp/victim.jsonl"; ln -s "$tmp/victim.jsonl" "$AUDIT"

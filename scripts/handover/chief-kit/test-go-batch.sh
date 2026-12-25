@@ -420,6 +420,8 @@ prs; reset; rm -f "$FIX/argv.log" "$FIX/sends.log"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1 every go.sh run carries --no-deliver" "$(grep -vc -- '--no-deliver' "$FIX/argv.log")|$(grep -c -- '--no-deliver' "$FIX/argv.log")" "0|3"
 check "GB1 no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
+check "G1 the go.sh run carries the worker's brief" "$(grep -- " 101 $H101\$" "$FIX/argv.log" | grep -c -- "--worker-doc $tmp/docs/wk-9001-N1-ordinary-2026-11-25.md ")" "1"
+check "G1 both calls of the trust PR carry it" "$(grep -- " 102 $H102\$" "$FIX/argv.log" | grep -c -- "--worker-doc $tmp/docs/wk-9002-N2-trust-2026-11-25.md ")" "2"
 
 prs; reset; rm -f "$FIX/argv.log"
 OUT=$(GB_GO_RC=12 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
