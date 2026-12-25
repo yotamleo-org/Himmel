@@ -21,6 +21,7 @@ WAIT=${FRESH_CI_WAIT:-5}
 TRIES=${FRESH_CI_TRIES:-60}
 REOPEN_SECS=${FRESH_CI_REOPEN_SECS:-600}
 CLOSED=""
+case "$WAIT$TRIES$REOPEN_SECS" in *[!0-9]*) usage ;; esac
 
 err() { echo "fresh-ci: PR $pr: $*" >&2; }
 say() { echo "fresh-ci: PR $pr: $*"; }
@@ -35,8 +36,20 @@ read_pr() {
     [ -n "$head" ] && [ -n "$repo" ] || { err "incomplete PR read"; return 1; }
 }
 
+read_pr_computed() {
+    local n=0
+    while read_pr; do
+        [ "$state" = OPEN ] && [ "$mergeable" = UNKNOWN ] || return 0
+        n=$((n + 1))
+        [ "$n" -lt "$TRIES" ] || return 0
+        sleep "$WAIT"
+    done
+    return 1
+}
+
 check_pr() {
     [ "$state" = OPEN ] || { err "refused: it is $state, not open"; return 1; }
+    [ "$mergeable" != UNKNOWN ] || { err "refused: GitHub has not said yet whether it conflicts; run this again"; return 1; }
     [ "$base" = main ] || { err "refused: its base is $base, not main"; return 1; }
     [ "$auto" != armed ] || { err "refused: auto-merge is armed"; return 1; }
     [ "$mergeable" != CONFLICTING ] || { err "refused: it conflicts with main, so no run can start"; return 1; }
@@ -120,7 +133,7 @@ trap '[ -z "$CLOSED" ] || reopen_until_open' EXIT
 # A reopen is the only event, short of a push, that starts ci.yml again: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
 cycle() {
     local was=$head rc=0
-    read_pr || return 1
+    read_pr_computed || return 1
     check_pr || return 1
     [ "$head" = "$was" ] || { err "refused: the head changed while working ($was -> $head)"; return 1; }
     trap '' HUP INT QUIT TERM PIPE
@@ -135,8 +148,8 @@ cycle() {
 
 one_pr() {
     local state head base auto mergeable mc repo tip before
-    local n rows id num status concl created new_id new_num got
-    read_pr && check_pr && main_tip && check_runs || return 1
+    local n rows id num status concl created new_id new_num got stale=""
+    read_pr_computed && check_pr && main_tip && check_runs || return 1
 
     if merge_is_fresh; then
         [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is on main $tip; would close, reopen"; return 0; }
@@ -163,30 +176,29 @@ one_pr() {
 
     new_id="" new_num="" got="" n=0
     while :; do
-        if [ -z "$new_id" ]; then
-            rows=$(list_runs) || rows=""
-            while IFS=$'\t' read -r id num status concl created; do
-                [ -n "$id" ] && [ "$concl" != cancelled ] || continue
-                case "$before" in *" $id "*) continue ;; esac
-                new_id=$id new_num=$num
-                break
-            done <<< "$rows"
-        fi
+        rows=$(list_runs) || rows=""
+        while IFS=$'\t' read -r id num status concl created; do
+            [ -n "$id" ] && [ "$concl" != cancelled ] || continue
+            case "$before" in *" $id "*) continue ;; esac
+            new_id=$id new_num=$num
+            break
+        done <<< "$rows"
         [ -z "$new_id" ] || got=$(tested_base "$new_id")
-        [ -z "$got" ] || break
+        if [ -n "$got" ]; then
+            [ "$got" = "$tip" ] || main_tip || return 1
+            [ "$got" != "$tip" ] || break
+            stale="run $new_num tests main $got, not today's $tip; run this again"
+            before="$before$new_id " new_id="" got=""
+        fi
         n=$((n + 1))
         [ "$n" -lt "$TRIES" ] || break
         sleep "$WAIT"
     done
 
-    [ -n "$new_id" ] || { err "no new CI run appeared; the PR is open"; return 1; }
+    [ -n "$new_id" ] || { err "${stale:-no new CI run appeared}; the PR is open"; return 1; }
     if [ -z "$got" ]; then
         say "new run $new_num (id $new_id); log not readable yet, its merge commit was on main $tip"
         return 0
-    fi
-    if [ "$got" != "$tip" ]; then
-        main_tip || return 1
-        [ "$got" = "$tip" ] || { err "run $new_num tests main $got, not today's $tip; run this again"; return 1; }
     fi
     say "new run $new_num (id $new_id) tests main $got"
 }

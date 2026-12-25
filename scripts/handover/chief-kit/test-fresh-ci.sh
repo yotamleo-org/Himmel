@@ -31,7 +31,8 @@ case "$1 $2" in
     auto=null; [ ! -e "$S/auto" ] || auto='{}'
     state=$(get "state$n" "$(get state OPEN)")
     mc=aaaa; [ "$(get merge fresh)" = fresh ] || mc=bbbb
-    printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s","autoMergeRequest":%s,"mergeable":"MERGEABLE","potentialMergeCommit":{"oid":"%s"},"url":"https://github.com/o/r/pull/%s"}' \
+    mergeable=$(get mergeable MERGEABLE); [ "$views" -gt "$(get unknown_views 0)" ] || mergeable=UNKNOWN
+    printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s","autoMergeRequest":%s,"mergeable":"'"$mergeable"'","potentialMergeCommit":{"oid":"%s"},"url":"https://github.com/o/r/pull/%s"}' \
         "$state" "$head" "$(get base main)" "$auto" "$mc" "$n" | out ;;
 'pr close')
     echo CLOSED > "$S/state"
@@ -55,6 +56,8 @@ case "$1 $2" in
     */actions/runs)
         {
             i=$(get cycles 0)
+            lag=$(get lag 0)
+            if [ "$i" -gt 0 ] && [ "$lag" -gt 0 ]; then echo $((lag - 1)) > "$S/lag"; i=$((i - 1)); fi
             while [ "$i" -gt 0 ]; do
                 echo "{\"id\":$((100 + i)),\"run_number\":$((10 + i)),\"path\":\".github/workflows/ci.yml\",\"status\":\"in_progress\",\"conclusion\":null,\"created_at\":\"2030-01-03T00:00:00Z\"}"
                 i=$((i - 1))
@@ -87,7 +90,7 @@ fresh_case() { rm -rf "$TMP/s"; mkdir "$TMP/s"; : > "$TMP/s/calls"; }
 set_() { echo "$2" > "$TMP/s/$1"; }
 run() {
     # shellcheck disable=SC2016
-    PATH="$TMP/bin:$PATH" STUB_DIR="$TMP/s" FRESH_CI_WAIT=0 FRESH_CI_TRIES=3 \
+    PATH="$TMP/bin:$PATH" STUB_DIR="$TMP/s" FRESH_CI_WAIT=${FRESH_CI_WAIT_CASE:-0} FRESH_CI_TRIES=3\
         "$BASH" -c 'echo $$ > "$STUB_DIR/pid"; exec "$BASH" "$@"' _ "$SCRIPT" "$@" > "$TMP/out" 2>&1
     rc=$?
 }
@@ -120,6 +123,20 @@ fresh_case; : > "$TMP/s/signal"; set_ reopen_fails 300; FRESH_CI_REOPEN_SECS=0 r
 check "reopen refused for good: gives up" [ "$rc:$(count 'pr reopen')" = 1:1 ]
 check "says the PR is closed, and how to reopen" said 'PR 7: THE PR IS CLOSED.*gh pr reopen 7 --repo o/r'
 check "the next PR is not started" [ "$(count 'pr view 8')" = 0 ]
+
+fresh_case; set_ merge stale; set_ lag 2; run 7
+check "first cycle's run listed late: waits for the second's" [ "$rc:$(count 'pr close')" = 0:2 ]
+check "names the second run" said 'new run 12 (id 102) tests main 2222'
+
+fresh_case; FRESH_CI_WAIT_CASE=0.5 run 7
+check "a wait that is not a whole number is usage" [ "$rc:$(count 'pr close')" = 64:0 ]
+
+fresh_case; set_ unknown_views 2; set_ mergeable CONFLICTING; run 7
+check "conflict GitHub has not computed yet: waits, refuses" [ "$rc:$(count 'pr close')" = 1:0 ]
+fresh_case; set_ unknown_views 999; run 7
+check "mergeability never computed: refuses" [ "$rc:$(count 'pr close')" = 1:0 ]
+fresh_case; set_ unknown_views 1; run 7
+check "mergeability computed late: goes on" [ "$rc:$(count 'pr close')" = 0:1 ]
 
 refuses() {
     run 7
