@@ -92,8 +92,8 @@ record_end() {
 # Claude Code reads stdout as an answer on exit 0, so it is held until the code is known: https://docs.anthropic.com/en/docs/claude-code/hooks
 today_runs() {
     local code
-    pinned || { sh -c "$today"; today_ends "$?"; }
-    out=$(sh -c "$today"; c=$?; printf x; exit "$c")
+    pinned || { command -p sh -c "$today"; today_ends "$?"; }
+    out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
     out=${out%x}
     today_ends "$code"

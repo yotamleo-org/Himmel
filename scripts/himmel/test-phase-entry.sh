@@ -120,6 +120,11 @@ run allow PostToolUse
 today_ran "no program file"
 check "no program file: no log line" "$([ -e "$LOG" ] && echo yes || echo no)" "no"
 
+mkdir -p "$tmp/no-sh"
+ln -s "$(command -v bash)" "$tmp/no-sh/bash"
+printf '%s' "$PAYLOAD" | PATH="$tmp/no-sh" "$tmp/no-sh/bash" -p "$WRAP" PreToolUse shell-chain 30 'exit 2' > /dev/null 2>&1; rc=$?
+check "a PATH without sh: today's command still runs and refuses" "$rc" "2"
+
 install_fake
 
 run allow PostToolUse
