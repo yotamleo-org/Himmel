@@ -126,7 +126,10 @@ scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
 scripts/handover/chief-kit/test-next-dispatchable.sh	814
 scripts/handover/chief-kit/test-orphan-pr-check.sh	27
-scripts/handover/chief-kit/test-ready-check.sh	900
+scripts/handover/chief-kit/test-ready-check-i.sh	361
+scripts/handover/chief-kit/test-ready-check-j.sh	271
+scripts/handover/chief-kit/test-ready-check-k.sh	320
+scripts/handover/chief-kit/test-ready-check.sh	347
 scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-series-next.sh	21
