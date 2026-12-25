@@ -7,7 +7,7 @@ session. Your **brief wins**; silence relaxes nothing. Read
 ## Who you are talking to
 
 Your chief is another Claude session. **Nobody reads your terminal.** Send every
-blocker and permission problem to the chief over your channel (the block below);
+blocker and permission problem to the chief over your channel;
 decide the rest yourself and say what you chose in your bullet.
 
 - **Never call `AskUserQuestion`.** [enforced: block-worker-askuserquestion]
@@ -71,7 +71,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
   subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
 - **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
-  Not sure of a script's folder? `git ls-files '*/<name>'` first. One search per response.
+  `query` on a sentence is noise. One search per response.
   Pasted x.com/instagram.com links: `scripts/web/fetch-url.sh '<url>'`. [prose]
 - **Pre-check a bucket file** with `bash scripts/handover/chief-kit/bucket-gitleaks.sh <file>`
   before writing it; a real credential goes to the chief, never reworded. [prose]
@@ -92,8 +92,9 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Never pipe into a gate script.** [enforced: block-tail-pipe-on-gates]
 - **Never bare `git stash`.** [enforced: block-git-stash]
 - **A station is never load tested**: use a stubbed clock, a simulated slow tick or CI. [prose]
-- **Token discipline.** Batch a step's independent tool calls in ONE turn, no
-  text-only turns; narrate in the Results bullet, not chat. [prose]
+- **Token discipline.** Batch every independent tool call of a step into ONE
+  turn, never emit a text-only turn between tool calls; narrate in the Results
+  bullet, not in chat. [prose]
 - **Need a skill your profile lacks?** `CONSULT <profile-list> :: <one question> ::
   read: <paths>` to the chief: `worker-sections/consult.md`. [prose]
 
