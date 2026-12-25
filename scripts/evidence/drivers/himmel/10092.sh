@@ -81,9 +81,9 @@ process.stdout.write(`refused=${refused ? 'yes' : 'no'} writes=${writes.length}\
 JS
 
 run() {
-    HOME="$w/home" HIMMEL_RELEASE_STATE_DIR="$w/release" HIMMEL_RELEASE_KEY_DIR="$w/keys" HIMMEL_ADMISSIONS_LEDGER="$w/adm.jsonl" \
-        TICK_TRACKER_MIRROR_DIR="$w/mirror" CLAUDECODE="" HIMMEL_CONSOLE_LEG="" HIMMEL_RELEASE_MANAGER="" JIRA_PROJECT_KEY=ACME \
-        JIRA_BASE_URL=http://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=a@example.invalid JIRA_API_TOKEN=stand-in \
+    HOME="$w/home" HIMMEL_RELEASE_STATE_DIR="$w/release" HIMMEL_ADMISSIONS_LEDGER="$w/adm.jsonl" \
+        TICK_TRACKER_MIRROR_DIR="$w/mirror" CLAUDECODE="" HIMMEL_CONSOLE_LEG="" HIMMEL_RELEASE_MANAGER="" JIRA_PROJECT_KEY="ACME" \
+        JIRA_BASE_URL=http://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=a JIRA_API_TOKEN="x" \
         node --import "$w/hooks.mjs" "$w/run.mjs" "$@" 2>&1 | tail -n 8
 }
 
