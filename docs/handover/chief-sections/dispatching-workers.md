@@ -82,8 +82,7 @@ report a worker as running until it confirms.
 refuses a launch whose `Writes:` overlap a live hold, unless the holds `OFF`
 file is set (`holds.py off --reason <text>` writes it): it exits 2, writes the
 holder line and the grant text to the worker log, and appends a `BLOCKED launch`
-bullet to the brief. Treat that refusal as the code lagging the rule, not as a
-reason to wait.
+bullet to the brief. Until the code follows, that refusal stands.
 
 Two rules govern the fan-out. **A shared file never holds work back:** two
 workers in separate worktrees may write the same file; `next-dispatchable.sh`
