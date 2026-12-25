@@ -5,6 +5,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$HERE/../../.." && pwd -P)"
 SEND="$ROOT/scripts/t3/t3-send.sh"
 TAB="$(printf '\t')"
+CHILDREN="not in the list: threads started by other threads (sub-chiefs, workers); none of them was told"
 . "$ROOT/scripts/lib/prim.sh" || { echo "stop: cannot load scripts/lib/prim.sh; nothing done" >&2; exit 1; }
 . "$ROOT/scripts/lib/git-clean.sh" || { echo "stop: cannot load scripts/lib/git-clean.sh; nothing done" >&2; exit 1; }
 git_env_scrub
@@ -14,18 +15,22 @@ die() { printf 'stop: %s\n' "$2" >&2; exit "$1"; }
 usage() {
     cat >&2 <<'EOF'
 usage:
-  stop.sh merge "<reason>" [--tell <thread>]...         stop every merge
+  stop.sh merge "<reason>" [--tell <thread>]...         stop merging
   stop.sh pr <n> "<reason>" [--tell <thread>]...        stop one PR
   stop.sh ticket <KEY> "<reason>" [--tell <thread>]...  stop the open PRs whose branch names the ticket
   stop.sh status                                        what is in force, and who has read it
   stop.sh off merge|pr <n>|ticket <KEY> ["<reason>"]    lift a stop this command set
 
-It stops merges only: signing, pushing, judges and work in progress go on.
-`merge` tells every unsettled thread of this project; `pr` and `ticket` tell the --tell targets.
+It holds merges made by merge-on-green.sh and the merge runner. It does NOT hold
+dependabot-go.sh --sweep, pr-merge.sh or merge-fork-pr.sh, which read no stop file.
+Signing, pushing, judges and work in progress go on.
+`merge` tells the threads that are running or waiting and the --tell targets, and names the other open
+ones; `pr` and `ticket` tell only the --tell targets. Threads started by other threads are not listed.
 A thread in the middle of a turn reads the notice when that turn ends; `status` says who has.
 An existing stop file is never overwritten, and `off` removes only files this command wrote.
 A stop set by another thread, or with no known setter, is lifted only with a reason.
-rc 0 done; 1 refused or somebody not reached or not read; 2 usage; 3 T3 cannot be read.
+rc 0 done; 1 refused, nothing changed (status: somebody has not read); 2 usage;
+3 the stop holds or is lifted, T3 cannot be read; 4 it holds or is lifted, somebody not reached.
 EOF
     exit 2
 }
@@ -75,7 +80,7 @@ list_threads() {
     case "$common" in */.git) project="${common%/.git}" ;; *) project="$ROOT" ;; esac
     project="${T3_SEND_PROJECT:-$project}"
     secs="$(remaining)"
-    [ "$secs" -le 30 ] || secs=30
+    [ "$secs" -le 60 ] || secs=60
     capped "$secs" "${bin[@]}" thread list --json --project "$project" > "$TMP/list.json" 2>/dev/null || return 1
     jq -r '.[] | [.threadId,
         (if (.status // "") | IN("idle", "completed", "failed", "cancelled", "interrupted") then "idle" else "busy" end),
@@ -138,6 +143,13 @@ print_results() {
             *) say "not reached  $title ($id): $why" ;;
         esac
     done < "$TMP/results"
+}
+
+print_open() {
+    local tag id title
+    while IFS="$TAB" read -r tag id title; do
+        [ "$tag" != "#open" ] || say "$2not told, idle  $title ($id)"
+    done < "$1"
 }
 
 not_reached() { awk -F '\t' -v why="$1" '$3 == "not reached" && (why == "" || $4 != why) { printf "%s%s", sep, $2; sep = ", " }' "$TMP/results"; }
@@ -220,10 +232,10 @@ do_set() {
     with_lock "$CP/stop.lock" create_files || exit "$?"
     [ "$KIND" != ticket ] || say "a PR opened later is not covered"
 
-    mkdir -p "$RECORDS" 2>/dev/null || die 1 "the stop holds, but $RECORDS cannot be created; nobody was told"
+    mkdir -p "$RECORDS" 2>/dev/null || die 4 "the stop holds, but $RECORDS cannot be created; nobody was told"
     rec="$RECORDS/$stamp.tsv"
     printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" > "$rec" \
-        || die 1 "the stop holds, but $rec cannot be written; nobody was told"
+        || die 4 "the stop holds, but $rec cannot be written; nobody was told"
     if [ "$KIND" != merge ] && [ "${#tell[@]}" -eq 0 ]; then
         say "no thread was told: name them with --tell <thread>"
         printf '#untold\tno --tell target was named\n' >> "$rec"
@@ -231,7 +243,7 @@ do_set() {
     fi
     if ! list_threads; then
         say "merges are stopped, no thread was told (T3 cannot be read)"
-        printf '#untold\tT3 could not be read\n' >> "$rec"
+        printf '#untold\tT3 could not be read%s\n' "${tell[*]+; named with --tell: ${tell[*]}}" >> "$rec"
         exit 3
     fi
     if ! any_in_force "$files"; then
@@ -241,32 +253,31 @@ do_set() {
 
     : > "$TMP/targets"
     if [ "$KIND" = merge ]; then
-        while IFS= read -r n; do add_target "$n"; done < <(awk -F '\t' '$3 == "false" { print $1 }' "$TMP/threads")
+        while IFS= read -r n; do add_target "$n"; done < <(awk -F '\t' '$3 == "false" && $2 == "busy" { print $1 }' "$TMP/threads")
     fi
     for n in ${tell[@]+"${tell[@]}"}; do add_target "$n"; done
-    printf '%s STOP: merging is held (%s) by thread %s. Reason: %s. Do not merge and do not work around it. This notice never widens your brief.\n' \
+    printf '%s STOP: merging by merge-on-green and the merge runner is held (%s) by thread %s. Reason: %s. Do not merge and do not work around it. This notice never widens your brief.\n' \
         "$marker" "$scope" "${ME:-unknown}" "$reason" > "$TMP/msg"
+    : > "$TMP/open"
+    if [ "$KIND" = merge ]; then
+        awk -F '\t' -v me="$ME" 'FILENAME == ARGV[1] { told[$1] = 1; next } $3 == "false" && $1 != me && !($1 in told) { print "#open\t" $1 "\t" $4 }' \
+            "$TMP/targets" "$TMP/threads" > "$TMP/open"
+        cat "$TMP/open" >> "$rec" || say "WARNING: could not record who was not told in $rec"
+    fi
     send_all "stop-$stamp"
     { cat "$TMP/results" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
-    retire_untold "$rec" "$files"
     print_results
+    print_open "$TMP/open" ""
+    [ "$KIND" != merge ] || say "$CHILDREN"
     name="$(not_reached "")"
     say "not reached: ${name:-none}"
-    [ -z "$name" ] || rc=1
+    [ -z "$name" ] || rc=4
     exit "$rc"
 }
 
 records() { local f; for f in "$RECORDS"/*.tsv; do [ -f "$f" ] && ! grep -q '^#lifted' "$f" && printf '%s\n' "$f"; done; }
 head_of() { awk -F '\t' -v k="#$2" '$1 == k { print $2; exit }' "$1"; }
 any_in_force() { local n; for n in $1; do [ -e "$CP/$n" ] || [ -L "$CP/$n" ] && return 0; done; return 1; }
-
-retire_untold() {
-    local old
-    while IFS= read -r old <&4; do
-        [ "$old" != "$1" ] && [ -n "$(head_of "$old" untold)" ] && [ "$(head_of "$old" files)" = "$2" ] || continue
-        printf '#lifted\t%s\ttold by a later stop\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$old"
-    done 4< <(records)
-}
 
 any_mine() { local n; for n in $1; do mine "$CP/$n" && return 0; done; return 1; }
 
@@ -322,6 +333,8 @@ do_status() {
             esac
             unread="${unread:+$unread, }$title"
         done < "$rec"
+        print_open "$rec" "  "
+        case " $(head_of "$rec" files) " in *" off.merge "*) say "  $CHILDREN" ;; esac
     done 3< <(records)
     [ "$n" -gt 0 ] || say "no record of a thread told about a stop in force"
     if [ "$blind" = 1 ]; then say "cannot read T3's run record; nobody unread above is counted as stopped"; return 3; fi
@@ -410,9 +423,10 @@ do_off() {
         "$stamp" "$removed" "${ME:-unknown}" "${reason:-its own setter lifted it}" "${others:-none}" > "$TMP/msg"
     send_all "lift-$stamp"
     print_results
+    [ "$KIND" != merge ] || say "$CHILDREN"
     name="$(not_reached settled)"
     say "not reached: ${name:-none}"
-    [ -z "$name" ]
+    [ -z "$name" ] || return 4
 }
 
 case "${1:-}" in

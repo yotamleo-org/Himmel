@@ -40,7 +40,9 @@ End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or
 
 **Classes.** The live list is `MERGE_CLASSES` in `scripts/lib/go-gate.sh`, now `tests`: every changed file is test material and none is under `docs/`.
 
-**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts). Set and lift a merge or PR stop with `bash scripts/handover/chief-kit/stop.sh` (`merge`, `pr <n>`, `ticket <KEY>`, `status`, `off`), which also tells the threads:
+**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts). Set and lift a merge or PR stop with `bash scripts/handover/chief-kit/stop.sh` (`merge`, `pr <n>`, `ticket <KEY>`, `status`, `off`).
+A `merge` stop tells running and waiting threads and the `--tell` targets and names the other open ones; threads started by other threads (sub-chiefs, workers) are not listed and not told.
+The stop holds `merge-on-green.sh` and the merge runner. It does not hold `dependabot-go.sh --sweep`, `pr-merge.sh` or `merge-fork-pr.sh`:
 
 | To stop | Use |
 |---|---|

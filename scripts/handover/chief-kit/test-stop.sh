@@ -52,10 +52,10 @@ echo '[{"number":7,"headRefName":"feat/DEMO-1-one"},{"number":8,"headRefName":"f
 STUB
 chmod +x "$T/t3" "$T/gh"
 thread() { printf '{"threadId":"%s","title":"%s","status":"%s","settled":%s,"latestRunId":"r0","projectId":"p"}' "$1" "$2" "$3" "$4"; }
-printf '[%s,%s,%s,%s,%s,%s]\n' "$(thread id-me me running false)" "$(thread id-idle idle-one idle false)" "$(thread id-busy busy-one running false)" \
-    "$(thread id-chief chief idle false)" "$(thread id-done done-one completed true)" "$(thread id-other other-one idle false)" > "$T/list.json"
-printf '[%s,%s,%s,%s,%s]\n' "$(thread id-a a idle false)" "$(thread id-b b idle false)" "$(thread id-c c running false)" \
-    "$(thread id-d d idle false)" "$(thread id-hang hang-one idle false)" > "$T/hang.json"
+printf '[%s,%s,%s,%s,%s,%s,%s]\n' "$(thread id-me me running false)" "$(thread id-idle idle-one idle false)" "$(thread id-busy busy-one running false)" \
+    "$(thread id-chief chief idle false)" "$(thread id-done done-one completed true)" "$(thread id-other other-one waiting false)" "$(thread id-fin finished-one completed false)" > "$T/list.json"
+printf '[%s,%s,%s,%s,%s]\n' "$(thread id-a a running false)" "$(thread id-b b running false)" "$(thread id-c c running false)" \
+    "$(thread id-d d running false)" "$(thread id-hang hang-one running false)" > "$T/hang.json"
 export T3_SEND_BIN="$T/t3" GH="$T/gh" T3_SEND_PROJECT="$T"
 
 fresh() {
@@ -72,18 +72,18 @@ fresh() {
         CREATE TABLE orchestration_v2_projection_messages (message_id, thread_id, run_id, role, created_at, payload_json);
         INSERT INTO projection_projects VALUES ('p', '$T', NULL);
         INSERT INTO orchestration_v2_projection_threads SELECT v, 'worker', '{}' FROM (SELECT 'id-me' v UNION SELECT 'id-idle' UNION SELECT 'id-busy'
-          UNION SELECT 'id-chief' UNION SELECT 'id-other' UNION SELECT 'id-a' UNION SELECT 'id-b' UNION SELECT 'id-c' UNION SELECT 'id-d' UNION SELECT 'id-hang');"
+          UNION SELECT 'id-chief' UNION SELECT 'id-other' UNION SELECT 'id-a' UNION SELECT 'id-b' UNION SELECT 'id-c' UNION SELECT 'id-d' UNION SELECT 'id-hang' UNION SELECT 'id-fin');"
     CP="$HOME/.himmel/state/cp"
 }
 sends() { sort "$STUB_LOG" 2>/dev/null | tr '\n' ' '; }
 
 echo "-- T1 merge"
 fresh
-run merge "bad main"
+run merge "bad main" --tell idle-one
 expect_rc "T1 exit 0 when all reached" 0
 check "T1 the merge script's stop check reports off.merge" test "$(held merge pr-7)" = "$CP/off.merge"
 check "T1 the file names setter and reason" grep -q '^setter=id-me$' "$CP/off.merge"
-check "T1 told every unsettled thread but the caller" test "$(sends)" = "id-busy id-chief id-idle id-other "
+check "T1 told the running, the waiting and the named" test "$(sends)" = "id-busy id-idle id-other "
 said "T1 an idle target started" "started      idle-one (id-idle)"
 said "T1 a busy target is queued" "queued       busy-one (id-busy)"
 said "T1 nobody missing" "not reached: none"
@@ -139,7 +139,7 @@ export STUB_LIST="$T/hang.json"
 start=$SECONDS
 STOP_LIMIT_SECS=10 run merge "bad main"
 took=$((SECONDS - start))
-expect_rc "T5 exit non-zero" 1
+expect_rc "T5 held but not reached is exit 4" 4
 check "T5 ends inside the limit (took ${took}s)" test "$took" -le 30
 said "T5 names the hanging target" "not reached: hang-one"
 said "T5 the busy one is queued" "queued       c (id-c)"
@@ -155,7 +155,7 @@ said "T7 the sentence" "merges are stopped, no thread was told"
 
 echo "-- T8 lifting"
 fresh
-run merge "bad main"
+run merge "bad main" --tell idle-one
 export T3_THREAD_ID=id-other
 : > "$STUB_LOG"
 run off merge
@@ -210,7 +210,7 @@ expect_rc "status is non-zero when nobody was told" 1
 said "status says nobody was told" "nobody was told: T3 could not be read"
 run merge "bad main"
 run status
-refute "a retry that told them retires the untold record" grep -qF "nobody was told" "$T/out"
+said "a retry does not clear the untold record" "nobody was told"
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 rm -f "$HOME"/.himmel/state/line/stops/*.bak
 run status
@@ -219,6 +219,50 @@ fresh
 run pr 7 "wrong head"
 run status
 expect_rc "status is non-zero after a stop without --tell" 1
+
+echo "-- a later PR stop does not hide who was never told"
+fresh
+STUB_LIST_FAIL=1 run pr 7 "wrong head" --tell busy-one
+run pr 7 "wrong head" --tell idle-one
+run status
+expect_rc "status stays non-zero" 1
+said "the untold stop is still listed" "nobody was told: T3 could not be read"
+said "it names who was to be told" "busy-one"
+fresh
+STUB_LIST_FAIL=1 run merge "bad main" --tell busy-one
+run merge "bad main"
+run status
+said "a merge retry keeps an untold stop that named a thread" "nobody was told: T3 could not be read"
+
+echo "-- a merge stop says who the list cannot hold"
+fresh
+run merge "bad main"
+said "the set run names the threads it cannot list" "threads started by other threads"
+run status
+said "status says it too" "threads started by other threads"
+run off merge
+said "the lift says it too" "threads started by other threads"
+
+echo "-- an idle thread is written to only when named"
+fresh
+run merge "bad main"
+check "a finished open thread is not written to" test "$(sends)" = "id-busy id-other "
+said "it is named as not told" "not told, idle  finished-one (id-fin)"
+fresh
+run merge "bad main" --tell finished-one
+check "the same thread named is told" grep -qx id-fin "$STUB_LOG"
+
+echo "-- a later stop keeps the first list of who was not told"
+fresh
+run merge "bad main"
+run merge "bad main" --tell finished-one
+run status
+said "the first stop's list is still read" "not told, idle  finished-one (id-fin)"
+
+echo "-- held is not the same as not held"
+fresh
+STUB_GH_FAIL=1 run ticket DEMO-1 "scope wrong"
+expect_rc "nothing created is exit 1" 1
 
 echo "-- a linked hold is not ours"
 fresh
@@ -242,7 +286,7 @@ refute "the lifted ticket's record is gone from status" grep -qF "stop of " "$T/
 echo "-- a home folder with a space"
 fresh
 export HOME="$T/home/with space"; mkdir -p "$HOME"; CP="$HOME/.himmel/state/cp"
-run merge "bad main"
+run merge "bad main" --tell idle-one
 run status
 said "status reads the record under a spaced HOME" "read         idle-one (id-idle)"
 
