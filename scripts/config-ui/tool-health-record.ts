@@ -1,7 +1,6 @@
 // tool-health-record.ts — writes one finished UTC day of the Tool health page's counts as a tool-health eval-runs row.
 // Same roll-up, same wiring scan and same chain logs as GET /api/tool-health; tool_health_record.py appends it once per day.
 // Run by bun, by hand (nothing schedules it): `bun tool-health-record.ts [--day YYYY-MM-DD] [--ledger PATH] [--dry-run]`.
-// The day defaults to yesterday (UTC); a day that has not finished is refused, because the record of a day is final.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { buildRecord } from "../eval/worker-digest/tool-health-record.mjs";

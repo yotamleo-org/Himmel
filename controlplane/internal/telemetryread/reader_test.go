@@ -205,8 +205,6 @@ func TestIncompleteWAL(t *testing.T) {
 }
 
 func TestWALUnchanged(t *testing.T) {
-	// SQLite shares an existing writable SHM mapping between connections
-	// in one process. The telemetry owner runs in a separate Node process.
 	path := os.Getenv("TEST_TELEMETRY_WAL")
 	if path == "" {
 		path = fixture(t, true)

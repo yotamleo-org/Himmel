@@ -77,7 +77,6 @@ import sys
 file, rel, label, pattern = sys.argv[1:]
 source = open(file, encoding="utf-8").read()
 name = re.compile(pattern)
-# Direct bindings and alias chains cover the usual split path / open pattern.
 bindings = set()
 assignments = re.findall(r"(?m)(?:^|[;\n])\s*(?:export\s+)?(?:const\s+|let\s+|var\s+)?(\w+)\s*(?::[^=\n]+)?=([^;\n]*(?:\n[ \t]+[^;\n]*)*)", source)
 def mentions(value):
@@ -98,7 +97,6 @@ for alias in re.findall(r"(?m)^\s*import\s+sqlite3\s+as\s+(\w+)", source):
     forms[alias + ".connect"] = "sqlite3.connect"
 
 def expression(start):
-    # Parentheses inside string literals do not terminate the call.
     depth = 1
     quote = None
     escape = False
@@ -138,7 +136,6 @@ for spelling, driver in forms.items():
         if not readonly:
             report(call.start(), driver)
 
-# Shell/CLI continuation lines belong to one invocation.
 for line in re.finditer(r"(?m)^(?:[^\n]*\\\n)*[^\n]*", source):
     expr = line[0].replace("\\\n", " ")
     if re.search(r"\bsqlite3\s+", expr) and mentions(expr) and not re.search(r"(?<!\S)-readonly(?!\S)", expr):
