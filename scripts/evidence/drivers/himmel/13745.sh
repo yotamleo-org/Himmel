@@ -32,7 +32,7 @@ run_case() {
 want() {
     local what="$1" want_rc="$2" want_text="$3" rc=0 start=$SECONDS
     pr_fetch || rc=1
-    printf '%s -> rc %s after %s s: %s\n' "$what" "$rc" "$((SECONDS - start))" "$pr_mb_err"
+    printf '%s -> rc %s after %s s: %s\n' "$what" "$rc" "$((SECONDS - start))" "${pr_mb_err//"$work"/<tmp>}"
     [ "$rc" = "$want_rc" ] && case "$pr_mb_err" in *"$want_text"*) return 0 ;; esac
     echo "EVIDENCE-CLAIM fails: $what"
     fails=$((fails + 1))
