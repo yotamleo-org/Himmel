@@ -420,8 +420,13 @@ nonshell_batch() {
 }
 
 final_scans() {
-    local suite rc=0
-    git show "$tip:scripts/ci/final-check-scans.txt" > "$tmp/scanlist" || { echo "prepublish: no whole-tree scan list at the branch's tip" >&2; return 1; }
+    local suite rc=0 rows=scripts/ci/final-check-scans.txt at
+    at=$(git ls-tree --full-tree "$tip" -- "$rows") || return 1
+    if [ -z "$at" ]; then
+        at=$(git ls-tree --full-tree "$mb" -- "$rows") || { echo "prepublish: cannot read the merge base" >&2; return 1; }
+        if [ -z "$at" ]; then echo "prepublish: no scan list before this change; the short scans are left to CI"; return 0; fi
+    fi
+    git show "$tip:$rows" > "$tmp/scanlist" || { echo "prepublish: no whole-tree scan list at the branch's tip" >&2; return 1; }
     awk -F '\t' '!/^#/ && $2 == "run" {print $1}' "$tmp/scanlist" > "$tmp/scans" || return 1
     [ -s "$tmp/scans" ] || { echo "prepublish: no run row in the scan list" >&2; return 1; }
     if offbox_batch "$tmp/scans" -scans; then shell_batch "$tmp/scans" . || rc=1; else rc=1; fi
