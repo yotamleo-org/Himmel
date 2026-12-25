@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: two shared name lists match their originals, and a name that stays as it is still does (https://www.gnu.org/software/bash/manual/bash.html)
 # verify: fix
-# mutate: scripts/vm/boat/lib/boat-fence.sh::.credentials.json | _netrc
+# mutate: scripts/api-lane/strip-env.sh::-u ANTHROPIC_PROFILE
 # not-shown: a send to a real test machine and a billed API lane (https://docs.anthropic.com/en/api/getting-started)
 set -u
 
