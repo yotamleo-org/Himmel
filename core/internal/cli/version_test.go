@@ -45,8 +45,8 @@ func TestRunVersionJSON(t *testing.T) {
 			t.Errorf("missing key %q in %s", k, out.String())
 		}
 	}
-	if string(raw["schemas"]) != "{}" || string(raw["index_formats"]) != "[]" {
-		t.Errorf("schemas/index_formats must encode as {} and [], got %s and %s", raw["schemas"], raw["index_formats"])
+	if string(raw["schemas"]) == "{}" || string(raw["index_formats"]) != "[1]" {
+		t.Errorf("schemas/index_formats must match the embedded schemas and decoder, got %s and %s", raw["schemas"], raw["index_formats"])
 	}
 	var v VersionInfo
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil {

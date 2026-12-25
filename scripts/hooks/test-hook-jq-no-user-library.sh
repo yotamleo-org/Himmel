@@ -236,6 +236,7 @@ scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
 scripts/cr/pr-check-offbox.sh	run	scripts/cr/pr-check-prepublish.sh:748
+scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
 scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
