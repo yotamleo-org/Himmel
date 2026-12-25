@@ -175,7 +175,7 @@ out=$(drift); rc=$?
 rc_is "a temporary redirect" "$rc" 3
 has "a temporary redirect" "$out" "opus-guide: ? page not fetched"
 rm "$tmp/pages/opus.md.code"
-printf 'Text/Markdown; charset=utf-8' > "$tmp/pages/opus.md.type"
+printf 'Text/Markdown; charset=utf-8' > "$tmp/pages/opus.md.type" || bad "capitals: fixture not written"
 out=$(drift); rc=$?
 rc_is "a media type in capitals" "$rc" 0
 rm "$tmp/pages/opus.md.type"

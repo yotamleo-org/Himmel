@@ -322,7 +322,7 @@ def fetch(url):
     with tempfile.TemporaryDirectory() as tmp:
         body_path = os.path.join(tmp, 'page')
         try:
-            res = subprocess.run(['curl', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
+            res = subprocess.run(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
                                   '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
         except (OSError, subprocess.SubprocessError):
             return False, b''
