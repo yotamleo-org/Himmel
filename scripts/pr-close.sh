@@ -35,7 +35,7 @@ close_pr() {
 # shellcheck disable=SC2016
 closed_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){pullRequests(states:CLOSED,first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number title headRefName closedAt comments(last:20){nodes{body createdAt author{__typename}}}}}}}'
 # shellcheck disable=SC2016
-refs_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){defaultBranchRef{name} refs(refPrefix:"refs/heads/",first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{name target{... on Commit{oid committedDate author{name}}} associatedPullRequests(first:20){nodes{number state}}}}}}'
+refs_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){defaultBranchRef{name} refs(refPrefix:"refs/heads/",first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{name target{... on Commit{oid committedDate author{name}}} open:associatedPullRequests(states:OPEN){totalCount} associatedPullRequests(last:20){nodes{number state}}}}}}'
 
 query() {
     gh_read_call api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query="$1"
@@ -65,10 +65,11 @@ list() {
     silent="$(printf '%s' "$closed" | jq -r --arg marker "$marker" '
         def cell: gsub("\\|"; "/") | gsub("[\r\n]+"; " ");
         .data.repository.pullRequests.nodes[]
-        | ((.closedAt | fromdateiso8601) - 600) as $from
+        | (.closedAt | fromdateiso8601) as $at
         | select([.comments.nodes[]
-            | select((.author.__typename // "") != "Bot")
-            | select((.body | startswith($marker)) or (.createdAt | fromdateiso8601) >= $from)] == [])
+            | select((.body | startswith($marker))
+                or ((.author.__typename // "") != "Bot"
+                    and (.createdAt | fromdateiso8601 | . >= $at - 600 and . <= $at + 600)))] == [])
         | "| #\(.number) | \(.closedAt[0:10]) | \(.headRefName | cell) | \(.title | cell) |"')" \
         || { echo "pr-close: closed pull requests not parsed" >&2; exit 1; }
     branches="$(printf '%s' "$refs" | jq -r '
@@ -76,11 +77,11 @@ list() {
         | $r.refs.nodes[]
         | select(.name != $r.defaultBranchRef.name)
         | .associatedPullRequests.nodes as $prs
-        | select([$prs[] | select(.state == "OPEN")] == [])
-        | [.name,
+        | select(.open.totalCount == 0)
+        | [(.name | gsub("\\|"; "/")),
            ([$prs[] | select(.state == "MERGED")] | if . != [] then "merged #\(.[-1].number)"
               elif $prs != [] then "closed #\($prs[-1].number)" else "never opened" end),
-           (.target.author.name // "unknown"), .target.committedDate[0:10], .target.oid]
+           (.target.author.name // "unknown" | gsub("\\|"; "/")), .target.committedDate[0:10], .target.oid]
         | @tsv')" || { echo "pr-close: branches not parsed" >&2; exit 1; }
     while IFS=$'\t' read -r name state author when oid; do
         [ -n "$name" ] || continue
@@ -97,7 +98,7 @@ EOF
     echo
     echo "## Left-over branches"
     echo
-    echo "| branch | pull request | owner | last commit | content on main |"
+    echo "| branch | pull request | owner (last commit author) | last commit | content on main |"
     echo "|---|---|---|---|---|"
     printf '%s' "$rows"
 }
