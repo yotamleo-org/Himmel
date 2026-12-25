@@ -18,7 +18,7 @@ echo keep > "$w/real/folder/keep"
 export HOME="$w/made-up"
 
 cat > "$w/check.sh" <<'CHECK'
-. "$1" --source-only || exit 9
+. "$1" --source-only || exit 9 # read-sink-ok: the driver passes this checkout's own uninstall.sh
 notes="$2"
 set -T
 trap '[ "$BASH_SUBSHELL" -eq 0 ] || echo x >> "$notes"' DEBUG
@@ -28,7 +28,7 @@ trap - DEBUG
 exit "$rc"
 CHECK
 cat > "$w/removal.sh" <<'REMOVAL'
-. "$1" --source-only || exit 9
+. "$1" --source-only || exit 9 # read-sink-ok: the driver passes this checkout's own uninstall.sh
 RH_ARMED=1
 RH_HP="$2"
 RH_ROOTS="$3"
