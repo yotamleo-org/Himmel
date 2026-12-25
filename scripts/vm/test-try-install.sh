@@ -9,6 +9,7 @@ mkdir -p "$ROOT" || exit 1
 WORK="$(mktemp -d "$ROOT/try-install-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home" TMPDIR="$WORK" GIT_CONFIG_NOSYSTEM=1
+unset GIT_CONFIG_GLOBAL
 mkdir -p "$HOME" "$WORK/bin"
 printf '[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$HOME/.gitconfig"
 

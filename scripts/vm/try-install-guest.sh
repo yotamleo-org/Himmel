@@ -88,7 +88,8 @@ run_case() {
     elif [ "${1#*-}" = current ]; then
         check "the first run succeeds" "$(first_error "$dir/run1.log")" false
     else
-        check "a first run that stops has changed nothing" "$(printf '%s\n' "$written" | head -n 3 | tr '\n' ' ')and himmel-ops $ops" [ -z "$written" ]
+        left="$(printf '%s\n' "$written" | head -n 3 | tr '\n' ' ')and himmel-ops $ops"
+        check "a first run that stops has changed nothing" "$left" [ -z "$written" ]
     fi
 
     t=$SECONDS
