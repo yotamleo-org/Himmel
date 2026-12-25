@@ -23,7 +23,7 @@ const (
 	exitUsage = 2
 )
 
-const hookUsage = "usage: himmel hook --harness <claude|codex|antigravity> --event <event> [--project <dir>] [--index <file> | --chain [--entry-timeout-s=<61-600>] <member>...] [--registry <file>] [--config <file>] [--engine-record <file>] [--overlay <file>] [--state-dir <dir>] [--launcher <file>]"
+const hookUsage = "usage: himmel hook --harness <claude|codex|antigravity> --event <event> [--project <dir>] [--index <file> [--report <file>] | --chain [--entry-timeout-s=<61-600>] <member>...] [--registry <file>] [--config <file>] [--engine-record <file>] [--overlay <file>] [--state-dir <dir>] [--launcher <file>]"
 
 type HookIO struct {
 	Stdin  io.Reader
@@ -40,11 +40,17 @@ type HookIO struct {
 // Any other status is a call the launcher must fail closed.
 func RunHook(args []string, hio HookIO) int {
 	o, err := parseHook(args, hio.Env, hio.LoginHome)
+	if err != nil && asksForReport(args) {
+		return fault(hio.Stderr, err)
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: %v\n%s\n", err, hookUsage)
 		return exitUsage
 	}
 	o.Start = hio.Start
+	if o.ReportPath != "" {
+		return runReported(o, hio)
+	}
 	if exe, executableErr := os.Executable(); executableErr == nil {
 		o.CorePath = exe
 	}
@@ -83,8 +89,6 @@ func RunHook(args []string, hio HookIO) int {
 	return e.Exit
 }
 
-// faultStatus turns a fault on a blocking Claude Code event into a refusal
-// with its decision. Every other fault is a crash for the launcher.
 func faultStatus(o dispatch.Options, hio HookIO, cause string) int {
 	if o.Harness != "claude" || !dispatch.IsBlocking(o.Event) {
 		return exitCrash
@@ -101,6 +105,7 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 	fs.StringVar(&o.Event, "event", "", "")
 	fs.StringVar(&o.Project, "project", "", "")
 	fs.StringVar(&o.IndexPath, "index", "", "")
+	fs.StringVar(&o.ReportPath, "report", "", "")
 	fs.StringVar(&o.Config.RegistryPath, "registry", "", "")
 	fs.StringVar(&o.Config.ConfigPath, "config", "", "")
 	fs.StringVar(&o.Config.EnginePath, "engine-record", "", "")
@@ -152,6 +157,18 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 			return o, fmt.Errorf("--entry-timeout-s=%s: whole seconds from %d to %d", *entry, dispatch.MinDeclaredEntryS, dispatch.MaxDeclaredEntryS)
 		}
 		o.EntryTimeoutS = n
+	}
+	if asksForReport(args) {
+		if o.ReportPath == "" || o.IndexPath == "" {
+			return o, errors.New("--report names a file and needs --index")
+		}
+		if o.Project == "" {
+			o.Project = valueOf(env, "CLAUDE_PROJECT_DIR")
+		}
+		o.Env = env
+		var err error
+		o.Project, err = filepath.Abs(o.Project)
+		return o, err
 	}
 	o.Home = loginHome
 	if o.Home == "" {

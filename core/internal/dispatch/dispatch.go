@@ -68,6 +68,7 @@ type Options struct {
 	Chain         []string
 	Lifecycle     bool
 	IndexPath     string
+	ReportPath    string
 	EntryTimeoutS int
 	Config        config.LoadOptions
 	StateDir      string
@@ -259,13 +260,7 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 	if r.call, err = h.Normalize(payload, o.Event, canonical); err != nil {
 		return r.failClosed("himmel: refusing a malformed " + event + " payload (" + err.Error() + "); no guard can evaluate it"), nil
 	}
-	if event == "PreToolUse" && r.call.Tool == "Bash" && r.call.Command != "" {
-		if unrolled, ok := chain.Unroll(r.call.Command, r.envNames); ok {
-			if c, err := r.call.withCommand(unrolled); err == nil {
-				r.call = c
-			}
-		}
-	}
+	r.unroll()
 	if r.call.Cwd != "" && !filepath.IsAbs(r.call.Cwd) {
 		return r.failClosed("himmel: cwd must be absolute"), nil
 	}
@@ -296,6 +291,17 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 		d.Event.Interrupted, _ = r.call.Input["is_interrupt"].(bool)
 	}
 	return d, nil
+}
+
+func (r *run) unroll() {
+	if r.opts.Event != "PreToolUse" || r.call.Tool != "Bash" || r.call.Command == "" {
+		return
+	}
+	if unrolled, ok := chain.Unroll(r.call.Command, r.envNames); ok {
+		if c, err := r.call.withCommand(unrolled); err == nil {
+			r.call = c
+		}
+	}
 }
 
 func minTime(a, b time.Time) time.Time {

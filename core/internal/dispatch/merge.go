@@ -154,7 +154,6 @@ var dialects = map[string]*dialect{
 	},
 }
 
-// Refusal is the decision object that denies event for harness.
 func Refusal(harness, event, reason string) []byte {
 	return encode(dialects[harnessDialects[harness]].deny(event, reason))
 }

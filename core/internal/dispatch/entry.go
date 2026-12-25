@@ -1,0 +1,220 @@
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"himmel/core/internal/chain"
+	"himmel/core/internal/config"
+	"himmel/core/internal/integrity"
+	"himmel/core/internal/safefs"
+)
+
+type Entry struct {
+	Deny   bool
+	Ran    []string
+	Stdout []byte
+	Stderr string
+}
+
+var entryEvents = map[string]bool{
+	"PreToolUse": true, "PermissionRequest": true, "UserPromptSubmit": true, "PreCompact": true,
+	"PostToolUse": true, "PostToolUseFailure": true, "Stop": true, "SessionStart": true, "SessionEnd": true,
+}
+
+func RunEntry(o Options, payload []byte) (Entry, error) {
+	r, err := newEntry(o, payload)
+	if err != nil {
+		return Entry{}, err
+	}
+	members, err := r.entryMembers()
+	if err != nil {
+		return Entry{}, err
+	}
+	if len(members) > 1 {
+		r.unroll()
+	}
+	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
+	var e Entry
+	var res groupResult
+	var fault error
+	for i := range members {
+		m := &members[i]
+		out, err := r.runCheck(m)
+		if out.Kind != "" && out.Kind != chain.Spawn {
+			e.Ran = append(e.Ran, m.base)
+		}
+		switch {
+		case err != nil && out.Kind == chain.Timeout:
+			return Entry{}, err
+		case err != nil:
+			if fault == nil {
+				fault = err
+			}
+		case out.Kind == chain.Deny:
+			reason := out.Reason
+			if reason == "" {
+				reason = "himmel: " + m.base + " denied"
+			}
+			e.Deny, e.Stdout, e.Stderr = true, encode(r.dialect.deny(r.event, reason)), reason+"\n"
+			return e, nil
+		default:
+			r.collect(m.base, out, len(members) == 1, &res)
+		}
+	}
+	if fault != nil {
+		return Entry{}, fault
+	}
+	d := r.merge([]groupResult{res})
+	e.Stdout, e.Stderr = d.Stdout, d.Stderr
+	return e, nil
+}
+
+func newEntry(o Options, payload []byte) (*run, error) {
+	if o.Harness != "claude" {
+		return nil, fmt.Errorf("no report form for harness %q", o.Harness)
+	}
+	if !entryEvents[o.Event] {
+		return nil, fmt.Errorf("unknown event %q", o.Event)
+	}
+	h := &Harness{ID: o.Harness}
+	r := &run{opts: o, event: o.Event, harness: h, dialect: dialects[harnessDialects[o.Harness]], loadRatio: -1, ctx: context.Background(), envNames: map[string]bool{}}
+	for _, kv := range o.Env {
+		k, _, _ := strings.Cut(kv, "=")
+		r.envNames[k] = true
+	}
+	if r.bash = chain.ResolveBash(envValue(o.Env, "PATH")); r.bash == "" {
+		return nil, errors.New("no usable Bash interpreter found")
+	}
+	payload, err := h.translate(payload)
+	if err != nil {
+		return nil, err
+	}
+	if r.call, err = h.Normalize(payload, o.Event, o.Event); err != nil {
+		return nil, fmt.Errorf("the input of %s: %w", o.Event, err)
+	}
+	if r.checker, err = integrity.AtHead(o.Project, r.call.Session); err != nil {
+		return nil, fmt.Errorf("the checks of %s cannot be compared: %w", o.Project, err)
+	}
+	return r, nil
+}
+
+func (r *run) entryMembers() ([]member, error) {
+	path := r.opts.IndexPath
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.opts.Project, path)
+	}
+	raw, err := safefs.ReadPath(path)
+	if err != nil {
+		return nil, fmt.Errorf("the index: %w", err)
+	}
+	idx, err := DecodeIndex(raw)
+	if err != nil {
+		return nil, fmt.Errorf("the index %s: %w", path, err)
+	}
+	reg, err := r.entryRegistry()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var members []member
+	for _, g := range idx.Groups {
+		if g.Event != r.event {
+			return nil, fmt.Errorf("the index %s holds checks for %s, not for %s", path, g.Event, r.event)
+		}
+		for _, im := range g.Members {
+			m, err := r.entryMember(im, g.ID, reg)
+			if err != nil {
+				return nil, err
+			}
+			if seen[m.script] {
+				return nil, fmt.Errorf("the index names %s twice", m.base)
+			}
+			seen[m.script] = true
+			members = append(members, m)
+		}
+	}
+	for i := range members {
+		if members[i].window == 0 || len(members) > 1 && members[i].index.TimeoutS == 0 {
+			members[i].window = memberWindow(r.opts.Env, len(r.call.Member))
+		}
+	}
+	return members, nil
+}
+
+func (r *run) entryRegistry() (*config.Registry, error) {
+	raw, err := safefs.ReadPath(filepath.Join(r.opts.Project, "scripts", "guardrails", "guards.json"))
+	if safefs.Missing(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the guard registry: %w", err)
+	}
+	return config.DecodeRegistry(raw)
+}
+
+func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (member, error) {
+	base := filepath.Base(im.Script)
+	m := member{script: filepath.Join(r.opts.Project, im.Script), base: base, guard: im.Guard, index: im, window: time.Duration(im.TimeoutS) * time.Second}
+	if im.Script != "scripts/hooks/"+base {
+		return m, fmt.Errorf("the index binds check %s to %s", im.Guard, im.Script)
+	}
+	if reg == nil {
+		return m, nil
+	}
+	g, ok := reg.ByID(im.Guard)
+	order, placed := g.Order[group]
+	switch {
+	case !ok:
+		return m, fmt.Errorf("the index names check %s, which the registry does not hold", im.Guard)
+	case g.Script != base:
+		return m, fmt.Errorf("the index binds check %s to %s, but the registry runs %q for it", im.Guard, im.Script, g.Script)
+	case im.Trigger != "" && im.Trigger != g.Trigger, im.Module != "" && im.Module != g.Module, placed && im.Order != nil && *im.Order != order:
+		return m, fmt.Errorf("the index and the registry describe check %s differently", im.Guard)
+	}
+	m.legacyKey = g.LegacyKey
+	if m.window == 0 {
+		m.window = time.Duration(g.TimeoutS) * time.Second
+	}
+	return m, nil
+}
+
+func (r *run) runCheck(m *member) (chain.Result, error) {
+	v := r.verifyMember(m.script)
+	if !v.OK {
+		return chain.Result{}, fmt.Errorf("%s: the file check of %s failed: %s", m.base, v.RelPath, reason(v))
+	}
+	out := chain.Run(r.ctx, r.bash, m.script, r.call.Member, memberEnv(r.env, *m), m.window)
+	if changed, ok := integrity.Unchanged(v.Files); !ok {
+		return out, fmt.Errorf("%s: %s changed while the check ran", m.base, changed)
+	}
+	switch out.Kind {
+	case chain.Allow, chain.Deny:
+		return out, nil
+	case chain.Timeout:
+		return out, fmt.Errorf("%s: no answer within %d ms (%s)", m.base, m.window.Milliseconds(), out.Reason)
+	case chain.Spawn:
+		return out, fmt.Errorf("%s: could not start under %s: %s", m.base, r.bash, out.Reason)
+	}
+	return out, fmt.Errorf("%s: ended without an answer (%s) %s", m.base, out.Reason, firstLine(out.Stderr))
+}
+
+func (r *run) collect(base string, out chain.Result, alone bool, res *groupResult) {
+	switch {
+	case out.Output != nil:
+		res.emitters = append(res.emitters, emitter{source: base, output: out.Output})
+	case strings.TrimSpace(out.Stdout) == "":
+	case alone && (r.event == "SessionStart" || r.event == "UserPromptSubmit"):
+		res.emitters = append(res.emitters, emitter{source: base, output: map[string]any{"hookSpecificOutput": map[string]any{
+			"hookEventName": r.event, "additionalContext": strings.TrimSuffix(out.Stdout, "\n")}}})
+	default:
+		res.stderr = append(res.stderr, out.Stdout)
+	}
+	if out.Stderr != "" {
+		res.stderr = append(res.stderr, out.Stderr)
+	}
+}
