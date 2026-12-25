@@ -34,7 +34,7 @@ function pathWithoutProbedClis(path: string | undefined): string {
   return bin;
 }
 
-function boot(readOnly: boolean) {
+function boot(readOnly: boolean, extraEnv: Record<string, string> = {}) {
   dir = mkdtempSync(join(tmpdir(), "read-only-"));
   mkdirSync(join(dir, "home", ".himmel"), { recursive: true });
   mkdirSync(join(dir, "station"));
@@ -44,7 +44,7 @@ function boot(readOnly: boolean) {
     port: 0, token: TOKEN, ...(readOnly ? { readOnly: true } : {}),
     env: { PATH: pathWithoutProbedClis(process.env.PATH), HOME: join(dir, "home"), HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: join(dir, "handover"),
       HIMMELCTL_REPO_ROOT: join(dir, "station"), CRITICS_BASE_JSON: join(dir, "critics.json"), CRITICS_LOCAL_JSON: join(dir, "critics.local.json"),
-      RUN_HOOK_CHAIN_RUN_LOG: join(dir, "hook-runs.jsonl"), RUN_HOOK_CHAIN_SKIP_LOG: join(dir, "hook-chain-skips.jsonl") },
+      RUN_HOOK_CHAIN_RUN_LOG: join(dir, "hook-runs.jsonl"), RUN_HOOK_CHAIN_SKIP_LOG: join(dir, "hook-chain-skips.jsonl"), ...extraEnv },
   });
   stop = () => s.stop();
   return s.port;
@@ -116,6 +116,13 @@ test("--read-only: a GET on every route writes nothing, file bytes and mtimes in
   const before = tree(dir);
   await Promise.all(GET_ROUTES.map((r) => get(port, r)));
   await new Promise((res) => setTimeout(res, 300));
+  expect(tree(dir)).toEqual(before);
+});
+
+test("--read-only: a GET on every route completes when /api/feed takes longer than the 5 s default timeout", async () => {
+  const port = boot(true, { STUB_FEED_SLEEP: "5200" });
+  const before = tree(dir);
+  await Promise.all(GET_ROUTES.map((r) => get(port, r)));
   expect(tree(dir)).toEqual(before);
 });
 

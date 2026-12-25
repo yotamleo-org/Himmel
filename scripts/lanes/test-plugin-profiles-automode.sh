@@ -52,7 +52,8 @@ jq -e '(.autoMode | type == "object") and ((.autoMode | has("hard_deny") or has(
 grep -Eiq 'bypass|any command|all commands|all scripts|all of scripts|everything|reviewed' <<<"$TEXT"; rc=$?
 [ -n "$TEXT" ] && [ "$rc" = 1 ] && ok "T2 no trust entry reads as a blanket allow" || bad "T2 a trust entry reads as a blanket allow (grep rc=$rc)"
 TOOLING=$(jq -r '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not)' "$TMP/impl.json" 2>/dev/null)
-GOT_PATHS=$(grep -oE '[A-Za-z0-9._/-]*/[A-Za-z0-9._/-]*' <<<"$TOOLING" | sed 's/\.$//' | sort -u)
+extract_paths() { grep -oE '[A-Za-z0-9._/-]*/[A-Za-z0-9._/-]*' | sed 's/\.$//' | sort -u; }
+GOT_PATHS=$(extract_paths <<<"$TOOLING")
 WANT_PATHS=$(printf '%s\n' "$ANCHOR/.claude/worktrees/" "$ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
     "$ANCHOR/scripts/check-ci.sh" "$ANCHOR/scripts/handover/chief-kit/append-results.sh" "$ANCHOR/scripts/lib/vmsdk.py" \
     "$ANCHOR/scripts/quiet-run.sh" "$ANCHOR/scripts/vm/guest-exec.sh" "$ANCHOR/scripts/vm/vm-lock.sh" | sort -u)
@@ -75,6 +76,15 @@ PIN=$(jq -r --arg a "$ANCHOR" '((.autoMode.environment // []) + (.autoMode.allow
 gen worker-impl,code-ui >"$TMP/composed.json"; rc=$?
 [ "$rc" = 0 ] && jq -e '([.autoMode.allow[] | select(. == "$defaults")] | length) == 1 and (.autoMode.allow | length) == ([.autoMode.allow[]] | unique | length) and (.autoMode.allow | length) > 1' "$TMP/composed.json" >/dev/null 2>&1 \
     && ok "T3 a composed list unions autoMode.allow once" || bad "T3 composed autoMode.allow wrong (rc=$rc)"
+
+PLUS_ANCHOR="/scratch/himmel+1"
+PLUS_TOOLING=$(jq -r --arg a "$ANCHOR" --arg p "$PLUS_ANCHOR" '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not) | split($a) | join($p)' "$TMP/impl.json" 2>/dev/null)
+PLUS_GOT=$(extract_paths <<<"$PLUS_TOOLING")
+PLUS_WANT=$(printf '%s\n' "$PLUS_ANCHOR/.claude/worktrees/" "$PLUS_ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
+    "$PLUS_ANCHOR/scripts/check-ci.sh" "$PLUS_ANCHOR/scripts/handover/chief-kit/append-results.sh" "$PLUS_ANCHOR/scripts/lib/vmsdk.py" \
+    "$PLUS_ANCHOR/scripts/quiet-run.sh" "$PLUS_ANCHOR/scripts/vm/guest-exec.sh" "$PLUS_ANCHOR/scripts/vm/vm-lock.sh" | sort -u)
+[ -n "$PLUS_GOT" ] && [ "$PLUS_GOT" = "$PLUS_WANT" ] && ok "T2+ path extraction accepts a plus sign in the anchor path" \
+    || bad "T2+ plus-sign anchor path drifted: got [$(printf '%s' "$PLUS_GOT" | tr '\n' ' ')]"
 
 [ "$FAILED" = 0 ] && { echo "ALL PASS"; exit 0; }
 echo "$FAILED FAILED"; exit 1

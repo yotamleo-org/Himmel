@@ -458,6 +458,25 @@ run "WRAPPED N999"
 contains "14 a label that is only a prefix of the closed one still escalates" "$out" "ESCALATE not-in-manifest N999"
 : > "$W/doc"
 
+cat > "$W/station-delay" <<'EOF'
+#!/usr/bin/env bash
+i=0
+while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_GO" ]; do sleep 0.05; i=$((i + 1)); done
+echo "station $*" >> "$LE_CALLS"
+: > "$LE_DELAY_DONE"
+EOF
+chmod +x "$W/station-delay"
+export LE_DELAY_GO="$W/delay.go" LE_DELAY_DONE="$W/delay.done"
+rm -f "$LE_DELAY_GO" "$LE_DELAY_DONE"
+LE_STATION="$W/station-delay" LE_LIST="$W/list13" run "MERGED #2566 N3001"
+printf '%s\n' '- 10:00 MERGED #2566 → abcdef01 (N9999, '"$KP"'-9 Done). N9999 WRAPPED, window closed.' > "$W/doc"
+run "WRAPPED N9999"
+: > "$LE_DELAY_GO"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_DONE" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station write from prior case does not leak into next call log" "$(cat "$LE_CALLS")" ""
+unset LE_DELAY_GO LE_DELAY_DONE
+: > "$W/doc"
+
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0
 wait_for_autogo_call() { local i=0; while [ ! -s "$LE_CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; calls="$(cat "$LE_CALLS")"; }
 pause_then_read_calls() { sleep 1; calls="$(cat "$LE_CALLS")"; }
