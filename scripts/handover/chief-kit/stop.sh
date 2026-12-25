@@ -382,6 +382,7 @@ also_held() {
         case " $(head_of "$rec" files) " in *" $1 "*) ;; *) continue ;; esac
         by="$(head_of "$rec" setter)"
         if [ "$by" != "$2" ]; then say "$1 was also stopped by $by at $(head_of "$rec" at)"
+        elif [ "$(head_of "$rec" scope)" != "$(field "$CP/$1" scope)" ]; then say "$1 was also stopped for $(head_of "$rec" scope) at $(head_of "$rec" at)"
         elif [ "$(head_of "$rec" at)" = "$3" ] && [ "$CP/$1" -nt "$rec" ]; then say "$1 was touched by hand after that stop"; fi
     done < <(records)
 }

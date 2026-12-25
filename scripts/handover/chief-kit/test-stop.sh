@@ -342,6 +342,15 @@ run off pr 7 "both fixed"
 expect_rc "with a reason it lifts" 0
 check "the other setter is told" grep -qx id-other "$STUB_LOG"
 
+echo "-- one setter, two different stops on one file"
+fresh
+run pr 7 "wrong head"
+run ticket DEMO-1 "scope wrong"
+run off pr 7
+expect_rc "a second stop of another scope needs a reason" 1
+check "that file stays" test -e "$CP/off.pr-7"
+said "it names the other scope" "off.pr-7 was also stopped for ticket DEMO-1"
+
 echo "-- a stop touched by hand"
 fresh
 run pr 7 "wrong head"
