@@ -32,7 +32,7 @@ out="$(run "$own" "$write")"; rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 97 ] && printf '%s' "$out" | grep -qF 'not handed out for writing'; then
     ok "a script under its own HOME is refused the settings path"
 else
-    bad "own HOME was handed the settings path (rc=$rc): $out"
+    bad "own HOME was handed the settings path (rc=$rc)"
 fi
 if grep -qF '"seed":true' "$file"; then ok "and the account's file is unchanged"; else bad "the account's file was overwritten"; fi
 
@@ -41,7 +41,7 @@ out="$(run "$own" 'lc.update((d) => { d.luna.vaultPath = "/x"; });')"; rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 97 ] && grep -qF '"seed":true' "$file"; then
     ok "update() under its own HOME is refused"
 else
-    bad "update() under its own HOME wrote (rc=$rc): $out"
+    bad "update() under its own HOME wrote (rc=$rc)"
 fi
 
 seed
@@ -49,25 +49,25 @@ out="$(run "$own" 'process.stdout.write(lc.configReadPath() + "|" + lc.inspectFu
 if [ "$rc" -eq 0 ] && [ "$out" = "$file|$file|$file" ]; then
     ok "reading under its own HOME still follows the account"
 else
-    bad "reading under its own HOME changed (rc=$rc): $out"
+    bad "reading under its own HOME changed (rc=$rc)"
 fi
 
 out="$(run "$account" 'process.stdout.write(lc.configPath());')"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$file" ]; then
     ok "control: the account's own HOME is given the path"
 else
-    bad "control: the account's own HOME was refused (rc=$rc): $out"
+    bad "control: the account's own HOME was refused (rc=$rc)"
 fi
 
 ln -s "$account" "$tmp/link"
 out="$(run "$tmp/link" 'process.stdout.write(lc.configPath());')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "a HOME that links to the account home is given the path"; else bad "linked account home refused (rc=$rc): $out"; fi
+if [ "$rc" -eq 0 ]; then ok "a HOME that links to the account home is given the path"; else bad "linked account home refused (rc=$rc)"; fi
 
 out="$(run "$own" 'process.stdout.write(lc.configPath());' "HIMMEL_LUNA_CONFIG_PATH=$own/.himmel/config.json")"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$own/.himmel/config.json" ]; then
     ok "a named settings path is given as named"
 else
-    bad "named settings path (rc=$rc): $out"
+    bad "a named settings path was not given as named (rc=$rc)"
 fi
 
 loose="$(grep -lE '(configPath|policyConfigPath)\(\)' "$repo"/scripts/evidence/drivers/*/*.sh 2>/dev/null | while IFS= read -r f; do
