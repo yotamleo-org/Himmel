@@ -65,7 +65,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const kept = (state: string) => own.filter((r) => r.state === state && r.body.who).map((r) => show(r, reason(r))).sort((a, b) => byOrder(a, b) || Number(!!b.why) - Number(!!a.why) || oldest(a, b));
   const dropped = own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort((a, b) => byOrder(a, b) || oldest(a, b));
   const unstarted = kept("open"), running = kept("running"), waiting = kept("waiting");
-  const faster = [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r));
+  const faster = [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r, r.state === "running" && r.body.who ? reason(r) : undefined));
   const prState = Object.fromEntries((links.prs ?? []).flatMap((p) => (p.state ? [[p.number, p.state]] : [])));
   return {
     ...(Object.keys(prState).length ? { prState } : {}),

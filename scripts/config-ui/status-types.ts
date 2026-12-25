@@ -23,7 +23,7 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
   /** Only on a point of the operator's own list: its heading there, its number, and whether it can be done now. */
   part?: string; no?: string; now?: boolean };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
-/** since = the last word on it. why is set on a dropped row: nobody has it, or it runs and its owner has been silent for hours. */
+/** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. */
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; key: string | null; since: string | null; why?: "nobody" | "silent"; ref: string; named: number[]; after: After[]; tags: string[] };
 /** What a row waits for before it can go on: a ticket, a pull request or another row. */
 export type After = { key: string } | { pr: number } | { ref: string };

@@ -189,7 +189,7 @@ export function needsLine(needs) {
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
 
-const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}]/gu, MASKED = "\u2039redacted\u203a";
+const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/gu, MASKED = "\u2039redacted\u203a";
 /** Only a whole line that shows every character it has can be copied. */
 function uncopied(command, why) {
   const line = make("div"), shown = command.replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
@@ -212,6 +212,10 @@ function stepCard(ask, owed) {
   card.dataset.ask = ask.id;
   if (owed.state === "failed") card.dataset.old = "1";
   card.append(make("h3", "", `${ask.no}. ${ask.text}`));
+  if (ask.todo.includes("``")) {
+    card.append(...uncopied(ask.todo.replaceAll("\u2424", "\n"), "This line is written with double backticks, so no part of it can be copied here. The whole line is in your own list."));
+    return card;
+  }
   ask.todo.split("`").forEach((words, i, all) => {
     if (i % 2) {
       const command = words.replaceAll("\u2424", "\n");

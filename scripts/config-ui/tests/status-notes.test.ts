@@ -235,6 +235,7 @@ test("13885: a line whose end is missing, with hidden characters or with a maske
     ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],
     ["Type `ok --one` then `echo a \u202E;x mr\u202C \u200Bdone`", "echo a <U+202E>;x mr<U+202C> <U+200B>done", "This line has hidden characters"],
     ["Type `ok --one` then `rm -r a\u00a0b\u3000c`", "rm -r a<U+00A0>b<U+3000>c", "This line has hidden characters"],
+    ["Type `ok --one` then `echo a\u034Fb`", "echo a<U+034F>b", "This line has hidden characters"],
     [`Type \`ok --one\` then \`login ${REDACTED}\``, `login ${REDACTED}`, "A secret is hidden in this line"],
     ["Type `ok --one` then `echo \u001b[2K\rdone`", "echo <U+001B>[2K<U+000D>done", "This line has hidden characters"],
   ];
@@ -244,6 +245,14 @@ test("13885: a line whose end is missing, with hidden characters or with a maske
     expect(el.all("button")).toHaveLength(1);
     expect(el.textContent).toContain(why);
   }
+});
+
+test("13885: a line in double backticks has no copy button, so that no part of it passes for the whole", () => {
+  const todo = "Type ``echo `date` > stamp`` then stop";
+  const el = card(needs({ asks: [point("a", "1", { todo })] }));
+  expect(el.all("button")).toHaveLength(0);
+  expect(el.all("code").map((c) => c.textContent)).toEqual([todo]);
+  expect(el.textContent).toContain("double backticks");
 });
 
 test("13885: only what can be done now is counted in the bar and shown in the bell", () => {

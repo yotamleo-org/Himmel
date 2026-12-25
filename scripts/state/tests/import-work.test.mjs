@@ -171,6 +171,11 @@ test('a row with a secret is left out by its number, the others are written', { 
   assert.match(r.stderr, /1 refused by the secret scan: ledger:L2/);
   assert.ok(!(r.stderr + r.stdout).includes(token));
   assert.deepEqual(s.rows('work').map((x) => x.body.src), ['ledger:L1', 'ledger:L3']);
+  s.put('ledger.jsonl', [piece('L1', { state: 'done' }), piece('L3')]);
+  s.run();
+  s.put('ledger.jsonl', [piece('L1', { next: `use ${token}` }), piece('L3')]);
+  assert.match(s.run().stderr, /1 refused by the secret scan: ledger:L1/);
+  assert.equal(s.rows('list').find((x) => x.body.text === 'ledger').body.lost, '1');
 });
 
 test('a point keeps its commands and its line breaks', () => {
@@ -187,9 +192,10 @@ test('the order of work gives its two tables, first things first', () => {
 });
 
 test('a line that cannot be read or has an unknown state is counted, and the rest is taken in', () => {
-  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': `${JSON.stringify(piece('L1'))}\n{broken\n${JSON.stringify(piece('L2', { state: 'parked' }))}` });
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': `${JSON.stringify(piece('L1'))}\n{broken\n${JSON.stringify(piece('L2', { state: 'parked' }))}\n${JSON.stringify(piece('L3', { state: 'parked', ts: 'x' }))}` });
   s.cli('enable');
   assert.equal(s.run().status, 1);
   assert.deepEqual(s.rows('work').map((r) => r.body.src), ['ledger:L1']);
-  assert.equal(s.rows('list')[0].body.lost, '2');
+  assert.equal(s.rows('list')[0].body.lost, '3');
+  assert.match(s.run().stderr, /not read in full, no row is closed: ledger/);
 });

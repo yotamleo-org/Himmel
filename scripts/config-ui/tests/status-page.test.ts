@@ -224,6 +224,12 @@ const WORK = {
 };
 const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
 
+test("13885: a silent improvement is in the answer about what is stuck, and is counted once", () => {
+  const quiet = { ...WORK.faster[0], id: "quiet", why: "silent" };
+  expect(nowWords(withWork({ dropped: [], running: [quiet], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+  expect(nowWords(withWork({ dropped: [], running: [], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+});
+
 test("13885: the first view answers three questions in sentences", () => {
   const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
   expect(nowWords(withWork({}, asks), NOW)).toEqual({
@@ -274,6 +280,20 @@ test("13885: a database that can no longer be read gives no all-clear from what 
   expect(nowWords(calm, NOW).stuck).toBe(`${lost} Nothing was stuck then.`);
   expect(nowWords(calm, NOW).now).toStartWith(`${lost} 1 piece of work is being done`);
   expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 2 pieces of work yet.`);
+});
+
+test("13885: the order of work with rows that name nobody gives no all-clear", () => {
+  expect(nowWords(withWork({ dropped: [], faster: [piece("f1", { who: "" }), piece("f2", { who: "" })] }), NOW).stuck).toBe("Nothing on the list of open work is stuck. The order of work names nobody for 2 pieces of work.");
+});
+
+test("13885: a lost database with left-out rows does not say that nothing was stuck", () => {
+  const m = withWork({ dropped: [], faster: [], lost: 2 });
+  m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
+  expect(nowWords(m, NOW).stuck).not.toContain("Nothing was stuck then.");
+});
+
+test("13885: rows that were left out give no all-clear for every piece of work", () => {
+  expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
 });
 
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {

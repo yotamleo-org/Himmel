@@ -86,3 +86,8 @@ test("a row carries the session on its ticket and its open pull requests, and a 
   const w = workOf([list("ledger", 1), row("a", "running", { where: "PROJ-7" }), row("b", "waiting", { where: "PR 8100 8102", wakes: "main:#9000" })], [], asIs, NOW, links)!;
   expect([w.running[0].busy, w.running[0].prs, w.waiting[0].busy, w.waiting[0].prs, w.waiting[0].wakes, w.offRows]).toEqual([true, [41], false, [8100, 8102], "main:#9000", [9]]);
 });
+
+test("an improvement that runs and was silent for hours is marked silent", () => {
+  const w = workOf([list("ledger", 1), row("quiet", "running", { kind: "improve", since: ago(4) }), row("lively", "running", { kind: "improve" }), row("order", "open", { kind: "improve", who: "" })], [], asIs, NOW)!;
+  expect(Object.fromEntries(w.faster.map((r) => [r.id, r.why]))).toEqual({ quiet: "silent", lively: undefined, order: undefined });
+});
