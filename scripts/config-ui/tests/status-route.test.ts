@@ -110,7 +110,7 @@ test("a Jira copy that stopped syncing is stale", async () => {
 test("with work rows in the database the answer has the work, today's merges, and exactly the operator's own list", async () => {
   const { model, ask } = boot({ db: { work: true } }), m = await model();
   expect(Object.keys(m.work!.lists)).toEqual(["ledger", "needs", "order"]);
-  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Mail the weekly report", "Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
+  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Draw the month faster", "Mail the weekly report"], ["Import events from a phone"], ["Cheaper checks"]]);
   expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Print the calendar", "nobody"]]);
   expect(m.work!.merged.map((p) => p.number)).toEqual([102, 101]);
   expect(m.asks.map((a) => [a.no, a.text, a.now])).toEqual([["1", "Swap the account", true], ["2", "Try the new command", true], ["3", "Read the short text", false]]);
@@ -182,21 +182,21 @@ function withLedger(o: Opts = {}, rows = stepRow("o1")) {
 }
 const ids = (n: Needs) => n.asks.map((a) => a.id);
 
-test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
+test("part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
   const { needs, model } = withLedger({}, stepRow("o1") + stepRow("o2", { next_action: undefined })), m = await model();
   const n = await needs();
   expect(n).toEqual({ asks: m.asks, notReady: m.notReady, notes: m.notes, owed: m.owed });
   expect([ids(n), n.notReady.map((x) => x.id), n.owed]).toEqual([["o1"], ["o2"], { state: "ok" }]);
 });
 
-test("13230: a half-written last line from the start is a failed read and no list", async () => {
+test("a half-written last line from the start is a failed read and no list", async () => {
   const { needs } = withLedger({}, `${stepRow("o1")}{"op":"add","id":"o2"`);
   const n = await needs();
   expect([ids(n), n.notReady, n.owed.state]).toEqual([[], [], "failed"]);
   expect(n.owed.reason).toBe("1 line of the owed ledger cannot be read");
 });
 
-test("13230: a half-written last line after a good read keeps the last good list and says that it failed", async () => {
+test("a half-written last line after a good read keeps the last good list and says that it failed", async () => {
   const { needs, file } = withLedger();
   expect(ids(await needs())).toEqual(["o1"]);
   writeFileSync(file, `${stepRow("o1")}${stepRow("o2")}{"op":"clo`);
@@ -204,14 +204,14 @@ test("13230: a half-written last line after a good read keeps the last good list
   expect([ids(n), n.owed.state]).toEqual([["o1"], "failed"]);
 });
 
-test("13230: a machine with no ledger says so", async () => {
+test("a machine with no ledger says so", async () => {
   const { needs, file } = withLedger();
   rmSync(file);
   const n = await needs();
   expect([ids(n), n.owed.state, typeof n.owed.reason]).toEqual([[], "absent", "string"]);
 });
 
-test("13230: without a ledger, what waits outside it is still listed as not ready", async () => {
+test("without a ledger, what waits outside it is still listed as not ready", async () => {
   const { needs, file, src } = withLedger();
   rmSync(file);
   writeFileSync(join(src!.bucket, "x-HANDOFF.md"), "## Open operator items\n\n- PROJ-4: choose the name\n");
@@ -219,13 +219,13 @@ test("13230: without a ledger, what waits outside it is still listed as not read
   expect([ids(n), n.notReady.map((i) => i.text), n.owed]).toEqual([[], ["Choose the name"], { state: "absent", reason: "there is no owed ledger on this machine" }]);
 });
 
-test("13230: places that only do not exist leave the list complete", async () => {
+test("places that only do not exist leave the list complete", async () => {
   const chief = join(scratch(), "none-chief.md");
   const { needs } = withLedger({ env: { HIMMEL_CHIEF_DOC: chief } });
   expect((await needs()).owed).toEqual({ state: "ok" });
 });
 
-test("13230: an outside read that fails as a whole marks the list, not the ledger", async () => {
+test("an outside read that fails as a whole marks the list, not the ledger", async () => {
   const { dir, ask } = boot({ sources: false, db: { absent: true } }), bucket = join(dir, "handover", "someone", "himmel");
   mkdirSync(bucket, { recursive: true });
   writeFileSync(join(bucket, "owed.jsonl"), stepRow("o1"));
@@ -233,7 +233,7 @@ test("13230: an outside read that fails as a whole marks the list, not the ledge
   expect([ids(n), n.owed]).toEqual([["o1"], { state: "ok", outsideMissing: true }]);
 });
 
-test("13230: a review ledger that cannot be read marks the list", async () => {
+test("a review ledger that cannot be read marks the list", async () => {
   const { needs, src } = withLedger();
   mkdirSync(join(src!.bucket, "specs", "designs"), { recursive: true });
   mkdirSync(join(src!.bucket, "specs", "ledgers", "spec-rounds"), { recursive: true });
@@ -241,13 +241,13 @@ test("13230: a review ledger that cannot be read marks the list", async () => {
   expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
 });
 
-test("13230: a newest HANDOFF that is not UTF-8 marks the list", async () => {
+test("a newest HANDOFF that is not UTF-8 marks the list", async () => {
   const { needs, src } = withLedger();
   writeFileSync(join(src!.bucket, "x-HANDOFF.md"), Buffer.from([0x23, 0x23, 0x20, 0xff, 0xfe, 0x0a]));
   expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
 });
 
-test("13230: the step is shown as written, with its path and without a secret", async () => {
+test("the step is shown as written, with its path and without a secret", async () => {
   const secret = "s3cr3t-value-0123456789";
   const { needs } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
   const todo = (await needs()).asks[0].todo;
@@ -255,7 +255,7 @@ test("13230: the step is shown as written, with its path and without a secret", 
   expect(todo).not.toContain(secret);
 });
 
-test("13230: a new failing pull request changes neither number", async () => {
+test("a new failing pull request changes neither number", async () => {
   const { needs, dir, clock } = withLedger(), before = await needs();
   expect(before.notes.map((n) => n.id)).not.toContain("failing-checks");
   seedGithub(dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] })]);
@@ -341,19 +341,19 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
 });
 
-test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
+test("the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
     { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
     { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6", "PROJ-8"] },
   ] });
 });
 
-test("13085: a row says nothing when the page knows no reason for it to wait", async () => {
+test("a row says nothing when the page knows no reason for it to wait", async () => {
   const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
   expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys })));
 });
 
-test("13085: a blocked row says nothing when the sessions or the database cannot be read", async () => {
+test("a blocked row says nothing when the sessions or the database cannot be read", async () => {
   for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
     expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
   }
