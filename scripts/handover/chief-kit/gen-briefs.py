@@ -2912,6 +2912,22 @@ def render_launcher(l, ctx, doc):
     return '\n'.join(lines) + '\n'
 
 
+def write_launcher(bucket, path, body):
+    flags = os.O_RDONLY | os.O_DIRECTORY
+    fd = os.open(bucket, flags)
+    try:
+        for part in os.path.relpath(os.path.dirname(path), bucket).split(os.sep):
+            sub = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = sub
+        out = os.open(os.path.basename(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755, dir_fd=fd)
+    finally:
+        os.close(fd)
+    with os.fdopen(out, 'wb') as f:
+        f.write(body)
+        os.fchmod(out, 0o755)
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--writer-keys':
         print(json.dumps(writer_keys_of_doc(sys.argv[2])))
@@ -3124,14 +3140,14 @@ def main():
         if l.get('kind') != 'rm':
             lint_brief(doc, l, a.handover_root)
         launcher = launchers[l['label']]
-        with open(launcher, 'w') as f:
-            f.write(render_launcher(l, ctx, doc))
-        os.chmod(launcher, 0o755)
+        body = render_launcher(l, ctx, doc).encode('utf-8')
+        try:
+            write_launcher(a.bucket, launcher, body)
+        except OSError as e:
+            die('launcher %s cannot be written (%s)' % (launcher, e.strerror))
         if a.manifest:
-            with open(launcher, 'rb') as f:
-                digest = hashlib.sha256(f.read()).hexdigest()
             with open(re.sub(r'\.json$', '', a.manifest) + '.launchers.sha256', 'a') as f:
-                f.write('%s  %s\n' % (digest, os.path.abspath(launcher)))
+                f.write('%s  %s\n' % (hashlib.sha256(body).hexdigest(), os.path.abspath(launcher)))
 
     if held:
         workers = [l for l in workers if l['label'] not in held]
