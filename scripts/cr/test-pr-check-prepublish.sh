@@ -2080,6 +2080,13 @@ commit "h1 restore"
     }
     wb_key_message
     wb_row "WB a key in a commit message that begins like a PDF is refused"
+    wb_same_name() {
+        wb_new && mkdir -p prepublish-texts && wb_leak > prepublish-texts/title && commit leak || return 1
+        wb_check
+        wb_refused leak-scan prepublish-texts/title:
+    }
+    wb_same_name
+    wb_row "WB a changed file with the name of a scanned text is scanned itself"
     wb_coloured() {
         git config color.ui always
         wb_leaked_beside 'plain\n'

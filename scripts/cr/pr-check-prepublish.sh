@@ -746,7 +746,7 @@ finish() {
 }
 
 scan_range() {
-    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts f p out
+    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
     local -a drop=()
     mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
     if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
@@ -762,7 +762,9 @@ scan_range() {
     while IFS= read -r p; do
         case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
     done < "$main/.leak-classes-ignore"
-    if ! { cp "$main/.leak-classes-ignore" "$scan/.leak-classes-ignore" && cp "$tmp/title" "$scan/$texts/title" && cp "$tmp/body" "$scan/$texts/body" &&
+    if ! { cp "$main/.leak-classes-ignore" "$scan/.leak-classes-ignore" &&
+        { echo "title of the change" && cat "$tmp/title"; } > "$scan/$texts/title" &&
+        { echo "text of the change" && cat "$tmp/body"; } > "$scan/$texts/body" &&
         { echo "messages in the range" && git log --format=%B "$mb..$tip"; } > "$scan/$texts/messages" &&
         git -c core.quotePath=false log --no-color --full-history -p --text --no-textconv --no-ext-diff --no-renames --diff-merges=remerge --format= "$mb..$tip" \
             -- . ${drop[@]+"${drop[@]}"} > "$tmp/patches" &&
