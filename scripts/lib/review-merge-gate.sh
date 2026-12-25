@@ -145,7 +145,7 @@ _crg_critic_states() {
     shift
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
-    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" \
+    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" RG_OWN_GO="${_CRG_OWN_GO:-}" \
     RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
@@ -224,7 +224,7 @@ const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
-const carry = rowCarry && recs.some(realGo) ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
+const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
@@ -553,9 +553,14 @@ _crg_eval() {
         done
     fi
     if [ -n "$crit" ]; then
-        local _CRG_CARRY=""
+        local _CRG_CARRY="" _CRG_OWN_GO=""
         # shellcheck disable=SC2086  # one word per slug, by construction
         states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        jg_src=$(_crg_judge_source "$owner" "$name" "$num" "$states"); jg_checked=1; _CRG_OWN_GO="$jg_src"
+        if [ -n "$_CRG_OWN_GO" ]; then
+            # shellcheck disable=SC2086  # one word per slug, by construction
+            states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        fi
         case "$states" in *$'\tnot-yet-run\t'*) _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head") ;; esac
         if [ -n "$_CRG_CARRY" ]; then
             # shellcheck disable=SC2086  # one word per slug, by construction

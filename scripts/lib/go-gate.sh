@@ -1470,16 +1470,8 @@ go_noop_carry() (
     [ -z "$sup" ] || printf '%s' "$sup"
 )
 
-# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_carry_gate() {
-    local vd="$1/$2/verdicts" f l
-    [ -e "$vd/$3/delta-noop-$5.md" ] || return 0
-    for f in "$vd/$3"/*.md; do
-        case "$f" in */delta-noop-"$5".md) continue ;; esac
-        l=$(go_verdict_line "$f") || continue
-        case "$l" in '**GO** for head `'"$5"'`'|'**GO** for head `'"$5"'`.') return 0 ;; esac
-    done
-    go_noop_carry "$vd" "$3" "$4" "$6" "$5" "$1" "$7" "${8:-}"
+    go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" || return 1
 }
 
 go_stop_file() {
