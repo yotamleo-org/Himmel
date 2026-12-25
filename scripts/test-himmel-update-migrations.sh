@@ -554,5 +554,47 @@ else
 fi
 if [ -s "$ENVLOG" ]; then assert_pass 'failed hermes: the env migration still runs'; else assert_fail 'failed hermes: the env migration did not run'; fi
 
+CTL="$TMP/stubs/himmelctl"
+REPAIRED="$TMP/drift-repaired"
+cat > "$CTL" <<EOF
+#!/usr/bin/env bash
+export STAND_CALL="\$1"
+. "$ROOT/scripts/lib/resolve-hermes-py.sh"
+resolve_hermes_py >/dev/null 2>&1 || true
+case "\$1" in
+    status)
+        if [ -e "$REPAIRED" ]; then echo '{"items":[]}'; else
+            echo '{"items":[{"id":"pre-commit-hooks","severity":"red","desired":true,"actual":"absent","detail":"x"},{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'
+        fi ;;
+    ensure) : > "$REPAIRED" ;;
+esac
+EOF
+cat > "$HSRC/.hermes/bin/hermes" <<EOF
+#!/bin/sh
+echo "\$STAND_CALL \$*" >> "$HLOG"
+exit 1
+EOF
+chmod +x "$CTL"
+export HIMMEL_DRIFT_CTL="$CTL"
+
+rm -f "$REPAIRED"
+run_update --skip hermes
+assert_eq 'skip drift: full update succeeds' 0 "$rc"
+assert_not_started 'skip drift: neither the drift read nor the repair starts hermes' "$HLOG"
+assert_contains 'skip drift: the item is repaired' 'converged pre-commit-hooks' "$out"
+assert_contains 'skip drift: the drift step says hermes is left out' 'hermes is left out of this drift read because of --skip hermes' "$out"
+if grep -Fq 'hermes-lanes' <<< "$out"; then assert_fail 'skip drift: a hermes row is still listed'; else assert_pass 'skip drift: no hermes row'; fi
+
+rm -f "$REPAIRED"
+run_update --check --skip hermes
+assert_eq 'skip drift: preview succeeds' 0 "$rc"
+assert_not_started 'skip drift: the preview starts no hermes program' "$HLOG"
+
+run_update --check
+assert_contains 'no skip drift: the preview read starts hermes' '^status ' "$(cat "$HLOG" 2>/dev/null)"
+run_update --only drift
+assert_contains 'no skip drift: the repair starts hermes' '^ensure ' "$(cat "$HLOG" 2>/dev/null)"
+unset HIMMEL_DRIFT_CTL
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

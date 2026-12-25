@@ -903,7 +903,15 @@ for (const i of r.items) {
   const bad = i.severity === "red" || i.severity === "degraded";
   const armedOff = i.id === "graphmap-cadence" && i.desired === false && i.actual === "present";
   if (bad || armedOff) console.log([i.id, armedOff ? "armed-off" : i.severity, i.desired, i.actual, String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
-}' 2>/dev/null
+}' 2>/dev/null | if skipped hermes; then sed '/^hermes-/d'; else cat; fi
+}
+
+_drift_ctl_leaving_hermes() {
+    if skipped hermes; then
+        HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY='' _drift_ctl "$@"
+    else
+        _drift_ctl "$@"
+    fi
 }
 
 _qmd_swap_held() {
@@ -937,7 +945,8 @@ report_drift() {
     if ! command -v node >/dev/null 2>&1; then
         echo "    skip: node not on PATH."; return 0
     fi
-    if json="$(_drift_ctl status --json 2>/dev/null)" && rows="$(printf '%s' "$json" | _drift_rows)"; then
+    ! skipped hermes || echo "    warn: hermes is left out of this drift read because of --skip hermes."
+    if json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && rows="$(printf '%s' "$json" | _drift_rows)"; then
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
@@ -951,9 +960,9 @@ report_drift() {
                 continue
             fi
             echo "    converging $id: himmelctl ensure --items $id --yes"
-            _drift_ctl ensure --items "$id" --yes >/dev/null 2>&1 || true
+            _drift_ctl_leaving_hermes ensure --items "$id" --yes >/dev/null 2>&1 || true
             local rejson renew
-            if rejson="$(_drift_ctl status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
+            if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
                 if grep -q "^$id	" <<< "$pending"; then
                     echo "    $id still drifted after ensure" >&2
@@ -4217,6 +4226,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
         0) ;;
         10|11)
             step plugins report_plugin_gap
+            [ -z "$UPD_SKIP" ] || print_status_table
             exit 0 ;;
         *) exit "$check_pull_rc" ;;
     esac
