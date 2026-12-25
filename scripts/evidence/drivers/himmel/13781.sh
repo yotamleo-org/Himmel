@@ -2,7 +2,7 @@
 # evidence: on a busy machine the post-merge tick runs the code graph update 30 minutes after the oldest uncovered merge, not 30 minutes after the first tick that found the load high.
 # verify: fix
 # mutate: scripts/luna/post-merge-refresh.sh::for t in ${times:-}; do
-# not-shown: the real rebuild and its repair in the graph tool, https://github.com/yotamleo-org/graphify (a stub records the call), and the keyword, arm, status and run-list changes
+# not-shown: the real rebuild and its repair, carried on a fork of https://github.com/Graphify-Labs/graphify (a stub records the call), and the keyword, arm, status and run-list changes
 set -uo pipefail
 umask 077
 
