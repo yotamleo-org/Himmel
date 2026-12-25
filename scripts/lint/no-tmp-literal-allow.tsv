@@ -75,3 +75,4 @@
 ^scripts/evidence/drivers/himmel/11581\.sh$	^# evidence:|^echo "x 100 0 0 \$\{PCT\}% /tmp"$	the claim header and the stubbed df line name the path C48 measures
 ^scripts/lib/suite-semaphore\.sh$	^    printf '/tmp/himmel-suite-semaphore-%s\.d\\n' "\$\(id -u\)"$	temporary, until no copy from before the move runs any more: the old slot folder, where a run also takes its slot so older copies share one budget
 ^scripts/vm/lib/vm-clone\.sh$	^    printf '/tmp\\n'$	temporary, until no copy from before the move runs any more: the old slot-lock location, where a run also locks its slot so older copies see it
+^scripts/cr/pr-check-offbox-keeper\.sh$	^for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do \[ ! -d "\$folder" \] \|\| shared\+=\("\$folder"\); done$	the folders the keeper clears of a run's files on the test machine; it uses none of them as scratch

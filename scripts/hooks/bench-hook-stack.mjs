@@ -110,7 +110,8 @@ export function enumerateHooks(settings) {
 export function toolNamesFor(matcher) {
   const raw = String(matcher || '').trim();
   if (!raw || raw === '*' || raw === '.*') return ['Bash'];
-  const names = raw.split('|')
+  if (raw.startsWith('^')) return ['Read'];
+  const names = raw.split('|').filter((part) => part !== '.*Bash.+' && part !== '.+Bash.*')
     .map((part) => part.trim().replace(/[^A-Za-z0-9_]/g, ''))
     .filter(Boolean);
   return names.length ? names : ['Bash'];
@@ -133,7 +134,7 @@ export function matcherMatches(matcher, tool) {
 export function chainMembers(command, projectDir) {
   const text = String(command);
   const found = /(^|\s)--chain(?=\s|$)/.exec(text);
-  if (!found) return null;
+  if (!found || /\s--each(?=\s|$)/.test(text)) return null;
   const tail = text.slice(found.index + found[0].length).split(';')[0];
   return (tail.match(/"[^"]*"|'[^']*'|\S+/g) || [])
     .map((tok) => tok.replace(/^["']|["']$/g, ''))
@@ -203,7 +204,7 @@ export function labelFor(command) {
   const parts = String(command).split(/\s+/).filter(Boolean);
   if (parts.includes('--chain')) {
     const members = parts.slice(parts.indexOf('--chain') + 1)
-      .filter((p) => !p.startsWith('--'))
+      .filter((p) => /\.sh"?;?$/.test(p) || !(p.startsWith('--') || parts.includes('--each')))
       .map((p) => p.replace(/^"|"$/g, '').split(/[\\/]/).pop());
     return `chain(${members.join('+')})`;
   }

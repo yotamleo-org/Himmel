@@ -1059,6 +1059,83 @@ else
     skip "rows (R-v1)-(R-v3), (R-v6), (R-v7), (R-v16), (R-v18) live (EVIDENCE_LIVE unset)"
 fi
 
+mkdata() {
+    local n="${1:-7}" url="${2:-https://github.com/fixture-org/fixture-repo/pull/7}" cross="${3:-false}"
+    printf '{"number":%s,"url":"%s","state":"OPEN","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$n" "$url" "$cross" "$BASE_SHA" "$HEAD_SHA" > "$SUITE/data.json"
+}
+drec() {
+    local side="$1" tk="${TK:-TEST-1}" r; shift
+    r="$HEAD_SHA"; [ "$side" = before ] && r="$BASE_SHA"
+    [ -z "${REF:-}" ] || r="$REF"
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket "$tk" --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" "$@" 2>&1)"; RC=$?
+}
+dfix() {
+    build_fixture
+    sed -i.bak 's|for g in /usr/bin/gh /usr/local/bin/gh /bin/gh; do|for g in; do|' "$FIX/scripts/evidence/record.sh"
+    rm -f "$FIX/scripts/evidence/record.sh.bak"
+    set_driver "$BOTH"
+    mkdata
+}
+reason() {
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qx "EVIDENCE-REFUSED $2" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted $2; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+}
+usage_row() {
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qi '^usage' && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+}
+dfix
+printf 'Google Compute Engine\n' > "$SUITE/machine"
+printf 'Some Other Computer\n' > "$SUITE/machine-other"
+: > "$SUITE/machine-empty"
+on=(--pr-data "$SUITE/data.json" --pin-ref HEAD --test-machine "$SUITE/machine" --no-media)
+for m in machine-other machine-empty machine-missing; do
+    outd m1; drec after --pr-data "$SUITE/data.json" --pin-ref HEAD --test-machine "$SUITE/$m" --no-media
+    reason "14011 another machine, or none that says its name, is refused before the driver starts ($m)" machine-not-rented
+    TK=TEST-2; outd m2; drec after --pr-data "$SUITE/data.json" --pin-ref HEAD --test-machine "$SUITE/$m" --no-media; TK=""
+    reason "14011 the refused machine never reads the proof script ($m)" machine-not-rented
+done
+outd m3; drec after --pr-data "$SUITE/data.json" --test-machine "$SUITE/machine" --no-media
+usage_row "14011 --test-machine without --pin-ref is a usage error"
+outd u1; drec after "${on[@]}" --test-gh "$GHF"
+usage_row "14011 the data file with --test-gh is a usage error"
+outd u2; drec after "${on[@]}" --no-sandbox
+usage_row "14011 the data file with --no-sandbox is a usage error"
+ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" "${on[@]}" 2>&1)"; RC=$?
+usage_row "14011 the data file with another mode is a usage error"
+for v in number repository fork field nojson; do
+    mkdata
+    case "$v" in
+        number) mkdata 8 ;;
+        repository) mkdata 7 https://github.com/fixture-org/fixture-other/pull/7 ;;
+        fork) mkdata 7 https://github.com/fixture-org/fixture-repo/pull/7 true ;;
+        field) printf '{"number":7,"url":"https://github.com/fixture-org/fixture-repo/pull/7","state":"OPEN","isCrossRepository":false,"headRefOid":"%s","mergeCommit":null}\n' "$HEAD_SHA" > "$SUITE/data.json" ;;
+        nojson) printf 'not json\n' > "$SUITE/data.json" ;;
+    esac
+    want=pr-metadata-unavailable; [ "$v" != fork ] || want=fork-pr
+    outd "d-$v"; drec after "${on[@]}"
+    reason "14011 data file of another number, another repository, a fork, a missing field, no JSON: refused ($v)" "$want"
+done
+mkdata
+REF="$HEAD_SHA"; outd r1; drec before "${on[@]}"
+reason "14011 before is not the file's base: ref-mismatch" ref-mismatch
+REF="$BASE_SHA"; outd r2; drec after "${on[@]}"
+reason "14011 after is not the file's head: ref-mismatch" ref-mismatch
+REF=""
+if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+    okn=0
+    for s in before after; do
+        outd "g-$s"; drec "$s" "${on[@]}"
+        if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "google"' "$OUTD/side.json" && grep -qF "\"pr_data_sha256\": \"$(sha256sum "$SUITE/data.json" | cut -d' ' -f1)\"" "$OUTD/side.json"; then okn=$((okn + 1)); fi
+    done
+    [ "$okn" -eq 2 ] && pass "14011 no gh to be found, data file given: both halves are recorded and name the machine" || bad "14011 no gh, data file given (rc=$RC, halves=$okn; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
+else
+    skip "14011 no gh to be found, data file given: both halves are recorded and name the machine (no real sandbox)"
+fi
+build_fixture
+set_driver "$BOTH"
+outd k; rec after --no-sandbox --no-media
+keys="$(node -e 'process.stdout.write(Object.keys(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))).join(" "))' "$OUTD/side.json" 2>/dev/null)"
+[ "$keys" = "schema mode side recorded_at ref driver_path driver_blob not_shown exit claim duration_ms size sandbox toolchain test stable text_hashes tools files" ] && pass "14011 without the option side.json has the same keys as before" || bad "14011 side.json keys (rc=$RC; got: $keys)"
+
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     build_fixture
     set_driver "$BOTH"

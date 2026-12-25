@@ -402,5 +402,38 @@ rm -f "$T/ledger.jsonl"; : > "$T/calls"; : > "$T/log"
 expect_rc "X2 with no readable project table the id is confirmed in the list and sent" 0 env T3_SEND_DB="$T/none.sqlite" bash "$SEND" id-a "$T/wake"
 expect_eq "X2 one list, one send" "$(lists) $(count_sends)" "1 1"
 
+echo "-- an MCP fallback goes through the escalation policy"
+export T3CODE_HOME="$T/t3home" T3_SEND_DB="$T/none.sqlite" STUB_LIST="$T/list-r1.json" HIMMEL_ESCALATION_LEDGER="$T/escalation.jsonl"
+esc_reset() { rm -f "$T/ledger.jsonl" "$T/escalation.jsonl"; : > "$T/log"; }
+esc_last() { tail -n 1 "$T/escalation.jsonl" | jq -r "$1"; }
+fb() { bash "$SEND" --mcp-fallback "$1" --caller "$2" --harness "$3" id-a "$T/$4"; }
+esc_reset
+expect_rc "E1 a chief's fallback with WRITE_STATE none sends" 0 fb none chief claude wake
+expect_eq "E1 it sent once" "$(count_sends)" 1
+expect_eq "E1 the ledger holds the Tier B row for the thread" "$(esc_last '[.threadId, .tier, .ruleId, .from, .to] | join(" ")')" "id-a B B-mcp-send-fallback mcp t3-send.sh"
+expect_rc "E2 a repeat of the same message is ALREADY_SENT" 0 fb none chief claude wake
+expect_eq "E2 it spends no second step" "$(grep -c . "$T/escalation.jsonl")" 1
+expect_rc "E2b a repeat with no caller and no harness is refused, not ALREADY_SENT, rc 7" 7 bash "$SEND" --mcp-fallback none id-a "$T/wake"
+expect_rc "E3 a second fallback on the thread asks, rc 8" 8 fb none chief claude msg
+expect_in "E3 stderr names the rule" "ask C-step-cap-spent" "$T/err"
+expect_eq "E3 nothing more was sent" "$(count_sends)" 1
+esc_reset
+expect_rc "E4 WRITE_STATE unknown asks, rc 8" 8 fb unknown chief claude wake
+expect_rc "E5 a worker is refused, rc 7" 7 fb none worker claude wake
+expect_in "E5 stderr names the rule" "fail_closed A-worker-self-escalation" "$T/err"
+expect_rc "E6 a harness without proven hooks is refused, rc 7" 7 fb none chief cursor wake
+expect_rc "E7 no caller and no harness is refused, rc 7" 7 bash "$SEND" --mcp-fallback none id-a "$T/wake"
+expect_rc "E8 a restricted corpus is refused, rc 7" 7 bash "$SEND" --mcp-fallback none --caller chief --harness claude --touches cross-project,gmail id-a "$T/wake"
+expect_eq "E8 the row names the corpus rule" "$(esc_last .ruleId)" A-restricted-corpus
+expect_rc "E9 --caller without --mcp-fallback is a usage error" 2 bash "$SEND" --caller chief id-a "$T/wake"
+expect_rc "E9 an unknown write state is a usage error" 2 fb maybe chief claude wake
+NL="$T/nolanes"; mkdir -p "$NL/scripts/t3"
+cp "$SEND" "$NL/scripts/t3/t3-send.sh"; ln -s "$REAL_ROOT/scripts/lib" "$NL/scripts/lib"; ln -s "$REAL_ROOT/scripts/hooks" "$NL/scripts/hooks"
+expect_rc "E10 a missing policy script is refused, rc 7" 7 bash "$NL/scripts/t3/t3-send.sh" --mcp-fallback none --caller chief --harness claude id-a "$T/wake"
+expect_eq "E4-E10 nothing was sent" "$(count_sends)" 0
+esc_reset
+expect_rc "E11 a plain send never asks the policy" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "E11 no ledger row" "$([ -e "$T/escalation.jsonl" ] && echo row || echo none)" none
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

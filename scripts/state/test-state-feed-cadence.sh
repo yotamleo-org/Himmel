@@ -38,8 +38,8 @@ EOF
 printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-0}"\n' "$TMP" >"$STUB/hold"
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
-mkdir -p "$TMP/root/scripts/state" && : >"$TMP/root/scripts/state/state-feed-cadence.sh"
-unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC
+mkdir -p "$TMP/root/scripts/state" && printf 'echo yes\n' >"$TMP/root/scripts/state/state-feed-cadence.sh"
+unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC STUB_PRCACHE_RC STUB_PRUNE_RC STUB_PLAN_CHECK_RC STUB_PLAN_REFRESH_RC STUB_CHECKS_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
 cat >"$STUB/worktree" <<EOF
@@ -58,6 +58,8 @@ case "\$1" in
     --refresh) exit "\${STUB_PLAN_REFRESH_RC:-0}" ;;
 esac
 EOF
+printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-0}"\n' "$TMP" >"$STUB/line-pass"
+export STATE_FEED_LINE_PASS="$STUB/line-pass"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -66,8 +68,8 @@ export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
 check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st0.out"'
-bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1
-check "arm --dry-run writes nothing" '[ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner/state-feed-cadence.sh" ] && grep -q "DRY state-feed" "$TMP/dry.out"'
+bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1; rc=$?
+check "arm --dry-run writes nothing" '[ "$rc" = 0 ] && [ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner/state-feed-cadence.sh" ] && grep -q "DRY state-feed" "$TMP/dry.out"'
 bash "$CAD" arm >"$TMP/arm0.out" 2>&1
 check "arm defaults to every 5 minutes" '[ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ] && grep -q "^\*/5 \* \* \* \* " "$TMP/tab"'
 check "the runner is executable, serialised by a lock and carries no --doc" '[ -x "$TMP/runner/state-feed-cadence.sh" ] && grep -q "flock -n" "$TMP/runner/state-feed-cadence.sh" && ! grep -q -- "--doc" "$TMP/runner/state-feed-cadence.sh"'
@@ -97,10 +99,26 @@ check "a failing feed exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "th
 : >"$TMP/hold.calls"
 STUB_OBSERVE_RC=3 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
 check "a failing feed does not stop the hold release" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/pass.calls"
+STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
+check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_STATE_RC || 0));\n' >"$STUB/state.js"
+export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"
+: >"$STUB_STATE_CALLS"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "without the switch file the feed migrates nothing" '[ ! -s "$STUB_STATE_CALLS" ]'
+: >"$STATE_FEED_MIGRATE_SWITCH"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "with the switch file the feed asks for the pending migration" '[ "$rc" = 0 ] && grep -qx "migrate pending" "$STUB_STATE_CALLS"'
+: >"$TMP/observe.args"
+STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
+rm -f "$STATE_FEED_MIGRATE_SWITCH"
 
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
 check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'
@@ -121,6 +139,16 @@ check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
 STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
 check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
+check "arm installed the station checks entry, every 15 minutes" 'grep -q "^\*/15 \* \* \* \* .*state-checks-cadence.sh.*# HIMMEL-StateChecks" "$TMP/tab"'
+bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
+check "a forced second arm does not double the checks entry" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-StateChecks" "$TMP/tab")" = 1 ]'
+bash "$CAD" status >"$TMP/st2.out" 2>&1
+check "status reads the checks entry" 'grep -q "^ARMED      HIMMEL-StateChecks (\*/15 " "$TMP/st2.out"'
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/checks.calls"\nexit "${STUB_CHECKS_RC:-0}"\n' "$TMP" >"$STUB/checks"
+STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "run-checks runs the station checks on the repo" '[ "$rc" = 0 ] && grep -q "^run --repo $TMP$" "$TMP/checks.calls"'
+STUB_CHECKS_RC=1 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "failing station checks exit 1 and raise an alert" '[ "$rc" = 1 ] && grep -q "the station checks failed" "$CADENCE_ALERT_FILE"'
 
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'
@@ -133,9 +161,16 @@ check "a commented-out entry reads not armed" 'grep -q "^not armed  HIMMEL-State
 cp "$TMP/tab.live" "$TMP/tab"
 STATE_FEED_ROOT="$TMP/empty" bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
 check "arm from a root without the script exits 2 and leaves the entry alone" '[ "$rc" = 2 ] && [ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ]'
-bash "$CAD" disarm --dry-run >/dev/null 2>&1
-check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
+check "the script answers the question arm asks" '[ "$(bash "$CAD" knows run-checks)" = yes ]'
+mkdir -p "$TMP/oldroot/scripts/state"
+printf 'echo "Usage: state-feed-cadence.sh <run|arm>" >&2\nexit 1\n' >"$TMP/oldroot/scripts/state/state-feed-cadence.sh"
+cp "$TMP/tab" "$TMP/tab.before"
+STATE_FEED_ROOT="$TMP/oldroot" bash "$CAD" arm --force >"$TMP/old.out" 2>&1; rc=$?
+check "arm refuses a checkout whose script does not know run-checks" '[ "$rc" = 2 ] && grep -q "does not know run-checks" "$TMP/old.out" && cmp -s "$TMP/tab" "$TMP/tab.before"'
+bash "$CAD" disarm --dry-run >/dev/null 2>&1; rc=$?
+check "disarm --dry-run keeps the entry" '[ "$rc" = 0 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+check "disarm removes the checks entry and its runner" '! grep -q "# HIMMEL-StateChecks" "$TMP/tab" && [ ! -e "$TMP/runner/state-checks-cadence.sh" ]'
 check "disarm removes the entry and the runner" '[ "$rc" = 0 ] && ! grep -q "# HIMMEL-StateFeed" "$TMP/tab" && [ ! -e "$TMP/runner/state-feed-cadence.sh" ]'
 bash "$CAD" disarm >"$TMP/dis1.out" 2>&1; rc=$?
 check "disarm with nothing armed is a no-op that exits 0" '[ "$rc" = 0 ] && grep -q "nothing armed" "$TMP/dis1.out"'
