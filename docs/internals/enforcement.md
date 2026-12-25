@@ -2673,7 +2673,7 @@ refuses, naming its reason:
 - 64 hops, a `status` without `PPid:`, an ancestry that ends short of pid 1, or
   a pid 1 whose `NSpid:` has more than one field.
 
-On Linux the fence also refuses before it walks, in three cases:
+Off macOS the fence also refuses before it walks, in three cases:
 
 - `/proc` is missing.
 - The process cannot read its own start-up environment or arguments.
@@ -2682,6 +2682,10 @@ On Linux the fence also refuses before it walks, in three cases:
   arguments, at `NODE_OPTIONS` now and at start-up, and at the start-up command
   line before the script name. The same flag after the script name is the
   script's own argument and passes.
+
+Each refusal names its case. For a preload, run the command again from a shell
+whose `NODE_OPTIONS` holds no preload flag, and without the flag; for a missing
+`/proc`, run it on the host.
 
 **The host reference** is `host-ns` at
 `<passwd home>/.claude/handover/bridge/host-ns`. The poller writes it at
