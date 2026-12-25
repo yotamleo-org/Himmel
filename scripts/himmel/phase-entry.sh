@@ -206,7 +206,7 @@ one_check() {
 }
 
 record_sum() {
-    jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1"
+    jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1" # read-sink-ok: the session record; the caller has checked the session id's characters
 }
 
 renew_sum() (
