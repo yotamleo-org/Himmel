@@ -3,19 +3,6 @@
 # suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
 # Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
-# refresh-graph-map.sh --name luna ...) and HIMMEL-GraphMap-Himmel (daily
-# 13:20 -> refresh-graph-map.sh --name himmel ...). Unlike pipeline-cadence
-# these runners fire a DETERMINISTIC script (bash refresh-graph-map.sh ...),
-# NOT a claude session — so there is no --settings fragment, no NUL stdin, no
-# auto-approve hook to assert.
-#
-# Strategy (hermetic — mirrors test-pipeline-cadence.sh): replace the
-# scheduler with a fake — crontab via the GRAPHMAP_CRONTAB seam (a state-file
-# crontab supporting -l and - install); point GRAPHMAP_BAT_DIR at a temp dir
-# so the runners (.sh) are inspectable; put a fake `bash` first on PATH so arm
-# resolves the stub, never the real interpreter. HOME/USERPROFILE point at the
-# temp dir so nothing touches the real user profile. The POSIX path is forced
-# with an OSTYPE override.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
