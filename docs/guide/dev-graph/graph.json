@@ -647,7 +647,7 @@
       "sources": [
         {
           "file": "docs/handover/worker-preface.md",
-          "anchor": "Failing-first, pasted, only for a bug fix, a guard row or a scan."
+          "anchor": "static scan (each failing-first, pasted)"
         }
       ],
       "pos": {

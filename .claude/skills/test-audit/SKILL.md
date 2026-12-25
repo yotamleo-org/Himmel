@@ -36,6 +36,8 @@ add it yet:
 4. Does it need a production seam (export, flag, wrapper, injection hook) that no
    production caller needs? If yes, move the test to the real boundary instead.
 
+One-off: a check that only shows your change does what you just wrote is run once and named in the PR text, not committed.
+
 Then check the test against every [junk pattern](#junk-patterns); a match fails
 the gate unless the [retention bar](#retention-bar) names the contract it
 independently guards. A test that would break under behavior-preserving

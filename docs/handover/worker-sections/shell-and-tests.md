@@ -148,9 +148,8 @@ or a migration gets as many checks as it needs.
 `scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
 confirmed defect; exit 2 is not a pass.
 
-**A test written only to steer the work** (a scaffold) is deleted before
-merge, unless it already is a row of a layer above. The PR keeps the failing
-output; the tree does not keep the scaffold.
+One-off: a check that only shows your change does what you just wrote is run once and named in the PR text, not committed.
+A test goes into the repo only if the fault can really come back, harms a user or a safety check, and nothing else catches it. A repaired bug still brings its failing test.
 
 **Every new test opens with a five-line header**, as comments: `Promise:` (one
 line), `Layer:`, `Nearest test:` (the closest existing one, and why it does not
