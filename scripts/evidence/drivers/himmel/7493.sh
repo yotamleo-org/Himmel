@@ -18,7 +18,7 @@ printf '%s\n' \
     'import vmsdk' \
     'reg = json.loads(vmsdk._REGISTRY.read_text())' \
     'reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299, "user_env": "ev_user", "pass_env": "ev_pass"}' \
-    'os.environ.update(ev_user="builder", ev_pass="made-up", ubuntu_vm_user="other", ubuntu_vm_pass="made-up",' \
+    'os.environ.update(ev_user="builder", ev_pass="made-up", ubuntu_vm_user="other", ubuntu_vm_pass="other-made-up",' \
     '                  HIMMEL_VM_AR_SOURCE_VM="customsrc", HIMMEL_VM_AR_MAX="2")' \
     'info = """name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n"""' \
     'mock.patch.object(vmsdk, "_load_registry", return_value=reg).start()' \
@@ -26,8 +26,8 @@ printf '%s\n' \
     'mock.patch.object(vmsdk.vbox, "_info", return_value=info).start()' \
     'vm = vmsdk.VM("himmel-ar-2")' \
     'print("clone of customsrc logs in as %s on port %s" % (vm.user, vm.port))' \
-    'sys.exit(0 if (vm.user, vm.port) == ("builder", 2233) else 1)' \
-    > "$tmp/drive.py"
+    'sys.exit(0 if (vm.user, vm.password, vm.port) == ("builder", "made-up", 2233) else 1)' \
+    > "$tmp/drive.py" || fail "cannot write the driver"
 
 python3 -I "$tmp/drive.py" "$repo" || fail "the clone is not described by its source VM's entry"
 
