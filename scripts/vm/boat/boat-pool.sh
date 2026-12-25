@@ -524,7 +524,7 @@ send_files() {
 }
 record_checkout() {
     boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && find . -type d -exec chmod 755 {} + && find . -type f -perm -u+x -exec chmod 755 {} + &&
-        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
         </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $1"; return 1; }
 }
 sync_difference() {

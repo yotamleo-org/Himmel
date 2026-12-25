@@ -137,6 +137,13 @@ check "none of the refusals reached the CLI" no_calls
 run -- true
 check "a gate date with a UTC offset is read on this host" rc_is 0
 
+echo "== the synced checkout is at rest =="
+new_case rest
+git config -f "$CASE/home/.gitconfig" trace2.normalTarget "$CASE/git-trace"
+run -- cat a.txt
+check "the sync commit is made" grep -q "start git .*commit" "$CASE/git-trace"
+check "the sync commit starts no clean-up beside the command" bash -c '! grep -qE "maintenance run|gc --auto" "$0"' "$CASE/git-trace"
+
 core() {
     echo "== scale-up, warm reuse and the secret fence ($SHELL_UNDER_TEST) =="
     new_case "core-$1"
