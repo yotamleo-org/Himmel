@@ -84,6 +84,7 @@ brief() {
     { printf 'ROUTE: build\n\n# ABC-1 a ticket\n\n'; printf '%s\n' "$@"; } > "$f"
     echo "$f"
 }
+export HIMMEL_DENIAL_ACK_DIR="$T/no-acks"
 run() { out="$("$@" 2>&1)"; rc=$?; }
 
 b="$(brief clean '> **Writes:** scripts/t3/x.sh')"

@@ -64,7 +64,7 @@ cat > "$ARM_STUB" <<'EOF'
 #!/usr/bin/env bash
 flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
 { printf 'thread=%s\nflag=%s\n' "$1" "$flag"; cat "$2"; } > "$ARM_ARGS_FILE"
-[ -z "${ARM_STUB_OUT:-}" ] || echo "$ARM_STUB_OUT"
+echo "${ARM_STUB_OUT-sent $1 (chief)}"
 exit "${ARM_STUB_RC:-0}"
 EOF
 THREAD_STUB="$TMP/thread-stub.sh"
@@ -133,6 +133,11 @@ assert_rc "T10b no registered chief thread maps to rc 6" 6 "$rc"
 out=$(THREAD_TWO=1 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T10c two chiefs for one handover map to rc 6" 6 "$rc"
 assert_not_contains "T10d and the primary chief is not sent it instead" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
+
+out=$(ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10e a silent success of the sender is not reported as sent" 6 "$rc"
+out=$(ARM_STUB_RC=137 ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
+assert_contains "T10f a killed sender reads may have been sent" "may have been sent" "$(cat "$TMP/err")"
 
 out=$(ARM_STUB_RC=2 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T11 send failure maps to rc 6" 6 "$rc"

@@ -53,6 +53,7 @@ cat > "$w/send" <<EOF
 #!/bin/sh
 echo "\$1 \$2" >> "$w/sent"
 if [ -e "$w/settled" ]; then exit 6; fi
+echo "sent \$2 (chief)"
 EOF
 printf '#!/bin/sh\necho thr-chief\n' > "$w/thread"
 printf '#!/bin/sh\necho SKIPPED-BANK\n' > "$w/spent"

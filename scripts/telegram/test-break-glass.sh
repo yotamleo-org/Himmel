@@ -87,6 +87,7 @@ cat > "$TMP/bin/sendstub" <<'EOF'
 #!/usr/bin/env bash
 flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
 { echo "flag=$flag"; echo "thread=$1"; echo "msg=$(cat "$2")"; echo "other=${OTHER_GUARD_OK:-unset}"; echo "token=${TELEGRAM_BOT_TOKEN:-unset}"; echo "bypass=${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-unset}"; } > "$SEND_REC"
+[ "${SEND_RC:-0}" != 0 ] || echo "${SEND_OUT-sent $1 (chief)}"
 exit "${SEND_RC:-0}"
 EOF
 cat > "$TMP/bin/chiefstub" <<'EOF'
@@ -382,6 +383,8 @@ assert_contains "K5d the answer names the thread and doc" "woke chief thread thr
 THREAD_NONE=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5e no registered chief thread is refused" 23 "$?"
 assert_not_contains "K5e2 and no successor is made" "args=next" "$(cat "$RECORD")"
 THREAD_PRIMARY_ONLY=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5f the primary chief is not woken in place of the named one" 23 "$?"
+SEND_OUT="" bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5g a silent success of the sender is not reported as woken" 23 "$?"
+assert_contains "K5h and it says how to deliver the successor doc" "send /arm /handovers/successor-chief.md" "$(cat "$TMP/err")"
 bg relaunch-chief - - >/dev/null
 assert_contains "K6 the default name is console" "--name console" "$(cat "$RECORD")"
 bg relaunch-chief 'Bad;Name' - >/dev/null; assert_rc "K7 a bad chief name is bad input" 1 "$?"

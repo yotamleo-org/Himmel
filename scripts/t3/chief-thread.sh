@@ -7,6 +7,7 @@ FILE="$CP_DIR/chief-target.json"
 name="" doc=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || { echo "usage: chief-thread.sh [--name <chief>] [--doc <doc>]" >&2; exit 2; }
+    [ -n "$2" ] || { echo "chief-thread: an empty value for $1" >&2; exit 2; }
     case "$1" in
         --name) name="$2" ;;
         --doc) doc="$2" ;;
