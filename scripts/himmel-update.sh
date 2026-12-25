@@ -1588,6 +1588,7 @@ STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
 UPD_SKIP=""
+UPD_DRIFT_RAN=""
 skipped() { case " $UPD_SKIP " in *" $1 "*) return 0 ;; esac; return 1; }
 step() {
     local name="$1"
@@ -1596,8 +1597,8 @@ step() {
     "$@"
 }
 
-update_pull() {
-    local before after autostash="" channel floor_rc=0
+pull_floor_gate() {
+    local floor_rc=0
     chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
     case "$floor_rc" in
         1|2)
@@ -1605,6 +1606,11 @@ update_pull() {
             STATUS_pull="failed"; DETAIL_pull="Claude Code ${CHAIN_FLOOR_SEEN:-with an unreadable version} is below $CHAIN_MIN_CLAUDE"
             return 1 ;;
     esac
+}
+
+update_pull() {
+    local before after autostash="" channel
+    pull_floor_gate || return 1
     if ! channel=$(_resolve_update_channel); then
         STATUS_pull="failed"; DETAIL_pull="could not resolve update channel — see the message above"
         return 1
@@ -2291,7 +2297,7 @@ print_status_table() {
             hermes)        status="$STATUS_hermes";        detail="$DETAIL_hermes" ;;
             luna_template) status="$STATUS_luna_template"; detail="$DETAIL_luna_template" ;;
         esac
-        if skipped "$id"; then status="left out"; detail="asked for with --skip"; fi
+        if skipped "$id" && [ "$status" != failed ]; then status="left out"; detail="asked for with --skip"; fi
         printf '    %-14s %-14s %s\n' "$id" "$status" "$detail"
     done <<EOF
 pull
@@ -2307,6 +2313,9 @@ EOF
             pull|marketplace|jira_cli|qmd_fork|hermes|luna_template) continue ;;
             plugins) why="report left out with --skip; plugins are still installed and updated" ;;
             plugin-refresh) why="refresh left out with --skip; installed plugins are still updated" ;;
+            drift-check)
+                why="asked for with --skip"
+                [ -z "$UPD_DRIFT_RAN" ] || why="read-only pass of --check left out with --skip; the drift repair still ran" ;;
             *) why="asked for with --skip" ;;
         esac
         printf '    %-14s %-14s %s\n' "$left" "left out" "$why"
@@ -4290,6 +4299,8 @@ if ! skipped pull; then
     if ! update_pull; then
         chain_rc=1
     fi
+elif ! pull_floor_gate; then
+    chain_rc=1
 fi
 
 if [ "$chain_rc" -eq 0 ] && ! skipped marketplace; then
@@ -4429,7 +4440,8 @@ report_guardrail_block
 report_dependency_readiness
 ensure_bus_state_dirs
 report_qmd_daemon_restart
-skipped drift-check || step drift report_drift apply
+skipped drift || UPD_DRIFT_RAN=1
+step drift report_drift apply
 step agy_profiles sync_agy_profiles || true
 step t3_providers sync_t3_providers || true
 step harness_links sync_harness_links || true

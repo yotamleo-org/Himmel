@@ -507,6 +507,7 @@ assert_not_started() {
     if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started with $(cat "$2")"; fi
 }
 hbefore="$(hermes_tree)"
+if [ -n "$hbefore" ]; then assert_pass 'skip: the stand-in hermes tree was read'; else assert_fail 'skip: the stand-in hermes tree read is empty'; fi
 
 run_update --skip hermes,nosuch
 assert_eq 'skip: an unknown name is a usage error' 2 "$rc"
@@ -522,6 +523,7 @@ run_update --check --skip env_migration
 assert_eq 'skip: preview succeeds' 0 "$rc"
 assert_not_started 'skip: the preview starts no env migration' "$ENVLOG"
 assert_left_out env_migration
+if grep -Fq '==> .env migration' <<< "$out"; then assert_fail 'skip: the preview still shows the env migration'; else assert_pass 'skip: the preview does not show the env migration'; fi
 
 run_update --check --skip plugins,plugin-refresh
 assert_contains 'skip: the plugins row says plugins are still installed and updated' 'plugins  *left out  *report left out with --skip; plugins are still installed and updated' "$out"
@@ -529,12 +531,21 @@ assert_contains 'skip: the plugin-refresh row says installed plugins are still u
 
 run_update --skip hermes,env_migration
 assert_eq 'skip: full update succeeds' 0 "$rc"
+assert_contains 'skip: the marketplace step is attempted' 'claude plugin marketplace update himmel' "$out"
 assert_eq 'skip: hermes is byte-identical' "$hbefore" "$(hermes_tree)"
 assert_not_started 'skip: no hermes program is started' "$HLOG"
 assert_not_started 'skip: the full update starts no env migration' "$ENVLOG"
 assert_left_out hermes
 assert_left_out env_migration
 if grep -Fq 'was pulled + reinstalled' <<< "$out"; then assert_fail 'skip: the end text still says hermes was pulled'; else assert_pass 'skip: the end text does not say hermes was pulled'; fi
+
+printf '#!/bin/sh\necho "0.0.1 (Claude Code)"\n' > "$TMP/old-claude"
+chmod +x "$TMP/old-claude"
+HIMMEL_UPDATE_CLAUDE_BIN="$TMP/old-claude" run_update --skip pull
+assert_eq 'skip pull below the floor: the update ends with an error' 1 "$rc"
+assert_contains 'skip pull below the floor: the version is named' 'nothing was pulled. Claude Code 0.0.1 is too old' "$out"
+assert_contains 'skip pull below the floor: the pull row says failed' 'pull  *failed' "$out"
+if grep -Fq 'claude plugin marketplace update himmel' <<< "$out"; then assert_fail 'skip pull below the floor: the marketplace step was attempted'; else assert_pass 'skip pull below the floor: the marketplace step is not attempted'; fi
 
 hhead="$(git -C "$HSRC" rev-parse HEAD)"
 run_update
@@ -588,6 +599,12 @@ assert_not_started 'skip drift: neither the drift read nor the repair starts her
 assert_contains 'skip drift: the item is repaired' 'converged pre-commit-hooks' "$out"
 assert_contains 'skip drift: the drift step says hermes is left out' 'hermes is left out of this drift read because of --skip hermes' "$out"
 if grep -Fq 'hermes-lanes' <<< "$out"; then assert_fail 'skip drift: a hermes row is still listed'; else assert_pass 'skip drift: no hermes row'; fi
+
+rm -f "$REPAIRED"
+run_update --skip drift-check
+assert_eq 'skip drift-check: full update succeeds' 0 "$rc"
+assert_contains 'skip drift-check: the drift repair still runs' 'converged pre-commit-hooks' "$out"
+assert_contains 'skip drift-check: the row says the repair ran' 'drift-check  *left out  *read-only pass of --check left out with --skip; the drift repair still ran' "$out"
 
 rm -f "$REPAIRED"
 run_update --check --skip hermes

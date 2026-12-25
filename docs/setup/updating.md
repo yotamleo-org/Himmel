@@ -864,8 +864,10 @@ status table shows each one as `left out`. An unknown name ends with exit 2
 before anything runs. With `hermes` on the list, the installer drift step also
 leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
-says so. Steps without a name (among them the plugin install and
-update pass, the codex sync and the cron runner migration) always run.
+says so. `drift-check` names the read-only pass of `--check`; in a full update
+the drift repair follows `drift` only. Steps without a name (among them the
+plugin install and update pass and the codex sync) cannot be left out; the cron
+runner migration runs only if the chain succeeded.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.
