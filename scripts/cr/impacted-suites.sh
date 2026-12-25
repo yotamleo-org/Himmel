@@ -2122,7 +2122,8 @@ fast_local_class() {
         trap '[ "$?" -eq 0 ] || printf "FAST-LOCAL UNAVAILABLE (classifier: %s)\n" "$why" >&2; rm -rf "$dir"' EXIT
         over() { [ "$1" -ne 124 ] || why="$why: over the time limit of ${FL_SETUP}s at merge base $mb"; exit 2; }
         git archive "$mb" -- scripts/ci/impacted-selection.sh scripts/handover/suite-coverage.sh scripts/ci/run-shell-tests.sh scripts/lib/timeout-bin.sh | tar -x -C "$dir" || exit 2
-        [ -r "$dir/scripts/lib/timeout-bin.sh" ] && . "$dir/scripts/lib/timeout-bin.sh" || exit 2
+        why='looking for GNU timeout'
+        [ -r "$dir/scripts/lib/timeout-bin.sh" ] && ."$dir/scripts/lib/timeout-bin.sh" || exit 2
         [ -n "${_TIMEOUT_BIN:-}" ] || { echo "FAST-LOCAL UNAVAILABLE (bounded classifier needs GNU timeout)" >&2; exit 2; }
         why='suite selection, impacted-selection.sh'
         env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || over $?
@@ -3165,6 +3166,7 @@ fl_fast_local() {
                     done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
                     if [ -s "$work/fl.p3" ]; then
                         local refusal
+                        fl_step='preparing the merge base worktree for P3'
                         refusal=$(fl_base_refusal)
                         if [ -z "$refusal" ] && git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
                             fl_step='P3, the red suites on the merge base'
@@ -3181,10 +3183,11 @@ fl_fast_local() {
             fi
         fi
     fi
-    fl_step='writing the record and reading the results'
+    fl_step='writing the record'
     if ! fl_tree_clean; then fl_status=invalid; fl_reason="$fl_dirty_reason"; rc=2; fi
     fl_write_record || return 2
     fl_summary "$fl_rec"
+    fl_step='reading the results, the rows and summary above say why'
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
     fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
     fl_cleanup

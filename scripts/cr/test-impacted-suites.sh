@@ -2730,6 +2730,7 @@ flr_header() {
 flr_case reds
 flr_run
 if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
+if grepq "$out" -F 'at step: reading the results'; then pass 'FLW3 a red suite is named as a result, not as a failed step'; else fail "FLW3 out=$out"; fi
 flr_row a 'fail[[:space:]]+base-pass' 'FL3a first confirmed red'
 flr_row b 'fail[[:space:]]+base-pass' 'FL3a second confirmed red'
 flr_row c pass 'FL3a later suite still ran'
