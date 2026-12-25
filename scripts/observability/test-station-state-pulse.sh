@@ -462,5 +462,10 @@ behind "BEHIND:plugins"; contains "35 an old attempt is retried" "$calls" "sync 
 echo garbage > "$PULSE_STATE_DIR/state-pulse-retry"
 behind "BEHIND:plugins"; contains "35 a damaged retry record runs as before" "$calls" "sync --heal"
 rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"
+behind "BEHIND:plugins"; behind "BEHIND:plugins"
+mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "35 tries with no chief doc do not hold back the first heal" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -128,10 +128,12 @@ heal_refresh() {
 }
 
 behind_reason() {
+    local why=""
     case "$1" in
         *pending*) ;;
-        BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | paste -sd, - ;;
+        BEHIND:*) why="$(printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | paste -sd, -)" ;;
     esac
+    [ -z "$why" ] || printf '%s%s\n' "$why" "${2:+ chief}"
 }
 
 retry_held() {
@@ -144,7 +146,7 @@ retry_held() {
 
 retry_note() {
     local ts n why new
-    new="$(behind_reason "$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)")"
+    new="$(behind_reason "$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)" "$1")"
     if [ -z "$new" ]; then rm -f "$STATE_DIR/state-pulse-retry"; return 0; fi
     read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || { n=0; why=""; }
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
@@ -164,7 +166,7 @@ step_station() {
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
     [ "$cur" != ok ] || rm -f "$STATE_DIR/state-pulse-retry"
-    ! retry_held "$(behind_reason "$cur")" || held=1
+    ! retry_held "$(behind_reason "$cur" "$bucket")" || held=1
     if [ "$behind" -gt 0 ] && [ "$held" -eq 0 ]; then
         if [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
@@ -192,7 +194,7 @@ step_station() {
                 ;;
             *) step_skip station_sync "origin-main-unchanged" ;;
         esac
-        [ "$tried" -eq 0 ] || retry_note
+        [ "$tried" -eq 0 ] || retry_note "$bucket"
         return 0
     fi
     out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
@@ -200,7 +202,7 @@ step_station() {
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
-    retry_note
+    retry_note "$bucket"
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
