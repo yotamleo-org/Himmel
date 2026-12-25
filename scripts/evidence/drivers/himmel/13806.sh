@@ -8,6 +8,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export HIMMEL_SECRETS_KEYRING=off
 repo="$(pwd)"
 [ -f scripts/observability/station-state-pulse.sh ] || fail "no station pulse at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-13806.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
@@ -61,7 +62,7 @@ done
 
 echo "2. one status sweep over 250 live ticket keys"
 out="$(PATH="$w/bin:$PATH" JIRA_PROJECT_KEY=ACME TICKET_STATUS_STATE_DIR="$w/sweepstate" WORKER_SESSION_JIRA_CLI="$w/jira.sh" \
-    GH_READ_ENV_ROOT="$w/home" HIMMEL_SECRETS_KEYRING=off bash scripts/handover/chief-kit/status-sweep.sh --repo acme/demo 2>&1)"
+    GH_READ_ENV_ROOT="$w/home" bash scripts/handover/chief-kit/status-sweep.sh --repo acme/demo 2>&1)"
 asked="$(sort -u "$w/asked" | wc -l | tr -d ' ')"
 printf '%s\n' "$out" | grep '^status-sweep:'
 echo "   keys asked: $asked of 250"
