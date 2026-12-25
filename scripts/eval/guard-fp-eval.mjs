@@ -153,7 +153,7 @@ function failReason(e) {
   const lines = String(e.stderr ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
   const line = lines.findLast((l) => /\brefused\b/.test(l)) ?? lines.at(-1) ?? String(e.message).split('\n')[0];
   return line
-    .replace(/(?:\b(?:Bearer|Basic)\s|(?:password|passwd|secret|token|api[_-]?key)["']?\s*[=:]).*/i, '<token>')
+    .replace(/(?:\b(?:Bearer|Basic)\s|(?:password|passwd|secret|token|api[_-]?key|cookie|session[_-]?id)["']?\s*[=:]).*/i, '<token>')
     .replace(/\beyJ[\w-]*\.[\w-]+\.[\w-]+|\bAKIA[0-9A-Z]{16}\b/g, '<token>')
     .replace(/\S*[/\\]\S*/g, '<path>')
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[a-z]-)\S+|[A-Za-z0-9_+=-]{32,}/g, '<token>')

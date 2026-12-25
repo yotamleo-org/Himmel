@@ -115,11 +115,11 @@ chmod +x "$STUB/jira-shapes"
 SHAPES_OUT=""
 for shape in 'Bearer made-up-bearer' 'password=made-up-pw' 'api_key: made-up-key' '{"access_token": "made-up-at"}' \
     'password="made-up two words"' '"passwd": "made\"up-tail"' "secret='made-up lit-tail\\'" \
-    'eyJmYWtl.eyJmYWtl.c2ln' 'AKIAMADEUPMADEUP0000'; do
+    'eyJmYWtl.eyJmYWtl.c2ln' 'AKIAMADEUPMADEUP0000' 'Set-Cookie: JSESSIONID=made-up-sess'; do
     SHAPES_OUT="$SHAPES_OUT$(SHAPE="$shape" GUARD_FP_JIRA="$STUB/jira-shapes" run "$TMP/dirty" 2>&1)"$'\n'
 done
 export SHAPES_OUT
-check "short secret shapes are removed from a logged reason too" '[ "$(grep -c "FAIL .*REASON-shapes .*<token>" <<<"$SHAPES_OUT")" -ge 9 ] && ! grep -Eq "made-up|two words|up-tail|lit-tail|eyJmYWtl|AKIAMADE" <<<"$SHAPES_OUT"'
+check "short secret shapes are removed from a logged reason too" '[ "$(grep -c "FAIL .*REASON-shapes .*<token>" <<<"$SHAPES_OUT")" -ge 10 ] && ! grep -Eq "made-up|two words|up-tail|lit-tail|eyJmYWtl|AKIAMADE" <<<"$SHAPES_OUT"'
 WHY_OUT=""
 for on in list create comment; do WHY_OUT="$WHY_OUT$(WHY_ON=$on GUARD_FP_JIRA="$STUB/jira-why" run "$TMP/dirty" 2>&1)"$'\n'; done
 check "a refused list, create or comment logs the reason without a path or token" 'grep -q "FAIL noisy-guard.sh: .*REASON-list" <<<"$WHY_OUT" && grep -q "FAIL create: .*REASON-create" <<<"$WHY_OUT" && grep -q "FAIL comment on TST-123: .*REASON-comment" <<<"$WHY_OUT" && ! grep -q "/srv/" <<<"$WHY_OUT" && ! grep -q "ghp_" <<<"$WHY_OUT"'
