@@ -3117,8 +3117,7 @@ fl_fast_local() {
             fl_lock_outcome=reused
             fl_summary "$work/fl.record"
             rc=0
-            fl_step='reading the results, the rows and summary above say why'
-            fl_result_rc "$work/fl.cached" || rc=$?
+            fl_step='reading the results, the rows and summary above say why'; fl_result_rc "$work/fl.cached" || rc=$?
             rmdir "$fl_run_dir" || :
             fl_cleanup
             trap - EXIT
