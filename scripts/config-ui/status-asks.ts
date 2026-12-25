@@ -41,7 +41,7 @@ export function liveRows(rows: LedgerRow[], closed: (key: string) => boolean): {
     const source = typeof r.source_id === "string" ? r.source_id : null;
     const causes = [keyOf(r.key), keyOf(source), keyOf(names.get(source ?? "")?.key)].filter((k) => k !== null);
     const answerers = rows.filter((a) => names.get(String(a.answers))?.id === r.id).map((a) => keyOf(a.key)).filter((k) => k !== null);
-    if (causes.some(closed) || (answerers.length > 0 && answerers.every(closed))) return false;
+    if (causes.some(closed) || (!causes.length && answerers.length > 0 && answerers.every(closed))) return false;
     if (causes.length || source !== null || r.answers != null || answered.has(r.id)) return true;
     noCause.push(r.id);
     return false;

@@ -308,7 +308,7 @@ test("13824: the time of the last change stays while the answer is the same", as
   clock.ahead += 61_000;
   const two = await model() as Changed;
   expect(two.generatedAt).not.toBe(one.generatedAt);
-  expect(two.changedAt).toBe(one.changedAt);
+  expect([one.changedAt, two.changedAt]).toEqual([one.generatedAt, one.generatedAt]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
