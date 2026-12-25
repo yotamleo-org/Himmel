@@ -17,7 +17,7 @@ mkdir -p "$HOME"
 unset HIMMEL_BUS_NAME HIMMEL_TICKET HIMMEL_LANE HIMMEL_MODEL
 
 # shellcheck disable=SC2016
-cmd="$(grep -o '`bash [^`]*report-fault\.sh [^`]*`' "$preface" | tr -d '`')"
+cmd="$(grep -o '`bash [^`]*report-fault\.sh[^`]*`' "$preface" | tr -d '`')"
 [ -n "$cmd" ] || fail "the worker preface gives no report-fault.sh command"
 echo "1. the preface gives: ${cmd#*chief-kit/}"
 
@@ -33,6 +33,7 @@ export HIMMEL_AGENT_FAULTS_FILE="$w/faults.jsonl"
 IFS='|' read -r -a kinds <<<"$list"
 for k in "${kinds[@]}"; do
     bash -c "${run/KIND/$k}" || fail "the command from the preface was refused for kind $k"
+    [ "$(grep -c "\"ticket\":\"PROJ-9001\",\"kind\":\"$k\"" "$HIMMEL_AGENT_FAULTS_FILE")" = 1 ] || fail "no row of kind $k"
 done
 rows="$(grep -c '"ticket":"PROJ-9001"' "$HIMMEL_AGENT_FAULTS_FILE")"
 echo "2. rows written for the ticket: $rows"

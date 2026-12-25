@@ -83,7 +83,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
   **The cwd persists: never `cd` into the primary** (absolute paths, `git -C <primary>`,
   Write): `worker-sections/shell-and-tests.md`. [prose]
 - **Log faults** (decline, guard stop, broken tool):
-  `bash /absolute/repo/scripts/handover/chief-kit/report-fault.sh --kind <env|credential|tool-silent|guard-fp|safety-refusal> --surface <name> --summary "<line>" --ticket <your ticket>`
+  `bash "/absolute/repo/scripts/handover/chief-kit/report-fault.sh" --kind <env|credential|tool-silent|guard-fp|safety-refusal> --surface <name> --summary "<line>" --ticket <your ticket>`
   (`guard-fp`: a guard stop). [prose]
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. Never retry a denied `gh pr create` /
