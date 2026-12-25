@@ -3387,6 +3387,13 @@ rm -rf "$c123_t/home/.himmel"
 c123_rules_case "a block without a record is no choice -> INFO, no WARN" INFO 'it is in ~/\.claude/CLAUDE\.md and not in ~/\.codex/AGENTS\.md$' '^WARN'
 mkdir -p "$c123_t/home/.himmel"; printf 'torn\n' > "$c123_t/home/.himmel/provenance.jsonl"
 c123_rules_case "a record that cannot be read -> INFO, no WARN" INFO 'the install record could not be read' '^WARN'
+if [ "$(id -u)" = 0 ]; then
+    pass "C123 rules: closed record folder -> skipped as root (chmod does not block root)"
+else
+    chmod 000 "$c123_t/home/.himmel"
+    c123_rules_case "a record folder that cannot be entered -> unread, never 'no record'" INFO 'the install record could not be read' '^WARN|no install record says'
+    chmod 700 "$c123_t/home/.himmel"
+fi
 rm -rf "$c123_t"
 
 c124_t="$(mktemp -d "$SUITE_HOME/c124.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

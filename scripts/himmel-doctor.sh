@@ -5873,7 +5873,10 @@ _c123_rules_scan() (
     # shellcheck source=scripts/t3/harness-setup.sh
     . "$REPO_ROOT/scripts/t3/harness-setup.sh" || exit 1
     ledger="$(prov_ledger_path)" || exit 1
-    if [ ! -e "$ledger" ]; then
+    out="${ledger%/*}"
+    if [ -d "$out" ] && [ ! -x "$out" ]; then
+        printf 'choice\tunread\n'
+    elif [ ! -e "$ledger" ]; then
         printf 'choice\tnone\n'
     elif [ ! -f "$ledger" ] || [ ! -r "$ledger" ]; then
         printf 'choice\tunread\n'
