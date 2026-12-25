@@ -1245,6 +1245,7 @@ C remote-window-hour 219
 C remote-window-day 877
 ROWS
     done
+    paid100_case b8-own B
     fake '.maxActiveSandboxes = 3 | .activeSandboxes = 3'
     own_pool own
     refused "b8: Boat's own machine limit" active-cap
