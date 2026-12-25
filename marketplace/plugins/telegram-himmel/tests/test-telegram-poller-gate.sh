@@ -15,8 +15,10 @@ if [ ! -d "$HERE/node_modules" ]; then
     # shellcheck source=../../../../scripts/lib/suite-refuse.sh
     # shellcheck disable=SC1091
     . "$HERE/../../../scripts/lib/suite-refuse.sh"
-    if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" curl -sSf -o /dev/null --max-time 20 https://registry.npmjs.org/; then exit 0; fi
     printf '%s\n' "$out" | tail -n 20
+    # shellcheck disable=SC2329
+    fetch_was_reachable() { ! grep -qE 'ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ENETUNREACH' <<<"$out" || grep -q 'frozen' <<<"$out"; }
+    if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" fetch_was_reachable; then exit 0; fi
     echo "FAIL: bun install of the plugin deps failed"
     exit 1
   fi

@@ -304,7 +304,7 @@ else
     CHILD=$!
     wait "$CHILD" || RC=$?
 fi
-if [ "$LABEL" = "suite" ]; then
+if [ "$LABEL" = "suite" ] && { [ "$RC" -ne 0 ] || ! grep -q '^SKIP: NO VERDICT: ' "$LOG"; }; then
     LEDGER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci/suite-ledger.sh"
     # shellcheck source=ci/suite-ledger.sh
     # shellcheck disable=SC1091
