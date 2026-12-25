@@ -51,7 +51,7 @@ cd "$W" || exit 1
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/testlib-fixture-root-guard.sh"
 export FRG_CHECK_HOME=1
-unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON DEDUPE_PLUGIN_INSTALLS_BIN
+unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON DEDUPE_PLUGIN_INSTALLS_BIN T3_USERDATA T3CODE_HOME
 export HANDOVER_DIR="$W/handovers"; mkdir -p "$HANDOVER_DIR/u/p"
 PROJECTS="$W/projects"; mkdir -p "$PROJECTS/-x"
 
@@ -924,6 +924,141 @@ check "11433q4: prune=gone" "$(rec_field "$S" N1 prune)" "gone"
 absent "11433q4: the tree is gone" "$wt"
 check "11433q4: the branch is kept" "$(g "$R" rev-parse --verify -q refs/heads/fix/gone)" "$tip"
 lacks "11433q4: no partway failure is printed" "$(sweep_out)" "FAILED PARTWAY"
+reset_logs
+
+echo "ROW: 13521 the sweep removes no tree a T3 thread owns or that holds ignored user files"
+reset_logs
+R="$W/repo-own"; S="$W/state-own"; DD="$W/docs-own"; mk_repo "$R" owner/repo
+printf 'secret-notes/\nnode_modules/\n__pycache__/\ndist/\n' >> "$R/.git/info/exclude"
+mkdir -p "$HOME/.t3/worktrees/proj"
+merged_rec() {
+    local k="$1" wt="$2" tip
+    g "$R" worktree add -q "$wt" -b "own$k" "$BASE" >/dev/null 2>&1
+    tip=$(wt_commit "$wt" "own$k.txt" "own $k")
+    squash_main "$R" "own$k" "feat: own $k (#$((600 + k)))"
+    list_row owner/repo owner/repo "own$k" merged "$tip"
+    mk_doc "$DD/ACME-9-N$k-own-2026-11-10.md" "$wt" "$((600 + k))" "$tip"
+    mk_rec "$S" "$k" "$DD/ACME-9-N$k-own-2026-11-10.md" "$wt" "$R"
+}
+C="$R/.claude/worktrees"
+merged_rec 1 "$C/notes"; mkdir -p "$C/notes/secret-notes"; echo n > "$C/notes/secret-notes/n.txt"
+merged_rec 2 "$C/built"
+for d in node_modules/p __pycache__ .claude/logs; do mkdir -p "$C/built/$d"; echo n > "$C/built/$d/f"; done
+merged_rec 3 "$C/idle"
+merged_rec 4 "$HOME/.t3/worktrees/proj/idle2"
+merged_rec 5 "$C/settled"
+merged_rec 6 "$C/archived"
+merged_rec 7 "$C/free"
+merged_rec 8 "$C/dist"; mkdir -p "$C/dist/dist"; echo n > "$C/dist/dist/f"
+ln -s "$C/idle" "$W/idle-link"
+mkdir -p "$W/t3ud"
+python3 -I - "$W/t3ud/statev2.sqlite" "$W/idle-link" "$HOME/.t3/worktrees/proj/idle2" "$C/settled" "$C/archived" <<'PY'
+import json, sqlite3, sys
+db, idle, idle2, settled, archived = sys.argv[1:]
+con = sqlite3.connect(db)
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for tid, arch, path, extra in (("t-idle", None, idle, {"settledOverride": "active"}), ("t-idle2", None, idle2, {}),
+                               ("t-settled", None, settled, {"settledOverride": "settled"}), ("t-archived", "x", archived, {})):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,?)", (tid, arch, json.dumps(dict(extra, worktreePath=path))))
+con.commit()
+PY
+export T3_USERDATA="$W/t3ud"
+rc=0; run_sweep "$S" || rc=$?
+check "13521: the drain returns 0" "$rc" "0"
+exists "13521: ignored notes stay" "$C/notes/secret-notes/n.txt"
+check "13521: the record names the first file" "$(rec_where "$S" N1)/$(rec_field "$S" N1 prune)" "done/kept:ignored files that may be user data, first: secret-notes/"
+contains "13521: the log names the worktree and the file" "$(sweep_out)" "kept $C/notes: ignored files that may be user data, first: secret-notes/"
+absent "13521: ignored files on the harmless list only: removed" "$C/built"
+exists "13521: an idle thread's tree under .claude/worktrees stays" "$C/idle"
+check "13521: the record names the thread, matched through a symlink" "$(rec_field "$S" N3 prune)" "kept:owned by T3 thread t-idle"
+[ "$(uname -s)" = Darwin ] || exists "13521: an idle thread's tree under .t3/worktrees stays" "$HOME/.t3/worktrees/proj/idle2"
+[ "$(uname -s)" = Darwin ] || check "13521: the record names that thread" "$(rec_field "$S" N4 prune)" "kept:owned by T3 thread t-idle2"
+absent "13521: a settled thread owns nothing" "$C/settled"
+absent "13521: an archived thread owns nothing" "$C/archived"
+absent "13521: a finished clean tree without a thread is removed" "$C/free"
+exists "13521: a built dist folder keeps the tree (known cost)" "$C/dist"
+check "13521: the record of a built tree names the folder" "$(rec_where "$S" N8)/$(rec_field "$S" N8 prune)" "done/kept:ignored files that may be user data, first: dist/"
+check "13521: kept records are done, none failed or pending" "$(njson "$S/done")/$(njson "$S/failed")/$(njson "$S/pending")" "8/0/0"
+
+echo "ROW: 13521 a question T3 cannot answer keeps; no T3 removes"
+reset_logs
+R="$W/repo-t3u"; S="$W/state-t3u"; DD="$W/docs-t3u"; mk_repo "$R" owner/repo; C="$R/.claude/worktrees"
+merged_rec 1 "$C/unread"
+mkdir -p "$W/t3bad"; echo "not a database" > "$W/t3bad/statev2.sqlite"
+T3_USERDATA="$W/t3bad" run_sweep "$S"
+exists "13521: T3 not readable keeps" "$C/unread"
+check "13521: T3 not readable is said" "$(rec_where "$S" N1)/$(rec_field "$S" N1 prune)" "done/kept:the T3 threads cannot be read"
+merged_rec 2 "$C/nofolder"
+mkdir -p "$W/t3nofolder"
+python3 -I - "$W/t3nofolder/statev2.sqlite" "$C/nofolder" <<'PY' || bad "13521: setup: the made-up table with another folder key"
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-moved',NULL,NULL,?)", (json.dumps({"workspacePath": sys.argv[2]}),))
+con.commit()
+PY
+T3_USERDATA="$W/t3nofolder" run_sweep "$S"
+exists "13521: threads that name no folder keep" "$C/nofolder"
+check "13521: and it is said" "$(rec_field "$S" N2 prune)" "kept:the T3 threads cannot be read"
+unset T3_USERDATA
+merged_rec 3 "$C/notable"
+mkdir -p "$W/t3notable"
+T3CODE_HOME="$W/t3notable" run_sweep "$S"
+exists "13521: a T3 home without a table keeps" "$C/notable"
+check "13521: and that is said" "$(rec_field "$S" N3 prune)" "kept:the T3 threads cannot be read"
+merged_rec 5 "$C/emptyfield"
+mkdir -p "$W/t3empty"
+python3 -I - "$W/t3empty/statev2.sqlite" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for tid, body in (("t-null", {"worktreePath": None}), ("t-blank", {"worktreePath": ""})):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", (tid, json.dumps(body)))
+con.commit()
+PY
+T3_USERDATA="$W/t3empty" run_sweep "$S"
+absent "13521: threads whose folder field is empty hold nothing" "$C/emptyfield"
+merged_rec 4 "$C/not3"
+T3CODE_HOME="$W/no-such-t3" run_sweep "$S"
+absent "13521: a machine without T3 removes as before" "$C/not3"
+t3_records() {
+    python3 -I - "$@" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, body in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t-r%d" % n, json.dumps(json.loads(body))))
+con.commit()
+PY
+}
+merged_rec 6 "$C/onenokey"
+mkdir -p "$W/t3onenokey"
+t3_records "$W/t3onenokey/statev2.sqlite" '{"worktreePath": null}' '{}' || bad "13521: setup: the table with one record without the key"
+T3_USERDATA="$W/t3onenokey" run_sweep "$S"
+exists "13521: one open record without the folder key keeps" "$C/onenokey"
+check "13521: and it is said for that record" "$(rec_field "$S" N6 prune)" "kept:the T3 threads cannot be read"
+merged_rec 7 "$C/otherfield"
+mkdir -p "$W/t3other"
+t3_records "$W/t3other/statev2.sqlite" "{\"worktreePath\": null, \"checkout\": {\"paths\": [\"$C/otherfield\"]}}" || bad "13521: setup: the table naming the folder elsewhere"
+T3_USERDATA="$W/t3other" run_sweep "$S"
+exists "13521: a folder named in another field keeps" "$C/otherfield"
+check "13521: and that owner is named" "$(rec_field "$S" N7 prune)" "kept:owned by T3 thread t-r0"
+merged_rec 8 "$C/unheld"
+mkdir -p "$W/t3unheld"
+t3_records "$W/t3unheld/statev2.sqlite" '{"settledOverride": "settled"}' "{\"worktreePath\": \"$R\"}" || bad "13521: setup: the table that holds nothing"
+T3_USERDATA="$W/t3unheld" run_sweep "$S"
+absent "13521: a settled record without the key and a thread in the main checkout hold nothing" "$C/unheld"
+merged_rec 9 "$C/snoozed"
+mkdir -p "$W/t3snoozed"
+t3_records "$W/t3snoozed/statev2.sqlite" "{\"worktreePath\": \"$C/snoozed\", \"snoozedUntil\": \"2999-01-01T00:00:00Z\"}" || bad "13521: setup: the table with a snoozed thread"
+T3_USERDATA="$W/t3snoozed" run_sweep "$S"
+exists "13521: a snoozed open thread keeps its tree" "$C/snoozed"
+check "13521: and the snoozed thread is named" "$(rec_field "$S" N9 prune)" "kept:owned by T3 thread t-r0"
+merged_rec 10 "$C/twin"
+mkdir -p "$W/t3twin" "$C/twin-2"
+t3_records "$W/t3twin/statev2.sqlite" "{\"worktreePath\": \"$C/twin-2\"}" || bad "13521: setup: the table with a thread on the neighbour"
+T3_USERDATA="$W/t3twin" run_sweep "$S"
+absent "13521: a thread on <path>-2 does not keep <path>" "$C/twin"
 reset_logs
 
 echo
