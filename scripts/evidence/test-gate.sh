@@ -495,7 +495,7 @@ const crc = Buffer.alloc(4); crc.writeUInt32BE(z.crc32(Buffer.concat([Buffer.fro
 fs.writeFileSync(process.argv[2], Buffer.concat([b.subarray(0, 33), head, pay, crc, b.subarray(33)]));
 ' "$MEDIA/shot.png" "$MEDIA/shp.png" "$SHP"
 work x11
-if grep -qaF -e "$SHP" "$MEDIA/shp.png" && cp "$MEDIA/shp.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; clean_ok "(x) a secret in a picture gives no gitleaks finding, as before"; else bad "(x) picture fixture setup failed"; fi
+if grep -qaF -e "$SHP" "$MEDIA/shp.png" && cp "$MEDIA/shp.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; gl_none "(x) a secret in a picture gives no gitleaks finding, as before" high-entropy after/screenshot.png; else bad "(x) picture fixture setup failed"; fi
 work x12; printf '%s\n' "$SHP" > "$W/extra.txt"; run_gate "$W"; gl_none "(x) a stray file with a secret gives stray-file only" stray-file extra.txt
 work x13; printf 'a\0b\n%s\n' "$SHP" >> "$W/before/frames/00001.txt"; resync "$W"; run_gate "$W"; gl_none "(x) a frame with a NUL byte and a secret gives no scanner finding" nul-byte before/frames/00001.txt
 
