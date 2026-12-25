@@ -94,6 +94,7 @@ vm_slot_acquire() {
     slot_wait="${HIMMEL_VM_AR_SLOT_WAIT:-7200}"
     CLONE_IDX=""
     CLONE_FD=""
+    CLONE_OLD_FD=""
     deadline=$(( $(date +%s) + slot_wait ))
     while [ -z "$CLONE_IDX" ]; do
         i=1
@@ -106,9 +107,11 @@ vm_slot_acquire() {
             if flock -n 201 && { [ -z "$old" ] || flock -n 202; }; then
                 CLONE_IDX=$i
                 CLONE_FD=201
+                [ -z "$old" ] || CLONE_OLD_FD=202
                 break
             fi
-            exec 202>&- 201>&-
+            [ -z "$old" ] || exec 202>&-
+            exec 201>&-
             i=$((i + 1))
         done
         if [ -n "$CLONE_IDX" ]; then
@@ -122,8 +125,10 @@ vm_slot_acquire() {
 
 vm_slot_release() {
     if [ -n "${CLONE_FD:-}" ]; then
-        exec 202>&- 201>&-
+        [ -z "${CLONE_OLD_FD:-}" ] || exec 202>&-
+        exec 201>&-
         CLONE_FD=""
+        CLONE_OLD_FD=""
     fi
 }
 

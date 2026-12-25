@@ -87,7 +87,7 @@ t2_join() {
         slot_flock -n -x || { say "$VM is dirty and still in use"; t2_unjoin; return 3; }
         t2_restore || { t2_unjoin; return 4; }
         rm -f "$T2_STATE/$VM.dirty" "$T2_STATE/$VM.booted" "$T2_STATE/$VM.joined"
-        slot_flock "$mode"
+        slot_flock "$mode" || { say "$VM: cannot restore the slot lock mode"; t2_unjoin; return 3; }
     fi
     vm_running "$VM"
     running=$?

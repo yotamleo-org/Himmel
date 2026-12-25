@@ -136,7 +136,7 @@ new_sem() {
     D="$d" LIB="$sem" bash -c '. "$LIB"; _suite_sem_legacy_dir() { printf "%s\n" "$D/old/slots"; }; eval "$1"' _ "$1" 2>/dev/null
 }
 old_sem() {
-    D="$d" PROC="${sem%/*}/proc-tree.sh" bash -c '. "$PROC"; . "$D/old-copy.sh"; mkdir -p "$D/old/slots"; _suite_sem_try_all "$D/old/slots" 1 suite || exit 75; eval "$1"' _ "$1" 2>/dev/null
+    D="$d" PROC="${sem%/*}/proc-tree.sh" bash -c '. "$PROC"; . "$D/old-copy.sh"; mkdir -p "$D/old/slots"; _suite_sem_try_all "$D/old/slots" 1 suite; r=$?; [ "$r" -ne 1 ] || exit 75; [ "$r" -eq 0 ] || exit "$r"; eval "$1"' _ "$1" 2>/dev/null
 }
 hold='; : > "$D/up"; while [ ! -e "$D/stop" ]; do sleep 0.1; done'
 wait_up() {
@@ -155,9 +155,13 @@ new_sem "suite_sem_acquire suite hint || exit 9$hold; suite_sem_release" &
 holder=$!
 wait_up || fail "a run could not take the only slot"
 [ "$(ls -ld "$got" | cut -c1-10)" = "drwx------" ] || fail "the new folder is open to others"
-old_sem "$give_back" && fail "a copy from before the move got the slot a new run holds"
-echo "2. a new run holds the only slot: a copy from before the move creates the old folder and gets no slot"
-new_sem 'suite_sem_acquire suite hint' && fail "a third run got the slot a new run holds"
+rc=0
+old_sem "$give_back" || rc=$?
+[ "$rc" -eq 75 ] || fail "a copy from before the move was not told the slot is busy (exit $rc)"
+echo "2. a new run holds the only slot: a copy from before the move gets no slot in the old folder"
+rc=0
+new_sem 'suite_sem_acquire suite hint' || rc=$?
+[ "$rc" -eq 75 ] || fail "a third run was not told the slot is busy (exit $rc)"
 echo "3. a third run gets no slot either"
 end_hold
 

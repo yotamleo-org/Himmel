@@ -2124,7 +2124,10 @@ suite_sem_release() {
 }
 
 old_take() { mkdir -p "$1" && _suite_sem_try_all "$1" "$2" suite; }
+suite_sem_heavy_release() { return 0; }
 EOS
+
+unset HIMMEL_SUITE_SLOT_TTL
 
 old_env() {
     local tag="$1"; shift
@@ -2141,7 +2144,7 @@ hold_with() {
     BG_PIDS="$BG_PIDS $HOLD_PID"
     wait_file "$DH/$tag/old.up"
 }
-hold_end() { : > "$DH/$1/old.stop"; wait "$HOLD_PID" 2>/dev/null || true; }
+hold_end() { : > "$DH/$1/old.stop"; wait "$HOLD_PID" 2>/dev/null || fail "the holder for $1 did not end cleanly"; }
 rc_of() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; printf '%s' "$rc"; }
 new_place() { printf '%s\n' "$DH/$1/home/.himmel/state/suite-semaphore"; }
 dead_slot() {
@@ -2318,6 +2321,30 @@ else
     else
         fail "foreign owner: rc=$RC err=$ERR"
     fi
+fi
+
+mkdir -p "$DH/rank/home"
+got=$(def_env rank 'suite_sem_acquire_ranked suite hint 5 >/dev/null 2>&1; [ -d "$LEGACY/queue/seq.d" ] && [ ! -e "$HOME/.himmel/state/suite-semaphore/queue" ] && echo shared; suite_sem_release')
+if [ "$got" = shared ]; then
+    pass "a ranked run waits in the queue that older copies use"
+else
+    fail "ranked queue: a ranked run does not queue in the old folder (got '$got')"
+fi
+
+mkdir -p "$DH/guard/home"
+got=$(def_env guard 'suite_sem_acquire suite hint || exit 9; slot=$SUITE_SEM_SLOT; mkdir "$slot.reclaim"; suite_sem_release; [ -d "$slot" ] && echo kept')
+if [ "$got" = kept ]; then
+    pass "a release does not delete a slot while a reclaim holds its guard"
+else
+    fail "release under a reclaim guard deleted the slot (got '$got')"
+fi
+
+mkdir -p "$DH/lost/home"
+got=$(def_env lost 'suite_sem_acquire suite hint || exit 9; slot=$SUITE_SEM_SLOT; printf "pid=%s\nidentity=posix:somebody-else\n" "$$" > "$slot/owner"; _SQ_QUEUE=$HOME; _SQ_ID=mine; _suite_sem_note_grant 2>/dev/null; [ -d "$slot" ] && echo kept')
+if [ "$got" = kept ]; then
+    pass "a lost grant leaves a slot with another identity alone"
+else
+    fail "lost grant deleted a slot that failed the identity check (got '$got')"
 fi
 else
     fail "no switch and no old folder: the default does not move below the state folder (no _suite_sem_legacy_dir in the lib)"

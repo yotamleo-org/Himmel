@@ -212,7 +212,17 @@ _suite_sem_held_ok() {
 }
 
 _suite_sem_drop() {
-    [ -n "$1" ] && _suite_sem_read_owner "$1" && [ "$SO_PID" = "$2" ] && rm -rf "$1"
+    local guard="$1.reclaim" n=0 rc=1
+    [ -n "$1" ] && [ -d "$1" ] || return 1
+    until mkdir "$guard" 2>/dev/null; do
+        find "$guard" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null  # gnu-ok: -maxdepth/-mmin are BSD find too
+        n=$((n + 1))
+        [ "$n" -lt 50 ] || return 1
+        sleep 0.1
+    done
+    if _suite_sem_read_owner "$1" && [ "$SO_PID" = "$2" ] && rm -rf "$1"; then rc=0; fi
+    rmdir "$guard" 2>/dev/null
+    return "$rc"
 }
 
 _suite_sem_give_back() {
@@ -269,7 +279,7 @@ _suite_sem_busy_report() {
         printf 'ERR suite-semaphore: all %s suite slot(s) on this machine are busy.\n' "$n"
         while [ "$i" -le "$n" ]; do
             holder=$(_suite_sem_old_half "$dir/slot-$i") || holder=''
-            [ -f "$holder/owner" ] || holder="$dir/slot-$i"
+            if [ -z "$holder" ] || [ ! -f "$holder/owner" ]; then holder="$dir/slot-$i"; fi
             if _suite_sem_read_owner "$holder"; then
                 suffix=''
                 case "$SO_STARTED" in
@@ -570,7 +580,9 @@ _suite_sem_note_seen() {
 }
 
 _suite_sem_enqueue() {
-    local q="$_SQ_DIR/queue" id nonce tmp n max att=0 entries e name
+    local q old id nonce tmp n max att=0 entries e name
+    old=$(_suite_sem_old_half "$_SQ_DIR") || old=''
+    q="${old:-$_SQ_DIR}/queue"
     _SQ_QUEUE="$q"; _SQ_NAME=''; _SQ_OWN=''; _SQ_WHY=''
     if [ -L "$q" ]; then _SQ_WHY='queue is a symlink'; return 1; fi
     if [ -e "$q" ] && [ ! -d "$q" ]; then _SQ_WHY='queue is not a directory'; return 1; fi
@@ -793,8 +805,12 @@ _suite_sem_note_grant() {
     done
     if [ -n "$why" ]; then
         printf 'suite-semaphore: slot lost (%s); re-queuing\n' "$why" >&2
-        suite_sem_release
-        SUITE_SEM_OWNER_PID=''
+        for half in "$SUITE_SEM_OLD_SLOT" "$SUITE_SEM_SLOT"; do
+            if [ -n "$half" ] && _suite_sem_read_owner "$half" && [ "$SO_PID" = "$$" ] && [ "$SO_ID" = "$_SQ_ID" ]; then
+                _suite_sem_drop "$half" "$$" || true
+            fi
+        done
+        SUITE_SEM_SLOT=''; SUITE_SEM_OLD_SLOT=''; SUITE_SEM_OWNER_PID=''
         unset HIMMEL_SUITE_SLOT_HELD
         return 3
     fi

@@ -173,8 +173,8 @@ if grep -q '^vm_legacy_tmp()' "$LIB"; then
     else fail_case "D2b new run: $(cat "$DH/shared/slot_env.up"), second old copy: $out"; fi
     holds_end
     out="$(slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"; vm_slot_release
-        for f in "$HOME/.himmel/state/vm-locks" "$OLD"; do flock -n "$f/himmel-vm-ar-1.lock" true && echo free; done')"
-    if [ "$out" = "$(printf 'got 1\nfree\nfree')" ]; then
+        for f in "$HOME/.himmel/state/vm-locks" "$OLD"; do for i in 1 2; do flock -n "$f/himmel-vm-ar-$i.lock" true && echo free; done; done')"
+    if [ "$out" = "$(printf 'got 1\nfree\nfree\nfree\nfree')" ]; then
         pass "D2c killed holders free both halves, and a release frees both"
     else fail_case "D2c $out"; fi
 
