@@ -1450,6 +1450,8 @@ ln -s /usr/bin "$tmp/usrlnk"
 expect_rule disk-wipe rm -rf "$tmp/usrlnk/.."
 expect_rule disk-wipe awk 'BEGIN{system("wipefs -a /dev/vdb")}'
 expect_rule disk-wipe env -S 'echo x; mkfs.ext4 /dev/vdb'
+expect_rule guards-off bash -c 'cd /repo/.claude && sed -i s/a/b/ settings.json' # gnu-ok: a fixture command for the floor, never run
+expect_text disk-wipe "a file-fed word with a shell escape" $'\\/\n' xargs rm -rf
 expect_rule none awk 'BEGIN{print 1}'
 expect_rule none rm -rf /tmp/build/x/y
 crafted=$(printf '"a=%.0s' $(seq 1 200))x

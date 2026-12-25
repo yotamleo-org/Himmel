@@ -197,6 +197,7 @@ def _top(w, home):
 
 
 def _disk_wipe(ws, home):
+    ws = ws | {w.replace("\\", "") for w in ws if w.strip("\\")}
     if _any(ws, DISK_CMDS) or _any(ws, DISK_DEVS):
         return True
     if "rm" in ws and any(_top(w, home) for w in ws):
@@ -399,6 +400,8 @@ def _mutating_text(text, cwd, home):
 
 def _guards_off(ws, home):
     main = {w for w in ws if "/.claude/worktrees/" not in w}
+    if ".claude" in ws and _any(ws, ("settings*.json",)):
+        return True
     if _any(main, GUARD_FILES) or "hooks.json" in ws or _any(ws, GUARD_FLAGS):
         return True
     if any(re.fullmatch(r"HIMMEL_\w*_OK=1|\w*_BYPASS\w*=1", w) for w in ws):
