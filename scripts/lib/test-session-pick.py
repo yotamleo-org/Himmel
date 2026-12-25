@@ -309,6 +309,26 @@ class Folders(Case):
         w.session(relative, 'worktree that git names with a relative path', taken=True)
         self.check({'foreign': 1})
 
+    def test_git_data_that_is_a_link(self):
+        w = self.w
+        for name, at_admin in ((f'{K}-100-dot', False), (f'{K}-100-back', True)):
+            place = w.worktree(name)
+            data = os.path.join(w.main, '.git', 'worktrees', name, 'gitdir') if at_admin else os.path.join(place, '.git')
+            moved = os.path.join(w.elsewhere, f'{name}-data')
+            os.rename(data, moved)
+            os.symlink(moved, data)
+            w.session(place, name, listed=False)
+        self.check({'foreign': 2})
+
+    def test_main_checkout_with_a_cut_name(self):
+        w = self.w
+        w.session(w.main, 'main checkout', listed=False)
+        with mock.patch.object(pick, 'CUT', len(code(w.main))):
+            _, left = self.pick(main_checkout=True)
+        self.closed()
+        self.assertNotIn(os.path.join(w.records, code(w.main)), [path for _, path in WATCH['seen']])
+        self.assertGreaterEqual(left['folders']['cut-name'], 1)
+
     def test_marked_or_listed(self):
         w = self.w
         write(os.path.join(w.left_out('has-the-marker'), '.salus'))
@@ -544,7 +564,7 @@ class SecondLook(Case):
         sid, files = self.w.neighbour
         os.rename(self.w.records, self.w.records + '-moved')
         os.symlink(self.w.records + '-moved', self.w.records)
-        self.assertIs(self.still(sid, files), True)
+        self.assertIs(self.still(sid, files), False)
         top = os.path.dirname(files[0])
         moved = os.path.join(self.w.elsewhere, 'moved')
         os.rename(top, moved)
@@ -644,6 +664,19 @@ class Command(Case):
                     self.assertEqual(f.read(), ''.join(path + '\n' for path in w.neighbour[1]))
                 self.assertIn('sessions taken: 1\n', text)
                 self.assertIn('  marked or changed during the run: 1\n', text)
+
+    def test_file_list_after_a_mark_while_it_is_written(self):
+        w, fdopen = self.w, os.fdopen
+        out = os.path.join(w.home, 'list.txt')
+
+        def marking(*args):
+            w.mark(w.neighbour[0])
+            return fdopen(*args)
+
+        with mock.patch.object(pick.os, 'fdopen', marking):
+            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+        self.assertEqual((rc, text), (2, ''))
+        self.assertEqual([name for name in os.listdir(w.home) if name.startswith('list.txt')], [])
 
     def test_file_list_after_a_mark_during_the_last_checks(self):
         w, choose, lstat = self.w, pick.select, os.lstat

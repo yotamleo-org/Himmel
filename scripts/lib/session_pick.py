@@ -28,6 +28,7 @@ Python:   taken, left = select('numbers', ['2026-12-20', '2026-12-22']); print(r
 Command:  python3 -I scripts/lib/session_pick.py --use numbers --from DAY --to DAY [--main-checkout] [--files OUT]
           Prints the report, which holds numbers only. --files writes the paths of the files that may be opened, one per line, into a new
           file that only you can read. Beside it a file <OUT>.<random letters> can stay behind when it cannot be deleted.
+          A mark or a changed file that shows up while the list is written ends the run without a list: run it again.
           Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
 """
 import argparse
@@ -176,19 +177,24 @@ def existing(worktrees):
 
 def is_worktree(folder, main):
     """Is it a real folder that git keeps as a worktree of the main checkout? A copy is none: git's entry names the original."""
-    if os.path.islink(folder):
+    dot = os.path.join(folder, '.git')
+    if os.path.islink(folder) or os.path.islink(dot) or not os.path.isfile(dot):
         return False
     try:
-        with open(os.path.join(folder, '.git'), encoding='utf-8') as f:
+        with open(dot, encoding='utf-8') as f:
             pointer = re.fullmatch(r'gitdir: (.+)\n?', f.read(5000))
         if not pointer:
             return False
         admin = os.path.realpath(os.path.join(folder, pointer[1]))
-        with open(os.path.join(admin, 'gitdir'), encoding='utf-8') as f:
+        named = os.path.join(admin, 'gitdir')
+        if os.path.dirname(admin) != os.path.realpath(os.path.join(main, '.git', 'worktrees')) \
+                or os.path.islink(named) or not os.path.isfile(named):
+            return False
+        with open(named, encoding='utf-8') as f:
             back = os.path.realpath(os.path.join(admin, os.path.dirname(f.read(5000))))
     except (OSError, UnicodeDecodeError):
         return False
-    return back == os.path.realpath(folder) and os.path.dirname(admin) == os.path.realpath(os.path.join(main, '.git', 'worktrees'))
+    return back == os.path.realpath(folder)
 
 
 def ticket_is_plain(number, tickets, known):
@@ -323,7 +329,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     if use not in USES:
         raise Stop('the use must be named: numbers')
     start, end = span(days)
-    records = records or home('.claude', 'projects')
+    records = os.path.realpath(records or home('.claude', 'projects'))
     main = os.path.abspath(main or home('Documents', 'github', CHECKOUT))
     worktrees = worktrees or (home('.t3', 'worktrees', os.path.basename(main)), os.path.join(main, '.claude', 'worktrees'))
     worktrees = [os.path.abspath(root) for root in ([worktrees] if isinstance(worktrees, str) else worktrees)]
@@ -341,7 +347,8 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
         raise Stop('the folder of records is missing or cannot be read') from None
     for e in entries:
         if e.name == coded(main):
-            reason = 'main' if not main_checkout else 'gone' if os.path.islink(main) or not os.path.isdir(main) else private(main)
+            reason = 'main' if not main_checkout else 'cut-name' if len(e.name) >= CUT \
+                else 'gone' if os.path.islink(main) or not os.path.isdir(main) else private(main)
         else:
             reason = name_reason(e.name, beginnings, strangers, tickets, plain)
         if not reason and e.is_symlink():
@@ -378,13 +385,11 @@ def own_files(session_id, files):
     if not UUID.fullmatch(session_id) or not files:
         return False
     for path in files:
-        folder, found, _ = path.partition(f'/{session_id}')
         try:
             status = os.lstat(path)
         except OSError:
             return False
-        if not found or not stat.S_ISREG(status.st_mode) or os.path.islink(folder) \
-                or os.path.realpath(path) != os.path.realpath(folder) + path[len(folder):]:
+        if f'/{session_id}' not in path or not stat.S_ISREG(status.st_mode) or os.path.realpath(path) != path:
             return False
     return True
 
@@ -408,7 +413,7 @@ def report(taken, left):
     return '\n'.join(lines)
 
 
-def write_new(out, taken):
+def write_new(out, taken, marks_folder):
     paths = [path for _, files, _ in taken for path in files]
     if any('\n' in path for path in paths):
         raise Stop('a path holds a line break, so the list would be unclear')
@@ -419,6 +424,8 @@ def write_new(out, taken):
     try:
         with os.fdopen(fd, 'wb') as f:
             f.write(b''.join(os.fsencode(path) + b'\n' for path in paths))
+        if not all(own_files(*entry[:2]) for entry in taken) or marks(marks_folder) & {entry[0] for entry in taken}:
+            raise Stop('a session was marked or changed while the list was written, run again')
         os.link(mine, out)
     except OSError:
         raise Stop('the list could not be written in full, its name is taken, or the drive gives no file a second name') from None
@@ -462,7 +469,7 @@ def main(argv=None):
             marked = marks(marks_place(a.marks))
             taken = [entry for entry in taken if entry[0] not in marked]
             left['sessions']['late'] += chosen - len(taken)
-            write_new(a.files, taken)
+            write_new(a.files, taken, marks_place(a.marks))
     except Stop as e:
         print(f'session_pick: no session: {e}', file=sys.stderr)
         return 2
