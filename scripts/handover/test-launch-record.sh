@@ -115,6 +115,14 @@ out="$(jrec j-again t3:judge-again 1a2b3c4d5e70)"; rc=$?
 check "control: a re-judge with its own number is accepted" '[ "$rc" = 0 ] && [ -s "$C/launch-logs/j-again.log" ]'
 HIMMELCTL_CACHE_DIR="$C" bash "$LR" w-samenum bare native worker "$SID" sonnet "$R8" high; rc=$?
 check "control: a record that is no T3 judge may carry the number" '[ "$rc" = 0 ] && [ -s "$C/launch-logs/w-samenum.log" ]'
+if [ "$(id -u)" = 0 ]; then
+    echo "  SKIP the unreadable-log row (root reads anything)"
+else
+    chmod 000 "$C/launch-logs/j-first.log"
+    out="$(jrec j-blind t3:judge-blind 1a2b3c4d5e71)"; rc=$?
+    chmod 600 "$C/launch-logs/j-first.log"
+    check "a record that cannot be read refuses the next T3 judge" '[ "$rc" = 2 ] && [ ! -e "$C/launch-logs/j-blind.log" ] && grep -Fq "cannot be read" <<< "$out"'
+fi
 
 echo "test-launch-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]
