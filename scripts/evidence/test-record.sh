@@ -1081,7 +1081,7 @@ reason() {
     if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qx "EVIDENCE-REFUSED $2" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted $2; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 usage_row() {
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qi '^usage' && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -qi '^usage' <<<"$ROUT" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 dfix
 printf 'Google Compute Engine\n' > "$SUITE/machine"
