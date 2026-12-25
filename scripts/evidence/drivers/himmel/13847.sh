@@ -14,6 +14,7 @@ while IFS= read -r line; do
 done < scripts/ci/suite-tiers.tsv
 echo "   rows for the orphan report: $rows"
 [ "$rows" -eq 0 ] || bad="$bad suite-row"
+grep -q "^scripts/cleanup/test-batch-runners.sh[[:space:]]" scripts/ci/suite-tiers.tsv || bad="$bad neighbour-row"
 
 echo "== the files"
 for f in scripts/cleanup/reap-mcp-orphans.sh scripts/luna/vault-archive.sh; do
@@ -21,7 +22,7 @@ for f in scripts/cleanup/reap-mcp-orphans.sh scripts/luna/vault-archive.sh; do
 done
 
 echo "== the names"
-named="$(git grep -l -F -e reap-mcp-orphans -e vault-archive.sh -- . ':!*/fixtures/*' ':!scripts/evidence/drivers/himmel/13847.sh')"
+named="$(git grep --no-index -l -F -e reap-mcp-orphans -e vault-archive.sh -- . ':!*/fixtures/*' ':!scripts/evidence/drivers/himmel/13847.sh')"
 rc=$?
 [ "$rc" -le 1 ] || { echo "setup: git grep failed (rc $rc)"; exit 2; }
 if [ -n "$named" ]; then bad="$bad still-named"; else echo "   no tracked file names them"; fi
