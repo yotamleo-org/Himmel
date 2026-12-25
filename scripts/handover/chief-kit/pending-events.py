@@ -236,7 +236,7 @@ def candidates(fleet, inbox, last):
         current[label] = dict(previous, unread=False) if replaced else dict(ready=ready_events)
         cleanup = [(n, marker) for n, marker in matches if marker != 'READY']
         floor = cleanup[-1][0] if cleanup else 0
-        if cleanup and matches[-1][0] == floor:
+        if worker.get('t3_kind') != 'ask' and cleanup and matches[-1][0] == floor:
             n, marker = cleanup[-1]
             digest = summary['sums'][str(n)]
             if f'{label} {marker} {digest}' not in handled:

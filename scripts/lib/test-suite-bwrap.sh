@@ -247,6 +247,28 @@ $SCRATCH"}
 has "git-pointer-ro-after-ancestor-extra-bind" "$W2_AFTER" "--ro-bind
 $WT/.git
 $WT/.git"
+mkdir -p "$SCRATCH/homes/plain/alice" "$SCRATCH/homes/plain/.hidden" "$SCRATCH/homes/plain/..twodots" "$SCRATCH/homes/links" "$SCRATCH/homes/dotlinks" "$SCRATCH/homes/elsewhere"
+ln -s "$SCRATCH/homes/elsewhere" "$SCRATCH/homes/links/alice"
+ln -s "$SCRATCH/homes/elsewhere" "$SCRATCH/homes/dotlinks/..snapshots"
+ln -s "$SCRATCH/homes/plain" "$SCRATCH/homes/linked"
+root_args() { (_sb_sysdir() { if [ "$1" = home ]; then printf '%s' "$SCRATCH/homes/$HOMES"; else printf '/%s' "$1"; fi; }; _sb_user_owned_root_args; printf '%s\n' "${_SB_ROOT_ARGS[@]}"); }
+P=$(HOMES=plain root_args)
+lacks "plain-home-does-not-bind-the-host-root" "$P" "--ro-bind
+/
+/"
+has "plain-home-keeps-a-hidden-entry" "$P" "--ro-bind-try
+$SCRATCH/homes/plain/.hidden"
+has "plain-home-keeps-an-entry-that-starts-with-two-dots" "$P" "--ro-bind-try
+$SCRATCH/homes/plain/..twodots"
+eq "symlinked-user-home-keeps-the-bound-host-root" "$(HOMES=links root_args | tr '\n' ' ')" "--ro-bind / / "
+eq "symlink-that-starts-with-two-dots-keeps-the-bound-host-root" "$(HOMES=dotlinks root_args | tr '\n' ' ')" "--ro-bind / / "
+eq "symlinked-home-folder-keeps-the-bound-host-root" "$(HOMES=linked root_args | tr '\n' ' ')" "--ro-bind / / "
+mkdir -p "$SCRATCH/linktmp" "$SCRATCH/shared"
+chmod 775 "$SCRATCH/shared"
+ln -s "$SCRATCH/shared" "$SCRATCH/linktmp/.home"
+rc=0; suite_bwrap_prepare_tmp "$SCRATCH/linktmp" || rc=$?
+eq "a-linked-private-home-is-refused" "$rc" "1"
+eq "a-linked-private-home-keeps-its-target-mode" "$(find "$SCRATCH/shared" -maxdepth 0 -perm 775)" "$SCRATCH/shared"
 T=$(TMPDIR=/host/only/tmp argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
 has "tmpdir-mapped-into-scratch" "$T" "--setenv
 TMPDIR
@@ -291,6 +313,21 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "credentials-absent-from-pid1-environ-real" "$pid1" "0"
   tmpd=$(cd "$RR" && TMPDIR=/host/only/tmp REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c '[ -d "$TMPDIR" ] && echo present || echo missing' 2>/dev/null)
   eq "tmpdir-exists-inside-real" "$tmpd" "present"
+  chief_check=$(sed -n '/^_console_dir_component_unsafe() {/,/^}/p; /^_console_ancestor_unsafe() {/,/^}/p' "$REPO_ROOT/scripts/handover/chief/chief.sh")
+  pw_home=$(getent passwd "$(id -u)" | cut -d: -f6)
+  own=$(cd "$RR" && umask 002 && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c "$chief_check"'
+    if _console_ancestor_unsafe "$HOME"; then echo refused; else echo "accepted rc=$?"; fi' 2>/dev/null)
+  if [ -L /home ] || [ -n "$(find /home -maxdepth 1 -type l)" ]; then
+    skip "/home holds a symlink, so the sandbox keeps the old layout"
+  else
+    eq "chief-accepts-the-sandbox-home-real" "$own" "accepted rc=1"
+  fi
+  wr=$(cd "$RR" && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'for d in / /home /home/* /usr /etc /opt /var /mnt /srv /sys; do [ "$d" = "$HOME" ] || [ ! -w "$d" ] || echo "$d"; done; [ -w "$HOME" ] && echo home-writable' 2>/dev/null)
+  eq "host-folders-and-the-new-root-read-only-real" "$wr" "home-writable"
+  new=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'ls -A / /home' 2>/dev/null | LC_ALL=C sort -u)
+  has "root-still-shows-usr-real" "$new" "usr"
+  # shellcheck disable=SC2012  # top-level names only, compared as text
+  eq "root-shows-only-what-the-host-has-real" "$(comm -23 <(printf '%s\n' "$new") <(ls -A / /home | LC_ALL=C sort -u))" ""
 else
   skip "bwrap cannot create a namespace here"
 fi

@@ -2031,6 +2031,9 @@ check "E order closure carries both events in source order" "$(jq -r '.rows[]|fr
 
 printf '{"kind":"judge-go","branch":"b","head":"%s","station_id":"mac-mini"}\n' "$H40" >> "$MS"
 exp "$H40" b "$tmp/j.bundle"; check "E judge-go rows are skipped" "$(grep -c judge-go "$tmp/j.bundle")" "0"
+mac lineage --branch b --source t --kind-of none --actor chief --family unknown
+check "E the station has an author entry" "$(grep -c '"kind":"lineage"' "$MS")" "1"
+exp "$H40" b "$tmp/l.bundle"; check "E author entries are skipped, the review rows stay" "$?:$(grep -c lineage "$tmp/l.bundle"):$(jq -r '.rows|length' "$tmp/l.bundle")" "0:0:2"
 printf '{"kind":"avail","branch":"b","head":"%s","model":"m","status":"ok"}\n' "$H40" >> "$MS"
 exp "$H40" b "$tmp/leg.bundle"; check "E an unstamped in-scope row refuses the export" "$?" "1"
 
@@ -2070,6 +2073,7 @@ resign "$tmp/A.bundle" "$tmp/b7" 'b.rows.push("{nope")'; refuse "unparseable row
 resign "$tmp/A.bundle" "$tmp/b8" 'b.rows[1]=b.rows[1].replace("mac-mini","other")'; refuse "other station row" "$tmp/b8" "another station_id"
 resign "$tmp/A.bundle" "$tmp/b9" 'b.rows.push(JSON.stringify({kind:"avail",head:"f".repeat(40),branch:"q",station_id:"mac-mini"}))'; refuse "out of scope" "$tmp/b9" "out of scope"
 resign "$tmp/A.bundle" "$tmp/b9j" 'b.rows.push(JSON.stringify({kind:"judge-go",head:b.head,station_id:"mac-mini"}))'; refuse "excluded kind" "$tmp/b9j" "out of scope"
+resign "$tmp/A.bundle" "$tmp/b9l" 'b.rows.push(JSON.stringify({kind:"lineage",branch:b.branch,station_id:"mac-mini"}))'; refuse "author entry" "$tmp/b9l" "excluded kind"
 resign "$tmp/A.bundle" "$tmp/b10" 'b.artifact.head="f".repeat(40)'; refuse "artifact head" "$tmp/b10" "artifact head is not"
 resign "$tmp/A.bundle" "$tmp/b11" 'delete b.artifact.stamp'; refuse "artifact unstamped" "$tmp/b11" "stamp is missing or from another"
 resign "$tmp/A.bundle" "$tmp/b11o" 'b.artifact.stamp.station_id="other"'; refuse "artifact foreign stamp" "$tmp/b11o" "stamp is missing or from another"
