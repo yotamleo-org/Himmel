@@ -561,13 +561,14 @@ disk_entry() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
-    if young "$1" "$DISK_AGE_MIN"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
-    disk_reap "$1" "unused ${DISK_AGE_MIN} min"
+    local min="${2:-$DISK_AGE_MIN}"
+    if young "$1" "$min"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$min"; return 0; fi
+    disk_reap "$1" "unused $min min"
 }
 disk_family_entry() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
-    disk_entry "$1"
+    disk_entry "$1" "${2:-}"
 }
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
@@ -596,11 +597,21 @@ disk_sweep() {
                 done
                 ;;
             run.*|quiet-run-*) disk_entry "$e" ;;
+            impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
+            fast-local|tree-logs)
+                [ -d "$e" ] && [ ! -L "$e" ] || continue
+                if [ "${e##*/}" = tree-logs ]; then kids=("$e"/*); else kids=("$e"/*/*); fi
+                for k in "${kids[@]}"; do
+                    [ -d "$k" ] && [ ! -L "$k" ] && [ ! -L "${k%/*}" ] || continue
+                    disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"
+                done
+                ;;
             *) disk_family_entry "$e" ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
+             -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do

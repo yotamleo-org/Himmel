@@ -880,5 +880,23 @@ done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
 
+echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
+fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
+touch -d '3 hours ago' "$DK/impacted-suites.new/f" "$DK/tree-logs/new/f"
+( exec 3< "$DK/impacted-suites.held/f" 4< "$DK/fast-local/aaaa/held/f"; exec sleep 3600 ) &
+HOLD27=$!; D_PIDS="$D_PIDS $HOLD27"
+i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD27/fd/4" 2>/dev/null)" != "$DK/fast-local/aaaa/held/f" ]; do sleep 0.1; i=$((i+1)); done
+out="$(dreap --apply)"; rc=$?
+check "27. apply rc 0" "$rc" 0
+absent "27. an old unused list tree is reaped" "$DK/impacted-suites.old"
+absent "27. an old unused fast step tree is reaped" "$DK/fast-local/aaaa/old"
+absent "27. old copied logs are reaped" "$DK/tree-logs/old"
+exists "27. a list tree a process holds open is kept" "$DK/impacted-suites.held/f"
+exists "27. a fast step tree a process holds open is kept" "$DK/fast-local/aaaa/held/f"
+exists "27. a list tree changed within the day is kept" "$DK/impacted-suites.new/f"
+exists "27. copied logs changed within the day are kept" "$DK/tree-logs/new/f"
+kill "$HOLD27" 2>/dev/null
+
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
