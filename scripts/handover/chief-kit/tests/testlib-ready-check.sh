@@ -125,6 +125,7 @@ if [ -n "${STUB_OR_GQL:-}" ]; then
             exit 0 ;;
     esac
 fi
+stub_short() { if [ -n "${STUB_FILES_SHORT:-}" ]; then sed '$d'; else cat; fi; }
 stub_files_json() {
     local patch=""
     [ ! -f "${STUB_WF_PATCH_FILE:-}" ] || patch=$(cat "$STUB_WF_PATCH_FILE")
@@ -143,7 +144,7 @@ case "$args" in
         printf '%s %s\n' "$h" "$n"; exit 0 ;;
     "api --paginate repos/"*"/pulls/"*"/files --jq .[] | {filename"*)
         [ -z "${STUB_FILES_FAIL:-}${STUB_RENAMES_FAIL:-}${STUB_FILES16_FAIL:-}" ] || exit 1
-        [ -n "${STUB_FILES16_EMPTY:-}" ] || stub_files_json
+        [ -n "${STUB_FILES16_EMPTY:-}" ] || stub_files_json | stub_short
         [ -z "${STUB_FILES_PARTIAL:-}" ] || exit 1
         exit 0 ;;
     "repo view --json owner,name"*)
@@ -312,7 +313,7 @@ success|shell-unit (ubuntu-latest)}" \
         cat "$STUB_WF_PATCH_FILE" ;;
     *"api --paginate"*"/files"*"filename"*)
         [ -n "${STUB_FILES_FAIL:-}" ] && exit 1
-        printf '%s\n' "${STUB_FILES:-README.md}"
+        printf '%s\n' "${STUB_FILES:-README.md}" | stub_short
         [ -z "${STUB_FILES_PARTIAL:-}" ] || exit 1  # a --paginate that died after its first page
         ;;
     "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/statuses"*)
@@ -500,7 +501,7 @@ run() {
         STUB_COMMITS="${STUB_COMMITS:-$GREEN_COMMITS}" \
         STUB_MERGE_OIDS="${STUB_MERGE_OIDS:-}" \
         STUB_FILES="${STUB_FILES:-$GREEN_FILES}" \
-        STUB_HEAD_AFTER="${STUB_HEAD_AFTER:-}" STUB_FILES_FAIL="${STUB_FILES_FAIL:-}" STUB_FILES_PARTIAL="${STUB_FILES_PARTIAL:-}" \
+        STUB_HEAD_AFTER="${STUB_HEAD_AFTER:-}" STUB_FILES_FAIL="${STUB_FILES_FAIL:-}" STUB_FILES_PARTIAL="${STUB_FILES_PARTIAL:-}" STUB_FILES_SHORT="${STUB_FILES_SHORT:-}" \
         STUB_RENAMES="${STUB_RENAMES:-}" STUB_RENAMES_FAIL="${STUB_RENAMES_FAIL:-}" \
         STUB_FILE_STATUS="${STUB_FILE_STATUS:-}" STUB_WF_DIR="${STUB_WF_DIR:-}" \
         STUB_RUNS_DIR="${STUB_RUNS_DIR:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_WF_PATCH_FILE="${STUB_WF_PATCH_FILE:-}" \
@@ -530,7 +531,7 @@ run() {
 
 reset_stubs() {
     unset STUB_TRUST_LIST_FAIL STUB_DEFAULT_BRANCH_FAIL
-    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_HEAD_AFTER STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
+    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_FILES_SHORT STUB_HEAD_AFTER STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
     unset STUB_THREADS_JSON STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
     unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG STUB_SPEC_RC

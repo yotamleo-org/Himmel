@@ -52,6 +52,12 @@ check "13869 the reading fails halfway: exit 1" "$rc" "1"
 contains "13869 the reading fails halfway: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
 
 reset_stubs
+STUB_FILES="$GREEN_FILES"$'\nzz-last.md' STUB_FILES_SHORT=1
+rc=0; out="$(run)" || rc=$?
+check "13869 the listing comes back short: exit 1" "$rc" "1"
+contains "13869 the listing comes back short: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+
+reset_stubs
 STUB_SNAPSHOT_FAIL=1
 rc=0; out="$(run)" || rc=$?
 check "unreadable snapshot: exit 1" "$rc" "1"
