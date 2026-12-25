@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'echo "${STUB_PROOF_LINE-REFACTOR-PROOF: no}"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -603,6 +603,11 @@ fresh31
 rc=0; out=$(STUB_RC_DISP=2 go31 77 "$SHA") || rc=$?
 check    "9479 T3 RED: cr-disposition check rc 2 -> exit 11 (a false finding was exit 9)" "$rc" "11"
 check    "9479 T3: cr-disposition rc 2 writes no GO" "$(gofiles31)" "0"
+
+fresh31
+rc=0; out=$(STUB_PROOF_LINE="" go31 77 "$SHA") || rc=$?
+check    "13383 a missing REFACTOR-PROOF line refuses a plain GO (exit 8)" "$rc" "8"
+check    "13383 a missing REFACTOR-PROOF line writes no GO" "$(gofiles31)" "0"
 
 for rc31 in 2 3 96 124 127 137; do
     fresh31

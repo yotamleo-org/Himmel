@@ -1095,6 +1095,30 @@ rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bas
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
 
+R13=$(ready_pass_proof "$READY_REPO" "$SHA" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+F13=$(ready_pass_proof "$READY_REPO" "$SHA" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+D13=$(ready_pass_commit "$READY_REPO" "$R13" docs/r13.md note) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+ready_pass_ledger "$READY_REPO" "$R13" "$F13" "$D13"
+PR13="$GO_TMP/pr13"; mkdir -p "$PR13"
+r13_go() { local head="$1"; shift; READY_STUB_HEAD="$head" HANDOVER_DIR="$PR13" bash "$SCRIPT" --no-deliver --contract yes "$@" 77 "$head" 2>&1; }
+rc=0; out="$(r13_go "$R13")" || rc=$?
+check "13383 a plain go.sh for a new refactoring script exits 8" "$rc" "8"
+contains "13383 ...and says why" "$out" "REFACTOR-PROOF: no"
+check "13383 ...and writes no GO" "$(test -e "$PR13/.locks/go/77.$R13" && echo yes || echo no)" "no"
+rc=0; out="$(r13_go "$F13")" || rc=$?
+check "13383 control: a fix proof script takes a plain GO" "$rc" "0"
+VPR=77
+verdict "$PR13" r13 "**GO** for head \`$R13\`."
+rc=0; out="$(r13_go "$R13" --trust-reviewed r13)" || rc=$?
+check "13383 --trust-reviewed with a judge's GO at the head writes the GO" "$rc" "0"
+NOOP13="$PR13/$VSCOPE/verdicts/r13/delta-noop-$D13.md"
+awk -v old="$R13" -v new="$D13" '/^mac: / { next } { gsub(old, new); print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " old "\ndelta-class: none" }' "$PR13/$VSCOPE/verdicts/r13/$KP-1-judge-r13.md" > "$NOOP13"
+vsign r13 "$NOOP13"
+rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
+check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
+contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
+VPR=
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go.sh"

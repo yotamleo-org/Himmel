@@ -2954,6 +2954,60 @@ else
 fi
 fi
 
+REFACTOR_PROOF=""
+rp_yes() { echo "NOTE refactor proof: $1"; REFACTOR_PROOF=yes; }
+if [ "$ONLY7" -eq 0 ]; then
+REFACTOR_PROOF=no
+rp_paths=""
+rp_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || rp_title=""
+if [ -z "$rp_title" ]; then
+    rp_yes "cannot read the PR title"
+else
+    rp_rc=0
+    rp_keys=$(
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/ticket-status.sh" || exit 70
+        declare -F ticket_keys_from_title >/dev/null || exit 70
+        ticket_keys_from_title "$rp_title"
+    ) || rp_rc=$?
+    case "$rp_rc" in 0|1) ;; *) rp_yes "cannot read the title's tickets (ticket-status.sh exit $rp_rc)" ;; esac
+    for rp_k in $(printf '%s\n' "$rp_keys" | tr '[:lower:]' '[:upper:]' | awk 'NF && !seen[$0]++'); do
+        rp_p=$(printf '%s' "${rp_k%%-*}" | tr '[:upper:]' '[:lower:]')
+        rp_paths="$rp_paths scripts/evidence/drivers/$rp_p/${rp_k#*-}.sh"
+    done
+fi
+if pr_name_status; then
+    while IFS=$'\t' read -r rp_st rp_f rp_new; do
+        case "$rp_st" in D*) continue ;; R*|C*) rp_f=$rp_new ;; esac
+        case "$rp_f" in
+            scripts/evidence/drivers/*.sh)
+                if [[ $rp_f =~ ^[A-Za-z0-9._/-]+$ ]]; then rp_paths="$rp_paths $rp_f"
+                else rp_yes "a changed proof script has an unusual name"; fi ;;
+            '"scripts/evidence/drivers/'*) rp_yes "a changed proof script has an unusual name" ;;
+        esac
+    done <<< "$pr_ns_rows"
+else
+    rp_yes "cannot list the PR's changed files${pr_mb_err:+ ($pr_mb_err)}"
+fi
+rp_tmp=""
+for rp_f in $rp_paths; do
+    if ! rp_ls=$(git ls-tree --full-tree --name-only "$SHA" -- "$rp_f"); then
+        rp_yes "cannot read head $SHA for $rp_f"
+        continue
+    fi
+    [ -n "$rp_ls" ] || continue
+    [ -n "$rp_tmp" ] || rp_tmp=$(mktemp "${TMPDIR:?}/ready-check-rp.XXXXXX") || rp_tmp=""  # prim-ok: ready-check sources no prim.sh
+    if [ -z "$rp_tmp" ] || ! git cat-file blob "$SHA:$rp_f" > "$rp_tmp"; then
+        rp_yes "cannot read $rp_f at $SHA"
+    elif ! rp_hdr=$(bash "$(anchor_primary)/scripts/evidence/record.sh" --print-header "$rp_tmp"); then
+        rp_yes "record.sh gives no header for $rp_f"
+    elif grep -qx $'verify\trefactor' <<< "$rp_hdr"; then
+        rp_yes "$rp_f says # verify: refactor"
+    fi
+done
+[ -z "$rp_tmp" ] || rm -f "$rp_tmp"
+fi
+
 if [ "$ONLY7" -eq 0 ]; then
 att13_rc=0
 [ -z "$files_json" ] || att13=$(printf '%s\n' "$files_json" | bash "$ATTEST_HELPER" needs 2>/dev/null) || att13_rc=$?  # swallow-ok: a non-zero exit is the cannot-classify FAIL just below
@@ -4526,6 +4580,7 @@ echo "---"
 echo "The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it."
 printf 'owner-review: %s\n' "$(or_bounded 20 "$PR" "$snapshot")"
 [ -z "$TRUST_PATH" ] || echo "TRUST-PATH: $TRUST_PATH"
+[ -z "$REFACTOR_PROOF" ] || echo "REFACTOR-PROOF: $REFACTOR_PROOF"
 if [ "$RESULT" -eq 0 ]; then
     echo "READY-CHECK PASS"
     exit 0

@@ -728,6 +728,19 @@ if [ "$FORK_SET" -eq 0 ] && [ "$TRUST_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ] \
 fi
 
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
+    RPROOF=$(printf '%s\n' "$READY_OUT" | grep '^REFACTOR-PROOF:') || RPROOF=""
+    if [ "$RPROOF" != "REFACTOR-PROOF: no" ]; then
+        if [ "$TRUST_SET" -eq 0 ]; then
+            echo "go: refusing the plain GO for PR #$PR at $SHA - ready-check did not print exactly one line 'REFACTOR-PROOF: no' (a refactoring proof always takes a judge, and so does one that could not be ruled out; see its NOTE lines). Have an independent judge rule GO on this head, then run: go.sh --trust-reviewed <judge qid> $PR $SHA. No GO written." >&2
+            exit 8
+        elif [ "$REAL" -ne 1 ]; then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - ready-check did not say 'REFACTOR-PROOF: no' and the only verdict of $TRUST at this head is a delta no-op record: a judge must rule on this very version. No GO written." >&2
+            exit 10
+        fi
+    fi
+fi
+
+if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     DTRUST=no
     printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes' && DTRUST=yes
     DISP_RC=0

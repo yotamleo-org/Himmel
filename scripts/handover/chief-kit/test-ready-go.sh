@@ -367,6 +367,33 @@ check    "interaction enforce: a refused status fails the READY" "$RC" "4"
 contains "interaction enforce: the FAIL line names the cause" "$OUT" "[FAIL] 19. interaction: interaction"
 lacks    "interaction enforce: no GO line" "$OUT" "SENDMESSAGE"
 
+R13=$(ready_pass_proof "$READY_REPO" "$SHA" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+F13=$(ready_pass_proof "$READY_REPO" "$SHA" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+X13=$(ready_pass_proof "$READY_REPO" "$SHA" $'refactor\textra') || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+D13=$(ready_pass_commit "$READY_REPO" "$R13" "$READY_PASS_PROOF") || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+U13=$(ready_pass_commit "$READY_REPO" "$R13" scripts/x.sh x) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+ready_pass_ledger "$READY_REPO" "$R13" "$F13" "$X13" "$D13" "$U13"
+r13_run() { READY_STUB_HEAD="$1" run --contract yes --to worker --token tok 77 "$1"; }
+r13_run "$R13"
+contains "13383 a new refactoring script: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ready-go prints the judge road for it" "$OUT" "NEXT: refactoring proof, or none could be ruled out - no plain GO"
+lacks    "13383 ...and no GO line" "$OUT" "SENDMESSAGE to="
+r13_run "$F13"
+contains "13383 a fix proof script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+r13_run "$X13"
+contains "13383 a script whose header record.sh refuses: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ...and the NOTE names it" "$OUT" "NOTE refactor proof: record.sh gives no header for $READY_PASS_PROOF"
+git push -q origin "+$R13:refs/heads/main"
+r13_run "$U13"
+contains "13383 an unchanged refactoring script of the title's ticket: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+READY_STUB_TITLE='fix(x): ['"$KP"'-2]['"$KP"'-1] t (#1)' r13_run "$U13"
+contains "13383 the second of two title tickets: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+READY_STUB_TITLE='chore(deps): bump x' r13_run "$U13"
+contains "13383 a title without a ticket adds no script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+r13_run "$D13"
+contains "13383 a removed refactoring script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+git push -q origin "+$(git rev-parse "$SHA^"):refs/heads/main"
+
 echo
 [ "$fails" -eq 0 ] && { echo "test-ready-go: all passed"; exit 0; }
 echo "test-ready-go: $fails FAILED"

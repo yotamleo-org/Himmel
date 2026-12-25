@@ -113,12 +113,6 @@ case "$*" in
     "pr view "*"--json headRefOid --jq"*) printf '%s\n' "$READY_STUB_HEAD"; exit 0 ;;
     "pr view "*"--json author"*) printf 'someone\n'; exit 0 ;;
     *"contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n'; exit 0 ;;
-    *"contents/scripts/evidence/drivers/"*)
-        [ "${STUB_DRIVER_FAIL:-0}" = 1 ] && exit 1
-        printf '#!/usr/bin/env bash\n# verify: %s\n' "${STUB_DRIVER_CLASS:-refactor}"; exit 0 ;;
-    "api repos/"*"/pulls/"*"/files --paginate"*'"removed"'*)
-        [ "${STUB_FILE_REMOVED:-0}" = 1 ] || printf '%s\n' "${STUB_FILE:-scripts/x.sh}"
-        exit 0 ;;
     "api repos/"*"/pulls/"*"/commits"*)
         [ "${STUB_COMMITS_FAIL:-0}" = 1 ] && exit 1
         [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
@@ -256,6 +250,12 @@ while :; do
 done
 printf 'c\n' >> "$READY_REPO/docs/hb.md"; rgit add -A && rgit commit -qm hbn; HBN=$(rgit rev-parse HEAD)
 rgit checkout -q "$RB"
+R13=$(ready_pass_proof "$READY_REPO" "$JUDGED" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+F13=$(ready_pass_proof "$READY_REPO" "$JUDGED" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+U13=$(ready_pass_commit "$READY_REPO" "$R13" scripts/x.sh x) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+V13=$(ready_pass_commit "$READY_REPO" "$U13" docs/v13.md v) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+D13=$(ready_pass_commit "$READY_REPO" "$R13" "$READY_PASS_PROOF") || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+for h13 in "$R13" "$F13" "$V13" "$D13"; do rgit update-ref "refs/heads/p13-$h13" "$h13"; done
 SIDE="$tmp/side"
 git clone -q "$READY_REPO" "$SIDE"
 sgit() { git -C "$SIDE" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -267,7 +267,7 @@ rgit update-ref refs/fx11956/sha "$SHA"
 git -C "$ANCHOR" fetch -q "$READY_REPO" refs/fx11956/sha:refs/fx11956/sha
 git -C "$ANCHOR" update-ref refs/remotes/origin/main "$JUDGED"
 ln -s "$LEDGER" "$(git -C "$ANCHOR" rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
-ready_pass_ledger "$READY_REPO" "$SHA" "$SHA2" "$JUDGED" "$NDOC" "$NTRUST" "$NDOC2" "${CH[@]}" "$PSIB" "$PX" "$J3" "$J3C" "$HB" "$HBN" "$ASIB" "$ASIDE"
+ready_pass_ledger "$READY_REPO" "$SHA" "$SHA2" "$JUDGED" "$NDOC" "$NTRUST" "$NDOC2" "${CH[@]}" "$PSIB" "$PX" "$J3" "$J3C" "$HB" "$HBN" "$ASIB" "$ASIDE" "$R13" "$F13" "$U13" "$V13" "$D13"
 cp "$LEDGER" "$tmp/ledger.base"
 
 CHIEF="$tmp/chief.md"
@@ -724,17 +724,21 @@ lacks    "A1b docs PR + docs judge GO: no decision number" "$C5WHY" "decision 28
 gofresh; run 77 "$SHA"
 check    "A1b a non-docs PR needs no verdict (ordinary GO)" "$RC" "0"
 
-DRIVER=scripts/evidence/drivers/himmel/1.sh
-gofresh; STUB_FILE=$DRIVER run 77 "$SHA";  esc "13383 a refactoring proof with no verdict" 5
-contains "13383 a refactoring proof: says what it needs" "$OUT" "verify: refactor"
-gofresh; verdict q1 "**GO** for head \`$SHA\`."; STUB_FILE=$DRIVER run 77 "$SHA"
+run13() { STUB_PR_HEAD="$1" READY_STUB_HEAD="$1" run 77 "$1"; }
+gofresh; run13 "$R13";  esc "13383 a new refactoring script with no verdict" 5
+contains "13383 a new refactoring script: says what it needs" "$OUT" "refactoring proof"
+gofresh; verdict q1 "**GO** for head \`$R13\`."; run13 "$R13"
 check    "13383 a refactoring proof + judge GO: exit 0" "$RC" "0"
-contains "13383 a refactoring proof + judge GO: the GO is trust-reviewed" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed=q1"
-gofresh; STUB_FILE=$DRIVER STUB_DRIVER_CLASS=fix run 77 "$SHA"
+contains "13383 a refactoring proof + judge GO: the GO is trust-reviewed" "$(cat "$HANDOVER_DIR/.locks/go/77.$R13" 2>/dev/null)" "trust-reviewed=q1"
+gofresh; run13 "$F13"
 check    "13383 a fix proof needs no verdict" "$RC" "0"
-gofresh; STUB_FILE=$DRIVER STUB_DRIVER_FAIL=1 run 77 "$SHA";  esc "13383 an unreadable proof script" 5
-gofresh; STUB_FILE=$DRIVER STUB_FILE_REMOVED=1 STUB_DRIVER_FAIL=1 run 77 "$SHA"
-check    "13383 a removed proof script is not read" "$RC" "0"
+rgit push -qf origin "$R13:refs/heads/main"
+gofresh; run13 "$U13";  esc "13383 runtime code with an unchanged refactoring script" 5
+gofresh; verdict q1 "**GO** for head \`$U13\`."; run13 "$V13";  esc "13383 a judge's GO at an earlier head is not carried for a refactoring" 5
+check    "13383 ...and no no-op record is written" "$([ -e "$VDIR/q1/delta-noop-$V13.md" ] && echo yes || echo no)" "no"
+gofresh; run13 "$D13"
+check    "13383 a removed refactoring script needs no verdict" "$RC" "0"
+rgit push -qf origin "$JUDGED:refs/heads/main"
 
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
@@ -860,7 +864,7 @@ for rgkf in "$HERE/.."/*; do [ "$(basename "$rgkf")" = chief-kit ] || ln -s "$rg
 for rgkf in "$HERE"/*; do case "$(basename "$rgkf")" in ready-go.sh|delta-class.sh) ;; *) ln -s "$rgkf" "$RGK/scripts/handover/chief-kit/$(basename "$rgkf")" ;; esac; done
 # shellcheck disable=SC2016  # the wrapper's own $@ stays literal
 printf '#!/usr/bin/env bash\nexec bash "%s/delta-class.sh" "$@"\n' "$HERE" > "$RGK/scripts/handover/chief-kit/delta-class.sh"
-printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREADY-GO PASS\\n"\n' > "$RGK/scripts/handover/chief-kit/ready-go.sh"
+printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREFACTOR-PROOF: no\\nREADY-GO PASS\\n"\n' > "$RGK/scripts/handover/chief-kit/ready-go.sh"
 check "8478 check 5 alone: the cwd does not hold the head" "$(git -C "$READY_REPO" cat-file -e "$ASIDE^{commit}" 2>/dev/null && echo yes || echo no)" "no"
 gofresh; verdict qj "**GO** for head \`$NDOC2\`."
 rgk_keep="$SCRIPT"; SCRIPT="$RGK/scripts/handover/chief-kit/auto-go.sh"
