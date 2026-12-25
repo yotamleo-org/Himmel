@@ -128,6 +128,9 @@ owed-row id (o<N>, printed by owe.sh add) nor the mark (closed). next also refus
 SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
 while an open RESUME doc's ticket has no live worker, no open PR and no
 `pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
+next writes the local branches with unshipped work and no running owner into the
+successor doc and the HANDOFF as a first task (chief-kit/branch-owners.py); that list
+never refuses a hand-over.
 
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -1532,6 +1535,14 @@ check_no_orphan_pr() {
     printf '%s\n' "$orphans" | while IFS= read -r line; do err "  $line"; done
     err "  relaunch a worker on it, or give it a | segment holding its PR number or ticket key, the word HELD, a trigger (wake=pr:<n>, wake=done:<KEY> or wake=file:<absolute path>) and resume=<absolute resume doc> (before any ||) on the queue: line of $1, then retry"
     return 1
+}
+
+branch_list_section() {
+    local again
+    python3 "$kit/branch-owners.py" report --repo "${project_dir:-$repo}" --names "$1" && return 0
+    again="$(printf 'python3 %q report --repo %q --names %q' "$kit/branch-owners.py" "${project_dir:-$repo}" "$1")"
+    err "warning: the list of local branches could not be made: $again"
+    printf '## First task: give these branches an owner\n\nThe list could not be made. Run it again:\n\n    %s\n' "$again"
 }
 
 check_silent_workers_acted() {
@@ -3159,6 +3170,20 @@ cmd_next() {
         fi
     fi
     rm -f "$doc.rep" "$doc.r"
+    local hf_branches
+    hf_branches="$(branch_list_section "$predecessor_dir/${predecessor_stem}-BRANCHES.tsv")"
+    if [ -n "$hf_branches" ]; then
+        printf '%s\n' "$hf_branches" > "$doc.br"
+        if awk -v bf="$doc.br" '
+            /^## Current direction/ && !d { while ((getline l < bf) > 0) print l; print ""; d = 1 }
+            { print }
+            END { if (!d) { print ""; while ((getline l < bf) > 0) print l } }' "$doc" > "$doc.b"; then
+            mv "$doc.b" "$doc" || err "warning: could not write the list of local branches into $doc"
+        else
+            err "warning: could not build the list of local branches for $doc"
+        fi
+    fi
+    rm -f "$doc.br" "$doc.b"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
     doc_budget_report "$doc"
@@ -3212,7 +3237,7 @@ cmd_next() {
                 BUCKET "$bucket" \
                 KIT "$kit" \
                 LIVE_STATE "Live state: seeded into \`$successor_doc_ref\`${LS_HISTORY_REF:+; the closed workers, prior GOs and shift notes left out of that seed are kept verbatim in \`$LS_HISTORY_REF\`}"
-            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes + hf_untracked_bytes )) -gt "$hf_budget" ] || break
+            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes + hf_untracked_bytes + $(printf '\n%s\n' "$hf_branches" | wc -c) )) -gt "$hf_budget" ] || break
             hf_pass=2
             hf_summary="over the HANDOFF size budget — read the tail of $predecessor_doc ## Results"
             hf_lastgo="over the HANDOFF size budget — read \`last GO:\` in the Live state of \`$successor_doc_ref\`"
@@ -3222,6 +3247,7 @@ cmd_next() {
         [ -z "$hf_inflight" ] || printf '\n%s\n' "$hf_inflight" >> "$predecessor_handoff"
         [ -z "$hf_owed" ] || printf '\n%s\n' "$hf_owed" >> "$predecessor_handoff"
         [ -z "$hf_untracked" ] || printf '\n%s\n' "$hf_untracked" >> "$predecessor_handoff"
+        [ -z "$hf_branches" ] || printf '\n%s\n' "$hf_branches" >> "$predecessor_handoff"
         [ -z "$orphan_gate_note" ] || printf '\n> %s\n' "$orphan_gate_note" >> "$predecessor_handoff"
         hf_total="$(wc -c < "$predecessor_handoff" | tr -d ' ')"
         if [ "$hf_total" -gt "$hf_budget" ]; then

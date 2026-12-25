@@ -2,16 +2,19 @@
 # shellcheck disable=SC2015  # `check && ok || bad`: ok() always returns 0, so bad() never runs after a pass
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-CT="$HERE/chief-target.sh"
 . "$HERE/../../lib/flock.sh" || exit 1
 T="$(mktemp -d -t chief-target-test.XXXXXX)" || exit 1
 HOLDERS=""
 cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
+mkdir -p "$T/repo/scripts/handover" && git init -q "$T/repo" || exit 1
+cp -R "$HERE" "$T/repo/scripts/handover/chief-kit" && cp -R "$HERE/../../lib" "$T/repo/scripts/lib" || exit 1
+CT="$T/repo/scripts/handover/chief-kit/chief-target.sh"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
-export CP_STATE_DIR="$T/cp"
+export CP_STATE_DIR="$T/cp" HOME="$T/home" HIMMEL_STATE_DIR="$T/state" HANDOVER_DIR="$T/handovers"
+mkdir -p "$HOME" "$HANDOVER_DIR"
 F="$CP_STATE_DIR/chief-target.json"
 unset HIMMEL_CP_TOKEN_FILE CHIEF_CTL_ROLE_OK
 export CHIEF_TARGET_NOW=1000000

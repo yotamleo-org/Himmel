@@ -12,6 +12,13 @@ boat_lock() {
     flock -w 30 9 || return 2 # prim-ok: the lock spans the caller, not one command
 }
 boat_unlock() { flock -u 9; } # prim-ok: pairs with boat_lock
+boat_lock_wait() {
+    local end=$((SECONDS + $1))
+    until boat_lock; do
+        [ "$SECONDS" -lt "$end" ] || return 2
+        sleep 1
+    done
+}
 
 boat_digest() { local d; d="$(printf '%s' "$1" | sha256sum)" && printf '%s' "${d%% *}"; }
 
@@ -196,28 +203,91 @@ boat_restore() {
     sync "$(dirname "$BOAT_STATE")"
 }
 
+boat_size_factor() { case "$1" in small) echo 0.5 ;; default) echo 1 ;; *) return 1 ;; esac; }
+
+boat_granted_file() { printf '%s/granted.json' "$(dirname "$BOAT_STATE")"; }
+boat_granted() {
+    local file
+    file="$(boat_granted_file)"
+    [ -e "$file" ] || [ -L "$file" ] || { echo '[]'; return 0; }
+    jq -ces --arg id "$1" --argjson now "$BOAT_NOW" 'select(length == 1) | .[0]
+        | select(type == "array" and all(.[]; (.id | type) == "string" and (.at | type) == "number"))
+        | map(select(.id != $id and $now - .at < 900))' "$file" 2>/dev/null
+}
+boat_grant() {
+    local kind="$1" limits="$2" longest="$3" id="$4" seen="${5-[]}" reason money account caps wallet open field at end=""
+    jq -e 'type == "object"' <<<"$limits" >/dev/null 2>&1 || { echo limits-unreadable; return 4; }
+    reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
+    money="$(boat_oc6)"
+    account="$(boat_oc1 paid100)"
+    if reason="$(boat_start_gates_missing paid100)"; then echo "gate $reason is not yes"; return 5; fi
+    [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
+    [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
+    if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
+    caps="$(boat_plan_limits paid100 "$(jq -r .limits_set <<<"$money")")" || { echo missing-counter; return 4; }
+    wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }
+    open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
+    for field in planIncluded.periodEnd subscriptionCurrentPeriodEnd; do
+        at="$(boat_epoch "$(jq -r --arg f "$field" 'getpath($f | split(".")) // ""' <<<"$limits" 2>/dev/null)")" || { echo "Boat's limits lack $field" >&2; echo missing-counter; return 4; }
+        [ -n "$end" ] && [ "$end" -le "$at" ] || end="$at"
+    done
+    reason="$(jq -rn --arg kind "$kind" --argjson l "$limits" --argjson c "$caps" --argjson wallet "$wallet" --argjson open "$open" \
+        --argjson end "$end" --argjson now "$BOAT_NOW" --argjson longest "$longest" '
+        ($open | length) as $granted
+        | ([["wallet", "balanceDollars"], ["activeSandboxes"], ["maxActiveSandboxes"], ["planIncluded", "vmHoursRemaining"],
+            (("minute", "hour", "day") as $k | ["starts", $k, "limit"], ["starts", $k, "used"])]
+            | map(select(. as $p | (try ($l | getpath($p)) catch null) | type != "number") | "lacks " + join("."))) as $missing
+        | if $missing != [] then $missing else
+          [ (if $l.canStart == true and $l.billingStatus == "active" and ($l | has("teamId") | not) then empty else "account-cannot-start" end),
+            (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
+            (if $l.startLimitsWithWallet == null then empty else "wallet-ceiling" end),
+            (if $kind == "extend" or $l.nextStartDollars == 0 then empty else "next-start-paid" end),
+            (if $l.wallet.balanceDollars == $wallet then empty else "wallet-changed" end),
+            (if $now + $longest <= $end then empty else "period-rollover" end),
+            (($l.activeSandboxes + $granted + (if $kind == "start" then 1 else 0 end)) as $machines
+                | (if $kind == "extend" then empty else
+                    (if $machines <= $c.active and $machines <= $l.maxActiveSandboxes then empty else "active-cap" end),
+                    (("minute", "hour", "day") as $k | $l.starts[$k] as $w
+                        | if $w.used + $granted + 1 <= ([$c[$k], ($w.limit * 0.8 | floor)] | min) then empty else "remote-window-" + $k end) end),
+                  (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end))
+          ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
+    case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac
+    [ -z "$reason" ] || { echo "$reason"; return 4; }
+    [ "$kind" = start ] || return 0
+    boat_write_atomic "$(boat_granted_file)" "$(jq -c --arg id "$id" --argjson now "$BOAT_NOW" '. + [{id: $id, at: $now}]' <<<"$open")" 2>/dev/null ||
+        { echo "the record of granted starts cannot be written" >&2; echo missing-counter; return 4; }
+}
+boat_grant_done() {
+    local open rc=1
+    boat_lock || return 1
+    open="$(boat_granted "$1")" && boat_write_atomic "$(boat_granted_file)" "$open" 2>/dev/null && rc=0
+    boat_unlock
+    return "$rc"
+}
+
 boat_reservation() {
     jq -cn --argjson w "$1" --argjson m "$2" '{wall: $w, weighted: ($w * $m), hours: ($w * $m / 3600), usd: ($w * $m / 3600 * 0.036)}'
 }
 
 boat_admission() {
-    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason
-    reason="$(jq -rn --arg plan "$plan" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
+    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow
+    allow="$(boat_plan_limits "$plan" "$(boat_limits_set "$plan")")" || return 2
+    reason="$(jq -rn --arg plan "$plan" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
         --argjson o "$override" --argjson b "$budgets" --slurpfile s "$BOAT_STATE/starts.jsonl" \
         --slurpfile e0 <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]') \
         --argjson now "$BOAT_NOW" --arg skip "$skip" '
         $e0[0] as $e | def windows: {minute: 60, hour: 3600, day: 86400};
-        def allow: if $plan == "trial" then {minute: 4, hour: 20, day: 60} else {minute: 9, hour: 48, day: 160} end;
-        def cap: if $plan == "trial" then 2 else 6 end;
+        def cap: $allow.active;
+        def ungranted(f): if $plan == "paid100" then empty else f end;
         def epoch: sub("\\.[0-9]+"; "") | fromdate;
         def open: [$e[] | select($skip == "" or .idempotency_key != $skip) | select(.state | IN("settled", "void", "written-off") | not)];
         def unbooked: [open[] | select(.written_off != true)];
         def num: type == "number";
         def reasons:
             (if $at > $now or $now - $at > 30 then "stale-limits" else empty end),
-            (if ($l.canStart == true and ($l.billingStatus == "active" or ($plan == "trial" and $l.billingStatus == "trialing")) and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
-            (if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
-            (if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num) then
+            ungranted(if ($l.canStart == true and ($l.billingStatus == "active" or ($plan == "trial" and $l.billingStatus == "trialing")) and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
+            ungranted(if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
+            ungranted(if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num) then
                 (if $l.activeSandboxes < $l.maxActiveSandboxes and $l.activeSandboxes < cap then empty else "active-cap" end)
              else "missing-counter" end),
             (if $plan == "paid20" and ($l.startLimitsWithWallet != null) then "wallet-ceiling" else empty end),
@@ -226,8 +296,8 @@ boat_admission() {
                 | ([$s[] | select($now - (.send_at + .timeout) < $span)]) as $mine
                 | if ($w.limit | num) and ($w.used | num) then
                     ($mine | map(select(.result == "unknown" or (.answered_at // 0) >= $at)) | length) as $pending
-                    | (if $w.used + $pending + 1 <= ($w.limit * 0.8 | floor) then empty else "remote-window-" + $k end),
-                      (if ($mine | length) + 1 <= ([allow[$k], ($o[$k] // allow[$k])] | min) then empty else "local-window-" + $k end)
+                    | ungranted(if $w.used + $pending + 1 <= ($w.limit * 0.8 | floor) then empty else "remote-window-" + $k end),
+                      (if ($mine | length) + 1 <= ([$allow[$k], ($o[$k] // $allow[$k])] | min) then empty else "local-window-" + $k end)
                   else "missing-counter" end),
             (if ([open[] | select(.state | IN("intent", "awaiting", "live", "live-after-write-off"))] | length) + 1 <= cap then empty else "concurrency" end),
             (if $plan == "trial" then
@@ -235,7 +305,7 @@ boat_admission() {
                     (if $l.trialComputeUsedSeconds + ([open[].reservation.weighted] | add // 0) + $r.weighted <= 0.8 * $l.trialComputeCapSeconds then empty else "trial-compute" end)
                  else "missing-counter" end)
              else
-                (if ($l.planIncluded.vmHoursRemaining | num) then
+                ungranted(if ($l.planIncluded.vmHoursRemaining | num) then
                     (if ([open[].reservation.hours] | add // 0) + $r.hours <= $l.planIncluded.vmHoursRemaining then empty else "included-hours" end)
                  else "missing-counter" end)
              end),
@@ -244,7 +314,7 @@ boat_admission() {
                 | (if $held + $spent + $r.usd <= ($b.month // 20) then empty else "month-budget" end),
                   (([$e[] | select($skip == "" or .idempotency_key != $skip) | select(.run_id == $b.run_id and .state != "void") | (.booking.usd // .reservation.usd)] | add // 0) as $run
                     | if $run + $r.usd <= ($b.run // 1) then empty else "run-budget" end)),
-            ((if $plan == "trial" then $l.subscriptionTrialEndsAt else $l.planIncluded.periodEnd end) as $end
+            ungranted((if $plan == "trial" then $l.subscriptionTrialEndsAt else $l.planIncluded.periodEnd end) as $end
                 | if ($end | type) != "string" then "missing-counter"
                   elif $now + 60 + $r.wall <= ($end | epoch) then empty else "period-rollover" end);
         [reasons] | first // ""')" || return 2
