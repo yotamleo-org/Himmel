@@ -240,6 +240,7 @@ time_left() {
     else
         left=$(((share - SECONDS - 1) * 1000))
     fi
+    [ "$left" -le "$((share * 1000))" ] || left=$((share * 1000))
 }
 
 start_within() {

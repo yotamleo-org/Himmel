@@ -301,6 +301,19 @@ started=$SECONDS
 printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
 check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
 
+clocked() {
+    rm -f "$CALLS" "$ARGS" "$LOG"
+    from=${EPOCHREALTIME/[.,]/}
+    out=$(printf '%s' "$PAYLOAD" | FAKE=hang bash -p -c "$1"' . "$0" "$@"' "$WRAP" PostToolUse group-a 180 "$TODAY" 2>/dev/null)
+    took=$(((${EPOCHREALTIME/[.,]/} - from) / 1000))
+}
+install_fake
+# shellcheck disable=SC2016
+clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
+check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+clocked 'unset EPOCHREALTIME;'
+check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+
 chmod 644 "$BIN"
 run allow PostToolUse
 today_ran "program that cannot be run"
