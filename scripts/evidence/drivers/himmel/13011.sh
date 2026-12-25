@@ -24,10 +24,9 @@ out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runti
     -run '^(TestCleanMemberPasses|TestTamperedGuardDenies|TestTamperedSourcedLibDenies|TestClosureParityWithNode)$' \
     ./internal/integrity 2>&1)
 rc=$?
-printf '%s\n' "$out"
-[ "$rc" -eq 0 ] || fail "go test ended with $rc"
+[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "go test ended with $rc"; }
 for name in TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode; do
-    case "$out" in *"--- PASS: $name "*) ;; *) fail "no pass line for $name" ;; esac
+    case "$out" in *"--- PASS: $name "*) echo "passed: $name" ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
 done
 case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
 
