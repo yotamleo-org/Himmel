@@ -204,7 +204,7 @@ has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proo
 check "I16 the first open row is listed first" "owed:o1" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f4)"
 lacks "I16 the last proof is beyond the listing cap" "$out2" "${KP}-9099"
 check "I16 the header has the exact layout" "1" "$(printf '%s\n' "$out2" | grep -c '^# overdue-proof total=[0-9]* listed=[0-9]* cut=[0-9]*$')"
-has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=1 in-progress=1 partial-todo=1"
+has "I16 the close-track header names all seven subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=1 cited-done=1 in-progress=1 partial-todo=1"
 n_over="$(first_row_line "$out2")"
 n_last_section="$(printf '%s\n' "$out2" | grep -n -E "^# (overdue-proof|close-track)" | tail -n 1 | cut -d: -f1)"
 [ -n "$n_over" ] && [ -n "$n_last_section" ] && [ "$n_last_section" -lt "$n_over" ] && pass "I16 both sections print ahead of the first dispatchable row" || fail "I16 both sections print ahead of the first dispatchable row (last section line $n_last_section, first row line $n_over)"
