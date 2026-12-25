@@ -1978,6 +1978,45 @@ for row in 'one SIGTERM' 'one SIGINT' 'one SIGHUP' 'held SIGTERM' 'held SIGINT' 
   esac
 done
 
+echo "--- 23: a stop signal as codex starts, and as the clean-up begins"
+cat > "$TMP/stops/early.sh" <<'EOF'
+trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
+  while [ ! -s "$STOP_ROW/pid" ]; do sleep 0.05; done
+  : > "$STOP_ROW/held"
+  while [ ! -e "$STOP_ROW/sent" ]; do sleep 0.05; done
+fi' DEBUG
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho $$ > "$STOP_ROW/pid"\n: > "$STOP_ROW/arm"\n' > "$TMP/stops/codex-ends"
+chmod +x "$TMP/stops/codex-ends"
+stop_at() {
+  local row="$TMP/stops/$1-$2" codex="$3" hold="$4" pid n=0
+  mkdir -p "$row"
+  set -m
+  STOP_ROW="$row" BASH_ENV="$hold" CODEX_EXEC_TIMEOUT=60 CODEX_BIN="$codex" CODEX_JOBS_DIR="$row/jobs" \
+    CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$row/ledger" \
+    bash "$DISPATCH" --worktree "$WT" --model qwen-plus do-it >"$row/out" 2>&1 </dev/null &
+  pid=$!
+  set +m
+  while [ ! -e "$row/held" ] && [ "$n" -lt 300 ]; do sleep 0.05; n=$((n + 1)); done
+  kill "-$2" "$pid" 2>/dev/null
+  : > "$row/sent"
+  wait "$pid"
+  STOP_RC_GOT=$?
+  STOP_BAD=""
+  [ -e "$row/held" ] || STOP_BAD="never held, "
+  ! kill -0 "$(cat "$row/pid" 2>/dev/null || echo 999999999)" 2>/dev/null || { STOP_BAD="${STOP_BAD}codex alive, "; kill -9 "$(cat "$row/pid")"; }
+  ! compgen -G "$row/jobs/*.json" >/dev/null || STOP_BAD="${STOP_BAD}live job entry, "
+  grep -q '"ev":"end"' "$row/ledger" 2>/dev/null || STOP_BAD="${STOP_BAD}no end row, "
+}
+for stop in TERM:143 INT:130 HUP:129; do
+  sig="${stop%:*}" want="${stop#*:}"
+  stop_at early "$sig" "$TMP/stops/codex" "$TMP/stops/early.sh"
+  if [ -z "$STOP_BAD" ] && [ "$STOP_RC_GOT" = "$want" ]; then pass "23a $sig before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $sig: ${STOP_BAD}exit $STOP_RC_GOT"; fi
+  stop_at late "$sig" "$TMP/stops/codex-ends" "$TMP/stops/hold.sh"
+  if [ -z "$STOP_BAD" ] && [ "$STOP_RC_GOT" = "$want" ]; then pass "23b $sig as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $sig: ${STOP_BAD}exit $STOP_RC_GOT"; fi
+done
+
 echo
 if [ "$fails" -ne 0 ]; then
   echo "FAILED: $fails test(s)"; exit 1
