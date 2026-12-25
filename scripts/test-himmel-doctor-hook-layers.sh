@@ -107,11 +107,23 @@ cp "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$ROOT/marketplace/pl
 user_settings '{}' ',"enabledPlugins":{"himmel-ops@himmel":true}'
 out="$(doctor)"
 has "C81 quiet-marked himmel-ops walled-host hook -> OK" "$out" "OK   C81-hook-layers"
-user_settings '{}'
-echo "== C81: the WARN prints the unwire remedy =="
-user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
+echo "== C81: a himmel-guard copy that skips beside himmel-ops is not a second run -> OK =="
+cp "$ROOT/marketplace/plugins/himmel-guard/hooks/hooks.json" "$PLUG/hooks.json"
+BOTH=',"enabledPlugins":{"himmel-guard@himmel":true,"himmel-ops@himmel":true}'
+user_settings '{}' "$BOTH"
 out="$(doctor)"
-has "C81 WARN names the unwire script" "$out" "unwire-pretooluse-hooks.sh"
+has "C81 skipping plugin copies are not reported" "$out" "OK   C81-hook-layers"
+user_settings "$(jq -cn --arg c "$(raw_cmd block-docker-privesc.sh)" '{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}')" "$BOTH"
+out="$(doctor)"
+has "C81 a really doubled guard is still reported" "$out" "block-docker-privesc.sh on PreToolUse (user+plugin:himmel-ops)"
+user_settings '{}'
+echo "== C81 and C133 give one advice for a user entry =="
+user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
+advice="leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
+out="$(doctor)"
+has "C81 gives the leave-it advice" "$out" "$advice"
+has "C133 gives the same advice" "$(HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$PROJ" --only C133 --no-color 2>&1)" "$advice"
+has_not "C81 no longer names the script that removes the entry" "$out" "unwire-pretooluse-hooks.sh"
 has_not "C81 WARN no longer offers guardrail-block-global" "$out" "guardrail-block-global"
 
 hb_doctor() { HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$1" --only C85 --no-color 2>&1; }
