@@ -310,7 +310,11 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   for (let i = 20_164; i >= 0; i--) text += at(i);
   writeFileSync(h.samples, text);
   const hwm = `const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);`;
-  const measured = (script: string) => JSON.parse(Bun.spawnSync([process.execPath, "-e", `${hwm}\n${script}`]).stdout.toString());
+  const measured = (script: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `${hwm}\n${script}`]);
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return JSON.parse(r.stdout.toString());
+  };
   const load = `const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});`;
   measured(`${load}\nconsole.log(0);`);
   const empty = measured("console.log(hwm());");

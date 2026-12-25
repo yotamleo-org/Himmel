@@ -51,20 +51,42 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     const scans = t3ToolScans();
     const ordered = (values: unknown[] | null) => values?.map(v => JSON.stringify(v)).sort();
     db.exec("INSERT INTO orchestration_v2_projection_turn_items SELECT 'k',thread_id,run_id,provider_thread_id,3,type,status,updated_at,payload_json FROM orchestration_v2_projection_turn_items WHERE turn_item_id='j'");
-    expect(ordered(readT3ToolRows(env))).not.toEqual(ordered(expected));
+    const legacy = readT3ToolRows(env);
+    expect(legacy?.length).toBeGreaterThanOrEqual(2);
+    expect(ordered(legacy)).not.toEqual(ordered(expected));
+    const median = (samples: number[]) => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    const plain: number[] = [], cold: number[] = [], warm: number[] = [];
     for (let n = 1; n <= 5; n++) {
       const dir = join(root, `cold-${n}`);
       mkdirSync(dir, { mode: 0o700 });
       const dest = join(dir, "himmel-telemetry.db");
       copyFileSync(join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db"), dest);
       chmodSync(dest, 0o600);
-      expect(ordered(await readT3ToolRowsAsync({ ...env, HIMMEL_TELEMETRY_DB_DIR: dir }))).toEqual(ordered(expected));
+      copyFileSync(dest, join(dir, "plain.db"));
+      let started = performance.now();
+      const own = new Database(join(dir, "plain.db"), { readonly: true });
+      own.query("SELECT * FROM t3_thread_tool_rollups").all();
+      own.close();
+      plain.push(performance.now() - started);
+      started = performance.now();
+      const actual = await readT3ToolRowsAsync({ ...env, HIMMEL_TELEMETRY_DB_DIR: dir });
+      cold.push(performance.now() - started);
+      expect(ordered(actual)).toEqual(ordered(expected));
     }
+    const limit = Math.max(5, 20 * median(plain));
+    expect(median(cold)).toBeLessThan(limit);
     expect(t3ToolScans()).toBe(scans);
     expect(ordered(await readT3ToolRowsAsync(env))).toEqual(ordered(expected));
     const held = await readT3ToolRowsAsync(env);
     expect(ordered(held)).toEqual(ordered(expected));
-    for (let n = 0; n < 20; n++) expect(await readT3ToolRowsAsync(env)).toBe(held);
+    for (let n = 0; n < 20; n++) {
+      const started = performance.now();
+      const again = await readT3ToolRowsAsync(env);
+      warm.push(performance.now() - started);
+      expect(again).toBe(held);
+    }
+    expect(median(warm)).toBeLessThan(limit);
+    console.log(`telemetry reads, ms: plain ${median(plain).toFixed(2)}, cold ${median(cold).toFixed(2)}, warm ${median(warm).toFixed(2)}, limit ${limit.toFixed(2)}`);
     expect(t3ToolScans()).toBe(scans);
     const journal = join(env.HIMMEL_TELEMETRY_DB_DIR, "restore-journal.json");
     writeFileSync(journal, "{}", { mode: 0o600 });
