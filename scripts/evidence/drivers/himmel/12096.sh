@@ -24,7 +24,8 @@ MD="$MP/.claude-plugin"
 CX="$BASE/.codex"
 CL="$BASE/.claude/plugins"
 export HOME="$BASE"
-unset CODEX_HOME HIMMEL_CODEX_PROFILE_ROOT HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES
+unset HIMMEL_CODEX_PROFILE_ROOT HIMMEL_AGY_SKILL_CACHE CODEX_HOME
+unset T3_AP_PLUGIN_PROFILES T3_CP_REGISTRY T3_AP_REGISTRY
 export T3CODE_HOME="$T/t3"
 R="$T/repo"
 mkdir -p "$R/scripts/himmelctl" || exit 1
@@ -60,7 +61,6 @@ cat > "$R/scripts/codex/codex-profiles.json" <<'JSON'
   "localSkills":[{"path":"scripts/codex/profile-skills/skills","include":["gpt-prompting"]}],
   "mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}}}
 JSON
-H="$BASE/.himmel/codex-profiles/design"
 SET="$T/t3/userdata/settings.json"
 printf '{"providerInstances":{}}\n' > "$SET"
 export T3_PI_PROFILES="operator"
@@ -81,6 +81,8 @@ echo "   exit $rc2, codex_design entry: $early"
 echo "3. bash $CP --apply --profile design"
 bash "$R/$CP" --apply --profile design >/dev/null 2>&1
 echo "   exit $?"
+H="$(find "$BASE" -type d -path '*/codex-profiles/design')"
+[ -n "$H" ] || { echo "EVIDENCE-CLAIM fails: no profile home was built"; exit 1; }
 out4="$(bash "$R/$CP" --check --profile design 2>&1)"; rc4=$?
 echo "4. bash $CP --check --profile design"
 echo "   $out4 (exit $rc4)"
