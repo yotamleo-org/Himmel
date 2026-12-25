@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
 # mutate: scripts/eval/worker-digest/slow_tests.py::            merge(found.setdefault(name, {}), {f[0]: [int(f[2]), int(f[3])], "runs": [run_id]})
-# tools: python3
 # evidence: a slow test file in two CI runs gets one ticket that carries only its name and two numbers, and the next call files nothing (https://docs.github.com/actions)
 # not-shown: the real GitHub and Jira answers, the records that CI will write, and two daily runs of the review on the station (https://docs.github.com/actions/reference/limits)
 set -u
