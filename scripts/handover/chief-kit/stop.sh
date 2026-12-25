@@ -226,8 +226,21 @@ restore() {
 ticket_files() {
     local f
     for f in "$CP"/off.pr-*; do
-        [ -e "$f" ] && mine "$f" && entries "$f" | awk -F '\t' -v s="ticket $1" '$3 == s { h = 1 } END { exit !h }' && printf '%s\n' "${f##*/}"
+        if [ ! -e "$f" ] || ! mine "$f"; then continue; fi
+        if [ -z "$(entries "$f")" ]; then grep -qxF "scope=ticket $1" "$f" || continue
+        else entries "$f" | awk -F '\t' -v s="ticket $1" '$3 == s { h = 1 } END { exit !h }' || continue; fi
+        printf '%s\n' "${f##*/}"
     done
+}
+
+lifted_only() {
+    local n gone=1
+    for n in $2; do
+        [ -f "$CP/$n" ] || continue
+        entries "$CP/$n" | awk -F '\t' -v i="$1" '$1 == i { f = 1 } END { exit !f }' && return 1
+        ! grep -qxF "lifted=$1" "$CP/$n" 2>/dev/null || gone=0
+    done
+    return "$gone"
 }
 
 parse_scope() {
@@ -393,6 +406,8 @@ do_status() {
     fi
     while IFS= read -r rec <&3; do
         any_in_force "$(head_of "$rec" files)" || continue
+        id="${rec##*/}"
+        ! lifted_only "${id%.tsv}" "$(head_of "$rec" files)" || continue
         marker="$(head_of "$rec" marker)"
         say "stop of $(head_of "$rec" at) ($(head_of "$rec" scope)):"
         why="$(head_of "$rec" untold)"

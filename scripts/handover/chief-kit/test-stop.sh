@@ -461,6 +461,29 @@ run off merge
 expect_rc "a file touched during the send needs a reason" 1
 check "it stays" test -e "$CP/off.merge"
 
+echo "-- a lifted entry is no longer waited for"
+fresh
+run pr 7 "one" --tell busy-one
+T3_THREAD_ID=id-other run pr 7 "two" --tell idle-one
+run off pr 7
+run status
+expect_rc "status is zero once the unread stop is lifted" 0
+refute "its thread is not listed" grep -qF "busy-one" "$T/out"
+said "the other stop still is" "read         idle-one (id-idle)"
+
+echo "-- a ticket lift that broke off before removing"
+fresh
+run ticket DEMO-1 "scope wrong"
+for n in 7 8; do
+    sed -n 's/^id=/lifted=/p' "$CP/off.pr-$n" > "$T/lifted"
+    cat "$T/lifted" >> "$CP/off.pr-$n"
+done
+run off ticket DEMO-1
+expect_rc "it needs a reason" 1
+run off ticket DEMO-1 "the lift broke off"
+expect_rc "the ticket lift finishes" 0
+check "both PRs open" test ! -e "$CP/off.pr-7" -a ! -e "$CP/off.pr-8"
+
 echo "-- usage"
 fresh
 run merge
