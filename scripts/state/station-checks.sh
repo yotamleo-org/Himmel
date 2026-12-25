@@ -47,7 +47,7 @@ unsaved() {
 origin_slug() {
     local url slug
     url="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || url=""
-    slug="$(printf '%s' "$url" | sed -nE 's#^(https://([^@/]*@)?|ssh://git@|git@)github\.com[:/]([^/]+/[^/]+)$#\3#p')"
+    slug="$(printf '%s' "$url" | sed -nE 's#^(https://([^@/]*@)?github\.com(:[0-9]+)?/|ssh://git@github\.com(:[0-9]+)?/|git@github\.com:)([^/]+/[^/]+)$#\5#p')"
     printf '%s' "${slug%.git}"
 }
 
@@ -311,8 +311,8 @@ flock -n -E 75 9 || {
 RC=0
 RED_RUN=""
 if [ -f "$STATE_DIR/red-main.tsv" ] && grep -q '^run-[0-9]' "$STATE_DIR/red-main.tsv"; then
-    awk -F'\t' -v OFS='\t' '$1 ~ /^run-[0-9]+$/ && $2 == "red" { $1 = "main" } { print }' "$STATE_DIR/red-main.tsv" |
-        atomic_write "$STATE_DIR/red-main.tsv" || RC=1
+    { awk -F'\t' -v OFS='\t' '$1 ~ /^run-[0-9]+$/ && $2 == "red" { $1 = "main" } { print }' "$STATE_DIR/red-main.tsv" >"$STATE_DIR/red-main.tsv.id" &&
+        mv -f "$STATE_DIR/red-main.tsv.id" "$STATE_DIR/red-main.tsv"; } || { rm -f "$STATE_DIR/red-main.tsv.id"; RC=1; }
 fi
 run_check red-main "red main check" read_red_main
 run_check stalled-prs "stuck pull request check" read_stall
@@ -325,10 +325,8 @@ owed="$(awk -F'\t' '$4 == 2 || ($4 == 0 && $3 >= $7) { n++ } END { print n + 0 }
 why=""
 [ ! -s "$STATE_DIR/send.why" ] || why="$(cat "$STATE_DIR/send.why")"
 if [ "$owed" != 0 ]; then
-    if [ -z "$why" ]; then
-        why="more than $MAX_SENDS from one check, the rest go on the next run"
-        [ "$owed" != unknown ] || why="a state list could not be read"
-    fi
+    [ -n "$why" ] || why="more than $MAX_SENDS from one check, the rest go on the next run"
+    [ "$owed" != unknown ] || why="a state list could not be read"
     printf '%s station finding(s) not delivered to the chief (%s), seen %s\n' "$owed" "$why" "$(date '+%F %H:%M')" | atomic_write "$STATE_DIR/undelivered" || RC=1
 else
     rm -f "$STATE_DIR/undelivered" "$STATE_DIR/send.why"

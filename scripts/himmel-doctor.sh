@@ -2085,7 +2085,11 @@ _c33_ledger_lock() {
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || return 0
-    why="$(head -n 1 "$mark" 2>/dev/null | tr -d '\r')"
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
     [ -n "$why" ] || return 0
     emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
 }

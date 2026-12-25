@@ -285,8 +285,8 @@ check "an unknown verb exits 1" '[ "$rc" = 1 ]'
 
 reset; mkdir -p "$TMP/state"
 printf 'run-899\tred\t1\t1\t1\t0\t1\tMain is red: CI run 899 failed.\n' >"$TMP/state/red-main.tsv"
-printf '900\tabc\tfailure\n' >"$TMP/runs"; run
-check "a red main saved under the old id is neither sent again nor declared over" '[ "$(sent)" = 0 ]'
+printf '900\tabc\tfailure\n' >"$TMP/runs"; run; rc=$?
+check "a red main saved under the old id is neither sent again nor declared over" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ] && grep -q "^main" "$TMP/state/red-main.tsv"'
 
 reset; for n in 1 2 3 4 5 6; do echo "STALL $n idle - head=abc"; done >"$TMP/stalls"; run
 check "findings over the send limit are marked for the doctor" '[ "$(sent)" = 5 ] && grep -q "^1 station finding(s) not delivered to the chief (more than 5 from one check" "$TMP/state/undelivered"'
@@ -300,6 +300,8 @@ check "an unreadable state list keeps the mark and fails the run" '[ "$rc" = 1 ]
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
 git -C "$TMP" remote set-url origin https://mirror.invalid/github.com/o/r.git; run
 check "a look-alike origin host reaches no chief" '[ "$(sent)" = 0 ] && grep -q "no running chief" "$TMP/run.out"'
+git -C "$TMP" remote set-url origin ssh://git@github.com:22/o/r.git; run
+check "an origin with an explicit ssh port reaches the chief" '[ "$(sent)" = 1 ]'
 git -C "$TMP" remote set-url origin https://github.com/o/r.git
 
 echo "station-checks: $PASS passed, $FAIL failed"
