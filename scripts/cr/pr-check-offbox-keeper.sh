@@ -70,7 +70,7 @@ while IFS=$'\t' read -r name version _; do
 done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
-linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user"
+linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
@@ -150,13 +150,26 @@ tar -C "$own" -cf - "${handed[@]}" |
 plain bash -c 'umask 022 && cd "$HOME/payload" && exec bash guest.sh' </dev/null >"$own/setup.log" &
 wait "$!" || exit 90
 
+timed_jobs() {
+    [ ! -d "$spool" ] || sudo -n find "$spool" -xdev -ignore_readdir_race -uid "$uid" -print "$@" || return 1
+    [ ! -e "$linger" ] || echo "$linger"
+}
 end_all() {
+    local found="" left clear=0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
+        found+=$(timed_jobs -delete)
+        sudo -n rm -f "$linger"
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
-        no_process || { sleep 1; continue; }
-        return 0
+        if no_process && left=$(timed_jobs) && [ -z "$left" ]; then
+            clear=$((clear + 1))
+            [ -n "$found" ] && [ "$clear" = 1 ] || return 0
+        else
+            found+=${left:-}
+            clear=0
+        fi
+        sleep 1
     done
-    die "a process of the suites cannot be ended"
+    die "a process or a timed job of the suites cannot be ended"
 }
 end_all
 cat >"$own/ended.mjs" <<'REPORTER' || die "cannot write the reporter"
@@ -166,10 +179,109 @@ export default async function* ended(source) {
     }
 }
 REPORTER
+cat >"$own/folder.py" <<'FOLDER' || die "cannot write the look at the programs"
+import hashlib
+import os
+import stat
+import sys
+
+
+def entries(folder, names):
+    for name in sorted(names):
+        path = os.path.join(folder, name)
+        info = os.lstat(path)
+        yield path, info
+        if stat.S_ISDIR(info.st_mode):
+            yield from entries(path, os.listdir(path))
+
+
+def row(path, info, root, source):
+    mode = stat.S_IMODE(info.st_mode)
+    owner = (info.st_uid, info.st_gid)
+    if source:
+        mode = 0o755 if stat.S_ISDIR(info.st_mode) or mode & 0o111 else 0o644
+        owner = (os.getuid(), os.getgid())
+    if stat.S_ISDIR(info.st_mode):
+        kind, facts = "folder", [b"%o" % mode]
+    elif stat.S_ISREG(info.st_mode):
+        with open(path, "rb") as f:
+            kind, facts = "file", [b"%o" % mode, b"%d" % info.st_size, hashlib.file_digest(f, "sha256").hexdigest().encode()]
+    elif stat.S_ISLNK(info.st_mode):
+        kind, facts = "link", [os.readlink(path)]
+    else:
+        refuse(path, "is no file, folder or link")
+    return b"\t".join([os.path.relpath(path, root), kind.encode(), b"%d:%d" % owner, *facts]) + b"\0"
+
+
+def way(link):
+    """Every place on the way of a link, each step taken from a folder without links in its path."""
+    at, steps, links = os.path.dirname(link), [os.path.basename(link)], 0
+    while steps:
+        step = steps.pop(0)
+        if step in (b"", b"."):
+            continue
+        if step == b"..":
+            at = os.path.dirname(at)
+            continue
+        place = os.path.join(at, step)
+        yield place
+        try:
+            text = os.readlink(place) if stat.S_ISLNK(os.lstat(place).st_mode) else None
+        except (FileNotFoundError, NotADirectoryError):
+            text = None
+        if text is None:
+            at = place
+            continue
+        links += 1
+        if links > 40:
+            refuse(link, "is a link that leads on over more than 40 links")
+        steps = text.split(b"/") + steps
+        if text.startswith(b"/"):
+            at = b"/"
+
+
+def inside(place, folder):
+    return place == folder or place.startswith(folder + b"/")
+
+
+def refuse(path, why):
+    print(f"{os.fsdecode(path)!r} {why}", file=sys.stderr)
+    sys.exit(3)
+
+
+def main(verb, root, *rest):
+    root = os.path.realpath(root)
+    if verb == b"list":
+        rows = [row(path, info, root, bool(rest)) for path, info in entries(root, rest or os.listdir(root))]
+        sys.stdout.buffer.write(b"".join(sorted(rows)))
+    elif verb == b"links":
+        refused = {*rest, *map(os.path.realpath, rest)}
+        for path, info in entries(root, os.listdir(root)):
+            for place in way(path) if stat.S_ISLNK(info.st_mode) else ():
+                if not inside(place, root) and any(inside(place, folder) for folder in refused):
+                    refuse(path, f"is a link that leads through {os.fsdecode(place)!r}")
+    else:
+        sys.exit("usage: folder.py list <root> [name...] | links <root> <refused place...>")
+
+
+main(*map(os.fsencode, sys.argv[1:]))
+FOLDER
+look() {
+    local to=$1 said
+    shift
+    said=$(sudo -n python3 -I "$own/folder.py" "$@" 2>&1 >"$own/$to" </dev/null) || die "the folder of the programs is refused: ${said##*$'\n'}"
+}
+look sources list "$run" anchor bin node
 sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - anchor bin node </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
-    sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "$run/anchor" "$run/bin" "$run/node" </dev/null &&
-    links=$(sudo -n find "$kept" -type l -exec realpath -m {} +) && real_home=$(realpath "$test_home") || die "cannot set up the folder of the programs" # prim-ok: links to files, and to places that don't exist; canon_path takes an existing folder only
-case $'\n'"$links"$'\n' in *$'\n'"$real_home"/* | *$'\n'"$real_home"$'\n'*) die "a link in the folder of the programs leads into the home of the tests" ;; esac
+    sudo -n chmod -R a-st,u=rwX,go=rX "$kept" || die "cannot copy the programs"
+look copy list "$kept"
+if ! cmp -s "$own/sources" "$own/copy"; then
+    differs=$(comm -z -3 "$own/sources" "$own/copy" | tr '\0\n' '\n ' | sed -n '1{s/^\t//;p;}')
+    die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
+fi
+look ways links "$kept" "$test_home" "${shared[@]}" /proc
+sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "$run/anchor" "$run/bin" "$run/node" </dev/null ||
+    die "cannot set up the folder of the programs"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
@@ -179,7 +291,7 @@ python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the
 [ -z "$missing" ] || unfit "the machine has no$missing"
 
 measured_git() {
-    sudo -n env -i PATH="$system" HOME="$own/measure" GIT_CONFIG_NOSYSTEM=1 GIT_DIR="$own/measure/git" GIT_WORK_TREE="$co" GIT_INDEX_FILE="$own/measure/$1" \
+    sudo -n env -i PATH="$system" HOME="$own/measure" GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_DIR="$own/measure/git" GIT_WORK_TREE="$co" GIT_INDEX_FILE="$own/measure/$1" \
         bash -c 'cd "$GIT_WORK_TREE" && "$@"' _ "${@:2}" </dev/null
 }
 tree_on_disk() {

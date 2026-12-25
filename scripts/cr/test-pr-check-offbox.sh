@@ -85,6 +85,12 @@ printf "%s\n" "echo \"OFFBOX-NODE ended /there/\$2\"" "echo \"OK documented comm
 for name in anchor bin node; do [ ! -e "../$name" ] || reached "the first $name"; done
 [ -z "$(find "$programs/anchor" "$programs/bin" "$programs/node" -type f -links +1)" ] || reached "a second name"
 exit "$changed"'
+    suite modes 'programs=$(command -v bun) && programs=${programs%/bin/bun}
+odd=$(find "$programs/anchor" "$programs/bin" "$programs/node" ! -type l ! -perm 755 ! -perm 555 ! -perm 644 ! -perm 444) && echo "$odd" && [ -z "$odd" ]'
+    suite timed 'spool="${HOME%/users/*}/spool"
+mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"" | tee "$spool/crontabs/job" >"$spool/atjobs/job"'
+    js_file timed.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
+        "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status, 0); });"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
@@ -166,12 +172,20 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
+    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u+w "$folder"; done
     "$@"
     code=$?
-    for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R a-w "$folder"; done
+    for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
+    case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
+    for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
+        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+    done >"$machine/installed"
+    [ -e "$machine/break-off" ] || exit "$code"
+    [ ! -e "${!#}" ] || : >"$machine/broken-off"
+    kill -TERM "$PPID"
     exit "$code"
 fi
 case "$*" in
@@ -183,7 +197,8 @@ exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
-    printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig"'
+    printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig" &&
+    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
 rm -rf "$machine/users/$2"
@@ -194,6 +209,7 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
     program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
 while read -r session; do ! '"$(command -v pgrep)"' -s "$session" || exit 0; done <"$HOME/.machine/sessions"
@@ -204,26 +220,26 @@ exit 1'
     *) exec '"$(command -v id)"' "$@" ;;
 esac'
     program "$login/ps" 'if [ -e "$HOME/.machine/old-process" ]; then echo 20001; else echo login; fi'
-    program "$login/find" 'case " $* " in *" -uid "*" -print "*)
+    program "$login/tar" "$(command -v tar)"' "$@"
+code=$?
+case "$*" in "-C $HOME/.machine/kept-"*) folder=$2 && [ ! -f "$HOME/.machine/change-copy" ] || . "$HOME/.machine/change-copy" ;; esac
+exit "$code"'
+    program "$login/find" 'spool="$HOME/.machine/spool" asked=" $* "
+case "$asked" in *" $spool "*" -uid "*)
+    jobs=$('"$(command -v find)"' "$spool" -type f)
+    echo "${jobs:-none}" >>"$HOME/.machine/looks"
+    if [ "${asked#* -delete }" != "$asked" ]; then
+        [ -z "$jobs" ] || : >"$HOME/.machine/job-found"
+        [ -z "$jobs" ] || [ -e "$HOME/.machine/job-stays" ] || xargs rm -f <<<"$jobs"
+    elif [ -z "$jobs" ] && [ -e "$HOME/.machine/job-found" ] && [ -e "$HOME/.machine/late-job" ]; then
+        rm "$HOME/.machine/late-job" && echo : >"$spool/crontabs/late"
+    fi
+    [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
+esac
+case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
-    program "$login/realpath" 'if [ -e "$HOME/.machine/break-off" ]; then
-    for folder in "$HOME"/.machine/kept-*; do [ ! -e "$folder/ended.mjs" ] || : >"$HOME/.machine/broken-off"; done
-    pid=$PPID keeper=""
-    while [ "$pid" -gt 1 ]; do
-        ! tr "\0" " " <"/proc/$pid/cmdline" | grep -q "^bash keeper.sh" || keeper=$pid
-        pid=$(cut -d " " -f 4 "/proc/$pid/stat")
-    done
-    [ -z "$keeper" ] || kill -TERM "$keeper"
-fi
-if [ "$1" = -m ] && [ -s "$HOME/.machine/links" ]; then
-    read -r which entry <"$HOME/.machine/links"
-    [ "$which" = only ] || '"$(command -v realpath)"' "$@"
-    echo "$('"$(command -v realpath)"' "$HOME"/.machine/users/*)$entry"
-    exit
-fi
-exec '"$(command -v realpath)"' "$@"'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
     program "$login/apt-get" '[ "$1" = download ] || exit 0
 want=${!#}
@@ -313,7 +329,7 @@ if [ "$me" = google ]; then cat "$d/line"; else jq -Rsc "{stdout: ., stderr: \"\
 case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;; esac'
 }
 extend_anchor() {
-    local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" name sum
+    local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
     mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
         cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
@@ -337,6 +353,9 @@ esac'
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
+    swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
+    ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
         [ "$name" != python3 ] || continue
         sum=$({ sha256sum "$WORK/debs/$name" 2>/dev/null || shasum -a 256 "$WORK/debs/$name"; } | cut -d ' ' -f 1)
@@ -1427,13 +1446,13 @@ case_deny_list() {
 
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
     local state="$CASE/home/.himmel/state"
     POOL="$state/google-pool.json" M1="$CASE/machines/203.0.113.1/.machine" MB="$CASE/home/.machine"
-    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/prepublish-google" "$MB/tools" || exit 1
+    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/prepublish-google" "$MB/tools" "$MB/spool" || exit 1
     cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$CASE/home/.himmel/vm/boat-pool/prepublish-google/"
     ticket "$CASE/home"
     jq -n --arg key "$HOSTKEY" '{policy: {PREPUBLISH_GOOGLE_HOSTKEY: $key}}' >"$CASE/home/.himmel/config.json"
@@ -1524,24 +1543,162 @@ case_programs_apart() {
     check "programs-apart: they are gone after it" no_programs "$M1"
     check "programs-apart: the machine is clean after it" clean_machine "$M1"
 }
-case_programs_links() {
-    local which entry label
+own_git() {
+    program "$M1/tools/git" 'machine="'"$M1"'"
+case "$HOME" in
+    "$machine"/users/*/*) ;;
+    "$machine"/users/* | */measure)
+        case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
+        [ ! -f "$machine/git-settings" ] || . "$machine/git-settings" ;;
+esac
+'"$(command -v git)"' "$@"
+code=$?
+case "$*" in "-C $machine/users/"*"/run/anchor remote set-url "*) run=${2%/anchor} && [ ! -f "$machine/plant" ] || . "$machine/plant" ;; esac
+exit "$code"'
+}
+refused_programs() {
+    ask google
+    check "$1: no result" test "$rc" = 75 -a -n "$(grep -F "$2" "$CASE/err")"
+    check "$1: the machine is clean" clean_machine "$M1"
+}
+case_programs_modes() {
+    real_places
+    own_git
+    jobs_are modes
+    echo 'chmod u+s "$run/bin/shfmt" && chmod g+s "$run/anchor/scripts" && chmod g+w "$run/node/bin/node" && chmod +t "$run/bin"' >"$M1/plant"
+    ask google
+    check "programs-modes: a test finds only 755 and 644" says modes pass 0
+}
+case_programs_copy() {
+    local label change path
     real_places
     no_boat
+    own_git
     jobs_are ok
-    while IFS='|' read -r which entry label; do
-        echo "$which $entry" >"$M1/links"
-        ask google
-        check "programs-links: $label: no result" test "$rc" = 75 -a -n "$(grep 'a link in the folder of the programs leads into the home of the tests' "$CASE/err")"
-        check "programs-links: $label: the machine is clean" clean_machine "$M1"
+    while IFS='|' read -r label change path; do
+        echo "$change" >"$M1/change-copy"
+        refused_programs "programs-copy: $label" "the folder of the programs is refused: its copy differs from the source at $path"
+    done <<'COPIES'
+a missing file|rm "$folder/anchor/scripts/vm/google/google-pool.sh"|anchor/scripts/vm/google/google-pool.sh
+one more file|echo more >"$folder/bin/more"|bin/more
+another byte|dd of="$folder/anchor/scripts/vm/google/google-pool.sh" bs=1 count=1 seek=3 conv=notrunc <<<X 2>/dev/null|anchor/scripts/vm/google/google-pool.sh
+another link|ln -sfn shfmt "$folder/bin/bunx"|bin/bunx
+COPIES
+    rm "$M1/change-copy"
+    echo 'mkfifo "$run/bin/pipe"' >"$M1/plant"
+    ask google
+    check "programs-copy: a named pipe: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: .*/bin/pipe' is no file, folder or link" "$CASE/err")"
+    check "programs-copy: a named pipe: the machine is clean" clean_machine "$M1"
+}
+planted_link() {
+    printf '%s\n' "$2" >"$M1/plant"
+    ask google
+    check "$1: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: .*/bin/extra' is a link that leads $3" "$CASE/err")"
+    check "$1: the machine is clean" clean_machine "$M1"
+}
+case_programs_way() {
+    local place up=/../../../../../../../../../../../../../../../..
+    real_places
+    no_boat
+    own_git
+    jobs_are ok
+    for place in /tmp /var/tmp /dev/shm /run/lock /var/crash /proc "$M1/spool"; do
+        [ -d "$place" ] || continue
+        planted_link "programs-way: through ${place##*/.machine/}" "ln -s '$place$up/usr/bin/python3' \"\$run/bin/extra\"" "through '$place'"
+    done
+    planted_link "programs-way: through the home" "ln -s \"\$HOME$up/usr/bin/python3\" \"\$run/bin/extra\"" "through '$M1/users/"
+    ln -s /tmp/../usr/bin/python3 "$CASE/second"
+    planted_link "programs-way: through a second link" "ln -s '$CASE/second' \"\$run/bin/extra\"" "through '/tmp'"
+    planted_link "programs-way: a loop" 'ln -s extra2 "$run/bin/extra" && ln -s extra "$run/bin/extra2"' "on over more than 40 links"
+    echo 'ln -s ../node/bin/node "$run/bin/extra" && ln -s extra "$run/bin/extra2" && ln -s /usr/bin/python3 "$run/bin/extra3" && ln -s nothing "$run/bin/extra4"' >"$M1/plant"
+    ask google
+    check "programs-way: control: links inside the folder, to /usr/bin and to a missing place count" ran_at google
+}
+case_programs_links() {
+    local label plant
+    real_places
+    no_boat
+    own_git
+    jobs_are ok
+    while IFS='|' read -r label plant; do
+        planted_link "programs-links: $label" "$plant" "through '$M1/users/"
     done <<'LINKS'
-only||the home itself as the only link
-last||the home itself as the last link
-last|/later|a place in the home that does not exist
+the home itself as the only link|find "$run/anchor" "$run/bin" "$run/node" -type l -delete && ln -s "$HOME" "$run/bin/extra"
+the home itself beside other links|ln -s "$HOME" "$run/bin/extra"
+a place in the home that does not exist|ln -s "$HOME/later" "$run/bin/extra"
 LINKS
-    echo "last x" >"$M1/links"
+    echo 'ln -s "${HOME}x" "$run/bin/extra"' >"$M1/plant"
     ask google
     check "programs-links: a neighbour with a longer name counts" ran_at google
+}
+case_setup_git() {
+    local which
+    own_anchor
+    echo '* filter=made-up' >"$ANCHOR/.gitattributes"
+    real_places
+    publish "$CASE_NAME"
+    own_git
+    jobs_are ok
+    ask google
+    check "setup-git: control: a machine without settings counts" ran_at google
+    check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
+    mv "$M1/installed" "$CASE/installed"
+    mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
+    for which in system home hooks attributes all; do
+        rm -rf "$M1/git-settings" "$M1/new-home" "$M1/ran" && mkdir -p "$M1/new-home/.config/git" && : >"$M1/git-settings" && : >"$M1/new-home/more" || exit 1
+        case "$which" in system | all) echo "export GIT_CONFIG_SYSTEM='$M1/filter'" >>"$M1/git-settings" ;; esac
+        case "$which" in home | all) cp "$M1/filter" "$M1/new-home/more" ;; esac
+        case "$which" in hooks | all) echo "export GIT_TEMPLATE_DIR='$M1/template'" >>"$M1/git-settings" ;; esac
+        case "$which" in attributes | all) echo '* text eol=crlf' >"$M1/new-home/.config/git/attributes" ;; esac
+        ask google
+        check "setup-git: $which: it counts" ran_at google
+        check "setup-git: $which: no hook and no filter ran" test ! -e "$M1/ran"
+        check "setup-git: $which: the same files as without it" cmp -s "$M1/installed" "$CASE/installed"
+    done
+}
+case_timed_jobs() {
+    own_anchor
+    swap "$ANCHOR/scripts/testing/test-documented-commands.sh" 'cat "$DOCCMD_SRC_ROOT/commands.txt"' "bash $T/test-timed.sh"$'\n''cat "$DOCCMD_SRC_ROOT/commands.txt"'
+    real_places
+    publish "$CASE_NAME"
+    no_boat
+    jobs_are timed.test.mjs good.test.mjs commands
+    ask google
+    check "timed-jobs: a run that leaves jobs counts" ran_at google
+    check "timed-jobs: the file that set them passes" says timed.test.mjs pass 0
+    check "timed-jobs: control: the jobs were there" test -e "$M1/job-found"
+    jobs_are commands
+    rm -f "$M1/job-found" && : >"$M1/late-job"
+    ask google
+    check "timed-jobs: control: a job came after the first clean look" test "$rc" = 0 -a ! -e "$M1/late-job"
+    check "timed-jobs: it is gone when the checkout is measured" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
+    rm -r "$M1/spool"
+    jobs_are ok
+    ask google
+    check "timed-jobs: a machine without the folder counts" ran_at google
+    mkdir "$M1/spool" && : >"$M1/job-stays"
+    jobs_are timed.test.mjs
+    ask google
+    check "timed-jobs: a job that stays: no result" rc_is 75
+    check "timed-jobs: a job that stays: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
+}
+case_all_skipped() {
+    local suite reason
+    own_anchor
+    grep "^skip"$'\t'"scripts/test-[a-z-]*-vm\.sh" "$REPO/scripts/ci/suite-reasons.tsv" | tee "$CASE/reasons" >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
+    real_places
+    publish "$CASE_NAME"
+    : >"$CASE/jobs"
+    while IFS=$'\t' read -r _ suite _; do
+        write "$suite" 'exit 0'
+        printf 'shell\t%s\n' "$suite" >>"$CASE/jobs"
+    done <"$CASE/reasons"
+    ask google
+    check "all-skipped: the run counts" ran_at google
+    check "all-skipped: more than one suite" test "$(wc -l <"$OUT/verdicts" | tr -d ' ')" -gt 1
+    while IFS=$'\t' read -r _ suite reason; do
+        check "all-skipped: $suite is skipped with its reason" grep -qx "$suite"$'\t'"skip"$'\t'"0"$'\t'"[^"$'\t'"]*"$'\t'"$reason" "$OUT/verdicts"
+    done <"$CASE/reasons"
 }
 case_stopped_early() {
     local name
@@ -1821,7 +1978,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-links stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
