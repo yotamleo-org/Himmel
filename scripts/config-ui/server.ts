@@ -238,7 +238,8 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   let root: string;
   try { root = realpathSync(dist); statSync(join(root, "index.html")); }
   catch {
-    const html = isPrefixReadOnly(dist, web) ? AGUI_MISSING_READONLY : AGUI_MISSING;
+    let html = AGUI_MISSING;
+    if (isPrefixReadOnly(dist, web)) html = AGUI_MISSING_READONLY;
     return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   let rel: string;
