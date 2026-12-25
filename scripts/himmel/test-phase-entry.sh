@@ -3,6 +3,7 @@
 # Promise: a missing, crashing, hanging or garbled runtime would refuse a call, or let it pass without today's checks.
 # Platform guard: Linux/macOS bash 3.2+ and jq. Uses a fake runtime under a temporary HOME.
 set -uo pipefail
+unset HIMMEL_HOOK_INTEGRITY_DIR
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh
@@ -52,6 +53,8 @@ case "${FAKE:-allow}" in
     refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
     refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
     stop_wrapper) kill -TERM "$PPID"; exec sleep 3 ;;
+    child) sleep 287 & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
+    stubborn) trap '' TERM; exec sleep 287 ;;
 esac
 FAKE
     chmod 755 "$BIN"
@@ -75,7 +78,7 @@ record_placing() {
 answered() { if [ -f "$HOME/.himmel/log/answered.log" ]; then grep -cx 'entry=group-a' "$HOME/.himmel/log/answered.log"; else echo 0; fi; }
 
 run() {
-    local mode=$1 event=$2 limit=${3:-9}
+    local mode=$1 event=$2 limit=${3:-30}
     rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
     out=$(printf '%s' "$PAYLOAD" | FAKE=$mode bash -p "$WRAP" "$event" group-a "$limit" "$TODAY" 2>"$tmp/err"); rc=$?
     err=$(cat "$tmp/err")
@@ -155,7 +158,7 @@ install_fake
 pinned_out() {
     today_ran "$1"
     check "$1: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
-    check "$1: the log says so" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
+    check "$1: the log says so" "$(grep -c " cause=${2:-pin} " "$LOG" 2>/dev/null)" "1"
 }
 install_fake
 rm -f "$RECORDS/s-1.json"
@@ -177,7 +180,20 @@ pinned_out "pin file changed after the session record"
 pin_program
 printf '# other\n' >> "$BIN"
 run allow PreToolUse
-pinned_out "program that is not the pinned one"
+pinned_out "program that is not the pinned one" pin-changed
+install_fake
+mkdir -p "$tmp/swap"
+# shellcheck disable=SC2016  # expanded by the stand-in when it runs
+printf '#!/bin/sh\nsleep 0.1\nchmod 755 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
+chmod 755 "$tmp/swap/sha256sum"
+PATH="$tmp/swap:$PATH" run allow PreToolUse
+pinned_out "program touched while its digest is taken" pin-changed
+check "program touched while its digest is taken: no note of it" "$([ -e "$NOTE" ] && echo yes || echo no)" "no"
+install_fake
+mkdir -p "$tmp/elsewhere"
+mv "$RECORDS/s-1.json" "$tmp/elsewhere/"
+HIMMEL_HOOK_INTEGRITY_DIR="$tmp/elsewhere" run allow PreToolUse
+today_not_run "session record in the recorder's own folder"
 
 install_fake
 run allow PreToolUse
@@ -187,13 +203,52 @@ today_not_run "a later call of the same program"
 sleep 0.1
 chmod 755 "$BIN"
 run allow PreToolUse
-pinned_out "program touched after the session's first call"
+pinned_out "program touched after the session's first call" pin-changed
+printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 30 'true' > /dev/null 2>&1
+sleep 0.5
+check "a changed program is logged on every call" "$(grep -c ' cause=pin-changed ' "$LOG" 2>/dev/null)" "2"
 
 install_fake
 rm -f "$RECORDS/s-1.json" "$LOG"
 for _ in 1 2; do printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 9 'true' > /dev/null 2>&1; done
 check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
 install_fake
+
+left_over() { pgrep -f "^sleep 2[789]7$" | wc -l | tr -d ' '; }
+for mode in child stubborn; do
+    install_fake
+    started=$SECONDS
+    run "$mode" PreToolUse 180
+    today_ran "program past its time, $mode"
+    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 12 ] && echo yes || echo no)" "yes"
+    check "program past its time, $mode: no process is left" "$(left_over)" "0"
+done
+mkdir -p "$tmp/after-jq"
+printf '#!/bin/sh\nsleep 297\n' > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
+install_fake
+started=$SECONDS
+out=$(printf '%s' "$PAYLOAD" | FAKE=allow_json PATH="$tmp/after-jq:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
+check "a hanging jq after the program: today's command starts by second ten" "$([ $((SECONDS - started)) -le 12 ] && echo yes || echo no) $out" "yes today"
+check "a hanging jq after the program: no process is left" "$(left_over)" "0"
+for tool in git jq sha256sum; do
+    mkdir -p "$tmp/hang-$tool"
+    printf '#!/bin/sh\nsleep 297\n' > "$tmp/hang-$tool/$tool"
+    chmod 755 "$tmp/hang-$tool/$tool"
+    install_fake
+    started=$SECONDS
+    PATH="$tmp/hang-$tool:$PATH" run allow PreToolUse 180
+    took=$((SECONDS - started))
+    today_ran "a hanging $tool before the program"
+    check "a hanging $tool: today's command starts by second ten" "$([ "$took" -le 11 ] && echo yes || echo "no, $took")" "yes"
+    check "a hanging $tool: the log says the pin check ran out of time" "$(grep -c ' cause=pin-time ' "$LOG" 2>/dev/null)" "1"
+    check "a hanging $tool: no process is left" "$(left_over)" "0"
+done
+mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277\n' > "$tmp/hang-wc/wc"; chmod 755 "$tmp/hang-wc/wc"
+install_fake
+started=$SECONDS
+out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
+check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 11 ] && echo yes || echo no) $out" "yes today"
+check "a hanging step after a call: no process is left" "$(left_over)" "0"
 
 started=$SECONDS
 run hang PostToolUse 180

@@ -3,6 +3,7 @@
 # Promise: an unchecked or half-copied file would become the program, or `off` would not bring today's command back.
 # Platform guard: Linux/macOS bash 3.2+ (sha256sum or shasum) and jq. Every run has a temporary HOME.
 set -uo pipefail
+unset HIMMEL_HOOK_INTEGRITY_DIR
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh

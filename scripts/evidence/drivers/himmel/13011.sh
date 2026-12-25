@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a hook entry answered by the himmel runtime runs today's command once, with the same call, on any fault of the runtime; only a clean allow or refusal does not.
 # verify: feature
-# mutate: scripts/himmel/phase-entry.sh::[ ! -e "$work/late" ]
+# mutate: scripts/himmel/phase-entry.sh::[ ! -e "$work.late" ] || fall_back time "$status"
 # not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks), and macOS
 set -u
 
