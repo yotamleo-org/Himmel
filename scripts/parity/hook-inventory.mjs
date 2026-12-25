@@ -70,9 +70,14 @@ function promptName(hook) {
   return `prompt-hook-${createHash('sha1').update(String(hook.prompt ?? '')).digest('hex').slice(0, 8)}`;
 }
 
-function claudeMode(event, command) {
+function ownWords(command, name) {
+  const [, each] = command.split(' --each ');
+  return each === undefined ? command : each.split(/(?<=\.sh") /).find((words) => words.includes(`/${name}.sh"`)) ?? command;
+}
+
+function claudeMode(event, command, name) {
   if (!REFUSING_EVENTS.has(event) || /(?:;\s*exit 0|\|\|\s*(?:true|:|exit 0))\s*$/.test(command)) return 'open';
-  const condition = command.match(/--fail-closed-when "([^"]+)"/);
+  const condition = ownWords(command, name).match(/--fail-closed-when "([^"]+)"/);
   if (condition) return `closed-when:${condition[1]}`;
   return command.includes(' --chain ') && !command.includes(' --lifecycle ') ? 'closed' : 'open';
 }
@@ -89,7 +94,7 @@ export function claudeHooks(root) {
   for (const source of sources) {
     for (const { event, matcher, command, hook } of hookEntries(readJson(join(root, source)).hooks)) {
       for (const name of hook.type === 'prompt' ? [promptName(hook)] : claudeNames(command)) {
-        const row = { name, event, matcher, fail: claudeMode(event, command) };
+        const row = { name, event, matcher, fail: claudeMode(event, command, name) };
         const known = rows.get(keyOf(row));
         if (!known || strictness(row.fail) > strictness(known.fail)) rows.set(keyOf(row), row);
         seen.add(`${source}\t${event}\t${name}`);
@@ -104,7 +109,7 @@ function overlooked(seen) {
   const stem = (script) => script.replace(/\.sh$/, '');
   return [
     ...EXPECTED_SCRIPT_ORDER.filter((script) => !seen.has(`${SETTINGS}\t${stem(script)}`)),
-    ...EXPECTED_HOOKS.filter(({ event, script }) => !seen.has(`${OPS_HOOKS}\t${event}\t${stem(script)}`)).map(({ script }) => script),
+    ...EXPECTED_HOOKS.flatMap((row) => row.each?.map(({ script }) => ({ event: row.event, script })) ?? [row]).filter(({ event, script }) => !seen.has(`${OPS_HOOKS}\t${event}\t${stem(script)}`)).map(({ script }) => script),
   ];
 }
 
