@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { applySection } from "../../handover/chief-kit/board-section.mjs";
 import { findDoc } from "../agui/board";
 import { startServer } from "../server";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const TOKEN = "t".repeat(64);
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -63,6 +63,7 @@ test("board: a board file's text is masked with the keyring's secrets too", asyn
   const kr = "kr-only-" + "q7x2".repeat(2);
   writeFileSync(join(handovers, "op", "himmel", `${CHIEF}.board.json`), JSON.stringify({ schema: "himmel.board/1", console: { name: CHIEF }, workers: [{ worker: WORKER, timeline: [{ text: `jira auth failed for ${kr}` }] }] }));
   const k = stubKeyring(dir);
+  stubKeychain(dir);
   k.put("FIRECRAWL_API_KEY", kr);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: handovers, HOME: dir } });
   cleanups.push(() => s.stop());
@@ -244,6 +245,7 @@ test("board: the queue is served in file order, unsorted, with secrets masked an
   const write = (q: object) => writeFileSync(file, JSON.stringify({ schema: "himmel.board/1", console: { name: CHIEF }, workers: [], queue: q }));
   write(queue);
   const k = stubKeyring(dir);
+  stubKeychain(dir);
   k.put("FIRECRAWL_API_KEY", kr);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: handovers, HOME: dir } });
   cleanups.push(() => s.stop());
