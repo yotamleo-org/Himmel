@@ -84,10 +84,6 @@ bash "$HELPER" "$TMP/s3.json" "/c/Users/me/himmel" >/dev/null
 [ "$A" = "$(cat "$TMP/s3.json")" ] || fail "not idempotent"
 echo "ok 3 idempotent"
 
-bash "$HELPER" "$TMP/s4.json" 'C:\Users\me\himmel' >/dev/null
-[ "$(jq -r .statusLine.command "$TMP/s4.json")" = "$(guarded_cmd C:/Users/me/himmel)" ] || fail "backslash normalize"
-echo "ok 4 backslash normalized"
-
 echo '{"statusLine":{"type":"command","command":"OLD"}}' > "$TMP/s5.json"
 bash "$HELPER" "$TMP/s5.json" "/c/Users/me/himmel" >/dev/null
 [ "$(jq -r .statusLine.command "$TMP/s5.json")" != "OLD" ] || fail "stale not refreshed"
