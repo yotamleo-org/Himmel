@@ -1287,7 +1287,9 @@ describe('edit and the operator decision on a backlog Bug', () => {
       if (path === '/issue/ACME-900?fields=labels') return { fields: { labels: ['residual-depth-1'] } };
       if (method === 'PUT') {
         if (body?.fields?.priority) ticket.priority = body.fields.priority.name;
-        ticket.labels = [...(body?.fields?.labels ?? ticket.labels), ...(body?.update?.labels ?? []).flatMap((o) => (o.add ? [o.add] : []))];
+        const removed = (body?.update?.labels ?? []).map((o) => (o as { remove?: string }).remove);
+        ticket.labels = [...(body?.fields?.labels ?? ticket.labels), ...(body?.update?.labels ?? []).flatMap((o) => (o.add ? [o.add] : []))]
+          .filter((l) => !removed.includes(l));
         if (body?.update?.fixVersions) ticket.fixVersions = [];
         return {};
       }
