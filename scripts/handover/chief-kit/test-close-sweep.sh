@@ -886,7 +886,7 @@ rm -f "$W/held-busy"
 himmel_flock "$R/.git/himmel-worktree-prune.d/$(tree_lock "$wt")" bash -c ": > \"\$1\"; exec sleep 90" _ "$W/held-busy" & HOLDER=$!; PIDS="$PIDS $HOLDER"
 i=0; while [ ! -e "$W/held-busy" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 exists "11433q2: the other holder took the tree lock" "$W/held-busy"
-rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 run_sweep "$S" || rc=$?
+rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 T3CODE_HOME="$W/no-such-t3" run_sweep "$S" || rc=$?
 check "11433q2: the drain returns 0" "$rc" "0"
 check "11433q2: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
 exists "11433q2: the tree is still there" "$wt"
@@ -916,7 +916,7 @@ while [ ! -e "$W/waiting" ] && [ "\$i" -lt 600 ]; do sleep 0.1; i=\$((i + 1)); d
 STUB
 himmel_flock "$R/.git/himmel-worktree-prune.d/$(tree_lock "$wt")" bash "$W/fl-bin/holder.sh" & HOLDER=$!; PIDS="$PIDS $HOLDER"
 i=0; while [ ! -e "$W/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 PATH="$W/fl-bin:$PATH" run_sweep "$S" || rc=$?
+rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 T3CODE_HOME="$W/no-such-t3" PATH="$W/fl-bin:$PATH" run_sweep "$S" || rc=$?
 wait "$HOLDER" 2>/dev/null
 exists "11433q4: the drain's prune waited on the tree lock" "$W/waiting"
 check "11433q4: the drain returns 0" "$rc" "0"
