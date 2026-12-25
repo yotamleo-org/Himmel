@@ -296,7 +296,9 @@ async function orderOf(rows: [title: string, keys: string[]][], o: Opts = {}) {
   const dir = join(b.dir, "handover", "tester", "himmel", "specs", "priority");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "fill-order.jsonl"), JSON.stringify({ rev: 1, prev: "", confirm, at: "2026-01-15T00:00:00Z", by: "t", decision: 1, words: "w", yes: "y", ...cand }) + "\n");
-  return (await b.model()).order!;
+  let order = (await b.model()).order;
+  for (let i = 0; i < 300 && !order; i++) { await Bun.sleep(50); order = (await b.model()).order; }
+  return order!;
 }
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
