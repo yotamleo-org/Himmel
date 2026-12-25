@@ -31,9 +31,7 @@ must() {
 }
 
 new_repo() {
-    mkdir -p "$1/scripts/cr" "$1/scripts/lib" &&
-        printf '%s\n' 'repos:' '  - repo: local' '    hooks:' '      - id: shellcheck' '        name: shellcheck' \
-            '        language: system' '        entry: shellcheck' '        types: [shell]' > "$1/.pre-commit-config.yaml"
+    mkdir -p "$1/scripts/cr" "$1/scripts/lib" && cp "$REPO_ROOT/.pre-commit-config.yaml" "$1/"
 }
 
 stand_in_library() {
