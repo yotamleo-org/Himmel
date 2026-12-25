@@ -26,7 +26,13 @@ var entryEvents = map[string]bool{
 	"PostToolUse": true, "PostToolUseFailure": true, "Stop": true, "SessionStart": true, "SessionEnd": true,
 }
 
+// chainTime is what a whole chain gets, counted from the program's start.
+const chainTime = 9500 * time.Millisecond
+
 func RunEntry(o Options, payload []byte) (Entry, error) {
+	if o.Start.IsZero() {
+		o.Start = time.Now()
+	}
 	r, err := newEntry(o, payload)
 	if err != nil {
 		return Entry{}, err
@@ -170,6 +176,9 @@ func (r *run) entryMembers() ([]member, error) {
 		}
 		longest = max(longest, members[i].window)
 		written = written || members[i].index.window() > 0
+	}
+	if len(members) > 1 && (!written || longest > chainTime) {
+		written, longest = true, chainTime
 	}
 	if written {
 		r.deadline = r.opts.Start.Add(longest)
