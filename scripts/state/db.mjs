@@ -597,10 +597,10 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     if (op === 'open') {
       if (!/^[a-z]+$/.test(type ?? '') || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
       const same = tx.get("SELECT id FROM rows WHERE type=? AND state IN ('open','claimed') AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?",
-        [type, data.asker ?? null, data.text]);
+        [type, actor, data.text]);
       if (same) { out = { id: same.id, existing: true }; return; }
       const rowId = `${type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
-      append('row.open', { id: rowId, type, level, data });
+      append('row.open', { id: rowId, type, level, data: { ...data, asker: actor } });
       out = { id: rowId };
       return;
     }
@@ -629,7 +629,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
         if (old.answer === data.answer && old.answered_by === actor) { out = { id, state: cur.state, existing: true }; return; }
         refuse(`already ${cur.state} by ${old.answered_by}`);
       }
-      change('row.set', 'answered', { ...data, answered_by: actor });
+      change('row.set', 'answered', { answer: data.answer, answered_by: actor });
     } else if (op === 'miss' || op === 'deliver') {
       if (cur.state !== 'answered') refuse(cur.state);
       if (op === 'deliver') change('row.close', 'delivered');

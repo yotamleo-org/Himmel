@@ -124,6 +124,7 @@ function cmdMigratePending() {
 
 function cmdMigrate(pos) {
   if (pos[1] === 'pending') return cmdMigratePending();
+  if (pos.length > 1) usage('migrate [pending]');
   refuseWorktree(D.resolveRoot());
   const { R, db } = open(true);
   const r = D.migrate(db);
@@ -253,11 +254,12 @@ function cmdRow([, op, json, ...rest]) {
     out(JSON.stringify(D.listRows(db, { type: a.type, id: a.id })));
     return 0;
   }
-  const free = Object.values(a.data ?? {}).filter((v) => typeof v === 'string');
-  if (free.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  const values = Object.values(a.data ?? {});
+  if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
+  if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
   const { R, db } = open(false);
   if (!db) throw notReady();
-  const check = free.length ? (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)) : undefined;
+  const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
   try { out(JSON.stringify(D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');

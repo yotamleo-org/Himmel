@@ -99,6 +99,20 @@ test('Q5 a secret shape or more than 1000 characters is refused and writes no ev
   s.ok('export', path.join(s.root, 'ledger'));
 });
 
+test('Q5b a secret as the writer, a nested text and a rewritten asker are refused or ignored; two askers get two rows', () => {
+  const s = sandbox();
+  const secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  const { id } = s.rowOk('open', ask('same words'));
+  const before = s.events();
+  assert.equal(s.row('claim', { id, actor: secret, role: 'worker' }).status, 1);
+  assert.equal(s.row('open', ask('short', { context: ['x'.repeat(2000)] })).status, 1);
+  assert.equal(s.events(), before);
+  assert.notEqual(s.rowOk('open', { ...ask('same words'), actor: 'thread-b' }).id, id);
+  s.rowOk('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: 'yes', asker: 'thread-x' } });
+  assert.equal(JSON.parse(s.ok('row', 'list', JSON.stringify({ id })))[0].body.asker, ASKER);
+  assert.equal(s.cli('migrate', 'pendng').status, 2);
+});
+
 test('Q6 200 rows and a real head export with the real scanner and rebuild with zero differences', () => {
   const s = sandbox();
   Object.assign(process.env, s.env);
