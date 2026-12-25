@@ -3665,7 +3665,9 @@ async function readOwedPin(root: string, identity: string): Promise<number | nul
   } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 }
 
-export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
+const firstUnder = (part: number, to: number, asked: number, message?: number) => (part === 0 && to === asked ? message : undefined);
+
+export async function routeReply(root: string, chatId: number, text: string, o: { kind?: string; consoleName?: string; dest: string; owedIdentity?: string; legacyIdentity?: string; receiptOnly?: boolean; replyTo?: number }): Promise<{ cls: MsgClass; parts: number; requests: string[]; owedChat: number }> {
   const kind = o.kind !== undefined && KIND_RE.test(o.kind) ? o.kind : undefined;
   await checkScopePushback(root, chatId, text, o.consoleName, kind, o.receiptOnly);
   const owed = Boolean(o.owedIdentity && o.consoleName);
@@ -3724,7 +3726,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
       if (to.group) { groupDest = `group:${to.group}`; askGroup = to.chat; }
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
-      for (const part of parts) await replyViaOutbox(root, to.chat, part, o.consoleName, undefined, undefined, undefined, undefined, true, fallback, kind);
+      for (const [i, part] of parts.entries()) await replyViaOutbox(root, to.chat, part, o.consoleName, firstUnder(i, to.chat, chatId, o.replyTo), undefined, undefined, undefined, true, fallback, kind);
       if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
@@ -4066,11 +4068,18 @@ if (import.meta.main) {
     const inbox = name ? consoleInboxPath(defaultRoot(), name) : null;
     if (verb === "reply" && flags.owed === undefined && T3_THREAD_ID.test(own) && !(inbox && await stat(inbox).then(s => s.isFile(), () => false))) name = own;
     const satellite = flags.satellite;
-    const [chat, ...rest] = args;
+    let [chat, ...rest] = args;
+    let replyTo: number | undefined;
+    if (verb === "reply" && flags.owed === undefined && args.length === 1 && !/^(operator|-?\d+)$/.test(args[0])) {
+      const last = T3_THREAD_ID.test(own) ? readLines(defaultRoot(), own)?.lines.at(-1) : undefined;
+      if (!last) { console.error("[chief-route] reply: no Telegram line reached this thread, so name the chat: reply <chat_id> <text>"); process.exit(1); }
+      [chat, rest, replyTo] = [String(last.chat), args, last.message_id];
+      flags.kind ??= "chief-reply";
+    }
     const chatId = chat === "operator" ? (operatorChatId(await loadAccess()) ?? NaN) : Number(chat);
     if ((verb === "reply" || (verb === "receipt" && flags.owed !== undefined && satellite === undefined)) && Number.isSafeInteger(chatId) && chatId !== 0 && rest.length && owedOk && (flags.owed === undefined || name) && (!name || consoleInboxPath(defaultRoot(), name)) && (satellite === undefined || SATELLITE_ID.test(satellite))) {
       const owedIdentity = flags.owed === undefined ? undefined : `${await realpath(dirname(flags.doc!))}\0${flags.owed}`;
-      const { cls, parts, requests, owedChat: sentTo } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt' });
+      const { cls, parts, requests, owedChat: sentTo } = await routeReply(defaultRoot(), chatId, rest.join(" "), { kind: flags.kind, consoleName: name, dest: chat === "operator" ? "operator" : `chat:${chatId}`, owedIdentity, legacyIdentity: flags.owed === undefined ? undefined : `${flags.doc}\0${flags.owed}`, receiptOnly: verb === 'receipt', replyTo });
       console.log(cls);
       if (flags.owed !== undefined) {
         if (cls !== "escalate") { console.error(`[chief-route] owed item ${flags.owed}: the text was class ${cls}, not sent to Telegram, so there is no receipt`); process.exit(1); }
@@ -4085,7 +4094,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | ack [<message_id> [<chat_id>]] | register <inbox> <bucket> <project> | announce <inbox> | t3-register <name> <T3 threadId> | t3-unregister <name>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | reply <words> (in a T3 thread: under its last Telegram line) | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | ack [<message_id> [<chat_id>]] | register <inbox> <bucket> <project> | announce <inbox> | t3-register <name> <T3 threadId> | t3-unregister <name>");
       process.exit(1);
     }
   }

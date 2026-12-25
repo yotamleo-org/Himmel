@@ -596,13 +596,29 @@ describe("ack", () => {
     expect(existsSync(outbox(r))).toBe(false);
   });
 
+  const cliRun = (r: string) => async (env: Record<string, string>, ...args: string[]) => {
+    const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), ...args], { env: { ...process.env, BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
+    return { code: await p.exited, out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text() };
+  };
+
+  test("reply with the words alone goes to the chat of the thread's last line, under that message", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender(); const run = cliRun(r);
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    await route(r, cli, send, plain("two"), { message_id: 41 });
+    expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "all merged")).code).toBe(0);
+    const lines = () => readFileSync(outbox(r), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines()).toEqual([expect.objectContaining({ text: "all merged", console: OLD, kind: "chief-reply", reply_to_message_id: 41 })]);
+    const none = await run({ T3CODE_THREAD_ID: NEW }, "reply", "all merged");
+    expect(none.code).toBe(1);
+    expect(none.err).toContain("no Telegram line reached this thread");
+    expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "7")).code).toBe(1);
+    expect(lines()).toHaveLength(1);
+  });
+
   test("the CLI verb reads the thread from T3CODE_THREAD_ID, and a reply from a thread is bound to it", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
     await route(r, cli, send, plain("hi"), { message_id: 7 });
-    const run = async (env: Record<string, string>, ...args: string[]) => {
-      const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), ...args], { env: { ...process.env, BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
-      return { code: await p.exited, out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text() };
-    };
+    const run = cliRun(r);
     expect(await run({ T3CODE_THREAD_ID: OLD }, "ack")).toMatchObject({ code: 0, out: "acked 7 7\n" });
     const none = await run({ T3CODE_THREAD_ID: NEW }, "ack");
     expect(none).toMatchObject({ code: 1, out: "" });
