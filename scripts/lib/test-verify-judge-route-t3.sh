@@ -893,6 +893,7 @@ ask_row cccccccccc01 deep first non-trust "$SHA_CODEX"
 ask_row cccccccccc01 deep first trust "$SHA_CODEX"
 rm -f "$LOGS"/*.log
 row "EF1. a J3 thread judge at medium" 0 "" eff_thread judge-me "$R3" medium
+rm -f "$LOGS"/*.log
 row "EF2. a J3 paid-interface judge at medium" 0 "" eff_api "$R3" medium
 rm -f "$LOGS"/*.log
 row "EF3. ...the thread judge, change said protected" 2 "below the required high effort" eff_thread judge-me "$R3" medium --trust-change true

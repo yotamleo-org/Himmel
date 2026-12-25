@@ -832,6 +832,7 @@ c22_j3() {
     local eff="$1" tid="lane-j3-$1" rid mac
     rid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$SHA" --no-lanes --record | jq -er .route_id)" || exit 1
     printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"%s"}]}}\n' "$tid" "$eff" > "$c22_t3dir/$tid.json" || exit 1
+    rm -f "$L_LOGS"/lane-j3-*.log
     HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$rid" "$eff" --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1
     # shellcheck disable=SC2016
     printf '# VERDICT lane-pr%s - lane\n\nwriter-session: t3:%s\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\nlane-rubric: R1-R4\n\nR1-R4 read\n' "$PR" "$tid" "$SHA" "$PR" "$eff" "$rid" > "$L_DIR/lane.md" || exit 1
