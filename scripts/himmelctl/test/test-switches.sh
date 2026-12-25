@@ -185,7 +185,10 @@ check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
 export HOME="$W/home with space"
 mkdir -p "$HOME/.himmel/state/cp"
 : > "$HOME/.himmel/state/cp/off.pr-2"
-bash -c "$(json_get merge-stop:pr-2 back)"
+check "the stop is there first" [ -e "$HOME/.himmel/state/cp/off.pr-2" ]
+BACK="$(json_get merge-stop:pr-2 back)"
+check "a command is shown for it" has "$BACK" "off.pr-2"
+bash -c "$BACK"
 check "the shown command works in a home with a space" [ ! -e "$HOME/.himmel/state/cp/off.pr-2" ]
 
 [ "$FAILED" -eq 0 ] && echo "PASS: test-switches" || echo "FAIL: test-switches"
