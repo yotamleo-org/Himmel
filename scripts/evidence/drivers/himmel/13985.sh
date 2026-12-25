@@ -26,9 +26,12 @@ echo "boat list: $total original names, missing:${missing:- none}"
 [ -z "$missing" ] || fail "the boat list lacks:$missing"
 secret_path made/up/notes.txt && fail "an ordinary file is fenced"
 
-names="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_PROFILE ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID ANTHROPIC_ORG_A_KEY"
 left=""
-for name in $names; do
+for tail in API_KEY AUTH_TOKEN PROFILE FEDERATION_RULE_ID ORGANIZATION_ID ORG_A_KEY OAUTH; do
+    case "$tail" in
+        OAUTH) name="CLAUDE_CODE_OAUTH_TOKEN" ;;
+        *) name="ANTHROPIC_$tail" ;;
+    esac
     env -i PATH="$PATH" "$name=made-up" bash scripts/api-lane/strip-env.sh -- printenv "$name" >/dev/null && left="$left $name"
 done
 echo "child env: left:${left:- none}"
