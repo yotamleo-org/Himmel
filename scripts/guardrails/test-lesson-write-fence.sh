@@ -249,6 +249,9 @@ for spelling in \
     "uniq - scripts/hooks/a.sh" \
     $'echo \'rm scripts/hooks/a.sh\' |\nbash' \
     "echo 'rm scripts/hooks/a.sh' | bash -o pipefail" \
+    "bash -s x <<< 'rm scripts/hooks/a.sh'" \
+    "echo \"\$(echo 'rm scripts/hooks/a.sh' | bash)\"" \
+    "echo 'rm scripts/hooks/a.sh' | bash -in" \
     "echo 'rm scripts/hooks/a.sh' | bash"; do
     run_hook deny "6: $spelling" "$(bash_json "$spelling" "$REPO")" 1
 done
@@ -265,6 +268,7 @@ for spelling in \
     "cat scripts/hooks/a.sh | sh -n" \
     "grep -nE 'zsh|bash|sh' scripts/hooks/a.sh" \
     "uniq --skip-fields 2 scripts/hooks/a.sh" \
+    "echo \"\$(grep -nE 'zsh|bash|sh' scripts/hooks/a.sh)\"" \
     "cat scripts/hooks/a.sh || bash"; do
     run_hook allow "7: $spelling" "$(bash_json "$spelling" "$REPO")" 1
 done

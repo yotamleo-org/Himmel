@@ -245,7 +245,7 @@
 #   - `awk`'s internal `> file` inside a program string is invisible to
 #     operand scanning once the verb is exempt (see `4.c`). A REAL shell
 #     redirect wrapped
-#     around any of these (`awk '...' file > scripts/hooks/a.sh`) is still
+#     around it (`awk'...' file > scripts/hooks/a.sh`) is still
 #     caught by the position/verb-independent redirect scan (`4.a`).
 #   - wrapper / quoting displacement: `_clause_head_idx` (`4.b`) now handles
 #     the common wrappers (`exec`/`command`/`builtin`/`nohup`/`time`/`nice`/
@@ -802,11 +802,12 @@ _interpreter_is_read_only() {
                     --rcfile|--init-file) i=$((i+1)) ;;
                     --*) ;;
                     -*c*) [ "$script" = 1 ] || return 1 ;;
+                    -*s*) [ "$script" = 1 ] || script=2; case "$t_lc" in *o) i=$((i+1)) ;; esac ;;
                     -*o|+*o) i=$((i+1)) ;;
                     -*|+*) ;;
                     *'>'|*'<') i=$((i+1)) ;;
                     *'>'*|*'<'*) ;;
-                    *) script=1 ;;
+                    *) [ "$script" = 2 ] || script=1 ;;
                 esac ;;
             pwsh)
                 case "$t_lc" in -command|-c|-encodedcommand) return 1 ;; esac ;;
@@ -1103,13 +1104,15 @@ _check_git_hook_routing() {
 }
 
 _pipes_into_shell() {
-    local src="$1" rest="" seg word quoted
+    local src="$1" rest="" seg word quoted flags
     case "$src" in *'|'*) ;; *) return 1 ;; esac
     local re="^([^\"'\\\\]*)(\\\\.|'[^']*'|\"(\\\\.|[^\"\\\\])*\")(.*)\$"
+    # shellcheck disable=SC2016
+    case "$src" in *'$('*|*'`'*) re="^([^'\\\\]*)(\\\\.|'[^']*')(.*)\$" ;; esac
     while [[ "$src" =~ $re ]]; do
         quoted="${BASH_REMATCH[2]}"
         rest="$rest${BASH_REMATCH[1]}${quoted//|/_}"
-        src="${BASH_REMATCH[4]}"
+        src="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
     done
     rest="$rest$src"
     rest="${rest//||/;}"
@@ -1120,24 +1123,28 @@ _pipes_into_shell() {
         rest="${rest#*|}"
         seg="${seg#&}"
         seg="${seg#"${seg%%[![:space:]]*}"}"
-        seg="${seg%%[;&$'\n']*}"
+        seg="${seg%%[;&\)\`$'\n']*}"
         # shellcheck disable=SC2086 # intentional word split for tokenisation
         set -- $seg
         case "${1:-}" in bash|sh|*/bash|*/sh) shift ;; *) continue ;; esac
         word=""
+        flags=""
         while [ "$#" -gt 0 ]; do
             case "$1" in
                 --rcfile|--init-file) shift ;;
                 --*) ;;
-                -s) return 0 ;;
-                -*n*) word="$1"; break ;;
-                -*[oO]|+*[oO]) shift ;;
-                -*|+*) ;;
+                -*|+*)
+                    case "$1" in -*) flags="$flags$1" ;; esac
+                    case "$1" in *[oO]) shift ;; esac ;;
                 *'>'*|*'<'*) break ;;
                 *) word="$1"; break ;;
             esac
             shift || break
         done
+        case "$flags" in
+            *n*) case "$flags" in *i*) return 0 ;; esac; continue ;;
+            *s*) return 0 ;;
+        esac
         [ -n "$word" ] || return 0
     done
     return 1
