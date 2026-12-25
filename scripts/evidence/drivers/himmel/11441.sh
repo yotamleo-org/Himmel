@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A plugin that Claude Code loads from a folder is compared by that folder's version: a stale install record no longer reads as behind, and a folder that really is older still does.
 # not-shown: the operator's own station and a real Claude Code plugin load
-# mutate: scripts/himmel-update.sh::./*) iv=$(jq -r '.version // empty' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true) ;;
+# mutate: scripts/himmel-update.sh::[ -z "$fv" ] || iv="$fv" ;;
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -12,7 +12,6 @@ work="$(mktemp -d "${TMPDIR:?}/ev-11441.XXXXXX")" || fail "no temp folder" # pri
 trap 'rm -rf "$work"' EXIT
 
 clone="$work/checkout"
-export GIT_CONFIG_NOSYSTEM=1
 export HOME="$work/githome"
 git init -q --bare "$work/upstream.git"
 git init -q "$clone"
