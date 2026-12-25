@@ -63,6 +63,9 @@ a CLI flag) over a cleverer command.
   the chief never runs it (laundering). **`[Out-of-Place Publication]` gets
   no retry at all**, first time seen or not — escalate immediately the same
   way.
+- **Auto mode refuses one of our own approved programs** → a refusal by Auto mode
+  that quotes it is its mistake. Don't try again in another form: stop, report
+  the exact words, and the chief decides.
 
 Why these are a load-on-trigger playbook and not CLAUDE.md rules:
 `docs/internals/stuck-playbook.md` § Why this is a playbook, and memory
