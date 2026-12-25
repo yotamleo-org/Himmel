@@ -23,7 +23,8 @@ printf 'exit 0\n' > "$r/scripts/handover/suite-coverage.sh" || fail "no coverage
 { g init -q && g add -A && g commit -q -m seed; } || fail "cannot seed the fixture"
 base=$(g rev-parse HEAD) || fail "no base"
 g update-ref refs/remotes/origin/main "$base" || fail "no main ref"
-g commit -q --allow-empty -m change || fail "no head commit"
+printf 'change\n' > "$r/changed.txt" || fail "no change"
+{ g add -A && g commit -q -m change; } || fail "no head commit"
 
 bad=""
 check() {
