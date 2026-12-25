@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +26,13 @@ for (const k of ['HIMMEL_STATE_NOW', 'HIMMEL_STATE_MONO', 'HIMMEL_STATE_TEST_PAU
 process.env.HIMMEL_TMP_ROOT = SCRATCH;
 process.env.JIRA_PROJECT_KEY = 'ACME';
 process.on('exit', () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
+
+const live = new Set();
+const track = (p) => { live.add(p); p.on('exit', () => live.delete(p)); return p; };
+const mark = (s) => { if (process.env.STATE_SHADOW_RUNNING) fs.writeFileSync(process.env.STATE_SHADOW_RUNNING, s); };
+beforeEach((t) => mark(t.name));
+afterEach(() => { for (const p of live) p.kill('SIGKILL'); });
+after(() => mark(''));
 
 const ORIGIN = Date.parse('2026-12-01T00:00:00.000Z');
 const min = (n) => ORIGIN + 10 * 3600000 + n * 60000;
@@ -73,7 +80,7 @@ function cli(w, args, env = {}) {
 }
 function cliAsync(w, args, env = {}) {
   w.use();
-  const proc = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...w.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = track(spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...w.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] }));
   return { proc, result: new Promise((res) => {
     let o = '', e = '';
     proc.stdout.on('data', (d) => { o += d; });
@@ -279,7 +286,7 @@ test('LC6 a disabled ingest purges generations at most the current, and disable 
   assert.equal(nEvents(w.db), n);
   assert.equal(cli(w, ['enable']).status, 0);
   fs.mkdirSync(path.join(w.spool, '3-z.obs'));
-  const holder = spawn(process.execPath, ['--input-type=module', '-e', `import * as M from ${JSON.stringify(url('db.mjs'))}; M.lockIngest(${JSON.stringify(w.root)}); console.log('held'); process.stdin.resume();`], { env: { ...process.env, ...w.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const holder = track(spawn(process.execPath, ['--input-type=module', '-e', `import * as M from ${JSON.stringify(url('db.mjs'))}; M.lockIngest(${JSON.stringify(w.root)}); console.log('held'); process.stdin.resume();`], { env: { ...process.env, ...w.env }, stdio: ['pipe', 'pipe', 'ignore'] }));
   await new Promise((r) => holder.stdout.once('data', r));
   const t0 = Date.now();
   const d = await cliAsync(w, ['disable']).result;
@@ -360,6 +367,15 @@ test('LC7 metrics through real ingest runs: kinds, outcomes, input completeness,
   release(w, 'between-txn');
   assert.equal((await paused.result).status, 0);
   assert.ok(lastRun(w).ms >= 1000);
+});
+
+test('LC8 a second open in this process keeps the first connection\'s locks', () => {
+  const w = world();
+  w.open();
+  const other = `import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(process.argv[1]); db.prepare('SELECT count(*) FROM meta').get(); db.close();`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', other, w.dbPath], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(`${w.dbPath}-wal`), 'another process saw no lock and removed the WAL under this one');
 });
 
 test('LC8 hint convergence under both interleavings and concurrent enables', async () => {
