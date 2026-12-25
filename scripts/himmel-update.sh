@@ -947,6 +947,7 @@ report_drift() {
     fi
     ! skipped hermes || echo "    warn: hermes is left out of this drift read because of --skip hermes."
     if json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && rows="$(printf '%s' "$json" | _drift_rows)"; then
+        [ "$mode" != apply ] || UPD_DRIFT_RAN=1
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
@@ -4440,7 +4441,6 @@ report_guardrail_block
 report_dependency_readiness
 ensure_bus_state_dirs
 report_qmd_daemon_restart
-skipped drift || UPD_DRIFT_RAN=1
 step drift report_drift apply
 step agy_profiles sync_agy_profiles || true
 step t3_providers sync_t3_providers || true

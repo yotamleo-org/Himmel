@@ -606,12 +606,29 @@ assert_eq 'skip drift-check: full update succeeds' 0 "$rc"
 assert_contains 'skip drift-check: the drift repair still runs' 'converged pre-commit-hooks' "$out"
 assert_contains 'skip drift-check: the row says the repair ran' 'drift-check  *left out  *read-only pass of --check left out with --skip; the drift repair still ran' "$out"
 
+printf '#!/bin/sh\nexit 1\n' > "$TMP/stubs/ctl-unreadable"
+chmod +x "$TMP/stubs/ctl-unreadable"
+HIMMEL_DRIFT_CTL="$TMP/stubs/ctl-unreadable" run_update --skip drift-check
+assert_contains 'skip drift-check, status unreadable: the drift step skips itself' 'himmelctl status --json unavailable' "$out"
+assert_contains 'skip drift-check, status unreadable: the row does not say the repair ran' 'drift-check  *left out  *asked for with --skip' "$out"
+
+mkdir -p "$TMP/no-node"
+(
+    IFS=:
+    for d in $PATH; do ln -s "$d"/* "$TMP/no-node/" 2>/dev/null; done
+)
+rm -f "$TMP/no-node/node"
+PATH="$TMP/no-node" run_update --skip drift-check
+assert_contains 'skip drift-check, no node: the drift step skips itself' 'skip: node not on PATH' "$out"
+assert_contains 'skip drift-check, no node: the row does not say the repair ran' 'drift-check  *left out  *asked for with --skip' "$out"
+
 rm -f "$REPAIRED"
 run_update --check --skip hermes
 assert_eq 'skip drift: preview succeeds' 0 "$rc"
 assert_not_started 'skip drift: the preview starts no hermes program' "$HLOG"
 
 run_update --check
+assert_contains 'no skip: the preview shows the env migration' '==> .env migration' "$out"
 assert_contains 'no skip drift: the preview read starts hermes' '^status ' "$(cat "$HLOG" 2>/dev/null)"
 run_update --only drift
 assert_contains 'no skip drift: the repair starts hermes' '^ensure ' "$(cat "$HLOG" 2>/dev/null)"

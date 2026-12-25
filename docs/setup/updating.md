@@ -867,7 +867,9 @@ their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
 the drift repair follows `drift` only. Steps without a name (among them the
 plugin install and update pass and the codex sync) cannot be left out; the cron
-runner migration runs only if the chain succeeded.
+runner migration runs unless an earlier chain step failed, and a failed `hermes`
+step does not stop it. With `pull` on the list a full update still checks the
+Claude Code version, and if that check refuses it the `pull` row says `failed`.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.
