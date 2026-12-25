@@ -4,6 +4,7 @@
 # mutate: scripts/lib/review-paths.tsv::scripts/clean.sh
 # not-shown: the Codex skill's copy, the command table, the comparison of the two lists and a list that only main changed, which test-pr-check-pair.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 setup() { echo "setup: $1"; exit 2; }
 page=scripts/cr/pr-check-ref/10-step0.md

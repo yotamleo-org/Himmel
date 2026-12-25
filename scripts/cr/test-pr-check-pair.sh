@@ -696,6 +696,11 @@ if [ -z "$miss" ]; then
 else
     fail "(xiv) scripts/lib/review-paths.tsv and cr_guarded in pr-check-context.sh differ; make the file say the same: $(tr '\n' ';' <<< "$miss")"
 fi
+if [ -L "$PATHS_FILE" ]; then
+    fail "(xiv) review-paths.tsv is a symlink, so step 0 would read the link's target name as the list"
+else
+    pass "(xiv) review-paths.tsv is not a symlink"
+fi
 if [ -f "$PATHS_FILE" ]; then
     if bad=$(bad_lines "$PATHS_FILE"); then
         fail "(xiv) review-paths.tsv holds a line that is not one plain path, so step 0 prints unknown for everybody: $bad"
