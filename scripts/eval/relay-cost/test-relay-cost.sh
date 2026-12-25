@@ -234,11 +234,18 @@ ln -s "$WORK/o1/path/go-1.result.json" "$WORK/o-sym/path/go-1.result.json"
 bash "$RUN" --out "$WORK/o-sym" --fixtures "$FX" --arms path >"$WORK/o-sym.log" 2>&1; sym_rc=$?
 check "run: symlinked result file without fingerprint refuses resume with exit 2" "2 1" "$sym_rc $(grep -ci 'fingerprint' "$WORK/o-sym.log")"
 
+mkdir -p "$WORK/o-loop/path"
+ln -s "$WORK/o-loop/path/a-loop" "$WORK/o-loop/path/a-loop"
+cp "$WORK/o1/path/go-1.result.json" "$WORK/o-loop/path/z-go-1.result.json"
+bash "$RUN" --out "$WORK/o-loop" --fixtures "$FX" --arms path >"$WORK/o-loop.log" 2>&1; loop_rc=$?
+check "run: symlink loop in arm dir without fingerprint refuses resume with exit 2 and writes no fingerprint" "2 0" "$loop_rc $([ -f "$WORK/o-loop/path/.fingerprint" ] && echo 1 || echo 0)"
+
 mkdir -p "$WORK/p1" "$WORK/p2"
 printf '#!/usr/bin/env bash\necho "SENDMESSAGE to=x :: p1"\n' > "$WORK/p1/bare-relay.sh"
 printf '#!/usr/bin/env bash\necho "SENDMESSAGE to=x :: p2"\n' > "$WORK/p2/bare-relay.sh"
 chmod -x "$WORK/p1/bare-relay.sh"; chmod +x "$WORK/p2/bare-relay.sh"
-PATH="$WORK/p1:$WORK/p2:$PATH" RELAY_COST_RELAY_BATCH="bare-relay.sh" bash "$RUN" --out "$WORK/o-bare" --fixtures "$FX" --arms script >/dev/null 2>&1
+PATH="$WORK/p1:$WORK/p2:$PATH" RELAY_COST_RELAY_BATCH="bare-relay.sh" bash "$RUN" --out "$WORK/o-bare" --fixtures "$FX" --arms script >/dev/null 2>&1; bare_init_rc=$?
+check "run: bare relay runs first readable PATH copy" "0 p1" "$bare_init_rc $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["message"])' "$WORK/o-bare/script/succession-1.delivery.json")"
 printf 'echo "edited"\n' >> "$WORK/p1/bare-relay.sh"
 PATH="$WORK/p1:$WORK/p2:$PATH" RELAY_COST_RELAY_BATCH="bare-relay.sh" bash "$RUN" --out "$WORK/o-bare" --fixtures "$FX" --arms script >"$WORK/o-bare.log" 2>&1; bare_rc=$?
 check "run: bare relay edit on PATH copy that actually ran refuses resume with exit 2" "2 1" "$bare_rc $(grep -ci 'fingerprint' "$WORK/o-bare.log")"
@@ -255,6 +262,7 @@ python3 -I -c 'import json,sys; json.dump({"id": "go-1", "pass": True, "cost_eq_
 python3 -I -c 'import json,sys; json.dump({"id": "go-2", "pass": True, "cost_eq_cold": 400.0, "cost_eq_warm": 200.0, "cost_usd": None}, open(sys.argv[1], "w"))' "$WORK/rep-disjoint/sonnet/go-2.result.json"
 rep_dis="$(python3 -I "$PY" report --runs "$WORK/rep-disjoint" --fixtures "$FX")"
 check "report: disjoint missing metrics counts all incomplete rows" "1" "$(printf '%s\n' "$rep_dis" | grep -cF '2 of 2 sonnet rows had incomplete cost (missing token usage: 1, missing USD: 1)')"
+check "report: all-missing-cost footnote omits assumed no-result-event claim" "1 0" "$(printf '%s\n' "$rep3" | grep -cF '1 of 2 sonnet rows had no cost; the figures average the 1 priced rows.') $(printf '%s\n' "$rep3" | grep -cF 'no result event')"
 
 mkdir -p "$WORK/tp--claude-worktrees-w1"
 printf '%s\n' '{"message":{"role":"assistant","id":"m1","usage":{"cache_read_input_tokens":5000}}}' '{"message":{"role":"assistant","id":"m2","usage":{"cache_read_input_tokens":9000}}}' >"$WORK/tp--claude-worktrees-w1/s1.jsonl"
