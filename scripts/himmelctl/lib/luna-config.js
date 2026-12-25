@@ -20,12 +20,17 @@ function realDir(dir) {
   return process.platform === 'win32' ? real.toLowerCase() : real;
 }
 
+function homeMoved(file, home) {
+  return Object.assign(new Error(`luna-config: ${file} is not handed out for writing to ${process.argv[1] || 'an inline script'}: `
+    + `HOME (${home}) is not the account home; set HIMMEL_LUNA_CONFIG_PATH to the file you mean`), { code: 'EHOMEMOVED' });
+}
+
 function configPath() {
   const file = configReadPath();
   const home = process.env.HOME;
-  if (process.env.HIMMEL_LUNA_CONFIG_PATH || !home || realDir(home) === realDir(path.dirname(path.dirname(file)))) return file;
-  throw Object.assign(new Error(`luna-config: ${file} is not handed out for writing to ${process.argv[1] || 'an inline script'}: `
-    + `HOME (${home}) is not the account home; set HIMMEL_LUNA_CONFIG_PATH to the file you mean`), { code: 'EHOMEMOVED' });
+  const moved = !process.env.HIMMEL_LUNA_CONFIG_PATH && home && realDir(home) !== realDir(path.dirname(path.dirname(file)));
+  if (moved) throw homeMoved(file, home);
+  return file;
 }
 
 let sectionCache = null;
