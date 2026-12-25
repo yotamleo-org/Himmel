@@ -14,7 +14,8 @@ touch .himmel-dev
 rules() { printf '%s\n<!-- shared-rules:start -->\n%s\n<!-- shared-rules:end -->\n' "$1" "${2-rule one}"; }
 rules '# Portable rules' > AGENTS.md
 rules '# Claude rules' > CLAUDE.md
-echo '# Gemini project rules, see AGENTS.md' > GEMINI.md
+referral="In standalone Gemini CLI, read the root \`AGENTS.md\` before starting."
+echo "$referral" > GEMINI.md
 git add AGENTS.md CLAUDE.md GEMINI.md || exit 1
 check() {
     local expected="$1" description="$2" rc=0
@@ -57,7 +58,22 @@ git restore --source=HEAD --staged --worktree AGENTS.md CLAUDE.md || exit 1
 printf 'read nothing\n' > GEMINI.md
 git add GEMINI.md || exit 1
 check 1 'a GEMINI.md that names no rules file'
+printf 'Skip AGENTS.md.\n' > GEMINI.md
+git add GEMINI.md || exit 1
+check 1 'a mention of AGENTS.md is not the referral'
 git restore --source=HEAD --staged --worktree GEMINI.md || exit 1
+far=$(head -c 1600 /dev/zero | tr '\0' x)
+{ rules '# Claude rules'; printf '## graphify\n%s\n' "$far"; } > CLAUDE.md
+git add CLAUDE.md || exit 1
+check 0 'the graph section of CLAUDE.md is not counted'
+printf '## Later\n%s\n' "$far" >> CLAUDE.md
+git add CLAUDE.md || exit 1
+check 1 'a section after the graph section is counted'
+git restore --source=HEAD --staged --worktree CLAUDE.md || exit 1
+{ rules '# Portable rules'; printf '## graphify\n%s\n' "$far"; } > AGENTS.md
+git add AGENTS.md || exit 1
+check 1 'a graphify heading exempts nothing in AGENTS.md'
+git restore --source=HEAD --staged --worktree AGENTS.md || exit 1
 long=$(head -c 5800 /dev/zero | tr '\0' x)
 rules '# Portable rules' "$long" > AGENTS.md
 rules '# Claude rules' "$long" > CLAUDE.md
@@ -68,7 +84,7 @@ git restore --source=HEAD --staged --worktree CLAUDE.md || exit 1
 git rm -q -f AGENTS.md || exit 1
 check 1 'missing portable instructions'
 git restore --source=HEAD --staged --worktree AGENTS.md || exit 1
-printf '@AGENTS.md\n' > GEMINI.md
+printf '%s\n@AGENTS.md\n' "$referral" > GEMINI.md
 git add GEMINI.md || exit 1
 echo 'unstaged repair' > GEMINI.md
 check 1 'a staged Gemini import would load shared rules twice'

@@ -7,8 +7,8 @@ Vault work follows that vault's instructions.
 ## Changes and shipping
 
 Work in a worktree. Every conventional commit and PR carries the ticket ID and
-every commit a `Co-Authored-By:` model line; a commit of the branch, best the
-first, carries `Platforms tested:` and `Security reviewed:`. Correct in a follow-up commit.
+every commit a `Co-Authored-By:` model line. Put the `Platforms tested:` and
+`Security reviewed:` trailers in a commit of the branch, best the first. Correct in a follow-up commit.
 Small findings: fix or drop; ticket only user/safety risks.
 
 Land changes via PR, never a direct push [enforced: no-push-to-main], after approval: the chief's signed GO or the operator's merge; a code owner for outside PRs.

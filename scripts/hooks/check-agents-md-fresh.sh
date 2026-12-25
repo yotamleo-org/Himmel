@@ -29,10 +29,10 @@ done
 START='<!-- shared-rules:start -->'
 END='<!-- shared-rules:end -->'
 rule_lines() {
-    git show ":$1" | awk -v s="$START" -v e="$END" -v want="$2" '
+    git show ":$1" | awk -v s="$START" -v e="$END" -v want="$2" -v file="$1" '
         $0 == s { starts++; inside = 1; next }
         $0 == e { ends++; if (!inside) bad = 1; inside = 0; next }
-        !inside && /^## graphify$/ { graph = 1 }
+        !inside && /^## / { graph = (file == "CLAUDE.md" &&$0 == "## graphify") }
         (want == "shared" && inside) || (want == "own" && !inside && !graph) { print }
         END { if (starts != 1 || ends != 1 || inside || bad) exit 3 }
     '
@@ -59,7 +59,7 @@ if word=$(grep -Eo "\`Agent\`|\`fork\`|/pr-check|himmel-ops:|invoke_subagent|tho
 fi
 
 gemini_text=$(git show :GEMINI.md) || exit 2
-grep -q 'AGENTS\.md' <<< "$gemini_text" || { echo "GEMINI.md must send the reader to AGENTS.md." >&2; exit 1; }
+grep -Eq '^In standalone Gemini CLI, read .*root .AGENTS\.md. before starting'<<< "$gemini_text" || { echo "GEMINI.md must send the reader to AGENTS.md." >&2; exit 1; }
 if grep -Eq '(^|[[:space:]])@[^[:space:]]+' <<< "$gemini_text"; then
     echo "Keep GEMINI.md additive. Remove the context import before staging." >&2
     exit 1
