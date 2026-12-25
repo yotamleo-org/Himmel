@@ -65,18 +65,22 @@ export function StageDots({ worker, board, onPick }: { worker: BoardWorker; boar
 }
 
 const SECTION_TONE: Record<string, string> = { info: TOKEN.acc, warn: TOKEN.warn, ok: TOKEN.ok };
-export function SectionsStrip({ sections }: { sections: Section[] }) {
-  if (!sections.length) return null;
-  return <details className="bd-notes" open>
-    <summary>{`Chief notes (${sections.length})`}</summary>
-    <div className="bd-notes-list">
-      {sections.map((s) => <article key={s.id} className="bd-note">
-        <header><span className="bd-tip bd-note-title" data-tip={s.title} tabIndex={0}><span className="bd-clip">{s.title}</span></span>
-          <span className="bd-chip" style={{ ["--c" as string]: SECTION_TONE[s.tone] ?? TOKEN.acc }}>{s.tone}</span></header>
-        <p className="bd-note-body">{s.body}</p>
-      </article>)}
-    </div>
-  </details>;
+export function SectionsStrip({ sections, error }: { sections: Section[]; error?: string }) {
+  const msg = error?.trim() || "";
+  if (!sections.length && !msg) return null;
+  return <>
+    {sections.length > 0 && <details className="bd-notes" open>
+      <summary>{`Chief notes (${sections.length})`}</summary>
+      <div className="bd-notes-list">
+        {sections.map((s) => <article key={s.id} className="bd-note">
+          <header><span className="bd-tip bd-note-title" data-tip={s.title} tabIndex={0}><span className="bd-clip">{s.title}</span></span>
+            <span className="bd-chip" style={{ ["--c" as string]: SECTION_TONE[s.tone] ?? TOKEN.acc }}>{s.tone}</span></header>
+          <p className="bd-note-body">{s.body}</p>
+        </article>)}
+      </div>
+    </details>}
+    {msg && <p className="bd-notes-err quiet" role="status">{`Chief notes: ${msg}`}</p>}
+  </>;
 }
 
 export function IncomingQueue({ queue, boardError = null }: { queue?: BoardQueue; boardError?: string | null }) {

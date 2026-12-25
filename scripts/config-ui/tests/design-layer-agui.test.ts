@@ -77,7 +77,7 @@ test("the Chief notes strip draws a body as a text child only: no HTML sink, no 
   const src = readFileSync(join(SRC, "Board.tsx"), "utf8");
   const strip = src.slice(src.indexOf("export function SectionsStrip"), src.indexOf("export const StateChip"));
   expect(strip).toContain("{s.body}</p>");
-  expect(strip).toContain("if (!sections.length) return null;");
+  expect(strip).toContain("if (!sections.length && !msg) return null;");
   expect(src).not.toMatch(/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/);
   const { normalizeBoard } = await import("../agui-web/src/board-model");
   const body = "<img src=x onerror=1>\n<a href=x>go</a>";
