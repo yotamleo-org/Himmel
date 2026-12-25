@@ -107,6 +107,7 @@ new_temp_repo() {
     git -C "$dir" config user.email suite@example.invalid
     git -C "$dir" config commit.gpgsign false
     mkdir -p "$dir/scripts/lint/landmines" "$dir/scripts/lanes" "$dir/a"
+    echo 'process.exitCode = 0;' > "$dir/scripts/lint/honesty-canfail.mjs"
     for src in landmines/package.json landmines/bun.lock landmines/bunfig.toml \
         honesty-surface.mjs check-test-honesty.sh ticket-ref-allow.tsv; do
         if [ -f "$SCRIPT_DIR/$src" ]; then
@@ -539,6 +540,7 @@ case_i8_triggers() {
         scripts/lint/landmines/.oxlintrc.json scripts/lint/landmines/package.json \
         scripts/lint/landmines/bunfig.toml scripts/lint/check-test-honesty.sh \
         scripts/lint/test-check-test-honesty.sh scripts/lint/honesty-surface.mjs \
+        scripts/lint/honesty-canfail.mjs scripts/lib/sandbox-run.sh \
         .github/workflows/ci.yml .pre-commit-config.yaml oxlint-suppressions.json a/oxlint-suppressions.json; do
         if printf '%s\n' "$p" | grep -qxE "$trig"; then pass "i8-triggers match: $p"; else fail "i8-triggers match: $p"; fi
     done
@@ -549,10 +551,10 @@ case_i8_triggers() {
     hs "$REPO" --precommit-files
     assert_eq "i8-precommit-files exits 0 with no node_modules" 0 "$HS_RC"
     pre=$HS_OUT
-    for p in scripts/foo.test.ts a/b.tsx a/b.cjs scripts/lanes/skill-cost.mjs marketplace/plugins/x/VENDORED.md; do
+    for p in scripts/foo.test.ts a/b.tsx a/b.cjs scripts/lanes/skill-cost.mjs marketplace/plugins/x/VENDORED.md a/test-b.sh test_c.py; do
         if printf '%s\n' "$p" | grep -qE "$pre"; then pass "i8-precommit-files match: $p"; else fail "i8-precommit-files match: $p"; fi
     done
-    for p in README.md a/b.py xscripts/lanes/skill-cost.mjs.bak; do
+    for p in README.md a/b.py a/b.sh xscripts/lanes/skill-cost.mjs.bak; do
         if printf '%s\n' "$p" | grep -qE "$pre"; then fail "i8-precommit-files no match: $p"; else pass "i8-precommit-files no match: $p"; fi
     done
     hs "$REPO" --list
@@ -1394,6 +1396,19 @@ case_triggers_and_usage() {
     assert_eq "gate-triggers without node exits 1" 1 "$GATE_RC"
 }
 
+case_canfail_through_gate() {
+    gate_repo $'import { it } from "vitest";\nit("a", () => {});' || { fail "canfail-gate (no temp repo)"; return; }
+    cp "$SCRIPT_DIR/honesty-canfail.mjs" "$REPO/scripts/lint/honesty-canfail.mjs"
+    git -C "$REPO" commit -q -m base
+    put a/useless.test.mjs 'import { it } from "vitest"; it("b", () => {});'
+    put a/good.test.mjs $'// Tests: scripts/lint/honesty-surface.mjs\nimport { it } from "vitest"; it("c", () => {});'
+    run_gate "$REPO" 1 "$PATH" --files a/useless.test.mjs
+    assert_eq "canfail-gate refuses a new test with no Tests: line" 1 "$GATE_RC"
+    assert_has "canfail-gate says why" 'has no "# Tests: <path>" line' "$GATE_OUT"
+    run_gate "$REPO" 1 "$PATH" --files a/good.test.mjs
+    assert_eq "canfail-gate passes its good twin" 0 "$GATE_RC"
+}
+
 case_i8_precommit_equals_triggers() {
     local want got
     want=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --precommit-files 2>&1 </dev/null)
@@ -1611,6 +1626,7 @@ case_large_findings_whole
 case_clean_success_line
 case_i3_step_order
 case_i7_through_gate
+case_canfail_through_gate
 case_seed
 case_seed_signals
 case_triggers_and_usage

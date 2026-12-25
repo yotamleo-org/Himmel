@@ -46,6 +46,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)" || { printf 'sandbox-run: cannot 
 canary=''
 write_mask=''
 inputs=("$ROOT")
+overs=()
+address_cap=(--as=1073741824)
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --canary)
@@ -67,6 +69,20 @@ while [ "$#" -gt 0 ]; do
             esac
             inputs+=("$input")
             shift 2 ;;
+        --bind-over)
+            [ "$#" -ge 3 ] || { printf 'sandbox-run: --bind-over needs a source and a checkout file\n' >&2; exit 125; }
+            [ "$platform" = Linux ] || { printf 'sandbox-run: --bind-over is Linux only\n' >&2; exit 125; }
+            # prim-ok: realpath -e resolves a file; canon_path cd's into its argument and fails for one
+            over_src=$(realpath -e -- "$2") || { printf 'sandbox-run: input does not exist: %s\n' "$2" >&2; exit 125; }
+            # prim-ok: the same, for the checkout file
+            over_dst=$(realpath -e -- "$3") || { printf 'sandbox-run: input does not exist: %s\n' "$3" >&2; exit 125; }
+            [ -f "$over_src" ] && [ -f "$over_dst" ] || { printf 'sandbox-run: --bind-over takes regular files\n' >&2; exit 125; }
+            case "$over_dst" in "$ROOT"/*) ;; *) printf 'sandbox-run: --bind-over destination is outside the checkout: %s\n' "$over_dst" >&2; exit 125 ;; esac
+            overs+=(--ro-bind "$over_src" "$over_dst")
+            shift 3 ;;
+        --no-address-cap)
+            address_cap=()
+            shift ;;
         --write-mask-list)
             [ "$#" -ge 2 ] || { printf 'sandbox-run: --write-mask-list needs a file\n' >&2; exit 125; }
             write_mask="$2"
@@ -230,17 +246,17 @@ for input in "${inputs[@]}"; do
     binds+=(--ro-bind "$input" "$input")
 done
 
-closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
+closed_fds_exec prlimit ${address_cap[@]+"${address_cap[@]}"} --cpu=60 -- \
     bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
     --die-with-parent --new-session --cap-drop ALL --disable-userns \
     --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
     --size 67108864 --tmpfs /tmp \
     --size 67108864 --tmpfs /sandbox/home \
-    --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" \
+    --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" ${overs[@]+"${overs[@]}"} \
     --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
     --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
     --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
-    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- "$@"
+    -- /usr/bin/prlimit ${address_cap[@]+"${address_cap[@]}"} --cpu=60 --nproc=128 -- "$@"
 rc=$?
 if [ -e "$canary" ] || [ -L "$canary" ]; then
     printf 'sandbox-run: CANARY CHANGED; replay escaped containment\n' >&2

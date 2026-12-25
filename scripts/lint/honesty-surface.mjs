@@ -19,6 +19,8 @@ const TRIGGERS = [
   '(.*/)?VENDORED\\.md',
   'scripts/lint/(test-)?check-test-honesty\\.sh',
   'scripts/lint/honesty-surface\\.mjs',
+  'scripts/lint/honesty-canfail\\.mjs',
+  'scripts/lib/sandbox-run\\.sh',
   'scripts/lanes/skill-cost\\.mjs',
   'scripts/lint/ticket-ref-allow\\.tsv',
   'scripts/lint/landmines/(\\.oxlintrc\\.json|package\\.json|bun\\.lock|bunfig\\.toml)',
@@ -205,7 +207,7 @@ function triggers() {
 
 function precommitFiles() {
   const exts = EXTENSIONS.map((e) => e.slice(1)).join('|');
-  return `^(${triggers()}|.*\\.(${exts}))$`;
+  return `^(${triggers()}|.*\\.(${exts})|(.*/)?test[-_][^/]*\\.(sh|py))$`;
 }
 
 function stagedDeletedTrigger(root, fullScan) {

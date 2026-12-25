@@ -145,6 +145,14 @@ esac
 if [ "$RC" -ne 0 ] && [[ "$OUT" == *WRITE_STARTED* ]] && [[ "$OUT" == *"$write_denial"* ]] && [ ! -e "$TMP/readonly/escape" ]; then
     ok 'explicit fixture bind is read-only'
 else bad "fixture bind writable or command did not run: rc=$RC $OUT"; fi
+if [ "$(uname -s)" = Linux ]; then
+    printf 'covered\n' > "$TMP/over"
+    OVER_DST="$(cd "$(dirname "$RUNNER")" && pwd -P)/sandbox-run.sh"
+    OUT=$(bash "$RUNNER" --bind-over "$TMP/over" "$OVER_DST" -- cat "$OVER_DST" 2>&1); RC=$?
+    if [ "$RC" -eq 0 ] && [ "$OUT" = covered ]; then ok '--bind-over shows the copy at the checkout path'; else bad "--bind-over: rc=$RC $OUT"; fi
+    OUT=$(bash "$RUNNER" --bind-over "$TMP/over" /etc/hostname -- /usr/bin/true 2>&1); RC=$?
+    if [ "$RC" -eq 125 ] && [[ "$OUT" == *'outside the checkout'* ]]; then ok '--bind-over refuses a destination outside the checkout'; else bad "--bind-over outside: rc=$RC $OUT"; fi
+fi
 OUT=$(bash "$RUNNER" --read-only "$TMP/host.sock" -- /usr/bin/true 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'refusing socket/device/FIFO input'* ]]; then ok 'socket input refused'; else bad "socket input: rc=$RC $OUT"; fi
 if [ "$(uname -s)" = Linux ]; then
@@ -169,6 +177,10 @@ if [ "$RC" = 0 ] && [[ "$OUT" == *HIDDEN_MASKED* ]]; then
 else bad "unreadable runtime directory: rc=$RC $OUT"; fi
 OUT=$(bash "$RUNNER" -- python3 -I -c 'import resource; assert resource.getrlimit(resource.RLIMIT_AS)==(1073741824,1073741824); assert resource.getrlimit(resource.RLIMIT_CPU)==(60,60); assert resource.getrlimit(resource.RLIMIT_NPROC)==(128,128)' 2>&1); RC=$?
 if [ "$RC" = 0 ]; then ok 'child address-space CPU and process limits enforced'; else bad "resource limits: rc=$RC $OUT"; fi
+if [ "$(uname -s)" = Linux ]; then
+    OUT=$(bash "$RUNNER" --no-address-cap -- python3 -I -c 'import resource; assert resource.getrlimit(resource.RLIMIT_AS)[0]==resource.RLIM_INFINITY; assert resource.getrlimit(resource.RLIMIT_CPU)==(60,60); assert resource.getrlimit(resource.RLIMIT_NPROC)==(128,128)' 2>&1); RC=$?
+    if [ "$RC" = 0 ]; then ok '--no-address-cap lifts only the address-space limit'; else bad "--no-address-cap: rc=$RC $OUT"; fi
+fi
 
 STUBBIN="$TMP/findstub"; FINDLOG="$TMP/finds.log"
 mkdir -p "$STUBBIN"

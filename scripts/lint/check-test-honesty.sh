@@ -30,15 +30,22 @@ refuse() {
 fail_open() {
     echo "WARN check-test-honesty: $* (fail-open)" >&2
     [ "${OXLINT_FAIL_CLOSED:-}" = 1 ] && exit 1
-    exit 0
+    exit "${canfail_rc:-0}"
 }
 
 files_mode=0
 seed_mode=0
 triggers_mode=0
 paths=()
+canfail_run=()
+canfail_rc=0
+if [ "${HONESTY_RUN:-}" = 1 ]; then canfail_run=(--run); fi
+if [ "${1:-}" = --run ]; then
+    canfail_run=(--run)
+    shift
+fi
 usage() {
-    echo "usage: $(basename "$0") [--files PATH...] | --seed | --triggers" >&2
+    echo "usage: $(basename "$0") [--run] [--files PATH...] | --seed | --triggers" >&2
     exit 2
 }
 case "${1:-}" in
@@ -104,6 +111,14 @@ if ! keys_out=$(node "$SURFACE" --check-keys 2>&1); then
     refuse "config shape or allow keys refused"
 fi
 
+if [ "$seed_mode" = 0 ]; then
+    if [ "$files_mode" = 0 ]; then
+        node scripts/lint/honesty-canfail.mjs ${canfail_run[@]+"${canfail_run[@]}"} </dev/null || canfail_rc=1
+    elif [ "${#paths[@]}" -gt 0 ]; then
+        node scripts/lint/honesty-canfail.mjs ${canfail_run[@]+"${canfail_run[@]}"} --files "${paths[@]}" </dev/null || canfail_rc=1
+    fi
+fi
+
 list_out=""
 deleted_staged=$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D) || refuse "cannot inspect staged deletions"
 case $'\n'"$deleted_staged"$'\n' in
@@ -127,7 +142,7 @@ if [ "${#files[@]}" -eq 0 ]; then
         exit 0
     fi
     echo "check-test-honesty: nothing to lint"
-    exit 0
+    exit "$canfail_rc"
 fi
 
 pkg_real=$(cd "$PKG_REL" 2>/dev/null && pwd -P) || pkg_real=""
@@ -345,6 +360,5 @@ if [ "$eval_rc" -ne 0 ] && [ "$eval_rc" -ne 10 ]; then
 fi
 
 if [ "$seed_mode" = 1 ]; then exit 0; fi
-[ "$eval_rc" -eq 0 ] || exit 1
+[ "$eval_rc" -eq 0 ] && [ "$canfail_rc" -eq 0 ] || exit 1
 echo "test-honesty: clean (${#files[@]} files)"
-exit 0
