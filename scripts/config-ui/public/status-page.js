@@ -118,7 +118,7 @@ export function statusPage(page) {
       const keys = make("small");
       for (const key of row.keys) {
         const a = make("a", "", key);
-        a.href = `#/status?t=${encodeURIComponent(key)}`;
+        a.href = `#${addressOf({ ...ui, t: key }).split("#")[1]}`;
         keys.append(a);
       }
       const item = make("li"), name = make("div");

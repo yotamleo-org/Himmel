@@ -229,12 +229,15 @@ test("13885: the first view answers three questions in sentences", () => {
   expect(nowWords(withWork({}, asks))).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. First in line: Piece f1. 1 change was merged today, the last one: The month opens at once.",
     you: "1 thing waits for you now. First: Swap the account. 1 more can wait: steps that come later and questions.",
-    stuck: "1 piece of work has no owner. The chief hands them out. 1 piece of work is marked as running, but nothing was heard for over three hours.",
+    stuck: "Nobody works on 1 piece of work yet. The chief hands them out. 1 piece of work is marked as running, but nothing was heard for over three hours.",
   });
   expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }))).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. Nothing was merged today yet.", you: "Nothing waits for you right now.",
-    stuck: "Nothing. Every piece of work has somebody, and everybody was heard from in the last three hours.",
+    stuck: "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   });
+  const blind = withWork({ merged: [] });
+  blind.sources.git = { state: "error", stale: false } as never;
+  expect(nowWords(blind).now).toEndWith("What was merged today cannot be read here.");
 });
 
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
@@ -252,6 +255,8 @@ test("13885: each block has its count, its rows and the time its source was writ
   expect(fresh.block("running").tags("small")[0].textContent).toBe("With builder-1");
   expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
   const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
+  expect(old.block("faster").find((e) => !!e.dataset.list).map((e) => e.dataset.list)).toEqual(["order", "ledger"]);
+  expect(text({ dropped: [piece("d3", { why: "nobody", state: "open" })] }).block("dropped").textContent).toContain("not started");
   for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
 });
 
@@ -528,7 +533,7 @@ test("13085: the Status page lists the order of work with a title, a state and a
       await status.load();
       const [box] = host.find((e) => e.className === "w21-order");
       for (const words of ["What hurts most, in this order", "Counting is wrong", "in review"]) expect(box.textContent).toContain(words);
-      expect(box.tags("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-2", "#/status?t=PROJ-4"]);
+      expect(box.tags("a").map((a) => a.href)).toEqual(["#/status?v=v0.9.1&view=breakdown&t=PROJ-2", "#/status?v=v0.9.1&view=breakdown&t=PROJ-4"]);
     } finally {
       unmount();
     }

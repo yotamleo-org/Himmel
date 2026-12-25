@@ -149,7 +149,7 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, "work");
   await expect(status(page)).toHaveAttribute("data-view", "now");
-  await expect(page.locator('[data-answer="stuck"]')).toContainText("1 piece of work has no owner.");
+  await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
   await expect(page.locator('[data-block="dropped"] li')).toHaveCount(2);
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");

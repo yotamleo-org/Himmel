@@ -29,7 +29,10 @@ export const plainTitle = (title) => {
 };
 const sentences = (parts) => parts.filter(Boolean).join(" ");
 
-export function nowWords({ work, asks }) {
+const canRead = (m) => m.sources.git.state === "ok";
+
+export function nowWords(m) {
+  const { work, asks } = m;
   const { running, waiting, merged, dropped, faster } = work, silent = dropped.filter((r) => r.why === "silent").length, nobody = dropped.length - silent;
   const now = asks.filter((a) => a.now !== false), later = asks.length - now.length;
   const first = faster.find((r) => r.state === "running");
@@ -37,16 +40,16 @@ export function nowWords({ work, asks }) {
     now: sentences([
       `${pieces(running.length)} ${isAre(running.length)} being done, and ${fmt(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for something.`,
       first && `First in line: ${first.text}.`,
-      merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : "Nothing was merged today yet.",
+      merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : canRead(m) ? "Nothing was merged today yet." : "What was merged today cannot be read here.",
     ]),
     you: sentences([
       now.length ? `${fmt(now.length)} ${now.length === 1 ? "thing waits" : "things wait"} for you now. First: ${now[0].text}.` : "Nothing waits for you right now.",
       later && `${fmt(later)} more can wait: steps that come later and questions.`,
     ]),
     stuck: dropped.length ? sentences([
-      nobody && `${pieces(nobody)} ${nobody === 1 ? "has" : "have"} no owner. The chief hands them out.`,
+      nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
-    ]) : "Nothing. Every piece of work has somebody, and everybody was heard from in the last three hours.",
+    ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   };
 }
 
@@ -71,7 +74,7 @@ function rowOf(r, now) {
   const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
   li.dataset.work = r.id;
   words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...more(r));
-  const state = r.why === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.state;
+  const state = r.why === "nobody" ? (r.who ? "not started" : "nobody has it") : r.why === "silent" ? "silent" : r.state;
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);
   return li;
@@ -83,7 +86,7 @@ function block({ id, title, count, lead, written, rows, all, go }) {
   head.append(" ", make("span", "w21-count", fmt(count)));
   const open = all === id;
   ul.append(...(open ? rows : rows.slice(0, SHOWN)));
-  box.append(head, ...(lead ? [make("p", "", lead)] : []), ...(written ? [written] : []), ul);
+  box.append(head, ...(lead ? [make("p", "", lead)] : []), ...written, ul);
   if (rows.length > SHOWN) {
     const b = btn("w21-btn", open ? `Show the first ${SHOWN}` : `Show all ${fmt(rows.length)}`, () => go({ all: open ? "" : id }));
     b.setAttribute("aria-expanded", String(open));
@@ -104,17 +107,17 @@ export function nowView(m, ui, go, now = Date.now()) {
   answer("you", "What needs you", words.you, m.asks.length ? btn("w21-btn", "Open your list", () => go({ view: "needs" })) : null);
   answer("stuck", "What is stuck or dropped", words.stuck);
   el.append(answers);
-  const add = (id, title, rows, list, lead) => el.append(block({ id, title, count: rows.length, lead, written: writtenLine(work, list, now), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
-  add("dropped", "Dropped or without an owner", work.dropped, "ledger", "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
-  if (work.faster.length) add("faster", "Makes our own work faster", work.faster, work.lists.order ? "order" : "ledger", "What we change about how we work, first things first.");
-  add("running", "Running", work.running, "ledger");
-  add("waiting", "Waiting for something", work.waiting, "ledger");
+  const add = (id, title, rows, lists, lead) => el.append(block({ id, title, count: rows.length, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
+  add("dropped", "Dropped or without an owner", work.dropped, ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
+  if (work.faster.length) add("faster", "Makes our own work faster", work.faster, ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
+  add("running", "Running", work.running, ["ledger"]);
+  add("waiting", "Waiting for something", work.waiting, ["ledger"]);
   const mergedRows = work.merged.map((p) => {
     const li = make("li"), text = make("div");
     text.append(make("b", "", plainTitle(p.title)));
     li.append(text, link(m.prBase && `${m.prBase}/pull/${p.number}`, `#${p.number}`));
     return li;
   });
-  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length, lead: work.merged.length ? "" : "Nothing yet.", written: writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now), rows: mergedRows, all: ui.all, go }));
+  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length, lead: work.merged.length || !canRead(m) ? "" : "Nothing yet.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
   return el;
 }

@@ -192,7 +192,7 @@ function stepCard(ask, owed) {
   if (owed.state === "failed") card.dataset.old = "1";
   card.append(make("h3", "", `${ask.no}. ${ask.text}`));
   ask.todo.split("`").forEach((words, i) => {
-    if (i % 2) return card.append(commandLine(words));
+    if (i % 2) return card.append(commandLine(words.replaceAll("\u2424", "\n")));
     for (const line of words.split("\u2424")) {
       const text = line.replace(/^[\s,.;:]+/, "").trim();
       if (text) card.append(make("p", "", text.charAt(0).toUpperCase() + text.slice(1)));

@@ -208,8 +208,8 @@ const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id:
 const point = (id: string, no: string, x = {}) => ({ ...ask(id), key: null, text: `Point ${id}`, due: "", why: "", todo: "", part: "Now, when awake", no, now: true, ...x });
 
 test("13885: the operator's own list keeps its order, its headings and its numbers, and a line to run has a copy button", async () => {
-  const command = "cd ~/work && run --month", copied: string[] = [], nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const list = needs({ asks: [point("a", "1", { todo: `In a terminal: \`${command}\`, then say what you see.\u2424It takes a minute.` }), point("b", "2"), point("c", "8a", { part: "Later", now: false })] });
+  const command = "cd ~/work &&\nrun --month", copied: string[] = [], nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const list = needs({ asks: [point("a", "1", { todo: `In a terminal: \`${command.replace("\n", "\u2424")}\`, then say what you see.\u2424It takes a minute.` }), point("b", "2"), point("c", "8a", { part: "Later", now: false })] });
   const el = card(list);
   expect(el.all("h2").map((h) => h.textContent)).toEqual(["Now, when awake", "Later"]);
   expect(el.all("h3").map((h) => h.textContent)).toEqual(["1. Point a", "2. Point b", "8a. Point c"]);

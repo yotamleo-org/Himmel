@@ -212,7 +212,7 @@
 .w21-status[data-view="needs"] article h3{margin:0;font-size:16px;font-weight:600;line-height:1.35}
 .w21-status[data-view="needs"] article h3~p{font-size:15px}
 .w21-status[data-view="needs"] [data-command]{display:flex;align-items:center;gap:12px;margin:8px 0 0;padding:8px 8px 8px 12px;border-radius:8px;background:var(--surface-2)}
-.w21-status[data-view="needs"] [data-command] code{flex:1;min-width:0;font:13px/1.5 var(--font-mono);overflow-wrap:anywhere}
+.w21-status[data-view="needs"] [data-command] code{flex:1;min-width:0;font:13px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .w21-written{margin:10px 0 0;color:var(--muted);font-size:13px}
 .w21-written.w21-warn{color:var(--beta)}
 
