@@ -35,11 +35,22 @@ digest=$(sha_of "$built")
 cmd() { bash -p "$CMD" "$@" > /dev/null 2>&1; rc=$?; }
 place_state() { if [ -e "$BIN" ]; then echo placed; else echo absent; fi; }
 today_runs() { printf '{}' | bash -p "$HERE/phase-entry.sh" PostToolUse shell-chain 9 'echo today' 2>&1; }
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+write_pin() { printf '%s\n' "PHASE_PIN_PROGRAM=$1" "PHASE_PIN_WRAPPER=$zeros" "PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
+
+check "no pin file: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: no pin file in this checkout; nothing changed
+rc=1"
+check "no pin file: nothing placed" "$(place_state)" "absent"
+printf '%s\n' "PHASE_PIN_WRAPPER=$zeros" > "$PIN"
+check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+rc=1"
+write_pin "$zeros"
 
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
 check "wrong digest: refused" "$rc" "1"
 check "wrong digest: nothing placed" "$(place_state)" "absent"
 check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+write_pin "$digest"
 
 mkdir -p "$tmp/failing"; printf '#!/bin/sh\nexit 1\n' > "$tmp/failing/sha256sum"; chmod 755 "$tmp/failing/sha256sum"
 PATH="$tmp/failing:$PATH" bash -p "$CMD" on "$built" "" > /dev/null 2>&1; rc=$?
@@ -86,9 +97,14 @@ mkdir -p "$tmp/slow-mv"
 printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
     "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
 chmod 755 "$tmp/slow-mv/mv"
+printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
 PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
 check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
 check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
+
+check "state: the placed file agrees with its record" "$(bash -p "$CMD" state | head -n 1)" "program: $digest"
+printf '\n' >> "$BIN"
+check "state: a changed placed file is named" "$(bash -p "$CMD" state | head -n 1)" "program: $digest (the placed file differs from this record)"
 
 cmd off
 check "off: exit 0" "$rc" "0"
@@ -98,8 +114,6 @@ check "after off: today's command runs" "$(today_runs)" "today"
 cmd off
 check "off twice: exit 0" "$rc" "0"
 
-zeros=0000000000000000000000000000000000000000000000000000000000000000
-write_pin() { printf '%s\n' "PHASE_PIN_PROGRAM=$1" "PHASE_PIN_WRAPPER=$zeros" "PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
 write_pin "$zeros"
 cmd on "$built" "$digest"
 check "the pin file names another program: refused" "$rc" "1"

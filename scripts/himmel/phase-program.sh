@@ -23,9 +23,9 @@ case "${1:-}" in
         [ "${#3}" -eq 64 ] || usage
         [ -f "$2" ] || die "no file at $2"
         pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
-        if [ -e "$pin" ]; then
-            grep -qx "PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
-        fi
+        [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
+        grep -q '^PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
+        grep -qx "PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
         mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
@@ -61,7 +61,9 @@ case "${1:-}" in
             [ -f "$here/phase/$key.json" ] && [ "$sha" = "$program" ] && [ "$index" = "$(sha256_of "$here/phase/$key.json")" ] &&
                 [ "$blob" = "$(git hash-object --no-filters -- "$here/../hooks/$(head -n 1 "$here/phase/$key.checks")" 2>/dev/null)" ] && good=$((good + 1))
         done 2>/dev/null < "$dir/live"
-        echo "program: ${program:-none}"
+        note=''
+        [ -z "$program" ] || { [ -f "$dir/himmel" ] && [ "$(sha256_of "$dir/himmel")" = "$program" ]; } || note=' (the placed file differs from this record)'
+        echo "program: ${program:-none}$note"
         echo "live list: $lines lines, $good count in this checkout" ;;
     count)
         [ $# -eq 1 ] || usage
