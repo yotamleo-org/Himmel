@@ -81,6 +81,10 @@ run "chief.sh wrap" allow "$W" "bash scripts/handover/chief/chief.sh wrap"
 run "grep names the script only as data" allow "$W" "git add scripts/handover/chief/chief.sh"
 mkdir -p "$TMP/badtr" && printf '#!/bin/sh\nexit 1\n' > "$TMP/badtr/tr" && chmod +x "$TMP/badtr/tr" || exit 1
 run "a failing tr does not refuse a harmless command" allow "$W" "ls" PATH="$TMP/badtr:$PATH"
+run "inherited keyword option still removes quoting" deny "$W" "chief-c''tl.sh halt" SHELLOPTS=keyword
+NOFILE=(BASH_COMPAT=50 bash -c 'trap "" XFSZ; ulimit -f 0; exec "$@"' _)
+run "no temporary file: harmless continued line" allow "$W" $'git log \\\n-1' "${NOFILE[@]}"
+run "no temporary file: continued halt" deny "$W" $'chief-ctl.sh \\\nhalt' "${NOFILE[@]}"
 
 echo "TEST 1/3: a worker's authority verb with no proof is denied"
 run "worker chief-ctl rule" deny "$W" "chief-ctl.sh rule x a"
