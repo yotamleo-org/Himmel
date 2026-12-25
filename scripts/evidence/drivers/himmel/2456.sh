@@ -3,6 +3,7 @@
 # mutate: scripts/himmelctl/bin.js::if (rc === 0 && !args.dryRun) writeCache(answers);
 # not-shown: the real adopt.sh and a real machine; adopt is a stand-in in a made-up home (https://nodejs.org/api/fs.html)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -19,9 +20,9 @@ JSON
 
 install() {
     printf '#!/usr/bin/env bash\nexit %s\n' "$1" > "$w/fx/scripts/adopt.sh"
-    (cd "$w/proj" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" USERPROFILE="$w/home" HIMMEL_SECRETS_KEYRING=off \
+    (cd "$w/proj" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" USERPROFILE="$w/home" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" \
-        HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" HIMMEL_LUNA_CONFIG_PATH="$w/luna.json" \
+        HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" \
         CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
         node "$repo/scripts/himmelctl/bin.js" install --from-profile "$w/profile.json" </dev/null >"$w/out-$1" 2>&1)
 }

@@ -10,7 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$PWD"
 w="$(mktemp -d "${HOME:?}/ev-3067.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-hud=marketplace/plugins/claude-hud/dist
+hud="marketplace/plugins/claude-hud/dist"
 mkdir -p "$w/now/$hud" "$w/old/$hud" "$w/old/scripts/statusline/bin" "$w/cfg" || fail "fixture folders"
 for f in "$w/now/$hud/index.js" "$w/old/$hud/index.js" "$w/old/scripts/statusline/bin/statusline.sh" "$w/mine.js"; do
     printf '\n' > "$f"
