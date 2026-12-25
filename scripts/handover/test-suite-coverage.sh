@@ -50,7 +50,15 @@ scripts/big/test-big-slow.sh  # skipped too|' "$tmp/runner.sh" > "$tmp/runner-sk
 out=$(bash "$SC" --runner "$tmp/runner-skipwrap.sh" --root "$tmp" scripts/big/test-big.sh 2>&1); rc=$?
 expect "superseded by a SKIP_LIST wrapper is uncovered" 'uncovered.*test-big-slow.sh \(in SKIP_LIST\)' "$out" 0
 out=$(bash "$SC" --runner "$tmp/runner.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
-expect "extended tier is nightly only with its cap" 'nightly only.*1700' "$out" 0
+expect "extended tier runs in PR CI with its cap" 'runs in PR CI \(extended tier, cap 1700s\)' "$out" 0
+mkdir -p "$tmp/tiers"; cp "$tmp/runner.sh" "$tmp/tiers/runner.sh"
+printf 'scripts/t/test-d.sh\tdaily\ttiming\nscripts/t/test-q.sh\tquarantine\tflaky\nscripts/t/test-l.sh\tlocal\tbehaviour\n' > "$tmp/tiers/suite-tiers.tsv"
+out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" scripts/t/test-d.sh 2>&1); rc=$?
+expect "tier daily is not in PR CI" 'test-d.sh: not in PR CI \(tier daily: runs in the timing-daily job' "$out" 0
+out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" ./scripts/t/test-q.sh 2>&1); rc=$?
+expect "tier quarantine is not claimed for PR CI" 'test-q.sh: not in PR CI for certain \(tier quarantine' "$out" 0
+out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" scripts/t/test-l.sh 2>&1); rc=$?
+expect "tier local still runs in PR CI when impacted" 'test-l.sh: runs in PR CI \(cap' "$out" 0
 out=$(bash "$SC" --runner "$tmp/runner.sh" scripts/plain/test-plain.sh 2>&1); rc=$?
 expect "unlisted suite runs in PR CI" 'runs in PR CI' "$out" 0
 out=$(bash "$SC" --runner "$tmp/runner.sh" ./scripts/vm/test-vm.sh 2>&1); rc=$?
@@ -106,7 +114,7 @@ $(sed -n '/^SKIP_LIST="/,$p' "$tmp/runner.sh")
 EOF
 out=$(bash "$SC" --runner "$tmp/hostile.sh" scripts/slow/test-slow.sh 2>&1); rc=$?
 if [ -e "$tmp/pwned-body" ]; then bad "runner function body is never executed"; else pass "runner function body is never executed"; fi
-expect "hostile body still yields the data cap" 'nightly only.*1700' "$out" 0
+expect "hostile body still yields the data cap" 'extended tier, cap 1700s' "$out" 0
 sed "s|^SUITE_TIMEOUT=.*|SUITE_TIMEOUT=\$(_suite_num SUITE_TIMEOUT \"\$(touch $tmp/pwned-default)\" 600)|" "$tmp/runner.sh" > "$tmp/hostile-default.sh"
 out=$(bash "$SC" --runner "$tmp/hostile-default.sh" scripts/plain/test-plain.sh 2>&1); rc=$?
 if [ -e "$tmp/pwned-default" ]; then bad "runner default line is never executed"; else pass "runner default line is never executed"; fi
@@ -180,6 +188,13 @@ out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume.sh 2>&1); rc=
 expect "real: arm-resume superseded by both wrappers" 'superseded by .*test-arm-resume-fast.sh.*test-arm-resume-1879.sh' "$out" 0
 out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume-1879.sh 2>&1); rc=$?
 expect "real: arm-resume-1879 runs with a 1700s cap" '1700' "$out" 0
+for s in scripts/test-check-ci.sh scripts/handover/test-arm-resume-1879.sh scripts/handover/test-arm-resume-1879-b.sh scripts/handover/test-arm-resume-identity.sh; do
+  out=$(bash "$SC" --runner "$REAL" "$s" 2>&1); rc=$?
+  expect "real: $s runs in PR CI" ': runs in PR CI \(extended tier' "$out" 0
+done
+daily=(); while IFS= read -r p; do daily+=("$p"); done < <(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$HERE/../ci/suite-tiers.tsv")
+out=$(bash "$SC" --runner "$REAL" "${daily[@]}" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "${#daily[@]}" -gt 0 ] && [ "$(grep -c ': not in PR CI (tier daily' <<< "$out")" -eq "${#daily[@]}" ]; then pass "real: every daily row of suite-tiers.tsv is not in PR CI"; else bad "real: every daily row of suite-tiers.tsv is not in PR CI (rc=$rc)" "$out"; fi
 out=$(bash "$SC" --runner "$REAL" scripts/eval/guard-corpus/test-guard-corpus.sh 2>&1); rc=$?
 expect "real: guard-corpus takes the unset-environment branch, 10800s" 'cap 10800s' "$out" 0
 out=$(bash "$SC" --runner "$REAL" scripts/handover/test-suite-coverage.sh 2>&1); rc=$?
@@ -302,7 +317,7 @@ scripts/miss/test-miss.sh: not run in CI (SKIP_LIST) — uncovered; superseded b
 scripts/skw/test-skw.sh: not run in CI (SKIP_LIST) — uncovered; superseded by wrappers that do not carry it: test-skw-a.sh (in SKIP_LIST) — never write "CI verifies" for it
 scripts/none/test-none.sh: not run in CI (SKIP_LIST) — uncovered; its reason names no wrapper, so none can be confirmed — never write "CI verifies" for it
 scripts/tsvsup/test-tsvsup.sh: superseded by test-new-a.sh, test-new-b.sh (monolith in SKIP_LIST; the wrappers carry the coverage)
-scripts/slow/test-slow.sh: nightly only (extended tier, cap 1700s) — not in per-PR CI
+scripts/slow/test-slow.sh: runs in PR CI (extended tier, cap 1700s)
 scripts/plain/test-plain.sh: runs in PR CI (cap 600s)
 scripts/skw/test-skw-a.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — skipped too
 x/scripts/vm/test-vm.sh: not run in CI (SKIP_LIST) — uncovered; never write "CI verifies" for it — drives a real VM over SSH

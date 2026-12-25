@@ -1518,6 +1518,7 @@ mkdir -p "$CX/scripts/ci" "$CX/scripts/handover" "$CX/scripts/lib"
 awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-cx-vm.sh  # fixture: drives a VM"}' \
     "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$CX/scripts/ci/run-shell-tests.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$CX/scripts/handover/suite-coverage.sh"
+: > "$CX/scripts/ci/suite-tiers.tsv"
 printf '# lib\n' > "$CX/scripts/lib/cx-lib.sh"
 for s in test-cx-a test-cx-b test-cx-c test-cx-vm; do printf 'bash "$d/lib/cx-lib.sh"\n' > "$CX/scripts/$s.sh"; done
 printf "run('cx-lib.sh');\n" > "$CX/scripts/lib/cx.test.mjs"
@@ -1572,6 +1573,7 @@ trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$
 mkdir -p "$CY/scripts/ci" "$CY/scripts/handover" "$CY/scripts/lib"
 cp "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$CY/scripts/ci/run-shell-tests.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$CY/scripts/handover/suite-coverage.sh"
+: > "$CY/scripts/ci/suite-tiers.tsv"
 printf '# lib\n' > "$CY/scripts/lib/cy-lib.sh"
 for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf 'bash "$d/lib/cy-lib.sh"\n' > "$CY/scripts/test-cy-$n.sh"; done
 git -C "$CY" add -A
