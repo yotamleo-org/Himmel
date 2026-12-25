@@ -240,7 +240,8 @@ exists "5. a folder with another name stays (control)" "$DK/tmp.aB3xY9"
 exists "5. an old entry of a shared folder stays while a session has the folder as TMPDIR" "$DK/session.plain/prim.aB3xY9"
 
 fresh
-mk prim.oTh123 prim.rEl123 prim.dEp123 prim.dPr123 prim.gOn123 prim.oWn123
+mk prim.oTh123 prim.rEl123 prim.dEp123 prim.dPr123 prim.gOn123 prim.oWn123 prim.sYm123
+echo "gitdir: $T/other/.git/worktrees/w" > "$T/gitfile"; ln -s "$T/gitfile" "$DK/prim.sYm123/.git"
 G="$T/other/.git/worktrees/w"; mkdir -p "$G"
 linked() { mkdir -p "$DK/$1"; echo "gitdir: $2" > "$DK/$1/.git"; }
 linked prim.oTh123/wt "$G"
@@ -255,6 +256,7 @@ exists "5. a test folder with another repository's worktree stays" "$DK/prim.oTh
 exists "5. a test folder that is such a worktree, by a relative path, stays" "$DK/prim.rEl123/f"
 exists "5. such a worktree three folders down stays" "$DK/prim.dEp123/a/b/wt/.git"
 exists "5. such a worktree six folders down stays" "$DK/prim.dPr123/a/b/c/d/e/wt/.git"
+exists "5. a test folder whose .git is a link stays" "$DK/prim.sYm123/f"
 exists "5. a worktree whose repository cannot be reached stays" "$DK/prim.gOn123/wt/.git"
 absent "5. a worktree of a repository inside the folder goes with it (control)" "$DK/prim.oWn123"
 
