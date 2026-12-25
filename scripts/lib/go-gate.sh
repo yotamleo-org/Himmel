@@ -1449,8 +1449,8 @@ go_noop_carry() (
 go_merge_only() (
     _go_scrub >/dev/null || return 1
     export GIT_NO_REPLACE_OBJECTS=1
-    local at="$3" line tree main
-    local -a p
+    local at="$3" line tree main base ours theirs f
+    local -a p names=(--name-only --no-renames --no-relative --ignore-submodules=none)
     [ "$2" != "$3" ] || return 1
     main=$'\n'$(git -C "$1" rev-list --first-parent refs/remotes/origin/main 2>/dev/null)$'\n' || return 1
     while [ "$at" != "$2" ]; do
@@ -1460,6 +1460,12 @@ go_merge_only() (
         [[ $main == *$'\n'"${p[2]}"$'\n'* ]] || return 1
         tree=$(git -C "$1" merge-tree --write-tree "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
         [ "$tree" = "$(git -C "$1" rev-parse "$at^{tree}" 2>/dev/null)" ] || return 1
+        base=$(git -C "$1" merge-base "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
+        ours=$(git -C "$1" diff "${names[@]}" "$base" "${p[1]}" 2>/dev/null) || return 1
+        theirs=$(git -C "$1" log --first-parent --diff-merges=first-parent "${names[@]}" --format= "$base..${p[2]}" 2>/dev/null) || return 1
+        while IFS= read -r f; do
+            [ -z "$f" ] || [[ $'\n'"$theirs"$'\n' != *$'\n'"$f"$'\n'* ]] || return 1
+        done <<< "$ours"
         at=${p[1]}
     done
 )
