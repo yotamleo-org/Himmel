@@ -430,10 +430,19 @@ test("cost: a partial T3 turn that carries only cache or helper tokens still cou
     { thread: "read", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cachedInputTokens: 5_000 } },
     { thread: "write", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cacheCreationTokens: 3_000 } },
     { thread: "helper", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, hasSubagents: true, otherUsage: { inputTokens: 2_000, outputTokens: 100 } } },
-  ], { read: "Read", write: "Write", helper: "Helper" });
+    { thread: "said", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, hasSubagents: true, otherUsage: { inputTokens: 0, outputTokens: 40 } } },
+  ], { read: "Read", write: "Write", helper: "Helper", said: "Said" });
   const codex = readCost(env, T3_DAY).t3!.providers[0];
-  expect(codex).toMatchObject({ turns: 3, in: 2_000, out: 100, cache_read: 5_000, cache_write: 3_000 });
-  expect(codex.note).toContain("3 of 3 turns have partial usage");
+  expect(codex).toMatchObject({ turns: 4, in: 2_000, out: 140, cache_read: 5_000, cache_write: 3_000 });
+  expect(codex.note).toContain("4 of 4 turns have partial usage");
+});
+
+test("cost: a helper token count that is not whole never makes a negative count", () => {
+  const { env } = makeT3Home([
+    { thread: "frac", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 100_000, 0, 0), hasSubagents: true, otherUsage: { inputTokens: 0.75, outputTokens: 0 } } },
+  ], { frac: "Frac" });
+  expect(readCost(env, T3_DAY).t3!.providers[0]).toMatchObject({ in: 0, cache_read: 100_000, cache_write: 0 });
 });
 
 test("cost: splitting helper input never adds a token that the turn did not record", () => {
@@ -885,11 +894,11 @@ test("cost route: a step asked by hand and the launch that follows it use up one
   expect(buildRouteSection([], rows, day).haikuMiss).toMatchObject({ asks: 2, stepped: 1, rate: 0.5 });
 });
 
-test("cost route: a step asked by hand counts on its own when a new Haiku ask stands before the next launch", () => {
+test("cost route: a launch takes the earlier step asked by hand even with a new Haiku ask between them", () => {
   const leaf = () => lrow({ class: "leaf", rule: "H1", session: "s1" });
   const byHand = lrow({ class: "standard", rule: "H1", session: "s1" });
   const launch = lrow({ event: "step", class: "standard", rule: "H1", session: "s1", tool_use_id: "up" });
-  expect(buildRouteSection([], [leaf(), byHand, leaf(), launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 2 });
+  expect(buildRouteSection([], [leaf(), byHand, leaf(), launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 1 });
   expect(buildRouteSection([], [leaf(), leaf(), byHand, launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 1 });
 });
 

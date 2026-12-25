@@ -234,7 +234,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
       const other = avail ? helper : null;
-      const otherIn = count(other?.inputTokens), otherOut = count(other?.outputTokens);
+      const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
       const own = fresh + cached + written;
       if (otherIn) {
         const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
@@ -333,13 +333,16 @@ function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picke
   let asks = 0, stepped = 0, noSession = 0;
   const keyOf = (l: LedgerRow) => JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
   const stronger = (l: LedgerRow) => ((l.event === "ask" || l.event === "step") && !!l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up");
-  const launched = new Set<string>();
+  const launched = new Map<string, Set<string>>();
   const repeated = new Set<LedgerRow>();
   for (const l of [...ledger].reverse()) {
     const key = keyOf(l);
-    if (l.event === "ask" && l.class === "leaf") launched.delete(key);
-    else if (stronger(l) && l.tool_use_id) launched.add(key);
-    else if (stronger(l) && l.event === "ask" && launched.has(key)) repeated.add(l);
+    const ids = launched.get(key) ?? new Set<string>();
+    if (stronger(l) && l.tool_use_id) launched.set(key, ids.add(l.tool_use_id));
+    else if (stronger(l) && l.event === "ask") {
+      const [id] = ids;
+      if (id !== undefined && ids.delete(id)) repeated.add(l);
+    }
   }
   for (const l of ledger) {
     if (!l.rule || !leafRules.has(l.rule)) continue;
