@@ -126,7 +126,7 @@ if [ -n "${HEADED_ARM_TMUX_SESSION:-}" ]; then
         echo "konsole-macos: tmux session '$HEADED_ARM_TMUX_SESSION' does not exist (HEADED_ARM_TMUX_SESSION) - no session was launched" >&2
         exit 3
     fi
-    if ! tmux new-window -t "=$HEADED_ARM_TMUX_SESSION:" -n "${TABTITLE:-leg}" "/bin/sh $(printf '%q' "$CMDFILE")"; then
+    if ! tmux new-window -t "=$HEADED_ARM_TMUX_SESSION:" -n "${TABTITLE:-worker}" "/bin/sh $(printf '%q' "$CMDFILE")"; then
         echo "konsole-macos: tmux new-window in session '$HEADED_ARM_TMUX_SESSION' failed - no session was launched" >&2
         exit 3
     fi

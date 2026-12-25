@@ -40,7 +40,7 @@ import { loadPeers } from "../../../marketplace/plugins/himmel-bus/lib/identity.
 
 export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
-const CONSOLE_DOC_CONCURRENCY = 16;
+const CHIEF_DOC_CONCURRENCY = 16;
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -1127,7 +1127,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     const name = plain(basename(file, ".md"));
     if (name) archived.push([file, name]);
   }
-  const builtP = startEarly(mapLimit(archived, CONSOLE_DOC_CONCURRENCY, async ([file, name]): Promise<FleetRow | null> => {
+  const builtP = startEarly(mapLimit(archived, CHIEF_DOC_CONCURRENCY, async ([file, name]): Promise<FleetRow | null> => {
     try {
       const s = await stat(file);
       if (opts.now - s.mtimeMs > 72 * RECENT_MS) return null;

@@ -518,6 +518,12 @@ if [ -n "$kept_missing" ]; then bad "the kept-names table names commands or skil
 else ok "every command and skill the kept-names table names exists"; fi
 if grep -q 'check-old-terms' "$RENAMED"; then bad "renamed-identifiers.md names the deleted check-old-terms lint"
 else ok "renamed-identifiers.md names no deleted lint"; fi
+if grep -qE 'check-old-terms|old-terms-baseline' "$ROOT/docs/internals/rename-procedure.md"; then bad "rename-procedure.md still names the deleted check-old-terms lint or baseline"
+else ok "rename-procedure.md names no deleted check-old-terms lint or baseline"; fi
+for gone_old_terms in scripts/docs/check-old-terms.sh scripts/docs/test-check-old-terms.sh scripts/docs/old-terms-baseline.tsv; do
+  if [ -e "$ROOT/$gone_old_terms" ]; then bad "deleted check-old-terms artifact still exists: $gone_old_terms"
+  else ok "deleted check-old-terms artifact absent: $gone_old_terms"; fi
+done
 if grep -q 'PARKED-BANK' "$ROOT/docs/handover/worker-preface.md"; then bad "the worker preface teaches the old PARKED-BANK marker"
 else ok "the worker preface teaches PARKED-USAGE"; fi
 if grep '^| \*\*Status marker\*\*' "$ROOT/docs/glossary.md" | grep -q 'PARKED-BANK'; then bad "the glossary Status marker row lists PARKED-BANK"
