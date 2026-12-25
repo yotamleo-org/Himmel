@@ -1,10 +1,11 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
+import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
@@ -22,7 +23,8 @@ export type StatusReader = {
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>; chainNotes(): unknown;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
+const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
@@ -185,11 +187,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return read ? { value: { of: read.of, list: read.list.map((p) => ({ ...p, part: o.redact(p.part), text: o.redact(p.text) })) } } : { value: null, reason: "this version has no promise file on this machine" };
   }
 
-  async function facts(asked?: string): Promise<{ f: Facts; version: string | null }> {
+  async function facts(asked?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const d = await db.read(readDb);
-    const order = (await readOrder()).value;
+    const ordered = await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
     await turn();
@@ -201,7 +203,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version };
+    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
@@ -210,7 +212,22 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   const planned = (): string[] => reuse("planned", () => {
     try { const n = chainNotes(); return [...new Set([...Object.values(n?.keys ?? {}), ...Object.values(n?.changes ?? {}).flat()])]; } catch { return []; }
   });
-  const build = async (asked?: string) => { const { f, version } = await facts(asked); return buildStatus(f, version, o.now()); };
+  function stamps(): string {
+    const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
+    let dbFile: string | null = null;
+    try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
+    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || "/tmp", ".himmel/state"), "workers")]);
+  }
+  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  const build = (asked?: string) => {
+    const key = JSON.stringify([asked ?? null, stamps()]);
+    if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
+    const drop = () => { if (shared === run) shared = null; };
+    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => { if (reading) drop(); return buildStatus(f, version, o.now()); }) };
+    run.out.catch(drop);
+    return (shared = run).out;
+  };
   return {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
