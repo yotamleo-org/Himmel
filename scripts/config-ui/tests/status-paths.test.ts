@@ -7,6 +7,7 @@ test("a path on an external Mac disk is shown as (file), and a route stays", () 
 
 test("a disk name with a space is hidden with its path, and a route after a bare disk stays", () => {
   expect(noPaths("Read /Volumes/Backup SSD/Finance/payroll.pdf now")).toBe("Read (file) now");
+  expect(noPaths("Read /Volumes/This is Mine/Finance/payroll.pdf now")).toBe("Read (file) now");
   expect(noPaths("Open /Volumes/Disk then /api/status")).toBe("Open (file) then /api/status");
   expect(noPaths("Open /Volumes/Disk (/api/status) and /Volumes/Disk [/api/status]")).toBe("Open (file) (/api/status) and (file) [/api/status]");
 });
@@ -56,6 +57,8 @@ test("13420: another form is left to a follow-up", () => {
   each([
     ["Open /home/me/a.txt old/b.pdf", "Open (file) old/b.pdf"],
     ["Open /home/me/This is Mine/Old", "Open (file) is Mine/Old"],
+    ["Open /Volumes/This is Mine/Finance", "Open (file) is Mine/Finance"],
+    ["Open /Volumes/Backup.zip SSD/Finance/payroll.pdf", "Open (file) SSD/Finance/payroll.pdf"],
   ]);
 });
 
