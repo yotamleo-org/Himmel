@@ -325,7 +325,7 @@ for mode in allow:0 refuse:2; do
     rm -f "$tmp/limit-passed"
     PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 6
     today_not_run "answered, the report checked just past the limit, ${mode%:*}"
-    check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "${mode#*:} 0"
+    check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
 done
 
 started=$SECONDS
