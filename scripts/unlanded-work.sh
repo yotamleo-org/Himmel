@@ -25,8 +25,12 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
   --health         Print only alarm lines (LOST-COMMITS / SWEEP-ERROR); empty =
                     healthy. Exit 1 when any alarm was printed. Excludes --tsv
                     and --class. Fetches missing merged PR heads by sha first
-                    (objects only, no ref written).
+                    (objects only, no ref written). Does not check file
+                    contents: git fsck does.
   -h, --help       This message.
+
+UNLANDED_BUDGET_SECS=N stops the scan after N seconds: --tsv then ends with
+the row PARTIAL LOOKED TOTAL, --health with a SWEEP-ERROR that says "partial".
 
 Read-only and advisory: always exits 0 unless the command line itself is bad
 (exit 2) or --health found an alarm (exit 1). Never touches a worktree, never
@@ -278,8 +282,48 @@ diff_failure_cause() {
 
 now="$(date +%s)"
 
+BUDGET="${UNLANDED_BUDGET_SECS:-}"
+case "$BUDGET" in *[!0-9]*) BUDGET="" ;; esac
+over_budget() { [ -n "$BUDGET" ] && [ "$SECONDS" -ge "$((10#$BUDGET))" ]; }
+partial=""; looked=0; total=0
+
+sorted_branches() {
+    local order=--sort=refname list
+    [ -z "$BUDGET" ] || order=--sort=committerdate
+    if { [ "$HEALTH" = 1 ] || [ -n "$BUDGET" ]; } \
+        && list="$(git for-each-ref --no-merged "$BASE" "$order" --format='%(refname:short)' refs/heads/ 2>/dev/null)"; then
+        printf '%s\n' "$list"
+    else
+        git for-each-ref "$order" --format='%(refname:short)' refs/heads/
+    fi
+}
+branches="$(sorted_branches)"
+total="$(printf '%s\n' "$branches" | grep -c . || true)"
+
+if [ "$HEALTH" = 1 ]; then
+    refs="$(git for-each-ref --format='%(objectname) %(refname:short)' refs/heads/)"
+    if [ -n "$refs" ]; then
+        while read -r branch kind; do
+            [ "$kind" = commit ] || printf 'SWEEP-ERROR %s its commit cannot be read — branch not classified\n' "$branch" >> "$health_file"
+        done < <(paste -d' ' <(cut -d' ' -f2 <<< "$refs") <(cut -d' ' -f1 <<< "$refs" | git cat-file --batch-check='%(objecttype)' 2>/dev/null))
+    fi
+    while IFS= read -r branch; do
+        [ -n "$branch" ] || continue
+        if over_budget; then partial=1; break; fi
+        looked=$((looked + 1))
+        if ! git rev-list --count "${BASE}..${branch}" >/dev/null 2>&1; then
+            printf 'SWEEP-ERROR %s git rev-list failed against %s — branch not classified\n' "$branch" "$BASE" >> "$health_file"
+        elif ! git merge-base "$BASE" "$branch" >/dev/null 2>&1; then
+            printf 'SWEEP-ERROR %s no merge base with %s — unrelated history\n' "$branch" "$BASE" >> "$health_file"
+        fi
+    done <<< "$branches"
+    branches=""
+fi
+
 while IFS= read -r branch; do
     [ -n "$branch" ] || continue
+    if over_budget; then partial=1; break; fi
+    looked=$((looked + 1))
 
     if ! ahead="$(git rev-list --count "${BASE}..${branch}" 2>/dev/null)"; then
         printf 'SWEEP-ERROR %s git rev-list failed against %s — branch not classified\n' "$branch" "$BASE" >> "$health_file"
@@ -361,20 +405,13 @@ while IFS= read -r branch; do
 
     wt="$(worktree_for_branch "$branch")"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$class" "$branch" "$ahead" "$age_hours" "$aged" "$evidence" "$wt" >> "$rows_file"
-done < <(git for-each-ref --format='%(refname:short)' refs/heads/)
+done <<< "$branches"
 
 lost_scan() {
-    local label="$1" name="$2" tip="$3" info n oid k d
+    local label="$1" tip="$2" info="$3" pr n oid k d
     local healthy=0 best_k="" best_n="" unknown_n="" base_ahead
-    info="$(printf '%s' "$FORGE_CACHE" | jq -r --arg b "$name" --arg base "$BASE_BARE" '
-        if any(.[]; .headRefName==$b and .state=="OPEN") then "OPEN"
-        else (.[] | select(.headRefName==$b and .state=="MERGED" and .baseRefName==$base)
-              | "\(.number) \(.headRefOid // "")") end' 2>/dev/null)" || return 0
-    [ -n "$info" ] || return 0
-    case "$info" in OPEN*) return 0 ;; esac
-    while read -r n oid; do
-        [ -n "$n" ] || continue
-        if [ "$oid" = "$tip" ]; then healthy=1; break; fi
+    for pr in ${info//,/ }; do
+        n="${pr%%:*}"; oid="${pr#*:}"
         if [ -n "$oid" ] && git cat-file -e "${oid}^{commit}" 2>/dev/null; then
             k="$(git rev-list --count "$tip" "^$oid" "^$BASE" 2>/dev/null)" || k=""
             case "$k" in ''|*[!0-9]*) unknown_n="$n"; continue ;; esac
@@ -385,9 +422,7 @@ lost_scan() {
         else
             unknown_n="$n"
         fi
-    done <<EOF
-$info
-EOF
+    done
     [ "$healthy" = 1 ] && return 0
     if [ -n "$best_k" ]; then
         printf 'LOST-COMMITS %s pr#%s ahead=%s\n' "$label" "$best_n" "$best_k" >> "$health_file"
@@ -397,6 +432,23 @@ EOF
         printf 'SWEEP-ERROR %s merged PR #%s head is not present locally — cannot tell whether %s commit(s) landed\n' "$label" "$unknown_n" "$base_ahead" >> "$health_file"
     fi
     return 0
+}
+
+lost_candidates() {
+    git for-each-ref --format='%(refname)%09%(objectname)' refs/heads/ "refs/remotes/$REMOTE_NAME/" > "$work_dir/refs" || return 1
+    printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --arg remote "$REMOTE_NAME" --rawfile refs "$work_dir/refs" '
+        (map(select(.headRefName | type == "string")) | group_by(.headRefName)
+            | map({key: .[0].headRefName, value: .}) | from_entries) as $by
+        | [$refs | split("\n")[] | select(length > 0) | split("\t") | {ref: .[0], tip: .[1], here: (.[0] | startswith("refs/heads/"))}
+            | .name = (if .here then (.ref | ltrimstr("refs/heads/")) else (.ref | ltrimstr("refs/remotes/\($remote)/")) end)] as $all
+        | ([$all[] | select(.here) | {key: .name, value: .tip}] | from_entries) as $local
+        | [$all[] | select(.name != $base and (.here or (.name != "HEAD" and $local[.name] != .tip)))] as $c
+        | "\($c | length)",
+          ($c[] | . as $x | ($by[.name] // []) as $prs
+            | select(any($prs[]; .state == "OPEN") | not)
+            | [$prs[] | select(.state == "MERGED" and .baseRefName == $base)] as $m
+            | select(($m | length) > 0 and (any($m[]; .headRefOid == $x.tip) | not))
+            | "\(if .here then .name else "\($remote)/\(.name)" end)\t\(.tip)\t\($m | map("\(.number):\(.headRefOid // "")") | join(","))")'
 }
 
 prefetch_merged_heads() {
@@ -423,20 +475,23 @@ if [ "$HEALTH" = 1 ]; then
         echo "SWEEP-ERROR (forge) PR listing unavailable (gh failed, timed out or jq missing) — LOST-COMMITS check skipped" >> "$health_file"
     elif [ "$FORGE_OK" = 1 ]; then
         prefetch_merged_heads "$REMOTE_NAME"
-        while IFS=$'\t' read -r ref tip; do
-            [ -n "$ref" ] || continue
-            name="${ref#refs/heads/}"
-            [ "$name" = "$BASE_BARE" ] && continue
-            lost_scan "$name" "$name" "$tip"
-        done < <(git for-each-ref --format='%(refname)%09%(objectname)' refs/heads/)
-        while IFS=$'\t' read -r ref tip; do
-            [ -n "$ref" ] || continue
-            name="${ref#refs/remotes/"$REMOTE_NAME"/}"
-            case "$name" in HEAD|"$BASE_BARE") continue ;; esac
-            [ "$(git rev-parse -q --verify "refs/heads/$name" 2>/dev/null)" = "$tip" ] && continue
-            lost_scan "$REMOTE_NAME/$name" "$name" "$tip"
-        done < <(git for-each-ref --format='%(refname)%09%(objectname)' "refs/remotes/$REMOTE_NAME/")
+        if candidates="$(lost_candidates)"; then
+            refs_total="$(printf '%s\n' "$candidates" | head -n 1)"
+            picked="$(printf '%s\n' "$candidates" | sed '1d')"
+            left="$(printf '%s\n' "$picked" | grep -c . || true)"
+            total=$((total + refs_total))
+            looked=$((looked + refs_total - left))
+            while IFS=$'\t' read -r label tip info; do
+                [ -n "$label" ] || continue
+                if over_budget; then partial=1; break; fi
+                looked=$((looked + 1))
+                lost_scan "$label" "$tip" "$info"
+            done <<< "$picked"
+        else
+            echo "SWEEP-ERROR (sweep) the merged PR listing could not be joined to the refs — LOST-COMMITS check skipped" >> "$health_file"
+        fi
     fi
+    [ -z "$partial" ] || printf 'SWEEP-ERROR (sweep) partial: looked at %s of %s\n' "$looked" "$total" >> "$health_file"
     if [ -s "$health_file" ]; then cat "$health_file"; exit 1; fi
     exit 0
 fi
@@ -447,6 +502,7 @@ if [ "$TSV" = 1 ]; then
     else
         cat "$rows_file"
     fi
+    [ -z "$partial" ] || printf 'PARTIAL %s %s\n' "$looked" "$total"
     exit 0
 fi
 
@@ -506,5 +562,6 @@ print_class "SUPERSEDED" "SUPERSEDED — head of a closed PR, review before drop
 print_class "FIXTURE" "FIXTURE — lane-quality test branch, never meant to land"
 
 print_class "UNLANDED-LIVE" "UNLANDED-LIVE — active work, never opened as a PR"
+[ -z "$partial" ] || printf 'PARTIAL %s %s\n' "$looked" "$total"
 
 exit 0

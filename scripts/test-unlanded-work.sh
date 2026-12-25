@@ -793,6 +793,29 @@ EOF
     rm -rf "$t"
 done
 
+echo "== time budget: oldest first, PARTIAL when it ends; --health starts no classification =="
+t="$(mktemp -d -t ul-budget.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b feat/a-newer main; commit_dated "$t/repo" 30 newer.md x
+git -C "$t/repo" checkout -q -b feat/b-older main; commit_dated "$t/repo" 90 older.md y
+git -C "$t/repo" checkout -q main
+budget_run() { (cd "$t/repo" && env "UNLANDED_BUDGET_SECS=$1" bash "$SCRIPT" --no-forge --base main "${@:2}" 2>&1); }
+out="$(budget_run 0 --tsv)"
+if [ "$out" = "PARTIAL 0 2" ]; then pass "a spent budget -> PARTIAL 0 2 and no row"; else fail "spent budget -> $out"; fi
+out="$(budget_run 0 --health)"
+if [ "$out" = "SWEEP-ERROR (sweep) partial: looked at 0 of 2" ]; then pass "--health on a spent budget -> a partial SWEEP-ERROR, never empty"; else fail "health spent budget -> $out"; fi
+out="$(budget_run 300 --tsv | cut -f2 | paste -sd, -)"
+if [ "$out" = "feat/b-older,feat/a-newer" ]; then pass "within the budget -> oldest commit first, no PARTIAL"; else fail "budget order -> $out"; fi
+mkdir -p "$t/bin"
+real_git="$(command -v git)"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$t/git.log" "$real_git" > "$t/bin/git"; chmod +x "$t/bin/git"
+out="$(cd "$t/repo" && PATH="$t/bin:$PATH" bash "$SCRIPT" --no-forge --base main --health 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^merge-base main feat/a-newer' "$t/git.log" && ! grep -qE '^(diff|apply|log) ' "$t/git.log"; then pass "--health asks merge-base only, no diff, apply or log"; else fail "health classifies -> rc=$rc $out"; fi
+printf '%040d\n' 1 > "$t/repo/.git/refs/heads/feat/c-gone"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/c-gone its commit cannot be read — branch not classified" ]; then pass "--health names a branch whose commit is gone"; else fail "health on a gone commit -> rc=$rc $out"; fi
+rm -rf "$t"
+
 echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--health --tsv -> rc2"; else fail "--health --tsv -> rc=$rc"; fi

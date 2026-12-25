@@ -951,6 +951,15 @@ check_c23() {
     n_aged="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE" && $5=="1"' | grep -c . || true)"
     n_landed="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | grep -c . || true)"
     n_stale="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="STALE"' | grep -c . || true)"
+    local partial
+    partial="$(printf '%s\n' "$tsv" | sed -n 's/^PARTIAL \([0-9]*\) \([0-9]*\)$/\1 of \2/p')"
+    if [ -n "$partial" ]; then
+        HEAVY_INCOMPLETE=1
+        emit WARN C23-unlanded \
+            "unlanded-work scan ran out of time, not judged healthy: looked at $partial unmerged branches, at least ${n_aged:-0} aged unlanded among them" \
+            "bash scripts/himmel-doctor.sh --only C23   # alone it has no time budget"
+        return
+    fi
     if [ "${n_aged:-0}" -gt 0 ]; then
         emit WARN C23-unlanded \
             "$n_aged aged unlanded local branch(es) (of $n_unlanded unlanded, ${n_landed:-0} landed-elsewhere, ${n_stale:-0} stale) — work committed but never opened as a PR, sitting past the age threshold" \
@@ -6025,7 +6034,9 @@ run_heavy() {
         { . "$SELF_DIR/lib/prim.sh" && HEAVY_DIR="$(tmpdir)"; } || { HEAVY_DIR=""; "$fn"; return; }
     fi
     rows="$HEAVY_DIR/$id.rows"
-    "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
+    local -a budget=()
+    case "$id" in C23|C42) budget=(env "UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
+    ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
         --only "$id" --json --no-color --root "$REPO_ROOT" >"$rows" 2>/dev/null </dev/null &
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
@@ -6039,7 +6050,7 @@ heavy_join() {
         while IFS= read -r row; do
             [ -n "$row" ] || continue
             n=$((n+1))
-            case "$row" in *'"msg":"merged-PR worktree scan is not judged healthy: looked at '*) HEAVY_INCOMPLETE=1 ;; esac
+            case "$row" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
