@@ -98,6 +98,7 @@ printf 'himmel_github_token_vm2=%s\n' "$TTREAD" > "$W/ttroot/.env"
 ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$W/tt/gh"
 export GH_READ_ENV_ROOT="$W/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset T3_USERDATA T3CODE_HOME
 
 fixture() {
     : > "$WM_CALLS"
@@ -600,6 +601,17 @@ contains "29: the primary is skipped by name" "$out" "worktree=skip:"
 wt_fixture ""
 run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "29: a worker doc with no resume_cwd is skipped" "$out" "worktree=skip:no-resume_cwd"
+
+mkdir -p "$WTR/.git/info"
+printf 'own-notes/\n' >> "$WTR/.git/info/exclude"
+wt_add feat+ign feat/ign
+WT_IGN="$WTR/.claude/worktrees/feat+ign"
+mkdir -p "$WT_IGN/own-notes"; printf 'n\n' > "$WT_IGN/own-notes/n"
+wt_fixture "$WT_IGN"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "13521: ignored user files: the wrap still succeeds (rc 0)" "$rc" 0
+check "13521: the worktree is kept" "$(is_dir "$WT_IGN")" yes
+contains "13521: the line names the first ignored file" "$(printf '%s\n' "$out" | grep 'worktree=kept:')" "ignored files that may be user data, first: own-notes/"
 
 wt_add feat+c feat/c
 WT_C="$WTR/.claude/worktrees/feat+c"

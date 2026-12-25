@@ -123,7 +123,10 @@ a command allowed, denied or redacted → a guard-table row (deny row plus its
 allow twin); a rule over the whole tree → a static scan with one planted break; a
 decision or a parse → a table test on the function; two or more scripts or a real
 tool → a flow test; install, update, migration, root, cron → a test-machine stage;
-what a model does after a skill → an eval, which never gates a PR. A single-script
+what a model does after a skill → an eval, which never gates a PR. The unit-suite
+layers are the four kept kinds: a failing-first regression for a bug fix, a guard
+or security table row, a static or registry scan, and a table test on a pure
+decision or parse function. A single-script
 suite with stand-ins around the script proves the stand-in: it is not a layer. A
 new script needs no paired suite; a wired hook keeps its paired suite (checked,
 unchanged).
