@@ -66,7 +66,11 @@ test('lane status and route guard agree on a 96% reading, and the refusal names 
   writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   env.PATH = `${bin}${delimiter}${env.PATH}`;
   const script = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
-  const status = () => spawnSync('bun', [script('usage-status.ts')], { encoding: 'utf8', env }).stdout.match(/^codex-t3 (\S+)/m)?.[1];
+  const status = () => {
+    const run = spawnSync('bun', [script('usage-status.ts')], { encoding: 'utf8', env });
+    assert.equal(run.status, 0, run.error?.message ?? run.stderr);
+    return run.stdout.match(/^codex-t3 (\S+)/m)?.[1];
+  };
   const route = (...args) => spawnSync(process.execPath, [script('route.mjs'), ...args, '--class', 'himmel-code', '--reason', 'REASON: station limit test'], { encoding: 'utf8', env });
   const verify = () => route('verify', '--helper', '--route-line', 'ROUTE: implement', '--model', 'gpt-6.1-sol', '--effort', 'medium', '--lane', 'codex-t3');
   const ask = () => route('ask', '--kind', 'build', '--provider', 'openai-codex');

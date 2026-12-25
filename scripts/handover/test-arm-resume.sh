@@ -2601,7 +2601,7 @@ assert_contains "2113e PROFILE line names a known phase" "PROFILE arm-resume: qu
 
 FIVE_RESET_2113E=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).isoformat())')
 SEVEN_RESET_2113E=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=6)).isoformat())')
-BUSY_CACHE_2113E="$TMP/usage-95-2113e.json"
+BUSY_CACHE_2113E="$TMP/usage-100-2113e.json"
 printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":100.0,"resets_at":"%s"},"account":"%s"}' \
     "$FIVE_RESET_2113E" "$SEVEN_RESET_2113E" "$ACCT" > "$BUSY_CACHE_2113E"
 HO_2113E2=$(make_handover "$WORK_REPO")

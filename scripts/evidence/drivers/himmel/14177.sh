@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: With no limit set, every weekly bank is allowed at 99% used and spent at 100%: the four banks of the limit module, the Codex launch guard and the resume slot.
+# evidence: With no limit set, the limit module gives each of its four banks a limit of 100%, and the Codex launch guard and the resume slot allow a week at 99% used and stop it at 100%.
 # not-shown: The real station config and a live bank reading; a copy of the scripts reads fixtures instead (https://github.com/containers/bubblewrap).
 # verify: fix
 # mutate: scripts/lanes/funded-max-pct.mjs::export const DEFAULT_FUNDED_MAX_PCT = 100;
@@ -37,7 +37,9 @@ acct=$(current_account_hash)
 slot() {
     printf '{"five_hour":{"utilization":10,"resets_at":"2099-01-01T00:00:00Z"},"seven_day":{"utilization":%s,"resets_at":"2099-01-02T00:00:00Z"},"account":"%s"}' "$1" "$acct" > "$work/slot.json" || exit 2
     out=$(bash "$work/scripts/handover/resume-slot.sh" --cache "$work/slot.json" --max-age 0 --emit reason 2>&1)
-    echo "resume slot week=$1: $out"
+    rc=$?
+    echo "resume slot week=$1 rc=$rc: $out"
+    [ "$rc" -eq 0 ] || fail "the resume slot exits $rc on a $1% week"
 }
 slot 99
 case "$out" in *'bank free'*) ;; *) fail "the resume slot does not leave a 99% week free" ;; esac

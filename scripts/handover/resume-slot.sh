@@ -200,7 +200,7 @@ asap = now + buffer_min * 60
 NEAR_WALL_PCT = 85.0
 if not exhausted:
     target = asap
-    detail = ", ".join(f"{w.replace('_','-')}={util(w):.0f}% < {limits[w]:.0f}%" for w in windows)
+    detail = ", ".join(f"{w.replace('_','-')}={util(w):g}% < {limits[w]:g}%" for w in windows)
     reason = f"bank free ({detail}) -> ASAP (+{buffer_min}m)"
     for w in windows:
         if util(w) >= NEAR_WALL_PCT and not (w == "seven_day" and limits[w] >= 100):
@@ -208,7 +208,7 @@ if not exhausted:
             when = (datetime.fromtimestamp(e).astimezone().strftime("%Y-%m-%d %H:%M %Z")
                     if e is not None else "unknown")
             sys.stderr.write(
-                f"WARN resume-slot: {w.replace('_','-')}={util(w):.0f}% is under the {limits[w]:.0f}% "
+                f"WARN resume-slot: {w.replace('_','-')}={util(w):g}% is under the {limits[w]:g}% "
                 f"threshold but near the wall -- arming ASAP into a nearly exhausted bank "
                 f"(resets {when}); pass --time HH:MM to park past the reset if that is not intended\n")
 else:

@@ -178,6 +178,9 @@ mk_cache "$TMP/week99.json" 10.0 "$(iso_in 9000)" 99.0 "$(iso_in 200000)"
 out=$(bash "$SLOT" --cache "$TMP/week99.json" --max-age 0 --emit reason 2>&1)
 assert_contains "T17 a 99% week is free by default" "bank free" "$out"
 assert_not_contains "T17 a 99% week draws no near-wall WARN by default" "WARN resume-slot" "$out"
+mk_cache "$TMP/week995.json" 10.0 "$(iso_in 9000)" 99.5 "$(iso_in 200000)"
+out=$(bash "$SLOT" --cache "$TMP/week995.json" --max-age 0 --emit reason 2>&1)
+assert_contains "T17 a free week never prints as full" "seven-day=99.5% < 100%" "$out"
 mk_cache "$TMP/week100.json" 10.0 "$(iso_in 9000)" 100.0 "$(iso_in 200000)"
 out=$(bash "$SLOT" --cache "$TMP/week100.json" --max-age 0 --emit reason 2>&1)
 assert_contains "T17 a 100% week waits for its reset" "wait for seven-day reset" "$out"
