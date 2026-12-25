@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: when the proof against the newer main fails, the real status command tells the chief that the green PR merges as it is and main is repaired afterwards; it no longer says to merge main in first.
-# verify: docs
+# verify: fix
 # mutate: scripts/handover/chief-kit/current-base-interaction.sh::FAIL) DISP=material; status_refuse fail
 # not-shown: a real PR on GitHub (https://github.com/yotamleo-org/Himmel); fixture repositories and a stub suite runner answer, and the suite covers the over-budget line
 set -u
