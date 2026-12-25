@@ -1982,13 +1982,22 @@ echo "--- 23: a stop signal as codex starts, and as the clean-up begins"
 cat > "$TMP/stops/early.sh" <<'EOF'
 trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
   n=0; while [ ! -s "$STOP_ROW/pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
-  : > "$STOP_ROW/held"
+  [ ! -s "$STOP_ROW/pid" ] || : > "$STOP_ROW/held"
   n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 fi' DEBUG
 EOF
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho $$ > "$STOP_ROW/pid"\n: > "$STOP_ROW/arm"\n' > "$TMP/stops/codex-ends"
 chmod +x "$TMP/stops/codex-ends"
+cat "$TMP/stops/early.sh" - > "$TMP/stops/twice.sh" <<'EOF'
+trap() {
+  if [ -z "$1" ] && [ -e "$STOP_ROW/sent" ] && [ ! -e "$STOP_ROW/held2" ]; then
+    : > "$STOP_ROW/held2"
+    n=0; while [ ! -e "$STOP_ROW/sent2" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+  fi
+  builtin trap "$@"
+}
+EOF
 cat > "$TMP/stops/window.js" <<'EOF'
 const { spawn } = require("child_process");
 const fs = require("fs"), path = require("path");
@@ -2000,7 +2009,7 @@ const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { ret
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
 (async () => {
-  for (const [moment, codex, hold] of [["early", "codex", "early.sh"], ["late", "codex-ends", "hold.sh"]]) {
+  for (const [moment, codex, hold] of [["early", "codex", "early.sh"], ["late", "codex-ends", "hold.sh"], ["twice", "codex", "twice.sh"]]) {
     for (const signal of Object.keys(CODE)) {
       const dir = path.join(root, `${moment}-${signal}`), jobs = path.join(dir, "jobs"), bad = [];
       fs.mkdirSync(dir);
@@ -2015,6 +2024,11 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       if (!await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held");
       try { process.kill(child.pid, signal); } catch {}
       fs.writeFileSync(path.join(dir, "sent"), "");
+      if (moment === "twice") {
+        if (!await until(() => fs.existsSync(path.join(dir, "held2")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held again");
+        try { process.kill(child.pid, signal); } catch {}
+        fs.writeFileSync(path.join(dir, "sent2"), "");
+      }
       if (!await until(() => rc !== undefined, 30000)) bad.push("launcher still running");
       const pid = Number(read(path.join(dir, "pid")));
       if (pid && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
@@ -2032,6 +2046,7 @@ node "$TMP/stops/window.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/
 for stop in SIGTERM SIGINT SIGHUP; do
   if grep -qx "early $stop|ok" "$TMP/stops/window"; then pass "23a $stop before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $stop: $(cat "$TMP/stops/window")"; fi
   if grep -qx "late $stop|ok" "$TMP/stops/window"; then pass "23b $stop as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "twice $stop|ok" "$TMP/stops/window"; then pass "23c $stop again as the clean-up of a deferred stop begins: codex ends, the job entry closes"; else fail "23c $stop: $(cat "$TMP/stops/window")"; fi
 done
 
 echo
