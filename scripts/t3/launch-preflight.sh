@@ -154,7 +154,7 @@ EOF
     done
 }
 
-unfenced() { awk '/^(```|~~~)/ { match($0, /^(`+|~+)/); m = substr($0, 1, RLENGTH); if (!f) f = m; else if (index(m, f) == 1) f = ""; next } !f' "$1"; }; brief_kind() { unfenced "$1" | sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' | sed -n 1p; }
+unfenced() { awk '/^ ? ? ?(```|~~~)/ { s = $0; sub(/^ +/, "", s); match(s, /^(`+|~+)/); m = substr(s, 1, RLENGTH); if (!f) f = m; else if (index(m, f) == 1 && substr(s, RLENGTH + 1) ~ /^[[:space:]]*$/) f = ""; next } !f' "$1"; }; brief_kind() { unfenced "$1" | sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' | sed -n 1p; }
 check_lint() {
     local brief="$1" profile="$2" ticket projects="" out reason rc=0 bypass=(-u HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"

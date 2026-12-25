@@ -165,6 +165,8 @@ no_writes "a build brief with the template placeholder" "$(raw w_tpl 'ROUTE: bui
 no_writes "a build brief whose Writes line is not bold" "$(raw w_plain 'ROUTE: build' '# a build' '> Writes: scripts/lib/bash-ast.sh')"
 no_writes "a build brief whose only Writes line is a fenced example" "$(raw w_fence 'ROUTE: build' '# a build' '```' '> **Writes:** docs/x.md' '```')"
 no_writes "a Writes example behind a backtick fence inside a tilde fence" "$(raw w_nest 'ROUTE: build' '# a build' '~~~' '```' '> **Writes:** docs/x.md' '```' '~~~')"
+no_writes "a build brief whose ROUTE line follows a fence closed with two spaces before it" "$(raw w_indent '```' 'an example' '  ```' 'ROUTE: build' '# a build')"
+no_writes "a Writes example after a fence line that has an info string" "$(raw w_info 'ROUTE: build' '# a build' '~~~' '~~~yaml' '> **Writes:** docs/x.md' '~~~')"
 real "$(raw w_quoted '# a survey' '```' 'ROUTE: build' '```')" --kind research
 check "a ROUTE line in a fenced example does not make the brief a build" "$rc" 0
 b="$(raw w_research 'ROUTE: research' '# not a build')"
