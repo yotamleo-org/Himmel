@@ -147,7 +147,10 @@ refused_before() {
     if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls"; then pass "$1"; else bad "$1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
 }
 reset; printf '999\n%s\n' "$NUM" > "$HOME/never-boat"; refused_before "14032 S3 a ticket on the list is refused before a sandbox is made" never-boat
-reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUITE/subject"; refused_before "14032 S3 a ticket that can't be told is refused" never-boat
+LISTED=999
+reset; printf 'feat/himmel-%s' "$LISTED" > "$SUITE/branch"; printf 'feat: %s' "$(seq -s ' ' 1000 20000)" > "$SUITE/subject"
+trap '' PIPE; refused_before "14032 S3 a listed number with much text behind it is refused while SIGPIPE is ignored" never-boat; trap - PIPE
+reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUITE/subject";refused_before "14032 S3 a ticket that can't be told is refused" never-boat
 reset; rm -f "$HOME/never-boat"; refused_before "14032 S3 a missing list is refused" never-boat
 reset; printf 'true' > "$SUITE/fork"; refused_before "14032 S3 a fork is refused" fork-pr
 
