@@ -2,6 +2,7 @@
 # verify: feature
 # evidence: on a scratch state database a question is stored as one row: asked twice it is the same row, a second claim is refused naming the holder, the answer is kept with who gave it, and a secret is refused and not stored
 # mutate: scripts/state/db.mjs:601
+# not-shown: a live station database, delivery, the switched migration, export and rebuild; the secret refusal needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
