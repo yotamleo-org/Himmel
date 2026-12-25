@@ -78,11 +78,17 @@ runs two fleet admissions and each can wait its turn for the admission lock, for
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
 
-**The code does not follow the shared-file rule below in one place yet.** `headed-arm.sh` still
-refuses a launch whose `Writes:` overlap a live hold, unless the holds `OFF`
-file is set (`holds.py off --reason <text>` writes it): it exits 2, writes the
-holder line and the grant text to the worker log, and appends a `BLOCKED launch`
-bullet to the brief. Until the code follows, that refusal stands.
+**The code does not follow the shared-file rule below in three places yet.** Until it
+does, each refusal stands:
+
+- `gen-briefs.py` writes nothing when a worker's `Writes:` overlap a live worker's.
+  An `overlap_ok` ruling for that live worker lifts it; the holds `OFF` file does not.
+- `fill_plan.py` skips the ticket as `collides <holder>`. Nothing lifts it; dispatch
+  that ticket by hand.
+- `headed-arm.sh` refuses a launch whose `Writes:` overlap a live hold: it exits 2,
+  writes the holder line and the grant text to the worker log, and appends a
+  `BLOCKED launch` bullet to the brief. The holds `OFF` file lifts it
+  (`holds.py off --reason <text>` writes it).
 
 Two rules govern the fan-out. **A shared file never holds work back:** two
 workers in separate worktrees may write the same file; `next-dispatchable.sh`

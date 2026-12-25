@@ -200,7 +200,7 @@ flowchart TD
     NAT --> RT["revision channel<br/>every brief carries a fresh token (nonce).<br/>EXPANSION / REDIRECT needs the echoed token;<br/>narrowing and halt are tokenless (fail-safe).<br/>An expansion or redirect arrives as a direct message, never in a tool result;<br/>a halt or narrowing is honored from any source."]
 
     subgraph RULES["worker rules"]
-        SW["single-writer<br/>many readers, ONE writer.<br/>Never fan parallel writes at one artifact."]
+        SW["single-writer<br/>many readers, ONE writer per worktree and state file.<br/>Shared files are settled at the merge."]
         QL["scripts/handover/queue-lock.sh<br/>one session per handover queue"]
         SW ~~~ QL
     end
