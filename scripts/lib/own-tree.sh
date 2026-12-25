@@ -39,8 +39,15 @@ own_tree_is() {
     [ "${ino//[!0-9]/}" = 256 ]
 }
 
+own_tree_started() {
+    local stat fields
+    read -r stat 2>/dev/null < "/proc/$1/stat" || return 1
+    read -r -a fields <<<"${stat##*) }"
+    [ -n "${fields[19]:-}" ] && echo "${fields[19]}"
+}
+
 own_tree_busy() {
-    local held line pid real p rc=0
+    local held line pid real p born seen rc=0
     real=$(cd "$1" 2>/dev/null && pwd -P) || return 0
     for p in "$1" "$real"; do
         rc=0
@@ -62,7 +69,8 @@ own_tree_busy() {
         pid=${line#*/proc/}
         pid=${pid%%[!0-9]*}
         [ -O "/proc/$pid" ] || continue
-        grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null || return 0
+        grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null && continue
+        born=$(own_tree_started "$$") && seen=$(own_tree_started "$pid") && [ "$seen" -lt "$born" ] || return 0
     done <<<"$held"
     return 1
 }

@@ -194,6 +194,34 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/doubt/rea
 echo "-- when a read fails: $out"
 [ "$out" = "no-stat:stays; no-ls:stays; silent-search:stays; log-search:stays; link-root:stays; late-write:stays; " ] || bad="$bad doubt"
 
+mkdir "$work/born" || fail "no start-time folder"
+: > "$work/btlog"
+"$(command -v -p sleep)" 60 >/dev/null 2>&1 &
+older=$!
+command -p sleep 1
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/born" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    sleep() { :; }
+    root=$2
+    command -p sleep 1
+    "$(command -v -p sleep)" 60 >/dev/null 2>&1 &
+    younger=$!
+    pgrep() { return 1; }
+    for case in older younger; do
+        pid=$3
+        [ "$case" != younger ] || pid=$younger
+        d=$(himmel_tmp_mkdir run tree) || exit 9
+        find() { case "$1" in /proc/*) echo "find: \047/proc/$pid/cwd\047: Permission denied" >&2; return 1 ;; esac; command find "$@"; }
+        own_tree_done "$d" 0 "$root" 2>/dev/null
+        unset -f find
+        if [ -e "$d" ]; then printf "%s:stays; " "$case"; else printf "%s:gone; " "$case"; fi
+    done
+    kill "$younger"' _ "$src" "$work/born" "$older" 2>&1) || bad="$bad born-setup"
+kill "$older"
+echo "-- an unreadable process of ours, by when it started: $out"
+[ "$out" = "older:gone; younger:stays; " ] || bad="$bad born"
+
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"
 qr() {
