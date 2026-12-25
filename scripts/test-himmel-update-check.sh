@@ -150,6 +150,9 @@ out=$(plugins_line "$PFIX/installed-behind.json" --plugins-check)
 assert_contains "one behind: installed and behind are two numbers" "3/3 @himmel plugins installed, 1 behind the checkout: c(1.0.0->2.0.0)." "$out"
 out=$(plugins_line "$PFIX/installed-behind.json" --only plugins)
 assert_contains "one behind: the status row says behind, not up-to-date" "plugins        behind" "$out"
+out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-current.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
+assert_contains "checkout names no version: counted as not compared" "3/3 @himmel plugins installed, 3 not compared (no version to read): a b c." "$out"
 
 echo "Test 5: rewire_statusline → migrates only existing himmel statusLine wiring"
 REAL_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"

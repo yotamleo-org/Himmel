@@ -3,6 +3,7 @@
 # not-shown: the real crontab and the operator's station; no job is armed and no real update runs
 # mutate: scripts/upstreams/drift-fix-cadence.sh::printf 'PATH="$HOME/.local/bin:$PATH"\nexport PATH\n'
 set -u
+unset XDG_STATE_HOME GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -13,6 +14,7 @@ trap 'rm -rf "$work"' EXIT
 
 home="$work/home"
 root="$work/root"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$work/gitconfig"
 mkdir -p "$home/.local/bin" "$home/.bun/bin" "$home/.codex/plugins/cache" "$home/.claude/plugins" \
     "$root/scripts/upstreams" "$root/scripts/lib" "$root/.claude/commands"
 for f in scripts/check-plugin-drift.sh scripts/upstreams/apply-drift-bump.sh scripts/upstreams/apply-tool-upgrade.sh \
@@ -48,7 +50,7 @@ for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-he
     cp "$repo/scripts/$f" "$clone/scripts/$f"
 done
 git -C "$clone" add -A
-git -C "$clone" commit -q -m scaffold
+git -C "$clone" commit -q -m scaffold || fail "no scaffold commit"
 git -C "$clone" push -q origin HEAD:main
 git -C "$clone" branch -q --set-upstream-to=origin/main
 printf '{}\n' > "$home/.claude/plugins/installed_plugins.json"

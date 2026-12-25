@@ -14,7 +14,8 @@ w="$(mktemp -d "${TMPDIR:?}/update-preview.XXXXXX")" || fail "no scratch folder"
 trap 'rm -rf "$w" >/dev/null 2>&1' EXIT
 export HOME="$w/home" HERMES_HOME="$w/no-hermes" HIMMEL_UPDATE_LOG_DIR="$w/logs" CODEX_HOME="$w/codex"
 export HIMMEL_UPDATE_CLAUDE_BIN="$w/no-claude"
-unset CLAUDE_USER_SETTINGS CLAUDE_CONFIG_DIR
+unset CLAUDE_USER_SETTINGS CLAUDE_CONFIG_DIR XDG_STATE_HOME
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 export HIMMEL_MARKETPLACE_JSON="$w/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$w/installed.json"
 export GIT_CONFIG_NOSYSTEM=1
 repo="$w/repo"

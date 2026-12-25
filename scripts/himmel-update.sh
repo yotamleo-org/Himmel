@@ -88,7 +88,7 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
-    local mp_dir="" rel behind="" behind_n=0 unknown_n=0 behind_text="" counts detail
+    local mp_dir="" rel behind="" behind_n=0 unknown_n=0 behind_text="" counts detail no_pin="" uncompared
     mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
         "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
@@ -130,6 +130,8 @@ report_plugin_gap() {
                 fi
                 if [ -z "$iv" ]; then
                     unknown_ver="$unknown_ver $name"
+                else
+                    no_pin="$no_pin $name"
                 fi
             elif [ -z "$iv" ]; then
                 unknown_ver="$unknown_ver $name"
@@ -149,9 +151,10 @@ $declared
 EOF
 
     [ "$behind_n" -eq 0 ] || behind_text="$behind_n behind the checkout:$behind"
-    if [ -n "$unknown_ver" ]; then
-        unknown_n=$(printf '%s\n' "$unknown_ver" | wc -w | tr -d ' ')
-        behind_text="${behind_text:+$behind_text; }$unknown_n not compared (no version to read):$unknown_ver"
+    uncompared="$unknown_ver$no_pin"
+    if [ -n "$uncompared" ]; then
+        unknown_n=$(printf '%s\n' "$uncompared" | wc -w | tr -d ' ')
+        behind_text="${behind_text:+$behind_text; }$unknown_n not compared (no version to read):$uncompared"
     fi
     counts="$ok/$total @$mp_name plugins installed, ${behind_text:-none older than the checkout}."
     detail="$ok/$total @$mp_name installed, ${behind_text:-none older than the checkout}"
@@ -160,7 +163,7 @@ EOF
         echo "    $counts"
         if [ "$behind_n" -gt 0 ]; then
             _probe_tool_row plugins behind "$detail"
-        elif [ -n "$unknown_ver" ]; then
+        elif [ -n "$uncompared" ]; then
             _probe_tool_row plugins not-compared "$detail"
         else
             _probe_tool_row plugins up-to-date "$detail"
