@@ -181,8 +181,14 @@ boat_start_gates_missing() {
     [ "$plan" = paid100 ] || { boat_cleanup_gates_missing "$plan"; return; }
     ! boat_consent_missing "$plan" || return 0
     money="$(boat_oc6)" || { printf 'oc6'; return 0; }
-    boat_oc1 "$plan" | jq -e --argjson money "$money" '.extra_starts == "fail" and .auto_topup == "off"
-        and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' >/dev/null 2>&1 || { printf 'oc1'; return 0; }
+    boat_paid100_pair_missing "$money" "$(boat_oc1 "$plan")"
+}
+
+boat_paid100_pair_missing() {
+    local money="$1" account="$2"
+    [ -n "$money" ] || { printf 'oc6'; return 0; }
+    jq -e --argjson money "$money" '.extra_starts == "fail" and .auto_topup == "off"
+        and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' <<<"$account" >/dev/null 2>&1 || { printf 'oc1'; return 0; }
     return 1
 }
 

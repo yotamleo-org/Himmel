@@ -223,6 +223,7 @@ boat_grant() {
     if reason="$(boat_start_gates_missing paid100)"; then echo "gate $reason is not yes"; return 5; fi
     [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
     [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
+    if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
     caps="$(boat_plan_limits paid100 "$(jq -r .limits_set <<<"$money")")" || { echo missing-counter; return 4; }
     wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }
     open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }

@@ -875,6 +875,17 @@ newer_oc6_during_the_grant() {
     later_records() { record y-oc6 '.date = "2026-12-19T11:30:00Z"'; }
     after_the_yeses
 }
+newer_oc6_gone_during_the_check() {
+    eval "real_$(declare -f boat_start_gates_missing)"
+    # shellcheck disable=SC2329
+    boat_start_gates_missing() {
+        local rc=0
+        mv "$CASE/evidence/gates/z-oc6.json" "$CASE/z-oc6.json"
+        real_boat_start_gates_missing "$@" || rc=$?
+        mv "$CASE/z-oc6.json" "$CASE/evidence/gates/z-oc6.json"
+        return "$rc"
+    }
+}
 grant_now() (
     . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
     export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
@@ -1088,6 +1099,14 @@ ROWS
     change=$?
     check "b5: an oc6 withdrawn right before the grant: said" test "$row" = "gate oc6 is not yes"
     check "b5: an oc6 withdrawn right before the grant: a gate's status" test "$change" = 5
+
+    paid100_case b5-back
+    jq -c '.limits_set = "B" | .date = "2026-12-19T11:30:00Z"' "$CASE/evidence/gates/y-oc6.json" >"$CASE/evidence/gates/z-oc6.json"
+    row="$(grant_now newer_oc6_gone_during_the_check)"
+    change=$?
+    check "b5: a newer oc6 gone during the check and back: said" test "$row" = "gate oc1 is not yes"
+    check "b5: a newer oc6 gone during the check and back: a gate's status" test "$change" = 5
+    check "b5: a newer oc6 gone during the check and back: no start is recorded" test ! -e "$CASE/granted.json"
 }
 
 paid100_answers() {
