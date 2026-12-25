@@ -5,10 +5,8 @@
 set -u
 # not-shown: a real next-dispatchable.sh (a stand-in that sleeps two seconds takes its place), the systemd unit that kills a detached scan (https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html), and a run on the station
 
-repo="$PWD"
-HERE="$repo/scripts/handover/chief-kit"
-# shellcheck disable=SC1091
-if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; }; then
+body="$(cat <<'BODY'
+if ! . "$(dirname "$0")/tick-test-fixture.sh" >/dev/null 2>&1; then
     echo "EVIDENCE-CLAIM fails: the tick fixture did not load"
     exit 1
 fi
@@ -49,3 +47,6 @@ if [ -z "$bad" ]; then
 fi
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
+BODY
+)"
+exec bash -c "$body" "$PWD/scripts/handover/chief-kit/ev-13849"
