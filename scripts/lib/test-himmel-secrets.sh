@@ -693,7 +693,8 @@ fi
 kt() { (cd "$REPO" && printf 'fake-kt-new' | env -u CLAUDECODE "$@" 2>&1; echo "rc=$?"); }
 # read-sink-ok: KSTUB_STORE is the suite's own stub file under its mktemp dir
 kt_held() { grep -c "^service=$1 key=TEST_HS_KT scope=user	$2\$" "$KSTUB_STORE"; }
-kt_seed() { kreset; printf 'service=himmel key=TEST_HS_KT scope=user\t%s\n' "${1-fake-kt-old}" >"$KSTUB_STORE"; }
+kt_log="$TMP/kt-log"; : >"$kt_log"
+kt_seed() { cat "$KSTUB_LOG" >>"$kt_log" 2>/dev/null; kreset;printf 'service=himmel key=TEST_HS_KT scope=user\t%s\n' "${1-fake-kt-old}" >"$KSTUB_STORE"; }
 kt_lines() { printf '%s' "$1" | tr '\n' '|'; }
 kt_all=""
 
@@ -731,7 +732,7 @@ got=$(kt "$HS" put --stdin TEST_HS_KT)
 assert_eq "KT an empty old value counts as none" "stored TEST_HS_KT|rc=0|0" "$(kt_lines "$got")|$(grep -c 'himmel-previous key=' "$KSTUB_STORE")"
 
 # read-sink-ok: KSTUB_LOG is the suite's own log under its mktemp dir
-assert_eq "KT no value reaches output, error text or the logged arguments" "0|0" "$(printf '%s' "$kt_all" | grep -c 'fake-kt')|$(grep -c 'fake-kt' "$KSTUB_LOG")"
+assert_eq "KT no value reaches output, error text or the logged arguments" "0|0" "$(printf '%s' "$kt_all" | grep -c 'fake-kt')|$(cat "$kt_log" "$KSTUB_LOG" | grep -c 'fake-kt')"
 
 SBIN="$TMP/sbin"
 sreset
