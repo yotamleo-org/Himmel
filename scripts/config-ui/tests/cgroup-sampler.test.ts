@@ -1,5 +1,5 @@
 import { expect, test, afterAll } from "bun:test";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -125,16 +125,6 @@ const NOW = Date.parse("2026-12-13T00:00:00Z");
 const EXPIRED = "2000-01-01T00:00:00Z";
 const mode = (p: string) => statSync(p).mode & 0o777;
 const linux = test.skipIf(!Bun.which("flock"));
-
-function inSuiteSandbox() {
-  const marker = "/run/.himmel-suite-sandbox";
-  if (process.env.GITHUB_ACTIONS === "true" || !existsSync(marker)) return false;
-  try {
-    accessSync(marker, constants.W_OK);
-    return false;
-  } catch {}
-  return readFileSync(marker, "utf8").trim() === "himmel-suite-sandbox v1";
-}
 
 function home(armed = true) {
   const dir = scratch("cgroup-sampler-");
@@ -329,10 +319,7 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${kb.before} kB before, ${kb.after} kB after`);
   expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
   expect(kb.after - kb.before).toBeLessThan(8 * 1024);
-  if (inSuiteSandbox() && kb.before > 40 * 1024) {
-    console.log(`SKIP: NO VERDICT: the 48 MiB limit: bun alone already stands at ${kb.before} kB in the closed test sandbox; GitHub checks it in full`);
-    return;
-  }
+  if (kb.before > 40 * 1024) console.log(`bun alone already stands at ${kb.before} kB on this machine, too close to the 48 MiB limit to judge it; GitHub checks it`);
   expect(kb.after).toBeLessThan(48 * 1024);
 }, 60_000);
 
