@@ -1240,7 +1240,8 @@ def atomic_write(file_path, content):
                 os.chmod(tmp, mode)
             except OSError as e:
                 print('  NOTE: could not preserve file mode on ' + target + ': ' + str(e), file=sys.stderr)
-        os.replace(tmp, target)    except Exception:
+        os.replace(tmp, target)
+    except Exception:
         try:
             os.remove(tmp)
         except OSError:
