@@ -1132,6 +1132,16 @@ run-withdrawal-mid-wave)
     ok "exit 2" rc_is 2
     ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
     ok "with survival the owner cleans up" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+run-withdrawal-right-before-a-start)
+    run_setup
+    jq -cn --arg a "$ACCT" '{gate: "go-live", decision: "no", account_id: $a, plan: "trial", date: "2026-12-20T09:00:00Z", recorded_by: "operator"}' >"$CASE/no.json"
+    fake ".on_request = {method: \"GET\", path: \"/stops/\", file: \"$CASE/evidence/gates/later.json\", content: $(jq -Rs . "$CASE/no.json")}"
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 2" rc_is 2
+    ok "named" said "gate go-live is not yes"
+    ok "the golden sandbox was stopped" test "$(requests | grep -c '^GET .*/stops/')" -ge 1
+    ok "no fork is sent" test "$(requests | grep -c '/fork')" = 0
+    ok "with survival the owner cleans up" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
 model-served)
     model_setup
     model_run
@@ -1584,6 +1594,16 @@ paid100-b2-no-between-two-starts)
     ok "exit 2" rc_is 2
     ok "named" said "gate oc6 is not yes"
     ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
+    ok "cleaned up" all_deleted ;;
+paid100-b2-no-right-before-a-start)
+    run_setup paid100
+    jq -cn --arg a "$ACCT" '{gate: "oc6", decision: "no", account_id: $a, plan: "paid100", date: "2026-12-20T09:00:00Z", recorded_by: "operator"}' >"$CASE/no.json"
+    fake ".on_request = {method: \"GET\", path: \"/stops/\", file: \"$CASE/evidence/gates/later.json\", content: $(jq -Rs . "$CASE/no.json")}"
+    run100 1 a
+    ok "exit 2" rc_is 2
+    ok "named" said "gate oc6 is not yes"
+    ok "the golden sandbox was stopped" test "$(requests | grep -c '^GET .*/stops/')" -ge 1
+    ok "no fork is sent" test "$(requests | grep -c '/fork')" = 0
     ok "cleaned up" all_deleted ;;
 paid100-b2-no-while-boat-answers)
     run_setup paid100
