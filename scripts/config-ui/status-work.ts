@@ -27,12 +27,12 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     const key = KEY.exec(text(r.body.where))?.[0] ?? null;
     return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}) };
   };
-  const reason = (r: DbRow): WorkRow["why"] => (r.state === "open" || !r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
+  const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
   const own = work.filter((r) => r.body.kind !== "improve"), oldest = (a: WorkRow, b: WorkRow) => String(a.since).localeCompare(String(b.since));
-  const dropped = own.filter(reason).map((r) => show(r, reason(r))).sort((a, b) => Number(b.why === "silent") - Number(a.why === "silent") || oldest(a, b));
-  const kept = (state: string) => own.filter((r) => r.state === state && !reason(r)).map((r) => show(r)).sort(oldest);
+  const kept = (state: string) => own.filter((r) => r.state === state && r.body.who).map((r) => show(r, reason(r))).sort((a, b) => Number(!!b.why) - Number(!!a.why) || oldest(a, b));
   return {
-    lists, dropped, running: kept("running"), waiting: kept("waiting"), merged,
+    lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
+    dropped: own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort(oldest), unstarted: kept("open"), running: kept("running"), waiting: kept("waiting"), merged,
     faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r)),
   };
 }

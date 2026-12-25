@@ -14,11 +14,22 @@ const flat = (s) => String(s ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').tr
 const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const word = (s, n) => (/^[-–—]?$/.test(flat(s)) ? '' : cut(s, n));
 
+const ENDED = ['done', 'letgo'];
+
+/** The rows of the list; lost counts the lines that give no row, bad those of them that cannot be read at all. */
 export function ledgerRows(text) {
-  return text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).map((r) => ({
-    src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
-    data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() },
-  }));
+  const rows = [];
+  let lost = 0, bad = 0;
+  for (const line of text.split('\n').filter((l) => l.trim())) {
+    try {
+      const r = JSON.parse(line);
+      if (!r.id) throw new Error('no id');
+      if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
+      rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() } });
+    } catch { lost += 1; bad += 1; }
+  }
+  return Object.assign(rows, { lost, bad });
 }
 
 export const BREAK = '\u2424';
@@ -96,8 +107,9 @@ export function wanted(dir) {
         while (seen.has(r.src)) r.src += '+';
         seen.add(r.src);
       }
-      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at } });
-      read.push(prefix);
+      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(name === 'ledger' ? { lost: String(got.lost) } : {}) } });
+      if (got.bad) failed.push(`${name}: ${got.bad} lines cannot be read`);
+      else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
   return { rows, read, failed };
@@ -160,7 +172,12 @@ export function main(dir) {
     const want = wanted(dir);
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
-    const list = changes(have, want), refused = apply(R, db, list);
+    const isCount = (r) => r.src === 'list:ledger';
+    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
+    const absent = new Set(list.filter((c) => !c.cur && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
+    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
+    refused.push(...apply(R, db, counts));
+    list.push(...counts);
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);

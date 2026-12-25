@@ -13,7 +13,7 @@ const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 test("without a list in the database there is no work to show, not an empty list", () => {
   expect(workOf([], [], asIs, NOW)).toBeNull();
   expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
-  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, dropped: [], running: [], waiting: [], faster: [], merged: [] });
+  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
 });
 
 test("a row that somebody wrote without any copied list is shown all the same", () => {
@@ -21,14 +21,21 @@ test("a row that somebody wrote without any copied list is shown all the same", 
   expect([w.lists, ids(w.dropped), ids(w.running)]).toEqual([{}, ["free"], ["a"]]);
 });
 
-test("each open piece is in one of dropped, running and waiting, silent ones first, then by the longest silence", () => {
+test("each open piece is in one of dropped, not started, running and waiting, and only one without an owner is dropped", () => {
   const w = workOf([
     list("ledger", 1), row("fresh", "running"), row("late", "running", { since: ago(3.1) }), row("older", "running", { since: ago(2) }), row("queued", "waiting", { waits: "a turn", since: ago(90) }),
     row("free", "open", { who: "" }), row("named", "open"), row("orphan", "waiting", { who: "", since: ago(5) }), row("nowho", "running", { who: "" }), row("ended", "letgo"),
   ], [], asIs, NOW)!;
-  expect(ids(w.running)).toEqual(["older", "fresh"]);
+  expect(w.running.map((r) => [r.id, r.why])).toEqual([["late", "silent"], ["older", undefined], ["fresh", undefined]]);
   expect(ids(w.waiting)).toEqual(["queued"]);
-  expect(w.dropped.map((r) => [r.id, r.why])).toEqual([["late", "silent"], ["orphan", "nobody"], ["free", "nobody"], ["named", "nobody"], ["nowho", "nobody"]]);
+  expect(ids(w.unstarted)).toEqual(["named"]);
+  expect(ids(w.dropped)).toEqual(["orphan", "free", "nowho"]);
+});
+
+test("the count of rows that were left out comes with the list", () => {
+  const kept = list("ledger", 1);
+  kept.body.lost = "2";
+  expect(workOf([kept], [], asIs, NOW)!.lost).toBe(2);
 });
 
 test("a row that a worker took itself runs, with that worker and since that worker's last word", () => {

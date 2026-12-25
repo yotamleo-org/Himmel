@@ -219,8 +219,8 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
 const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
 const WORK = {
-  lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "silent", since: ago(9) })],
-  running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
+  lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "nobody", who: "", since: ago(9) })],
+  lost: 0, unstarted: [], running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
 };
 const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
 
@@ -229,7 +229,7 @@ test("13885: the first view answers three questions in sentences", () => {
   expect(nowWords(withWork({}, asks), NOW)).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. First in line: Piece f1. 1 change was merged today, the last one: The month opens at once.",
     you: "1 thing waits for you now. First: Swap the account. 1 more can wait: steps that come later and questions.",
-    stuck: "Nobody works on 1 piece of work yet. The chief hands them out. 1 piece of work is marked as running, but nothing was heard for over three hours.",
+    stuck: "Nobody works on 2 pieces of work yet. The chief hands them out.",
   });
   expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }), NOW)).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. Nothing was merged today yet.", you: "Nothing waits for you right now.",
@@ -273,7 +273,7 @@ test("13885: a database that can no longer be read gives no all-clear from what 
   for (const m of [calm, busy]) m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
   expect(nowWords(calm, NOW).stuck).toBe(`${lost} Nothing was stuck then.`);
   expect(nowWords(calm, NOW).now).toStartWith(`${lost} 1 piece of work is being done`);
-  expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 1 piece of work yet.`);
+  expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 2 pieces of work yet.`);
 });
 
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
@@ -285,14 +285,18 @@ test("13885: each block has its count, its rows and the time its source was writ
   expect(fresh.el.find((e) => !!e.dataset.block).map((b) => [b.dataset.block, b.tags("h2")[0].textContent])).toEqual([
     ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["merged", "Merged today 1"]]);
   for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
-  expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*silentlast word 9 hours ago/);
+  expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*nobody has itlast word 9 hours ago/);
+  const more_rows = text({ unstarted: [piece("u1", { state: "open" })], running: [piece("s1", { why: "silent" })], lost: 2 });
+  expect(more_rows.block("unstarted").textContent).toContain("not started");
+  expect(more_rows.block("running").textContent).toContain("silent");
+  expect(nowWords(withWork({ lost: 2 }), NOW).now).toContain("2 pieces of work of the list could not be taken in and are not on this page.");
   const more = (id: string) => fresh.block(id).tags("details").map((d) => d.textContent);
   expect([more("running"), more("waiting"), more("faster")]).toEqual([["MoreNext: measure it · PROJ-7"], ["MoreWaits for: a turn"], []]);
   expect(fresh.block("running").tags("small")[0].textContent).toBe("With builder-1");
   expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
   const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
   expect(old.block("faster").find((e) => !!e.dataset.list).map((e) => e.dataset.list)).toEqual(["order", "ledger"]);
-  expect(text({ dropped: [piece("d3", { why: "nobody", state: "open" })] }).block("dropped").textContent).toContain("not started");
+  expect(text({ dropped: [piece("d3", { why: "nobody", who: "", state: "open" })] }).block("dropped").textContent).toContain("nobody has it");
   for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
 });
 

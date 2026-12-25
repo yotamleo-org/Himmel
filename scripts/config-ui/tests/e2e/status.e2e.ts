@@ -150,7 +150,7 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await open(page, "work");
   await expect(status(page)).toHaveAttribute("data-view", "now");
   await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
-  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(2);
+  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(1);
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");
   await view(page, "now");

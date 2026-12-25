@@ -26,7 +26,7 @@ export type NotReady = { id: string; key: string | null; text: string; reason: s
 /** since = the last word on it. why is set on a dropped row: nobody has it, or it runs and its owner has been silent for hours. */
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
 /** lists: each source of the rows and when it was last written. */
-export type Work = { lists: Record<string, string>; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
+export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };

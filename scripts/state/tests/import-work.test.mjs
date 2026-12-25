@@ -74,7 +74,7 @@ test('the lists become rows, a second run writes nothing, and a change, an end a
   assert.deepEqual(s.rows('work').map((r) => [r.body.src, r.state, r.body.who, r.body.waits]), [['ledger:L1', 'running', 'builder-1', ''], ['ledger:L2', 'waiting', '', 'a turn'], ['ledger:L4', 'open', '', '']]);
   assert.equal(s.rows('work')[0].body.since, new Date(1_768_000_000_000).toISOString());
   assert.deepEqual(s.rows('need').map((r) => [r.body.no, r.body.text, r.body.part]), [['1', 'Swap the account', 'Now, when awake'], ['2', 'Try it once', 'Now, when awake'], ['8a', 'A short text', 'Later'], ['A', 'May the old results stay valid?', 'Four questions']]);
-  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.body.written]), ['ledger', 'needs'].map((n) => [n, fs.statSync(path.join(s.lists, n === 'ledger' ? 'ledger.jsonl' : 'needs.md')).mtime.toISOString()]));
+  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.body.written]).sort(), ['ledger', 'needs'].map((n) => [n, fs.statSync(path.join(s.lists, n === 'ledger' ? 'ledger.jsonl' : 'needs.md')).mtime.toISOString()]));
   const events = s.events();
   assert.match(s.run().stdout, /, 0 written/);
   assert.equal(s.events(), events);
@@ -184,4 +184,12 @@ test('the order of work gives its two tables, first things first', () => {
   const rows = orderRows('### In front\n| # | What | Tickets | State, 02:59 | Owner | Since |\n|---|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | lead | 1 Jan |\n\n### Behind, in this order\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| Fewer messages | 14 | signed | beside |\n| One \\| approval | 15 | ready | waits for line 1 |\n\n### Parked\n| What |\n|---|\n| Nothing |\n');
   assert.deepEqual(rows.map((r) => [r.data.text, r.state, r.data.who, r.data.waits, r.data.next, r.data.place]), [
     ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One | approval', 'waiting', '', 'line 1', 'ready', '3']]);
+});
+
+test('a line that cannot be read or has an unknown state is counted, and the rest is taken in', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': `${JSON.stringify(piece('L1'))}\n{broken\n${JSON.stringify(piece('L2', { state: 'parked' }))}` });
+  s.cli('enable');
+  assert.equal(s.run().status, 1);
+  assert.deepEqual(s.rows('work').map((r) => r.body.src), ['ledger:L1']);
+  assert.equal(s.rows('list')[0].body.lost, '2');
 });

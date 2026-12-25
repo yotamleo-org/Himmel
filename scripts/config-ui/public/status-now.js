@@ -39,13 +39,15 @@ export function nowWords(m, now = Date.now()) {
   const { work, asks } = m, listed = hasList(work, "ledger"), noList = !listed && `${NAMES.ledger} cannot be read here.`;
   const lost = !noList && m.sources.db.state === "error" && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
   const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
-  const { running, waiting, merged, dropped, faster } = work, silent = dropped.filter((r) => r.why === "silent").length, nobody = dropped.length - silent;
+  const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = running.filter((r) => r.why === "silent").length, nobody = dropped.length;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
   const first = faster.find((r) => r.state === "running");
   return {
     now: sentences([
       noList || lost,
       (listed || running.length + waiting.length > 0) && `${pieces(running.length)} ${isAre(running.length)} being done, and ${fmt(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for something.`,
+      unstarted.length && `${pieces(unstarted.length)} ${isAre(unstarted.length)} not started yet.`,
+      left && `${pieces(left)} of the list could not be taken in and ${isAre(left)} not on this page.`,
       first && `First in line: ${first.text}.`,
       merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : readToday(m, now) ? "Nothing was merged today yet." : canRead(m) ? "What was merged today is not known: the list was last read before today." : "What was merged today cannot be read here.",
     ]),
@@ -54,9 +56,9 @@ export function nowWords(m, now = Date.now()) {
       later && `${fmt(later)} more can wait: steps that come later and questions.`,
       unread,
     ]),
-    stuck: dropped.length || noList || lost ? sentences([
+    stuck: nobody || silent || noList || lost ? sentences([
       noList || lost,
-      lost && !dropped.length && "Nothing was stuck then.",
+      lost && !nobody && !silent && "Nothing was stuck then.",
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
     ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
@@ -84,7 +86,7 @@ function rowOf(r, now) {
   const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
   li.dataset.work = r.id;
   words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...more(r));
-  const state = r.why === "nobody" ? (r.who ? "not started" : "nobody has it") : r.why === "silent" ? "silent" : r.state;
+  const state = r.why === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.state === "open" ? "not started" : r.state;
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);
   return li;
@@ -120,6 +122,7 @@ export function nowView(m, ui, go, now = Date.now()) {
   el.append(answers);
   const add = (id, title, rows, lists, lead) => el.append(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
   add("dropped", "Dropped or without an owner", work.dropped, ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
+  if (work.unstarted.length) add("unstarted", "Not started yet", work.unstarted, ["ledger"]);
   if (work.faster.length) add("faster", "Makes our own work faster", work.faster, ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
   add("running", "Running", work.running, ["ledger"]);
   add("waiting", "Waiting for something", work.waiting, ["ledger"]);

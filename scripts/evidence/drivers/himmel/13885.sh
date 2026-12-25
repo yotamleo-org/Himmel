@@ -27,7 +27,7 @@ piece() { printf '{"id":"%s","what":"Piece %s","kind":"work","state":"%s","owner
 
 [ -f scripts/state/import-work.mjs ] || fail "nothing copies the work lists into the database"
 echo '{"ledger":"ledger.jsonl","needs":"needs.md"}' >"$w/lists/work-import.json"
-{ piece L1 running builder-1; piece L2 open ''; piece L3 open ''; } >"$w/lists/ledger.jsonl"
+{ piece L1 running builder-1; piece L2 open ''; piece L3 open ''; piece L4 open builder-2; } >"$w/lists/ledger.jsonl"
 printf '## Now\n1. **Swap the account.** On both computers.\n2. **Read the text.** Yes or no.\n' >"$w/lists/needs.md"
 at scripts/state/himmel-state.mjs enable >/dev/null 2>&1 || { echo "setup: no scratch database"; exit 2; }
 
@@ -35,7 +35,8 @@ echo "first run"
 import
 [ "$(rows work)" = "ledger:L1: running
 ledger:L2: open
-ledger:L3: open" ] || fail "the pieces of work are not rows: $(rows work)"
+ledger:L3: open
+ledger:L4: open" ] || fail "the pieces of work are not rows: $(rows work)"
 [ "$(rows need)" = "need:Swap the account: open
 need:Read the text: open" ] || fail "the operator's points are not rows: $(rows need)"
 echo "second run, nothing changed"
@@ -45,13 +46,14 @@ case "$out" in *", 0 written") ;; *) fail "a second run wrote again" ;; esac
 echo "a worker takes one, one ends, one point is taken off the list"
 id="$(at scripts/state/himmel-state.mjs row list '{"type":"work"}' | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).find((r) => r.body.src === "ledger:L3").id)')"
 at scripts/state/himmel-state.mjs row claim "{\"id\":\"$id\",\"actor\":\"thread-9\",\"role\":\"worker\"}" >/dev/null || fail "the row could not be claimed"
-{ piece L1 'done' builder-1; piece L2 open ''; piece L3 'done' ''; } >"$w/lists/ledger.jsonl"
+{ piece L1 'done' builder-1; piece L2 open ''; piece L3 'done' ''; piece L4 open builder-2; } >"$w/lists/ledger.jsonl"
 printf '## Now\n2. **Read the text.** Yes or no.\n' >"$w/lists/needs.md"
 import
 rows work; rows need
 [ "$(rows work)" = "ledger:L1: done
 ledger:L2: open
-ledger:L3: claimed with thread-9" ] || fail "an end was not taken over, or a row that a worker took was changed"
+ledger:L3: claimed with thread-9
+ledger:L4: open" ] || fail "an end was not taken over, or a row that a worker took was changed"
 [ "$(rows need)" = "need:Swap the account: done
 need:Read the text: open" ] || fail "the point that was taken off is not closed"
 
@@ -62,7 +64,7 @@ const src = { state: "ok" }, db = readDbFacts(process.env);
 const { model } = buildStatus({ jira: null, db, git: null, t3: null, workers: null, promises: null, owed: [{ id: "o1", kind: "step", actor: "operator", key: "PROJ-1", text: "Not on the list", was: [] }], github: null, slug: null,
   sources: Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((k) => [k, src])) }, null, Date.now());
 console.log(`needs you: ${model.asks.map((a) => a.text).join(", ")}`);
-for (const part of ["running", "waiting", "dropped"]) console.log(`${part}: ${model.work?.[part].map((r) => `${r.text}${r.who ? ` with ${r.who}` : ""}`).join(", ") || "none"}`);
+for (const part of ["running", "waiting", "unstarted", "dropped"]) console.log(`${part}: ${model.work?.[part].map((r) => `${r.text}${r.who ? ` with ${r.who}` : ""}`).join(", ") || "none"}`);
 JS
 )"
 page="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" UI="$PWD/scripts/config-ui" bun -e "$js")" || fail "the page's model could not be run"
@@ -70,5 +72,6 @@ echo "$page"
 [ "$page" = "needs you: Read the text
 running: Piece L3 with thread-9
 waiting: none
+unstarted: Piece L4 with builder-2
 dropped: Piece L2" ] || fail "the page does not show exactly the open points and the open work"
 echo "EVIDENCE-CLAIM holds"
