@@ -23,6 +23,8 @@ entry="${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name"
 job='' dog=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
+chain() { [ "$name" = shell-chain ]; }
+single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
 start() {
     local seconds=$1
@@ -30,7 +32,7 @@ start() {
     set -m
     "$@" < /dev/null > /dev/null 2>&1 &
     job=$!
-    { sleep "$seconds"; : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 &
+    { sleep "$seconds"; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 &
     dog=$!
     set +m
 }
@@ -59,7 +61,7 @@ log_today() {
 # Claude Code blocks a call only on exit 2: https://docs.anthropic.com/en/docs/claude-code/hooks
 today_ends() {
     local code=$1
-    [ -z "$job" ] || finish
+    if single; then job=''; else [ -z "$job" ] || finish; fi
     pinned || exit "$code"
     case "$code" in 0|2) printf '%s' "$out"; exit "$code" ;; esac
     printf '%s' "$out" >&2
@@ -70,8 +72,11 @@ today_ends() {
         exit 2
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
-    start 1 log_today "$code"
-    finish
+    record_end "$code"
+}
+record_end() {
+    start 1 log_today "$1"
+    if single; then job=''; else finish; fi
     exit 0
 }
 
@@ -86,8 +91,28 @@ today_runs() {
 }
 
 trap 'rm -rf "$work" "$work.late" < /dev/null > /dev/null 2>&1 &' EXIT
+
+live_line() {
+    local live=${HOME:-}/.himmel/phase/live e='' n p i b rest mode
+    [ -e "$live" ] || [ -L "$live" ] || return 1
+    [ -f "$live" ] && [ ! -L "$live" ] && [ -O "$live" ] || return 2
+    mode=$(stat -c %a "$live" 2>/dev/null || stat -f %Lp "$live" 2>/dev/null)
+    case "$mode" in ''|*[2367]?|*[2367]) return 2 ;; esac
+    while IFS=' ' read -r e n p i b rest; do
+        [ "$e" = "$event" ] && { [ "$e.$n" = "$name" ] || [ "$n" = "$name" ]; } && [ -n "$b" ] && [ -z "$rest" ] && listed="$p $i $b"
+    done 2>/dev/null < "$live"
+    [ -z "$e" ] || return 2
+    [ -n "$listed" ] || return 1
+}
+
 [ -e "$bin" ] || today_runs
-LC_ALL=C IFS= read -r -d '' call || :
+listed='' bad_list=''
+if ! chain; then
+    live_line
+    case $? in 0) ;; 1) today_runs ;; *) bad_list=1 ;; esac
+fi
+call=$(cat; printf x)
+call=${call%x}
 trap 'stop; give_up "interrupted"' HUP INT TERM
 
 log_fault() {
@@ -95,7 +120,7 @@ log_fault() {
     log="$dir/fallback.log"
     [[ $call =~ $pattern ]] && session=${BASH_REMATCH[1]}
     mkdir -p "$dir" || return 0
-    case "$1" in pin|pin-changed) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
+    case "$1" in pin|pin-changed|list-behind) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
     printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
 }
 
@@ -122,15 +147,37 @@ pin_program() {
         { if (index($0, "PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
           value = substr($0, 18, length($0) - 18)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
-          if (part[1] ~ /[^a-z0-9-]/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
+          if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
-          if (last == name) found = 1 }
-        END { if (bad || NR < 2 || !found) exit 1; print program }
+          if (last == name) { found = 1; index_sha = part[2] } }
+        END { if (bad || NR < 2 || !found) exit 1; print program, index_sha }
     ' "$1"
 }
 
+sha_of() {
+    local got
+    if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$1"); else got=$(shasum -a 256 < "$1"); fi
+    printf '%s' "${got%% *}"
+}
+
+check_blob() {
+    local check='' blob=''
+    if [ -n "$1" ] && IFS= read -r blob 2>/dev/null < "$1"; then printf '%s' "$blob"; return 0; fi
+    IFS= read -r check 2>/dev/null < "$entry.checks" || [ -n "$check" ] || return 1
+    case "$check" in ''|*/*) return 1 ;; esac
+    blob=$(git hash-object --no-filters -- "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/$check") || return 1
+    [ -z "$1" ] || { printf '%s\n' "$blob" > "$work/blob" && mv -f "$work/blob" "$1"; } # prim-ok: the entry runs on machines with no shared lib loaded
+    printf '%s' "$blob"
+}
+
+one_check() {
+    local first='' second=''
+    { IFS= read -r first; IFS= read -r second; } 2>/dev/null < "$entry.checks"
+    [ -n "$first" ] && [ -z "$second" ]
+}
+
 pinned_ok() {
-    local session dir pin blob now want got note
+    local session dir pin blob now want got note index
     session=$(jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
@@ -138,14 +185,17 @@ pinned_ok() {
     blob=$(git hash-object --no-filters -- "$pin") || return 7
     [ "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$dir/$session.json")" = "$blob" ] || return 7
     want=$(pin_program "$pin") || return 7
+    index=${want#* } want=${want% *}
+    ! single || one_check || return 11
+    [ -z "$listed" ] || [ "$listed" = "$want $index $(check_blob "$dir/$session.phase-check.$name")" ] || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
     if [ -e "$note" ]; then
         [ "$(cat "$note")" = "$blob $now" ] || return 10 # read-sink-ok: this script's own note
         return 0
     fi
-    if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$bin"); else got=$(shasum -a 256 < "$bin"); fi
-    [ "${got%% *}" = "$want" ] || return 10
+    got=$(sha_of "$bin")
+    [ "$got" = "$want" ] || return 10
     [ "$(program_stat)" = "$now" ] || return 10
     printf '%s\n' "$blob $now" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
@@ -160,7 +210,17 @@ placed_ok() {
 prepare() {
     mkdir -m 700 "$work" || return 9
     printf '%s' "$call" > "$work/in" || return 8
-    if pinned; then pinned_ok; else placed_ok || return 6; fi
+    if pinned; then pinned_ok; else placed_ok || return 6; [ -z "$listed" ] || listed_after_a_call || return 12; fi
+}
+
+listed_after_a_call() {
+    local pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,100})"' note='' program
+    if [[ $call =~ $pattern ]]; then
+        note=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
+        mkdir -p "$note" && note=$note/${BASH_REMATCH[1]}.phase-check.$name || note=''
+    fi
+    program=$(sed -n 's/^sha256=//p' "${HOME:-}/.himmel/phase/placed")
+    [ "$listed" = "$program $(sha_of "$entry.json") $(check_blob "$note")" ]
 }
 
 one_object() {
@@ -176,8 +236,8 @@ report_fits() {
     : > "$work/want"
     while IFS= read -r check || [ -n "$check" ]; do printf 'ran %s\n' "$check" >> "$work/want"; done 2>/dev/null < "$entry.checks"
     [ -s "$work/want" ] && [ -f "$work/report" ] || return 1
-    if [ "$1" = allow ]; then
-        echo allow >> "$work/want"
+    if [ "$1" != deny ]; then
+        echo "$1" >> "$work/want"
     else
         ran=$(grep -cE '^(ran|fault) ' "$work/report")
         [ "$ran" -ge 1 ] || return 1
@@ -200,24 +260,30 @@ count_answer() {
 ask() {
     local status reason
     trap : TERM
-    "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" < "$work/in" > "$work/out" 2> "$work/err"
+    "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
     status=$?
     printf '%s' "$status" > "$work/status"
     case "$status" in
         0)
-            [ ! -s "$work/out" ] || one_object "$work/out" || return 3
+            single || [ ! -s "$work/out" ] || one_object "$work/out" || return 3
             report_fits allow || return 4
             count_answer
             return 0 ;;
         42)
-            one_object "$work/out" || return 3
+            { single && [ ! -s "$work/out" ]; } || one_object "$work/out" || return 3
             report_fits deny || return 4
             count_answer
-            if [ ! -s "$work/err" ]; then
+            if ! single && [ ! -s "$work/err" ]; then
                 reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
                 printf '%s\n' "${reason:-refused by the himmel runtime}" > "$work/err"
             fi
             return 2 ;;
+        2|43|44) ;;
+        *)
+            single && [ "$status" -le 125 ] || return 5
+            report_fits "end $status" || return 4
+            count_answer
+            return 6 ;;
     esac
     return 5
 }
@@ -228,11 +294,17 @@ emit() {
     printf '%s' "$text"
 }
 
+[ -z "$bad_list" ] || fall_back list -
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
-[ "$share" -ge 2 ] || share=2
-[ "$share" -le 10 ] || share=10
-[ "$name" != record-subagent-state ] || share=1
+if single; then
+    [ "$share" -ge 1 ] || share=1
+    [ "$share" -le 5 ] || share=5
+else
+    [ "$share" -ge 2 ] || share=2
+    [ "$share" -le 10 ] || share=10
+fi
+[ "${name#*.}" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
 left=$((share - SECONDS))
@@ -251,11 +323,15 @@ case "$rc" in
     7) fall_back pin - ;;
     8) fall_back no-room - ;;
     10) fall_back pin-changed - ;;
+    11) fall_back checks - ;;
+    12) fall_back list-behind - ;;
     *) run_today ;;
 esac
 
 left=$((share - SECONDS))
 [ "$left" -gt 0 ] || fall_back time -
+left_ms=''
+! single || [ -z "$listed" ] || left_ms=$((left * 1000))
 start "$((left - 1)).5" ask
 finish
 status=-
@@ -264,6 +340,10 @@ IFS= read -r status 2>/dev/null < "$work/status" || :
 case "$rc" in
     0) emit "$work/out"; emit "$work/err" >&2; exit 0 ;;
     2) emit "$work/out"; emit "$work/err" >&2; exit 2 ;;
+    6)
+        emit "$work/out" >&2; emit "$work/err" >&2
+        printf 'himmel phase entry: the check ended with code %s\n' "$status" >&2
+        record_end "$status" ;;
     3) fall_back broken-answer "$status" ;;
     4) fall_back report "$status" ;;
     *) fall_back status "$status" ;;
