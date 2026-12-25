@@ -1630,7 +1630,8 @@ for label, how in (("saved by a new file", "rename"), ("saved in place", "inplac
     held = [clip.read_bytes() if clip.exists() else b""] + kept(clip) + [p.read_bytes() for p in (root / "state").rglob("*") if p.is_file()]
     check(f"repair: a note {label} in the last moment is not lost", SAVED.encode("utf-8") in held)
 
-for label, fetched in (("a second fence left open after a closed one", "```\nx\n```\n\nwords\n\n```\n\n" + SCRIPT),):
+for label, fetched in (("a second fence left open after a closed one", "```\nx\n```\n\nwords\n\n```\n\n" + SCRIPT),
+        ("a shorter fence inside a longer open one", "````\n```\n\n" + SCRIPT)):
     text = repair_note(fetched)
     check(f"in doubt: {label} stays", strip_text(fetched) == fetched)
 
@@ -1665,7 +1666,8 @@ try:
     rc, out = repair(clip)
 finally:
     mod.os.link = real_link
-check("repair: a filesystem without hard links is still repaired", rc == 0 and SCRIPT not in clip.read_text(encoding="utf-8"))
+check("repair: a filesystem without hard links is left untouched and reported",
+      rc == 4 and "hard links" in out and clip.read_bytes() == original.encode("utf-8"))
 
 
 def recreated(src, dst):
@@ -1705,8 +1707,44 @@ repair(clip)
 run = sorted((root / "state" / "clip-backups").glob("*"))[0]
 clip.unlink()
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    rc = restore(run, clip.parent.parent)
+check("restore: a note deleted since the run stays gone", rc == 4 and not clip.exists())
+
+root, clip = repair_case(original)
+clip.chmod(0o640)
+repair(clip)
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+manifest = json.loads((run / "manifest.json").read_text())
+manifest["notes"][0].pop("done", None)
+(run / "manifest.json").write_text(json.dumps(manifest))
+clip.unlink()
+clip.with_name("n.md.kept-lost").write_bytes(original.encode("utf-8"))
+mask = os.umask(0o022)
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     restore(run, clip.parent.parent)
-check("restore: a note that is missing comes back", clip.exists() and clip.read_bytes() == original.encode("utf-8"))
+os.umask(mask)
+check("restore: a note lost in the middle of a write comes back with its permissions",
+      clip.exists() and clip.read_bytes() == original.encode("utf-8") and clip.stat().st_mode & 0o777 == 0o640)
+
+root, clip = repair_case(original)
+repair(clip)
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+
+
+def other_disk(src, dst):
+    if "replaced-by-restore" in str(dst):
+        raise OSError("made-up other filesystem")
+    real_rename(src, dst)
+
+
+mod.os.replace = other_disk
+said = io.StringIO()
+try:
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        restore(run, clip.parent.parent)
+finally:
+    mod.os.replace = real_rename
+check("restore: the replaced file left beside the note is named", "n.md.kept-" in said.getvalue())
 
 root, clip = repair_case(original)
 repair(clip)
