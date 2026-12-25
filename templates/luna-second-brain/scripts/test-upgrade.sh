@@ -1759,5 +1759,63 @@ run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
 assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
 
+T85_REPO="$(cd "$HERE/../../.." 2>/dev/null && pwd)"
+T85_PS1S=(
+    "scripts/setup.ps1"
+    "scripts/upgrade.ps1"
+    "scripts/test-upgrade.ps1"
+    "scripts/test-vault-git.ps1"
+    "scripts/test-vault-sweeper.ps1"
+    "scripts/vault-autosync.ps1"
+    "scripts/Test-SalusOverlay.ps1"
+    "scripts/lib/Salus-Overlay.ps1"
+)
+if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
+    T="$TMP/t85-tmpl"; V="$TMP/t85-vault"; make_template "$T" "1.0.0"
+    mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
+    for p in "${T85_PS1S[@]}"; do
+        git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/$p" > "$V/$p"
+    done
+    git -C "$T85_REPO" show "d82892d2d9:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1"
+    "$PY" -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(p,"wb").write(d)' "$V/scripts/upgrade.ps1"
+    git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed
+    out=$(run_upgrade --dry-run --plan-paths 2>&1); rc=$?
+    assert_eq "T85 dry-run rc" "0" "$rc"
+    for p in "${T85_PS1S[@]}"; do
+        case "$out" in *"PLAN-PATH	REMOVE	$p"*) pass "T85 dry-run plans removal of $p" ;; *) fail "T85 dry-run plans removal of $p" "got: $out" ;; esac
+        if [ -f "$V/$p" ]; then pass "T85 dry-run leaves $p on disk"; else fail "T85 dry-run leaves $p on disk" "missing"; fi
+    done
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T85 upgrade rc" "0" "$rc"
+    for p in "${T85_PS1S[@]}"; do
+        if [ ! -e "$V/$p" ]; then pass "T85 upgrade removes unmodified $p"; else fail "T85 upgrade removes unmodified $p" "still present"; fi
+    done
+    assert_eq "T85 git ls-files scripts/*.ps1 empty after upgrade" "" "$(git -C "$V" ls-files 'scripts/*.ps1')"
+
+    T="$TMP/t85b-tmpl"; V="$TMP/t85b-vault"; make_template "$T" "1.0.0"
+    mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
+    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1"
+    printf '\n# local edit\n' >> "$V/scripts/setup.ps1"
+    t85_edited_sha="$(sha_of "$V/scripts/setup.ps1")"
+    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-upgrade.ps1" > "$V/scripts/test-upgrade.ps1"
+    printf 'keep target\n' > "$V/keep-target.md"
+    ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
+    printf 'custom script\n' > "$V/scripts/custom.ps1"
+    t85_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
+    git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T85b mixed retired upgrade rc" "0" "$rc"
+    if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T85b removes unmodified retired script"; else fail "T85b removes unmodified retired script" "still present"; fi
+    assert_eq "T85b keeps modified retired script byte-identical" "$t85_edited_sha" "$(sha_of "$V/scripts/setup.ps1")"
+    case "$out" in *"REPORT"*"scripts/setup.ps1"*"local edits — kept"*) pass "T85b names modified retired script as kept" ;; *) fail "T85b names modified retired script as kept" "got: $out" ;; esac
+    if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T85b keeps symlink retired script and target"; else fail "T85b keeps symlink retired script and target" "removed"; fi
+    case "$out" in *"REPORT"*"scripts/upgrade.ps1"*"not a regular file — kept"*) pass "T85b names symlink retired script as kept" ;; *) fail "T85b names symlink retired script as kept" "got: $out" ;; esac
+    assert_eq "T85b leaves non-retired custom ps1 untouched" "$t85_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
+elif [ -d "$T85_REPO/templates/luna-second-brain" ]; then
+    fail "T85 himmel history for retired ps1 scripts reachable" "commit cf569dc176 missing"
+else
+    echo "SKIP T85 — himmel repo history not reachable from $HERE"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

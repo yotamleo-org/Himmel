@@ -608,7 +608,7 @@ PY
     fi
 fi
 
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 declare -a PLAN
 declare -a PLAN_PATHS
@@ -617,6 +617,116 @@ plan_row() {
     printf -v row '%-13s%s%s' "$1" "$2" "${3:-}"
     PLAN+=("$row")
     PLAN_PATHS+=("$1"$'\t'"$2")
+}
+
+RETIRED_PS1_FILES=(
+    "scripts/setup.ps1"
+    "scripts/upgrade.ps1"
+    "scripts/test-upgrade.ps1"
+    "scripts/test-vault-git.ps1"
+    "scripts/test-vault-sweeper.ps1"
+    "scripts/vault-autosync.ps1"
+    "scripts/Test-SalusOverlay.ps1"
+    "scripts/lib/Salus-Overlay.ps1"
+)
+
+retired_matches_shipped() {
+    local rel="$1" dst="$2"
+    "$PYTHON" - "$rel" "$dst" <<'PY'
+import hashlib, sys
+
+rel, dst = sys.argv[1], sys.argv[2]
+SHIPPED = {
+    "scripts/Test-SalusOverlay.ps1": {
+        "5e2b74118ed8f170c9ea5668b0a3c974f3c29be8b755bcf505b9828c9a80490d",
+        "58ee07a05fc5c35d19eb410e68649e3e5eef0aaa42b341c453c0e28c01550e40",
+        "763aff02e11ac77d9cf666f6f37b47ac00c59da043de2490b94c8b3e8e6a053c",
+        "afe08c62a8cb99652ca82f73dbe61997d1f85f74a19c576d2c646596dfd497c5",
+        "7c7381b9c572b2630618906bf42e0911ddacc5a35b3a051dbcd5021d17a8e7f1",
+    },
+    "scripts/lib/Salus-Overlay.ps1": {
+        "7ab6a4d7148e6f25129dd7c42ab55394ed48d797595624c8704dd2dc01e37779",
+        "a2170b35b2074e1454c8b5b212779434ccb3088769d200ca48f3dd9baf99c57a",
+        "8bdc9997316278163b9095ca45031de089c4ebf9154d7becc54f3860ef59f635",
+        "1de8928a3bcb377e9b285e8a7cd39a5f44f8fa4520ee46c2bd001f62d1db14f5",
+    },
+    "scripts/setup.ps1": {
+        "250c7d6f2156503d2b7832b7673a94a64c325364c04ae0eeb84835f9046190eb",
+        "0395b92d3e031f8ecfd57ef01b4c0ac9582404b2d329cef8c4e23710cd63fa8f",
+        "b5878450697aa2b737897a16b111b5c3a96a4e5ddf69957261defa30142e563e",
+        "7c459224d1fa6a6d23277e82ca1de9959c70dd555be18dd1231fa4012966e69c",
+        "0e09f509c2bb2d1ce78a9efe9ded106decc1ab6522fbec99dd63cf199ae2e706",
+        "3c86ab59b9100440748c0e14b30ab407718cbb47153410891bfd8ca7e196da59",
+        "82d5f4244b687ee2b56410e72281979a286327d9ade93190225dde0f1e8bb814",
+        "43bf421faf4a451e0fe2db5b5e30c317d1e7cdd2fba6efb66e50e7a4b5d3a87d",
+        "58f2bb0f2ae42ba575ee4731ffe836fca5b94510eb286567a77538d91c76fd6e",
+        "2970f9084918106fcc158215ec55aab39e5f12358bd78d4ec3e7c58b2b1f6fec",
+        "ffd46941ffe75c2ab580482bbe805be0d981ef863bf8eb624c932b3c70205b4a",
+    },
+    "scripts/test-upgrade.ps1": {
+        "3730268b6781631c5ebdf10f786e7a7241b9e7c0868c0a134d12bcf8f57656d3",
+        "537e2e278f2f1377a40a5e8b9f8592a0d52692533b8e9da5c4aea3423cb326c5",
+        "0deb3831f0d67288221f9efa3b26347f90dd6a581e12a3fe4ac42dbae9acaef5",
+        "1936762346e298248466f19282a77f23006b10f6ba9fb2d31ed3db2410abd4de",
+        "8fe2e6faf62fb9965ef1e409a2fccbf6b625c02d0ba4829d28d9c4ca06f9cbc0",
+        "60475cab9453d3eca58ecf8748c5bd3c0f6eba3b23aa44a1c04a0178ec3801ec",
+    },
+    "scripts/test-vault-git.ps1": {
+        "65ccab476b3b748736ee832db02d8e326bd024b7eac7cb95952ba549a2693b3a",
+        "b58e136a5f38555c70176a9e4729b2f33baae3b162e3b869fd70084d16965da7",
+        "830de10930ccde3bb6ef69b539a6b18af010a3611bb88b1623b77fa850601de0",
+        "20d6a3e6cea3e2b79c0a4f1b5eaf3b24e09f6322badb83baea4c8ab9a76a1720",
+        "fd22e9eeaeaeecf37fe986742ae9eeb1d18a7e3dc10e033fd46aadc196d697b0",
+        "01c4a93979ae0f8013c4510fc44253e36aca24690128e55c1653d2e9a906f9bf",
+    },
+    "scripts/test-vault-sweeper.ps1": {
+        "9e6d7f16130b786e2d4c9dab69325d2337950da07094cf03e29f84d8a0077a85",
+        "f507ecf2df9e13f43f9c3ed8f9afb4654f902132b46fbf463c2d0c00b29cb666",
+    },
+    "scripts/upgrade.ps1": {
+        "56a994f463a18ec97e6cc85d98ec12fec6fd061fba47ae0dc5bf2890bc583f23",
+        "4d0cd06ed2131a5477f91ccf0858d0a6677e647896b2f1f4f1a6c89cf9c0a539",
+        "3a74dec32d42c5ceaa73b2b26cc82de1e064261c882461aede333014aacc80a4",
+        "49fd6c3141273a97b53dbe261155dff92b917a94027c0db67c8b4defdd6925e7",
+    },
+    "scripts/vault-autosync.ps1": {
+        "5e2a14e042f759c269773b0cf9107ecfff8a947294e66ba34a66a583c82e4bd0",
+        "1378b7c7be9c89623e807b1699e08a485cde055511f1b939d82c7bc576b10cf5",
+        "22506ad59270d0bc82c517737ab821d055a811a9a5f9f2e76f69b086c54c24f1",
+        "ab4245c19dec952e5c8af35d5dfd5775297349c33d20230ec95e67875b423949",
+        "5f864da794f901249584cc2f9f67c320a8ac02c9fd842adee18c0b89d35702dc",
+        "f753e23b7b002b9a8a0c2fc956b04be9fbbe4a8c865c5736a01c9ee2bb13bba0",
+    },
+}
+allowed = SHIPPED.get(rel)
+if not allowed:
+    sys.exit(1)
+try:
+    with open(dst, "rb") as fh:
+        raw = fh.read()
+except OSError:
+    sys.exit(1)
+h_raw = hashlib.sha256(raw).hexdigest()
+h_lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+sys.exit(0 if (h_raw in allowed or h_lf in allowed) else 1)
+PY
+}
+
+remove_retired_file() {
+    local rel="$1" dst="$2"
+    if git -C "$VAULT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+        && git -C "$VAULT_DIR" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
+        if git -C "$VAULT_DIR" rm -q -- "$rel" 2>/dev/null; then
+            return 0
+        fi
+        echo "  WARN: could not remove tracked retired file $rel (left as-is)" >&2
+        return 1
+    fi
+    if rm -f -- "$dst" 2>/dev/null && [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+        return 0
+    fi
+    echo "  WARN: could not remove retired file $rel (left as-is)" >&2
+    return 1
 }
 
 CLAUDE_MERGE_RESULT=""
@@ -934,6 +1044,24 @@ process() {
         done < <(find "$GH_SYNC_SRC" -type f 2>/dev/null)
     fi
 
+    for rel in "${RETIRED_PS1_FILES[@]}"; do
+        dst="$VAULT_DIR/$rel"
+        if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+            continue
+        fi
+        if [ -L "$dst" ] || [ ! -f "$dst" ]; then
+            plan_row REPORT "$rel" " (retired Windows script is not a regular file — kept)"
+            n_report=$((n_report+1))
+        elif retired_matches_shipped "$rel" "$dst"; then
+            plan_row REMOVE "$rel" " (retired Windows script)"
+            n_remove=$((n_remove+1))
+            [ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
+        else
+            plan_row REPORT "$rel" " (retired Windows script has local edits — kept)"
+            n_report=$((n_report+1))
+        fi
+    done
+
     claude_threeway "$execute"
     case "$CLAUDE_MERGE_RESULT" in
         copied)   plan_row WRITE-NEW _CLAUDE.md; n_threeway=$((n_threeway+1)) ;;
@@ -948,7 +1076,7 @@ process 0
 if [ "${#PLAN[@]}" -eq 0 ]; then
     echo "No template-owned files differ — vault content is current. Writing version stamp."
 else
-    echo "Plan ($((n_write)) write, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
+    echo "Plan ($((n_write)) write, $n_remove remove, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
     printf '  %s\n' "${PLAN[@]}"
     [ "$PLAN_PATHS_OUT" = 1 ] && printf 'PLAN-PATH\t%s\n' "${PLAN_PATHS[@]}"
 fi
@@ -983,7 +1111,8 @@ if [ -z "$KEPT_FILE" ] || [ ! -e "$KEPT_FILE" ]; then
     exit 2
 fi
 PLAN=()
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+PLAN_PATHS=()
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 CLAUDE_MERGE_RESULT=""
 process 1
