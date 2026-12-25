@@ -84,11 +84,11 @@ folds the rest into one compact note.
   check. Areas with 20 or more changes get a line; the rest are one
   "Everything else" line.
 - A subject with no scope has no area to map, so it keeps the older
-  Added, Fixed, Changed and Other buckets. An unscoped `feat`, `fix` or
+  Added, Fixed and Other buckets. An unscoped `feat`, `fix` or
   non-conventional subject that fails the jargon check goes to Under the hood,
-  and so does an unscoped `docs`, `refactor`, `test`, `ci`, `build`, `perf` or
-  `style` subject or a Dependabot `chore(deps)::` line. An unscoped `chore`
-  line is the one exception: it still prints under Changed with its prefix.
+  and so does every unscoped `chore`, `docs`, `refactor`, `test`, `ci`,
+  `build`, `perf` or `style` subject. A breaking one (`chore!:`) stays under
+  Other unless it fails the jargon check.
 - The wording of each line is bounded by the commit subject. A subject that
   states no user benefit gives a headline that states none; the `## User
   summary` is how a commit adds one.

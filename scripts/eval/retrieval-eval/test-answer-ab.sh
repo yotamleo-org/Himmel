@@ -416,6 +416,28 @@ eq "reply evidence is capped at 4000 characters but the full named answer is sco
 r = json.loads(open(sys.argv[1]).readline())
 print(r.get("result") == "X" * 4000 and r.get("file_hit") is True and r["named"] == ["docs/lock.md"])' "$W/out-long/results.jsonl")"
 
+cat > "$W/qmdown" <<'EOF'
+#!/usr/bin/env python3
+import json, os, sys
+a = json.load(sys.stdin)
+log = os.path.join(os.environ["STUB_DIR"], "qmd-own-%s.log" % os.environ["QMD_URL"])
+open(log, "a").write(json.dumps(a) + "\n")
+own = ["scripts/eval/retrieval-eval/n%d.md" % i for i in range(a["limit"])]
+files = own if os.environ["QMD_URL"] == "limit" else own[:1] + ["docs/f%d.md" % i for i in range(a["limit"] - 1)]
+print(json.dumps([{"file": "qmd://himmel/" + f, "snippet": "x"} for f in files]))
+EOF
+chmod +x "$W/qmdown"
+repeat_run() {
+    QMD_URL="$1" RETRIEVAL_EVAL_QMD_CMD="$W/qmdown" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-$1" --arms fused-cached --model claude-sonnet-5-5 --pool 1 --n 1 --retrieval-timeout 5 --no-ledger > "$W/$1.txt" 2>&1
+}
+row() { python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(eval(sys.argv[2]))' "$W/out-$1/results.jsonl" "$2"; }
+sent() { wc -l < "$W/qmd-own-$1.log" | tr -d ' '; }
+repeat_run repeat
+eq "the fused route counts every qmd request it sent, the repeat too" "2 2 0" "$(sent repeat) $(row repeat 'r["qmd_calls"]') $(row repeat 'r["route_failed"]')"
+repeat_run limit
+eq "one question sends at most 3 qmd requests and the route call fails once" "3 3 1" "$(sent limit) $(row limit 'r["qmd_calls"]') $(row limit 'r["route_failed"]')"
+eq "the refusal names the answer run's own limit" "not sent: answer-ab limit of 3 qmd requests per question reached" "$(row limit 'r["tool_trace"][0]["failure"]')"
+
 cat > "$W/qmd-trace" <<'EOF'
 #!/usr/bin/env bash
 in="$(cat)"

@@ -12,8 +12,12 @@ const LIB = path.join(__dirname, '..', 'lib');
 const BIN = path.join(__dirname, '..', 'bin.js');
 const LABEL = 'com.himmel.telegram-bridge';
 
+const made = [];
+test.after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
+
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-persist-'));
+  made.push(dir);
   const s = {
     dir,
     home: path.join(dir, 'home'),
@@ -38,6 +42,7 @@ function sandbox() {
     HIMMELCTL_LAUNCH_AGENTS_DIR: s.agents,
     HIMMELCTL_SYSTEMD_USER_UNIT_DIR: s.units,
     HIMMEL_LUNA_CONFIG_PATH: s.config,
+    HIMMEL_CONFIG_AUDIT_ENV_FILE: path.join(dir, 'fixture.env'),
     STUB_LOG: s.log,
     STUB_LOADED: s.loaded,
   });
