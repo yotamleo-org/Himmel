@@ -10,7 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/py-armor.sh"
 
 THRESHOLD_DEFAULT=90
-THRESHOLD="${RESUME_SLOT_THRESHOLD:-$THRESHOLD_DEFAULT}"
+WEEK_THRESHOLD_DEFAULT=100
+THRESHOLD="${RESUME_SLOT_THRESHOLD:-}"
 THRESHOLD_FROM_ENV=1
 BUFFER_MIN=4
 CACHE_PATH="/tmp/claude/statusline-usage-cache.json"
@@ -27,10 +28,11 @@ Reads the claude-statusline usage cache and prints the best relaunch slot:
 ASAP (now + buffer) when the bank has headroom, else the latest reset of any
 exhausted window. Default emit: HH:MM 24h local.
 
-Threshold must be 0-100; default 90. Override with RESUME_SLOT_THRESHOLD in the
-environment (an explicit --threshold wins; a non-numeric or out-of-range env
-value falls back to 90). The auto-arm watchdog's AUTO_ARM_THRESHOLD is a
-SEPARATE wall — raising one does not raise the other.
+Threshold must be 0-100; default 90 for the five-hour window and 100 for the
+week. RESUME_SLOT_THRESHOLD in the environment or --threshold sets both (the
+flag wins; a non-numeric or out-of-range env value falls back to the defaults).
+The auto-arm watchdog's AUTO_ARM_THRESHOLD is a SEPARATE wall — raising one
+does not raise the other.
 EOF
 }
 
@@ -66,11 +68,13 @@ esac
 if ! [[ "$THRESHOLD" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
    || ! awk -v t="$THRESHOLD" 'BEGIN { exit !(t >= 0 && t <= 100) }'; then
     if [ "$THRESHOLD_FROM_ENV" -eq 1 ]; then
-        THRESHOLD="$THRESHOLD_DEFAULT"
+        THRESHOLD=""
     else
         echo "ERR resume-slot: --threshold must be a number in 0-100, got: $THRESHOLD" >&2; exit 1
     fi
 fi
+WEEK_THRESHOLD="${THRESHOLD:-$WEEK_THRESHOLD_DEFAULT}"
+THRESHOLD="${THRESHOLD:-$THRESHOLD_DEFAULT}"
 if ! [[ "$BUFFER_MIN" =~ ^[0-9]+$ ]]; then
     echo "ERR resume-slot: --buffer-min must be a non-negative integer, got: $BUFFER_MIN" >&2; exit 1
 fi
@@ -109,12 +113,12 @@ if usage_cache_account_mismatch "$CACHE_PATH"; then
 fi
 
 set +e
-py_armor_capture - "$CACHE_PATH" "$THRESHOLD" "$BUFFER_MIN" "$EMIT" <<'PY'
+py_armor_capture - "$CACHE_PATH" "$THRESHOLD" "$WEEK_THRESHOLD" "$BUFFER_MIN" "$EMIT" <<'PY'
 import json, sys, time
 from datetime import datetime, timezone
 
-cache_path, threshold_s, buffer_s, emit = sys.argv[1:5]
-threshold = float(threshold_s)
+cache_path, threshold_s, week_s, buffer_s, emit = sys.argv[1:6]
+limits = {"five_hour": float(threshold_s), "seven_day": float(week_s)}
 buffer_min = int(buffer_s)
 
 def die(msg):
@@ -174,7 +178,7 @@ def util(window):
 
 exhausted = []
 for w in windows:
-    if util(w) >= threshold:
+    if util(w) >= limits[w]:
         e = reset_epoch(w)
         # Exhausted but no known reset -> we cannot pick a safe wait time, and
         # scheduling ASAP would relaunch straight into a stalled window. Fail
@@ -196,15 +200,15 @@ asap = now + buffer_min * 60
 NEAR_WALL_PCT = 85.0
 if not exhausted:
     target = asap
-    detail = ", ".join(f"{w.replace('_','-')}={util(w):.0f}%" for w in windows)
-    reason = f"bank free ({detail} < {threshold:.0f}%) -> ASAP (+{buffer_min}m)"
+    detail = ", ".join(f"{w.replace('_','-')}={util(w):.0f}% < {limits[w]:.0f}%" for w in windows)
+    reason = f"bank free ({detail}) -> ASAP (+{buffer_min}m)"
     for w in windows:
-        if util(w) >= NEAR_WALL_PCT:
+        if util(w) >= NEAR_WALL_PCT and not (w == "seven_day" and limits[w] >= 100):
             e = reset_epoch(w)
             when = (datetime.fromtimestamp(e).astimezone().strftime("%Y-%m-%d %H:%M %Z")
                     if e is not None else "unknown")
             sys.stderr.write(
-                f"WARN resume-slot: {w.replace('_','-')}={util(w):.0f}% is under the {threshold:.0f}% "
+                f"WARN resume-slot: {w.replace('_','-')}={util(w):.0f}% is under the {limits[w]:.0f}% "
                 f"threshold but near the wall -- arming ASAP into a nearly exhausted bank "
                 f"(resets {when}); pass --time HH:MM to park past the reset if that is not intended\n")
 else:
@@ -216,8 +220,8 @@ else:
         target = asap
         reason = f"exhausted {w.replace('_','-')} reset already passed -> ASAP (+{buffer_min}m)"
     else:
-        names = ", ".join(f"{ww.replace('_','-')}={util(ww):.0f}%" for ww, _ in exhausted)
-        reason = f"exhausted ({names} >= {threshold:.0f}%) -> wait for {w.replace('_','-')} reset"
+        names = ", ".join(f"{ww.replace('_','-')}={util(ww):.0f}% >= {limits[ww]:.0f}%" for ww, _ in exhausted)
+        reason = f"exhausted ({names}) -> wait for {w.replace('_','-')} reset"
 
 target = int(round(target))
 local = datetime.fromtimestamp(target).astimezone()

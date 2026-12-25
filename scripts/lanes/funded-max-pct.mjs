@@ -1,9 +1,9 @@
 // scripts/lanes/funded-max-pct.mjs
 // The ONE refuse/funded threshold for the codex weekly bank, shared by
 // usage-status.ts (funded verdict) and the dispatch preflight.
-// The default is 99, the same as the other banks: the weekly quota is used to
-// the end. A run that dies on the empty bank exits non-zero, so the review
-// records no result for it.
+// The default is 100, the same for every bank: the weekly quota is used to
+// the end, and a full reading counts as spent. A run that dies on the empty
+// bank exits non-zero, so the review records no result for it.
 // Extracted so the clamp is unit-testable: usage-status.ts is a
 // bun-run CLI with import-time side effects, so it cannot be imported in a test.
 //
@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { policyConfigPath } from '../lib/policy-home.cjs';
 
-export const DEFAULT_FUNDED_MAX_PCT = 99;
+export const DEFAULT_FUNDED_MAX_PCT = 100;
 
 export function parseFundedMaxPct(raw, fallback = DEFAULT_FUNDED_MAX_PCT) {
   const text = String(raw ?? "").trim();
@@ -40,7 +40,7 @@ export function resolveFundedMaxPct(env) {
     ?? DEFAULT_FUNDED_MAX_PCT;
 }
 
-export const OTHER_BANK_FUNDED_MAX_PCT = 99;
+export const OTHER_BANK_FUNDED_MAX_PCT = DEFAULT_FUNDED_MAX_PCT;
 
 export function fundedMaxPctForBank(bank, env) {
   return bank === 'codex'

@@ -136,7 +136,7 @@ An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model
 
 ### Codex spent limit
 
-The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `99`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `99`.
+The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `100`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `100`.
 
 ### Install answers
 
@@ -1043,17 +1043,18 @@ default subset:
 | `ARM_DUP_OK` / `QUEUE_LOCK_TAKEOVER` | unset | shell | override cross-machine duplicate-arm / fresh-queue-lock refusals |
 | `HIMMEL_HEADROOM_PROXY` | OFF | env | route the armed relaunch through a local headroom API proxy |
 | `AUTO_ARM_DISABLE` / `AUTO_ARM_SUBAGENT_DISABLE` | OFF (watchdogs armed) | shell | kill switches for the cap watchdogs (`scripts/hooks/auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`) |
-| `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_MAX_ARM_FAILURES`, `AUTO_ARM_STALE_*`, `AUTO_ARM_BIN`) | 90% (60s, …) | env | watchdog tuning — **usage budget wall 1**, see below |
-| `RESUME_SLOT_THRESHOLD` | 90% | env | **usage budget wall 2**: utilization at/above which `--time smart` treats a window as exhausted (`scripts/handover/resume-slot.sh`) — an explicit `--threshold` still wins; must be 0-100, and a non-numeric or out-of-range value falls back to 90 silently (a `970` typo would otherwise read every window as headroom) |
+| `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_MAX_ARM_FAILURES`, `AUTO_ARM_STALE_*`, `AUTO_ARM_BIN`) | 90% five-hour, 100% week (60s, …) | env | watchdog tuning — **usage budget wall 1**, see below |
+| `RESUME_SLOT_THRESHOLD` | 90% five-hour, 100% week | env | **usage budget wall 2**: utilization at/above which `--time smart` treats a window as exhausted (`scripts/handover/resume-slot.sh`) — an explicit `--threshold` still wins; must be 0-100, and a non-numeric or out-of-range value falls back to those defaults silently (a `970` typo would otherwise read every window as headroom) |
 | `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
-**The two usage budget walls are INDEPENDENT**. Both default to 90% and
-both must be raised to move the effective wall:
+**The two usage budget walls are INDEPENDENT**. Each defaults to 90% for the
+five-hour window and 100% for the week; a set value applies to both windows of
+its own wall only:
 
 - `AUTO_ARM_THRESHOLD` decides **when the watchdog trips** — the utilization at
   which `auto-arm-on-cap.sh` writes a snapshot and arms a resume. Must be
-  0-100; a non-numeric or out-of-range value falls back to 90 silently (a `970`
+  0-100; a non-numeric or out-of-range value falls back to the defaults silently (a `970`
   typo would otherwise never be crossed and the watchdog would never trip).
 - `RESUME_SLOT_THRESHOLD` decides **where that resume is parked** —
   `resume-slot.sh` (the `--time smart` resolver, used by the armed watchdog,
@@ -1062,7 +1063,7 @@ both must be raised to move the effective wall:
   ASAP.
 
 Raising only the first still parks the resume at the window reset; raising only
-the second still trips the watchdog at 90%. Both are **process env** — a value
+the second still trips the watchdog at its own defaults. Both are **process env** — a value
 written only into `.env` is not read (`load-dotenv.sh` bridges neither).
 
 **Lanes & delegation**

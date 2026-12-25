@@ -118,12 +118,12 @@ assert_grep "tier is null (hook exposes no tier)" '"tier":null' "$L"
 
 echo "Test T7b: seven_day binding window maps to weekly"
 S="$TMP/s7b"; mkdir -p "$S"
-C="$TMP/c7b.json"; write_cache "$C" 14 95 "2026-06-10T13:30:00+00:00"
+C="$TMP/c7b.json"; write_cache "$C" 14 100 "2026-06-10T13:30:00+00:00"
 L="$TMP/ledger7b.jsonl"
 run_hook "$S" "$C" "$L"
 assert_rc "seven_day trip exits 2" 2 $?
 assert_grep "window mapped seven_day -> weekly" '"window":"weekly"' "$L"
-assert_grep "used_pct is seven_day utilization (95)" '"used_pct":95' "$L"
+assert_grep "used_pct is seven_day utilization (100)" '"used_pct":100' "$L"
 
 echo "Test T25: threshold trip with NO resets_at → reset_at null, never 'unknown'/'bucket'"
 S="$TMP/s25"; mkdir -p "$S"

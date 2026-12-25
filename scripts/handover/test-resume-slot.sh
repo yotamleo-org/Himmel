@@ -66,7 +66,7 @@ match=$(python3 -c 'import sys,datetime; want=int(datetime.datetime.fromisoforma
 assert_true "T2 epoch == five_hour reset" "$match"
 
 SEVEN_RESET=$(iso_in 200000)
-mk_cache "$TMP/both.json" 99.0 "$(iso_in 9000)" 95.0 "$SEVEN_RESET"
+mk_cache "$TMP/both.json" 99.0 "$(iso_in 9000)" 100.0 "$SEVEN_RESET"
 out=$(bash "$SLOT" --cache "$TMP/both.json" --max-age 0 --emit reason 2>&1); rc=$?
 assert_rc "T3 both-exhausted exits 0" 0 "$rc"
 assert_contains "T3 waits for the latest (seven-day) reset" "wait for seven-day reset" "$out"
@@ -111,7 +111,7 @@ err=$(bash "$SLOT" --cache "$TMP/empty.json" --max-age 0 --emit epoch 2>&1); rc=
 assert_rc "T11 schema-empty cache exits 2" 2 "$rc"
 assert_contains "T11 surfaces schema mismatch" "schema mismatch" "$err"
 
-mk_cache "$TMP/sevenonly.json" 10.0 "$(iso_in 9000)" 97.0 "$(iso_in 200000)"
+mk_cache "$TMP/sevenonly.json" 10.0 "$(iso_in 9000)" 100.0 "$(iso_in 200000)"
 out=$(bash "$SLOT" --cache "$TMP/sevenonly.json" --max-age 0 --emit reason 2>&1)
 assert_contains "T12 single seven_day exhausted waits for its reset" "wait for seven-day reset" "$out"
 
@@ -156,14 +156,14 @@ assert_rc "T15 null both-windows util exits 2" 2 "$rc"
 assert_contains "T15 surfaces null-utilization reason" "utilization is null" "$err"
 
 SEVEN_EPOCH=$((NOW + 200000))
-mk_cache "$TMP/epoch.json" 10.0 "$((NOW + 9000))" 95.0 "$SEVEN_EPOCH"
+mk_cache "$TMP/epoch.json" 10.0 "$((NOW + 9000))" 100.0 "$SEVEN_EPOCH"
 out=$(bash "$SLOT" --cache "$TMP/epoch.json" --max-age 0 --emit all 2>&1); rc=$?
 assert_rc "T16 epoch resets_at exits 0" 0 "$rc"
 assert_contains "T16 waits for seven-day reset" "wait for seven-day reset" "$out"
 ep=$(printf '%s' "$out" | cut -f1)
 match=$(python3 -c 'import sys; print(1 if abs(int(sys.argv[1])-int(sys.argv[2]))<=1 else 0)' "$ep" "$SEVEN_EPOCH")
 assert_true "T16 epoch == seven_day epoch reset" "$match"
-printf '{"five_hour":{"utilization":10.0,"resets_at":%s},"seven_day":{"utilization":95.0,"resets_at":%s},"account":"%s"}' \
+printf '{"five_hour":{"utilization":10.0,"resets_at":%s},"seven_day":{"utilization":100.0,"resets_at":%s},"account":"%s"}' \
     "$((NOW + 9000))" "$SEVEN_EPOCH" "$ACCT" > "$TMP/epochnum.json"
 out=$(bash "$SLOT" --cache "$TMP/epochnum.json" --max-age 0 --emit reason 2>&1); rc=$?
 assert_rc "T16b numeric resets_at exits 0" 0 "$rc"
@@ -172,8 +172,17 @@ assert_contains "T16b waits for seven-day reset" "wait for seven-day reset" "$ou
 mk_cache "$TMP/at95.json" 10.0 "$(iso_in 9000)" 95.0 "$(iso_in 200000)"
 out=$(bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1); rc=$?
 assert_rc "T17 default threshold exits 0" 0 "$rc"
-assert_contains "T17 default (90) treats 95% as exhausted" "wait for seven-day reset" "$out"
-assert_contains "T17 default threshold is 90 in the reason" ">= 90%" "$out"
+assert_contains "T17 the default leaves a 95% week free" "seven-day=95% < 100%" "$out"
+assert_contains "T17 the five-hour default stays 90" "five-hour=10% < 90%" "$out"
+mk_cache "$TMP/week99.json" 10.0 "$(iso_in 9000)" 99.0 "$(iso_in 200000)"
+out=$(bash "$SLOT" --cache "$TMP/week99.json" --max-age 0 --emit reason 2>&1)
+assert_contains "T17 a 99% week is free by default" "bank free" "$out"
+assert_not_contains "T17 a 99% week draws no near-wall WARN by default" "WARN resume-slot" "$out"
+mk_cache "$TMP/week100.json" 10.0 "$(iso_in 9000)" 100.0 "$(iso_in 200000)"
+out=$(bash "$SLOT" --cache "$TMP/week100.json" --max-age 0 --emit reason 2>&1)
+assert_contains "T17 a 100% week waits for its reset" "wait for seven-day reset" "$out"
+assert_contains "T17 the week default is 100 in the reason" "seven-day=100% >= 100%" "$out"
+mk_cache "$TMP/five95.json" 95.0 "$(iso_in 9000)" 10.0 "$(iso_in 200000)"
 
 out=$(RESUME_SLOT_THRESHOLD=97 bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1); rc=$?
 assert_rc "T17b env override exits 0" 0 "$rc"
@@ -190,15 +199,15 @@ assert_rc "T17d explicit --threshold exits 0" 0 "$rc"
 assert_contains "T17d explicit --threshold beats the env var" "wait for seven-day reset" "$out"
 assert_contains "T17d flag value (90) is the one applied" ">= 90%" "$out"
 
-err=$(RESUME_SLOT_THRESHOLD=ninetyseven bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17e-out"); rc=$?
+err=$(RESUME_SLOT_THRESHOLD=ninetyseven bash "$SLOT" --cache "$TMP/five95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17e-out"); rc=$?
 assert_rc "T17e non-numeric env exits 0 (no crash)" 0 "$rc"
 assert_contains "T17e non-numeric env falls back to 90" ">= 90%" "$(cat "$TMP/t17e-out")"
 assert_not_contains "T17e fallback is silent (no ERR line)" "ERR resume-slot" "$err"
-err=$(RESUME_SLOT_THRESHOLD=9..7 bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17f-out"); rc=$?
+err=$(RESUME_SLOT_THRESHOLD=9..7 bash "$SLOT" --cache "$TMP/five95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17f-out"); rc=$?
 assert_rc "T17f multi-dot env exits 0 (no crash)" 0 "$rc"
 assert_contains "T17f multi-dot env falls back to 90" ">= 90%" "$(cat "$TMP/t17f-out")"
 assert_not_contains "T17f fallback is silent (no ERR line)" "ERR resume-slot" "$err"
-err=$(RESUME_SLOT_THRESHOLD='' bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17g-out"); rc=$?
+err=$(RESUME_SLOT_THRESHOLD='' bash "$SLOT" --cache "$TMP/five95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t17g-out"); rc=$?
 assert_rc "T17g empty env exits 0 (no crash)" 0 "$rc"
 assert_contains "T17g empty env falls back to 90" ">= 90%" "$(cat "$TMP/t17g-out")"
 assert_not_contains "T17g fallback is silent (no ERR line)" "ERR resume-slot" "$err"
@@ -207,11 +216,13 @@ err=$(RESUME_SLOT_THRESHOLD=97 bash "$SLOT" --threshold abc --cache "$TMP/at95.j
 assert_rc "T17h bad --threshold flag still exits 1 under a valid env" 1 "$rc"
 assert_contains "T17h bad --threshold flag reports the value it rejected" "ERR resume-slot: --threshold must be a number in 0-100, got: abc" "$err"
 
-err=$(RESUME_SLOT_THRESHOLD=970 bash "$SLOT" --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t18-out"); rc=$?
+err=$(RESUME_SLOT_THRESHOLD=970 bash "$SLOT" --cache "$TMP/five95.json" --max-age 0 --emit reason 2>&1 >"$TMP/t18-out"); rc=$?
 assert_rc "T18 out-of-range env exits 0 (no crash)" 0 "$rc"
 assert_contains "T18 out-of-range env falls back to 90 (not treated as headroom)" ">= 90%" "$(cat "$TMP/t18-out")"
 assert_not_contains "T18 env fallback is silent (no ERR line)" "ERR resume-slot" "$err"
-assert_contains "T18 95% still parks at the reset under a 970 typo" "wait for seven-day reset" "$(cat "$TMP/t18-out")"
+assert_contains "T18 95% still parks at the reset under a 970 typo" "wait for five-hour reset" "$(cat "$TMP/t18-out")"
+out=$(RESUME_SLOT_THRESHOLD=970 bash "$SLOT" --cache "$TMP/week99.json" --max-age 0 --emit reason 2>&1)
+assert_contains "T18 the week falls back to 100 under a 970 typo" "seven-day=99% < 100%" "$out"
 
 err=$(bash "$SLOT" --threshold 101 --cache "$TMP/at95.json" --max-age 0 --emit reason 2>&1); rc=$?
 assert_rc "T18b --threshold 101 exits 1" 1 "$rc"

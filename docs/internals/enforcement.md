@@ -5483,7 +5483,7 @@ Fires on every tool call (matcher `*`), throttled to one real check per
 `stat()`). Reads the claude-statusline usage cache
 (`/tmp/claude/statusline-usage-cache.json`, the same source
 `resume-slot.sh` / `cap-reset-time.sh` consume). When any window's
-utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
+utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
