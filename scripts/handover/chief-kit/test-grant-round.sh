@@ -424,6 +424,7 @@ t3refuses() {
     t3b="$(snap_state)"
     rc=0; out=$(run 2>&1) || rc=$?
     check "$1" "$rc" 4
+    contains "$1: for that reason" "$out" "$3"
     check "$1: nothing changes" "$(snap_state)" "$t3b"
 }
 gh_json "$SHA_A"
@@ -444,18 +445,18 @@ check "13666 PR form: .size0 names the record" "$(cat "$state/$BRANCH.size0")" "
 reset_state 3
 t3wv qt3bad NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
 t3sign qt3bad 't3:a..b'
-t3refuses "13666 a signed T3 record with a malformed thread id refuses" qt3bad
+t3refuses "13666 a signed T3 record with a malformed thread id refuses" qt3bad 'does not parse'
 t3wv qt3empty NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
 t3sign qt3empty 't3:'
-t3refuses "13666 a signed T3 record with an empty thread id refuses" qt3empty
+t3refuses "13666 a signed T3 record with an empty thread id refuses" qt3empty 'does not parse'
 t3wv qt3mac NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
 sed 's|^writer-session: .*|writer-session: t3:other|' "$(t3f qt3mac)" > "$tmp/t3mac" && cp "$tmp/t3mac" "$(t3f qt3mac)"
-t3refuses "13666 a T3 record without a valid signature refuses" qt3mac
+t3refuses "13666 a T3 record without a valid signature refuses" qt3mac 'no signed write-verdict.sh record'
 t3wv qt3head NO-GO "$SHA_B" --pr 501 --branch "$BRANCH"
-t3refuses "13666 a T3 record for another head refuses" qt3head
+t3refuses "13666 a T3 record for another head refuses" qt3head 'no signed write-verdict.sh record'
 t3wv qt3lib NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
 mv "$tmp/np/scripts/lib/t3-thread-id.sh" "$tmp/t3lib.away" || { echo "FAIL: cannot move the thread-id library"; fails=$((fails+1)); }
-t3refuses "13666 an unreadable thread-id library refuses a T3 record" qt3lib
+t3refuses "13666 an unreadable thread-id library refuses a T3 record" qt3lib 'does not parse'
 mv "$tmp/t3lib.away" "$tmp/np/scripts/lib/t3-thread-id.sh"
 
 rb_arm() { reset_state "${1:-1}"; printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"; }

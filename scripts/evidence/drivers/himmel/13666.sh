@@ -26,7 +26,11 @@ head_sha=0123456789abcdef0123456789abcdef01234567
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"headRefName\":\"feat/x\",\"headRefOid\":\"$head_sha\",\"isCrossRepository\":false,\"state\":\"OPEN\"}'" > "$w/gh"
 chmod +x "$w/gh"
 scratch="/tmp/claude-$(id -u)"
-[ -d "$scratch" ] || mkdir -m 700 "$scratch" || { echo "setup: no scratch directory for the evidence"; exit 2; }
+mkdir -m 700 "$scratch" 2>/dev/null
+if ! { [ -d "$scratch" ] && [ ! -L "$scratch" ] && [ -O "$scratch" ]; }; then
+    echo "setup: the evidence scratch directory is not a directory of this user"
+    exit 2
+fi
 evd="$(mktemp -d "$scratch/ev-13666.XXXXXX")" || { echo "setup: no evidence directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w" "$evd"' EXIT
 printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- read the diff\n' > "$evd/ev.md"
