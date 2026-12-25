@@ -295,7 +295,7 @@ lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
 
-for n in 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+for n in 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
 other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
 
 ## Ticket coverage
@@ -334,6 +334,17 @@ sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
 other done84 128 "${KP}-84"
 commit whole85 "fix(x): [${KP}-85] shipped (#129)"
 commit revert85 "revert(x): [${KP}-85] withdraw it (#130)"
+commit whole86 "fix(x): [${KP}-86] shipped (#131)"
+commit slice86 "fix(x): [${KP}-86] a later slice (#132)
+
+## Ticket coverage
+
+- ${KP}-86 slice: done
+
+Completes ticket: no"
+commit inline87 "fix(x): [${KP}-87] a first slice (#133)
+
+Ticket: ${KP}-87. completes-ticket: no"
 own="$(run --top 40)" || fail "the own-work run failed"
 line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
 cited() { printf '# close-track\tCITED-DONE\t%s\t' "$1"; }
@@ -360,6 +371,8 @@ has "I26 a later done after a Remaining: line is cited-done" "$own" "$(cited ${K
 lacks "I26 a revert is not own work" "$own" "$(line ${KP}-83)"
 has "I26 a reverted ticket's row says so" "$own" "$(cited ${KP}-83)last merge is a revert, check before closing"
 lacks "I26 a revert(scope) title is not own work" "$own" "$(line ${KP}-85)"
+has "I26 a later merge that says it is not complete ends own work, coverage done or not" "$own" "$(cited ${KP}-86)its own merge says it is not complete, check before closing"
+has "I26 a verdict inside a sentence is read" "$own" "$(cited ${KP}-87)its own merge says it is not complete, check before closing"
 has "I26 the merged-not-closed row names the last own merge" "$own" "$(line ${KP}-84)merged on main ${sha84}"
 rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
 
