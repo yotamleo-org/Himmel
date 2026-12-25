@@ -72,13 +72,22 @@ SHIM
     : > "$a/ig.calls"; : > "$a/ls.log"
     $g -C "$a" add -A && $g -C "$a" commit -qm "interaction fixture" && $g -C "$a" push -q origin HEAD:refs/heads/main || return 1
     MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
+    [ "${IC_SOLO:-0}" = 1 ] || ic_go "$MOG_SETUP_SHA" || return 1
     IC_SNAP="$($g -C "$a" for-each-ref | cksum)$($g -C "$a" count-objects -v | cksum)"
     printf '%s\n' "$IC_SNAP" > "$a/snap.before"
 }
+ic_go() {
+    local mac
+    mac=$(bash -c '. "$1"; go_mac 77 "$2" "$3" "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$1" "${STUB_NWO:-owner/repo}") || return 1
+    mkdir -p "$HANDOVER_DIR/.locks/go" && printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$1" "$mac" > "$HANDOVER_DIR/.locks/go/77.$1"
+}
 ic_run() {
     rm -rf "$HANDOVER_DIR/.locks"
+    [ "${IC_SOLO:-0}" = 1 ] || set -- "$@" --go "$HANDOVER_DIR/.locks/go/77.@SHA@"
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=ic_setup STUB_PR_TITLE="$IC_TITLE" run_mog "$@"
 }
+mkdir -p "$HOME/.config/himmel"
+[ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 
 eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got '$2', want '$3')"; fi; }
 gl_checks() { if [ -f "$IC_GL" ]; then cut -f5 "$IC_GL" | tr '\n' ' ' | sed 's/ $//'; fi; }

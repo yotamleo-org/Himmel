@@ -818,6 +818,7 @@ run_mog() {
             || { LAST_TMP="$tmp"; fail "$name (setup: $MOG_ANCHOR_SETUP: $(head -c 400 "$tmp/setup.err"))"; return; }
     fi
 
+    set -- ${@+"${@//@SHA@/${MOG_SETUP_SHA:-}}"}
     local err rc
     local himmel_repo_dir="${MOG_HIMMEL_REPO:-$tmp}"
     if [ -n "${MOG_ANCHOR_READER:-}" ]; then
