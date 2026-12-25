@@ -160,7 +160,7 @@ plugins_line() {
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${@:2}" 2>&1 || true
 }
 out=$(plugins_line "$PFIX/installed-current.json" --plugins-check)
-assert_contains "all current: says the versions match" "3/3 @himmel plugins installed, all at the checkout's versions." "$out"
+assert_contains "all current: says none is older" "3/3 @himmel plugins installed, none older than the checkout." "$out"
 out=$(plugins_line "$PFIX/installed-behind.json" --plugins-check)
 assert_contains "one behind: installed and behind are two numbers" "3/3 @himmel plugins installed, 1 behind the checkout: c(1.0.0->2.0.0)." "$out"
 out=$(plugins_line "$PFIX/installed-behind.json" --only plugins)

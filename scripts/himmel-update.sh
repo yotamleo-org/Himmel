@@ -104,7 +104,7 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
-    local mp_dir="" rel
+    local mp_dir="" rel behind="" behind_n=0 unknown_n=0 behind_text="" counts detail
     mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
         "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
@@ -118,40 +118,42 @@ report_plugin_gap() {
 "
         elif printf '%s\n' "$installed_specs" | grep -Fxq "$name@$mp_name"; then
             ok=$((ok + 1))
-            if [ -n "${VER_FILE:-}" ]; then
-                iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
-                lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
-                sv=$(jq -r '.version // empty' "$lp" 2>/dev/null | tr -d '\r' || true)
-                bad_src=0
-                if [ -f "$lp" ] && ! jq -e . "$lp" >/dev/null 2>&1; then
-                    bad_src=1
+            iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
+            lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
+            sv=$(jq -r '.version // empty' "$lp" 2>/dev/null | tr -d '\r' || true)
+            bad_src=0
+            if [ -f "$lp" ] && ! jq -e . "$lp" >/dev/null 2>&1; then
+                bad_src=1
+            fi
+            if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
+                sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
+            fi
+            rel=""
+            [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | strings][0] // empty' \
+                "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+            case "$rel" in
+                ./*)
+                    fv=$(jq -r '.version // empty' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                    [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' \
+                        "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                    [ -z "$fv" ] || iv="$fv" ;;
+            esac
+            if [ "$bad_src" = 1 ]; then
+                unknown_ver="$unknown_ver $name"
+            elif [ -z "$sv" ]; then
+                if [ -z "$iv" ]; then
+                    iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .gitCommitSha // empty" "$installed_json" 2>/dev/null | tr -d '\r' | cut -c1-7 || true)
                 fi
-                if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
-                    sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
+                if [ -z "$iv" ]; then
+                    unknown_ver="$unknown_ver $name"
                 fi
-                rel=""
-                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | strings][0] // empty' \
-                    "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
-                case "$rel" in
-                    ./*)
-                        fv=$(jq -r '.version // empty' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
-                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' \
-                            "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
-                        [ -z "$fv" ] || iv="$fv" ;;
-                esac
-                if [ "$bad_src" = 1 ]; then
-                    unknown_ver="$unknown_ver $name"
-                elif [ -z "$sv" ]; then
-                    if [ -z "$iv" ]; then
-                        iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .gitCommitSha // empty" "$installed_json" 2>/dev/null | tr -d '\r' | cut -c1-7 || true)
-                    fi
-                    if [ -z "$iv" ]; then
-                        unknown_ver="$unknown_ver $name"
-                    fi
-                elif [ -z "$iv" ]; then
-                    unknown_ver="$unknown_ver $name"
-                elif [ "$iv" != "$sv" ]; then
-                    drifted="$drifted $name($iv->$sv)"
+            elif [ -z "$iv" ]; then
+                unknown_ver="$unknown_ver $name"
+            elif [ "$iv" != "$sv" ]; then
+                drifted="$drifted $name($iv->$sv)"
+                if [ "$(_node_vs_pin "$iv" "$sv")" != ahead ]; then
+                    behind="$behind $name($iv->$sv)"
+                    behind_n=$((behind_n + 1))
                 fi
             fi
         else
@@ -162,9 +164,23 @@ report_plugin_gap() {
 $declared
 EOF
 
+    [ "$behind_n" -eq 0 ] || behind_text="$behind_n behind the checkout:$behind"
+    if [ -n "$unknown_ver" ]; then
+        unknown_n=$(printf '%s\n' "$unknown_ver" | wc -w | tr -d ' ')
+        behind_text="${behind_text:+$behind_text; }$unknown_n not compared (no version to read):$unknown_ver"
+    fi
+    counts="$ok/$total @$mp_name plugins installed, ${behind_text:-none older than the checkout}."
+    detail="$ok/$total @$mp_name installed, ${behind_text:-none older than the checkout}"
+
     if [ -z "$missing" ] && [ -z "$shadowed" ]; then
-        echo "    all $total @$mp_name plugins installed from @$mp_name. Versions not compared here (--versions does)."
-        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed, versions not compared"
+        echo "    $counts"
+        if [ "$behind_n" -gt 0 ]; then
+            _probe_tool_row plugins behind "$detail"
+        elif [ -n "$unknown_ver" ]; then
+            _probe_tool_row plugins not-compared "$detail"
+        else
+            _probe_tool_row plugins up-to-date "$detail"
+        fi
         if [ -n "$unknown_ver" ]; then
             _ver_row plugins "$ok/$total installed" "$total declared" unknown "could not read version for:$unknown_ver${drifted:+; version drift:$drifted}"
         elif [ -n "$drifted" ]; then
@@ -177,6 +193,7 @@ EOF
 
     _ver_row plugins "$ok/$total installed" "$total declared" behind "some not installed from @$mp_name, or shadowed by another marketplace${drifted:+; version drift:$drifted}"
     echo "    $ok/$total @$mp_name plugins installed from @$mp_name."
+    [ -z "$behind_text" ] || echo "    of those installed: $behind_text."
     if [ -n "$missing" ]; then
         _probe_tool_row plugins skipped "$(printf '%s' "$missing" | sed 's/^ *//' | paste -sd ';' - | sed 's/;/; /g')"
     elif [ -n "$shadowed" ]; then
@@ -428,6 +445,26 @@ update_codex() {
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
+    fi
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    if [ -r "$set_file" ]; then
+        market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
+        defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
+    fi
+    if [ -n "$market" ]; then
+        for dir in "$cache/$market"/*/; do
+            name="${dir%/}"; name="${name##*/}"
+            case "$defaults" in *" $name "*) continue ;; esac
+            have=""
+            for v in "$dir"*/; do
+                v="${v%/}"; v="${v##*/}"
+                case "$v" in ''|*[!0-9.]*|.*) continue ;; esac
+                have="${have:+$have }$v"
+            done
+            [ -n "$have" ] || continue
+            want=$(jq -r '.version // empty' "$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r') || want=""
+            echo "    outside the default set, not refreshed: $name installed $have, checkout ${want:-has no such plugin}"
+        done
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
     if [ ! -f "$installer" ]; then
@@ -4194,6 +4231,74 @@ if [ "${1:-}" = "--versions" ]; then
     exit "$versions_rc"
 fi
 
+UPD_CHAIN=(
+    "hard|update_pull|git pull --ff-only"
+    "hard|update_marketplace apply|claude plugin marketplace update himmel"
+    "hard|update_jira_cli apply|jira CLI dist rebuild (scripts/jira/dist)"
+    "hard|update_qmd_fork apply|qmd fork update"
+    "hard|run_hermes_step apply|hermes update"
+    "hard|update_luna_template apply|luna template upgrade (LUNA_VAULT_PATH)"
+)
+UPD_MIGRATE=(
+    "soft|run_env_migration apply|env file migration"
+    "soft|run_cron_runner_migration apply|scheduled job runner path migration"
+)
+UPD_TAIL=(
+    "hard|update_codex apply|codex plugin re-sync of the default set, hooks.json sanitize"
+    "hard|update_antigravity_backstop apply|antigravity user-scope hook backstop"
+    "soft|sync_agent_clis apply|Claude Code and Codex programs"
+    "hard|rewire_statusline|status line wiring in Claude settings"
+    "hard|wire_self_heartbeat|queue lock heartbeat hook wiring"
+    "hard|sync_graphify|graphify program pin"
+    "soft|sync_graph apply|published code graph"
+    "soft|update_config_ui apply|config UI rebuild and restart"
+    "soft|update_statechart_renderer apply|statechart renderer"
+    "soft|update_luna_mcp|luna-mcp rebuild and restart"
+    "soft|update_bypass_daemon apply|bypass daemon restart" # t13b-ok: names the existing step, starts nothing
+    "soft|update_telegram_bridge apply|telegram bridge restart"
+    "hard|sync_marketplaces|installed marketplaces catch-up"
+    "hard|install_missing_himmel_plugins apply|install of enabled himmel plugins that are missing"
+    "hard|update_installed_plugins apply|installed plugin version catch-up"
+    "hard|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh"
+    "hard|report_plugin_gap|plugin install state (report only)"
+    "hard|reconcile_plugins apply|lean plugin set reconcile (writes only with HIMMEL_RECONCILE_PLUGINS)"
+    "hard|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
+    "hard|report_cadence_stale apply|stale scheduled job runners"
+    "hard|report_qmd_bun_missing|qmd programs (report only)"
+    "hard|update_afk_helper apply|afk-sudo root helper"
+    "hard|report_toolchain apply|node, npm and bun toolchain"
+    "soft|sync_probe_tools apply|station tools"
+    "hard|report_guardrail_block|guardrail mode (report only)"
+    "hard|report_dependency_readiness|dependency readiness (report only)"
+    "hard|ensure_bus_state_dirs|message bus state folders"
+    "hard|report_qmd_daemon_restart|qmd daemon restart after a new build"
+    "hard|report_drift apply|drift convergence (install profile, Codex registration, morning report job)"
+    "soft|sync_agy_profiles|Antigravity profiles in T3"
+    "soft|sync_t3_providers|T3 provider instances"
+    "soft|sync_harness_links|skill links for other agents"
+    "soft|sync_tmp_reap|disk temp cleaner (hourly job)"
+)
+
+upd_run_step() {
+    local how cmd
+    IFS='|' read -r how cmd _ <<<"$1"
+    if [ "$how" = soft ]; then
+        $cmd || true
+    else
+        $cmd
+    fi
+}
+
+upd_print_parts() {
+    local step
+    echo ""
+    echo "==> what a real run goes through"
+    for step in "${UPD_CHAIN[@]}" "${UPD_MIGRATE[@]}" "${UPD_TAIL[@]}"; do
+        echo "    - ${step##*|}"
+    done
+    echo "    - station proof run (scripts/proof/run.sh)"
+}
+
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     check_pull_rc=0
     check_pull || check_pull_rc=$?
@@ -4201,6 +4306,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
         0) ;;
         10|11)
             report_plugin_gap
+            upd_print_parts
             exit 0 ;;
         *) exit "$check_pull_rc" ;;
     esac
@@ -4233,6 +4339,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_drift check
     run_env_migration check || true
     run_cron_runner_migration check || true
+    upd_print_parts
     print_status_table
     exit 0
 fi
@@ -4254,55 +4361,23 @@ fi
 
 chain_rc=0
 
-echo "==> [1/6] git pull --ff-only (branch: $branch)"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
-if ! update_pull; then
-    chain_rc=1
-fi
-
-if [ "$chain_rc" -eq 0 ]; then
-    echo ""
-    echo "==> [2/6] claude plugin marketplace update himmel"
-    if ! update_marketplace apply; then
+chain_n=0
+for step in "${UPD_CHAIN[@]}"; do
+    [ "$chain_rc" -eq 0 ] || break
+    chain_n=$((chain_n + 1))
+    IFS='|' read -r _ cmd part <<<"$step"
+    [ "$chain_n" -eq 1 ] && part="$part (branch: $branch)" || echo ""
+    echo "==> [$chain_n/${#UPD_CHAIN[@]}] $part"
+    if ! $cmd; then
         chain_rc=1
     fi
-fi
+done
 
 if [ "$chain_rc" -eq 0 ]; then
-    echo ""
-    echo "==> [3/6] jira CLI dist rebuild (scripts/jira/dist)"
-    if ! update_jira_cli apply; then
-        chain_rc=1
-    fi
-fi
-
-if [ "$chain_rc" -eq 0 ]; then
-    echo ""
-    echo "==> [4/6] qmd fork update"
-    if ! update_qmd_fork apply; then
-        chain_rc=1
-    fi
-fi
-
-if [ "$chain_rc" -eq 0 ]; then
-    echo ""
-    echo "==> [5/6] hermes update"
-    if ! run_hermes_step apply; then
-        chain_rc=1
-    fi
-fi
-
-if [ "$chain_rc" -eq 0 ]; then
-    echo ""
-    echo "==> [6/6] luna template upgrade (LUNA_VAULT_PATH)"
-    if ! update_luna_template apply; then
-        chain_rc=1
-    fi
-fi
-
-if [ "$chain_rc" -eq 0 ]; then
-    run_env_migration apply || true
-    run_cron_runner_migration apply || true
+    for step in "${UPD_MIGRATE[@]}"; do
+        upd_run_step "$step"
+    done
 fi
 
 report_dependency_readiness() {
@@ -4369,39 +4444,9 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-update_codex apply
-update_antigravity_backstop apply
-sync_agent_clis apply || true
-rewire_statusline
-wire_self_heartbeat
-sync_graphify
-sync_graph apply || true
-update_config_ui apply || true
-update_statechart_renderer apply || true
-update_luna_mcp || true
-update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-update_telegram_bridge apply || true
-sync_marketplaces
-install_missing_himmel_plugins apply
-update_installed_plugins apply
-refresh_drifted_plugin_caches apply
-report_plugin_gap
-reconcile_plugins apply
-offer_retired_plugin_removal apply
-report_cadence_stale apply
-report_qmd_bun_missing
-update_afk_helper apply
-report_toolchain apply
-sync_probe_tools apply || true
-report_guardrail_block
-report_dependency_readiness
-ensure_bus_state_dirs
-report_qmd_daemon_restart
-report_drift apply
-sync_agy_profiles || true
-sync_t3_providers || true
-sync_harness_links || true
-sync_tmp_reap || true
+for step in "${UPD_TAIL[@]}"; do
+    upd_run_step "$step"
+done
 
 _note_services
 print_status_table

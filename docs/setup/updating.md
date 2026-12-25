@@ -88,7 +88,11 @@ bash ~/himmel/scripts/himmel-update.sh --versions   # installed vs available, on
 ```
 
 `--check` reports the chain without pulling (on a release channel the fetch
-includes tags). On a tarball or
+includes tags). It ends with a list, "what a real run goes through", built from
+the same list of steps the real run executes. The plugin line gives two numbers:
+plugins installed, and how many are behind the version in the checkout as it is
+before the pull. Codex plugins outside the default set are named with their
+installed and checkout versions; the update does not refresh them. On a tarball or
 package install it compares the `VERSION` file with the latest release tag
 instead. For a project-scope install, also preview what re-running the install
 would change in the project:
