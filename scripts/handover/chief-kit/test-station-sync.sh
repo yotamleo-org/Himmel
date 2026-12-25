@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/test-station-sync.sh - suite for station-sync.sh,
-# the post-merge step that brings the station back to main. Hermetic:
-# himmel-update.sh, the template upgrader and the qmd clone are stubs (the
-# SS_UPDATE / SS_UPGRADE / SS_QMD_CLONE seams); nothing here runs a real update.
-#
-# Cases:
-#   1. usage: no source / both sources                        -> rc 2
-#   2. a merged diff touching marketplace/                    -> --only marketplace and --only bypass_daemon, nothing else
-#   3. jira / config-ui / qmd pin / graphify pin / unrelated paths -> the mapped steps and --only bypass_daemon only; --versions always
-#   4. a behind row                                           -> STATION=BEHIND:<components> + state file
-#   5. non-comment local template hunk                        -> luna_template NOT applied, hunk named
-#   6. comment-only local template hunk                       -> luna_template applied
-#   7. withheld edit with no diff (snapshot baseline)         -> refused, fail-closed
-#   8. tracked edit in the qmd fork clone                     -> reported, never discarded
-#
-# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,7 +18,6 @@ cat > "$W/update" <<'EOF2'
 echo "update $*" >> "$SS_CALLS"
 [ -z "${SS_T_SEEN:-}" ] || cat "$SS_STATE" > "$SS_T_SEEN"
 if [ "$1 $2" = "--only ${SS_T_FAIL:-}" ]; then
-    # the real --only layout: the step's own error first, the status table after it
     printf '%s\n' "==> config UI rebuild" "    error: bun build exploded" "==> update chain status" \
         "    jira_cli       not-attempted" "    qmd_fork       not-attempted" "    hermes         not-attempted" \
         "    luna_template  not-attempted" "    config_ui      failed         build failed" >&2

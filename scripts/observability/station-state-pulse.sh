@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run]
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StatePulse"

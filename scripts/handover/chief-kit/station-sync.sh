@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/station-sync.sh - bring the station back to main
-# after a merge. Maps the merged diff's paths to himmel-update.sh --only steps,
-# runs them, then --versions; any component still behind is reported, and a
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
