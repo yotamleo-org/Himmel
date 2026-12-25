@@ -36,21 +36,22 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the HTTP front or sudo tests failed: $(tail -c 400 "$tmp/test")"
 echo "3. a bridge that finds the live chief by itself is judged by the rules it needs"
 cat >"$tmp/rules.ts" <<'TS'
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-const e2e = `${process.cwd()}/scripts/telegram/e2e`;
-const { makeWorld, REPO, DIRECT } = await import(`${e2e}/world.ts`);
-const { ROWS } = await import(`${e2e}/rows.ts`);
+const telegram = `${process.cwd()}/scripts/telegram`;
+const { makeWorld, REPO, DIRECT } = await import(`${telegram}/e2e/world.ts`);
+const { scratchEnv } = await import(`${telegram}/e2e/scratch.ts`);
 const dir = process.argv[2];
-mkdirSync(join(dir, "home", ".himmel"), { recursive: true });
-mkdirSync(join(dir, "bridge", "consoles"), { recursive: true });
+Object.assign(process.env, scratchEnv(dir, "1:e2e-fake-token"));
+const { ROWS } = await import(`${telegram}/e2e/rows.ts`);
+const { readRoutes } = await import(`${telegram}/routes.ts`);
 const world = makeWorld(dir, { calls: [] }, "live");
 const counted = (...verbs) => {
   writeFileSync(join(dir, "calls.jsonl"), verbs.map((verb, ts) => JSON.stringify({ ts, verb, id: null, text: "", rc: 0 })).join("\n") + "\n");
   return world.observe({ pushed: 0, chat: DIRECT, messageId: 1, picked: 0 }, 0, 0).listCalls;
 };
 world.setup();
-const alias = JSON.parse(readFileSync(join(dir, "home", ".himmel", "config.json"), "utf8")).telegram.default_chief;
+const alias = readRoutes().defaultChief;
 let ack = [];
 const stand = { thread: "live", setup() {}, say: async () => ({ messageId: 41 }), chiefSends: async (args) => { ack = args; return { rc: 0, sent: [] }; } };
 await ROWS.find((r) => r.id === "M2").run(stand);
