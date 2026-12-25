@@ -25,7 +25,7 @@ extract_expr() {
   ' "$1"
 }
 
-want_expr='absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))'
+want_expr='max(absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or ((absent(hook_chain_budget_events_recent{action="skip"}) or absent(hook_chain_budget_events_recent{action="deny"})) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1)))'
 got_rules_expr="$(extract_expr "$rules" "- uid: himmel_observability_dark_data")"
 got_prom_expr="$(extract_expr "$prom" "- alert: HimmelObservabilityDarkData")"
 [ "$got_rules_expr" = "$want_expr" ] || fail "rules.yaml himmel_observability_dark_data expr mismatch: '$got_rules_expr'"

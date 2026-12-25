@@ -477,14 +477,14 @@ groups:
           summary: 'scheduled eval {{ $labels.eval }} has no ledger series: it never ran or its ledger is gone'
 
       - uid: himmel_observability_dark_data
-        title: "Observability metrics absent while exporter is up"
+        title: "Observability scrape target or expected metrics absent"
         condition: B
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: prometheus
             model:
-              expr: absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))
+              expr: max(absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or ((absent(hook_chain_budget_events_recent{action="skip"}) or absent(hook_chain_budget_events_recent{action="deny"})) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1)))
               instant: true
               refId: A
           - refId: B

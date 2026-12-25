@@ -715,12 +715,15 @@ data (a missing `flow-exporter` scrape target, or an exporter that is up with
 `hook_chain_skip_log_unreadable == 0`) is expressed once by
 `HimmelObservabilityDarkData` (`himmel_observability_dark_data`, `warn`,
 `for: 10m`, `noDataState: OK`), watching
-`absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))`.
+`max(absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or ((absent(hook_chain_budget_events_recent{action="skip"}) or absent(hook_chain_budget_events_recent{action="deny"})) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1)))`.
 `flow_run_outcome_total` is left out of that rule because `flow-exporter.ts`
 omits it on a station with no configured flows or no flow runs in the 14-day
 window. When every skip log is unreadable, `hook_chain_skip_log_unreadable > 0`
 still fires `HimmelHookChainLogUnreadable` (`warn`, `for: 10m`) rather than the
-page-level `HimmelHookChainBudgetDenials` NoData after 5m (and `HimmelObservabilityDarkData` stays silent because `hook_chain_skip_log_unreadable == 0` is false); a down exporter (`up == 0`)
+page-level `HimmelHookChainBudgetDenials` NoData after 5m, and suppresses only
+the missing-`hook_chain_budget_events_recent` branch of
+`HimmelObservabilityDarkData` (a simultaneously missing `session_dead_total`
+still triggers dark data); a down exporter (`up == 0`)
 fires only `HimmelWatcherDown` without redundant NoData or dark-data noise. The expected
 per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
