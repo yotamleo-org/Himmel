@@ -57,6 +57,9 @@ if [ -n "${STUB_FAIL_AT:-}" ] && [ "$n" -eq "$STUB_FAIL_AT" ]; then
   echo "$n" > "$st/injected"
   echo "stub: injected failure at call $n" >&2; exit 1
 fi
+if [ -n "${STUB_FAIL_INSTALL:-}" ] && [ "${1:-} ${2:-}" = "plugin install" ]; then
+  echo "stub: injected install failure" >&2; exit 1
+fi
 [ -s "$st/plugins.json" ] || echo '[]' > "$st/plugins.json"
 [ -s "$st/marketplaces.json" ] || echo '[]' > "$st/marketplaces.json"
 settings_for() { # scope -> settings.json path
@@ -279,6 +282,20 @@ v_commit_offered() {
   else row bad "$label: no commit offer: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
 }
 
+v_stopped() {
+  local label="$1" rc
+  ( cd "$X/home/proj" && STUB_FAIL_INSTALL=1 bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  if [ "$rc" -ne 0 ] && grep -q 'stub: injected install failure' "$X/adopt.out"; then row ok "$label: adopt stopped at the plugin step (rc=$rc)"
+  else row bad "$label: adopt did not stop at the plugin step (rc=$rc)"; fi
+}
+
+v_commit_held() {
+  local label="$1" file="$2"
+  if grep -q "$file.*already had uncommitted edits" "$X/adopt.out" && ! grep -q 'Commit it once with:' "$X/adopt.out"; then row ok "$label: held back, naming $file"
+  else row bad "$label: not held back for $file: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
+}
+
 v_no_claude() {
   local scope="$1" label="$2" rc
   rm -f "$X/bin/claude"
@@ -345,6 +362,9 @@ run_seq() {
       RA*) v_refused user "$id#$i $verb" "${verb#RA}" ;;
       RP*) v_refused project "$id#$i $verb" "${verb#RP}" ;;
       C)  v_commit_offered "$id#$i C" ;;
+      PF) v_stopped "$id#$i PF" ;;
+      E)  printf 'my-private-notes/\n' >> "$X/home/proj/.gitignore" ;;
+      H*) v_commit_held "$id#$i $verb" "${verb#H}" ;;
       G)  if ! { git -C "$X/home/proj" add .claude/settings.json && git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q -m settings; }; then row bad "$id#$i G: fixture commit failed"; fi ;;
       M)  export STUB_VERSION=2.1.295 ;;
       ZA) v_no_claude user "$id#$i ZA" ;;

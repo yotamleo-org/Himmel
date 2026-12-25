@@ -49,6 +49,9 @@ SEQS=(
   "fail-inject-3-then-uninstall||F3 S W"
   "fail-inject-9-then-uninstall||F9 U"
   "control-broken-restore||A B U"
+  "repeat-after-stopped-project||G PF P C"
+  "repeat-after-stop-edit-between||G PF E P H.gitignore"
+  "repeat-after-stop-edit-before||G E PF P H.gitignore"
 )
 
 run_sequences

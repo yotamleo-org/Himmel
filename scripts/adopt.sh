@@ -640,10 +640,13 @@ ensure_worktrees_ignored() {
   echo "  .gitignore: added ${missing[*]}"
 }
 
-PRE_EDITED=0
+SHARED_FILES=(.gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt)
+USER_EDITED=""
+INSTALL_PENDING=0
 shared_file_hashes() {
   local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; do
+  for f in "${SHARED_FILES[@]}"; do
+    case " $USER_EDITED " in *" $f "*) continue ;; esac
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
   done
   return 0
@@ -653,13 +656,20 @@ install_marker() {
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  [[ "$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt | wc -l)" -gt 0 ]] || return 0
-  local marker; marker="$(install_marker)"
-  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; then
-    return 0
-  fi
-  PRE_EDITED=1
+  local marker f hash; marker="$(install_marker)"
+  for f in "${SHARED_FILES[@]}"; do
+    [[ -n "$(git -C "$TARGET" status --porcelain -- "$f")" ]] || continue
+    hash=""
+    [[ -f "$TARGET/$f" ]] && hash="$(git -C "$TARGET" hash-object -- "$f")"
+    if [[ -n "$hash" && -f "$marker" ]] && grep -qxF "$hash" "$marker" && git -C "$TARGET" diff --cached --quiet -- "$f"; then
+      continue
+    fi
+    USER_EDITED="${USER_EDITED:+$USER_EDITED }$f"
+  done
+}
+record_stopped_install() {
+  [[ $INSTALL_PENDING -eq 1 && $DRY_RUN -eq 0 && -e "$TARGET/.git" ]] || return 0
+  shared_file_hashes > "$(install_marker)"
 }
 
 commit_install() {
@@ -668,8 +678,8 @@ commit_install() {
   local branch f ans
   branch="$(git -C "$TARGET" symbolic-ref --short -q HEAD || true)"
   case "$branch" in main|master) ;; *) return 0 ;; esac
-  if [[ $PRE_EDITED -eq 1 ]]; then
-    echo "  .gitignore or .claude/settings.json already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
+  if [[ -n "$USER_EDITED" ]]; then
+    echo "  $USER_EDITED already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
@@ -1548,6 +1558,8 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
+    INSTALL_PENDING=1
+    trap record_stopped_install EXIT
     copy_portable
     seed_merge_trust_paths
     seed_claude_only_critics
@@ -1604,6 +1616,7 @@ do_core() {
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
     commit_install
+    INSTALL_PENDING=0
     given_items_from_files
     record_given_project
   fi
