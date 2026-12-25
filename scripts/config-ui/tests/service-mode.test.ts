@@ -171,6 +171,157 @@ test("first_use_marker_present_skips_build: dist/.agui-sources means built, so b
   expect(r.logs).toEqual([]);
 });
 
+test("first_use_marker_without_page_rebuilds: a leftover .agui-sources with no index.html rebuilds on next foreground launch", () => {
+  const r = firstUse({
+    body: `mkdir -p dist; printf '%s\\n' '${PAGE}' > dist/index.html; printf '[]\\n' > dist/.agui-sources`,
+    before: (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, ".agui-sources"), "[]"); },
+  });
+  expect(r.threw).toBeNull();
+  expect(existsSync(r.calls)).toBe(true);
+  expect(existsSync(join(r.dist, "index.html"))).toBe(true);
+  expect(readFileSync(join(r.dist, "index.html"), "utf8")).toContain("<title>page</title>");
+});
+
+test("first_use_read_only_prefix_skips_build_and_names_cause: a read-only install prefix logs the cause and never runs bun", () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "dist");
+  mkdirSync(join(web, "src"), { recursive: true });
+  chmodSync(web, 0o555);
+  cleanups.push(() => chmodSync(web, 0o755));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const calls = join(dir, "calls");
+  writeFileSync(join(bin, "bun"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\nexit 1\n`, { mode: 0o755 });
+  const logs: string[] = [];
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  let threw: unknown = null;
+  try { buildAguiIfMissing((m) => logs.push(m), dist, web); } catch (e) { threw = e; } finally { process.env.PATH = path; }
+  expect(threw).toBeNull();
+  expect(existsSync(calls)).toBe(false);
+  expect(logs.some((l) => /read-only/i.test(l))).toBe(true);
+  expect(logs.every((l) => !/bun run build/.test(l))).toBe(true);
+});
+
+function spawnAguiFn(fnName: "buildAguiIfMissing" | "rebuildAguiIfStale", dist: string, web: string, bin: string, extra: Record<string, string> = {}) {
+  const code = `import { ${fnName} } from ${JSON.stringify(SERVER)}; ${fnName}((m) => console.error(m), ${JSON.stringify(dist)}, ${JSON.stringify(web)});`;
+  return Bun.spawn([process.execPath, "-e", code], {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...extra },
+    stdout: "pipe", stderr: "pipe",
+  });
+}
+
+test("first_use_concurrent_launches_build_once: two launches against an empty dist build once and serve /agui/", async () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "dist");
+  mkdirSync(join(web, "src"), { recursive: true });
+  writeFileSync(join(web, "index.html"), PAGE);
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const builds = join(dir, "builds");
+  writeFileSync(join(bin, "bun"), [
+    "#!/bin/sh",
+    '[ "$1" = run ] || exit 0',
+    `echo "$$" >> ${JSON.stringify(builds)}`,
+    "sleep 0.3",
+    "mkdir -p dist",
+    `printf '%s\\n' '${PAGE}' > dist/index.html`,
+    "printf '[]\\n' > dist/.agui-sources",
+    "",
+  ].join("\n"), { mode: 0o755 });
+  const a = spawnAguiFn("buildAguiIfMissing", dist, web, bin);
+  const b = spawnAguiFn("buildAguiIfMissing", dist, web, bin);
+  expect(await Promise.all([a.exited, b.exited])).toEqual([0, 0]);
+  const ran = readFileSync(builds, "utf8").trim().split("\n").filter(Boolean);
+  expect(ran).toHaveLength(1);
+  const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), aguiDist: dist, aguiWeb: web, env: { PATH: process.env.PATH, HOME: dir, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
+  cleanups.push(() => s.stop());
+  const r = await fetch(`http://127.0.0.1:${s.port}/agui/`);
+  expect(r.status).toBe(200);
+  expect(await r.text()).toContain("<title>page</title>");
+});
+
+const RACE_STUB = [
+  "#!/bin/sh",
+  '[ "$1" = run ] || exit 0',
+  'if [ "$FIRST_BUILD_ROLE" = winner ]; then',
+  "  sleep 0.15",
+  "  mkdir -p dist",
+  "  printf '%s\\n' '<!doctype html><title>WINNER</title>' > dist/index.html",
+  "  sleep 0.35",
+  "  printf '[]\\n' > dist/.agui-sources",
+  "  exit 0",
+  "fi",
+  "sleep 0.25",
+  "exit 1",
+  "",
+].join("\n");
+
+test("first_use_failed_launch_keeps_other_dist: a failed build in one launch leaves the other launch's dist intact", async () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "dist");
+  mkdirSync(join(web, "src"), { recursive: true });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "bun"), RACE_STUB, { mode: 0o755 });
+  const winner = spawnAguiFn("buildAguiIfMissing", dist, web, bin, { FIRST_BUILD_ROLE: "winner" });
+  const loser = spawnAguiFn("buildAguiIfMissing", dist, web, bin, { FIRST_BUILD_ROLE: "loser" });
+  expect(await Promise.all([winner.exited, loser.exited])).toEqual([0, 0]);
+  expect(existsSync(join(dist, "index.html"))).toBe(true);
+  expect(readFileSync(join(dist, "index.html"), "utf8")).toContain("WINNER");
+  expect(existsSync(join(dist, ".agui-sources"))).toBe(true);
+});
+
+test("service_rebuild_concurrent_with_first_use_keeps_built_page: a --service rebuild racing a failing first-use launch keeps a served page", async () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "dist");
+  mkdirSync(join(web, "src"), { recursive: true });
+  writeFileSync(join(web, "index.html"), PAGE);
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "bun"), RACE_STUB, { mode: 0o755 });
+  const svc = spawnAguiFn("rebuildAguiIfStale", dist, web, bin, { FIRST_BUILD_ROLE: "winner" });
+  const fg = spawnAguiFn("buildAguiIfMissing", dist, web, bin, { FIRST_BUILD_ROLE: "loser" });
+  expect(await Promise.all([svc.exited, fg.exited])).toEqual([0, 0]);
+  expect(existsSync(join(dist, "index.html"))).toBe(true);
+  expect(readFileSync(join(dist, "index.html"), "utf8")).toContain("WINNER");
+  const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), aguiDist: dist, aguiWeb: web, env: { PATH: process.env.PATH, HOME: dir, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
+  cleanups.push(() => s.stop());
+  const r = await fetch(`http://127.0.0.1:${s.port}/agui/`);
+  expect(r.status).toBe(200);
+  expect(await r.text()).toContain("WINNER");
+});
+
+test("first_use_agui_flag_failed_build_shows_missing_page: --agui with a failed build lands on the missing-page text, not config", async () => {
+  const dir = tmp();
+  const home = join(dir, "home");
+  const web = join(dir, "web");
+  mkdirSync(join(web, "src"), { recursive: true });
+  mkdirSync(home, { recursive: true });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "bun"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const p = Bun.spawn([process.execPath, SERVER, "--build-if-missing", "--agui", "--port", "0"], {
+    env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_AGUI_WEB: web },
+    stdout: "pipe", stderr: "pipe",
+  });
+  cleanups.push(() => p.kill());
+  const line = await readUrlLine(p.stdout);
+  expect(line).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/agui\/#t=[0-9a-f]{64}$/);
+  const base = line.split("/agui/")[0];
+  const r = await fetch(`${base}/agui/`);
+  expect(r.status).toBe(404);
+  const html = await r.text();
+  expect(html).toContain("The AG-UI page is not built");
+  expect(html).toContain("bun run build");
+  p.kill();
+  await p.exited;
+});
+
 test("service: two starts on one token file serve the same token, and the file is mode 600", async () => {
   const home = tmp();
   const a = await launch(home);
