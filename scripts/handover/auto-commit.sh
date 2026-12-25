@@ -465,11 +465,9 @@ if [ "$DO_PUSH" -eq 1 ]; then
     if [ -n "$target_branch" ]; then
         push_args=(-u origin "$target_branch")
     else
-        push_args=()
+        push_args=(--no-progress)
     fi
-    if ! git -C "$handover_repo" push \
-        ${push_args[@]+"${push_args[@]}"} \
-        2>/tmp/auto-commit.err.$$; then
+    if ! git -C "$handover_repo" push "${push_args[@]}" 2>/tmp/auto-commit.err.$$; then
         echo "ERR auto-commit: git push failed (commit ${new_sha} is local-only):" >&2
         cat /tmp/auto-commit.err.$$ >&2
         rm -f /tmp/auto-commit.err.$$
