@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# test-promtool-validation.sh — REAL-BINARY positive control for promtool validation.
-#
-# WHY: a stub promtool that always exits 0 or 1 on command proves no more
+# test-promtool-validation.sh - parity, noDataState policy, and real-binary promtool validation.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -126,7 +124,6 @@ nodatastate_table() {
     done
 }
 
-# renames example-ws_inbox_backlog_rising to example-ws_inbox_backlog_rising) # leak-allow: hostname doc comment naming the rule uid this scrub renames
 ACTUAL_UIDS="$(grep -oE '^[[:space:]]*- uid: [A-Za-z0-9_-]+' "$RULES_FILE" | awk '{print $NF}')"
 
 DUP_UIDS="$(printf '%s\n' "$ACTUAL_UIDS" | sort | uniq -d)"

@@ -1,33 +1,9 @@
-# Alert rule definitions, Prometheus-native rule-file format.
-#
-# This file is the SOURCE OF TRUTH for every rule's PromQL expression: it is
-# loaded by the live Prometheus (see prometheus.yml's rule_files) so the
-# rules are visible + self-testable via `promtool test rules` even though no
-# Alertmanager is installed in this stack (Prometheus evaluates and exposes
-# them at /rules and /alerts, but delivers nothing — no receiver is
-# configured, so there is no double-delivery risk).
-#
-# Telegram DELIVERY is exclusively Grafana's unified alerting, ratified F3 —
-# see provisioning/alerting/rules.yaml, which re-implements each rule below
-# as a Grafana-managed rule against the same PromQL expression string (kept
-# byte-identical by convention; Grafana's provisioning YAML dialect cannot
-# `expr:`-reference this file directly). If you change an expression here,
-# change it there too — grep both files for the rule name.
-#
-# Metric provenance: scripts/observability/flow-exporter.ts (README.md
-# documents every family). Coverage table
-# + design rationale: scripts/observability/README.md#alerting-a-boundary-change.
+# Prometheus-native alert rules, source of truth for PromQL expressions tested by alerts.rules.test.yml.
+# Delivery runs through Grafana unified alerting in provisioning/alerting/rules.yaml.
+# Keep expressions in lockstep with provisioning/alerting/rules.yaml.
 groups:
   - name: himmel-observability
     rules:
-      # A truncated run is already terminal when its end row lands, so no
-      # pending grace is needed. Alert on RECENCY, not on increase()
-      # over flow_run_outcome_total — that series is a sliding 14d fold that
-      # decreases as rows expire, which increase() reads as a counter reset
-      # (spurious page) and which can mask a new failure when an expiry offsets
-      # the addition. flow_run_last_failure_timestamp only moves forward when a
-      # new failure lands, so an expiring old failure cannot page and a new one
-      # pages once, until it ages past the 15m window.
       - alert: HimmelFlowRunTruncated
         expr: (time() - flow_run_last_failure_timestamp{outcome="truncated"}) < 900
         for: 0m
@@ -36,8 +12,6 @@ groups:
         annotations:
           summary: 'Flow {{ $labels.flow }} run truncated in the last 15m'
 
-      # A nonzero CLI/API exit uses event-time recency for the same sliding-
-      # fold reason as HimmelFlowRunTruncated above.
       - alert: HimmelFlowRunError
         expr: (time() - flow_run_last_failure_timestamp{outcome="error"}) < 900
         for: 0m
@@ -46,15 +20,6 @@ groups:
         annotations:
           summary: 'Flow {{ $labels.flow }} run errored in the last 15m'
 
-      # Unpaired starts past their deadline are stalls; armed-resume waits
-      # are expected operator behavior and stay dashboard-only. Confirmed
-      # dead-pid starts are exported as abandoned, not stalled.
-      # Use the current gauge, not increase()/delta() over the sliding 14d
-      # outcome fold: expiry and restarts decrease that fold, which Prometheus
-      # mistakes for counter resets. The gauge clears on completion or TTL.
-      # `for: 10m` damps transient counts; keep_firing_for holds an alert
-      # through scrape gaps/restarts. A data gap resets `for:`, so the scrape
-      # timeout in prometheus.yml must exceed the exporter's render duration.
       - alert: HimmelFlowRunStalled
         expr: flow_run_stalled_current{flow!="armed-resume"} > 0
         for: 10m
@@ -64,13 +29,6 @@ groups:
         annotations:
           summary: 'Flow {{ $labels.flow }} has a run stalled past its deadline'
 
-      # Last-success age is the backstop for every flow, armed-resume flows
-      # included. Per-flow
-      # threshold is 2x the declared cadence_seconds (design §5), joined by
-      # the `flow` label entirely in PromQL — a flow missing EITHER series
-      # (no completed run ever, or no declared cadence) is silently absent
-      # from the join, never a fabricated firing (dark tile, not alerting;
-      # design §1.3).
       - alert: HimmelFlowLastSuccessAgeExceeded
         expr: (time() - flow_run_last_success_timestamp) > on (flow) (2 * flow_cadence_seconds)
         for: 0m
@@ -79,12 +37,6 @@ groups:
         annotations:
           summary: 'Flow {{ $labels.flow }} last success is older than 2x its cadence'
 
-      # quiet_run_orphan_count is the Linux /proc gauge
-      # (quiet-run-orphans.ts): kind="suite" = a quiet-run wrapper or log writer
-      # reparented to init/systemd, kind="tail" = a follower with no writer.
-      # A platform that emits no series (macOS) or an unreadable /proc leaves
-      # the vector empty: dark, not healthy - see README. `for: 30m` absorbs a
-      # reparent window and a follower racing its writer's exit.
       - alert: HimmelQuietRunOrphans
         expr: quiet_run_orphan_count > 0
         for: 30m
@@ -93,14 +45,6 @@ groups:
         annotations:
           summary: 'quiet-run {{ $labels.kind }} orphan count is {{ $value }}'
 
-      # Watcher-down (design §5): the collector itself dying must not be
-      # single-covered by rules that depend on it. Scoped to the
-      # himmel-owned flow-exporter — Prometheus
-      # dying is not expressible as a metric Prometheus itself evaluates.
-      # `for: 10m` absorbs load-induced scrape-miss bursts while staying
-      # below the 15m detection ceiling for exporter death. Since `for:`
-      # resets on every dip, keep_firing_for holds an already fired alert
-      # through brief flaps rather than resolving and re-firing.
       - alert: HimmelWatcherDown
         expr: up{job="flow-exporter"} == 0
         for: 10m
@@ -110,10 +54,6 @@ groups:
         annotations:
           summary: 'Exporter job {{ $labels.job }} is down'
 
-      # Inbox backlog rising monotonically for 3 days (design §5) —
-      # approximated as "higher now than 3 days ago", the standard PromQL
-      # idiom for a sustained-rise check; a `for: 1h` grace absorbs a single
-      # noisy scrape either side of the 3d boundary.
       - alert: HimmelLunaInboxBacklogRising
         expr: luna_inbox_backlog - (luna_inbox_backlog offset 3d) > 0
         for: 1h
@@ -122,18 +62,6 @@ groups:
         annotations:
           summary: 'Luna inbox backlog stage {{ $labels.stage }} has risen over the last 3 days'
 
-      # session_dead_total is a per-host gauge of unpaired starts with stale
-      # transcripts, not a rate. The exporter caps membership at 24h because
-      # samples have no age label that PromQL could window against.
-      # SessionEnd cancellation can prevent our end-row hook from running,
-      # even though it uses the durable detached queue. SessionStart carries
-      # no numeric pid and transcripts have no closing marker, so neither
-      # proves crash versus lost row. Keep this noisy signal at warn.
-      # Severity alone does not reduce Telegram noise: the nested warn route
-      # in policies.yaml repeats at 168h instead of the page route's 12h.
-      # `for: 10m` debounces transient crossings; repeat_interval cannot do
-      # that because each crossing is a new episode. keep_firing_for holds
-      # an already fired alert through brief dips around zero.
       - alert: HimmelSessionDead
         expr: session_dead_total > 0
         for: 10m
@@ -143,26 +71,6 @@ groups:
         annotations:
           summary: 'Host {{ $labels.host }} has {{ $value }} dead session(s)'
 
-      # scripts/hooks/run-hook-with-bash.js writes one row per starved chain
-      # member to .claude/logs/hook-chain-skips.jsonl: `skip` means the guard
-      # did not evaluate the call; `deny` means it refused fail-closed.
-      # flow-exporter.ts's hookChainMetrics folds it into
-      # hook_chain_budget_events_recent{action}, a gauge over the trailing
-      # 10-minute window.
-      #
-      # Calibration (MEASURED, not assumed): replaying the real 6179-row skip
-      # log over 2026-08-27..2026-09-03 with a 10-minute sliding window
-      # stepped by 1 minute, `for: 5m` applied:
-      #   - skip > 10: 104 firing minutes over 7 days (0.98% duty cycle); on
-      #     the 2026-09-03 hang day it first fires at 06:19 UTC, 131 minutes
-      #     BEFORE the ~08:30 UTC spawn-storm hang.
-      #   - deny > 2: 131 firing minutes over 7 days (1.24% duty); first fires
-      #     06:46 UTC, 104 minutes before the hang.
-      # The alternative signal was rejected on evidence: agent_tree_process_
-      # count{class="claude"} (a Windows-only family, since removed) peaked at
-      # 451 processes at 02:05 UTC with NO hang at all, and read only 261 at the hang itself —
-      # process population does not predict this failure, budget-event rate
-      # does. A process-count threshold was considered and does not work here.
       - alert: HimmelHookChainBudgetPressure
         expr: hook_chain_budget_events_recent{action="skip"} > 10
         for: 5m
@@ -179,14 +87,6 @@ groups:
         annotations:
           summary: '{{ $value }} hook-chain must-run guards were denied fail-closed in the last 10m'
 
-      # Prometheus cannot alert on scrape comments. A per-log read failure
-      # or unreadable worktrees directory needs a real gauge, otherwise an
-      # under-counting reader looks healthy under the family's explicit-zero
-      # contract (an absent log renders 0). hook_chain_skip_log_unreadable
-      # counts both failure classes and is always present, 0 when healthy.
-      # `for: 10m` (longer than the budget rules' 5m) absorbs a transient
-      # filesystem blip rather than notifying on it; `warn` not `page`
-      # because this degrades a signal, it is not itself a live incident.
       - alert: HimmelHookChainLogUnreadable
         expr: hook_chain_skip_log_unreadable > 0
         for: 10m
@@ -195,13 +95,6 @@ groups:
         annotations:
           summary: '{{ $value }} hook-chain skip log(s) unreadable — hook_chain_budget_events_recent may be under-counting'
 
-      # himmel_tool_denial_sessions / himmel_tool_sessions come from the same
-      # 24h tool-call census fold as himmel_tool_denials_total, but count
-      # DISTINCT sessions, so a guard that fires thousands of times on a few
-      # sessions reads differently from one that hits most of them. The
-      # `and on(project) ... > 0` clause keeps the division off a zero
-      # denominator. Both rules are filters (empty = healthy), so the Grafana
-      # twins use noDataState: OK.
       - alert: HimmelGuardDenialShareHigh
         expr: himmel_tool_denial_sessions / on(project) group_left() himmel_tool_sessions > 0.25 and on(project) himmel_tool_sessions > 0
         for: 10m
@@ -218,12 +111,6 @@ groups:
         annotations:
           summary: 'one {{ $labels.project }} session was denied {{ $value }} times by guard {{ $labels.guard }} in the last day'
 
-      # himmel_eval_* come from flow-exporter.ts reading the eval-runs ledger
-      # (scripts/eval/lib/eval_runs.py). The regression gauge is the exporter's
-      # port of scripts/eval/eval-compare: 1 = the latest ok run is worse than
-      # its same-config baseline beyond the noise band (CI bounds when the run
-      # recorded them, else scripts/eval/eval-compare.json). It stays 1 until a
-      # newer ok run clears it, so `for: 10m` only absorbs a scrape blip.
       - alert: HimmelEvalRegression
         expr: himmel_eval_metric_regression == 1
         for: 10m
@@ -232,11 +119,6 @@ groups:
         annotations:
           summary: 'eval {{ $labels.eval }} metric {{ $labels.metric }} regressed beyond its noise band vs baseline'
 
-      # "No run in N days" on a scheduled eval. The eval list is the regex in
-      # the selector: only evals something actually runs on a schedule belong
-      # there, or a deliberately manual eval pages forever. qmd-quality is the
-      # one scheduled today; extend the regex (here and in rules.yaml) when
-      # another eval gets a timer. 14d = 1209600s.
       - alert: HimmelEvalStale
         expr: himmel_eval_last_run_age_seconds{eval=~"qmd-quality"} > 1209600
         for: 1h
@@ -245,12 +127,6 @@ groups:
         annotations:
           summary: 'eval {{ $labels.eval }} has had no run for more than 14 days'
 
-      # The stale alert above needs an age series, so a scheduled
-      # eval that never wrote a ledger row (or whose ledger file is gone) is
-      # invisible to it. absent_over_time per scheduled eval; the equality
-      # matcher keeps the eval label on the result. Gated on the exporter
-      # being up, so a dead exporter (HimmelWatcherDown) is not also blamed on
-      # every eval. Keep the eval list in step with HimmelEvalStale's regex.
       - alert: HimmelEvalAbsent
         expr: absent_over_time(himmel_eval_last_run_age_seconds{eval="qmd-quality"}[1h]) and on() (up{job="flow-exporter"} == 1)
         for: 1h
