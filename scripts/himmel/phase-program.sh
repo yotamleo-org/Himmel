@@ -17,7 +17,7 @@ dir=$HOME/.himmel/phase
 case "${1:-}" in
     on)
         [ $# -eq 3 ] || [ $# -eq 4 ] || usage
-        [ $# -eq 3 ] || [ -f "$4" ] || die "no file at $4"
+        [ $# -eq 3 ] || { [ -f "$4" ] && [ -r "$4" ]; } || die "no file at $4"
         [ ! -d "$dir/live" ] || die "$dir/live is a directory; remove it first"
         case "$3" in ''|*[!0-9a-f]*) usage ;; esac
         [ "${#3}" -eq 64 ] || usage

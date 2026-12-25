@@ -336,6 +336,10 @@ out=$(trap '' XFSZ; ulimit -f 0; printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostTo
 check "no file can be written: today's command gets the same call" "$out" "$PAYLOAD"
 check "no file can be written: its exit code is unchanged" "$rc" "7"
 
+head -c 300000 /dev/zero | tr '\0' a > "$tmp/long"
+out=$(trap '' XFSZ; ulimit -f 100; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "a write that fails mid-call: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
+
 ends() { out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" "$1" shell-chain 30 "$2" 2>"$tmp/err"); rc=$?; }
 TODAY_LOG="$HOME/.himmel/log/today.log"
 for program in present absent; do
