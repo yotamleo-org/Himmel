@@ -1853,13 +1853,20 @@ function runLogFailed(lastLine, okRcs) {
 
 function lastErrorLine(logPath) {
   let text;
+  let fd;
   try {
-    text = fs.readFileSync(logPath, 'utf8');
+    fd = fs.openSync(logPath, 'r');
+    const size = fs.fstatSync(fd).size;
+    const tail = Buffer.alloc(Math.min(size, 4096));
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+    text = tail.toString('utf8');
   } catch {
     return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
-  const lines = text.slice(-4096).split('\n').map((l) => l.trim());
-  return lines.filter((l) => l && !/^\[(?:[a-z]+ )?exit rc=\d+\]$/.test(l)).pop();
+  const lines = text.split('\n').map((l) => l.trim());
+  return lines.filter((l) => l && !/^\[(?:(?:[a-z]+ )?exit rc=\d+|PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*)\]$/.test(l)).pop();
 }
 
 function intervalLabel(hours) {

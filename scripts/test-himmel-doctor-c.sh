@@ -3413,7 +3413,7 @@ mkdir -p "$t/.local/bin"
 printf '#!/usr/bin/env bash\necho "999.0.0 (Claude Code)"\n' > "$t/.local/bin/claude"
 chmod 755 "$t/.local/bin/claude"
 out="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
-if grepq "$out" 'OK   C63-claude-cli'; then
+if grepq "$out" 'OK   C63-claude-cli: Claude Code 999.0.0'; then
     pass "C63 claude in ~/.local/bin is found without it on PATH"
 else
     fail "C63 login dir -> $(printf '%s' "$out" | grep -A1 C63)"

@@ -3967,6 +3967,13 @@ echo "$outCCc" | jq -e '.detail | contains("ERR no room on the disk")' >/dev/nul
 echo "ok: cadence real-runs (c2) — a failed job carries its last error line"
 cc_clean
 
+cc_arm_all; cc_fresh_logs; printf 'ERR the key was refused\n[PIPELINE-WORKER-FAILED harvest]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc3=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc3" | jq -e '.detail | contains("last error: ERR the key was refused")' >/dev/null \
+  || fail "cadence real-runs (c3): a failure marker must not stand in for the error above it (got: $outCCc3)"
+echo "ok: cadence real-runs (c3) — the line above a failure marker is the error"
+cc_clean
+
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
 outCCd=$(run_cc "$work/cc-enabled.json")
 echo "$outCCd" | jq -e '.actual == "degraded" and (.detail | test("duplicate"; "i") and contains("harvest"))' >/dev/null \

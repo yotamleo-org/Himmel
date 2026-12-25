@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
-# Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
+# It arms, reads and disarms the graph map tasks against a made-up scheduler.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
