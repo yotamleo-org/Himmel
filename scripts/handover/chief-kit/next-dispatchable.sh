@@ -1314,6 +1314,11 @@ SUBJECT_PR_RE = re.compile(r'\(#(\d+)\)\s*$')
 git_citations_memo = []
 git_answers = {}
 
+def says_not_complete(body):
+    return (COMPLETES_RE.findall(body) or SENTENCE_COMPLETES_RE.findall(body) or ['yes'])[-1].lower() == 'no'
+
+SENTENCE_COMPLETES_RE = re.compile(r'\bcompletes-ticket[*_]*[ \t]*:[*_ \t]*(yes|no)\b', re.I)
+
 def names_own_work(body, k):
     key = r'(?<![\w-])' + re.escape(k) + r'(?![\w-])'
     if any(m.group(1).lower() == 'yes' and re.search(key, body[m.end():].split('\n', 1)[0]) for m in COMPLETES_RE.finditer(body)):
@@ -1354,7 +1359,8 @@ def git_main_citations():
                 else:
                     st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, False
                     st['reverted'] = bool(re.match(r'revert\b', subject, re.I))
-                    if st['reverted']:
+                    st['says_no'] = not st['reverted'] and k in subject_keys and says_not_complete(body)
+                    if st['reverted'] or st['says_no']:
                         st['own_sha'] = ''
                     elif k in subject_keys or names_own_work(body, k):
                         st['own_sha'] = sha
@@ -3105,6 +3111,8 @@ def dispatch_truth():
                     track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['own_sha'][:7]))
                 elif cites[k].get('reverted'):
                     track.append(('CITED-DONE', k, 'last merge is a revert, check before closing'))
+                elif cites[k].get('says_no'):
+                    track.append(('CITED-DONE', k, 'its own merge says it is not complete, check before closing'))
                 else:
                     track.append(('CITED-DONE', k, "named as done in another ticket's merge %s, check before closing" % cites[k]['sha'][:7]))
     if overdue:
