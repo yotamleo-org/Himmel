@@ -187,7 +187,7 @@ census_darwin_raw() {
         printf '%s\n' "$p"
         case "$p" in /private/*) printf '%s\n' "${p#/private}" ;; esac
     done
-    printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^TMPDIR=/@@tmp /; s/^HIMMEL_[^=]*=/@@env /'
+    printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
 }
 census() {
     local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
@@ -223,7 +223,7 @@ census() {
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n'
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | sed 's/^/@@ps /'
         for p in "$proc"/[0-9]*; do
-            [ -r "$p/environ" ] && { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -E "$ENV_GREP" | sed 's/^TMPDIR=/@@tmp /; s/^HIMMEL_[^=]*=/@@env /'
+            [ -r "$p/environ" ] && { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
         done
     )"
     census_finish "$raw"
@@ -235,8 +235,7 @@ census_finish() {
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
     OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"})"
-    DIR_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | sort -u)"
-    ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p; s/^@@tmp //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
+    ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
     fi
@@ -265,16 +264,6 @@ $1/"*) return 0 ;; esac
     while [ -n "$a" ] && [ "$a" != "${a%/*}" ]; do
         a="${a%/*}"
         case "$a" in "$TMP_ROOT"|"$DISK_ROOT"|"$DISK_ALIAS"|"$CLAUDE_ROOT") continue ;; esac
-        case "$a" in
-            "$DISK_ROOT"/session.t3-*/*|"$DISK_ALIAS"/session.t3-*/*) ;;
-            "$DISK_ROOT"/session.t3-*|"$DISK_ALIAS"/session.t3-*)
-                case "
-$DIR_ROOTS
-" in *"
-$a
-"*) return 0 ;; esac
-                continue ;;
-        esac
         case "
 $ENV_ROOTS
 " in *"
@@ -611,18 +600,6 @@ disk_entry() {
     disk_reap "$1" "unused $idle_min min"
 }
 disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
-shim_dead() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(ls -A "$1" 2>/dev/null)" = codex ] && [ -L "$1/codex" ] && [ ! -e "$1/codex" ]; }
-made_by_mktemp() {
-    local LC_ALL=C r="${1##*[.-]}"
-    [ "${#r}" -ge 6 ] || return 1
-    case "$r" in *[!A-Za-z0-9_]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
-    case "$r" in *[a-z0-9]*) return 0 ;; esac
-    return 1
-}
-DISK_FAMS=()
-set -f
-for fam in $FAMILIES; do DISK_FAMS+=(-o -name "$fam"); done
-set +f
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     while IFS= read -r -d '' e; do
@@ -649,19 +626,12 @@ disk_sweep() {
                     if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
                 done
                 ;;
-            run.*|quiet-run-*.log) disk_entry "$e" ;;
-            codex-shim-*)
-                case "${e##*/codex-shim-}" in ''|*[!0-9]*) continue ;; esac
-                if shim_dead "$e"; then disk_family_entry "$e"
-                else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
-                ;;
-            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
-            *) made_by_mktemp "$e" && disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
+            run.*|quiet-run-*) disk_entry "$e" ;;
+            *) disk_family_entry "$e" ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
-             -o \( -type d -o -type f \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do

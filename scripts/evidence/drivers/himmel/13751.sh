@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the scratch cleanup lists old unused entries of the temp folder that running sessions share, and old test folders beside it; entries in use and names written by hand stay.
+# evidence: the scratch cleanup keeps an entry of the temp folder that T3 sessions share for a day after its last change, and while it holds a registered worktree; an older one that nothing uses is still listed.
 # verify: fix
-# mutate: scripts/tmp-reap.sh::*) made_by_mktemp "$e" && disk_family_entry
-# not-shown: a run with --apply, and real process lists (https://man7.org/linux/man-pages/man5/proc.5.html); this one says it is macOS and has stand-ins for ps and lsof
+# mutate: scripts/tmp-reap.sh::else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
+# not-shown: a run with --apply, the warning about a growing pile, and macOS (https://keith.github.io/xcode-man-pages/lsof.8.html)
 set -u
 
 repo="${EVIDENCE_REPO:-$PWD}"
@@ -12,24 +12,23 @@ tmp="$(mktemp -d "${TMPDIR:?}/ev13751.XXXXXX")" || fail "mktemp failed" # prim-o
 trap 'rm -rf "$tmp"' EXIT
 real="$(cd "$tmp" && pwd -P)" || fail "the scratch folder cannot be entered"
 tmp="$real"
-disk="$tmp/disk"; shared="$disk/session.t3-p"
-mkdir -p "$shared/old" "$shared/open" "$shared/named" "$disk/prim.aB3xY9" "$disk/warden-review" "$tmp/empty" "$tmp/home" "$tmp/bin"
-git init -q "$tmp/main" || fail "the fixture repository could not be made"
+disk="$tmp/disk"; main="$tmp/main"; shared="$disk/session.t3-p"
+mkdir -p "$shared/old" "$shared/day" "$shared/tree" "$tmp/empty" "$tmp/home"
+git init -q "$main" || fail "the fixture repository could not be made"
+git -C "$main" -c user.email=fixture -c user.name=fixture -c commit.gpgsign=false commit -q --allow-empty -m x || fail "the fixture commit failed"
+git -C "$main" worktree add -q --detach "$shared/tree/wt" || fail "the fixture worktree could not be added"
 find "$disk" -mindepth 1 -exec touch -t 200001010000 {} +
-printf '#!/bin/sh\necho "session TMPDIR=%s"\necho "tool TMPDIR=%s/named"\n' "$shared" "$shared" > "$tmp/bin/ps"
-printf '#!/bin/sh\necho p1\necho "n%s/open/f"\n' "$shared" > "$tmp/bin/lsof"
-chmod +x "$tmp/bin/ps" "$tmp/bin/lsof"
+day="$(date -v-23H +%Y%m%d%H%M 2>/dev/null || date -d '23 hours ago' +%Y%m%d%H%M)" || fail "the time could not be worked out"
+touch -t "$day" "$shared/day" || fail "the fixture time could not be set"
 
-out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$disk" TMP_REAP_PLATFORM=darwin TMP_REAP_REPO="$tmp/main" \
-    TMP_REAP_TMP_ROOT="$tmp/empty" TMP_REAP_ARCHIVE_ROOT="$tmp/archive" TMP_REAP_STATUS_FILE="$tmp/status.json" TMP_REAP_T3_BIN="$tmp/none" \
-    TMP_REAP_CRONTAB="$tmp/none" TMP_REAP_ATQ="$tmp/none" TMP_REAP_AT="$tmp/none" bash "$repo/scripts/tmp-reap.sh" --dry-run 2>&1)" || fail "the dry run did not finish"
+out="$(HOME="$tmp/home" HIMMEL_TMP_ROOT="$disk" TMP_REAP_REPO="$main" TMP_REAP_TMP_ROOT="$tmp/empty" TMP_REAP_ARCHIVE_ROOT="$tmp/archive" \
+    TMP_REAP_STATUS_FILE="$tmp/status.json" TMP_REAP_T3_BIN="$tmp/none" TMP_REAP_CRONTAB="$tmp/none" TMP_REAP_ATQ="$tmp/none" TMP_REAP_AT="$tmp/none" \
+    bash "$repo/scripts/tmp-reap.sh" --dry-run 2>&1)" || fail "the dry run did not finish"
 printf '%s\n' "$out" | grep -F "$disk/" | sed "s|$tmp|<tmp>|g"
 
-listed() { printf '%s\n' "$out" | grep -qF "REAP temp-root $1 ("; }
-for e in "$shared/open" "$shared/named" "$disk/warden-review"; do
-    ! listed "$e" || fail "${e#"$disk"/} is listed for deletion"
-done
-listed "$shared/old" || fail "an old unused entry of the shared folder is not listed"
-listed "$disk/prim.aB3xY9" || fail "an old test folder is not listed"
+verdict() { printf '%s\n' "$out" | grep -qF "$1 temp-root $shared/$2 ("; }
+verdict REAP old || fail "an old entry that nothing uses is not listed for deletion"
+verdict KEEP day || fail "an entry changed 23 hours ago is listed for deletion"
+verdict KEEP tree || fail "an entry that holds a registered worktree is listed for deletion"
 
 echo "EVIDENCE-CLAIM holds"

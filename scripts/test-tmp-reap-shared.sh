@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: tmp-reap.sh keeps a ticket's scratch folder while a branch, worktree or open PR has its number, or that cannot be read,
-# clears old unused entries from the temp folder T3 sessions share and from the himmel temp root, and warns when the pile it leaves grows.
+# gives the entries of the temp folder T3 sessions share a day before they go, and warns when the pile it leaves grows.
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -122,10 +122,9 @@ shared() {
     aged 4320 "$DK"
     aged 1380 "$DK/$P/day"; aged 1380 "$DK/$P/inner/f"
     {
-        echo "claude --x TMPDIR=$1/$P HOME=/x"
         echo "tool TMPDIR=$1/$P/env"
         echo "tool TMPDIR=$1/$P/below/deep"
-        echo "tool TMPDIR=$1/$Q HIMMEL_STATE_DIR=$1/$Q"
+        echo "claude --x TMPDIR=$1/$Q HOME=/x"
         echo "tool TMPDIR=$1/session.plain"
         echo "bash run $1/$P/argv/x"
     } > "$T/ps.txt"
@@ -138,8 +137,8 @@ for root in "$DK" "$T/link"; do
     w="3. ${root##*/}"
     shared "$root"
     HIMMEL_TMP_ROOT="$root" reap --apply > /dev/null; check "$w: apply rc 0" "$?" 0
-    absent "$w: an old entry goes while a session has the folder as TMPDIR" "$DK/$P/old"
-    absent "$w: a ticket folder with no branch, worktree or PR goes" "$DK/$P/$K-9209"
+    absent "$w: an old entry nothing uses goes (control)" "$DK/$P/old"
+    absent "$w: a ticket folder with no branch, worktree or PR goes (control)" "$DK/$P/$K-9209"
     exists "$w: the shared folder itself stays" "$DK/$P"
     exists "$w: an entry changed within a day stays" "$DK/$P/day"
     exists "$w: an old entry with a file changed within a day stays" "$DK/$P/inner"
@@ -150,66 +149,29 @@ for root in "$DK" "$T/link"; do
     exists "$w: an entry above a TMPDIR stays" "$DK/$P/below"
     exists "$w: an entry with a registered worktree stays" "$DK/$P/tree"
     exists "$w: a ticket folder with a branch stays" "$DK/$P/$K-9201"
-    exists "$w: a shared folder a HIMMEL_*_DIR names keeps its entries" "$DK/$Q/named"
-    exists "$w: another session folder named as TMPDIR keeps its entries (control)" "$DK/session.plain/child"
+    exists "$w: a shared folder named as TMPDIR keeps its entries (control)" "$DK/$Q/named"
+    exists "$w: a session folder of another kind named as TMPDIR keeps its entries (control)" "$DK/session.plain/child"
 done
 shared "$DK"; : > "$T/worktrees.fail"
 reap --apply > /dev/null
 exists "3. an unreadable worktree list keeps the entries" "$DK/$P/old"
 
-echo "== 4. old test folders right in the himmel temp root =="
-fresh
-mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dAy123 himmel-fixture.tReE12 cgroup-host-oPeN12 tmp.aB3xY9
-mk warden-review prim.backup quiet-run-20261225 release-engine-README
-echo x > "$DK/quiet-run-hardening-ticket.md"
-mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$DK/prim.lInK12"
-aged 4320 "$DK"
-aged 1380 "$DK/prim.dAy123"
-printf 'worktree %s/himmel-fixture.tReE12/wt\n' "$DK" >> "$T/worktrees"
-printf 'p1\nn%s/cgroup-host-oPeN12/f\n' "$DK" > "$T/lsof.txt"
-reap --apply > /dev/null; check "4. apply rc 0" "$?" 0
-for n in prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b; do absent "4. an old test folder goes: $n" "$DK/$n"; done
-exists "4. a test folder changed within a day stays" "$DK/prim.dAy123"
-exists "4. a test folder with a registered worktree stays" "$DK/himmel-fixture.tReE12"
-exists "4. a test folder with an open file stays" "$DK/cgroup-host-oPeN12"
-exists "4. a link with a test folder's name stays" "$DK/prim.lInK12"
-for n in warden-review prim.backup quiet-run-20261225 release-engine-README quiet-run-hardening-ticket.md; do
-    exists "4. a name somebody wrote by hand stays: $n" "$DK/$n"
-done
-exists "4. a folder with another name stays (control)" "$DK/tmp.aB3xY9"
-
-echo "== 5. codex shims =="
-fresh
-for n in 111 222 333 444 555 name; do mkdir -p "$DK/codex-shim-$n"; done
-: > "$T/shim.sh"
-ln -s "$T/shim.sh" "$DK/codex-shim-111/codex"
-for n in 222 444 555 name; do ln -s "$T/gone.sh" "$DK/codex-shim-$n/codex"; done
-echo x > "$DK/codex-shim-555/other"
-aged 180 "$DK"; aged 10 "$DK/codex-shim-444"
-reap --apply > /dev/null; check "5. apply rc 0" "$?" 0
-absent "5. a shim whose link leads nowhere goes" "$DK/codex-shim-222"
-exists "5. a shim with a working link stays" "$DK/codex-shim-111/codex"
-exists "5. a shim folder without a link stays" "$DK/codex-shim-333"
-exists "5. a dead shim changed just now stays" "$DK/codex-shim-444"
-exists "5. a dead shim with another file in it stays" "$DK/codex-shim-555/other"
-exists "5. a shim folder without a number stays" "$DK/codex-shim-name"
-
-echo "== 6. a growing pile raises the alert =="
+echo "== 4. a growing pile raises the alert =="
 pile() { out="$(TMP_REAP_PILE_MAX=3 reap --apply "$@")"; }
 alert() {
     check "$1: status field" "$(jq -r .pile_alert "$TMP_REAP_STATUS_FILE")" "$2"
     check "$1: WARN lines" "$(printf '%s\n' "$out" | grep -c '^WARN tmp-reap: .* entries left')" "$3"
 }
 fresh; mk run.1 run.2 run.3
-pile; alert "6. at the limit" false 0
+pile; alert "4. at the limit" false 0
 mk run.4
-pile; alert "6. above the limit and more than before" true 1
-check "6. the status names how many are left" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 4
-pile; alert "6. above the limit, not more than before" false 0
+pile; alert "4. above the limit and more than before" true 1
+check "4. the status names how many are left" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 4
+pile; alert "4. above the limit, not more than before" false 0
 mk run.5; aged 180 "$DK/run.5"
-pile --max-reap 0; alert "6. entries past the cap count as left" true 1
+pile --max-reap 0; alert "4. entries past the cap count as left" true 1
 rm -rf "$T/state"
-pile; alert "6. with no run before" false 0
+pile; alert "4. with no run before" false 0
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
