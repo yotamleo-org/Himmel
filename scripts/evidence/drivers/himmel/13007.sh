@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the AUR package's URL and source and the release check name the current upstream repo, and the static package check accepts the install hook's env-literal-ok comment while still refusing a non-echo statement.
+# evidence: the AUR package's URL and source and the release check name the current upstream repo, and the static package check accepts the install hook's env-literal-ok comment while still refusing a non-echo statement, and no file copied to adopters carries the compliance text.
 # verify: fix
 # mutate: scripts/lib/release-check.sh:37
-# not-shown: a real makepkg build or pacman install (needs an Arch host), a fetch from the live release, and the critic panel change in the same branch (https://github.com/yotamleo-org/Himmel)
+# not-shown: a real makepkg build or pacman install (needs an Arch host), a fetch from the live release, and the critic panel's own behaviour in the same branch (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -35,5 +35,32 @@ rc=$?
 rm -rf "$tmp"
 grep -F 'non-echo statement' <<<"$out"
 { [ "$rc" = 1 ] && grep -qF 'FAIL  install hooks carry a non-echo statement' <<<"$out"; } || fail "a non-echo install hook statement was not refused"
+
+echo "3. files copied to adopters"
+residual=' scripts/cr/critics.json scripts/hooks/check-worktree-isolation.sh scripts/lib/coderabbit-trigger-ledger.sh scripts/handover/merge-on-green.sh '
+operator_literals() {
+  local f n=0
+  while read -r f _; do
+    [ -n "$f" ] || continue
+    n=$((n+1))
+    [ -f "$1/$f" ] || continue
+    grep -qE '"_compliance"|operator-authorized' "$1/$f" && echo "$f carries the compliance ruling"
+    case "$residual" in
+      *" $f "*) ;;
+      *) grep -qi "${slug%/*}" "$1/$f" && echo "$f names the organization" ;;
+    esac
+  done < <(awk '/^PORTABLE_FILES=\(/{on=1; next} on && /^\)/{exit} on{sub(/#.*/, ""); gsub(/["\047]/, ""); print}' "$1/scripts/adopt.sh")
+  [ "$n" -gt 0 ] || echo "scripts/adopt.sh lists no file"
+}
+found="$(operator_literals .)"
+[ -z "$found" ] || fail "$found"
+tmp="$(mktemp -d -t ev13007.XXXXXX)" || fail "no scratch" # prim-ok: the driver runs alone in the recorder sandbox
+mkdir -p "$tmp/scripts/cr" || fail "no scratch"
+printf 'PORTABLE_FILES=(\n  scripts/cr/a.json\n)\n' > "$tmp/scripts/adopt.sh"
+printf '{ "_compliance": "planted" }\n' > "$tmp/scripts/cr/a.json"
+found="$(operator_literals "$tmp")"
+rm -rf "$tmp"
+[ "$found" = "scripts/cr/a.json carries the compliance ruling" ] || fail "planted compliance text was not found"
+echo "no compliance text in a copied file, and planted text is found"
 
 echo "EVIDENCE-CLAIM holds"

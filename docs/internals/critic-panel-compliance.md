@@ -3,8 +3,7 @@
 This page holds the operator's rulings on the reviewer panel that
 `scripts/cr/critics.json` follows. They used to sit in that file's `_compliance`
 field. `critics.json` is copied into every adopter's repository, so the rulings
-live here instead. Run `bash scripts/one-shot/no-operator-literals.sh` to check
-the copied files for those rulings.
+live here instead.
 
 ## Subscription lanes
 
