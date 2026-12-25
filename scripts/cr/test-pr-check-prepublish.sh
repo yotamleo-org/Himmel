@@ -196,7 +196,7 @@ case "$1" in
         cp "$4" "$LOG.verdicts"
         judged=$4
         case " $* " in *' --ci-rest-into '*)
-            into=${*##*--ci-rest-into }
+            into=${!#}
             STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
             while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
             judged=$LOG.verdicts ;;
