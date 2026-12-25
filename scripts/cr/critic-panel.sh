@@ -3,48 +3,6 @@
 # scripts/cr/critic-panel.sh — run the free-cloud critic panel over a diff.
 # Reads a unified diff on stdin, or computes main...HEAD itself with
 # --worktree <path>, then runs each registry critic in the CRITIC_PANEL_TIERS set
-# (default free) via critic-first-pass.sh and merges findings (global renumber,
-# per-model slug IDs). The panel appends its own availability + raw-finding rows
-# to the CR ledger before it exits.
-# Stdout = merged findings block. Stderr = panel-availability lines.
-# Exit 0 = >=1 responded; 1 = all failed (caller -> claude-only); 2 = usage error or
-# mktemp temp-file failure (stderr says which);
-# 3 = invalid --worktree; 4 = --worktree diff is empty; 5 = git/ledger failure;
-# 6 = citation-guard id not computable (SHA-256 unavailable/failed) — run
-#     REFUSED, fail-closed: no review emitted, no ledger rows appended.
-# (exit 4 also covers stdin mode: an empty piped/null diff.)
-# 7 = --head / --base-sha / --pin-ref pin mismatch: the checkout
-#     moved since the caller captured its review inputs, the --base-sha pin is not
-#     on the base's history (with --pin-ref: is not the base's merge base with
-#     the ref), or the --pin-ref ref is missing or is not at --head — run
-#     REFUSED, no review emitted, no ledger rows appended, so a stamp can never
-#     certify a SHA nobody reviewed, nor a diff nobody computed.
-# 9 = review-family mode (CR_IMPL_FAMILY_SINCE set): no cross-family critic was
-#     accepted and the Claude floor did not answer, or the mode or the author
-#     lineage is not ready (nothing dispatched, the reason on stderr).
-# Bash 3.2-safe.
-# Env: CR_PROFILE — the operator's opt-in critic profile (from repo-root .env,
-#      exported by /pr-check). AUTHORITATIVE when set: the panel
-#      derives its tier filter from it directly, so an agent running /pr-check
-#      can no longer scope the panel to free-only by hand-setting a tier. Mapping:
-#      `thorough`→`free,thorough`; any other value (`paid`, `free,paid`, `free`)
-#      passes through verbatim. `none` (claude-only) is handled UPSTREAM by the
-#      /pr-check runbook, which skips the panel entirely — if it ever reaches here
-#      it falls through to the CRITIC_PANEL_TIERS/default path (visible free run).
-#      CRITIC_PANEL_TIERS — comma-separated tier names to include (default: free).
-#      The low-level override, honored ONLY when CR_PROFILE is unset (direct/
-#      advanced use + tests). CR_PROFILE wins when both are set.
-#      CRITIC_TIMEOUT_SECS — per-member wall-clock timeout in seconds (default 240;
-#          raised from 150 after both the paid codex critic AND the free
-#          qwenor anchor were observed timing out at exactly 150s and contributing
-#          nothing — 150 clipped their occasional slow reasoning. 240 gives headroom
-#          while still bounding a genuinely hung provider. Lower it for a faster gate.
-#          Requires GNU coreutils 'timeout'; gracefully degrades without it.
-#          A registry row's OPTIONAL "timeout_secs" overrides this
-#          shared default for that ONE member only — e.g. the glm row needs more
-#          headroom than codex on a large diff. Invalid/absent -> this default.
-#      CRITIC_PARALLEL — set to 1 to run critics concurrently (default 0 = sequential).
-#          Output is byte-identical to sequential: results merged in registry order.
 set -uo pipefail
 
 printf 'critic-panel.sh: START pid=%s (liveness beacon)\n' "$$" >&2

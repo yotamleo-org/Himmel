@@ -3,6 +3,20 @@
 # scripts/cr/known-findings.sh — known-findings self-review
 # Deterministic (no LLM) pre-panel check: matches a diff against the recurring
 # CR finding classes in scripts/cr/known-findings.json and emits a checklist the
+set -uo pipefail
+case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
+. "$_ah_d/anchor-handoff.sh" || exit 2
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+KF="${KNOWN_FINDINGS_FILE:-$SCRIPT_DIR/known-findings.json}"
+MODE="" RANGE="" JSON=0 AREA=0 LEARNINGS="" OPT_BRANCH="" OPT_HEAD=""
+PROMO_N="${KNOWN_FINDINGS_PROMOTE_N:-}" PROMO_M="${KNOWN_FINDINGS_PROMOTE_M:-}"
+usage() {
+cat <<'USAGE'
+# shellcheck disable=SC2016  # single quotes in node -e intentional (shell vars arrive via env)
+# scripts/cr/known-findings.sh — known-findings self-review
+# Deterministic (no LLM) pre-panel check: matches a diff against the recurring
+# CR finding classes in scripts/cr/known-findings.json and emits a checklist the
 # session fixes or pre-rebuts BEFORE /pr-check step 3 spends a critic round.
 # Also the source of the critic-prompt "already adjudicated" block and the
 # lean-invoke refresh (re-mine the CR ledger + re-import a CodeRabbit
@@ -28,29 +42,8 @@
 #   known-findings.sh --refresh [--learnings <export.csv>]   (also prints the promotion proposals; with
 #                                               --learnings also the feed: STALE / DEFERRED / STATUS-UNKNOWN /
 #                                               DUPLICATE / PROMOTE-HINT / PROPOSE-CLASS lines and a
-#                                               learnings_export rows/live_rows/stale_rows/unmatched_rows line)
-#   Proposal thresholds (--ladder, --refresh): --min-recurrences N, --min-branches M. Defaults: 3 and 2
-#   for a move to prompt or advisory; 10 and 5, counting only the last 30 days, for a move to the gate rung.
-#   A class counts real findings (verdict agreed, confirmed or fixed) dated at/after its optional `rung_since`
-#   (YYYY-MM-DD; absent = the whole ledger). A finding is attributed to a class only when its file hits the
-#   class `globs` AND its ledger `text` hits the class `match` (a JS regex, case-insensitive); a class with
-#   no `match` is skipped. A class with `platform: "windows"` is never proposed. A `rebuttal` class is never
-#   proposed above prompt: when at least 80 percent of its adjudicated findings were disproved and none was
-#   real in the last 30 days it gets `PROPOSE [id] retire` instead. The target is one rung up
-#   (human->prompt, prompt->advisory, advisory->gate) with a hosting suggestion. Proposals are printed
-#   only; no rung, gate, hook or setting is ever changed.
-# Env: KNOWN_FINDINGS_PROMOTE_N / KNOWN_FINDINGS_PROMOTE_M (defaults for the flags above),
-#      KNOWN_FINDINGS_FILE (default: <this dir>/known-findings.json; --refresh instead defaults to the current git tree's scripts/cr/known-findings.json and exits 2 when it has none),
-#      CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl)
-# Exit: 0 (advisory — a match is NOT a failure), 2 usage / missing input / unknown detector type, 3 (--diff --area only) an open hit.
-set -uo pipefail
-case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
-. "$_ah_d/anchor-handoff.sh" || exit 2
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-KF="${KNOWN_FINDINGS_FILE:-$SCRIPT_DIR/known-findings.json}"
-MODE="" RANGE="" JSON=0 AREA=0 LEARNINGS="" OPT_BRANCH="" OPT_HEAD=""
-PROMO_N="${KNOWN_FINDINGS_PROMOTE_N:-}" PROMO_M="${KNOWN_FINDINGS_PROMOTE_M:-}"
+USAGE
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --diff)      MODE="diff"
@@ -67,7 +60,7 @@ while [ $# -gt 0 ]; do
     --area)      AREA=1; shift;;
     --branch)    [ $# -ge 2 ] || { echo "known-findings.sh: --branch requires a branch name" >&2; exit 2; }; OPT_BRANCH="$2"; shift 2;;
     --head)      [ $# -ge 2 ] || { echo "known-findings.sh: --head requires a commit sha" >&2; exit 2; }; OPT_HEAD="$2"; shift 2;;
-    -h|--help)   sed -n '2,30p' "$0"; exit 0;;
+    -h|--help)   usage; exit 0;;
     *) echo "known-findings.sh: unknown option $1" >&2; exit 2;;
   esac
 done

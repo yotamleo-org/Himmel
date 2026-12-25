@@ -2268,14 +2268,6 @@ delta_refuse() {
     rethink_prompt
 }
 
-# Legacy judge-go replaces the capped panel's delta review; --cross-family
-# admits an independently routed signed GO for an exact live PR.
-# Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
-# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
-# row also binds the open PR, branch, head and independent signed verdict.
-# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
-# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
-# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
