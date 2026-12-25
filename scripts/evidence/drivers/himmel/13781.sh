@@ -29,6 +29,7 @@ commit "$base" a.sh
 g rev-parse HEAD > "$w/state/graphify_head_sha" || exit 2
 merged=$((base + 100))
 commit "$merged" b.sh
+commit $((merged + 600)) c.sh
 
 printf '#!/bin/sh\necho ran >> "%s/ast.log"\n' "$w" > "$w/bin/ast" || exit 2
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/alert" || exit 2

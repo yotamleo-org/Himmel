@@ -870,7 +870,7 @@ status_freshness() {
         graph_age="$(( ($(date +%s) - mtime) / 60 ))m ago"
     fi
     if command -v qmd >/dev/null 2>&1; then
-        search=$(qmd collection list 2>/dev/null | awk '/\(qmd:\/\//{name=$1} /^ *Updated:/{printf "%s%s %s %s", sep, name, $2, $3; sep=", "}') || search=""
+        search=$(cd "$HOME" && qmd collection list 2>/dev/null | awk '/\(qmd:\/\//{name=$1} /^ *Updated:/{printf "%s%s %s %s", sep, name, $2, $3; sep=", "}') || search=""
     fi
     echo "freshness: himmel code graph $graph_age | search: ${search:-unknown}"
 }
@@ -1010,7 +1010,7 @@ cmd_post_merge() {
         rm -f "$CRON_RUNNER_POST_MERGE"
         post_merge_unregister
         echo "graphmap-cadence: post-merge tick off"
-        grep -qE "# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" \
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" \
             || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
         return 0
     fi
@@ -1323,7 +1323,7 @@ cmd_arm() {
     entry_semantic_luna="$LUNA_SEMANTIC_MINUTE */$LUNA_SEMANTIC_EVERY_HOURS * * * $q_runner_semantic_luna # $TASK_SEMANTIC_LUNA"
 
     local hourly_covered=0
-    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB"; then
+    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_POST_MERGE" ]; then
         hourly_covered=1
     fi
 
