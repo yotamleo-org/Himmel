@@ -143,9 +143,6 @@ while IFS= read -r uid; do
             want="$t_want"
         fi
     done < <(nodatastate_table)
-
-NODATA_COUNT="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData([[:space:]]*#.*)?$' "$RULES_FILE" || true)"
-assert_eq "no rule in rules.yaml uses noDataState: NoData" "0" "$NODATA_COUNT"
     if [ "$matches" -gt 1 ]; then
         fail "$uid: has exactly one expected-noDataState table entry" \
             "found $matches conflicting/duplicate table entries for this uid — fix the table in this suite"

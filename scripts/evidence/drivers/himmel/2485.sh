@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: rules.yaml has zero noDataState: NoData rules and defines himmel_observability_dark_data matching alerts.rules.yml HimmelObservabilityDarkData, with promtool unit tests passing when promtool is available.
 # verify: fix
-# mutate: scripts/observability/provisioning/alerting/rules.yaml::      - uid: himmel_observability_dark_data
+# mutate: scripts/observability/provisioning/alerting/rules.yaml::              expr: (absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)
 # not-shown: live Grafana API readback after restart-stack.sh grafana on main, which runs on the station after merge (https://github.com/yotamleo-org/Himmel)
 set -u
 
