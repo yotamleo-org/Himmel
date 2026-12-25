@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2086,SC2010,SC2016  # stub scripts expand their own $1; A && B || C reporters; positional split of /proc stat; ls /proc/<pid>/fd probe
-# scripts/test-tmp-reap.sh - suite for tmp-reap.sh, the /tmp
-# preserve-then-reap reaper. Hermetic: every root is a scratch dir reached
-# through TMP_REAP_TMP_ROOT / TMP_REAP_ARCHIVE_ROOT / TMP_REAP_SESSIONS_DIR;
-# the real /tmp, ~/.himmel and ~/.claude are never touched.
-#   1. dry-run (the default) changes nothing and writes no archive
-#   2. a live session (sessions json -> this shell, matching procStart) is kept
-#   3. a pid-reuse session json (procStart mismatch) does NOT keep a dead dir
-#   4. a dir with an open fd held by a background sleep is kept
-#   5. a dead session dir is archived (manifest row asserted) then reaped
-#   6. a young judge dir is kept, an old one is archived then reaped
-#   7. an old root fixture is reaped, a young one is kept
-#   8. a failed preserve (unwritable archive root) means no reap
-#   9. an archive target with different content keeps the dir
-#  10. an unreadable same-uid /proc entry refuses --apply (fake TMP_REAP_PROC);
-#      other-uid only warns (TMP_REAP_UID), dry-run warns, a readable proc is quiet;
-#      an empty census root refuses; a same-uid unreadable entry detached from every live
-#      session (ppid chain reads to pid 1) only warns, one under a live session refuses
-#  11. FAMILIES does not glob against the caller's cwd
-#  13. a judge dir's .holder: live keeps, dead reaps at once, unknown/absent = today's path
-#  15. a verdict marker releases a judge dir even with a live holder
-#  14. judge-dir.sh creates the dir + holder, refuses a bad PR/suffix, fails loudly
-# Platform guard: POSIX bash 3.2+.
+# test-tmp-reap.sh: every root is a scratch dir (TMP_REAP_* variables); the real /tmp, ~/.himmel
+# and ~/.claude are never touched. Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
