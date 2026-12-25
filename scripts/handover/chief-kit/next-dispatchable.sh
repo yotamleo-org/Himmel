@@ -1338,23 +1338,23 @@ def git_main_citations():
             subject_keys = set(SUBJECT_KEY_RE.findall(subject))
             remaining = ' '.join(t for _, _, t in _reader._blocks(body) if _reader.REMAINING_RE.match(t))
             for k in set(CITED_KEY_RE.findall(remaining)) & cites.keys():
-                cites[k]['own'], cites[k]['remaining'] = False, True
+                cites[k]['own_sha'], cites[k]['remaining'] = '', True
             for k in (subject_keys | set(CITED_KEY_RE.findall(body))) & issues.keys():
                 done_cov = _reader.coverage_done(body, k)
                 if k not in subject_keys and not done_cov:
                     continue
                 completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
                 partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
-                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own': False, 'remaining': False})
+                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own_sha': '', 'remaining': False})
                 st['sha'], st['subject'] = sha, k in subject_keys
-                mine = k in subject_keys or names_own_work(body, k)
-                st['own'], st['remaining'] = st['own'] or mine, st['remaining'] and not mine
                 if partial:
                     pr = SUBJECT_PR_RE.search(subject)
                     st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
                     st['complete'] = False
                 else:
-                    st['partial'], st['complete'], st['any_complete'] = [], True, True
+                    st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, False
+                    if not subject.startswith('Revert') and (k in subject_keys or names_own_work(body, k)):
+                        st['own_sha'] = sha
         git_citations_memo.append(cites)
     return git_citations_memo[0]
 
@@ -3093,14 +3093,13 @@ def dispatch_truth():
                 if not hold and not any(r[1] == k for r in overdue):
                     overdue.append(('-', k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))
         cites = git_main_citations()
-        open_rows = ' '.join('%s %s' % (a.get('key') or '', a.get('text') or '') for a in owed_actions if not a.get('closed'))
-        owed_keys = set(CITED_KEY_RE.findall(open_rows))
+        owed_keys = {str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0]) for a in owed_actions if not a.get('closed')}
         for k in sorted(cites, key=key_order):
             i = issues[k]
             if cites[k]['complete'] and not cites[k]['remaining'] and k not in owed_keys and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
                     and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
-                if cites[k]['own']:
-                    track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
+                if cites[k]['own_sha']:
+                    track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['own_sha'][:7]))
                 else:
                     track.append(('CITED-DONE', k, "named as done in another ticket's merge %s, check before closing" % cites[k]['sha'][:7]))
     if overdue:

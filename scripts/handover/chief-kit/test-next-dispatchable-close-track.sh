@@ -295,7 +295,7 @@ lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
 
-for n in 70 71 72 73 74 75 76 77 78 79; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+for n in 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
 other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
 
 ## Ticket coverage
@@ -315,7 +315,22 @@ Remaining: ${KP}-74 needs its second half."
 other closes 116 "the fix for ${KP}-75" "Closes ${KP}-75"
 other named 117 "the fix for ${KP}-76" "Completes ticket: yes (${KP}-76)"
 other two 118 "the fix for ${KP}-77, ${KP}-78 and ${KP}-79" "Closes ${KP}-77 and ${KP}-78, which ${KP}-79 found."
-own="$(run --top 30)" || fail "the own-work run failed"
+commit whole80 "fix(x): [${KP}-80] shipped (#119)"
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-999 --text "close ${KP}-80 once this is run" > /dev/null || fail "could not add the second owed row"
+commit slice81 "fix(x): [${KP}-81] first slice (#120)
+
+completes-ticket: no"
+other done81 121 "${KP}-81"
+commit whole82 "fix(x): [${KP}-82] shipped (#122)"
+commit later82 "fix(x): [${KP}-999] later slice (#123)
+
+Remaining: ${KP}-82 needs its second half."
+other done82 124 "${KP}-82"
+commit revert83 "Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
+commit whole84 "fix(x): [${KP}-84] shipped (#127)"
+sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
+other done84 128 "${KP}-84"
+own="$(run --top 40)" || fail "the own-work run failed"
 line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
 cited() { printf '# close-track\tCITED-DONE\t%s\t' "$1"; }
 lacks "I26 a slice's coverage line for another key is not merged-not-closed" "$own" "$(line ${KP}-70)"
@@ -335,6 +350,11 @@ has "I26 a Closes line naming two keys counts the second" "$own" "$(line ${KP}-7
 lacks "I26 a key named later in the Closes sentence is not counted" "$own" "$(line ${KP}-79)"
 has "I26 a Completes ticket: yes line naming the key is listed" "$own" "$(line ${KP}-76)"
 has "I26 the subject key stays listed" "$own" "$(line ${KP}-30)"
+has "I26 an owed row of another key does not hold back a key its text names" "$own" "$(line ${KP}-80)"
+has "I26 a partial own merge then another ticket's done is cited-done" "$own" "$(cited ${KP}-81)"
+has "I26 a later done after a Remaining: line is cited-done" "$own" "$(cited ${KP}-82)"
+lacks "I26 a revert is not own work" "$own" "$(line ${KP}-83)"
+has "I26 the merged-not-closed row names the last own merge" "$own" "$(line ${KP}-84)merged on main ${sha84}"
 rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
 
 printf '\n%d failure(s)\n' "$fails"
