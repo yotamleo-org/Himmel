@@ -14,14 +14,14 @@ beforeEach(() => {
 describe('run', () => {
   it('large stdout and stderr reach the log files cleaned, also across the log cut', async () => {
     const script =
-      "const t = 'token=madeupvalue123\\n' + 'a'.repeat(3970) + ' password=crossingvalue456 ' + 'b'.repeat(2_000_000) + '\\n';" +
+      "const t = 'token=madeupvalue123\\n' + 'a'.repeat(3963) + ' password=crossingvalue456 ' + 'b'.repeat(2_000_000) + '\\n';" +
       'process.stdout.write(t); process.stderr.write(t);';
     const res = await run({ tag: 'sandbox', cmd: ['node', '-e', script], cacheRootOverride: dir });
     expect(res.exitCode).toBe(0);
     for (const name of ['normal.log', 'error.log']) {
       const log = readFileSync(join(dir, 'sandbox', name), 'utf8');
       expect(log).toContain('token=[REDACTED]');
-      expect(log).toContain('password=');
+      expect(log).toContain('password=[REDACTED]');
       expect(log).not.toContain('madeupvalue');
       expect(log).not.toContain('crossing');
     }
