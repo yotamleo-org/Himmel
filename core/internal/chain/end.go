@@ -32,6 +32,16 @@ func begin(cmd *exec.Cmd) error {
 	return err
 }
 
+// Ended reports whether End was called.
+func Ended() bool {
+	select {
+	case <-ending:
+		return true
+	default:
+		return false
+	}
+}
+
 // End kills the groups of the running checks. No check starts once it returns.
 func End() {
 	gate.Lock()

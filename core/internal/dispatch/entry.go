@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		if fault != nil && m.base == grantCheck {
 			continue
 		}
-		out, err := r.runCheck(m, i == len(members)-1)
+		out, err := r.runCheck(m, i == len(members)-1, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
 			e.Ran = append(e.Ran, m.base)
 		}
@@ -104,6 +105,26 @@ func (r *run) refusal(base string, out chain.Result, chained bool) (stdout []byt
 		}
 	}
 	return stdout, stderr
+}
+
+// readinessRefusal is the line with which today's chain refuses when the
+// readiness check gives neither silence at exit 0 nor a refusal.
+func readinessRefusal(base string, out chain.Result) string {
+	if base != chain.ReadinessGuard || out.Kind != chain.Crash || chain.Ended() {
+		return ""
+	}
+	why := "rc=" + strconv.Itoa(out.Status)
+	switch {
+	case out.Signal != "":
+		why = "signal " + out.SignalName
+	case out.Status == 0:
+		return "run-hook-with-bash: DENY " + base + " (output on exit 0) — readiness guard left its allow/deny protocol; failing closed.\n"
+	}
+	text := "run-hook-with-bash: DENY " + base + " (" + why + ") — must-run guard crashed instead of deciding; failing closed.\n"
+	if said := chain.Trim(out.Stderr); said != "" {
+		text += "run-hook-with-bash: " + base + " stderr: " + said + "\n"
+	}
+	return text
 }
 
 func newEntry(o Options, payload []byte) (*run, error) {
@@ -254,7 +275,7 @@ func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (m
 	return m, nil
 }
 
-func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
+func (r *run) runCheck(m *member, last, chained bool) (chain.Result, error) {
 	files, err := r.record.VerifyCheck(m.script)
 	if err != nil {
 		return chain.Result{}, fmt.Errorf("%s: the file check failed: %w", m.base, err)
@@ -264,6 +285,9 @@ func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
 	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
+	if text := readinessRefusal(m.base, out); chained && text != "" {
+		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
+	}
 	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
 		return out, nil
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -249,4 +250,44 @@ func TestBothRunnersAllowTogether(t *testing.T) {
 		bothRow{label: "a prompt with plain text", event: "UserPromptSubmit", names: []string{"plain", "quiet"}},
 	)
 	bothRunners(t, allowing(), rows)
+}
+
+// The readiness check knows two answers, silence at exit 0 and a refusal.
+func TestBothRunnersReadiness(t *testing.T) {
+	const guard = "guard-readiness-tools"
+	body, rows := "case \"$CASE\" in\n", []bothRow(nil)
+	for i, c := range []struct {
+		label, body string
+		denies      bool
+	}{
+		{"silent", "exit 0\n", false},
+		{"silent, with a note", "echo note >&2\nexit 0\n", false},
+		{"refuses", "echo no >&2\nexit 2\n", true},
+		{"refuses by an answer", says(`{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no"}}`, "exit 2\n"), true},
+		{"an allow", says(`{"hookSpecificOutput":{"permissionDecision":"allow"}}`, ""), true},
+		{"a refusal at exit 0", says(`{"decision":"block","reason":"no"}`, "echo beside >&2\n"), true},
+		{"a blank at exit 0", "echo\n", true},
+		{"exit 1", "exit 1\n", true},
+		{"exit 3 with text", "echo out\nprintf ' why \\n\\n' >&2\nexit 3\n", true},
+		{"killed", "echo why >&2\nkill -9 $$\n", true},
+		{"ended", "kill -TERM $$\nsleep 5\n", true},
+	} {
+		body += fmt.Sprintf("%d)\n%s;;\n", i, c.body)
+		for _, row := range atEachPlace(guard, c.denies, "heard", "message") {
+			row.label, row.env = c.label+": "+row.label, []string{fmt.Sprintf("CASE=%d", i)}
+			rows = append(rows, row)
+		}
+	}
+	bothRunners(t, map[string]string{guard: body + "esac\n", "heard": "echo heard >&2\n", "message": says(`{"systemMessage":"one"}`, "")}, rows)
+}
+
+func TestReportSignalIsNoRefusalByTheReadinessCheck(t *testing.T) {
+	tr := newTrial(t, map[string]string{"guard-readiness-tools": sleeps, "next": "exit 0\n"})
+	dir := t.TempDir()
+	report, pids := filepath.Join(dir, "report"), filepath.Join(dir, "pids")
+	cmd := tr.command("PreToolUse", tr.index("PreToolUse", check("guard-readiness-tools"), check("next")), report, "PIDS="+pids)
+	defer endLeft(pids)
+	a := signalled(t, cmd, report, syscall.SIGTERM, func() bool { return len(lines(pids)) == 2 })
+	tr.want("the program is ended", a, 44)
+	gone(t, pids)
 }

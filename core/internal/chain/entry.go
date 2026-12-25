@@ -108,7 +108,7 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 		r.Status = ws.ExitStatus()
 		classify(&r, filepath.Base(script))
 	case ok && ws.Signaled():
-		r.Signal = ws.Signal().String()
+		r.Signal, r.SignalName = ws.Signal().String(), signalName(ws.Signal())
 		classify(&r, filepath.Base(script))
 	default:
 		r.Kind, r.Reason = Crash, "status "+strconv.Itoa(state.ExitCode())

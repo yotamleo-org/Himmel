@@ -35,14 +35,15 @@ const (
 )
 
 type Result struct {
-	Kind    Kind
-	Status  int
-	Signal  string
-	Output  map[string]any
-	Stdout  string
-	Stderr  string
-	Reason  string
-	Elapsed time.Duration
+	Kind       Kind
+	Status     int
+	Signal     string
+	SignalName string
+	Output     map[string]any
+	Stdout     string
+	Stderr     string
+	Reason     string
+	Elapsed    time.Duration
 }
 
 // ResolveBash returns the first absolute bash on PATH, then /bin/bash and
