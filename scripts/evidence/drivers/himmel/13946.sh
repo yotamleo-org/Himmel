@@ -24,6 +24,12 @@ for t in bash mkdir rmdir mktemp find wc stat; do
     ln -s "$p" "$work/nobtrfs/$t" || fail "no PATH without btrfs"
 done
 
+mask() {
+    sed -E -e "s#$work#.#g" \
+        -e 's/(run|row|stmp|tmp|impacted-suites|ev-13946)\.[A-Za-z0-9]{6,12}/\1.XXXXXX/g' \
+        -e 's/[A-Za-z0-9]{20,}/XXXXXX/g'
+}
+{
 bad=""
 row() {
     local label=$1 path=$2 fs=$3 bt=$4 want=$5 root="$work/root-$1" out rc=0 made=0 mode
@@ -197,3 +203,5 @@ echo "-- suite list --check with a verdict missing: exit $rc, work folders left 
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
+} 2>&1 | mask
+exit "${PIPESTATUS[0]}"
