@@ -164,6 +164,9 @@ no_writes "a build brief with an empty Writes line" "$(raw w_empty 'ROUTE: build
 no_writes "a build brief with the template placeholder" "$(raw w_tpl 'ROUTE: build' '# a build' '> **Writes:** <exact files>')"
 no_writes "a build brief whose Writes line is not bold" "$(raw w_plain 'ROUTE: build' '# a build' '> Writes: scripts/lib/bash-ast.sh')"
 no_writes "a build brief whose only Writes line is a fenced example" "$(raw w_fence 'ROUTE: build' '# a build' '```' '> **Writes:** docs/x.md' '```')"
+no_writes "a Writes example behind a backtick fence inside a tilde fence" "$(raw w_nest 'ROUTE: build' '# a build' '~~~' '```' '> **Writes:** docs/x.md' '```' '~~~')"
+real "$(raw w_quoted '# a survey' '```' 'ROUTE: build' '```')" --kind research
+check "a ROUTE line in a fenced example does not make the brief a build" "$rc" 0
 b="$(raw w_research 'ROUTE: research' '# not a build')"
 real "$b"
 check "a brief that is no build needs no Writes line" "$rc" 0

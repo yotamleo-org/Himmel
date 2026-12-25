@@ -154,7 +154,7 @@ EOF
     done
 }
 
-brief_kind() { sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$1" | sed -n 1p; }
+unfenced() { awk '/^(```|~~~)/ { match($0, /^(`+|~+)/); m = substr($0, 1, RLENGTH); if (!f) f = m; else if (index(m, f) == 1) f = ""; next } !f' "$1"; }; brief_kind() { unfenced "$1" | sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' | sed -n 1p; }
 check_lint() {
     local brief="$1" profile="$2" ticket projects="" out reason rc=0 bypass=(-u HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
@@ -262,7 +262,7 @@ lint_reason() {
 check_writes() {
     local brief="$1" kind="$2"
     case " $kind $(brief_kind "$brief") " in *" build "*) ;; *) return 0 ;; esac
-    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' "$brief" \
+    unfenced "$brief" | awk '/^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' \
         || refuse W "WRITES the build brief has no filled Writes line: add \`> **Writes:** <path> <path>\` in exactly that form, naming every file the worker edits, repo-relative and on that one line (or \`none named\`)"
 }
 
