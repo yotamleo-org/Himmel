@@ -177,7 +177,7 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 		return o, leftErr
 	case o.Left > 0 && o.IndexPath == "":
 		return o, fmt.Errorf("%w needs --index", errTimeLeft)
-	case o.Left == 0 && o.IndexPath != "" && dispatch.NeedsTimeLeft(o.Event):
+	case o.Left == 0 && o.ReportPath != "" && o.IndexPath != "" && dispatch.NeedsTimeLeft(o.Event):
 		return o, fmt.Errorf("%w is missing: an index on %s needs it", errTimeLeft, o.Event)
 	}
 	if *entry != "" {
