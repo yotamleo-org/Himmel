@@ -1254,6 +1254,52 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
   const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
   const older = { createdAt: "2026-11-01T00:00:00Z" };
 
+  test("a lockdown set and lifted before the send starts stops the line", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender(); const said: string[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async (_c, text) => { said.push(text); }, send, { t3: cli });
+    writeFileSync(join(r, "consoles", "lockdown-seen"), String(Date.now()));
+    await chiefDeliveriesIdle();
+    expect(sent).toEqual([]);
+    expect(said).toEqual(["⚠️ lockdown was on — nothing was sent."]);
+  });
+
+  test("an ask opened after a line was written is not answered by it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await recordAsk(r, 7, "Needs you: sign the notes.");
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts: now() - 60 }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("a line that cannot be stored before its send waits and goes out once", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender(); const t3 = gate();
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead"), async () => {}, send, { t3: async (args) => { await t3.shut; return cli(args); } });
+    const file = join(heldAt(r), readdirSync(heldAt(r))[0]);
+    rmSync(file);
+    mkdirSync(file);
+    t3.open();
+    await chiefDeliveriesIdle();
+    expect(sent).toEqual([]);
+    rmSync(file, { recursive: true });
+    sendWaiting(r, Date.now() + 60_000);
+    await chiefDeliveriesIdle();
+    expect(sent.length).toBe(1);
+  });
+
+  test("a line replayed while the t3 program is missing goes out once it is back", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender(); let there: T3Cli | undefined;
+    put(r, line({}, now() - 10));
+    await withEnv({ T3_SEND_BIN: undefined }, async () => {
+      makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, get t3() { return there; }, t3Send: send, operator: async () => 7 });
+      await chiefDeliveriesIdle();
+      expect(sent).toEqual([]);
+      there = cli;
+      sendWaiting(r, Date.now() + 60_000);
+      await chiefDeliveriesIdle();
+    });
+    expect(sent.map((s) => s.thread)).toEqual([OLD]);
+  });
+
   test("a lockdown that came and went while the line stayed on disk still stops it at the next start", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
     put(r, line({ thread: OLD, label: "Chief 1" }, now() - 100));

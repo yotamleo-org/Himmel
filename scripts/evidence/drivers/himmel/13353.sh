@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/telegram/chief-route.ts::if (sent.down && w.file && c.cli) return park(w, why);
+# mutate: scripts/telegram/chief-route.ts::if (sent.down && w.file && (c.cli || held.waits)) return park(w, why);
 # tools: bun
 # evidence: a Telegram line written while T3 is down arrives once after T3 is back, under the id of its Telegram message and with no notice in between, and a line that waits when lockdown is set is never sent. (message id: https://core.telegram.org/bots/api#message)
 # not-shown: a real T3 server, a real Telegram chat, the live bridge and its one-second timer (T3 and the clock of the retry are faked), and how long a real T3 outage lasts (the notice call is https://core.telegram.org/bots/api#sendmessage)

@@ -197,12 +197,12 @@ export async function recordAsk(root: string, chat: number, text: string, consol
   } catch (e) { console.error(`[chief-route] ask not recorded: ${e instanceof Error ? e.message : e}`); }
 }
 
-async function bindAsk(root: string, msg: { chat_id: number; reply_to_message_id?: number; reply_to_text?: string }, consoles: string[]): Promise<{ tag: string; close: () => Promise<void> }> {
+async function bindAsk(root: string, msg: { chat_id: number; ts?: number;reply_to_message_id?: number; reply_to_text?: string }, consoles: string[]): Promise<{ tag: string; close: () => Promise<void> }> {
   const none = { tag: "", close: async () => {} };
   try {
     const { asks, answered } = await readAskRows(root);
     const here = asks.filter(a => a.chat === msg.chat_id || a.group === msg.chat_id);
-    const isOpen = (a: AskRow) => !answered.has(a.id) && (a.console === undefined || consoles.includes(a.console));
+    const isOpen = (a: AskRow) => !answered.has(a.id) && !(msg.ts !== undefined && Date.parse(a.at) >= (msg.ts + 1) * 1000) && (a.console === undefined || consoles.includes(a.console));
     const replyText = msg.chat_id > 0 ? msg.reply_to_text?.replace(/^\(the [a-z][a-z0-9-]* group did not take this\)\s*/, "") : msg.reply_to_text;
     const quoted = replyText ? here.filter(a => sameQuote(a.quote, replyText)) : [];
     const pool = msg.reply_to_message_id != null ? (quoted.some(a => answered.has(a.id)) ? [] : quoted.filter(isOpen)) : here.filter(isOpen);
@@ -614,7 +614,7 @@ function lateTag(ts?: number): string {
   return Number.isSafeInteger(ts) && Date.now() / 1000 - ts! > LATE_AFTER_S ? ` written=${new Date(ts! * 1000).toISOString().slice(0, 19)}Z` : "";
 }
 
-async function sendTo(c: Courier, held: Held, thread: string, file: string | null) {
+async function sendTo(c: Courier, held: Held, thread: string, file: string | null, since: number) {
   const { msg, body } = held;
   const quoteText = await bridgeQuote(c.root, msg);
   const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
@@ -622,8 +622,8 @@ async function sendTo(c: Courier, held: Held, thread: string, file: string | nul
   const id = msg.message_id == null ? "" : ` msg=${msg.message_id}`;
   const text = (held.tried && held.text) || `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}${id}${lateTag(msg.ts)}] ${foldLine(body)}`;
   const repeatOf = held.tried ? held.triedAt : undefined;
-  if (file) await writeHeld(file, { ...held, tried: true, text, triedAt: repeatOf ?? new Date().toISOString() });
-  if (lockdownEnabled(c.root)) return null;
+  if (file && !(await writeHeld(file, { ...held, tried: true, text, triedAt: repeatOf ?? new Date().toISOString() }))) return { sent: { ok: false, down: true, detail: "it could not be stored before the send" } as Awaited<ReturnType<T3Send>>, bound };
+  if (lockdownEnabled(c.root) || lastLockdown(c.root) >= since) return null;
   const unnote = noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
   const sent = await c.send(thread, text, held.key, undefined, { lockdown: join(c.root, "lockdown"), lockdownSeen: lockdownSeenPath(c.root), repeatOf });
   if (!sent.ok && !sent.unsure && !/WRITE_STATE: unknown/.test(sent.detail)) unnote();
@@ -673,7 +673,7 @@ async function sendNow(w: Waiting): Promise<void> {
   const { c, held } = w;
   const no = refusal(held);
   if (no) return finish(w, no);
-  const attempt = await sendTo(c, held, held.thread!, w.file);
+  const attempt = await sendTo(c, held, held.thread!, w.file, w.since);
   if (!attempt || attempt.sent.halted) return refuseLocked(w);
   const { sent, bound } = attempt;
   if (sent.ok) return arrived(w, sent.retired === true, bound);
@@ -685,7 +685,7 @@ async function sendNow(w: Waiting): Promise<void> {
     return;
   }
   const why = sent.detail || "send failed";
-  if (sent.down && w.file && c.cli) return park(w, why);
+  if (sent.down && w.file && (c.cli || held.waits)) return park(w, why);
   const unsure = { ...held, tried: held.tried || /WRITE_STATE: unknown/.test(sent.detail) };
   return finish(w, `⚠️ T3 chief "${held.label}" did not take the message (${why}) — ${fate(unsure)}.`);
 }
@@ -744,7 +744,7 @@ function parseHeld(raw: string): Held {
 export type ReplayDeps = { authorize: (from: number, chat_id: number) => boolean; t3?: T3Cli; t3Send?: T3Send; operator?: () => Promise<number | null> };
 
 const replayCourier = (root: string, deps: ReplayDeps, to?: number): Courier => ({
-  root, cli: t3CliFor(deps), send: deps.t3Send ?? spawnT3Send,
+  root, get cli() { return t3CliFor(deps); }, send: deps.t3Send ?? spawnT3Send,
   reply: (chat, text, name) => appendOutboxLine(root, chat, { text, ...(name ? { console: name } : {}), ...(to ? { reply_to_message_id: to } : {}) }),
 });
 
