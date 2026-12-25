@@ -65,6 +65,7 @@ check "#2520# belongs to the operator" is cron:HIMMEL-Doctor owner operator
 check "#codemap-per-merge# reads as paused" is cron:HIMMEL-GraphMapAst-Himmel state off
 check "plain # before a himmel job reads as paused" is cron:HIMMEL-DriftFix state off
 check "listing leaves the table alone" same
+check "the shown merge stop command names off.merge" has "$(json_get merge-stops back)" "/off.merge'"
 
 sw off cron:HIMMEL-TmpReap --reason "disk work"
 check "off exits 0" [ "$RC" -eq 0 ]

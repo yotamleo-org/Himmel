@@ -145,7 +145,7 @@ function stopRows(root) {
     const file = path.join(dir, name);
     rows.push(listed(`merge-stop:${name.slice(4)}`, 'off', file, `rm ${quote(file)}`, fileState(file)?.since));
   }
-  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.<class>'))}`));
+  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.merge'))}`));
   return rows;
 }
 

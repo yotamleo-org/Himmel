@@ -21,6 +21,7 @@ if [ "${1:-}" = -l ]; then cat "$CT"; else cat > "$CT"; fi
 STUB
 chmod +x "$w/bin/crontab"
 export PATH="$w/bin:$PATH"
+[ "$(command -v crontab)" = "$w/bin/crontab" ] || fail "the made-up crontab is not the one found"
 printf '17 * * * * true # HIMMEL-TmpReap\n#2520# 0 6 * * * true # HIMMEL-Doctor\n' > "$CT"
 cp "$CT" "$w/orig"
 
