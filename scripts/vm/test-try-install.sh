@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Promise: try-install.sh is red on an install that stops halfway, green on one that refuses cleanly, and --check says whether the install files of a head were tried; no test machine is started.
+# Usage: bash scripts/vm/test-try-install.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
+mkdir -p "$ROOT" || exit 1
+WORK="$(mktemp -d "$ROOT/try-install-test.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK/home" TMPDIR="$WORK" GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$HOME" "$WORK/bin"
+printf '[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$HOME/.gitconfig"
+
+fails=0 passes=0
+row() {
+    local text="$1"; shift
+    if "$@"; then echo "PASS $text"; passes=$((passes + 1)); else echo "FAIL $text"; printf '%s\n' "${out:-}" | sed 's/^/    /'; fails=$((fails + 1)); fi
+}
+has() { grep -qF -- "$1" <<<"$out"; }
+lacks() { ! has "$1"; }
+
+cat >"$WORK/bin/npm" <<'STUB'
+#!/usr/bin/env bash
+while [ $# -gt 1 ]; do [ "$1" != --prefix ] || dir="$2"; shift; done
+mkdir -p "$dir/node_modules/.bin"
+cat >"$dir/node_modules/.bin/claude" <<CLAUDE
+#!/usr/bin/env bash
+case "\$1" in --version) echo "${1##*@} (Claude Code)" ;; plugin) cat "\$HOME/.claude/plugins" 2>/dev/null ;; esac
+CLAUDE
+chmod +x "$dir/node_modules/.bin/claude"
+STUB
+chmod +x "$WORK/bin/npm"
+
+TREE="$WORK/tree"
+mkdir -p "$TREE/scripts" "$TREE/docs/setup"
+printf '{"enabledPlugins":{"himmel-ops@himmel":true},"onDemandPlugins":{},"extraKnownMarketplaces":{}}\n' >"$TREE/docs/setup/settings-template.json"
+
+guest() {
+    cat >"$TREE/scripts/adopt.sh"
+    out="$(cd "$TREE" && PATH="$WORK/bin:$PATH" bash "$HERE/try-install-guest.sh" "$@" 2>&1)"; rc=$?
+}
+
+guest account-current account-old account-silent project-old <<'ADOPT'
+v="$(claude --version)"
+case "$v" in stable*) ;; *) echo "ERROR: Claude Code is too old or unreadable" >&2; exit 1 ;; esac
+mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
+ADOPT
+row "guest: an installer that refuses before it changes anything is green" test "$rc" -eq 0
+row "guest: the old Claude Code was used for the first run" has "INFO account-old: first run exit 1"
+row "guest: the version-less Claude Code was used for the first run" has "INFO account-silent: first run exit 1"
+row "guest: the current Claude Code installs at once" has "PASS account-current: a first run that succeeds brings himmel-ops"
+
+guest account-old <<'ADOPT'
+mkdir -p "$HOME/.claude" && echo '{}' >"$HOME/.claude/settings.json"
+case "$(claude --version)" in stable*) echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) exit 1 ;; esac
+ADOPT
+row "guest: an install that stops halfway is red" test "$rc" -eq 1
+row "guest: it names what the stopped run wrote" has "FAIL account-old: a first run that stops has changed nothing: home/.claude/settings.json and himmel-ops missing"
+
+guest project-old <<'ADOPT'
+target="${*: -2:1}"
+case "$(claude --version)" in stable*) ;; *) echo x >"$target/.gitignore"; exit 1 ;; esac
+mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
+echo "  Commit your edits first, then re-run"
+ADOPT
+row "guest: a project left uncommitted by the second run is red" test "$rc" -eq 1
+row "guest: it shows the file and the installer's own words" has "FAIL project-old: the second run leaves nothing uncommitted in the project: ?? .gitignore Commit your edits first"
+
+guest account-old <<'ADOPT'
+echo "ENOSPC: no space left on device"; exit 1
+ADOPT
+row "guest: a full disk is no verdict" test "$rc" -eq 3
+guest account-older <<<''
+row "guest: an unknown case is a usage error" test "$rc" -eq 2
+
+cat >"$WORK/loop" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$TI_LOG"
+case "$1" in start) echo "noise"; echo bvl-1 ;; run) echo "case output"; exit "$(cat "$TI_RC")" ;; esac
+STUB
+export TRY_INSTALL_LOOP="$WORK/loop" TI_LOG="$WORK/log" TI_RC="$WORK/rc"
+REPO="$WORK/repo"
+git init -q "$REPO" && mkdir -p "$REPO/scripts/machine-setup" "$REPO/docs"
+echo a >"$REPO/scripts/adopt.sh"
+echo a >"$REPO/docs/x.md"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm base
+git -C "$REPO" worktree add -q -b feat/x "$WORK/wt"
+cd "$WORK/wt" || exit 1
+
+host() { : >"$TI_LOG"; out="$(bash "$HERE/try-install.sh" "$@" 2>&1)"; rc=$?; calls="$(tr '\n' ' ' <"$TI_LOG")"; }
+commit() { git add -A && git commit -qm "$1"; }
+check_head() { out="$(bash "$HERE/try-install.sh" --check main HEAD 2>&1)"; rc=$?; }
+
+echo b >docs/x.md; commit docs
+check_head
+row "check: silent when no install file changed" test -z "$out"
+
+echo b >scripts/adopt.sh
+echo 0 >"$TI_RC"
+host
+row "host: green exits 0 and says how long it took" has "try-install: GREEN after 0.0 min"
+row "host: the machine is started, used and put away" test "$calls" = "start run stop "
+row "host: the worktree's own index is left alone" test -z "$(git diff --cached --name-only)"
+commit install
+check_head
+row "check: a run on the uncommitted edits counts for the commit of them" has "TRIED, green"
+echo t >scripts/machine-setup/test-install-plugins.sh; echo t >scripts/uninstall.sh; commit "test and uninstaller"
+check_head
+row "check: a later commit of files the recipe does not run keeps it" has "TRIED, green"
+echo c >scripts/adopt.sh; commit "install again"
+check_head
+row "check: a later install edit is not tried" has "NOT TRIED"
+row "check: it names the file and what to type" has "first scripts/adopt.sh). Run: bash scripts/vm/try-install.sh"
+row "check: it never fails the caller" test "$rc" -eq 0
+
+echo 3 >"$TI_RC"; host
+row "host: no verdict exits 3" test "$rc" -eq 3
+row "host: the machine is put away after no verdict" test "$calls" = "start run stop "
+check_head
+row "check: no verdict is not a try" has "NOT TRIED"
+echo 1 >"$TI_RC"; host project-old
+row "host: some cases only are not recorded" has "not recorded"
+host --keep
+row "host: red exits 1" test "$rc" -eq 1
+row "host: --keep leaves the machine on" test "$calls" = "start run "
+row "host: --keep prints the next line to type" has "--session bvl-1"
+check_head
+row "check: a red run is told as red" has "TRIED, RED"
+echo 0 >"$TI_RC"; host --session bvl-1
+row "host: --session copies the edits and runs again on the same machine" test "$calls" = "sync run "
+check_head
+row "check: the last run counts" has "TRIED, green"
+row "check: green is not also red" lacks "RED"
+
+echo "try-install: $passes passed, $fails failed"
+[ "$fails" -eq 0 ]

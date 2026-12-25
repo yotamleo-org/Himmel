@@ -102,6 +102,27 @@ pre-commit / PR CI: LLM-in-the-loop, VM-dependent, and billing-consuming means
 it must never block a merge. Requires the `ubuntu_new` VM up with an authenticated
 `claude`.
 
+### Try an install change for real, while building
+
+Run this in your worktree. Nothing has to be committed or pushed:
+
+```bash
+bash scripts/vm/try-install.sh
+```
+
+It copies the worktree to a clone of the test VM and installs it there in six
+cases side by side: for the whole account and for one project, each with a
+current Claude Code, one below the minimum and one that gives no version. Each
+case installs twice, the second time with the current version. It is red when a
+first run that stops has changed something, when the second run fails or leaves
+himmel-ops out, and when it leaves the project uncommitted. Nothing signs in.
+The plugin list is shortened, and third-party marketplaces are not tried.
+
+For several tries on one machine, add `--keep`; it prints the `--session` line
+for the next try and the line that puts the machine away. Name cases to run only
+those, for example `project-old`. A full run is remembered for the install files
+it saw, and the check before a PR says whether the head's install files were tried.
+
 ### Security-posture audit
 
 `python scripts/lib/vm_posture.py <vm> [--json]` runs a fixed battery of

@@ -593,6 +593,7 @@ check() {
     skip coderabbit github-app
     ranges slow
     review
+    install_recipe
     if [ "$failed" = 0 ]; then
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
@@ -601,6 +602,11 @@ check() {
 }
 
 note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
+install_recipe() {
+    local line
+    line=$(bash "$anchor/vm/try-install.sh" --check "$mb" "$tip") || line="cannot tell whether this head was tried"
+    [ -z "$line" ] || note install-recipe "$line"
+}
 replay_run() {
     local rc=0
     ns_sig=""

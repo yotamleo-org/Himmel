@@ -170,6 +170,13 @@ _MAC_TIMEOUT = (
     "exit($?&127 ? 128+($?&127) : $?>>8)")
 
 
+class GuestSilent(TimeoutError):
+    def __init__(self, seconds, output):
+        super().__init__(f"cut off: the command printed nothing for {seconds} s. What it had printed is kept. "
+                         "It may still run on the guest; a longer silence is allowed with --timeout N")
+        self.output = output
+
+
 class VMError(RuntimeError):
     pass
 
@@ -451,11 +458,24 @@ class VM:
         if sudo:
             wrapped = f"echo '{self.password}' | sudo -S bash -c {repr(cmd)}"
             _in, out, _err = client.exec_command(wrapped, get_pty=True, timeout=timeout)
-            text = out.read().decode(errors="replace")
+            text = self._read_all(out, _err, timeout)
             return out.channel.recv_exit_status(), text
         _in, out, err = client.exec_command(cmd, timeout=timeout)
-        text = out.read().decode(errors="replace") + err.read().decode(errors="replace")
+        text = self._read_all(out, err, timeout)
         return out.channel.recv_exit_status(), text
+
+    @staticmethod
+    def _read_all(out, err, timeout):
+        chunks = []
+        try:
+            while chunk := out.channel.recv(65536):
+                chunks.append(chunk)
+            chunks.append(err.read())
+        except socket.timeout as e:
+            while err.channel.recv_stderr_ready():
+                chunks.append(err.channel.recv_stderr(65536))
+            raise GuestSilent(timeout, b"".join(chunks).decode(errors="replace")) from e
+        return b"".join(chunks).decode(errors="replace")
 
     def guest_usage_percent(self):
         """The guest account's usage percentage, or "unknown".
@@ -1509,6 +1529,10 @@ def main(argv):
     except NotImplementedError as e:
         print(e, file=sys.stderr)
         return 4
+    except GuestSilent as e:
+        print(e.output, end="" if e.output.endswith("\n") else "\n", flush=True)
+        print(e, file=sys.stderr)
+        return 124
     except VMError as e:
         print(e, file=sys.stderr)
         return 1

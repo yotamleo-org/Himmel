@@ -775,6 +775,20 @@ DECIDE=required check 0
 has 'PASS evidence'
 grep -Fxq 'step evidence 0' "$cert"
 
+mkdir -p "$HIMMEL_REPO/scripts/vm"
+printf '%s\n' 'echo "recipe $*" >> "$LOG"' 'echo "NOT TRIED: no real install"' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+: > "$LOG"
+check 0
+has 'NOTE install-recipe: NOT TRIED: no real install'
+grep -Fxq "recipe --check $(git merge-base origin/main HEAD) $(git rev-parse HEAD)" "$LOG" || fail "the install recipe was asked about the wrong commits: $(cat "$LOG")"
+[ -e "$cert" ] || fail "an untried install blocked the certificate"
+echo 'exit 2' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+check 0
+has 'NOTE install-recipe: cannot tell whether this head was tried'
+echo 'exit 0' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+check 0
+if [[ "$out" == *install-recipe* ]]; then fail "a change without install files got an install-recipe line"; fi
+
 kept() { jq -r "$1" ".git/qa-replay/$(git rev-parse HEAD).json"; }
 next() { echo "$1" >> unrelated; commit "$1"; : > "$LOG"; rm -f "$cert"; }
 ran() { grep -q '^replay ' "$LOG"; }
