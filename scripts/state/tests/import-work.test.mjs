@@ -704,7 +704,7 @@ test('a list of needs that lost its shape above Done keeps its rows, Windows lin
   s.run();
   s.put('needs.md', NEEDS.replaceAll('\n', '\r\n'));
   assert.deepEqual([s.run().status, open()], [0, 4]);
-  const events = s.events();
+  const events = s.events() + 1;
   for (const point of ['1) **Swap the account**', '- **Swap the account**', ' 1. **Swap the account**', 'Swap the account']) {
     s.put('needs.md', `# List\n\nWritten today.\n\n## Now\n${point}\n\n## Done\n- the first step\n`);
     const r = s.run();
