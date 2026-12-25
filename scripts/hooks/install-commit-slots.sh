@@ -8,13 +8,16 @@ here="$(CDPATH='' cd -- "$(dirname -- "$0")" >/dev/null && pwd)" || exit 1
 . "$here/../lib/git-clean.sh" || exit 1
 
 hook="$(git_clean rev-parse --git-path hooks/pre-commit)" || exit 1
-if [ ! -f "$hook" ]; then
-    echo "install-commit-slots: no pre-commit hook at $hook" >&2
+if [ ! -f "$hook" ] || [ ! -r "$hook" ]; then
+    echo "install-commit-slots: no readable pre-commit hook at $hook" >&2
     exit 1
 fi
-grep -q 'commit-slot\.sh' "$hook" && exit 0
-
 line='[ ! -f scripts/hooks/commit-slot.sh ] || . scripts/hooks/commit-slot.sh'
+grep -qxF "$line" "$hook" && exit 0
+if ! head -n 1 "$hook" | grep -q '^#!.*bash'; then
+    echo "install-commit-slots: $hook is not a bash script, left as it is" >&2
+    exit 1
+fi
 new="$(awk -v add="$line" '{ print } NR == 1 { print add }' "$hook")" || exit 1
 tmp="$(mktemp "$hook.XXXXXX")" || exit 1
 trap 'rm -f -- "$tmp"' EXIT

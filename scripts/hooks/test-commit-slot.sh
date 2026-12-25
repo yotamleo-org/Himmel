@@ -20,6 +20,7 @@ trap cleanup EXIT
 unset HIMMEL_COMMIT_SLOT
 git init -q "$work/repo" || exit 2
 cd "$work/repo" || exit 2
+git config core.hooksPath "$work/repo/.git/hooks" || exit 2
 
 if command -v flock >/dev/null 2>&1; then
     for n in 1 2 3 4; do
@@ -28,7 +29,7 @@ if command -v flock >/dev/null 2>&1; then
     done
     for n in 1 2 3 4; do
         tries=0
-        while flock -n ".git/himmel-commit-slot.$n" true; do
+        until flock -n ".git/himmel-commit-slot.$n" true; [ $? -eq 1 ]; do
             sleep 0.1
             tries=$((tries + 1))
             [ "$tries" -lt 50 ] || { bad "holder $n never locked"; break; }
@@ -73,12 +74,17 @@ if command -v flock >/dev/null 2>&1; then
     cp "$here/commit-slot.sh" scripts/hooks/
     cp "$here/../lib/git-clean.sh" scripts/lib/
     # shellcheck disable=SC2016
-    printf '%s\n' 'flock -n ".git/himmel-commit-slot.$HIMMEL_COMMIT_SLOT" true || printf "held %s" "$HIMMEL_COMMIT_SLOT"' >>.git/hooks/pre-commit
+    printf '%s\n' 'flock -n ".git/himmel-commit-slot.$HIMMEL_COMMIT_SLOT" true; [ $? -ne 1 ] || printf "held %s" "$HIMMEL_COMMIT_SLOT"' 'sleep 60 >/dev/null 2>&1 &' 'echo $! >left.pid' >>.git/hooks/pre-commit
     out="$(timeout 20 .git/hooks/pre-commit 2>/dev/null)"
     slot="${out##* }"
     [ "$out" = "$(printf 'checks\nheld %s' "$slot")" ] || bad "the installed hook held no slot while its checks ran (got '$out')"
-    flock -w 5 ".git/himmel-commit-slot.$slot" true || bad "the slot stayed held after the hook ended"
+    flock -w 5 ".git/himmel-commit-slot.$slot" true || bad "a process a check left running kept the slot"
+    pids+=("$(cat left.pid)")
 fi
+
+printf '%s\n' '#!/usr/bin/env python3' 'print()' >.git/hooks/pre-commit
+bash "$here/install-commit-slots.sh" 2>/dev/null && bad "a hook in another language was taken"
+grep -q 'commit-slot' .git/hooks/pre-commit && bad "a hook in another language was changed"
 
 [ "$fail" -eq 0 ] && echo "PASS: commit-slot"
 exit "$fail"

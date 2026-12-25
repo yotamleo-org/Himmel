@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by the git pre-commit hook: at most four commits run their checks at
-# once, across all worktrees of one repository. The lock stays on fd 9 of the
-# hook process, so the kernel frees it when that process ends, however it ends.
+# once per repository. The hook holds the lock on fd 9 and runs its checks in a
+# child without it, so nothing a check leaves running keeps the slot.
 
 himmel_commit_slot() {
     local dir i n=0 who rc
@@ -29,7 +29,9 @@ himmel_commit_slot() {
                 printf '%s\n' "$PWD" >"$dir/himmel-commit-slot.$i"
                 export HIMMEL_COMMIT_SLOT="$i"
                 [ "$n" -lt 3 ] || echo "commit-slot: got a slot after ${n}s" >&2
-                return 0
+                rc=0
+                "$BASH" "$0" "$@" 9>&- || rc=$?
+                exit "$rc"
             fi
             exec 9>&-
             if [ "$rc" -ne 1 ]; then
@@ -46,4 +48,4 @@ himmel_commit_slot() {
     done
 }
 
-himmel_commit_slot
+himmel_commit_slot "$@"
