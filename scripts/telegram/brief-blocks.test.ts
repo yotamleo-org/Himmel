@@ -1,10 +1,4 @@
-// scripts/telegram/brief-blocks.test.ts
-// Brief-blocks.ts extraction + the two new blocks
-// (composeWaiterBlock, composeWriteSetBlock). The mintRetaskNonce /
-// composeRetaskBlock / composeBashShapeWarning tests here are the same
-// assertions spawn-glm.test.ts already carries for the re-exported names
-// (that file's tests are the regression guard for the re-export itself;
-// these prove the moved bodies behave identically at the new home).
+// Tests: scripts/telegram/brief-blocks.ts
 import { expect, test } from "bun:test";
 import { mintRetaskNonce, composeRetaskBlock, composeBashShapeWarning, composeWaiterBlock, composeWriteSetBlock } from "./brief-blocks";
 

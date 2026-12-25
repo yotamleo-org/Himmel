@@ -1,11 +1,4 @@
-// scripts/telegram/brief-blocks.ts
-// Composed dispatch-brief building blocks, extracted out of
-// spawn-glm.ts so a non-lane composer (compose-brief.ts, and eventually the
-// judge skill) can reach them without importing the whole GLM spawner.
-// Shipped standalone: spawn-glm.ts
-// keeps its own inline copies of the overlapping blocks for now, rewiring
-// the lane spawners onto this module is deferred to the generic-lane
-// direction, so the duplication is deliberate and temporary.
+// Building blocks of a dispatch brief.
 import { randomBytes } from "node:crypto";
 
 export function mintRetaskNonce(): string {
