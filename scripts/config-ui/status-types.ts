@@ -16,7 +16,7 @@ export type Closed = Base & { jira: string };
 /** only keys of shown tickets */
 export type Outside = { title: string; type: string; version: string | null; jira: string; done: boolean; parent?: string; blockedBy?: string[] };
 /** part=ticket */
-export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[]; prState?: Record<number, string> };
+export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
 export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[];
@@ -28,7 +28,7 @@ export type WorkRow = { id: string; text: string; state: "open" | "running" | "w
 /** What a row waits for before it can go on: a ticket, a pull request or another row. */
 export type After = { key: string } | { pr: number } | { ref: string };
 /** lists: each source of the rows and when it was last written. */
-export type Work = { lists: Record<string, string>; total: number; offRows: number[] | null; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
+export type Work = { lists: Record<string, string>; total: number; offRows: number[] | null; prState?: Record<number, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
