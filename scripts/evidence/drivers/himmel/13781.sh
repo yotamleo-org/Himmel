@@ -14,7 +14,7 @@ unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 w=$(mktemp -d "${TMPDIR:?}/tick13781.XXXXXX") || exit 2 # prim-ok: scratch home and repository for one run
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/primary" "$w/state" "$w/bin" || exit 2
-export HOME="$w/home" XDG_CACHE_HOME="$w/home/.cache" XDG_CONFIG_HOME="$w/home/.config"
+export HOME="$w/home" XDG_CACHE_HOME="$w/cache" XDG_CONFIG_HOME="$w/config"
 
 g() { git -C "$w/primary" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 base=1800000000
