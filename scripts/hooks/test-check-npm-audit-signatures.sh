@@ -18,8 +18,8 @@
 # registry error — and must NOT run the signature check through a verifier that
 # cannot verify (cases 6 and 7).
 #
-# The gate enumerates `find scripts -maxdepth 3 -name package.json` relative to
-# CWD, so each case runs from a temp dir holding scripts/<pkg>/.
+# The gate enumerates the committed package.json files of the repository at CWD,
+# so each case runs from a temp repository holding scripts/<pkg>/.
 #
 # Usage: bash scripts/hooks/test-check-npm-audit-signatures.sh
 set -uo pipefail
@@ -52,8 +52,36 @@ make_pkg() {
     elif [ "$extra" = "bunlock" ]; then
         touch "$dir/scripts/testpkg/bun.lock"
     fi
+    git -C "$dir" init -q && git -C "$dir" add scripts || return 1
     echo "$dir"
 }
+
+for outside in marketplace/plugins/demo plugins/demo scripts/a/b/c/d; do
+    d0=$(make_pkg '{"name":"z"}')
+    mkdir -p "$d0/$outside"
+    printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$d0/$outside/package.json"
+    git -C "$d0" add "$outside" || exit 1
+    rc=0
+    out0=$( cd "$d0" && bash "$SIG_SH" 2>&1 ) || rc=$?
+    assert_eq "prod-dep pkg under $outside, no node_modules → gate blocks (exit 1)" "1" "$rc"
+    if grepq "$out0" -x "     $outside"; then
+        echo "PASS $outside is named among the folders read"
+    else
+        echo "FAIL $outside is named among the folders read"
+        echo "     output: $out0"
+        FAILED=$((FAILED + 1))
+    fi
+    rm -rf "$d0"
+done
+
+df=$(make_pkg '{"name":"z"}')
+mkdir -p "$df/scripts/lanes/bench/fixtures/x"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$df/scripts/lanes/bench/fixtures/x/package.json"
+git -C "$df" add scripts || exit 1
+rc=0
+( cd "$df" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "benchmark fixture package is not read (exit 0)" "0" "$rc"
+rm -rf "$df"
 
 d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}')
 rc=0

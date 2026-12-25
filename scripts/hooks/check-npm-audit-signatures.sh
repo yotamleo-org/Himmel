@@ -4,13 +4,26 @@
 # `npm audit` does not detect.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/git-clean.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/git-clean.sh"
+git_env_scrub
+
+if ! pkgs_raw=$(git ls-files '*package.json' ':(exclude)*/node_modules/*' ':(exclude)scripts/lanes/bench/fixtures/*'); then
+    echo "ERROR: 'git ls-files' failed — cannot enumerate packages to verify." >&2
+    exit 1
+fi
 pkgs=()
-while IFS= read -r _line; do pkgs+=("$_line"); done < <(find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*')
+if [ -n "$pkgs_raw" ]; then
+    while IFS= read -r _line; do pkgs+=("$_line"); done <<<"$pkgs_raw"
+fi
 
 if [ ${#pkgs[@]} -eq 0 ]; then
-    echo "→ npm audit signatures: no package.json found under scripts/ — nothing to verify"
+    echo "→ npm audit signatures: no committed package.json found — nothing to verify"
     exit 0
 fi
+
+echo "→ npm audit signatures: package folders read:"
+for pkg in "${pkgs[@]}"; do echo "     $(dirname "$pkg")"; done
 
 NPM_MIN_MAJOR=11
 npm_checked=0
