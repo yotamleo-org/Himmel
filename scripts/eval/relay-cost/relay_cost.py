@@ -53,8 +53,9 @@ def default_projects_dir(repo=None):
             if os.path.isfile(cm):
                 with open(cm, errors="replace") as fh:
                     common = os.path.normpath(os.path.join(gd, fh.readline().strip()))
-                repo = os.path.dirname(common)
-            elif os.path.basename(os.path.dirname(gd)) == "worktrees":
+                if os.path.basename(common) == ".git":
+                    repo = os.path.dirname(common)
+            elif os.path.basename(os.path.dirname(gd)) == "worktrees" and os.path.basename(os.path.dirname(os.path.dirname(gd))) == ".git":
                 repo = os.path.dirname(os.path.dirname(os.path.dirname(gd)))
     repo = re.split(r"(?:/|\\)\.claude(?:/|\\)worktrees(?:/|\\)", repo, maxsplit=1)[0]
     key = "-" + re.sub(r"[^A-Za-z0-9-]", "-", repo.lstrip(os.sep))
@@ -220,9 +221,11 @@ def cmd_report(a):
         passed = sum(1 for r in rows if r["pass"])
         tok_priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None]
         usd_priced = [r for r in rows if r.get("cost_usd") is not None]
+        full_priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None and r.get("cost_usd") is not None]
+        unpriced_all = sum(1 for r in rows if r.get("cost_eq_cold") is None and r.get("cost_eq_warm") is None and r.get("cost_usd") is None)
         kt, ku = len(tok_priced), len(usd_priced)
-        stat[arm] = {"n": n, "pass": 100.0 * passed / n, "unpriced": n - min(kt, ku),
-                     "unpriced_tok": n - kt, "unpriced_usd": n - ku,
+        stat[arm] = {"n": n, "pass": 100.0 * passed / n, "unpriced": n - len(full_priced),
+                     "unpriced_all": unpriced_all, "unpriced_tok": n - kt, "unpriced_usd": n - ku,
                      "cold": sum(r["cost_eq_cold"] for r in tok_priced) / kt if kt else None,
                      "warm": sum(r["cost_eq_warm"] for r in tok_priced) / kt if kt else None,
                      "usd": sum(r["cost_usd"] for r in usd_priced) / ku if ku else None}
@@ -248,13 +251,12 @@ def cmd_report(a):
         s = stat[arm]
         if s["unpriced"]:
             print()
-            if s["cold"] is None and s["usd"] is None:
-                detail = "no figure."
-            elif s["unpriced_tok"] == s["unpriced_usd"]:
-                detail = "the figures average the %d priced rows." % (s["n"] - s["unpriced"])
+            if s["unpriced"] == s["unpriced_all"]:
+                detail = "no figure." if s["cold"] is None and s["usd"] is None else "the figures average the %d priced rows." % (s["n"] - s["unpriced"])
+                print("* %d of %d %s rows had no cost (no result event); %s" % (s["unpriced"], s["n"], arm, detail))
             else:
-                detail = "the figures average the priced rows for each column."
-            print("* %d of %d %s rows had no cost (no result event); %s" % (s["unpriced"], s["n"], arm, detail))
+                print("* %d of %d %s rows had incomplete cost (missing token usage: %d, missing USD: %d); the figures average the priced rows for each column." % (
+                    s["unpriced"], s["n"], arm, s["unpriced_tok"], s["unpriced_usd"]))
     print()
     print("| kind | " + " | ".join("%s pass" % x for x in order) + " |")
     print("|---|" + "---|" * len(order))

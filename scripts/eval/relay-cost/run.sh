@@ -78,7 +78,7 @@ print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures" "$extra")" || return
             echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, model, or relay changed)" >&2
             return 2
         }
-    elif find "$d" -maxdepth 1 -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
+    elif find "$d" -maxdepth 1 -type f -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
         echo "run.sh: resume fingerprint missing for arm $arm with existing results" >&2
         return 2
     else
@@ -149,9 +149,10 @@ print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.jso
 }
 
 script_arm() {
-    local d="$out/script" id kind to input
+    local d="$out/script" id kind to input rb_path="$RELAY_BATCH"
     mkdir -p "$d" || return 2
-    check_fingerprint script "" "$RELAY_BATCH" || return 2
+    [ -f "$rb_path" ] || rb_path="$(command -v "$RELAY_BATCH" 2>/dev/null || printf '%s' "$RELAY_BATCH")"
+    check_fingerprint script "" "$rb_path" || return 2
     local bus="$scratch/bus.sh" log="$scratch/bus.log"
     # shellcheck disable=SC2016  # $1, $2 and $3 expand in the stub, not here
     # read-sink-ok: the stub only reads the body file this runner wrote under its own scratch dir
