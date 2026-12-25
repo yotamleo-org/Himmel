@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.158] — 2026-12-25
+
+### Fixed
+- The medical profile's check answers in every case (Claude Code 2.1.295 or newer). An existing vault keeps its settings file; setup and upgrade print the entry to put in, and the profile's README names the way out when every call is refused.
+
 ## [0.4.157] — 2026-12-16
 
 ### Added
