@@ -33,7 +33,7 @@
     { "name": "morning-report", "source": ".claude/commands/morning-report.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "pipeline-cadence", "source": ".claude/commands/pipeline-cadence.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "plugin-eval", "source": ".claude/commands/plugin-eval.md", "share": "generated", "antigravity": true },
-    { "name": "pr-check", "source": ".agents/skills/pr-check/SKILL.md", "covers": ".claude/commands/pr-check.md", "share": "authored", "antigravity": false, "why": "kept excluded; the Antigravity exclusion was never given a reason" },
+    { "name": "pr-check", "source": ".agents/skills/pr-check/SKILL.md", "covers": ".claude/commands/pr-check.md", "share": "authored", "antigravity": true },
     { "name": "profile", "source": ".claude/commands/profile.md", "share": "claude-only", "reason": "claude-session", "why": "turns Claude Code plugins on and off" },
     { "name": "prose-audit", "source": ".claude/commands/prose-audit.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "quiet-run", "source": ".claude/commands/quiet-run.md", "share": "generated", "antigravity": true },
