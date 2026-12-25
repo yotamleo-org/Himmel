@@ -474,4 +474,24 @@ else
   fail "LD20: input rc=$rc_in repo rc=$rc_repo out: $out / $out_repo"
 fi
 
+echo "== LD21: a pull request run from a branch called main is not read =="
+mkdir -p "$RN/ghbin" || fail "LD21: cannot make the stub directory"
+cat >"$RN/ghbin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ "$2" = list ]; then
+  while [ $# -gt 1 ] && [ "$1" != --jq ]; do shift; done
+  printf '%s' '[{"databaseId":111,"event":"push"},{"databaseId":222,"event":"pull_request"}]' | jq -r "$2"
+  exit
+fi
+echo "$3" >>"$GH_VIEWED"
+STUB
+chmod +x "$RN/ghbin/gh"
+: >"$RN/viewed"
+out=$(PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --renew "$RN/gh.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
+if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 " ]; then
+  pass "LD21: only the push run's log is read"
+else
+  fail "LD21: read '$(tr '\n' ' ' <"$RN/viewed")' out: $out"
+fi
+
 rst_tally

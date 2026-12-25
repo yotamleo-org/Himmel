@@ -515,7 +515,7 @@ plan is computed from the suite list alone, so every shard derives the same
 partition independently with no coordination, and the union of the shards is
 still exactly the unsharded run list.
 
-- **What it is.** A snapshot of one real matrix run's per-suite wall clock,
+- **What it is.** A snapshot of real main runs' per-suite wall clock,
   keyed by the suite path *exactly as the runner prints it*. It tunes balance
   only — it can never change **which** suites run.
 - **A suite missing from it** is assigned the median of the rows present, so a
@@ -559,18 +559,6 @@ still exactly the unsharded run list.
   `wc -c`), since a clean short read can still produce a complete plan over
   partially loaded durations and pass the completeness half alone.
 - `SUITE_DURATIONS=<path>` overrides the ledger path (the shard tests use it).
-
-**Refresh** — replay one `shell-unit-shard` matrix run's logs (all shards at
-once), then replace the rows and update the `source:` line in the header:
-
-```bash
-gh run view <run-id> --log \
-  | sed -nE 's/.*\[(PASS|FAIL)\] ([^ ]+) \(([0-9]+)s\).*/\2\t\3/p' \
-  | sort -u
-```
-
-Refresh when the corpus has moved enough that the shard times skew; it is
-bumped on demand, not maintained by CI.
 
 ## Lanes suite
 
