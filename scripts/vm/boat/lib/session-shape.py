@@ -137,13 +137,15 @@ def parts(data):
 def holds(name, data):
     if data.startswith(b"\x1f\x8b"):
         return holds(name, gzip.decompress(data))
+    if any(mark in data for mark in SELF_EXTRACTING):
+        return True
     zipped = data.startswith(b"PK\x03\x04")
     if not data.startswith(SQLITE) and (zipped or zipfile.is_zipfile(io.BytesIO(data))):
         with zipfile.ZipFile(io.BytesIO(data)) as packed:
             found = any(holds(os.fsencode(f.filename), packed.read(f)) for f in packed.infolist())
         if found or zipped:
             return found
-    if data.startswith(SEALED) or any(mark in data for mark in SELF_EXTRACTING):
+    if data.startswith(SEALED):
         return True
     if data.startswith(SQLITE):
         return store(name, data[:WINDOW])
