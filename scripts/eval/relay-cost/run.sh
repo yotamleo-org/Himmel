@@ -78,7 +78,7 @@ print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures" "$extra")" || return
             echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, model, or relay changed)" >&2
             return 2
         }
-    elif find "$d" -maxdepth 1 -type f -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
+    elif find -L "$d" -maxdepth 1 -type f -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
         echo "run.sh: resume fingerprint missing for arm $arm with existing results" >&2
         return 2
     else
@@ -149,9 +149,23 @@ print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.jso
 }
 
 script_arm() {
-    local d="$out/script" id kind to input rb_path="$RELAY_BATCH"
+    local d="$out/script" id kind to input rb_path="$RELAY_BATCH" _pd
+    local -a _pdirs=()
     mkdir -p "$d" || return 2
-    [ -f "$rb_path" ] || rb_path="$(command -v "$RELAY_BATCH" 2>/dev/null || printf '%s' "$RELAY_BATCH")"
+    if [ ! -f "$rb_path" ]; then
+        case "$RELAY_BATCH" in
+            */*) ;;
+            *)
+                IFS=: read -ra _pdirs <<<"${PATH:-}"
+                for _pd in ${_pdirs[@]+"${_pdirs[@]}"}; do
+                    if [ -f "${_pd:-.}/$RELAY_BATCH" ] && [ -r "${_pd:-.}/$RELAY_BATCH" ]; then
+                        rb_path="${_pd:-.}/$RELAY_BATCH"
+                        break
+                    fi
+                done
+                ;;
+        esac
+    fi
     check_fingerprint script "" "$rb_path" || return 2
     local bus="$scratch/bus.sh" log="$scratch/bus.log"
     # shellcheck disable=SC2016  # $1, $2 and $3 expand in the stub, not here
@@ -172,7 +186,7 @@ script_arm() {
             printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/$to.md" >"$w/$sender.fleet.json"
             printf '#!/usr/bin/env bash\nprintf "1\\t%s\\topus\\t200000\\n"\n' "$to" >"$w/census.sh"
             ( HIMMEL_BUS_NAME='' BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$bus" \
-                bash "$RELAY_BATCH" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
+                bash "$rb_path" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
             python3 -I -c 'import json,os,sys
 delivery = None
 with open(sys.argv[1]) as fh:

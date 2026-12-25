@@ -253,7 +253,7 @@ def cmd_report(a):
             print()
             if s["unpriced"] == s["unpriced_all"]:
                 detail = "no figure." if s["cold"] is None and s["usd"] is None else "the figures average the %d priced rows." % (s["n"] - s["unpriced"])
-                print("* %d of %d %s rows had no cost (no result event); %s" % (s["unpriced"], s["n"], arm, detail))
+                print("* %d of %d %s rows had no cost; %s" % (s["unpriced"], s["n"], arm, detail))
             else:
                 print("* %d of %d %s rows had incomplete cost (missing token usage: %d, missing USD: %d); the figures average the priced rows for each column." % (
                     s["unpriced"], s["n"], arm, s["unpriced_tok"], s["unpriced_usd"]))
