@@ -111,9 +111,12 @@ test("a value stored while the list is reused is masked from the next response a
 });
 
 test("a value stored while a slow read is in flight is masked from the next response", async () => {
-  const b = boot(undefined, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
+  let t = Date.now();
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
   const { previewId } = await (await b.preview()).json() as { previewId: string };
   b.h.hang();
+  t += 6_000;
+  expect((await b.preview()).status).toBe(200);
   writeFileSync(join(dir, "root", ".env"), `FIRECRAWL_API_KEY=${SECRET}\n`);
   const ran = await b.run(previewId);
   expect(ran.status).toBe(200);
