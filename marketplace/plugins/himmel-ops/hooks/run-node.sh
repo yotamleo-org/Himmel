@@ -36,6 +36,11 @@ if [ "$#" -eq 0 ]; then
     exit 2
 fi
 
+if [ "${2-} ${4-}" = '--chain --each' ]; then
+    trap '' PIPE
+    trap 'printf "%s\n" "run-node.sh: stopped before the guards ran; the call was not run. Try it once more, then tell the chief" >&2; exit 2' TERM INT HUP QUIT ABRT ALRM USR1 USR2 XCPU VTALRM
+fi
+
 _script_dir=''
 case "$0" in
     */run-node.sh|run-node.sh)
@@ -78,6 +83,24 @@ if [ -n "$_node" ]; then
     set +f
     IFS="$_old_ifs"
     export PATH
+    if [ "${2-} ${4-}" = '--chain --each' ]; then
+        exec 3<&0
+        _pid=''
+        _again=0
+        trap '_again=1; [ -z "$_pid" ] || kill -TERM "$_pid" 2>/dev/null' TERM INT HUP QUIT ABRT ALRM USR1 USR2 XCPU VTALRM
+        RUN_NODE_VERDICT=1 "$_node" "$@" <&3 3<&- &
+        _pid=$!
+        [ "$_again" = 0 ] || kill -TERM "$_pid" 2>/dev/null
+        _again=1
+        while [ "$_again" = 1 ]; do
+            _again=0
+            _rc=0
+            wait "$_pid" || _rc=$?
+        done
+        case "$_rc" in 90) exit 0 ;; 92) exit 2 ;; esac
+        printf '%s\n' "run-node.sh: the guard chain ended without a verdict (exit $_rc); the call was not run. Try it once more, then tell the chief" >&2
+        exit 2
+    fi
     exec "$_node" "$@"
 fi
 
@@ -100,6 +123,10 @@ for _a in "$@"; do
 done
 if [ "$_closed" = 1 ] && [ "${HIMMEL_READINESS-}" = 1 ]; then
     printf '%s\n' 'run-node.sh: no usable node while HIMMEL_READINESS=1 - failing closed' >&2
+    exit 2
+fi
+if [ "${2-} ${4-}" = '--chain --each' ]; then
+    printf '%s\n' "run-node.sh: node was not found, so no guard ran and the call was not run. An agent cannot run any shell command until node is back. A person repairs this by hand in a terminal. This check prints the node that is found: sh -c '. \"${0%/*}/resolve-node.sh\"; resolve_node'" >&2
     exit 2
 fi
 exit 0

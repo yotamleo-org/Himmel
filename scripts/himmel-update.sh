@@ -1406,7 +1406,7 @@ sync_t3_providers() {
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
-        0:*"home is still stale after refresh"*)
+        [05]:*"home is still stale after refresh"*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
             return 1 ;;
         0:*": home refreshed"*"(no change)"*)
@@ -1415,6 +1415,8 @@ sync_t3_providers() {
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
             STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
+        5:*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="$(printf '%s\n' "$out" | sed -n 's/^provider-instances: \(.* waits\{0,1\}, because .*\)$/\1/p')" ;;
         3:*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="refused: an instance names a bypass flag; nothing written"
             return 1 ;;
@@ -1577,7 +1579,14 @@ STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
 update_pull() {
-    local before after autostash="" channel
+    local before after autostash="" channel floor_rc=0
+    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
+    case "$floor_rc" in
+        1|2)
+            echo "update: nothing was pulled. $(chain_floor_message claude)" >&2
+            STATUS_pull="failed"; DETAIL_pull="Claude Code ${CHAIN_FLOOR_SEEN:-with an unreadable version} is below $CHAIN_MIN_CLAUDE"
+            return 1 ;;
+    esac
     if ! channel=$(_resolve_update_channel); then
         STATUS_pull="failed"; DETAIL_pull="could not resolve update channel — see the message above"
         return 1
@@ -3754,11 +3763,11 @@ function emit(s, c) {
 function classify(s,   l, p) {
     rtn = 0
     if (s ~ /^[ \t]*$/) return "B"
-    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|incomplete|needs-reconcile|not-attempted)( |$)/) {
+    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|waiting|incomplete|needs-reconcile|not-attempted)( |$)/) {
         split(s, p, " ")
         if (p[2] == "failed") return "R"
         if (p[2] == "updated") return "G"
-        if (p[2] == "pending" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
+        if (p[2] == "pending" || p[2] == "waiting" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
         return "D"
     }
     l = tolower(s)
@@ -4302,8 +4311,8 @@ report_codex_hook_trust() {
     primary="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && primary="${primary%/.git}" || primary="$ROOT"
     echo ""
     echo "==> attention: codex hook approval"
-    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them."
-    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve."
+    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them. Where an older version was approved, Codex refuses every shell command until you approve the new one, in running threads too."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
 # ─── bus state directories ────────────────────────────────────

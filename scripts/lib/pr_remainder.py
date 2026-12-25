@@ -6,8 +6,9 @@ next-dispatchable.sh, merge-on-green.sh (both run this file as a script) and gen
 the anchor's scripts/lib, never from the branch under review: the answer decides a merge.
 
 A remainder is a `Remaining:` line, or a `deferred -> <KEY>` line under `## Ticket coverage` (the form ready-check.sh makes
-workers write; `->` and the arrow are both read). When a body has neither and no owed line, the list lines under a `## Remaining`
-heading are the remainder; prose there is not read. A deferred line hands its work to another ticket only in ready-check.sh's
+workers write; `->` and the arrow are both read). The list lines under a `## Remaining` heading are remainder too, whatever else
+the body records; prose there is not read, `none` is no item, and an item that only repeats a deferred or owed line (the whole
+line, or the ask before its arrow) is not counted twice. A deferred line hands its work to another ticket only in ready-check.sh's
 own grammar: the key comes right after the arrow and nothing but punctuation follows it. Any other deferred line stays
 remaining work on the ticket.
 
@@ -66,6 +67,13 @@ def slices(line):
     return [s.strip() for s in out if s.strip()]
 
 
+def _plain(text):
+    m = HANDOFF_RE.search(text) or OWED_RE.search(text)
+    if m:
+        text = text[:m.start()] + re.sub(r'[ \t]*(?:→|->)[ \t]*', ' -> ', m.group(0), count=1)
+    return ' '.join(text.split()).rstrip(' .:;,-')
+
+
 def pr_remainder(body, own_keys=()):
     a = pr_remainder_units(body, own_keys)
     return (a['kind'], a['handed'], a['text'])
@@ -78,10 +86,10 @@ def pr_remainder_units(body, own_keys=()):
       'chief_owed'  the text of every valid owed line whose who is chief, in body order
     pr_remainder's (kind, handed_keys, text):
       ('none', [], '')                no remainder recorded in either form
-      ('remaining', [], text)         the remainder stays on the ticket; also the list under a `## Remaining` heading, one work
-                                      unit per item, but only in a body that would answer none without it
-      ('handed-off', [keys], text)    no Remaining: line, and every deferred line names one other ticket
-      ('owed', [who, date], text)     no Remaining: line, and an owed line beats a hand-off: the earliest chief or
+      ('remaining', [], text)         the remainder stays on the ticket; every item of a list under a `## Remaining` heading is
+                                      one work unit of it
+      ('handed-off', [keys], text)    no Remaining: line or list item, and every deferred line names one other ticket
+      ('owed', [who, date], text)     no Remaining: line or list item, and an owed line beats a hand-off: the earliest chief or
                                       operator line, else the earliest proof line"""
     body = body.replace('\r', '')
     own = {k.upper() for k in own_keys}
@@ -136,7 +144,11 @@ def pr_remainder_units(body, own_keys=()):
         elif key not in handed:
             handed.append(key)
     units = [s for r in remaining for s in slices(r)] + staying + owed_bad
-    if listed and not (remaining or deferred or owed or owed_bad): units, remaining = listed, ['; '.join(listed)]
+    recorded = deferred + owed_bad + [o[2] for o in owed]
+    repeats = {_plain(t) for t in recorded} | {_plain(DEFERRED_RE.split(t)[0]) for t in deferred}
+    repeats |= {_plain(OWED_ANY_RE.split(t)[0]) for t in owed_bad + [o[2] for o in owed]}
+    listed = [i for i in listed if _plain(i) not in repeats]
+    if listed: units, remaining = listed + units, ['; '.join(p for p in (' '.join(remaining), '; '.join(listed)) if p)]
     chief = [re.sub(r'[\t\r\n]+', ' ', t) for _, who, t in owed if who == 'chief']
     nonproof = [o for o in owed if o[1] != 'proof']
     extra = {'nowrite': (bool(units) and all(NO_WRITE_RE.search(u) for u in units)) or
@@ -150,7 +162,7 @@ def pr_remainder_units(body, own_keys=()):
     if not remaining and not owed_bad and whole and owed:
         due, who, line = min(nonproof or owed, key=lambda o: o[0])
         return dict(kind='owed', handed=[who, due], text=re.sub(r'[\t\r\n]+', ' ', line), **extra)
-    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(deferred + owed_bad + [o[2] for o in owed])) if p))
+    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(recorded)) if p))
     if not remaining and not owed_bad and whole:
         return dict(kind='handed-off', handed=handed, text=text, **extra)
     return dict(kind='remaining', handed=[], text=text, **extra)
