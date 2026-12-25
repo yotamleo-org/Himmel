@@ -36,6 +36,16 @@ check "wrong digest: refused" "$rc" "1"
 check "wrong digest: nothing placed" "$(place_state)" "absent"
 check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
+mkdir -p "$tmp/failing"; printf '#!/bin/sh\nexit 1\n' > "$tmp/failing/sha256sum"; chmod 755 "$tmp/failing/sha256sum"
+PATH="$tmp/failing:$PATH" bash -p "$CMD" on "$built" "" > /dev/null 2>&1; rc=$?
+check "empty digest with a failing checksum tool: usage" "$rc" "2"
+check "empty digest: nothing placed" "$(place_state)" "absent"
+
+mkdir -p "$BIN"
+cmd on "$built" "$digest"
+check "a directory at the fixed place: refused" "$rc" "1"
+rmdir "$BIN"
+
 cmd on "$tmp/no-such-file" "$digest"
 check "missing built file: refused" "$rc" "1"
 

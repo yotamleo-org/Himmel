@@ -126,13 +126,6 @@ run hang PostToolUse 2
 today_ran "limit too short for the program"
 check "limit too short for the program: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
 
-awk 'BEGIN { for (i = 0; i < 6000; i++) print "old line of the log 0123456789012345678901234567890123456789" }' > "$tmp/old-log"
-printf '%s' "$PAYLOAD" > "$tmp/call"
-cp "$tmp/old-log" "$LOG"
-FAKE=status bash -p "$WRAP" PostToolUse group-a 9 'true' < "$tmp/call" > /dev/null 2>&1
-check "a full log is set aside whole" "$(wc -l < "$LOG.1" | tr -d ' ')" "6000"
-check "a full log: the new one holds the new line" "$(wc -l < "$LOG" | tr -d ' ')" "1"
-
 if [ "$(id -u)" != 0 ]; then
     chmod 500 "$HOME/.himmel/phase"
     run allow PostToolUse

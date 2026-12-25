@@ -17,11 +17,14 @@ dir=$HOME/.himmel/phase
 case "${1:-}" in
     on)
         [ $# -eq 3 ] || usage
+        case "$3" in ''|*[!0-9a-f]*) usage ;; esac
+        [ "${#3}" -eq 64 ] || usage
         [ -f "$2" ] || die "no file at $2"
+        [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
         new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
         trap 'rm -f "$new" "$new.placed"' EXIT
-        cp "$2" "$new" || die "cannot copy $2"
+        cp -- "$2" "$new" || die "cannot copy $2"
         [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
         chmod 755 "$new" || die "cannot make the file runnable"
         mtime=$(stat -c %Y "$new" 2>/dev/null || stat -f %m "$new") || die "cannot read the file's time"

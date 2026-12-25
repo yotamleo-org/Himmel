@@ -34,9 +34,6 @@ log_fault() {
     log="$dir/fallback.log"
     session=$(jq -r '.session_id // empty' < "$work/in" 2>/dev/null | tr -cd 'A-Za-z0-9._-' | cut -c 1-100)
     mkdir -p "$dir" || return 0
-    if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 262144 ]; then
-        mv -f "$log" "$log.1"
-    fi
     printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
 }
 
