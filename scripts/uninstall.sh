@@ -2993,7 +2993,7 @@ qmd_fork_removal_confirmed() {
 
 qmd_fork_holds_index() {
   local found rc=0
-  found=$(find "$1" -name '*.sqlite' 2>/dev/null) || rc=2
+  found=$(find "$1" \( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' -o -name '*.db3' \) 2>/dev/null) || rc=2
   [ -z "$found" ] || return 0
   [ "$rc" -eq 0 ] || return "$rc"
   index_path_inside "$1"

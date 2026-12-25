@@ -261,7 +261,7 @@ _kept40() {
   check "RED40 $1: nothing is asked" "$(_red38_asked "$o")" "0"
   check "RED40 $1: no advice to delete it" "$(_has39 "$o" 'delete this folder')" "0"
 }
-for _c in "modules:node_modules/x/index.sqlite" "dist:dist/index.sqlite"; do
+for _c in "modules:node_modules/x/index.sqlite" "dist:dist/index.sqlite" "named:dist/search.db"; do
   _l="${_c%%:*}"
   _red38_seed "red40-$_l"
   _index40 "$CASE_QMD_FORK_DIR/${_c#*:}" "$_l"

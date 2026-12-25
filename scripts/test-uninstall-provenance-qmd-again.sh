@@ -35,9 +35,11 @@ _reinstall41() {
     qmd_cmd() { echo "qmd 2.6.3"; }
     printf '%s\n' "$QMD_FORK_REF" > "$(_qmd_build_stamp)"
     prov_begin --writer install.sh -- "again-41" >/dev/null
-    qmd_install >/dev/null
+    qmd_install >/dev/null; rc=$?
     prov_end ok >/dev/null
+    exit "$rc"
   )
+  check "RED41 reinstall: qmd_install succeeds" "$?" "0"
 }
 _purged41() {
   _red38_seed "$1"
