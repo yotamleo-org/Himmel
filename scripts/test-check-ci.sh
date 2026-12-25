@@ -2374,7 +2374,7 @@ if [ "$(jq -c 'select(.kind == "fail") | [.repo, .pr, .head, .suite, .run, .rc]'
 if jq -e 'select(.kind == "fail") | .v == 1 and .source == "check-ci" and (.host | length > 0)' "$FL9183" > /dev/null 2>&1; then pass "9183-a the row carries the registry envelope (v, host, source)"; else fail "9183-a the row carries the registry envelope (v, host, source)" "ledger: $(cat "$FL9183" 2>/dev/null)"; fi
 RULES_OVERRIDE="req:shell-unit (ubuntu-latest)"; CHECKS_OVERRIDE="fail:shell-unit (ubuntu-latest)"
 run cr-completed
-if [ "$(wc -l < "$FL9183" | tr -d ' ')" = 1 ]; then pass "9183-b the same red twice leaves one row"; else fail "9183-b the same red twice leaves one row" "ledger: $(cat "$FL9183")"; fi
+if [ "$(jq -r '"\(.kind) \(.suite)"' "$FL9183" | sort)" = "$(printf 'fail scripts/test-x.sh\nunselected scripts/test-z.sh')" ]; then pass "9183-b the same red twice leaves one row of each kind"; else fail "9183-b the same red twice leaves one row of each kind" "ledger: $(cat "$FL9183")"; fi
 rm -f "$FL9183"
 printf '%s\n' '{"kind":"fail","ts":"2026-11-01T00:00:00Z","repo":"octo/demo","pr":42,"head":"shaOLD","suite":"scripts/test-x.sh","run":700,"rc":1}' > "$FL9183"
 run red
