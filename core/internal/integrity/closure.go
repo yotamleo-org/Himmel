@@ -303,14 +303,59 @@ func SourcedClosure(file, root string) (Closure, error) {
 // sourcedClosure scans raw, the verified bytes of file, so that what is
 // scanned is what was checked.
 func sourcedClosure(raw []byte, file, root string, isFile func(string) bool) Closure {
+	return scanSources(raw, file, root, isFile, false)
+}
+
+// The scan looks at one line at a time, so no expression matches across a line
+// break. Each of the three below is false only for a line on which its
+// expression can't match; it looks at the whole line.
+
+// commentLine has a literal #.
+func mayBeComment(line string) bool {
+	return strings.Contains(line, "#")
+}
+
+// assign has a varName and then a literal =, so a letter, a digit or _ stands before a =.
+func mayAssign(line string) bool {
+	for i := 1; i < len(line); i++ {
+		if c := line[i-1]; line[i] == '=' && (c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z') {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceCmd and sourceAny both have (?:\.|source)\s+, so white space stands after a dot or after "source".
+func maySource(line string) bool {
+	for _, word := range []string{".", "source"} {
+		for rest := line; ; {
+			_, after, found := strings.Cut(rest, word)
+			if !found {
+				break
+			}
+			if r, _ := utf8.DecodeRuneInString(after); jsSpace(r) {
+				return true
+			}
+			rest = after
+		}
+	}
+	return false
+}
+
+// scanSources with every asks each expression about every line. Only a test
+// does that, to compare.
+func scanSources(raw []byte, file, root string, isFile func(string) bool, every bool) Closure {
 	var lines []string
 	for l := range strings.SplitSeq(string(raw), "\n") {
-		if !commentLine.MatchString(l) {
+		if !(every || mayBeComment(l)) || !commentLine.MatchString(l) {
 			lines = append(lines, l)
 		}
 	}
 	s := &closureScan{isFile: isFile, fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
 	for _, l := range lines {
+		if !every && !mayAssign(l) {
+			continue
+		}
 		for _, m := range assign.FindAllStringSubmatchIndex(l, -1) {
 			if v, ok := assignValue(l, m[1]); ok {
 				name := l[m[2]:m[3]]
@@ -329,6 +374,9 @@ func sourcedClosure(raw []byte, file, root string, isFile func(string) bool) Clo
 		}
 	}
 	for _, l := range lines {
+		if !every && !maySource(l) {
+			continue
+		}
 		for _, m := range sourceCmd.FindAllStringIndex(l, -1) {
 			if !followedByWord(l, m[1]) {
 				continue
