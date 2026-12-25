@@ -46,7 +46,7 @@ case "$op" in
   list) if [ -f "$d/needs-git-cwd" ] && ! git rev-parse --git-dir >/dev/null 2>&1; then echo "JIRA_BASE_URL is not set" >&2; exit 1; fi
         [ -f "$d/list.err" ] && cat "$d/list.err" >&2
         lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"; [ -f "$d/list.$lbl" ] && cat "$d/list.$lbl"; exit "$(cat "$d/list.rc" 2>/dev/null || echo 0)" ;;
-  transition) echo "$*" >>"$d/transitions.log" ;;
+  transition) [ -f "$d/transition.fail" ] && exit 1; echo "$*" >>"$d/transitions.log" ;;
   create) grab "$@"
         f=""; lbl=""; sec=""; ttl=""; all="$*"
         while [ $# -gt 0 ]; do case "$1" in --desc-file) f="$2"; shift 2 ;; --labels) lbl="$2"; shift 2 ;; --sector) sec="$2"; shift 2 ;; --title) ttl="$2"; shift 2 ;; *) shift ;; esac; done
@@ -661,7 +661,49 @@ HIMMEL_FAILURE_ROUTES_GO="$F33/go" python3 "$REAL" route --ledger "$F32/l.jsonl"
 check "no create, no comment, no state, log or inbox" '[ "$rc" = 0 ] && [ "$(writes)" = "$w33" ] && [ ! -e "$F33/s.json" ] && [ ! -e "$F33/log" ] && [ ! -e "$F33/inbox" ]'
 check "the plan lists would file, would comment, under the bar and would close" 'p="$F33/s.json.plan.md"; grep -q "^## Would file (2)\$" "$p" && grep -q "^## Would comment (1)\$" "$p" && grep -q "^## Counted only, no ticket (1)\$" "$p" && grep -q "^## Would close" "$p"'
 check "the chief is told once, with the way to say yes" '[ "$(grep -c "^chief " "$STUB/notify.log")" = 1 ] && grep -q "touch $F33/go" "$STUB/notify.log"'
+w33="$(writes)"
+HIMMEL_FAILURE_ROUTES_GO="$F33" python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F33/s2.json" --log "$F33/log2" --inbox "$F33/inbox2" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin /bin/false >"$F33/out2" 2>&1
+check "a directory at the go path is not a yes" '[ "$(writes)" = "$w33" ] && [ ! -e "$F33/s2.json" ]'
 rm -f "$STUB/list.failure-loop"
+
+echo "guards: only main-agent sessions count, the guard that stopped more workers goes first"
+F35="$TMP/f35"; mkdir -p "$F35"
+SAVE="$LED"; LED="$F35/l.jsonl"
+for _ in 1 2 3 4 5 6; do row null denied/guard-aaa; done
+jq -c 'if .class == "denied/guard-aaa" then .stopped = false else . end' "$LED" >"$F35/l.tmp" && mv "$F35/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-aaa; done
+for _ in 1 2 3 4 5; do row null denied/guard-zzz; done
+row null denied/guard-zzz 0 false subagent; row null denied/guard-zzz 0 false subagent
+LED="$SAVE"
+python3 "$REAL" route --ledger "$F35/l.jsonl" --state "$F35/s.json" --log "$F35/log" --inbox "$F35/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F35/out" 2>&1
+check "subagent-only sessions are not counted for a stopped guard" 'grep -q "denied/guard-zzz workers=5 filed" "$F35/out"'
+check "the guard that stopped five goes before the one that stopped three of nine" 'grep -m 1 " filed " "$F35/out" | grep -q guard-zzz'
+
+echo "a ticket closed after the router last saw it open comes back with the next wave"
+F36="$TMP/f36"; mkdir -p "$F36"
+f36() { python3 "$REAL" route --ledger "$F36/l.jsonl" --state "$F36/s.json" --log "$F36/log" --inbox "$F36/inbox" --jira-bin "$STUB/jira" "$@" >"$F36/out" 2>&1; }
+wave() { SAVE="$LED"; LED="$F36/l.jsonl"; for _ in 1 2 3; do row null error/Wave 0 false worker "$1"; done; LED="$SAVE"; jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F36/l.jsonl" >"$F36/l.tmp" && mv "$F36/l.tmp" "$F36/l.jsonl"; }
+wave 2026-10-05T10:00:00Z
+printf 'ACME-9950\tTask\tTo Do\tx\n' >"$STUB/list.fl-error-wave"
+f36 --now "$NOW"
+printf 'ACME-9950\tTask\tDone\tx\n' >"$STUB/list.fl-error-wave"
+wave 2026-10-08T10:00:00Z
+: >"$STUB/transition.fail"; c36="$(calls comment)"
+f36 --now 2026-10-09T12:00:00Z
+check "a failed move to the backlog posts no comment to repeat" '[ "$(calls comment)" = "$c36" ]'
+rm -f "$STUB/transition.fail"
+f36 --now 2026-10-09T13:00:00Z
+check "the wave that was there when the closure was first seen reopens it" 'grep -q "error/Wave workers=6 reopened ACME-9950\|error/Wave workers=3 reopened ACME-9950" "$F36/out"'
+rm -f "$STUB/list.fl-error-wave"
+
+echo "a closed ticket that was adopted by its title is still known"
+F37="$TMP/f37"; mkdir -p "$F37"
+SAVE="$LED"; LED="$F37/l.jsonl"; for _ in 1 2 3; do row null error/Adopt; done; LED="$SAVE"
+jq -n '{v:1, classes:{"error/Adopt":{ticket:"ACME-9960"}}}' >"$F37/s.json"
+printf 'ACME-9960\tTask\tDone\tx\n' >"$STUB/list."
+python3 "$REAL" route --ledger "$F37/l.jsonl" --state "$F37/s.json" --log "$F37/log" --inbox "$F37/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F37/out" 2>&1
+check "it is read by its key, not reported as unverified" 'grep -q "error/Adopt workers=3 recurred-after-done ACME-9960" "$F37/out"'
+rm -f "$STUB/list."
 
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
@@ -696,6 +738,18 @@ check "a quiet kind is proposed with its last row and the counter proof" 'grep -
 check "a quiet suite that is green in the newest run is proposed with that run" 'grep -q "^- ACME-2: .*green in run 7" "$F31/out"'
 check "a test file named in a coloured job log is read as green" 'grep -q "^- ACME-5: .*release.test.ts green in run 7" "$F31/out"'
 check "a red suite and a kind that still has rows are not proposed" '[ -s "$F31/out" ] && ! grep -q "^- ACME-3:" "$F31/out" && ! grep -q "^- ACME-4:" "$F31/out" && grep -q "ACME-3" "$F31/out"'
+cat >"$STUB/gh2" <<EOF4
+#!/usr/bin/env bash
+case "\$*" in
+  *"run list"*"ci.yml"*) echo '[{"databaseId":8,"conclusion":"success","createdAt":"2026-10-07T02:00:00Z"}]' ;;
+  *"run list"*) echo '[{"databaseId":7,"conclusion":"success","createdAt":"2026-10-07T01:00:00Z"}]' ;;
+  *"view 8"*) exit 1 ;;
+  *) exec "$STUB/gh" "\$@" ;;
+esac
+EOF4
+chmod +x "$STUB/gh2"
+python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh2" >"$F31/nolog" 2>&1
+check "a newest run whose log cannot be read proves no suite green" '! grep -q "^- ACME-2:" "$F31/nolog" && grep -q "ACME-2" "$F31/nolog"'
 grep -v -e error/Other -e error/Still "$F31/l.jsonl" >"$F31/quiet.jsonl"; cp "$F31/quiet.jsonl" "$F31/l.jsonl"
 cl >"$F31/dead" 2>&1
 check "negative control: with no other row in the window nothing is proposed" '! grep -q "^- ACME-" "$F31/dead" && grep -q "counter not shown working" "$F31/dead"'

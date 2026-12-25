@@ -50,7 +50,7 @@ traj/red-before-green and traj/claim-unverified classes among them) decide nothi
 JIRA (the himmel CLI by absolute path; --jira-bin replaces it, as the tests' stub):
 a --jql label search over every status before any create, one Task per class with
 labels failure-loop + fl-<slug> and no fixVersion, at most one comment a day per
-ticket, and no limit on creates: every kind over the bar with no ticket gets one. Once enough sessions fail
+ticket, and at most max_new new tickets a run, largest first; the rest wait for a later run. Once enough sessions fail
 after the router first saw a ticket Done, it gets a comment and goes back to the backlog; a denied/* kind
 (a guard's refusal) gets the comment only, and a ticket ended won't do or cancelled gets nothing. FAIL CLOSED: an unreadable state file, a search error, a CLI error or a
 body outside the alphabet files nothing and logs skipped:<why>. slug() is lossy (case,
@@ -246,9 +246,10 @@ def firing(table, cls, rows):
     """(route row, sorted distinct workers, the counted rows) when the class fires, else None."""
     if cls.startswith("denied/"):
         row = next((t for t in table["routes"] if fits(t["match"], cls) and t["route"] == "ticket" and not t.get("when")), None)
-        stuck = [r for r in rows if r.get("stopped") and (r["agent"]["role"] == "leg" or r["agent"]["id"] == "main")]
+        own = [r for r in rows if r["agent"]["role"] == "leg" or r["agent"]["id"] == "main"]
+        stuck = [r for r in own if r.get("stopped")]
         if row and table.get("stuck_workers") and len(sessions(stuck)) >= table["stuck_workers"]:
-            return row, sessions(rows), rows
+            return row, sessions(own), own
     for t in table["routes"]:
         if not fits(t["match"], cls):
             continue
@@ -593,6 +594,12 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         if others is None:
             return "skipped:search-error", c.get("ticket")
         hits += [(k, s) for k, s in others if k not in dict(hits)]
+    if c.get("ticket") and c["ticket"] not in dict(hits):
+        out = jira(jbin, ["list", "--jql", "project = %s AND key = %s" % (project, c["ticket"]), "--limit", "1"])
+        if out is None:
+            return "skipped:search-error", c["ticket"]
+        hits += [(f[0], f[2].strip().lower()) for f in (ln.split("\t") for ln in out.splitlines())
+                 if len(f) > 2 and f[0] == c["ticket"]]
     keys = [k for k, _ in hits]
     if c.get("ticket") and c["ticket"] not in keys:
         return "skipped:ticket-unverified", c["ticket"]
@@ -603,7 +610,7 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         c["ticket"] = key
         reopen = False
         if status[key] in DONE:
-            since = c.setdefault("done_since", iso(a.clock))
+            since = c.setdefault("done_since", c.get("open_at") or iso(a.clock))
             back = [r for r in counted if failed_at(r) > now_utc(since)]
             if status[key] in DROPPED or len(sessions(back)) < bar:
                 acted(c, workers)
@@ -612,6 +619,7 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
             reopen = not cls.startswith("denied/")
         else:
             c.pop("done_since", None)
+            c["open_at"] = iso(a.clock)
         if a.preview:
             return "would-reopen" if reopen else "would-comment", key
         body = build_body(table, t, cls, workers, counted, True)
@@ -619,9 +627,9 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
             return "skipped:alphabet", key
         if not intent("comment"):
             return "skipped:log-error", key
-        if with_file(body, lambda f: jira(jbin, ["comment", key, "--comment-file", f])) is None:
-            return "skipped:jira-error", key
         if reopen and jira(jbin, ["transition", key, "Backlog"]) is None:
+            return "skipped:jira-error", key
+        if with_file(body, lambda f: jira(jbin, ["comment", key, "--comment-file", f])) is None:
             return "skipped:jira-error", key
         acted(c, workers)
         c["last_comment_day"] = today
@@ -657,6 +665,7 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         return "skipped:jira-error", None
     c["ticket"] = m.group(1)
     c.pop("done_since", None)
+    c["open_at"] = iso(a.clock)
     acted(c, workers)
     return "filed", m.group(1)
 
@@ -683,18 +692,19 @@ def newest_runs(gh):
         try:
             listed = json.loads(gh_json(gh, ["run", "list", "--workflow", workflow, "--branch", "main", "--status",
                                              "completed", "--limit", "10", "--json",
-                                             "databaseId,conclusion,createdAt"]) or "[]")
+                                             "databaseId,conclusion,createdAt"]))
             run = next((r for r in listed if r["conclusion"] not in ("cancelled", "skipped")), None)
             if not run:
                 continue
             rid = str(run["databaseId"])
             log = gh_json(gh, ["run", "view", rid, "--log"])
             jobs = json.loads(gh_json(gh, ["run", "view", rid, "--json", "jobs"]) or "{}").get("jobs", [])
-            if log:
-                green = {j["name"] for j in jobs if j["conclusion"] == "success"}
-                runs.append((run["createdAt"], rid, ANSI.sub("", log).splitlines(), green))
+            if not log:
+                return []
+            green = {j["name"] for j in jobs if j["conclusion"] == "success"}
+            runs.append((run["createdAt"], rid, ANSI.sub("", log).splitlines(), green))
         except (ValueError, KeyError, TypeError):
-            continue
+            return []
     return sorted(runs, reverse=True, key=lambda r: r[0])
 
 
@@ -837,7 +847,7 @@ def route(a):
         for k, rows in sorted(raw.items()):
             by.setdefault(cause_of(k), []).extend(rows)
     go = os.environ.get(GO_ENV) or os.path.expanduser("~/.himmel/state/failure-routes.go")
-    a.preview = not a.dry_run and not os.path.exists(go)
+    a.preview = not a.dry_run and not os.path.isfile(go)
     reads_only = a.dry_run or a.preview
     if a.intake_batch and not a.dry_run:
         try:
@@ -871,8 +881,12 @@ def route(a):
             fires = {cls: firing(table, cls, seen[cls]) for cls in sorted(pend)}
         else:
             fires = {cls: firing(table, cls, by[cls]) for cls in sorted(by)}
+        def weight(c):
+            hit = [r for r in fires[c][2] if r.get("stopped")] if c.startswith("denied/") else fires[c][2]
+            return len(sessions(hit))
+
         for cls in sorted(pend) if a.backfill else sorted((c for c in fires if fires[c]),
-                                                          key=lambda c: (-len(fires[c][1]), c)):
+                                                          key=lambda c: (-weight(c), c)):
             special = None
             if fires[cls]:
                 t, workers, counted = fires[cls]

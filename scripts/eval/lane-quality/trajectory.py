@@ -344,6 +344,7 @@ def claims(report):
 
 
 SCRIPT_RE = re.compile(r"[\w.-]+\.(?:sh|py|mjs|js|ts)\b")
+AIM_RUNNERS = ("bash", "sh", "zsh", "source", "python", "python3", "node", "bun", "nice", "timeout")
 LEAD_RE = re.compile(r"^\s*(?:(?:cd\s+\S+\s*(?:&&|;))|(?:[A-Za-z_]\w*=\S*))\s*")
 
 
@@ -353,10 +354,16 @@ def _aim(call):
     if call["name"] != "Bash":
         return (call["name"], str(inp.get("file_path") or ""))
     cmd = str(inp.get("command") or "")
-    script = SCRIPT_RE.search(cmd)
     while LEAD_RE.match(cmd):
         cmd = cmd[LEAD_RE.match(cmd).end():]
-    return ("Bash", script.group(0) if script else (cmd.split() or [""])[0])
+    words = cmd.split() or [""]
+    first = os.path.basename(words[0])
+    if first in AIM_RUNNERS:
+        script = SCRIPT_RE.search(cmd)
+        return ("Bash", script.group(0) if script else first)
+    if first in ("git", "gh"):
+        return ("Bash", " ".join([first] + words[1:2]))
+    return ("Bash", first)
 
 
 def denial_list(calls):
