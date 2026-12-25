@@ -241,11 +241,12 @@ find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +
 
 echo "-- a first judge below the strong class [${SECONDS}s]"
 rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-5
+check "b: the first judge wrote a signed verdict" "$V_SON_RC" "0"
 READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run S_GO go --trust-reviewed chain-sonnet 77 "$SHA"
 check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_RC" "10"
 [ "$S_GO_RC" = 10 ] || printf '%s\n' "$V_SON_OUT" "$S_GO_OUT" | grep -E 'FAIL|refus|go:' | cut -c1-300
 find "$HANDOVER_DIR/u" -type d -name chain-sonnet -exec rm -rf {} +
-rm -f "$GO_FILE"
+no_file "b: refusing the first judge leaves no GO file" "$GO_FILE"
 
 echo "-- codex out of quota: the same-model floor under the operator's policy [${SECONDS}s]"
 mkdir -p "$HOME/.himmel" "${LEDGER%/*}/cr-floor"

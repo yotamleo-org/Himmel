@@ -229,9 +229,9 @@ It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 ot
 
 ### A merged driver moves into its path
 
-A driver is the proof of an open pull request. After the merge it goes, as soon as the end-to-end path that runs its file catches its planted fault. The paths and their planted faults are listed in `scripts/ci/path-faults.tsv`, one row per fault: the path, its suite, the line that is made blank and the text the suite prints when it catches it.
+A driver proves a claim for an open pull request. After merge, check which cases the end-to-end suite covers before retiring the driver. Each row in `scripts/ci/path-faults.tsv` names a path, its suite, the line to blank and the expected failure text.
 
-- To retire a driver, add its `# mutate:` line as a row. If the suite stays green with that line blank, add the step the driver's `# evidence:` line names to the suite, then delete the driver in the same pull request.
+- Add the driver's `# mutate:` line as a row and verify that the suite detects the fault. Keep the driver until its other cases and controls also have coverage.
 - A new change adds its step to a path instead of keeping a driver, wherever a path already runs the changed file.
 - A driver whose claim no path runs stays.
 
