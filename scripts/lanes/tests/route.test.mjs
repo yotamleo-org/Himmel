@@ -1590,6 +1590,26 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
 });
 
+test('a build or a critic starts on Antigravity or Codex without a reason, and a weaker model or a lower effort still needs one', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-other-provider-')) };
+  const v = (kind, instance, model, effort, extra = []) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance, '--role', 't3', ...extra], env));
+  for (const [kind, instance, model, provider] of [
+    ['build', 'antigravity_worker', 'gemini-4-neon', 'google-antigravity'],
+    ['build', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
+    ['critic-spec', 'antigravity_worker', 'gemini-4-carbon', 'google-antigravity'],
+    ['critic-plan', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
+  ]) {
+    const r = v(kind, instance, model, 'high');
+    assert.deepEqual([r.ok, r.route.provider, r.route.model], [true, provider, model], kind);
+    assert.equal(r.no_reason, undefined, kind);
+  }
+  for (const [model, effort] of [['gemini-helium', 'high'], ['gemini-4-neon', 'low']]) {
+    const r = v('build', 'antigravity_worker', model, effort);
+    assert.deepEqual([r.ok, r.no_reason], [false, true], `${model} at ${effort}`);
+    assert.equal(v('build', 'antigravity_worker', model, effort, ['--reason=the files are generated and only need a rename']).ok, true, `${model} at ${effort} with a reason`);
+  }
+});
+
 test('ROUTE: chief on Antigravity verifies only on antigravity_chief, and that instance takes only chief', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-agy-chief-')) };
   const v = (kind, instance, model = 'gemini-4-neon', effort = 'high') => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance, '--role', 't3'], env));

@@ -313,13 +313,13 @@ if [ "$a" = 2 ] && [ "$rc" = 2 ] && ! jq -e -s 'any(.[]; (.session_id == "v24" o
 vrows 0 color "rg --color never ACME-8847 $VAULT"
 vrows 2 color2 "rg --color never notes $VAULT" "grep -rn --color notes $VAULT"
 HJ="$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-vm=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; (.command // "") | contains("block-vault-sweep.sh"))) | .matcher] | if length == 1 then .[0] else "" end' "$HJ" 2>/dev/null)
+vm=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; (.command // "") | contains("block-vault-sweep.sh"))) | .matcher] | join("|")' "$HJ" 2>/dev/null)
 mok=1
 [ -n "$vm" ] || mok=0
 mre="^($vm)\$"
 for t in Bash Grep mcp__qmd__query mcp__plugin_qmd_qmd__query; do [[ "$t" =~ $mre ]] || mok=0; done
 for t in Read Edit WebFetch; do [[ "$t" =~ $mre ]] && mok=0; done
-if [ "$mok" = 1 ]; then pass "hooks.json: one block-vault-sweep.sh entry whose matcher covers Bash, Grep and both qmd MCP names and nothing else"; else fail "hooks.json matcher pin (matcher='$vm')"; fi
+if [ "$mok" = 1 ]; then pass "hooks.json: the block-vault-sweep.sh entries cover Bash, Grep and both qmd MCP names and nothing else"; else fail "hooks.json matcher pin (matcher='$vm')"; fi
 
 vcall v14 Bash $'cat > note.md <<EOF\ngrep -r notes '"$VAULT"$'\nEOF'
 a=$rc

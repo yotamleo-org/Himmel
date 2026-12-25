@@ -973,6 +973,8 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
