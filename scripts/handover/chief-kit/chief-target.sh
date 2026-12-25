@@ -251,9 +251,29 @@ do_retire() {
     printf 'retired %s epoch=%s press=%s reason=%s\n' "$chief" "$(printf '%s' "$entry" | jq -r '.epoch')" "$(printf '%s' "$entry" | jq -r '.press')" "$reason"
 }
 
+branch_list() {
+    local record="" nwo="" origin=""
+    while [ "$#" -gt 0 ]; do
+        [ "$1" != --doc ] || record="${2:-}"
+        [ "$1" != --nwo ] || nwo="${2:-}"
+        shift
+    done
+    # shellcheck source=../../lib/go-gate.sh
+    . "$REPO/scripts/lib/go-gate.sh" && origin="$(go_origin_slug "$REPO")" || origin=""  # swallow-ok: no readable origin URL prints the list
+    nwo="$(printf '%s' "$nwo" | tr '[:upper:]' '[:lower:]')"
+    if [ -n "$origin" ] && [ "$origin" != "$nwo" ]; then
+        echo "chief-target: local branches: skipped: --nwo $nwo is not the repository of this checkout ($origin)" >&2
+        return 0
+    fi
+    set -- report --repo "$REPO"
+    [ -z "$record" ] || set -- "$@" --names "${record%.md}-BRANCHES.tsv"
+    python3 "$HERE/branch-owners.py" "$@" || echo "chief-target: warning: the list of local branches could not be made: python3 $HERE/branch-owners.py $*" >&2
+}
+
 verb="${1:-}"
 [ "$#" -ge 1 ] || usage
 shift
 case "$verb" in register|confirm|retire) ;; *) usage ;; esac
 mkdir -p "$CP_DIR" || die 1 "cannot create $CP_DIR"
-with_lock "$LOCK" "do_$verb" "$@"
+with_lock "$LOCK" "do_$verb" "$@" || exit $?
+[ "$verb" != register ] || branch_list "$@"
