@@ -212,7 +212,7 @@ mkdir -p "$c48_t/home" "$c48_t/claude"
 printf '#!/usr/bin/env bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted on\\ntmpfs 100 %%s 20 %%s%%%% /tmp\\n" "${C48_PCT:-0}" "${C48_PCT:-0}"\n' > "$c48_t/df"
 chmod +x "$c48_t/df"
 c48_run() {
-PATH="$FAKEBIN:$PATH" C48_PCT="$1" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" \
+PATH="$FAKEBIN:$PATH" C48_PCT="$1" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" HIMMEL_DOCTOR_TMP_STAT="$c48_t/no-such-stat" \
 CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1
 }
 echo "== C48: /tmp at 80 % or more -> WARN naming scripts/tmp-reap.sh =="

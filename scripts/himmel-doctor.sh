@@ -4012,14 +4012,18 @@ check_c58_mcp_sdk_v1() {
 }
 
 check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" pct
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
     case "$pct" in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$((10#$pct))" -ge 80 ]; then
-        emit WARN C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
+    case "$type" in
+        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
+    esac
+    if [ "$((10#$pct))" -ge "$over" ]; then
+        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
     else
-        emit OK C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)"
+        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
     fi
 }
 
