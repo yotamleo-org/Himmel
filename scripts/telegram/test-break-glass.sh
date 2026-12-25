@@ -384,7 +384,10 @@ THREAD_NONE=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5e no re
 assert_not_contains "K5e2 and no successor is made" "args=next" "$(cat "$RECORD")"
 THREAD_PRIMARY_ONLY=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5f the primary chief is not woken in place of the named one" 23 "$?"
 SEND_OUT="" bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5g a silent success of the sender is not reported as woken" 23 "$?"
-assert_contains "K5h and it says how to deliver the successor doc" "send /arm /handovers/successor-chief.md" "$(cat "$TMP/err")"
+assert_contains "K5h the first line, which is what the phone shows, names the doc and says not to repeat" "successor doc /handovers/successor-chief.md is made, do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
+assert_not_contains "K5i and it does not point the named chief's doc at /arm" "/arm" "$(cat "$TMP/err")"
+SEND_RC=6 bg relaunch-chief roadmap-chief - >/dev/null
+assert_contains "K5j a settled thread says the same in its first line" "do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
 bg relaunch-chief - - >/dev/null
 assert_contains "K6 the default name is console" "--name console" "$(cat "$RECORD")"
 bg relaunch-chief 'Bad;Name' - >/dev/null; assert_rc "K7 a bad chief name is bad input" 1 "$?"

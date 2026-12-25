@@ -291,19 +291,24 @@ chief_thread() {
 
 chief_send() {
     local cmd="${BREAK_GLASS_SEND_CMD:-bash $PRIMARY/scripts/t3/t3-send.sh}" out rc=0
+    SEND_WHY="" SEND_NEXT=""
     # shellcheck disable=SC2086 # the seam is a command line by design
     out="$($cmd --refuse-settled "$1" "$2" 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ]; then
         case $'\n'$out in *$'\n'"sent $1 "*|*$'\n'"ALREADY_SENT $1 "*) return 0 ;; esac
-        echo "ERR break-glass: the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat" >&2
+        SEND_WHY="the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat"
         return 1
     fi
     case "$rc:$out" in
-        6:*) echo "ERR break-glass: the chief thread is settled; nothing sent. Unsettle it in T3 Code or register a new chief thread, then send this again" >&2 ;;
-        12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) echo "ERR break-glass: the message to the chief thread may have been sent; look at the thread before you repeat" >&2 ;;
-        *) echo "ERR break-glass: nothing sent to the chief thread: $(printf '%s' "$out" | tail -n 1)" >&2 ;;
+        6:*) SEND_WHY="the chief thread is settled; nothing sent" SEND_NEXT=". Unsettle it in T3 Code or register a new chief thread, then send this again" ;;
+        12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) SEND_WHY="the message to the chief thread may have been sent; look at the thread before you repeat" ;;
+        *) SEND_WHY="nothing sent to the chief thread: $(printf '%s' "$out" | tail -n 1)" ;;
     esac
     return 1
+}
+
+relaunch_failed() {
+    echo "ERR break-glass: successor doc $1 is made, do not run /relaunch-chief again; open the $2 chief's thread in T3 Code (or a new one registered as $2) and tell it to load that doc. Cause: $3" >&2
 }
 
 valid_label() {
@@ -374,7 +379,7 @@ op_launch_worker() {
     msg="$(mktemp "$state/wake-$label.XXXXXX")" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     scrub_env
-    chief_send "$thread" "$msg" || return 23
+    chief_send "$thread" "$msg" || { echo "ERR break-glass: $SEND_WHY$SEND_NEXT" >&2; return 23; }
     echo "asked chief thread $thread to launch $label in $wt (model $model)"
     return 0
 }
@@ -433,12 +438,12 @@ op_relaunch_chief() {
     printf '%s\n' "$out"
     doc="$(printf '%s\n' "$out" | sed -n 's/^doc: //p' | sed -n 1p)"
     [ -n "$doc" ] || { echo "ERR break-glass: next printed no successor doc line" >&2; return 23; }
-    thread="$(chief_thread --name "$name")" || { echo "ERR break-glass: successor made but no active T3 chief thread is registered as $name; nothing sent" >&2; return 23; }
+    thread="$(chief_thread --name "$name")" || { relaunch_failed "$doc" "$name" "no active T3 chief thread is registered as $name; nothing sent"; return 23; }
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
-    msg="$(mktemp "$state/relaunch-$name.XXXXXX")" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
-    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
-    chief_send "$thread" "$msg" || { echo "ERR break-glass: the successor doc $doc is made; do not run /relaunch-chief again for it. Once the chief thread can take it, send /arm $doc" >&2; return 23; }
+    msg="$(mktemp "$state/relaunch-$name.XXXXXX")" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    chief_send "$thread" "$msg" || { relaunch_failed "$doc" "$name" "$SEND_WHY"; return 23; }
     echo "woke chief thread $thread onto $doc"
 }
 

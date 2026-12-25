@@ -41,7 +41,8 @@ echo "== a settled chief thread is reported, not sent"
 : > "$w/settled"
 out=$(env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev2 --operator-user "$(id -un)" --session other \
     --chief chiefdemo --doc "$w/doc.md" --repo "$repo" 2>&1)
-if grep -qF 'is settled' <<<"$out"; then echo "   refused"; else bad="$bad settled-not-reported"; fi
+rc=$?
+if [ "$rc" -ne 0 ] && grep -qF 'is settled' <<<"$out"; then echo "   refused"; else bad="$bad settled-not-reported"; fi
 rm -f "$w/settled"
 
 echo "== the recovery after a computer restart sends the same kind of message"
