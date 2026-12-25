@@ -2779,27 +2779,11 @@ start-up. Its path comes from `os.userInfo().homedir`, with no env input:
 
 **Residuals:**
 
-- No `/proc` on macOS: only the environment check runs.
+- On macOS only the environment check runs.
 - The fence is one layer of several; it isn't meant to stand alone.
-- A bridge running without its Bash sandbox can write `host-ns`. The namespace
-  allow rests on the bridge sandbox's `denyWrite` of that path.
-- A process the bridge starts that leaves its ancestry (`setsid -f` plus a double
-  fork, `systemd-run --user`, `at`, cron), outside the sandbox.
-- The tolerated hop below pid 1 also covers any same-uid process that
-  reparented to pid 1 and made itself non-dumpable (`prctl(PR_SET_DUMPABLE, 0)`).
-  That adds no hole beyond the reparent residual above, because such a daemon
-  can already scrub its own environment. The tolerated hop is not proven to be
-  the user manager.
-- Lane workers started from the dispatch route, and the chief's discipline over
-  relayed text.
-- The session launched through `arm-resume.sh` runs as plain `claude`, with no
-  sandbox, outside the bridge envelope. It can write the poller's log
-  (operator: "Keep /arm as is"). It carries no bridge marker until the bridge
-  sandbox makes `arm-resume.sh` write one, and that marker fences only its
-  honest path. It can
-  still reach the operator chain through its own engine
-  ctx, same-uid signed rows, or a rewrite of the untracked
-  `scripts/jira/dist/index.js` that the chief's tick runs.
+- Its result relies on the bridge running with its Bash sandbox on.
+- It does not cover every way a process or session can be started.
+- Some work rests on the chief's discipline, not on this fence.
 
 Tests: `fence-ancestry.test.ts`, `engine.test.ts` (T1, T3), `poller.test.ts`
 (T1f), `run.test.ts` (T2), and `test-real-state-guard.sh` row JF. The jira
