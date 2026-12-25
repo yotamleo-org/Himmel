@@ -258,7 +258,7 @@ function main(argv) {
   try {
     const probe = spawnSync('bash', [join(root, 'scripts/lib/sandbox-run.sh'), '--', 'true'], { cwd: root, encoding: 'utf8' });
     if (probe.status !== 0) {
-      console.log(`note: the runs with the tested file broken did not run: the sandbox cannot start here (${probe.stderr.trim().split('\n').at(-1) ?? ''}).`);
+      console.log(`${process.env.GITHUB_ACTIONS ? '::warning::' : 'note: '}the runs with the tested file broken did not run: the sandbox cannot start here (${probe.stderr.trim().split('\n').at(-1) ?? ''}).`);
       return rc;
     }
     const known = durations(root);

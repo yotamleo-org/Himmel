@@ -150,6 +150,8 @@ if [ "$(uname -s)" = Linux ] && command -v prlimit >/dev/null 2>&1; then
     rc_is "a sandbox that cannot start refuses nothing" 0
     has "a sandbox that cannot start is said in one line" 'the runs with the tested file broken did not run: the sandbox cannot start here'
     hasnt "and not once per test" 't/test-header.sh: not run'
+    OUT=$(cd "$REPO" && PATH="$OUTSIDE:$PATH" GITHUB_ACTIONS=true HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --run --files t/test-header.sh 2>&1 </dev/null); RC=$?
+    has "on GitHub it is a warning annotation" '::warning::the runs with the tested file broken did not run'
     rm -rf -- "$OUTSIDE"
     OUTSIDE=""
 fi

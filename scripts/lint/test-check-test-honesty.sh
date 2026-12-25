@@ -1409,6 +1409,17 @@ case_canfail_through_gate() {
     assert_eq "canfail-gate passes its good twin" 0 "$GATE_RC"
 }
 
+case_broken_run_job() {
+    local job
+    job=$(awk '$0 == "  honesty-broken-run:" { j = 1; next } j && /^  [A-Za-z0-9_-]+:[ ]*$/ { exit } j' "$REPO_ROOT/.github/workflows/ci.yml")
+    assert_has "broken-run job runs the broken-file check" 'node scripts/lint/honesty-canfail.mjs --run' "$job"
+    assert_has "broken-run job starts only for a changed test file" "needs.plan.outputs.test_files != 'false'" "$job"
+    case "$job" in
+        *container:* | *privileged*) fail "broken-run job takes no container rights" ;;
+        *) pass "broken-run job takes no container rights" ;;
+    esac
+}
+
 case_i8_precommit_equals_triggers() {
     local want got
     want=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --precommit-files 2>&1 </dev/null)
@@ -1630,6 +1641,7 @@ case_canfail_through_gate
 case_seed
 case_seed_signals
 case_triggers_and_usage
+case_broken_run_job
 case_i8_precommit_equals_triggers
 case_seeded_config_keys_live
 case_ci_scope_branches
