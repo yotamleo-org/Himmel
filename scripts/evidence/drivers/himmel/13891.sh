@@ -12,7 +12,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 echo "1. the two review critics that run on Claude name claude-opus-5-6"
 pair="$(jq -r '.standby[] | select(.slug == "claude-pair") | .model' scripts/cr/critics.json)"
 floor="$(jq -r '.claude_floor.model' scripts/cr/critics.json)"
-echo "claude-pair=$pair claude_floor=$floor"
+echo "claude-pair names $pair, claude_floor names $floor"
 [ "$pair $floor" = "claude-opus-5-6 claude-opus-5-6" ] || fail "critics name $pair and $floor"
 
 echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
