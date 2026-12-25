@@ -62,7 +62,7 @@ log_fault() {
     log="$dir/fallback.log"
     [[ $call =~ $pattern ]] && session=${BASH_REMATCH[1]}
     mkdir -p "$dir" || return 0
-    [ "$1" != pin ] || [ -z "$session" ] || ! awk -v s="session=$session" '$4 == "cause=pin" && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0
+    case "$1" in pin|pin-changed) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
     printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
 }
 

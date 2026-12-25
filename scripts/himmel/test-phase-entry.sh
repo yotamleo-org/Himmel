@@ -204,9 +204,10 @@ sleep 0.1
 chmod 755 "$BIN"
 run allow PreToolUse
 pinned_out "program touched after the session's first call" pin-changed
-printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 30 'true' > /dev/null 2>&1
+ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 30 'echo today' 2>/dev/null)
 sleep 0.5
-check "a changed program is logged on every call" "$(grep -c ' cause=pin-changed ' "$LOG" 2>/dev/null)" "2"
+check "a changed program: today's command runs on every such call" "$ran" "today"
+check "a changed program: one log line per session" "$(grep -c ' cause=pin-changed ' "$LOG" 2>/dev/null)" "1"
 
 install_fake
 rm -f "$RECORDS/s-1.json" "$LOG"
