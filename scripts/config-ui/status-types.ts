@@ -25,7 +25,7 @@ export type NotReady = { id: string; key: string | null; text: string; reason: s
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
 export type StatusModel = {
-  order?: Order;
+  order: Order | null;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
