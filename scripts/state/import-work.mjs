@@ -16,6 +16,8 @@ const word = (s, n) => (/^[-–—]?$/.test(flat(s)) ? '' : cut(s, n));
 
 const ENDED = ['done', 'letgo'];
 
+const whole = (v, top) => (Number.isInteger(v) && v >= 1 && v <= top ? String(v) : '');
+
 /** The rows of the list; lost counts the lines that give no row, bad those of them that cannot be read at all. */
 export function ledgerRows(text) {
   const rows = [];
@@ -26,7 +28,7 @@ export function ledgerRows(text) {
       if (!r.id) throw new Error('no id');
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
-        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() } });
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), place: whole(r.place, 7), rank: whole(r.rank, Number.MAX_SAFE_INTEGER), wakes: cut(r.wakes, 200) } });
     } catch { lost += 1; bad += 1; }
   }
   return Object.assign(rows, { lost, bad });

@@ -263,7 +263,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
   const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
   const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
-  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now);
+  const extra = [...(f.github ?? [])].filter(([n]) => !prs.some((p) => same(p.repo, f.slug) && p.number === n))
+    .map(([number, g]) => ({ number, ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
+  const links = { busy: new Set(sessions.keys()), prs: f.sources.github.state === "ok" ? [...prs.filter((p) => same(p.repo, f.slug)), ...extra] : null };
+  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
   const found = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;
   const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
