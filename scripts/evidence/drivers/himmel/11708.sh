@@ -96,7 +96,7 @@ process.stdout.write(JSON.stringify(m));' "$lc" 2>&1
 }
 got="$(models_of "$w/route-kind.mjs")" || fail "the default config did not build with a working router: $got"
 echo "$got"
-[ "$got" = '{"harvest":"stub-draft","synthesize":"stub-draft","health":"stub-extract"}' ] || fail "the default cadence models are not the router's answer for draft and extract: $got"
+[ "$got" = '{"harvest":"stub-pipeline-harvest","synthesize":"stub-pipeline-synthesize","health":"stub-pipeline-health"}' ] || fail "the default cadence models are not the router's answer for the pipeline workers: $got"
 rc=0
 got="$(models_of "$w/route-fail.mjs")" || rc=$?
 echo "rc=$rc"
@@ -113,7 +113,7 @@ got="$(node scripts/graphify/semantic-batch.mjs models 2>&1)" || fail "the graph
 echo "$got"
 node -e 'const t=JSON.parse(require("fs").readFileSync("scripts/lanes/routing-table.json","utf8")).alias,m=JSON.parse(process.argv[1]);for(const a of ["haiku","sonnet","opus"])if(!m[a]||m[a]!==t[a])process.exit(1)' "$got" || fail "the graph batch client holds another model id than the routing table: $got"
 node scripts/lanes/route.mjs table --helper-doc > "$w/helpers.md" 2>&1 || fail "the router prints no helper table: $(head -c 200 "$w/helpers.md")"
-grep -qF '| `general-purpose` |' "$w/helpers.md" || fail "the helper table has no row for the one hard call"
+grep -qF "| \`general-purpose\` |" "$w/helpers.md" || fail "the helper table has no row for the one hard call"
 sed -n '/<!-- helper-table:start -->/,/<!-- helper-table:end -->/p' docs/handover/running-a-chief.md | grep -v '<!-- helper-table:' > "$w/doc.md"
 cmp -s "$w/helpers.md" "$w/doc.md" || fail "the helper table in running-a-chief.md is not the table the router prints"
 echo "helper table: $(wc -l < "$w/helpers.md" | tr -d ' ') lines, equal"
