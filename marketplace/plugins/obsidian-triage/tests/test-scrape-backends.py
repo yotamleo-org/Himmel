@@ -1354,6 +1354,8 @@ check("render data: a prose line between two minified rule runs stays",
       strip_text(CSS + "\nRead the next page.\n" + CSS + "\n") == "Read the next page.\n")
 check("render data: a pre tag quoted in a fence shields nothing below the fence",
       strip_text("```\n<pre>\n```\n\n" + TAIL) == "```\n<pre>\n```\n\n")
+PRES = "<pre>\n```\n</pre>\n\nMore words.\n\n<pre>\n```\n" + STATE + "\n</pre>\n"
+check("render data: a fence line inside a pre element opens no fence", strip_text(PRES) == PRES)
 t0 = time.monotonic()
 strip_text("@import url(a.css);\n" * 20000)
 check("control: a long import listing is read in bounded time", time.monotonic() - t0 < 20)
@@ -1392,6 +1394,8 @@ CLIPS = {
     "u-allcrlf.md": old_clip(LONG + "\n" + TAIL).replace("\n", "\r\n"),
     "u-nosource.md": old_clip(LONG + "\n" + TAIL, after="My own notes.\n\n" + SCRIPT + "\n"),
     "u-twosource.md": old_clip(LONG + "\n" + TAIL, after="## Source\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
+    "u-notesheading.md": old_clip(LONG, after="My own notes.\n\n" + SCRIPT + "\n\n## Source notes\ny\n"),
+    "v-fencedsource.md": old_clip(LONG + "\n```\n## Source\n```\n\n" + TAIL),
 }
 for name, text in CLIPS.items():
     (folder / name).write_bytes(text.encode())
@@ -1411,7 +1415,8 @@ check("repair: --limit bounds the clips it handles", rc == 0 and sum(on_disk()[n
 out, rc = tool_run(folder, "--strip-render-data", "--apply")
 WANT = dict(CLIPS, **{
     "tail.md": old_clip(LONG, before=STATE + "\n\n", after="## Source\nx\n\n" + STATE + "\n"),
-    "sub/tail2.md": old_clip(LONG)})
+    "sub/tail2.md": old_clip(LONG),
+    "v-fencedsource.md": old_clip(LONG + "\n```\n## Source\n```\n")})
 check("repair: --apply cuts the tail and nothing else", rc == 0 and on_disk() == WANT)
 check("repair: a clip with no text left is named and left for the next harvest",
       "SKIP only.md" in out and "mostly page rendering data" in out)
