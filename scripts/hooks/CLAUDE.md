@@ -81,6 +81,12 @@ equivalent three places are the script, `EXPECTED_HOOKS` in
 — **not** `EXPECTED_SCRIPT_ORDER`. Filing it there is exactly the misfile this
 section opens with.
 
+A himmel-ops `PreToolUse` hook that watches `Bash` goes into the `--each` chain (the
+`each` row in `EXPECTED_HOOKS`), never into an entry of its own. Watching other
+tools too, it also gets an entry whose matcher leaves `Bash` out. Give it a case in
+`bash-guard-chain.test.mjs`. The wirer refuses an entry timeout that is too close to
+the sum of the windows.
+
 Edit all three **in your own worktree** — the copy there is yours to change and
 rides your PR. The live copies (the primary checkout's `.claude/settings.json`
 and the user-scope `~/.claude/settings.json`) stay guarded by

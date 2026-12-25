@@ -178,13 +178,14 @@ fired=0
 if [ -f "$FIRED" ]; then
     fired="$(wc -l < "$FIRED" | tr -d '[:space:]')"
 fi
-if [ "$executed" = "$count" ] && [ "$fired" = "$count" ]; then
-    ok "all $count plugin-delivered commands executed and forwarded the PreToolUse payload"
+scripts="$(jq '[.hooks | to_entries[] | .value[] | .hooks[] | select(.type == "command") | .command | split(" --each ") | .[-1] | [scan("/[A-Za-z0-9_.-]+\\.sh\"")] - ["/run-node.sh\"", "/himmel-scope.sh\""] | length] | add' "$HOOKS_JSON")"
+if [ "$executed" = "$count" ] && [ "$fired" = "$scripts" ]; then
+    ok "all $count plugin-delivered commands executed and forwarded the PreToolUse payload to $scripts scripts"
 else
-    bad "expected $count executed/forwarded commands (per plugin inventory), got executed=$executed fired=$fired"
+    bad "expected $count executed commands and $scripts scripts that got the payload, got executed=$executed fired=$fired"
 fi
 
-GUARD_COMMAND="$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | contains("block-docker-privesc.sh")) | .hooks[0].command' "$HOOKS_JSON")"
+GUARD_COMMAND="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command | select(contains("block-docker-privesc.sh"))] | first // empty' "$HOOKS_JSON")"
 BAD_PAYLOAD='{"session_id":"acme-1526-positive-control","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"docker run --rm --privileged alpine true"}}'
 printf '%s' "$BAD_PAYLOAD" | env \
     CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
