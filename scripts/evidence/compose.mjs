@@ -180,6 +180,7 @@ function boatProof(file, command, sidecars) {
     if (o?.commandId !== entry.commandId || o.done !== true || typeof o.data !== 'string') unproven();
     if (o.offset !== 0 || o.size !== Buffer.byteLength(o.data) || o.nextOffset !== o.size) unproven();
     const lines = o.data.split('\n');
+    if (lines.some((l) => l.startsWith('mutant ')) && !sidecars.some(([name]) => name === 'mutant')) unproven();
     for (const [name, dir] of sidecars) {
         let bytes;
         try { bytes = readFileSync(join(dir, 'side.json')); } catch { unproven(); }
@@ -200,6 +201,12 @@ function boatCheck(argv) {
     if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
     const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
     boatProof(opt['--boat-record'], boatStored(boatCommand(boatArgs(opt))), names.map((n) => [n, join(opt['--dir'], n)]));
+    for (const name of names) {
+        const dir = join(opt['--dir'], name);
+        const s = readJson(join(dir, 'side.json'));
+        if (!isObj(s?.files) || !isObj(s.text_hashes?.frames)) refuse('boat-unproven');
+        readSideBytes(dir, s, name);
+    }
     return 0;
 }
 
@@ -232,7 +239,7 @@ function readSideBytes(dir, side, name) {
     try { have = readdirSync(join(dir, 'frames')).sort(); } catch { refuse(`hash-mismatch ${name}/frames`); }
     if (!sameSet(have, wantFrames)) refuse(`hash-mismatch ${name}/frames`);
     for (const f of wantFrames) check(`frames/${f}`, side.text_hashes.frames[f]);
-    for (const f of SIDE_FILES) check(f, side.files[f]);
+    for (const f of SIDE_FILES) if (side.files[f] !== null) check(f, side.files[f]);
     return files;
 }
 
@@ -491,6 +498,8 @@ function manifestShape(m) {
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || Object.hasOwn(RENTED, m.recorded_on))
+        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '') : m.boat === undefined)
+        && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
 

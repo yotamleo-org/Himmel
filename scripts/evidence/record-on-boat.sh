@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# record-on-boat.sh - records both sides of an open pull request on a rented Boat machine and keeps Boat's own record of the command.
+# record-on-boat.sh - records both sides of a pull request (not a closed one) on a rented Boat machine and keeps Boat's own record of the command.
 #   record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]
 # standalone-cli: operator — run by hand where gh works, to record a pull request's proof on a rented Boat machine
 # shellcheck disable=SC2015,SC2016
@@ -36,26 +36,32 @@ for t in gh boat jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
 mkdir -p "$out/stage" || refuse "scratch-unavailable"
 
-gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
+view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,headRefName,commits)" || refuse "pr-metadata-unavailable"
+jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
 base="$(jq -er '.baseRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
 head="$(jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
 [ "$(jq -r .isCrossRepository "$out/stage/pr.json")" = false ] || refuse "fork-pr"
-
-listed="$(bash "$ROOT/scripts/vm/google/google-pool.sh" never-boat </dev/null)" && [[ "$listed" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || refuse "never-boat the-list-cannot-be-read"
-texts="$(gh pr view "$pr" --repo "$slug" --json headRefName,commits | jq -er '.headRefName, .commits[].messageHeadline')" || refuse "pr-metadata-unavailable"
-grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-ticket-cannot-be-told"
-numbers="$(printf '%s\n%s\n' "$texts" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
-listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"
-hits="$(grep -cxF -e "$listed" <<<"$numbers")"
-[ "$hits" = 0 ] || refuse "never-boat this-change-may-not-go-there"
+[ "$(jq -r .state "$out/stage/pr.json")" != CLOSED ] || refuse "pr-closed"
 
 default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
 main="$(git -C "$ROOT" rev-parse -q --verify "$pin^{commit}")" || refuse "toolchain-not-main $pin"
+upstream="$(git -C "$ROOT" rev-parse -q --verify "$default_pin^{commit}")" || refuse "toolchain-not-main $default_pin"
+
+listed="$(bash "$ROOT/scripts/vm/google/google-pool.sh" never-boat </dev/null)" && [[ "$listed" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || refuse "never-boat the-list-cannot-be-read"
+texts="$(jq -er '.headRefName, .commits[].messageHeadline' <<<"$view")" || refuse "pr-metadata-unavailable"
+grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-ticket-cannot-be-told"
+jq -e --arg h "$head" 'any(.commits[]; .oid == $h)' <<<"$view" >/dev/null || refuse "never-boat the-ticket-cannot-be-told"
+pinned="$(git -C "$ROOT" log --format=%s "$upstream..$main")" || refuse "never-boat the-ticket-cannot-be-told"
+numbers="$(printf '%s\n%s\n%s\n' "$texts" "$pinned" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
+listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"
+hits="$(grep -cxF -e "$listed" <<<"$numbers")"
+[ "$hits" = 0 ] || refuse "never-boat this-change-may-not-go-there"
+
 number="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" && [[ $number =~ ^[0-9a-f]{32}$ ]] || refuse "scratch-unavailable"
 data_sha="$(sha256sum <"$out/stage/pr.json" | cut -c1-64)"
 record=(--ticket "$ticket" --pr "$pr" --slug "$slug" --base "$base" --head "$head" --main "$main" --number "$number" --data-sha "$data_sha")
-[ -z "$pin_ref" ] || [ "$pin_ref" = "$default_pin" ] || record+=(--pin)
+[ -z "$pin_ref" ] || record+=(--pin)
 script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && command_text="$(node "$HERE/compose.mjs" boat-command "${record[@]}")" || refuse "command-unbuildable"
 size="$(printf '%s' "$command_text" | wc -c)"
 [ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
@@ -64,7 +70,7 @@ if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null;
     common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" &&
         git clone -q --bare --shared "$common" "$out/bundle.git" &&
         git -C "$out/bundle.git" update-ref refs/himmel-record/pin "$main" &&
-        git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$(git -C "$ROOT" rev-parse "$default_pin")" ||
+        git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$upstream" ||
         refuse "scratch-unavailable"
     rm -rf "$out/bundle.git"
 fi
@@ -91,9 +97,10 @@ curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releas
 echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
 tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
 sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
-git clone -q --no-checkout https://github.com/$slug $BOX/repo
+git init -q $BOX/repo
 cd $BOX/repo
-git fetch -q origin $base $head
+git remote add origin https://github.com/$slug
+git fetch -q --no-tags origin $base $head $upstream
 if [ -f ../in/pin.bundle ]; then git fetch -q ../in/pin.bundle refs/himmel-record/pin; fi
 git checkout -q --detach $main
 git update-ref refs/remotes/origin/main $main
