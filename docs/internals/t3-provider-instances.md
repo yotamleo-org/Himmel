@@ -440,7 +440,7 @@ relative `HANDOVER_DIR` is read from the primary checkout too.
 
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN17`, `C1` and `C2`).
+`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN18`, `C1` and `C2`).
 
 The chief-thread scripts (`t3-send.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests
