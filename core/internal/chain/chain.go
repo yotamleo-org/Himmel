@@ -35,14 +35,16 @@ const (
 )
 
 type Result struct {
-	Kind    Kind
-	Status  int
-	Signal  string
-	Output  map[string]any
-	Stdout  string
-	Stderr  string
-	Reason  string
-	Elapsed time.Duration
+	Kind       Kind
+	Status     int
+	Signal     string
+	SignalName string
+	Output     map[string]any
+	Stdout     string
+	Stderr     string
+	Reason     string
+	Elapsed    time.Duration
+	Held       bool // the check had ended, but its output was open at the end of its time
 }
 
 // ResolveBash returns the first absolute bash on PATH, then /bin/bash and
@@ -122,9 +124,10 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 	if err := ctx.Err(); err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
-	if err := cmd.Start(); err != nil {
+	if err := begin(cmd); err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
+	defer live.Delete(cmd.Process.Pid)
 	var waitErr error
 	done := make(chan struct{})
 	go func() {
@@ -162,6 +165,10 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 		killErr = killGroup(cmd.Process.Pid)
 	}
 	if killed != "" {
+		if r, no := completeNo(cmd.ProcessState, filepath.Base(script), stdout, stderr); no && !over {
+			r.Elapsed = elapsed
+			return r
+		}
 		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}
 	}
 	r := Result{Stdout: stdout, Stderr: stderr, Elapsed: elapsed, Status: -1}
@@ -183,15 +190,24 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 }
 
 func parseObject(s string) map[string]any {
-	if strings.TrimSpace(s) == "" {
+	if !json.Valid([]byte(s)) {
 		return nil
 	}
 	var v any
-	if json.Unmarshal([]byte(s), &v) != nil {
+	in := json.NewDecoder(strings.NewReader(s))
+	in.UseNumber() // a number no float64 holds must not hide the object around it
+	if in.Decode(&v) != nil {
 		return nil
 	}
 	m, _ := v.(map[string]any)
 	return m
+}
+
+// Trim cuts the white space that JavaScript's trim cuts.
+func Trim(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return strings.ContainsRune("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff", r) || r >= 0x2000 && r <= 0x200a
+	})
 }
 
 func IsDeny(out map[string]any) bool {
@@ -205,7 +221,7 @@ func IsDeny(out map[string]any) bool {
 	return h != nil && h["permissionDecision"] == "deny"
 }
 
-func blockReason(out map[string]any) string {
+func BlockReason(out map[string]any) string {
 	if out == nil {
 		return ""
 	}
@@ -240,7 +256,7 @@ func classify(r *Result, base string) {
 		r.Kind = Deny
 		r.Reason = strings.TrimSpace(r.Stderr)
 		if r.Reason == "" {
-			r.Reason = strings.TrimSpace(blockReason(r.Output))
+			r.Reason = strings.TrimSpace(BlockReason(r.Output))
 		}
 	case r.Status == 0:
 		r.Kind = Allow

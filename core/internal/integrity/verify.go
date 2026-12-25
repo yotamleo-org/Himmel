@@ -252,7 +252,7 @@ func (c *Checker) verifyUnbypassed(script string) Verdict {
 	for failed == nil && len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
-		cl := sourcedClosure(next.body, next.path, root)
+		cl := sourcedClosure(next.body, next.path, root, isFile)
 		if len(cl.Unresolved) > 0 {
 			return deny(next.rel, sourcedDeny+"unresolved source statement `"+cl.Unresolved[0]+"`")
 		}
@@ -267,7 +267,7 @@ func (c *Checker) verifyUnbypassed(script string) Verdict {
 		found, walk := add(executed[0])
 		executed = executed[1:]
 		if walk {
-			executed = append(executed, sourcedClosure(found.body, found.path, root).Libs...)
+			executed = append(executed, sourcedClosure(found.body, found.path, root, isFile).Libs...)
 			executed = append(executed, siblingHelpers(found.body, found.path, root, r.Pins)...)
 		}
 	}

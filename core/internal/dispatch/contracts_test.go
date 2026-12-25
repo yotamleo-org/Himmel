@@ -208,7 +208,8 @@ func TestHookEnvStripsShellOptions(t *testing.T) {
 
 func TestRegistrySelection(t *testing.T) {
 	f := newFixture(t)
-	f.write("scripts/guardrails/guards.json", strings.Replace(registryJSON, `"id": "trig"`, `"id":"trig","module":"workflow","harnesses":["claude"],"group":{"claude":["test"]},"order":{"test":2},"timeoutS":2`, 1))
+	workflow := strings.Replace(registryJSON, `"id": "trig", "tier": "hard"`, `"id": "trig", "tier": "workflow"`, 1)
+	f.write("scripts/guardrails/guards.json", strings.Replace(workflow, `"id": "trig"`, `"id":"trig","module":"workflow","harnesses":["claude"],"group":{"claude":["test"]},"order":{"test":2},"timeoutS":2`, 1))
 	f.write("registry/guards.index.json", `{"format":1,"groups":[{"id":"test","event":"PreToolUse","members":[{"guard":"trig","script":"scripts/hooks/trig.sh","order":2}]}]}`)
 	f.write(".himmel/projects/fixture/policy.json", `{"schema":1,"id":"fixture","activated":true,"scope":"project-local","modules":{"workflow":false}}`)
 	o := f.opts("claude", "PreToolUse")
