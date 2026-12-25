@@ -5,7 +5,7 @@
 
 KBIN="$TMP/kbin"
 mkdir -p "$KBIN"
-unset KSTUB_LOCKED KSTUB_LOOKUP_FAIL KSTUB_LOOKUP_RC KSTUB_SEARCH_FAIL KSTUB_DROP_STORE KSTUB_STORE_SLEEP KSTUB_FAIL_STORE_N
+unset KSTUB_LOCKED KSTUB_LOOKUP_FAIL KSTUB_LOOKUP_RC KSTUB_SEARCH_FAIL KSTUB_DROP_STORE KSTUB_STORE_SLEEP KSTUB_FAIL_STORE_N KSTUB_LATE_STORE_N
 export KSTUB_STORE="$TMP/keyring.tsv" KSTUB_LOG="$TMP/keyring.log" KSTUB_LOCKED=false
 cat >"$KBIN/secret-tool" <<'STUB'
 #!/usr/bin/env bash
@@ -25,7 +25,9 @@ case "$verb" in
         if [ -f "$KSTUB_STORE" ]; then
             KSTUB_ATTRS="${q# }" awk -F'\t' '$1 != ENVIRON["KSTUB_ATTRS"]' "$KSTUB_STORE" >"$KSTUB_STORE.new" && mv "$KSTUB_STORE.new" "$KSTUB_STORE" || exit 1
         fi
-        printf '%s\t%s\n' "${q# }" "$val" >>"$KSTUB_STORE"; exit 0 ;;
+        printf '%s\t%s\n' "${q# }" "$val" >>"$KSTUB_STORE"
+        [ "$(grep -c '^secret-tool store' "$KSTUB_LOG")" != "${KSTUB_LATE_STORE_N:-}" ] || exit 124
+        exit 0 ;;
     lookup)
         [ -z "${KSTUB_LOOKUP_FAIL:-}" ] || exit 1
         [ -z "${KSTUB_LOOKUP_RC:-}" ] || exit "$KSTUB_LOOKUP_RC" ;;

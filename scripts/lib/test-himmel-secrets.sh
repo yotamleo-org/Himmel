@@ -734,7 +734,17 @@ assert_eq "KT a put that fails keeps the earlier kept value" "rc=2|1|1" "$(print
 
 kt_seed
 printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
-got=$(kt KSTUB_LOOKUP_RC=124 "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
+got=$(kt KSTUB_LATE_STORE_N=2 "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT a put that was stored but answered late leaves the replaced value kept" "rc=2|1|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-new)|$(kt_held himmel-previous fake-kt-old)"
+
+kt_seed
+printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
+got=$(kt KSTUB_LATE_STORE_N=1 "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT a copy that answered late stores nothing and keeps the earlier value" "rc=2|1|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-old)|$(kt_held himmel-previous fake-kt-older)"
+
+kt_seed
+printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
+got=$(kt KSTUB_LOOKUP_RC=124"$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
 assert_eq "KT restore that gets no answer does not say nothing is kept" "rc=2|0" "$(printf '%s' "$got" | grep rc=)|$(printf '%s' "$got" | grep -c 'nothing kept')"
 
 kt_seed '""'
