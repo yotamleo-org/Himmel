@@ -156,6 +156,12 @@ function hookEntries(settings) {
         if (c.kind === 'malformed-ceiling') {
           fail(`${entryPath} carries --entry-timeout-s outside its one form: --chain --entry-timeout-s=<61..600> right before the members`);
         }
+        if (c.kind === 'malformed-phase') {
+          fail(`${entryPath} calls the phase wrapper outside its one form for an entry of the phase list`);
+        }
+        if (c.phase &&(c.phase.event !== event || c.phase.limit !== hook.timeout)) {
+          fail(`${entryPath} wraps a phase entry under another event or time limit`);
+        }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
         }
@@ -196,8 +202,36 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
+const PHASE_LIST = join(HERE, '..', 'himmel', 'phase', 'list');
+const PHASE_RE = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
+
+function phaseList() {
+  try {
+    return new Set(readFileSync(PHASE_LIST, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+  } catch (error) {
+    if (error.code === 'ENOENT') return new Set();
+    throw error;
+  }
+}
+
+export function readPhaseEntry(command) {
+  const m = typeof command === 'string' ? command.match(PHASE_RE) : null;
+  if (!m) return null;
+  const [, event, name, limit, body] = m;
+  const parts = body.split("'\\''");
+  if (!phaseList().has(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
+  const today = parts.join("'");
+  const wired = today.match(WIRED_RE);
+  if (!wired || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== `${name}.sh`) return null;
+  return { event, name, limit: Number(limit), today };
+}
+
 export function classifyCommand(command) {
   if (typeof command !== 'string') return { kind: 'foreign' };
+
+  const phase = readPhaseEntry(command);
+  if (phase) return { ...classifyCommand(phase.today), phase };
+  if (command.includes('/scripts/himmel/phase-entry.sh')) return { kind: 'malformed-phase' };
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
   if (!match) {

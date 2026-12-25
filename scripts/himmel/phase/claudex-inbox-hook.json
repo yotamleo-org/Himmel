@@ -13,7 +13,7 @@
           "script": "scripts/hooks/claudex-inbox-hook.sh",
           "guard": "claudex-inbox-hook",
           "order": 0,
-          "timeout_s": 30
+          "timeout_ms": 9500
         }
       ]
     }

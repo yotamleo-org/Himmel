@@ -13,7 +13,7 @@
           "script": "scripts/hooks/memory-bash-line-check.sh",
           "guard": "memory-bash-line-check",
           "order": 0,
-          "timeout_s": 15
+          "timeout_ms": 4500
         }
       ]
     }

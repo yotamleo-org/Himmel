@@ -13,7 +13,7 @@
           "script": "scripts/hooks/record-read-clamp.sh",
           "guard": "record-read-clamp",
           "order": 0,
-          "timeout_s": 30
+          "timeout_ms": 9500
         }
       ]
     }

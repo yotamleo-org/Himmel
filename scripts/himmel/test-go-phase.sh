@@ -40,6 +40,7 @@ if gen "$TABLE" "$LIST"; then
   unwrap "$TMP/out/table.json" > "$TMP/back.json"
   if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
+  if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
   if diff -r -x list -x later "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
@@ -65,7 +66,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
               | (if .id != $w.id or .event != $w.e then "\($key): the index names another entry" else empty end),
                 (if .matcher != $w.m then "\($key): matcher differs" else empty end),
                 (if [.members[].script] != ["scripts/hooks/\($s[0]).sh"] then "\($key): checks differ: \([.members[].script] | join(" "))" else empty end),
-                (.members[] | select(.timeout_s != $w.h.timeout) | "\($key): time limit differs")),
+                (.members[] | select(has("timeout_s") or .timeout_ms != ((if $s[0] == "record-subagent-state" then 1 else ([2, ($w.h.timeout / 3 | floor)] | max) end) * 1000 - 500)) | "\($key): time limit differs")),
             (if $on | not then (if $x != $w then "\($key): not listed but changed" else empty end)
              else
                (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
@@ -125,7 +126,7 @@ jq '.hooks.PreToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
 red "a change outside the list is named" "claude:PreToolUse:0: an entry outside the list changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
 jq '(.hooks.PostToolUse[] | select(.matcher == "Read") | .hooks[0].timeout) = 1' "$STORED" > "$TMP/h.json"
 red "a changed time limit is named" "more than the command changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
-copy && jq '.groups[0].members[0].timeout_s = 1' "$HERE/phase/detect-dirty-primary.json" > "$TMP/i/detect-dirty-primary.json"
+copy && jq '.groups[0].members[0].timeout_ms = 1' "$HERE/phase/detect-dirty-primary.json" > "$TMP/i/detect-dirty-primary.json"
 red "an index with another time limit is named" "detect-dirty-primary: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
 
 printf 'PostToolUse no-such-check\n' > "$TMP/list"

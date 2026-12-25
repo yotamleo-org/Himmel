@@ -21,6 +21,11 @@ export function parseList(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
 }
 
+export function checkTimeMs(name, limit) {
+  const share = name === 'record-subagent-state' ? 1 : Math.max(2, Math.floor(limit / 3));
+  return share * 1000 - 500;
+}
+
 export function build(text, registry, list, later = []) {
   const settings = JSON.parse(text);
   const indexes = {};
@@ -57,7 +62,7 @@ export function build(text, registry, list, later = []) {
           format: 1,
           groups: [{
             id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
-            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_s: hook.timeout })),
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(name, hook.timeout) })),
           }],
         };
         out += text.slice(cursor, at) + (wanted.has(`${event} ${name}`) ? JSON.stringify(wrap(event, name, hook.timeout, hook.command)) : raw);

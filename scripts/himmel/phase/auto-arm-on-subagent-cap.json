@@ -13,7 +13,7 @@
           "script": "scripts/hooks/auto-arm-on-subagent-cap.sh",
           "guard": "auto-arm-on-subagent-cap",
           "order": 0,
-          "timeout_s": 60
+          "timeout_ms": 19500
         }
       ]
     }

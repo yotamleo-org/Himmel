@@ -13,7 +13,7 @@
           "script": "scripts/hooks/detect-dirty-primary.sh",
           "guard": "detect-dirty-primary",
           "order": 0,
-          "timeout_s": 15
+          "timeout_ms": 4500
         }
       ]
     }
