@@ -102,7 +102,7 @@ case "$op" in
     if [ "$op" = create ]; then
       [ ! -f "$S/answer.lost" ] || exit 1
       echo "Created ACME-$((9000 + n))"
-      [ ! -f "$S/move.fail" ] || { echo "jira: --new-reason: stand-in" >&2; echo "jira: PARTIAL: Created ACME-$((9000 + n)) but transition to Backlog failed: HTTP 503" >&2; exit 1; }
+      [ ! -f "$S/move.fail" ] || { echo "jira: --new-reason: stand-in" >&2; echo "GATE ACME-$((9000 + n)) stand-in" >&2; echo "jira: PARTIAL: Created ACME-$((9000 + n)) but transition to Backlog failed: HTTP 503 made-up-answer-text" >&2; exit 1; }
     else echo "Comment added"; fi ;;
   *) exit 9 ;;
 esac
@@ -297,14 +297,15 @@ done
 : >"$S/move.fail"
 collect 2026-10-07; rc=$?
 check "a ticket whose move fails still counts: five, not six" '[ "$rc" = 0 ] && [ "$(creates)" = 5 ]'
-check "intake hears of each with the step that failed" '[ "$(grep -c "^intake ACME-.*transition to Backlog failed" "$S/notify.log")" = 5 ]'
-check "the log names the step that failed, not the reason given for the new ticket" 'grep -q "PARTIAL" "$S/out.log" && ! grep -q "jira: --new-reason:" "$S/out.log"'
+check "intake hears of each in fixed words, none of Jira's answer" '[ "$(grep -c "^intake ACME-.*a later step of the create failed, see the daily log" "$S/notify.log")" = 5 ] && ! grep -q "made-up-answer-text\|HTTP 503\|GATE\|transition" "$S/notify.log"'
+check "the log names the step that failed, not an earlier line or the reason for the new ticket" 'grep -q "PARTIAL" "$S/out.log" && ! grep -q "GATE" "$S/out.log" && ! grep -q "jira: --new-reason:" "$S/out.log"'
 rm -f "$S/move.fail"
-grep -o 'fl-slow-test-[a-z]*-sh' "$S/create.log" | while read -r lbl; do printf 'ACME-9001\tTask\tBacklog\tx\n' >"$S/list.$lbl"; done
+n=9000
+grep -o 'fl-slow-test-[a-z]*-sh' "$S/create.log" | while read -r lbl; do n=$((n + 1)); printf 'ACME-%s\tTask\tBacklog\tx\n' "$n" >"$S/list.$lbl"; done
 run 405 1 2026-10-07
 rec 405 1 1 'suite\tscripts/a/test-one.sh\t800\t600'; man 405 1 'ran 0 scripts/a/test-one.sh'
 collect 2026-10-08; rc=$?
-check "the next day files the sixth, none of the five again, and comments the one seen slow" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ] && [ "$(lines "$S/comment.log")" = 1 ]'
+check "the next day files the sixth, none of the five again, and comments the one seen slow" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ] && [ "$(lines "$S/comment.log")" = 1 ] && grep -q "^comment $(cut -f1 "$S/list.fl-slow-test-one-sh") " "$S/comment.log"'
 new_case b4lost
 run 406 1 2026-10-06
 for n in one two three four five six; do
