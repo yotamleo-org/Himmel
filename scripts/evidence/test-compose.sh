@@ -631,6 +631,9 @@ vok "14032 C1 the Boat bundle verifies"
 fxj patch "$OD/manifest.json" 'delete j.boat'; fxj resync "$OD"
 vf "$OD" --test-mode --pin-ref HEAD
 vrefused "14032 C1 a Boat bundle without Boat's record does not verify" 1 manifest-shape
+fxj patch "$OD/manifest.json" 'j.recorded_on = ["boat"]'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14032 C1 a machine name that is not a text does not verify" 1 manifest-shape
 
 unproven() {
     cb "${PIN[@]}" --boat-record "$BJ" "${@:2}"

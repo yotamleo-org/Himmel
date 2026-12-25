@@ -88,7 +88,8 @@ case "$verb" in
                     mkdir -p "$d/frames"
                     for f in transcript.txt screenshot.png recording.mp4 final.txt frames/00000.txt; do printf '%s\n' "$n" > "$d/$f"; done
                     h="$(sha256sum < "$d/final.txt" | cut -c1-64)"
-                    printf '{"side":"%s","files":{"transcript.txt":"%s","screenshot.png":"%s","recording.mp4":"%s"},"text_hashes":{"final.txt":"%s","frames":{"00000.txt":"%s"}}}\n' "$n" "$h" "$h" "$h" "$h" "$h" > "$d/side.json"
+                    mp4="\"$h\""; [ "$mode $n" != 'nullmedia after' ] || mp4=null
+                    printf '{"side":"%s","files":{"transcript.txt":"%s","screenshot.png":"%s","recording.mp4":%s},"text_hashes":{"final.txt":"%s","frames":{"00000.txt":"%s"}}}\n' "$n" "$h" "$h" "$mp4" "$h" "$h" > "$d/side.json"
                     printf '%s 0 %s\n' "$n" "$(sha256sum < "$d/side.json" | cut -c1-64)" >> "$SUITE/out"
                 done
                 [ "$mode" != sum ] || printf 'x\n' >> "$SUITE/remote/after/side.json"
@@ -152,7 +153,7 @@ grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setu
 reset; PINREF=refs/remotes/origin/main; run
 [ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 
-for m in sum norecord rc media nomutant; do
+for m in sum norecord rc media nomutant nullmedia; do
     reset "$m"; run
     if [ "$RC" -ne 0 ] && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14032 S2 $m: no record that passes, the sandbox stays and is named"; else bad "14032 S2 $m (rc=$RC; steps: $(steps); got: $(head3))"; fi
 done
@@ -169,6 +170,7 @@ reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUI
 reset; printf 'feat: [HIMMEL-%s] fixture' "$LISTED" > "$SUITE/title"; refused_before "14032 S3 a listed ticket that only the title names is refused" never-boat
 reset; rm -f "$HOME/never-boat"; refused_before "14032 S3 a missing list is refused" never-boat
 reset; printf 'true' > "$SUITE/fork"; refused_before "14032 S3 a fork is refused" fork-pr
+reset; : > "$SUITE/state"; refused_before "14032 S3 a state that cannot be read is refused" pr-metadata-unavailable
 reset; printf 'CLOSED' > "$SUITE/state"; refused_before "14032 S3 a closed pull request is refused" pr-closed
 reset; printf '%s' "$BASE40" > "$SUITE/last"; refused_before "14032 S3 a commit list that does not reach the head is refused" never-boat
 reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$LISTED] pinned")"
