@@ -842,7 +842,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== patch-id negative controls: partial landing and reverted squash stay UNLANDED-LIVE =="
+echo "== patch-id negative controls: partial landing and reverted squash are never LANDED-ELSEWHERE =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7651-partial"
 commit_dated "$t/repo" 50 p1.md "part one" "feat: part one"
@@ -853,11 +853,11 @@ git -C "$t/repo" checkout -q -b "feat/${kp}-7652-reverted"
 commit_dated "$t/repo" 50 rev.md "reverted work" "feat: reverted work"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 40 rev.md "reverted work" "chore: land reverted work"
-git -C "$t/repo" revert -q --no-edit HEAD
+git -C "$t/repo" revert --no-edit HEAD >/dev/null
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 r_part="$(tsv_row "$out" "feat/${kp}-7651-partial")"
 r_rev="$(tsv_row "$out" "feat/${kp}-7652-reverted")"
-if grepq "$r_part" '^UNLANDED-LIVE'; then pass "control: partial landing stays UNLANDED-LIVE"; else fail "partial landing -> $r_part"; fi
+if grepq "$r_part" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_part" '^LANDED-ELSEWHERE'; then pass "control: partial landing stays unlanded/stale (no drop command)"; else fail "partial landing -> $r_part"; fi
 if grepq "$r_rev" '^UNLANDED-LIVE'; then pass "control: reverted squash stays UNLANDED-LIVE"; else fail "reverted squash -> $r_rev"; fi
 rm -rf "$t"
 

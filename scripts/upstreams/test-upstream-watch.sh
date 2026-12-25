@@ -677,12 +677,12 @@ mkdir -p "$node_free_bin"
 missing_tool=""
 real_bash=$(command -v bash 2>/dev/null) || missing_tool="bash"
 if [ -n "$real_bash" ]; then
-  for tool in jq tr dirname git stat awk date mkdir rm cat cp mv mktemp head tail chmod basename grep cut sed sort uniq wc env touch; do
+  for tool in bash sh jq tr dirname git stat awk date mkdir rm cat cp mv mktemp head tail chmod basename grep cut sed sort uniq wc env touch uname id ls find; do
     tpath=$(command -v "$tool" 2>/dev/null) || { missing_tool="$tool"; break; }
     printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$tool"
     chmod +x "$node_free_bin/$tool"
   done
-  for opt in timeout gtimeout; do
+  for opt in flock perl timeout gtimeout; do
     if tpath=$(command -v "$opt" 2>/dev/null); then
       printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$opt"
       chmod +x "$node_free_bin/$opt"
