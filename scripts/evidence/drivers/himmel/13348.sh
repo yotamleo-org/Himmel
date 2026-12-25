@@ -11,7 +11,8 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-13348.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w"
-export GIT_CONFIG_NOSYSTEM="1"
+export GIT_CONFIG_NOSYSTEM="1" GIT_CONFIG_GLOBAL="$w/gitconfig"
+unset HOLD
 
 anchor="$w/anchor"
 export HIMMEL_REPO="$anchor" LOG="$w/log"
