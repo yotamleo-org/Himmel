@@ -31,7 +31,7 @@
 #   --tracked <f> tracked paths, one per line: the test's input. Default git ls-files.
 #   --shards <n>  default: the highest shard index in the logs (20 on a PR run), else 8.
 #   --runs <k>    default 3; 5 with --renew <file>, which writes a renewed list to <file>.
-# Exit: 0 balanced, 1 drift, 2 no usable input or a usage error.
+# Exit: 0 balanced (--renew: 0 the list was written, balanced or not), 1 drift, 2 no usable input or a usage error.
 #
 # Platform guard: bash + awk; Linux CI is the only caller.
 set -uo pipefail
@@ -142,7 +142,7 @@ if [ -z "$logs" ]; then
   repo_args=()
   [ -n "${GITHUB_REPOSITORY:-}" ] && repo_args=(-R "$GITHUB_REPOSITORY")
   ids=$(gh run list ${repo_args[@]+"${repo_args[@]}"} --workflow ci.yml --branch main --status success \
-    --limit "$runs" --json databaseId,event --jq '.[] | select(.event != "pull_request") | .databaseId') || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
+    --limit "$((runs + 50))" --json databaseId,event --jq '.[] | select(.event != "pull_request") | .databaseId' | sed -n "1,${runs}p") || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
   for id in $ids; do
     gh run view ${repo_args[@]+"${repo_args[@]}"} "$id" --log > "$logs/run-$id.log" || { echo "ledger-drift: gh run view $id failed" >&2; exit 2; }
   done
@@ -178,12 +178,13 @@ renew_list() {
       for (s in nv) { v = s; j = n++; while (j >= 1 && name[j] > v) { name[j + 1] = name[j]; j-- }; name[j + 1] = v }
       if (n == 0) { print "ledger-drift: renew: no suite timings from shell-unit-shard in the logs" > "/dev/stderr"; exit 2 }
       if (keep != "") while ((getline line < keep) > 0) { split(line, f, "\t"); kept[f[1]] = 1 }
-      while ((getline line < ledger) > 0) {
+      while ((got = (getline line < ledger)) > 0) {
         row[++rows] = line
         if (line ~ /^[[:space:]]*#/) continue
         split(line, f, "\t")
         if (f[1] != "" && f[2] ~ /^[0-9]+$/) old[f[1]] = f[2] + 0
       }
+      if (got < 0) { print "ledger-drift: renew: the ledger cannot be read" > "/dev/stderr"; exit 2 }
       close(ledger)
       changed = 0
       for (i = 1; i <= n; i++) {

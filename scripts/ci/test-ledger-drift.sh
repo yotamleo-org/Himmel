@@ -466,8 +466,11 @@ fi
 echo "== LD20: the list goes only into a new file =="
 cp "$FXR/ledger.tsv" "$RN/input.tsv" || fail "LD20: cannot copy the input ledger"
 out=$(renew "$RN/input.tsv" "$FXR" "$RN/input.tsv"); rc_in=$?
-out_repo=$(renew "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$FXR" "$FXR/ledger.tsv"); rc_repo=$?
-if [ "$rc_in" -eq 2 ] && cmp -s "$RN/input.tsv" "$FXR/ledger.tsv" && [ "$rc_repo" -eq 2 ] \
+mkdir -p "$RN/copy/ci" || fail "LD20: cannot make the copy directory"
+cp "$LD" "$RN/copy/ci/ledger-drift.sh" || fail "LD20: cannot copy the script"
+cp "$FXR/ledger.tsv" "$RN/copy/ci/suite-durations.tsv" || fail "LD20: cannot copy the ledger"
+out_repo=$(bash "$RN/copy/ci/ledger-drift.sh" --renew "$RN/copy/ci/suite-durations.tsv" --logs "$FXR" --ledger "$FXR/ledger.tsv" 2>&1); rc_repo=$?
+if [ "$rc_in" -eq 2 ] && cmp -s "$RN/input.tsv" "$FXR/ledger.tsv" && [ "$rc_repo" -eq 2 ] && cmp -s "$RN/copy/ci/suite-durations.tsv" "$FXR/ledger.tsv" \
    && grepq "$out" -F 'never written over' && grepq "$out_repo" -F 'never written over'; then
   pass "LD20: --renew refuses its input ledger and the repository's ledger"
 else
@@ -479,19 +482,28 @@ mkdir -p "$RN/ghbin" || fail "LD21: cannot make the stub directory"
 cat >"$RN/ghbin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$2" = list ]; then
-  while [ $# -gt 1 ] && [ "$1" != --jq ]; do shift; done
-  printf '%s' '[{"databaseId":111,"event":"push"},{"databaseId":222,"event":"pull_request"}]' | jq -r "$2"
+  while [ $# -gt 1 ] && [ "$1" != --jq ]; do [ "$1" != --limit ] || limit=$2; shift; done
+  printf '%s' '[{"databaseId":222,"event":"pull_request"},{"databaseId":111,"event":"push"},{"databaseId":333,"event":"push"}]' | jq ".[:$limit]" | jq -r "$2"
   exit
 fi
 echo "$3" >>"$GH_VIEWED"
 STUB
 chmod +x "$RN/ghbin/gh"
 : >"$RN/viewed"
-out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --renew "$RN/gh.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
+out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --runs 1 --renew "$RN/gh.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
 if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 " ]; then
-  pass "LD21: only the push run's log is read"
+  pass "LD21: a newer pull request run takes no place from the runs asked for"
 else
   fail "LD21: read '$(tr '\n' ' ' <"$RN/viewed")' out: $out"
+fi
+
+echo "== LD22: a ledger that cannot be read writes no list =="
+mkdir -p "$RN/ledgerdir" || fail "LD22: cannot make the directory"
+out=$(renew "$RN/unread.tsv" "$FXR" "$RN/ledgerdir"); rc=$?
+if [ "$rc" -eq 2 ] && [ ! -e "$RN/unread.tsv" ]; then
+  pass "LD22: rc 2, no list"
+else
+  fail "LD22: rc=$rc out: $out"
 fi
 
 rst_tally
