@@ -327,6 +327,14 @@ check "zero-match: rc 0 (the window already exited)" "$rc" "0"
 contains "zero-match: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "zero-match: kill never called" "$(cat "$CALLS")" ""
 
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin/pgrep"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "count fails: rc 1" "$rc" "1"
+contains "count fails: says the census failed" "$out" "census failed (rc=2)"
+check "count fails: kill never called" "$(cat "$CALLS")" ""
+pgrep_x_stub 201
+
 mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
