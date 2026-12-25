@@ -1,6 +1,6 @@
 // line-rows.mjs - read-only rows for row.sh and line-pass.sh: `has <pr> <head>` (exit 0 when ready is recorded), or
 // `waiting` ("now <epoch> rows <open PRs> ms <n>", then "<event id> <pr> <ready epoch>" oldest first). Exit 9: no usable database.
-import { goSteps, now, openReader, resolveRoot } from '../../state/db.mjs';
+import { now, openReader, resolveRoot } from '../../state/db.mjs';
 
 const epoch = (iso) => Math.floor(Date.parse(iso) / 1000);
 
@@ -10,18 +10,21 @@ function open() {
   return db;
 }
 
+function stepByRecorderKey(db) {
+  const q = db.prepare("SELECT id, ts FROM events WHERE source_key = ? AND kind = 'pr.go_step'");
+  return (step, pr, head) => q.get(`go-${step}-${pr}-${head}`);
+}
+
 function has(db, pr, head) {
-  return goSteps(db, { number: Number(pr) }).some((r) => r.head_sha === head && r.steps.includes('ready')) ? 0 : 1;
+  return stepByRecorderKey(db)('ready', pr, head) ? 0 : 1;
 }
 
 function waiting(db) {
   const prs = db.prepare("SELECT number, head FROM prs WHERE gh_state = 'open'").all();
-  const heads = new Set(prs.map((p) => `${p.number} ${p.head}`));
-  const ready = db.prepare(`SELECT id, ts FROM events WHERE subject=? AND kind='pr.go_step' AND json_extract(body,'$.number')=?
-    AND json_extract(body,'$.head_sha')=? AND json_extract(body,'$.step')='ready' ORDER BY id LIMIT 1`);
-  const out = goSteps(db)
-    .filter((r) => heads.has(`${r.pr} ${r.head_sha}`) && r.steps.includes('ready') && !r.steps.includes('go-signed') && !r.steps.includes('merged'))
-    .map((r) => ({ pr: r.pr, ...ready.get(r.ticket, r.pr, r.head_sha) }))
+  const step = stepByRecorderKey(db);
+  const out = prs
+    .map((p) => ({ pr: p.number, head: p.head, ...step('ready', p.number, p.head) }))
+    .filter((m) => m.id && !step('go-signed', m.pr, m.head) && !step('merged', m.pr, m.head))
     .sort((a, b) => a.id - b.id)
     .map((m) => `${m.id} ${m.pr} ${epoch(m.ts)}`);
   console.log([`now ${epoch(now())} rows ${prs.length} ms ${Math.round(process.uptime() * 1000)}`, ...out].join('\n'));
