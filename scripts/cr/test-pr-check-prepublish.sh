@@ -671,7 +671,7 @@ gx_receipts() {
 gx_ran() {
     local got
     [ "$(sed -n 1p "$W/.git/cr-prepublish/topic")" = 'v 3' ] || ox_fail "the certificate is not v 3"
-    got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v '^ran here \(shellcheck\|evidence\) ' | sort)
+    got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v -e '^ran here shellcheck ' -e '^ran [a-z]* evidence ' | sort)
     [ "$got" = "$(printf 'ran %s\n' "$@" | sort)" ] || ox_fail "the certificate says: $got"
 }
 gx_evidence() {
@@ -1031,6 +1031,7 @@ manifest() { echo "unrun scripts/t/test-unlisted.sh"; }' > "$S/google.edit"
     gx_here
     ox_cert no
     rm -rf "$S/google.edit" "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish"
+    : > "$S/google.calls"
     echo '0 125 no machine of Google is left' | tee "$S/google.does" > "$S/boat.does"
     gx_nothing 'no result from a test machine'
     rm "$S/google.does" "$S/boat.does"
