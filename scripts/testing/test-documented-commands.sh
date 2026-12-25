@@ -234,6 +234,8 @@ if grep -q '^F08	' "$MANIFEST"; then
     CHAIN_CMD=$(sed -E -e 's#(block-write-into-main-checkout)\.sh"#\1.keep"#g' \
         -e 's# "\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9_-]+\.sh"##g' \
         -e 's#\.keep"#.sh"#g' <<< "$all_cmd")
+    left=$(grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' <<< "$CHAIN_CMD" | sort -u | wc -l)
+    [ "$left" -eq 1 ] || { echo "FAIL slow chain: the cut hook command holds $((left)) guards, expected exactly one; the wording of the settings line changed"; exit 1; }
     MEMBER_TIMEOUT_MS=1
     got=$(chain_verdict "$f08_cwd" "$f08_cmd")
     MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
