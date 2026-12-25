@@ -67,8 +67,9 @@ if [ "${1:-}" = "--keys" ]; then
 fi
 
 
-CHAIN_CMD="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))' "$SETTINGS")"
-[ -n "$CHAIN_CMD" ] || { echo "FAIL fixture: no Bash --chain command in $SETTINGS"; exit 1; }
+CHAIN_CMD="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))]
+    | if length == 1 then .[0] else error("\(length) Bash --chain commands") end' "$SETTINGS")" \
+    || { echo "FAIL fixture: expected exactly one Bash --chain command in $SETTINGS"; exit 1; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/doccmd.XXXXXX")" || { echo "FAIL fixture: mktemp"; exit 1; }
 trap 'rm -rf "$SB"' EXIT
