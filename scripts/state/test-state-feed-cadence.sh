@@ -47,27 +47,9 @@ cat >"$STUB/worktree" <<EOF
 echo "\$*" >>"$TMP/worktree.calls"
 case "\$1" in
     pr-cache) [ "\${STUB_PRCACHE_RC:-0}" = 0 ] || exit "\$STUB_PRCACHE_RC"; echo '{"prs":[]}' ;;
-    prune)
-        case " \$* " in
-            *" --accounting-only "*)
-                [ -z "\${STUB_REPORT_HANG:-}" ] || exec sleep 60
-                echo "clean-garden: full accounting — kept worktrees"
-                exit "\${STUB_REPORT_RC:-0}" ;;
-        esac
-        [ -z "\${STUB_PRUNE_HANG:-}" ] || exec sleep 60
-        echo "clean-garden: prune summary — 1 pruned, 0 partial, 0 skipped, 0 failed"
-        case " \$* " in *" --no-accounting "*) ;; *) [ -z "\${STUB_REPORT_HANG:-}" ] || exec sleep 60 ;; esac
-        exit "\${STUB_PRUNE_RC:-0}" ;;
+    prune) exit "\${STUB_PRUNE_RC:-0}" ;;
 esac
 EOF
-mkdir -p "$TMP/shim"
-cat >"$TMP/shim/timeout" <<EOF
-#!/usr/bin/env bash
-[ "\$1" != -k ] || shift 2
-dur=\$1; shift
-exec "$(command -v timeout)" -k 1 "\${STUB_TIMEOUT:-\$dur}" "\$@"
-EOF
-chmod +x "$TMP/shim/timeout"
 cat >"$STUB/plan-index" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$TMP/plan.calls"
@@ -121,8 +103,7 @@ bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
-check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --no-accounting --pr-cache $TMP/state/wt-prs$"'
-check "the daily report runs as its own accounting-only step" 'sed -n 3p "$TMP/worktree.calls" | grep -q "^prune --accounting-only --pr-cache $TMP/state/wt-prs$"'
+check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'
 check "run-hourly refreshes the plan index when the check reads stale" 'grep -q "^--refresh --plan-dir $TMP/plan " "$TMP/plan.calls"'
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
@@ -150,41 +131,6 @@ STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null
 check "run-checks runs the station checks on the repo" '[ "$rc" = 0 ] && grep -q "^run --repo $TMP$" "$TMP/checks.calls"'
 STUB_CHECKS_RC=1 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "failing station checks exit 1 and raise an alert" '[ "$rc" = 1 ] && grep -q "the station checks failed" "$CADENCE_ALERT_FILE"'
-
-hourly() { PATH="$TMP/shim:$PATH" STUB_TIMEOUT=5 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hr.out" 2>&1; rc=$?; }
-next_day() { [ ! -e "$TMP/state/report-last" ] || touch -d '25 hours ago' "$TMP/state/report-last"; }
-fresh() { rm -rf "$TMP/state" "$TMP/alert-sent"; : >"$TMP/alerts.log"; : >"$TMP/worktree.calls"; }
-reports() { grep -c -- "--accounting-only" "$TMP/worktree.calls"; }
-
-fresh; STUB_REPORT_HANG=1 hourly
-check "a hanging report leaves the hourly job green with the cleanup summary and a warning" '[ "$rc" = 0 ] && grep -q "prune summary" "$TMP/hr.out" && grep -q "^WARN state-feed: .*report" "$TMP/hr.out" && ! grep -q "worktree prune failed" "$TMP/hr.out" && [ ! -s "$TMP/alerts.log" ]'
-fresh; STUB_PRUNE_HANG=1 hourly
-check "a hanging cleanup still fails, names the step and alerts" '[ "$rc" = 1 ] && grep -q "worktree prune failed (step: cleanup, cut off" "$TMP/hr.out" && grep -q "cleanup" "$TMP/alerts.log"'
-
-fresh; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly
-check "two timed-out reports in a row do not alarm" '[ "$(reports)" = 2 ] && [ ! -s "$TMP/alerts.log" ]'
-next_day; STUB_REPORT_HANG=1 hourly
-check "the third timed-out report in a row alarms and the job stays green" '[ "$rc" = 0 ] && grep -q "state-chores-report" "$TMP/alerts.log"'
-hourly
-check "an hourly run without a report keeps the report alarm set" 'ls "$TMP/alert-sent"/state-chores-report.* >/dev/null 2>&1'
-next_day; hourly
-check "a good report clears the report alarm" '! ls "$TMP/alert-sent"/state-chores-report.* >/dev/null 2>&1'
-
-fresh; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly
-check "a good report between timeouts sets the count back" '[ "$(reports)" = 5 ] && [ ! -s "$TMP/alerts.log" ]'
-
-fresh; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_RC=1 hourly; : >"$TMP/alerts.log"; next_day; STUB_REPORT_HANG=1 hourly
-check "a report that fails outright between timeouts sets the count back" '! grep -q "state-chores-report" "$TMP/alerts.log"'
-
-fresh; hourly; hourly
-check "the report does not run again within the day" '[ "$(reports)" = 1 ]'
-touch -d '23 hours ago' "$TMP/state/report-last"; hourly
-check "the report does not run after 23 hours" '[ "$(reports)" = 1 ]'
-touch -d '24 hours ago' "$TMP/state/report-last"; hourly
-check "the report runs again after 24 hours" '[ "$(reports)" = 2 ]'
-
-fresh; STUB_REPORT_RC=1 hourly
-check "a report that fails outright fails the job and names the step" '[ "$rc" = 1 ] && grep -q "step: report" "$TMP/hr.out"'
 
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'

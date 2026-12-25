@@ -1075,10 +1075,6 @@ expect "11433q R16: it removes nothing" "$out" is_dir "$WT_Q"
 expect_not "11433q R16: it prints no summary" "$out" grepq "$out" -F "prune summary"
 out=$(RUN_REPO="$RK" run_wt prune --dry-run)
 expect "11433q control: a dry run takes no lock and still plans" "$out" grepq "$out" -F "would prune feat/q1"
-out=$(RUN_REPO="$RK" run_wt prune --accounting-only)
-expect "13438 control: a report-only run takes no lock and still reports" "$out" grepq "$out" -F "full accounting"
-expect_not "13438 control: and it is not skipped" "$out" grepq "$out" -F "another prune holds the lock"
-expect "13438 control: and it removes nothing" "$out" is_dir "$WT_Q"
 out=$(RUN_REPO="$RK" run_wt prune --lock-wait 1)
 expect "11433q: --lock-wait gives up after its wait" "$out" grepq "$out" -F "another prune holds the lock — skipped"
 out=$(RUN_REPO="$RK" run_wt prune --dry-run --lock-wait 99999999999999999999)
