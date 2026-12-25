@@ -12,7 +12,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-daily-list.XXXXXX")" || fail "no scratch director
 trap 'rm -rf "$w"' EXIT
 
 printf '# A plan for the thing\n' > "$w/spec.md"
-BRIDGE_ROOT="$w/bridge" HIMMEL_TEST_FIXTURE=1 bash scripts/handover/chief-kit/spec-cc.sh O-1 some-ticket"$w/spec.md" 0 - >"$w/out" 2>&1
+BRIDGE_ROOT="$w/bridge" HIMMEL_TEST_FIXTURE=1 bash scripts/handover/chief-kit/spec-cc.sh O-1 some-ticket "$w/spec.md" 0 - >"$w/out" 2>&1
 rc=$?
 echo "listing a signed spec: exit $rc"
 [ "$rc" -eq 0 ] || fail "the spec was not listed: $(head -n 1 "$w/out")"
