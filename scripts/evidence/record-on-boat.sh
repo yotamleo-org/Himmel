@@ -80,8 +80,16 @@ trap stays EXIT
 trap 'exit 130' HUP INT
 trap 'exit 143' TERM
 
+pins="$ROOT/scripts/vm/ci-runner/check25-tools.sh"
+gl_version="$(sed -n 's/^GITLEAKS_VERSION=//p' "$pins")" && [[ $gl_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+    gl_sha="$(sed -n 's/^GITLEAKS_SHA256=//p' "$pins")" && [[ $gl_sha =~ ^[0-9a-f]{64}$ ]] || refuse "scanner-pin-unreadable"
 setup="set -e
-rm -rf $BOX/repo $BOX/out
+rm -rf $BOX/repo $BOX/out $BOX/tool
+mkdir -p $BOX/tool
+curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v$gl_version/gitleaks_${gl_version}_linux_x64.tar.gz
+echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
+tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
+sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
 git clone -q --no-checkout https://github.com/$slug $BOX/repo
 cd $BOX/repo
 git fetch -q origin $base $head
