@@ -209,15 +209,15 @@ jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CA
 run -- true
 check "closed: exit 2" rc_is 2
 check "closed: named" said "gate closed is not yes"
-check "closed: no machine is made" calls_are new 0
+check "closed: no machine is made" no_calls
 rm "$CASE/closed" && mkdir "$CASE/closed"
 run -- true
 check "a closed file that cannot be read: exit 2" rc_is 2
-check "a closed file that cannot be read: no machine is made" calls_are new 0
+check "a closed file that cannot be read: no machine is made" no_calls
 rmdir "$CASE/closed" && echo "trial-run: trial-1" >"$CASE/closed"
 EXTRA_ENV="BOAT_TRIAL_NAME=trial-2" run -- true
 check "closed, a run with another name: exit 2" rc_is 2
-check "closed, a run with another name: no machine is made" calls_are new 0
+check "closed, a run with another name: no machine is made" no_calls
 EXTRA_ENV="BOAT_TRIAL_NAME=trial-1" run -- true
 check "closed, the named trial run: exit 0" rc_is 0
 check "closed, the named trial run: one machine" calls_are new 1
