@@ -858,11 +858,11 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		}
 		return res.fail(m.cannotRun(why, m.mustRun || m.tier != config.TierWorkflow))
 	case chain.Crash:
-		return res.fail(m.cannotRun("crashed ("+out.Reason+") instead of deciding", true))
+		return res.fail(true, "himmel: "+m.base+" crashed ("+out.Reason+") instead of deciding; denied")
 	case chain.Timeout:
 		return res.fail(m.cannotRun(fmt.Sprintf("did not evaluate this call within its %dms window (%s)", bound.Milliseconds(), out.Reason), true))
 	default:
-		return res.fail(m.cannotRun("could not be started under "+r.bash+" ("+out.Reason+")", true))
+		return res.fail(true, "himmel: "+m.base+" could not be started under "+r.bash+" ("+out.Reason+"); denied")
 	}
 }
 
