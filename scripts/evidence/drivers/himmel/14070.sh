@@ -9,10 +9,10 @@ repo="${EVIDENCE_REPO:-$PWD}"
 cd "$repo" || exit 2
 w="$(mktemp -d "${TMPDIR:?}/ev-14070.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.local/bin" "$w/jobs" || exit 2
+mkdir -p "$w/home/.npm-global/bin" "$w/jobs" || exit 2
 printf '#!/bin/sh\necho "#15 13 * * * /x/run.sh # HIMMEL-GraphMap-Himmel"\n' >"$w/crontab"
-printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' >"$w/home/.local/bin/claude"
-chmod +x "$w/crontab" "$w/home/.local/bin/claude"
+printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' >"$w/home/.npm-global/bin/claude"
+chmod +x "$w/crontab" "$w/home/.npm-global/bin/claude"
 printf 'ERR no room on the disk\n[exit rc=1]\n' >"$w/jobs/job.log"
 
 armed="$(HOME="$w/home" GRAPHMAP_CRONTAB="$w/crontab" GRAPHMAP_BAT_DIR="$w/jobs" bash scripts/luna/graphmap-cadence.sh status 2>&1 | grep 'HIMMEL-GraphMap-Himmel' | head -1 | cut -c1-9)"
