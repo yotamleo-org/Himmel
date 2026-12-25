@@ -616,6 +616,58 @@ for shell in sh dash; do
     rm -f "$PROBED.new"
 done
 
+head=''
+on_git() { GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid git -C "$CLAUDE_PROJECT_DIR" "$@"; }
+to_main() {
+    on_git add -A scripts
+    head=$(on_git commit-tree "$(on_git write-tree)" ${head:+-p "$head"} -m t)
+    on_git update-ref refs/heads/main "$head"
+}
+pin_blob() { git hash-object --no-filters "$PIN"; }
+anchored() {
+    rm -f "$RECORDS/s-1.json"
+    printf '{"anchor_ref":"refs/heads/main","anchor":"%s","git_dir":"%s","pins":{%s}}' "$head" "$CLAUDE_PROJECT_DIR/.git" "$1" > "$RECORDS/s-1.json"
+}
+new_pin() {
+    local name
+    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" > "$PIN"
+    for name in "$@"; do printf '%s\n' "$(entry_line "$name")" >> "$PIN"; done
+}
+rm -f "$RECORDS/s-1.json"
+install_fake
+on_git init -q
+on_git symbolic-ref HEAD refs/heads/main
+to_main
+anchored "\"scripts/hooks/lib/phase-pin.sh\":\"$(pin_blob)\""
+run allow PreToolUse
+today_not_run "the session's first call, on the pin file it began with"
+new_pin group-b shell-chain
+to_main
+run allow PreToolUse
+today_not_run "a new pin file that main has"
+check "a new pin file that main has: the program is started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
+check "a new pin file that main has: the session record holds its sum" "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"]' < "$RECORDS/s-1.json")" "$(pin_blob)"
+run allow PreToolUse
+today_not_run "a later call on the new pin file"
+new_pin group-0 group-b shell-chain
+run allow PreToolUse
+pinned_out "a pin file that main does not have"
+on_git worktree add -q --detach "$tmp/linked" main
+cp "$PIN" "$tmp/linked/scripts/hooks/lib/phase-pin.sh"
+rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
+out=$(cd "$tmp/linked" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$tmp/linked" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 FAKE=allow bash -p "$WRAP" PreToolUse shell-chain 30 "$TODAY" 2>"$tmp/err"); rc=$?
+err=$(cat "$tmp/err")
+pinned_out "a pin file that main does not have, with the maintainer bypass set"
+new_pin group-b shell-chain
+printf '# other\n' >> "$BIN"
+run allow PreToolUse
+pinned_out "other program bytes under an unchanged pin file" pin-changed
+anchored ''
+new_pin group-b shell-chain
+run allow PreToolUse
+pinned_out "a session record without a sum of the pin file"
+rm -f "$RECORDS/s-1.json"
+
 for script in "$WRAP" "$HERE/phase-program.sh"; do
     check "/bin/bash reads ${script##*/} whole" "$(/bin/bash -n "$script" 2>&1; echo $?)" "0"
 done

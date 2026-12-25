@@ -208,25 +208,36 @@ one_check() {
     [ -n "$first" ] && [ -z "$second" ]
 }
 
+record_sum() {
+    jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$1"
+}
+
+renew_sum() (
+    case "$0" in */*) lib=${0%/*}/../hooks/hook-integrity.js ;; *) lib=../hooks/hook-integrity.js ;; esac
+    found=$(node_path) || exit 1
+    PATH=$found HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' node -e 'const h = require(require("path").resolve(process.argv[1])); process.exit(h.verifyProjectHookIntegrity(process.argv[2], process.argv[3]).ok ? 0 : 1)' "$lib" "$1" "$2"
+)
+
 pinned_ok() {
-    local session dir pin blob now want got note index
+    local session dir pin blob now want got note index held
     session=$(jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
     pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
     cat "$pin" > "$work/pin" 2>/dev/null || return 7
     blob=$(git hash-object --no-filters -- "$work/pin") || return 7
-    [ "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$dir/$session.json")" = "$blob" ] || return 7
+    held=$(record_sum "$dir/$session.json")
+    [ -n "$held" ] || return 7
+    [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
     want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
-    if [ -e "$note" ]; then
-        [ "$(cat "$note")" = "$blob $now" ] || return 10 # read-sink-ok: this script's own note
-        return 0
-    fi
+    held=''
+    [ ! -e "$note" ] || held=$(cat "$note") # read-sink-ok: this script's own note
+    case "$held" in "$blob "*) [ "$held" = "$blob $now" ] || return 10; return 0 ;; esac
     got=$(sha_of "$bin")
     [ "$got" = "$want" ] || return 10
     [ "$(program_stat)" = "$now" ] || return 10
