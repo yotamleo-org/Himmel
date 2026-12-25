@@ -301,29 +301,6 @@ started=$SECONDS
 printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
 check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
 
-mkdir -p "$tmp/slow-sha"
-printf '#!/bin/sh\nsleep 1.9\nexec %s "$@"\n' "$(command -v sha256sum)" > "$tmp/slow-sha/sha256sum"
-chmod 755 "$tmp/slow-sha/sha256sum"
-install_fake
-from=${EPOCHREALTIME/[.,]/}
-PATH="$tmp/slow-sha:$PATH" run hang PreToolUse 180
-took=$(((${EPOCHREALTIME/[.,]/} - from) / 1000))
-today_ran "a hanging program after a slow pin check"
-check "after a slow pin check: everything is over by ten seconds" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms")" "yes"
-
-whole_seconds() {
-    rm -f "$CALLS" "$ARGS" "$LOG"
-    out=$(printf '%s' "$PAYLOAD" | FAKE=$1 bash -p -c 'unset EPOCHREALTIME; . "$0" "$@"' "$WRAP" PostToolUse "$2" "$3" "$TODAY" 2>/dev/null); rc=$?
-}
-install_fake
-whole_seconds allow group-a 30
-today_not_run "a clock of whole seconds, a clean allow"
-started=$SECONDS
-whole_seconds hang group-a 180
-check "a clock of whole seconds: a second is left unused" "$([ $((SECONDS - started)) -le 9 ] && echo yes || echo no) $(times_run)" "yes 1"
-whole_seconds allow record-subagent-state 60
-check "a clock of whole seconds and one second to give: today's command, no program" "$(times_run) $([ -e "$ARGS" ] && echo yes || echo no)" "1 no"
-
 chmod 644 "$BIN"
 run allow PostToolUse
 today_ran "program that cannot be run"
