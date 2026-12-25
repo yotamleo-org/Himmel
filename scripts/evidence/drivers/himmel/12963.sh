@@ -37,7 +37,7 @@ echo "   $n adopt suites, none denied"
 [ "$n" -ge 5 ] || fail "the adopt suites are not split (only $n at this ref)"
 
 echo "3. the fixed-port suite stays alone-only"
-grep -q 'test-serve.sh' "$deny" || fail "the fixed-port docs-site suite left the deny list"
+grep -q '^[^#]*test-serve\.sh' "$deny" ||fail "the fixed-port docs-site suite left the deny list"
 
 echo "4. each split-off suite sources the shared fixture"
 for s in adopted-cmds native-gates qmd-jira user-luna; do
@@ -53,7 +53,7 @@ echo "   $plan"
 
 echo "6. the fallbacks without a plan"
 list="'[$(seq 1 32 | paste -sd, -)]'"
-grep -qF "$list" "$ci" || fail "the matrix list is not 1 to 32"
+grep '^        shard: ' "$ci" | grep -qF "$list" ||fail "the matrix list is not 1 to 32"
 run="$(grep -c "home-canary\.sh --shard .*github\.event_name == 'pull_request' && 32 || 8" "$ci")"
 total="$(grep -c "^ *SHARD_TOTAL: .*github\.event_name == 'pull_request' && 32 || 8" "$ci")"
 echo "   matrix list 1 to 32, run step $run, aggregator $total"
