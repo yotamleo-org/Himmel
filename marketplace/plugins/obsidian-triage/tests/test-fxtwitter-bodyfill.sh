@@ -376,13 +376,14 @@ vault_nodir="$tmpdir/vault-nodir"
 mkdir -p "$vault_nodir/Clippings"
 nodir_clip="$vault_nodir/Clippings/tweet-nodir.md"
 cp "$tmpdir/flagfail.orig" "$nodir_clip"
-chmod 500 "$vault_nodir/Clippings"
+for n in $(seq 1 100); do : >"$nodir_clip.kept-$n"; done
 LUNA_STATE_DIR="$tmpdir/state-nodir" FXT_FIXTURE="$tmpdir/fixture-screenerr.json" FXT_SCREENER="$tmpdir/screen-breaks.py" \
   node "$SCRIPT" --vault "$vault_nodir" >"$tmpdir/run9.out" 2>&1 || true
-chmod 700 "$vault_nodir/Clippings"
 spare="$tmpdir/state-nodir/kept-clips/tweet-nodir.md.kept-1"
 cmp -s "$nodir_clip" "$tmpdir/flagfail.orig" && grep -q "a person's line" "$spare" 2>/dev/null && r=yes || r=no
-check "with a folder that takes no new file, the clip is the stub and the edit is saved outside the vault" "$r"
+check "with no room for a copy beside the clip, the clip is the stub and the edit is saved outside the vault" "$r"
+[ "$(stat -c %a "$spare" 2>/dev/null || stat -f %Lp "$spare" 2>/dev/null)" = 600 ] && r=yes || r=no
+check "the copy outside the vault is readable by its owner only" "$r"
 
 if [ "$fail" -ne 0 ]; then
   echo ""

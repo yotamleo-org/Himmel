@@ -1422,11 +1422,11 @@ function resolvedThreadMarkers(fmRaw) {
 
 function saveCopy(clipPath, bytes) {
   const mode = statSync(clipPath).mode & 0o777;
-  const write = (stem) => {
+  const write = (stem, bits) => {
     for (let n = 1; ; n++) {
       const path = `${stem}.kept-${n}`;
       try {
-        writeFileSync(path, bytes, { flag: "wx", mode });
+        writeFileSync(path, bytes, { flag: "wx", mode: bits });
         return path;
       } catch (e) {
         if (e.code !== "EEXIST" || n >= 100) throw e;
@@ -1434,11 +1434,11 @@ function saveCopy(clipPath, bytes) {
     }
   };
   try {
-    return write(clipPath);
+    return write(clipPath, mode);
   } catch {
     const spare = join(lunaStateDir(), "kept-clips");
     mkdirSync(spare, { recursive: true, mode: 0o700 });
-    return write(join(spare, basename(clipPath)));
+    return write(join(spare, basename(clipPath)), mode & 0o600);
   }
 }
 
