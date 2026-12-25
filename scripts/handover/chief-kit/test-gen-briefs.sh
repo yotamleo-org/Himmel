@@ -436,6 +436,27 @@ printf '#!/usr/bin/env bash\nrmdir "%s" && ln -s "%s" "%s"\n' "$WORK/b3r/launch"
 GEN_BRIEFS_WORKTREE_CMD="$WORK/wt-swap.sh" python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3r" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/swap.err"; rc=$?
 kept="$(cat "$WORK/b3r-elsewhere/launch-N901.sh")"
 [ "$rc" = 1 ] && [ -L "$WORK/b3r/launch" ] && [ "$kept" = keep ] && grep -q 'cannot be written' "$WORK/swap.err" && pass "a launch folder swapped for a link after the check is not written through" || fail "swapped launch folder rc=$rc kept=$kept: $(cat "$WORK/swap.err")"
+mkdir -p "$WORK/b3n" "$WORK/b3n-elsewhere"
+printf '#!/usr/bin/env bash\nrmdir "%s" && ln -s "%s" "%s"\n' "$WORK/b3n/launch" "$WORK/b3n-elsewhere" "$WORK/b3n/launch" > "$WORK/wt-swap-new.sh"; chmod +x "$WORK/wt-swap-new.sh"
+GEN_BRIEFS_WORKTREE_CMD="$WORK/wt-swap-new.sh" python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3n" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/swapn.err"; rc=$?
+[ "$rc" = 1 ] && [ -L "$WORK/b3n/launch" ] && left="$(ls "$WORK/b3n-elsewhere")" && [ -z "$left" ] && grep -q 'cannot be written' "$WORK/swapn.err" && pass "a swapped launch folder gets no new launcher" || fail "swapped empty launch folder rc=$rc: $(cat "$WORK/swapn.err")"
+mkdir -p "$WORK/b3f/launch"
+wf="$(python3 - "$SUT" "$WORK/b3f" <<'PY'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('gen_briefs', sys.argv[1])
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+def full(fd, mode):
+    raise OSError(28, 'No space left on device')
+os.fchmod = full
+path = os.path.join(sys.argv[2], 'launch', 'launch-N901.sh')
+try:
+    gb.write_launcher(sys.argv[2], path, b'x')
+except OSError:
+    print('left' if os.path.lexists(path) else 'gone')
+PY
+)"
+[ "$wf" = gone ] && pass "a launcher whose write fails is removed" || fail "failed launcher write: $wf"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); d=dict(l[0]); d["label"]="N999"; d["keys"]=["'"$KP"'-9999"]; l.append(d); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/dupbr.json"
 python3 "$SUT" "$WORK/dupbr.json" --base 4ccb59d --chief BZ --bucket "$WORK/b4" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/dupbr.err"; rc=$?
