@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
-# scripts/handover/chief-kit/test-verdict-go.sh - suite for verdict-go.sh
-# the one call from a judge verdict to the persisted verdict,
-# GO, Results bullet and board. Every sub-script is a stub that logs its argv,
-# so the suite pins ORDER, ARGUMENTS and EXIT-CODE PROPAGATION:
-#   1. GO happy path: write-verdict -> go -> append-results -> board, in that
-#      order, worker message printed
-#   2. NO-GO: write-verdict + bullet only; go.sh and the worker message absent
-#   3. go.sh refusal: its exit code passes through, the step is named, no
-#      bullet, no board
-#   4. --trust adds `--trust-reviewed <qid>` to go.sh; without it, absent
-#   5. board render failure is non-fatal: exit 0, warning printed
-#   6. write-verdict refusal: exit code passes through, go.sh never runs
-#   7. usage: bad answer / missing --pr / short head -> exit 2, nothing runs
-#   8. a residual line with no HIMMEL key or no-ticket reason -> exit 2, nothing runs
-#   VG. --doc reaches go.sh; a SENT GO prints `delivered`, anything else the worker message
-#
-# Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+# scripts/handover/chief-kit/test-verdict-go.sh - suite for verdict-go.sh; every sub-script is a stub that logs its argv.
 KP=HIMMEL
 set -uo pipefail
 

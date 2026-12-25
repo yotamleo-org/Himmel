@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2031
-# scripts/handover/chief-kit/test-go-batch.sh - suite for go-batch.sh, the chief's one-step GO for
-# every green judged PR. gh, go.sh, the bus and the process census are stubs; verdict files and the
-# chief doc are fixtures.
-#
-# Platform guard: POSIX bash 3.2+, jq, git.
+# scripts/handover/chief-kit/test-go-batch.sh - suite for go-batch.sh; gh, go.sh, the bus and the census are stubs.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

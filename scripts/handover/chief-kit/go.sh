@@ -1,101 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# scripts/handover/chief-kit/go.sh - write the chief's GO for one PR head
-# The file IS the GO: merge-on-green.sh, run from a
-# chief-spawned worker (HIMMEL_CONSOLE_LEG=1, exported by headed-arm-worker.sh),
-# refuses with exit 17 unless <handover_root>/.locks/go/<pr>.<head sha> exists
-# and carries head=<that sha> plus a mac= line: HMAC-SHA256 of
-# nwo|pr|sha (plus the contract when --contract names one) under
-# the key this script mints at ~/.config/himmel/go-hmac.key (see
-# scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
-# A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
-#
+# scripts/handover/chief-kit/go.sh - write the chief's GO for one PR head.
+# The file IS the GO: merge-on-green.sh refuses a worker's merge without it, and a later push needs a new one.
+# Prints the written path. It is the last stdout line.
 # Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--worker-doc <brief>] [--no-deliver] [--pred-override "<reason>"] <pr-number> <full-40-hex-head-sha>
-#        go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>
-#        go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>
-# Prints the written path. It is the last stdout line. Re-running overwrites (idempotent) and
-# delivers again.
-#
-# Delivery (a himmel merge GO, plain or --trust-reviewed; never a fork GO, a FIX-GO or
-# --no-deliver): after the GO file and its verdict record are written, go-deliver.sh finds the
-# PR's worker in the chief's fleet manifest and sends it `GO <pr> <sha> - merge with: ...`
-# quoting its token by himmel-bus record. The chief doc is --doc, else
-# <root>/<user>/<bucket>/$HIMMEL_BUS_NAME.md; its manifest is <doc minus .md>.fleet.json; the
-# worker is the last manifest row whose doc's newest READY or MERGED bullet names the PR; only
-# a native worker is sent to; the token is the chief doc's Live state span when usable, else
-# the brief's RETASK line. Before the path, stdout carries one line:
-#   SENT <pr> <head8> to <label> bus=#<n>
-#   NOT-SENT <pr> <head8> reason=<no-library|no-chief-doc|no-manifest|no-manifest-worker|
-#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|bus-failed <why>>
-# and after a no-session or bus-failed line, `SENDMESSAGE to=<session or worker doc stem> :: <msg>`
-# for the chief to send by hand (the only printed line that carries the token). Delivery never
-# changes the exit code and never refuses or undoes the GO: the file is written first.
-# --doc and --no-deliver belong to a himmel merge GO: either with --repo or --fix-main-red is
-# exit 2. go-batch.sh and auto-go.sh pass --no-deliver: they send themselves.
-# Seams (tests): GO_DELIVER_BUS replaces the himmel-bus CLI, GO_DELIVER_CENSUS the process census
-# (a script printing claude_sessions rows).
-#
-# Every merge GO (not --fix-main-red) is also persisted as a signed verdict record
-# through write-verdict.sh: <root>/<user>/<bucket>/verdicts/go-pr-<n>/chief-go-<head>.md,
-# a qid no judge uses. It carries the deciding session's model and effort, from
-# --model <id> / --effort <level> or the HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT
-# env (effort also CLAUDE_CODE_EFFORT_LEVEL), else `unknown`. Logging never blocks
-# the GO: a failed record only warns on stderr.
-#
-# --fix-main-red: writes a FIX-GO instead of a GO - the chief's
-# way to let the PR that fixes a red main past merge-on-green.sh's main-red gate
-# (exit 22) without a forged `Fixes-main-red:` commit line. It is a separate
-# file, .locks/go/fix-main-red.<pr>.<head>.<run>, signed over the repo, PR,
-# head AND red run id under its own domain tag (go-gate.sh's go_fixred_gate), so
-# it cannot be edited after signing and is useless once main's current red run
-# is another one. It is not a merge GO: the ordinary GO is still needed.
-# Mutually exclusive with --trust-reviewed.
-#
-# --trust-reviewed: a PR touching a CI trust path
-# (scripts/ci/ci-trust-paths.txt, read from the default branch) merges through
-# merge-on-green.sh only on a trust-reviewed GO. The id names the independent
-# review and is written as a trust-reviewed= line INSIDE the mac (a separate
-# domain tag, go-gate.sh's go_mac), so it cannot be added to, or edited in, a
-# GO after signing. the id is the judge's qid, which must match
-# [A-Za-z0-9][A-Za-z0-9._-]* (no colon), and go.sh refuses (exit 5) unless
-# <root>/<user>/<bucket>/verdicts/<qid>/*.md rules GO on that exact head
-# (go-gate.sh's go_trust_verdict holds the parse).
-#
-# --repo: the GO for a PR on a himmel adapter (a fork we own, listed with
-# merge_allowed true in scripts/guardrails/himmel-adapters.json, read from the
-# DEFAULT branch so a worktree edit cannot widen it) that merge-fork-pr.sh
-# merges. The mac signs THAT repo, so the GO validates nowhere else. It replaces
-# the himmel-only ready-check.sh below (ledger, trailers, coverage) with: the PR
-# is OPEN at <head>, MERGEABLE and based on the entry's GO base (pin_branch when
-# the row has one, else himmel_branch), and
-# --trust-reviewed names a judge whose write-verdict.sh record rules GO on
-# <head> for this PR - required, because that judge IS the review of a fork that
-# has no reviewer or CI gate of its own.
-# --repo also takes an operator-adopted repo (listed with merge_allowed true in
-# scripts/guardrails/himmel-adopted.json, read the same way, go-gate.sh's
-# go_adopted_entry): the PR must be based on that repo's default branch, and the
-# judge's record must be written with write-verdict.sh --repo <owner/name>, so it
-# lives under that repo's bucket and names that repo.
-# The NO-GO order and delta reads (git) run in that repo's own checkout, found without a cd:
-# --checkout <dir>, else the first checkout under HIMMEL_FORK_ROOTS (colon list, default the
-# harness checkout's parent) whose origin names the repo, else the cwd. An unreadable
-# --checkout is exit 10; so is a git read that fails in the checkout that was found.
-#
-# --contract yes|no: the merge contract of the merge this GO lets through - yes when the
-# merge completes the ticket (merge-on-green.sh --jira-transition), no for a partial merge.
-# A himmel merge GO needs it (ready-check.sh requires it by default: a keyed PR title
-# and no contract is a refusal), because merge-on-green.sh refuses a contract-no merge whose
-# PR body records no remainder (exit 26) and a GO must not be written for a merge that
-# refuses. Not for --repo; optional for --fix-main-red, which runs ready-check.sh with --observe.
-#
-# every himmel GO, trust-reviewed or not, first runs this directory's
-# ready-check.sh <pr> <head> and refuses (exit 4) unless
-# it PASSes - head, CI, threads, the CR-ledger ok row at that head (check 4),
-# trailers, ticket ids, coverage. The gated checkout is HIMMEL_REPO, else the
-# primary checkout of this script's own tree, never the caller's cwd:
-# ready-check.sh, cr-disposition.sh and the NO-GO reads run there, so go.sh gives
-# the same answer from any directory.
-#
+#        go.sh --fix-main-red <red-run-id> <pr> <sha> | go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr> <sha>
 # Exit codes:
 #   0  written
 #   1  handover root or gated checkout unresolvable (incl. an .env-configured root that is gone,
@@ -140,18 +49,6 @@
 #      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
 #      marker is left on a limit or stall). A cut AFTER the GO file is written is exit 0.
 #  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
-#
-# GO_DEADLINE (whole seconds, default 270, 0 = none) bounds the whole run; the script re-runs
-# itself under timeout, as ready-check.sh does.
-#
-# A relative entry (`bash scripts/handover/chief-kit/go.sh`, the worker
-# profile's pre-approved literal) hands off to the HIMMEL_REPO anchor's own
-# copy before anything else runs - same reasoning as
-# merge-on-green.sh's own entry-script hand-off: a worker-writable worktree copy
-# must never decide what its own GO writer does. An absolute entry (the
-# chief's own invocation) is unaffected - see anchor-handoff.sh's header.
-#
-# Platform guard: POSIX bash 3.2+, same as headed-arm-worker.sh.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
@@ -339,11 +236,6 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# chief_worker is the same shared predicate merge-on-green.sh and
-# block-unresolved-cr-merge.sh enforce with - go.sh is the writer those two
-# gate against, so it must use their exact rule, not a hand-rolled copy of it.
-# Fail closed: this write is sensitive enough that a broken/missing shared lib
-# must never be read as "not a worker".
 unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
@@ -543,14 +435,6 @@ if [ "$FORK_SET" -eq 1 ]; then
     fi
 fi
 
-# a trust-reviewed GO only on the named judge's GO verdict for
-# this exact head (go_trust_verdict parses it, failing closed). and
-# for this PR - a verdict that names another PR, or none, refuses. An adopted
-# repo's verdict must also name that repo.
-# The checkout holding the PR's commits, where the NO-GO order and delta reads below ask git.
-# A himmel PR: the gated checkout. --repo: --checkout <dir>, else the first checkout whose origin names
-# $FORK under HIMMEL_FORK_ROOTS (colon list, default the harness checkout's parent) or the
-# cwd, preferring one that holds $SHA, else the cwd - where a git read that fails refuses (exit 10).
 # git-env-ok: every git call in this block runs in a subshell that unsets GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR and GIT_INDEX_FILE first
 GITDIR=$GATE_DIR
 if [ "$CHECKOUT_SET" -eq 1 ]; then
@@ -592,12 +476,6 @@ if [ "$TRUST_SET" -eq 1 ]; then
     fi
 fi
 
-# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
-# the delta of every hop of its chain still classifies none. A real GO at the head is
-# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
-# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
-# or any read error refuses: it needs a real judge.
 _go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
 _go_bound_header() {
     local header

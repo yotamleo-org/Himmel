@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); GO_TMP, fails, check, ROOT* ... come from testlib-go.sh
-# scripts/handover/chief-kit/test-go.sh - suite for go.sh, the
-# chief's GO-evidence writer that merge-on-green.sh's chief-GO gate reads.
-# test-merge-on-green.sh drives the reader end to end with GO files written by
-# THIS script; this suite pins the writer's own contract:
-#   1. usage: arg count, non-digit / leading-zero PR, sha not 40 lowercase hex -> exit 2.
-#   2. write: path printed, file fields pr= / head= / by= / at= (ISO-8601 UTC).
-#   3. by= falls back to <user>@<host> without CHIEF_SESSION_NAME.
-#   4. idempotent: a re-run overwrites in place, no temp file left behind.
-#   5. HIMMEL_CONSOLE_LEG set -> exit 3, nothing written (a worker never writes its own GO;
-#      this covers a --judge worker too - same marker, no separate one).
-#   6. HIMMEL_CONSOLE_RELAY set -> exit 3, and its message names the chief, never
-#      a judge, as the writer.
-#   7. unresolvable handover root -> exit 1.
-#   13. --trust-reviewed <id>: id validated, signed into the mac.
-#   20. --fix-main-red <run-id>: the signed fix-GO for the red-main gate.
-#   33. a himmel merge GO is delivered to the PR's worker (SENT / NOT-SENT, the path last); see test-go-deliver.sh.
-#
-# Platform guard: POSIX bash 3.2+.
+# scripts/handover/chief-kit/test-go.sh - suite for go.sh, the chief's GO writer.
 KP=HIMMEL
 set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
@@ -149,7 +132,7 @@ cp "$I6_FILE" "$GO_TMP/i6-routed-keep"
 sed '$d' "$GO_TMP/i6-routed-keep" | sed 's/^model: opus$/model: opus\nprovider: claude/' > "$I6_FILE"
 vsign i6 "$I6_FILE" || exit 1
 rc=0; out=$(i6_go 2>&1) || rc=$?
-check "9296-N3: provider claude with the opus alias, no prior, is written" "$rc" 0
+check "N3: provider claude with the opus alias, no prior, is written" "$rc" 0
 cp "$GO_TMP/i6-routed-keep" "$I6_FILE"
 
 N_CO="$GO_TMP/n-co"; N_ROOT="$GO_TMP/n-root"; mkdir -p "$N_ROOT"
@@ -159,7 +142,7 @@ n_git() { git -C "$N_CO" -c user.name=t -c user.email=t@example.com -c commit.gp
 N_MAIN=$(git -C "$N_REAL" rev-parse refs/remotes/origin/main) || exit 1
 n_git remote set-url origin "$(git -C "$N_REAL" remote get-url origin)" || exit 1
 n_git update-ref refs/remotes/origin/main "$N_MAIN" || exit 1
-n_git checkout -q -b fix/n9296 "$N_MAIN" || exit 1
+n_git checkout -q -b fix/n-carry "$N_MAIN" || exit 1
 N_BLOB=$(printf 'fixture\n' | n_git hash-object -w --stdin) || exit 1
 N_ROWS=$(n_git ls-tree "$N_MAIN") || exit 1
 N_TREE=$(printf '%s\n100644 blob %s\tready-pass-fixture.md\n' "$N_ROWS" "$N_BLOB" | n_git mktree) || exit 1
@@ -176,7 +159,7 @@ done
 N_SID_J=33333333-3333-4333-8333-333333333333
 N_SID_H=44444444-4444-4444-8444-444444444444
 N_RJ=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$N_J" --no-lanes --record | jq -er .route_id) || exit 1
-N_RH=9296feedf00d
+N_RH=abcdfeedf00d
 jq -nc --arg r "$N_RH" --arg h "$N_H" --arg j "$N_J" \
   '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:"standard",asked:{kind:"judge",phase:"re-judge",delta_class:"finding",head:$h,judged_head:$j,prior_qid:"nq"}}' >> "$HIMMEL_ROUTE_LEDGER"
 bash "$HERE/../launch-record.sh" nq native native judge "$N_SID_J" opus "$N_RJ" high || exit 1
@@ -203,21 +186,21 @@ printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for h
 vsign n2q "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md" || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
 rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
-check "9296-N1: an Opus declaration run on Sonnet, admitted through a NO-GO anchor, is refused" "$rc" 10
-contains "9296-N1: names the strength reason" "$out" "not from a strong-class"
-check "9296-N1: no GO written" "$(n_lock "$N_H")" "none"
-check "9296-N1: the delta to the descendant classifies none" \
+check "N1: an Opus declaration run on Sonnet, admitted through a NO-GO anchor, is refused" "$rc" 10
+contains "N1: names the strength reason" "$out" "not from a strong-class"
+check "N1: no GO written" "$(n_lock "$N_H")" "none"
+check "N1: the delta to the descendant classifies none" \
   "$(cd "$N_CO" && HANDOVER_DIR="$N_ROOT" bash "$HERE/delta-class.sh" --qid n1 "$N_H" "$N_S" 2>/dev/null)" "none"
 rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
-check "9296-N1: the same record as the only prior carries nothing" "$rc" 10
-contains "9296-N1: the prior refusal names the strength reason" "$out" "not from a strong-class"
-check "9296-N1: no GO written at the descendant" "$(n_lock "$N_S")" "none"
+check "N1: the same record as the only prior carries nothing" "$rc" 10
+contains "N1: the prior refusal names the strength reason" "$out" "not from a strong-class"
+check "N1: no GO written at the descendant" "$(n_lock "$N_S")" "none"
 printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
 rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
-check "9296-N2: the same record run on Opus is written" "$rc" 0
+check "N2: the same record run on Opus is written" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
-check "9296-N2: and as the only prior it carries the descendant" "$rc" 0
+check "N2: and as the only prior it carries the descendant" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/nq.log" "$HIMMELCTL_CACHE_DIR/launch-logs/n1.log"
 I6_OTHER=22222222-2222-4222-8222-222222222222
@@ -289,21 +272,21 @@ RBI="$GO_TMP/rb-inbox.md"; : > "$RBI"
 bash "$RB" scan "$RBI" 0 '- 19:21Z [telegram from=1 chat=2 reply_to=77] Yes, but only for High bugs' >/dev/null
 ROOTRB="$GO_TMP/rootrb"; mkdir -p "$ROOTRB"
 rc=0; out="$(HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
-check "11771-s2b: an open READ-BACK-OWED mark refuses the GO (exit 3)" "$rc" "3"
-contains "11771-s2b: the refusal names the read-back" "$out" "read-back owed"
-check "11771-s2b: no GO file is written while the mark is open" "$(find "$ROOTRB/.locks/go" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "s2b: an open READ-BACK-OWED mark refuses the GO (exit 3)" "$rc" "3"
+contains "s2b: the refusal names the read-back" "$out" "read-back owed"
+check "s2b: no GO file is written while the mark is open" "$(find "$ROOTRB/.locks/go" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 bash "$RB" confirm "$RBI" 1 --words "yes, High only" >/dev/null
 rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
-check "11771-s2b: the same GO passes once the mark is confirmed" "$rc" "0"
+check "s2b: the same GO passes once the mark is confirmed" "$rc" "0"
 RBN="$GO_TMP/rb-none.md"; : > "$RBN"
 rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBN" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
-check "11771-s2b control: an inbox with no mark does not refuse" "$rc" "0"
+check "s2b control: an inbox with no mark does not refuse" "$rc" "0"
 
 mkdir -p "$GO_TMP/no-read-token"; : > "$GO_TMP/no-read-token/.env"
 ROOT2B="$GO_TMP/root2b"; mkdir -p "$ROOT2B"
 rc=0; out="$(GH_READ_ENV_ROOT="$GO_TMP/no-read-token" HANDOVER_DIR="$ROOT2B" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
-check "6837: read token unset -> go.sh still exits 0" "$rc" "0"
-check "6837: read token unset -> the GO is written" "$(test -f "$ROOT2B/.locks/go/77.$SHA" && echo yes)" "yes"
+check "read token unset -> go.sh still exits 0" "$rc" "0"
+check "read token unset -> the GO is written" "$(test -f "$ROOT2B/.locks/go/77.$SHA" && echo yes)" "yes"
 
 rc=0; HANDOVER_DIR="$ROOT" bash "$SCRIPT" --contract yes 78 "$SHA" >/dev/null 2>&1 || rc=$?
 check "fallback: exit 0" "$rc" "0"
@@ -433,24 +416,24 @@ mk_go_entry_tree() {
   cp "$HERE/../../cr/anchor-handoff.sh" "$1/scripts/cr/anchor-handoff.sh"
   awk -v src="$GO_ENTRY_SOURCE_LINE" '{ print } $0 == src { exit }' "$SCRIPT" > "$1/head.tmp"
   if ! grep -qxF "$GO_ENTRY_SOURCE_LINE" "$1/head.tmp"; then
-    echo "FAIL - 3437 setup: go.sh no longer carries the expected hand-off sourcing line verbatim, control proves nothing" >&2
+    echo "FAIL - setup: go.sh no longer carries the expected hand-off sourcing line verbatim, control proves nothing" >&2
     fails=$((fails+1))
   fi
   printf '%s\necho "RAN:%s"\n' "$(cat "$1/head.tmp")" "$2" > "$1/scripts/handover/chief-kit/go.sh"
   rm -f "$1/head.tmp"
 }
-G3437_WT="$GO_TMP/g3437-wt"; G3437_ANCHOR="$GO_TMP/g3437-anchor"
-mk_go_entry_tree "$G3437_WT" branch
-mk_go_entry_tree "$G3437_ANCHOR" anchor
+GENTRY_WT="$GO_TMP/gentry-wt"; GENTRY_ANCHOR="$GO_TMP/gentry-anchor"
+mk_go_entry_tree "$GENTRY_WT" branch
+mk_go_entry_tree "$GENTRY_ANCHOR" anchor
 
-out=$(cd "$G3437_WT" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$G3437_ANCHOR" bash scripts/handover/chief-kit/go.sh 2>/dev/null)
-check "3437: relative entry hands off" "$out" "RAN:anchor"
+out=$(cd "$GENTRY_WT" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$GENTRY_ANCHOR" bash scripts/handover/chief-kit/go.sh 2>/dev/null)
+check "relative entry hands off" "$out" "RAN:anchor"
 
-out=$(cd "$G3437_WT" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$G3437_ANCHOR" bash "$G3437_WT/scripts/handover/chief-kit/go.sh" 2>/dev/null)
-check "3437: absolute entry runs local" "$out" "RAN:branch"
+out=$(cd "$GENTRY_WT" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$GENTRY_ANCHOR" bash "$GENTRY_WT/scripts/handover/chief-kit/go.sh" 2>/dev/null)
+check "absolute entry runs local" "$out" "RAN:branch"
 
-rc=0; (cd "$G3437_WT" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO bash scripts/handover/chief-kit/go.sh >/dev/null 2>&1) || rc=$?
-check "3437: unset HIMMEL_REPO exits 2" "$rc" "2"
+rc=0; (cd "$GENTRY_WT" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO bash scripts/handover/chief-kit/go.sh >/dev/null 2>&1) || rc=$?
+check "unset HIMMEL_REPO exits 2" "$rc" "2"
 
 S10="$GO_TMP/s10"; S10_REAL="$GO_TMP/s10-real"
 mkdir -p "$S10/scripts/handover/chief-kit" "$S10/scripts/cr" "$S10/scripts/ci" "$S10/handovers" "$S10_REAL"
@@ -483,20 +466,20 @@ printf 'HANDOVER_DIR=%s\n' "$S10_REAL" > "$S10/.env"
 S10_GO=".locks/go/77.$SHA"
 
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
-check "3572: unset HANDOVER_DIR -> exit 0" "$rc" "0"
-check "3572: unset HANDOVER_DIR -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
-check "3572: unset HANDOVER_DIR -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
+check "unset HANDOVER_DIR -> exit 0" "$rc" "0"
+check "unset HANDOVER_DIR -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check "unset HANDOVER_DIR -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 rm -f "$S10_REAL/$S10_GO"
 
 rc=0; (cd "$S10" && env -u HIMMEL_REPO HANDOVER_DIR="$S10/handovers" bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" >/dev/null 2>&1) || rc=$?
-check "3572: HANDOVER_DIR=stub -> exit 0" "$rc" "0"
-check "3572: HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
-check "3572: HANDOVER_DIR=stub -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
+check "HANDOVER_DIR=stub -> exit 0" "$rc" "0"
+check "HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check "HANDOVER_DIR=stub -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 
 printf 'HANDOVER_DIR=%s\n' "$GO_TMP/s10-missing" > "$S10/.env"
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
-[ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
-check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+[ "$rc" -ne 0 ] && echo "ok - configured root missing -> non-zero ($rc)" || { echo "FAIL - configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
+check "configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 printf 'HANDOVER_DIR=%s\n' "$GO_TMP/PLACEHOLDER-NOT-A-DIR" > "$S10/.env" || { echo "FAIL: invalid configured root fixture" >&2; exit 1; }
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
@@ -508,91 +491,91 @@ check "invalid configured root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT
 
 ROOT11="$GO_TMP/root11"; mkdir -p "$ROOT11"
 rc=0; out="$(STUB_GH_REPO_VIEW_FAIL=1 HANDOVER_DIR="$ROOT11" bash "$SCRIPT" --contract yes 79 "$SHA" 2>&1)" || rc=$?
-check "3578: gh repo view fails -> exit 1" "$rc" "1"
-contains "3578: names the cause" "$out" "gh repo view"
-check "3578: nothing written" "$(find "$ROOT11" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check "gh repo view fails -> exit 1" "$rc" "1"
+contains "names the cause" "$out" "gh repo view"
+check "nothing written" "$(find "$ROOT11" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 ROOT12="$GO_TMP/root12"; mkdir -p "$ROOT12"
 rc=0; STUB_NWO="a/b" HANDOVER_DIR="$ROOT12" bash "$SCRIPT" --contract yes 80 "$SHA" >/dev/null 2>&1 || rc=$?
-check "3578: write with nwo=a/b -> exit 0" "$rc" "0"
+check "write with nwo=a/b -> exit 0" "$rc" "0"
 GO12="$ROOT12/.locks/go/80.$SHA"
 MAC_AB=$(sed -n 's/^mac=//p' "$GO12" 2>/dev/null)
 ROOT12B="$GO_TMP/root12b"; mkdir -p "$ROOT12B"
 rc=0; STUB_NWO="c/d" HANDOVER_DIR="$ROOT12B" bash "$SCRIPT" --contract yes 80 "$SHA" >/dev/null 2>&1 || rc=$?
-check "3578: write with nwo=c/d -> exit 0" "$rc" "0"
+check "write with nwo=c/d -> exit 0" "$rc" "0"
 MAC_CD=$(sed -n 's/^mac=//p' "$ROOT12B/.locks/go/80.$SHA" 2>/dev/null)
 [ -n "$MAC_AB" ] && [ -n "$MAC_CD" ] && [ "$MAC_AB" != "$MAC_CD" ] \
-  && echo "ok - 3578: different nwo -> different mac for the same pr/sha" \
-  || { echo "FAIL - 3578: mac [$MAC_AB] does not vary with nwo (got [$MAC_CD] for c/d)"; fails=$((fails+1)); }
+  && echo "ok - different nwo -> different mac for the same pr/sha" \
+  || { echo "FAIL - mac [$MAC_AB] does not vary with nwo (got [$MAC_CD] for c/d)"; fails=$((fails+1)); }
 
 ROOT13="$GO_TMP/root13"; mkdir -p "$ROOT13"
 GO13="$ROOT13/.locks/go/81.$SHA"
 for bad in "" "a b" "x;y" "id|z" "$(printf '%0129d' 0)"; do
   rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes --trust-reviewed "$bad" 81 "$SHA" >/dev/null 2>&1 || rc=$?
-  check "3895: --trust-reviewed [$bad] -> exit 2" "$rc" "2"
+  check "--trust-reviewed [$bad] -> exit 2" "$rc" "2"
 done
 rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes --trust-reviewed judge-N9 >/dev/null 2>&1 || rc=$?
-check "3895: --trust-reviewed with no pr/sha -> exit 2" "$rc" "2"
-check "3895: nothing written on usage errors" "$(find "$ROOT13" -type f | wc -l | tr -d ' ')" "0"
+check "--trust-reviewed with no pr/sha -> exit 2" "$rc" "2"
+check "nothing written on usage errors" "$(find "$ROOT13" -type f | wc -l | tr -d ' ')" "0"
 rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes 81 "$SHA" >/dev/null 2>&1 || rc=$?
 MAC_PLAIN=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
-check "3895: an ordinary GO has no trust line" "$(grep -c '^trust-reviewed=' "$GO13" 2>/dev/null)" "0"
+check "an ordinary GO has no trust line" "$(grep -c '^trust-reviewed=' "$GO13" 2>/dev/null)" "0"
 VPR=81
 verdict "$ROOT13" judge-N9 "**GO** for head \`$SHA\`."
 verdict "$ROOT13" judge-N8 "**GO** for head \`$SHA\`."
 rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes --trust-reviewed judge-N9 81 "$SHA" >/dev/null 2>&1 || rc=$?
-check "3895: --trust-reviewed judge-N9 -> exit 0" "$rc" "0"
-contains "3895: trust-reviewed= line written" "$(cat "$GO13" 2>/dev/null)" "trust-reviewed=judge-N9"
+check "--trust-reviewed judge-N9 -> exit 0" "$rc" "0"
+contains "trust-reviewed= line written" "$(cat "$GO13" 2>/dev/null)" "trust-reviewed=judge-N9"
 MAC_T9=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes --trust-reviewed judge-N8 81 "$SHA" >/dev/null 2>&1
 MAC_T8=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 [ -n "$MAC_T9" ] && [ "$MAC_T9" != "$MAC_PLAIN" ] && [ "$MAC_T9" != "$MAC_T8" ] \
-  && echo "ok - 3895: the mac covers the trust id (differs from the ordinary mac and per id)" \
-  || { echo "FAIL - 3895: trust mac [$MAC_T9] vs plain [$MAC_PLAIN] vs N8 [$MAC_T8]"; fails=$((fails+1)); }
+  && echo "ok - the mac covers the trust id (differs from the ordinary mac and per id)" \
+  || { echo "FAIL - trust mac [$MAC_T9] vs plain [$MAC_PLAIN] vs N8 [$MAC_T8]"; fails=$((fails+1)); }
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/go-gate.sh"
 rc=0; out=$(go_trust_gate 81 "$SHA" "$ROOT13" o/r) || rc=$?
-check "3895: go_trust_gate accepts go.sh's trust GO" "$rc:$out" "0:judge-N8"
+check "go_trust_gate accepts go.sh's trust GO" "$rc:$out" "0:judge-N8"
 VPR=
 # shellcheck disable=SC2218  # the read-race test below defines a sed() hook; this is the binary
 sed -i.bak 's/^trust-reviewed=.*/trust-reviewed=judge-N7/' "$GO13"
 rc=0; go_trust_gate 81 "$SHA" "$ROOT13" o/r >/dev/null || rc=$?
-check "3895: go_trust_gate refuses an edited trust id" "$rc" "2"
+check "go_trust_gate refuses an edited trust id" "$rc" "2"
 HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes 81 "$SHA" >/dev/null 2>&1
 rc=0; out=$(go_trust_gate 81 "$SHA" "$ROOT13" o/r) || rc=$?
-check "3895: go_trust_gate refuses an ordinary GO" "$rc" "2"
-contains "3895: and says how to grant one" "$out" "--trust-reviewed"
+check "go_trust_gate refuses an ordinary GO" "$rc" "2"
+contains "and says how to grant one" "$out" "--trust-reviewed"
 rc=0; go_gate 81 "$SHA" "$ROOT13" o/r >/dev/null || rc=$?
-check "3895: go_gate still accepts the ordinary GO" "$rc" "0"
+check "go_gate still accepts the ordinary GO" "$rc" "0"
 cp "$GO13" "$GO13.forged"
 printf 'trust-reviewed=forged\n' >> "$GO13.forged"
 # shellcheck disable=SC2317,SC2329  # invoked indirectly, by the verifier under test
 sed() { command sed "$@"; local r=$?; [ -f "$GO13.forged" ] && mv -f "$GO13.forged" "$GO13"; return "$r"; }
 rc=0; out=$(go_trust_gate 81 "$SHA" "$ROOT13" o/r) || rc=$?
 unset -f sed
-check "3895: a GO swapped between reads never yields a trust id" "$rc" "2"
+check "a GO swapped between reads never yields a trust id" "$rc" "2"
 rm -f "$GO13.forged"
 
 mkdir -p "$ROOT14"
 SHA14=$(ready_pass_repo "$READY_REPO" 14) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "4565: unreviewed head (no ledger ok row) -> exit 4" "$rc" "4"
-contains "4565: names the failed check" "$out" "4. CR ledger"
-check    "4565: unreviewed head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check    "unreviewed head (no ledger ok row) -> exit 4" "$rc" "4"
+contains "names the failed check" "$out" "4. CR ledger"
+check    "unreviewed head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 ready_pass_ledger "$READY_REPO" "$SHA14"
 rc=0; out="$(READY_STUB_HEAD="$SHA" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "4565: PR head moved past the sha -> exit 4" "$rc" "4"
-check    "4565: moved head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check    "PR head moved past the sha -> exit 4" "$rc" "4"
+check    "moved head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 rc=0; out="$(cd "$ROOT14" && HIMMEL_REPO="$ROOT14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "4565: run outside any repo (no ledger to read) -> exit 4" "$rc" "4"
+check    "run outside any repo (no ledger to read) -> exit 4" "$rc" "4"
 rc=0; out="$(cd "$ROOT14" && HIMMEL_REPO=rel HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9841: a relative HIMMEL_REPO -> exit 1 and the exact refusal" "$rc|$out" "1|go: HIMMEL_REPO (rel) is not an absolute path - refusing to let it pick the gated checkout; no GO written"
+check    "a relative HIMMEL_REPO -> exit 1 and the exact refusal" "$rc|$out" "1|go: HIMMEL_REPO (rel) is not an absolute path - refusing to let it pick the gated checkout; no GO written"
 rc=0; out="$(cd "$ROOT14" && HIMMEL_REPO="$ROOT14/gone" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9841: a HIMMEL_REPO that is not a directory -> exit 1 and the exact refusal" "$rc|$out" "1|go: the gated checkout HIMMEL_REPO ($ROOT14/gone) is not a directory - no GO written"
+check    "a HIMMEL_REPO that is not a directory -> exit 1 and the exact refusal" "$rc|$out" "1|go: the gated checkout HIMMEL_REPO ($ROOT14/gone) is not a directory - no GO written"
 rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>/dev/null)" || rc=$?
-check    "4565: reviewed head -> exit 0" "$rc" "0"
-check    "4565: reviewed head -> the GO path last" "${out##*$'\n'}" "$ROOT14/.locks/go/82.$SHA14"
+check    "reviewed head -> exit 0" "$rc" "0"
+check    "reviewed head -> the GO path last" "${out##*$'\n'}" "$ROOT14/.locks/go/82.$SHA14"
 
 ROOT14L="$GO_TMP/root14-later"; ROOT14N="$GO_TMP/root14-none"
 mkdir -p "$ROOT14L" "$ROOT14N"
@@ -600,19 +583,19 @@ C14A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; C14B=bbbbbbbbbbbbbbbbbbbbbbbbbbbb
 LATER14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual","parents":{"totalCount":1}}]'
 NONE14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"","parents":{"totalCount":1}}]'
 rc=0; out="$(READY_STUB_COMMITS="$LATER14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14L" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9671: trailers only on a later commit -> exit 0" "$rc" "0"
-check    "9671: later-commit trailers -> the GO path last" "${out##*$'\n'}" "$ROOT14L/.locks/go/82.$SHA14"
+check    "trailers only on a later commit -> exit 0" "$rc" "0"
+check    "later-commit trailers -> the GO path last" "${out##*$'\n'}" "$ROOT14L/.locks/go/82.$SHA14"
 rc=0; out="$(READY_STUB_COMMITS="$NONE14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14N" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9671: no trailer in any commit -> exit 4" "$rc" "4"
-contains "9671: no trailer anywhere -> check 5 is the refusal" "$out" "[FAIL] 5."
-check    "9671: no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check    "no trailer in any commit -> exit 4" "$rc" "4"
+contains "no trailer anywhere -> check 5 is the refusal" "$out" "[FAIL] 5."
+check    "no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 mkdir -p "$ROOT15"
 t15() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed "$2" 83 "$SHA" 2>&1)" || rc=$?
-  check "3832: $1 -> exit 5" "$rc" "5"
-  check "3832: $1 -> nothing written" "$(find "$ROOT15/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+  check "$1 -> exit 5" "$rc" "5"
+  check "$1 -> nothing written" "$(find "$ROOT15/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 }
 t15 "no verdict dir" J1
 verdict "$ROOT15" J2 "**NO-GO** for head \`$SHA\`."
@@ -633,7 +616,7 @@ mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
 verdict "$ROOT15/lane" lane-pr83 "**GO** for head \`$SHA\`." lane
 t15 "a lane GO alone is not merge trust (I8)" lane-pr83
-contains "3832: a lane GO alone: no verdict rules GO" "$out" "rules **GO**"
+contains "a lane GO alone: no verdict rules GO" "$out" "rules **GO**"
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
 rm -f "$ROOT15/$VSCOPE/verdicts/J2/$KP-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/J6/second.md" \
@@ -641,11 +624,11 @@ rm -f "$ROOT15/$VSCOPE/verdicts/J2/$KP-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/
   "$ROOT15/$VSCOPE/verdicts/J7/second.md"
 verdict "$ROOT15" J10 "**GO** for head \`$SHA\`."
 rc=0; out="$(HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J10 83 "$SHA" 2>/dev/null)" || rc=$?
-check    "3832: GO verdict for this head -> exit 0" "$rc" "0"
-contains "3832: trust id signed in" "$(cat "$ROOT15/.locks/go/83.$SHA" 2>/dev/null)" "trust-reviewed=J10"
+check    "GO verdict for this head -> exit 0" "$rc" "0"
+contains "trust id signed in" "$(cat "$ROOT15/.locks/go/83.$SHA" 2>/dev/null)" "trust-reviewed=J10"
 verdict "$ROOT15" J11 "**GO** for head \`$SHA\`"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J11 83 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "3832: no trailing full stop -> exit 0" "$rc" "0"
+check    "no trailing full stop -> exit 0" "$rc" "0"
 printf 'fixture\n' > "$READY_REPO/round-fixture.md" && git -C "$READY_REPO" add round-fixture.md || exit 1
 git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m round1
 R1_15=$(git -C "$READY_REPO" rev-parse HEAD)
@@ -655,7 +638,7 @@ ready_pass_ledger "$READY_REPO" "$R2_15"
 verdict "$ROOT15" J12 "**NO-GO** for head \`$R1_15\`." round1
 verdict "$ROOT15" J12 "**GO** for head \`$R2_15\`." round2
 rc=0; READY_STUB_HEAD="$R2_15" HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J12 83 "$R2_15" >/dev/null 2>&1 || rc=$?
-check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "$rc" "0"
+check    "an earlier round's NO-GO on another head is ignored -> exit 0" "$rc" "0"
 rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -663,13 +646,13 @@ printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n
   > "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "3832: a CRLF verdict file -> exit 0" "$rc" "0"
+check    "a CRLF verdict file -> exit 0" "$rc" "0"
 
 t16() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --contract yes --trust-reviewed "$2" 84 "$SHA" 2>&1)" || rc=$?
-  check "4589: $1 -> exit 5" "$rc" "5"
-  check "4589: $1 -> nothing written" "$(find "$ROOT16/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+  check "$1 -> exit 5" "$rc" "5"
+  check "$1 -> nothing written" "$(find "$ROOT16/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 }
 mkdir -p "$ROOT16"
 VPR=84
@@ -689,26 +672,26 @@ rm -f "$ROOT16/$VSCOPE/verdicts/K3/$KP-1-judge-K3.md"
 verdict "$ROOT16" K4 "**GO** for head \`$SHA\`."
 other_verdict "u/not-this-repo" K4
 rc=0; HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --contract yes --trust-reviewed K4 84 "$SHA" >/dev/null 2>&1 || rc=$?
-check "4589: own-bucket GO still satisfies it -> exit 0" "$rc" "0"
+check "own-bucket GO still satisfies it -> exit 0" "$rc" "0"
 rm -rf "$ROOT16/.locks"
 other_verdict "u/$VBUCKET" K5
 rc=0; out="$(USER_SLUG='../x' HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --contract yes --trust-reviewed K5 84 "$SHA" 2>&1)" || rc=$?
-check "4589: an unresolvable user slug fails closed -> exit 5" "$rc" "5"
-contains "4589: and says the scope cannot resolve" "$out" "cannot resolve this repo's <user>/<bucket> verdict scope"
+check "an unresolvable user slug fails closed -> exit 5" "$rc" "5"
+contains "and says the scope cannot resolve" "$out" "cannot resolve this repo's <user>/<bucket> verdict scope"
 
 # shellcheck disable=SC2031  # GO_TMP is assigned in testlib-go.sh; the subshell reads are not writes
 ROOT17="$GO_TMP/root17"; mkdir -p "$ROOT17"
 t17() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT17" bash "$SCRIPT" --contract yes --trust-reviewed "$2" "$3" "$SHA" 2>&1)" || rc=$?
-  check "4928: $1 -> exit 5" "$rc" "5"
-  contains "4928: $1 -> says why" "$out" "$4"
-  check "4928: $1 -> nothing written" "$(find "$ROOT17/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+  check "$1 -> exit 5" "$rc" "5"
+  contains "$1 -> says why" "$out" "$4"
+  check "$1 -> nothing written" "$(find "$ROOT17/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 }
 VPR=90; verdict "$ROOT17" L1 "**GO** for head \`$SHA\`."
 t17 "a GO naming another PR on the same head" L1 91 "names PR #90, not PR #91"
 rc=0; HANDOVER_DIR="$ROOT17" bash "$SCRIPT" --contract yes --trust-reviewed L1 90 "$SHA" >/dev/null 2>&1 || rc=$?
-check "4928: the same verdict satisfies its own PR -> exit 0" "$rc" "0"
+check "the same verdict satisfies its own PR -> exit 0" "$rc" "0"
 rm -rf "$ROOT17/.locks"
 mkdir -p "$ROOT17/$VSCOPE/verdicts/L2"
 # shellcheck disable=SC2016  # the backticks are the verdict line literal text
@@ -728,8 +711,8 @@ mkdir -p "$ROOT18"
 t18() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT18" bash "$SCRIPT" --contract yes --trust-reviewed "$2" 95 "$SHA" 2>&1)" || rc=$?
-  check "4984: $1 -> exit 5" "$rc" "5"
-  check "4984: $1 -> nothing written" "$(find "$ROOT18/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+  check "$1 -> exit 5" "$rc" "5"
+  check "$1 -> nothing written" "$(find "$ROOT18/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 }
 VPR=95
 VSIGN=0 verdict "$ROOT18" M1 "**GO** for head \`$SHA\`."
@@ -742,16 +725,16 @@ VEXTRA=$'\ndelta-scope: test-only\ndelta-from: 0123456789abcdef0123456789abcdef0
 t18 "a signed scope-round record is not merge trust" M3
 verdict "$ROOT18" M4 "**GO** for head \`$SHA\`."
 rc=0; HANDOVER_DIR="$ROOT18" bash "$SCRIPT" --contract yes --trust-reviewed M4 95 "$SHA" >/dev/null 2>&1 || rc=$?
-check "4984: a signed GO still satisfies --trust-reviewed -> exit 0" "$rc" "0"
+check "a signed GO still satisfies --trust-reviewed -> exit 0" "$rc" "0"
 VPR=
 
 ROOT19="$GO_TMP/root19"; mkdir -p "$ROOT19"
 t19() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT19" bash "$SCRIPT" --contract yes --trust-reviewed "$2" 96 "$SHA" 2>&1)" || rc=$?
-  check "4984: $1 -> exit 5" "$rc" "5"
-  contains "4984: $1 -> says why" "$out" "cannot be read whole"
-  check "4984: $1 -> nothing written" "$(find "$ROOT19/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+  check "$1 -> exit 5" "$rc" "5"
+  contains "$1 -> says why" "$out" "cannot be read whole"
+  check "$1 -> nothing written" "$(find "$ROOT19/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 }
 VPR=96
 verdict "$ROOT19" N1 "**GO** for head \`$SHA\`."
@@ -772,25 +755,25 @@ VPR=
 
 ROOT20="$GO_TMP/root20"; mkdir -p "$ROOT20"
 rc=0; out="$(HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red 37964772913 97 "$SHA" 2>&1)" || rc=$?
-check "5134: --fix-main-red writes -> exit 0" "$rc" "0"
-check "5134: prints the fix-GO path" "$out" "$ROOT20/.locks/go/fix-main-red.97.$SHA.37964772913"
+check "--fix-main-red writes -> exit 0" "$rc" "0"
+check "prints the fix-GO path" "$out" "$ROOT20/.locks/go/fix-main-red.97.$SHA.37964772913"
 F20="$ROOT20/.locks/go/fix-main-red.97.$SHA.37964772913"
-contains "5134: names the red run" "$(cat "$F20" 2>/dev/null)" "fix-main-red-run=37964772913"
-contains "5134: carries head=" "$(cat "$F20" 2>/dev/null)" "head=$SHA"
-check "5134: no ordinary GO is written beside it" "$(compgen -G "$ROOT20/.locks/go/97.*" | wc -l | tr -d ' ')" "0"
+contains "names the red run" "$(cat "$F20" 2>/dev/null)" "fix-main-red-run=37964772913"
+contains "carries head=" "$(cat "$F20" 2>/dev/null)" "head=$SHA"
+check "no ordinary GO is written beside it" "$(compgen -G "$ROOT20/.locks/go/97.*" | wc -l | tr -d ' ')" "0"
 fx_rc() { bash -c '. "$1"; go_fixred_gate 97 "$2" "$3" o/r "$4"' _ "$HERE/../../lib/go-gate.sh" "$SHA" "$ROOT20" "$1" >/dev/null 2>&1; echo $?; }
-check "5134: the gate accepts it for the red run" "$(fx_rc 37964772913)" "0"
-check "5134: the gate refuses it for another run" "$(fx_rc 37964772914)" "2"
+check "the gate accepts it for the red run" "$(fx_rc 37964772913)" "0"
+check "the gate refuses it for another run" "$(fx_rc 37964772914)" "2"
 for bad in "abc" "0123" "-1" "" "1 2"; do
   rc=0; HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red "$bad" 97 "$SHA" >/dev/null 2>&1 || rc=$?
-  check "5134: run id '$bad' -> exit 2" "$rc" "2"
+  check "run id '$bad' -> exit 2" "$rc" "2"
 done
 rc=0; HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red 37964772913 --trust-reviewed J1 97 "$SHA" >/dev/null 2>&1 || rc=$?
-check "5134: --fix-main-red with --trust-reviewed -> exit 2" "$rc" "2"
+check "--fix-main-red with --trust-reviewed -> exit 2" "$rc" "2"
 ROOT20B="$GO_TMP/root20b"; mkdir -p "$ROOT20B"
 rc=0; HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$ROOT20B" _as_claude bash "$SCRIPT" --fix-main-red 37964772913 97 "$SHA" >/dev/null 2>&1 || rc=$?
-check "5134: a chief-spawned worker cannot write a fix-GO -> exit 3" "$rc" "3"
-check "5134: nothing written by the refused worker" "$(find "$ROOT20B" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "a chief-spawned worker cannot write a fix-GO -> exit 3" "$rc" "3"
+check "nothing written by the refused worker" "$(find "$ROOT20B" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 ROOT21="${ROOT%/*}/root21"; mkdir -p "$ROOT21"
 TP21_ORIGIN="${ROOT%/*}/tp21-origin.git"; TP21_ANCHOR="${ROOT%/*}/tp21-anchor"
@@ -809,19 +792,19 @@ git -C "$TP21_ORIGIN" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TP21_ANCHOR"
 for shape in scripts/lib/fixtures/anything.txt scripts/lib/env-alias.sh; do
   rc=0; out="$(READY_STUB_TRUST_FILE="$shape" HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --contract yes 85 "$SHA" 2>&1)" || rc=$?
-  check    "6033: plain GO on $shape -> exit 8" "$rc" "8"
-  contains "6033: $shape refusal names the judge route" "$out" "go.sh --trust-reviewed <judge qid>"
-  check    "6033: $shape refusal -> nothing written" "$(find "$ROOT21" -type f | wc -l | tr -d ' ')" "0"
+  check    "plain GO on $shape -> exit 8" "$rc" "8"
+  contains "$shape refusal names the judge route" "$out" "go.sh --trust-reviewed <judge qid>"
+  check    "$shape refusal -> nothing written" "$(find "$ROOT21" -type f | wc -l | tr -d ' ')" "0"
 done
 VPR=85 verdict "$ROOT21" T1 "**GO** for head \`$SHA\`."
 rc=0; READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --contract yes --trust-reviewed T1 85 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "6033: --trust-reviewed GO on a trust path -> exit 0" "$rc" "0"
-contains "6033: --trust-reviewed GO is written and signed" "$(cat "$ROOT21/.locks/go/85.$SHA" 2>/dev/null)" "trust-reviewed=T1"
+check    "--trust-reviewed GO on a trust path -> exit 0" "$rc" "0"
+contains "--trust-reviewed GO is written and signed" "$(cat "$ROOT21/.locks/go/85.$SHA" 2>/dev/null)" "trust-reviewed=T1"
 rc=0; READY_STUB_TRUST_FILE=docs/a.md HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --contract yes 86 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "6033: plain GO on a non-trust diff -> exit 0" "$rc" "0"
+check    "plain GO on a non-trust diff -> exit 0" "$rc" "0"
 rc=0; out="$(READY_STUB_TRUST_LIST_FAIL=1 HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --contract yes 87 "$SHA" 2>&1)" || rc=$?
-check    "6033: unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
-check    "6033: unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
+check    "unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
+check    "unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
 unset READY_CHECK_ANCHOR
 
 ROOT22="$GO_TMP/root22"; mkdir -p "$ROOT22"
@@ -895,28 +878,28 @@ check "22: repeated --provider -> exit 2" "$rc" "2"
 
 averdict u/acme--widget W1 "repo: acme/widget"
 rc=0; out="$(a23 --repo acme/widget --trust-reviewed W1 88 "$SHA" 2>&1)" || rc=$?
-check    "7392 R3: adopted repo trust-reviewed GO -> exit 0" "$rc" "0"
+check    "R3: adopted repo trust-reviewed GO -> exit 0" "$rc" "0"
 GO23="$ROOT23/.locks/go/88.$SHA"
-contains "7392 R3: the GO carries the judge's qid" "$(cat "$GO23" 2>/dev/null)" "trust-reviewed=W1"
+contains "R3: the GO carries the judge's qid" "$(cat "$GO23" 2>/dev/null)" "trust-reviewed=W1"
 rc=0; out=$(go_trust_gate 88 "$SHA" "$ROOT23" acme/widget) || rc=$?
-check    "7392 R3: go_trust_gate accepts it for acme/widget" "$rc:$out" "0:W1"
+check    "R3: go_trust_gate accepts it for acme/widget" "$rc:$out" "0:W1"
 rc=0; go_trust_gate 88 "$SHA" "$ROOT23" o/r >/dev/null || rc=$?
-check    "7392 R3: the GO signs acme/widget, not the harness repo" "$rc" "2"
+check    "R3: the GO signs acme/widget, not the harness repo" "$rc" "2"
 REC23="$ROOT23/u/acme--widget/verdicts/go-pr-88/chief-go-$SHA.md"
-contains "7392 R3: the persisted GO record names the repo" "$(cat "$REC23" 2>/dev/null)" "repo: acme/widget"
+contains "R3: the persisted GO record names the repo" "$(cat "$REC23" 2>/dev/null)" "repo: acme/widget"
 rm -f "$GO23"
 rc=0; a23 --repo acme/widget 88 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "7392 R4: --repo without --trust-reviewed -> exit 2" "$rc" "2"
+check    "R4: --repo without --trust-reviewed -> exit 2" "$rc" "2"
 mkdir -p "$ROOT23/.locks/go"
 { printf 'pr=88\nhead=%s\nby=t\nat=t\n' "$SHA"; printf 'mac=%s\n' "$(go_mac 88 "$SHA" acme/widget "")"; } > "$GO23"
 rc=0; out=$(go_trust_gate 88 "$SHA" "$ROOT23" acme/widget) || rc=$?
-check    "7392 R4: a plain GO for the adopted PR fails the trust gate" "$rc" "2"
+check    "R4: a plain GO for the adopted PR fails the trust gate" "$rc" "2"
 rm -f "$GO23"
 t23() {
   local label="$1" want="$2" rc=0; shift 2
   a23 "$@" >/dev/null 2>&1 || rc=$?
-  check "7392: $label -> exit $want" "$rc" "$want"
-  check "7392: $label -> no GO written" "$(test -e "$GO23" && echo yes || echo no)" "no"
+  check "$label -> exit $want" "$rc" "$want"
+  check "$label -> no GO written" "$(test -e "$GO23" && echo yes || echo no)" "no"
 }
 t23 "merge_allowed false" 6 --repo acme/off --trust-reviewed W1 88 "$SHA"
 t23 "a repo not on the list" 6 --repo acme/other --trust-reviewed W1 88 "$SHA"
@@ -947,14 +930,14 @@ averdict u/widget W5 "repo: acme/widget"
 t23 "a record in a bucket another owner's widget shares" 5 --repo acme/widget --trust-reviewed W5 88 "$SHA"
 averdict "$VSCOPE" W5 "repo: acme/$VBUCKET"
 rc=0; go_trust_verdict "$ROOT23" W5 "$SHA" "$HERE/../../.." 88 >/dev/null || rc=$?
-check    "7392: the harness lookup refuses an adopted repo's record" "$rc" "2"
+check    "the harness lookup refuses an adopted repo's record" "$rc" "2"
 
 printf '[{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main"}]\n' > "$A23_ADAPTERS"
 averdict u/acme--gadget G1 "repo: acme/gadget"
 rc=0; out="$(a23 --repo acme/gadget --trust-reviewed G1 88 "$SHA" 2>&1)" || rc=$?
-check    "7885: adapter trust GO from the adapter's bucket -> exit 0" "$rc" "0"
+check    "adapter trust GO from the adapter's bucket -> exit 0" "$rc" "0"
 rc=0; out=$(go_trust_gate 88 "$SHA" "$ROOT23" acme/gadget) || rc=$?
-check    "7885: go_trust_gate accepts the adapter GO for acme/gadget" "$rc:$out" "0:G1"
+check    "go_trust_gate accepts the adapter GO for acme/gadget" "$rc:$out" "0:G1"
 rm -f "$GO23"
 averdict "$VSCOPE" G2 "repo: acme/gadget"
 t23 "an adapter verdict in the harness bucket" 5 --repo acme/gadget --trust-reviewed G2 88 "$SHA"
@@ -964,8 +947,8 @@ t23 "an adapter record naming no repo" 5 --repo acme/gadget --trust-reviewed G3 
 PIN23='{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main","pin_branch":"pin-x"}'
 printf '[%s]\n' "$PIN23" > "$A23_ADAPTERS"
 rc=0; A23_BASE=pin-x a23 --repo acme/gadget --trust-reviewed G1 88 "$SHA" >/dev/null 2>&1 || rc=$?
-check    "11118: a PR on the pin branch -> exit 0" "$rc" "0"
-check    "11118: a PR on the pin branch writes the GO" "$(test -e "$GO23" && echo yes || echo no)" "yes"
+check    "a PR on the pin branch -> exit 0" "$rc" "0"
+check    "a PR on the pin branch writes the GO" "$(test -e "$GO23" && echo yes || echo no)" "yes"
 rm -f "$GO23"
 A23_BASE=main  t23 "pin_branch set, a PR on himmel_branch" 7 --repo acme/gadget --trust-reviewed G1 88 "$SHA"
 A23_BASE=other t23 "pin_branch set, a PR on another base" 7 --repo acme/gadget --trust-reviewed G1 88 "$SHA"
@@ -1005,23 +988,23 @@ go27() {
 }
 VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
-check "7637: a no-op verdict for a trust-path delta is refused (exit 10)" "$rc" "10"
-check "7637: ...and no GO file is written" "$([ -e "$ROOT27/.locks/go/91.$N27t" ] && echo yes || echo no)" "no"
+check "a no-op verdict for a trust-path delta is refused (exit 10)" "$rc" "10"
+check "...and no GO file is written" "$([ -e "$ROOT27/.locks/go/91.$N27t" ] && echo yes || echo no)" "no"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27d\`." "delta-noop-$N27d"
 rc=0; go27 "$N27d" || rc=$?
-check "7637: a no-op verdict for a none delta is accepted" "$rc" "0"
+check "a no-op verdict for a none delta is accepted" "$rc" "0"
 verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "$KP"-1-judge-q27-trust
 rc=0; go27 "$N27t" || rc=$?
-check "7637: a real judge GO beside the no-op carries the trust delta" "$rc" "0"
+check "a real judge GO beside the no-op carries the trust delta" "$rc" "0"
 rm -f "$ROOT27/.locks/go/91.$N27t" "$ROOT27/$VSCOPE/verdicts/q27/$KP-1-judge-q27-trust.md"
 VEXTRA=$'delta: no-op\ndelta-judged: nothex\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
-check "7637: a no-op naming no judged head is refused" "$rc" "10"
+check "a no-op naming no judged head is refused" "$rc" "10"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT q27 - forged\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 91\n' "$N27t" > "$ROOT27/$VSCOPE/verdicts/q27/forged-unsigned.md"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
-check "7637: an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
+check "an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
 VPR=
 
 a28rec() {
@@ -1052,18 +1035,18 @@ run28b() {
   ( cd "$him28b" && env HIMMEL_FORK_ROOTS="$roots" A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 "$@" 88 "$N27d" >/dev/null 2>&1 )
 }
 rc=0; run28b "$roots28b" || rc=$?
-check "9272: from the himmel checkout the fork checkout is found by its origin (exit 0)" "$rc" "0"
-check "9272: ...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
+check "from the himmel checkout the fork checkout is found by its origin (exit 0)" "$rc" "0"
+check "...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
 rc=0; run28b "$GO_TMP/no-such-root" || rc=$?
-check "9272: no fork checkout found -> exit 10" "$rc" "10"
-check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
+check "no fork checkout found -> exit 10" "$rc" "10"
+check "...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
 rc=0; run28b "$GO_TMP/no-such-root" --checkout "$fx27" || rc=$?
-check "9272: --checkout names the fork checkout (exit 0)" "$rc" "0"
+check "--checkout names the fork checkout (exit 0)" "$rc" "0"
 rc=0; run28b "$roots28b" --checkout "$GO_TMP/not-a-checkout" || rc=$?
-check "9272: --checkout that is not a git checkout -> exit 10" "$rc" "10"
-check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
+check "--checkout that is not a git checkout -> exit 10" "$rc" "10"
+check "...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
 rc=0; ( cd "$him28b" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --checkout "$fx27" --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1 ) || rc=$?
-check "9272: --checkout without --repo -> exit 2" "$rc" "2"
+check "--checkout without --repo -> exit 2" "$rc" "2"
 
 PJ_FIX="$GO_TMP/pj-fix"; mkdir -p "$PJ_FIX"
 cat > "$GO_TMP/bin/jira-pred" <<'STUB'
