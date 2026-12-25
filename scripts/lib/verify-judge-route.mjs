@@ -58,7 +58,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified', '--trust-change']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -77,7 +77,15 @@ function parseCli(argv) {
   if (opts['delta-verified'] && !SHA40.test(opts['delta-verified'])) {
     throw new RouteRefusal('invalid delta-verified anchor head');
   }
+  if (opts['trust-change'] && opts['trust-change'] !== 'true') {
+    throw new RouteRefusal('invalid trust-change verifier option');
+  }
   return { route, head, writer, opts };
+}
+
+function needsHigh(required, deep, asks, opts) {
+  return required >= deep && (opts['trust-change'] === 'true' ||
+    !asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust'));
 }
 
 function isFindingAsk(row) {
@@ -503,10 +511,11 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   if (effective < required) {
     throw new RouteRefusal(`effective model ${thread.model} (${effClass}) is below the required ${table.classes[required]} route class`);
   }
-  if (required >= deep && !DEEP_EFFORTS.has(effectiveEffort)) {
+  const high = needsHigh(required, deep, asks, opts);
+  if (high && !DEEP_EFFORTS.has(effectiveEffort)) {
     throw new RouteRefusal(`review effort ${effectiveEffort} is below the required high effort for ${table.classes[required]} judge routes`);
   }
-  if (required < deep && !STANDARD_EFFORTS.has(effectiveEffort)) {
+  if (!high && !STANDARD_EFFORTS.has(effectiveEffort)) {
     throw new RouteRefusal(`review effort ${effectiveEffort} is below the required medium effort for ${table.classes[required]} judge routes`);
   }
   if (/^antigravity/i.test(writerLaunch.lane) || /^(antigravity|gemini$)/i.test(thread.providerInstanceId)) {
@@ -562,7 +571,7 @@ function checkApiJudge(table, registry, rank, required, deep, asks, { provider, 
   if (effective < required) {
     throw new RouteRefusal(`effective model ${model} (${effClass}) is below the required ${table.classes[required]} route class`);
   }
-  if (!(required >= deep ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
+  if (!(needsHigh(required, deep, asks, opts) ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
     throw new RouteRefusal(`review effort ${effort} is below the effort ${table.classes[required]} judge routes require`);
   }
   return same;

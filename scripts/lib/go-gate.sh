@@ -942,8 +942,32 @@ go_legacy_native_claude_declared() {
     [[ $'\n'$3 != *$'\n''provider:'* ]]
 }
 
+go_change_protected() (
+    local LC_ALL=C dir="${1:-$2}" lib own pol="" names="" mb core own_slug dir_slug
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 0
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || exit 0
+    own=$(cd "$lib/../.." && pwd -P) || exit 0
+    own_slug=$(go_origin_slug "$own" --qualified) || exit 0
+    dir_slug=$(go_origin_slug "$dir" --qualified) || exit 0
+    [ -n "$own_slug" ] && [ "$own_slug" = "$dir_slug" ] || exit 0
+    pol=$(go_trust_policy "$dir") || exit 0
+    trap 'rm -f "$pol" "$names"' EXIT
+    mb=$(git_clean -C "$dir" merge-base refs/remotes/origin/main "$3" 2>/dev/null) || exit 0
+    names=$(mktemp -t go-change.XXXXXX) || exit 0
+    git_clean -C "$dir" diff -z --name-only --no-renames "$mb" "$3" -- > "$names" 2>/dev/null || exit 0
+    [ -s "$names" ] || exit 0
+    core=$(git_clean -C "$dir" show refs/remotes/origin/main:scripts/ci/core-paths.txt 2>/dev/null) || exit 0
+    core=$(grep -vE '^[[:space:]]*(#|$)' <<< "$core")
+    [ -n "$core" ] || exit 0
+    printf '%s\n' "$core" '^scripts/guardrails/' '(^|/)hooks/' >> "$pol" || exit 0
+    grep -zqE -f "$pol" "$names"
+    [ "$?" -ne 1 ] || exit 1
+    exit 0
+)
+
 go_check_verdict_route() {
-    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
+    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
@@ -994,9 +1018,13 @@ go_check_verdict_route() {
         vargs+=(--repo "$origin")
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
+    if [ "${8:-}" = protected ] || go_change_protected "${6:-}" "$2" "$3"; then
+        protected=protected
+        vargs+=(--trust-change true)
+    fi
     delta_why=""
     if [ -n "${6:-}" ] && [ "${7:-}" != full-floor ]; then
-        if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
+        if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}" "$protected"); then
             vargs+=(--delta-verified "$delta_j")
         else
             delta_why=$delta_j
@@ -1039,7 +1067,7 @@ go_trust_policy() (
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_delta_anchor_ok() (
-    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}"
+    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}" inherited="${6:-}"
     local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
     local -a vfiles=()
     local sdir="" nsnap=0
@@ -1099,7 +1127,7 @@ go_delta_anchor_ok() (
         rpr=$(printf '%s\n' "$rhdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
         [ -n "$pr" ] && [ "$rpr" = "$pr" ] || continue
         rroute=$(go_verdict_route_id "$rsnap") && [ "$rroute" != none ] || continue
-        if ! rwhy=$(GO_DELTA_DEPTH=$((depth + 1)) go_check_verdict_route "$rsnap" "$anchor" "$j" "$q" "$amode" "$checkout" 2>&1); then
+        if ! rwhy=$(GO_DELTA_DEPTH=$((depth + 1)) go_check_verdict_route "$rsnap" "$anchor" "$j" "$q" "$amode" "$checkout" "" "$inherited" 2>&1); then
             case "$rwhy" in *'anchor recursion past 8'*) deep=1 ;; esac
             continue
         fi
@@ -1469,7 +1497,8 @@ go_cf_manifest() {
 go_cf_noop_root() (
     local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
     local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
-    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj
+    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj inherited=""
+    ! go_change_protected "$checkout" "$anchor" "$ghead" || inherited=protected
     case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
     if ! scope=$(go_verdict_scope "$anchor" ""); then
         printf 'cannot resolve the verdict scope\n'
@@ -1537,7 +1566,7 @@ go_cf_noop_root() (
         elif [ "$cpr" != "$pr" ]; then why='root names another PR'
         elif ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$cname"; then why='root carries no valid mac'
         else
-            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout"); then
+            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout" "" "$inherited"); then
                 why=""
             else
                 why="root fails the cross-family check: ${why:-the route verifier refused without a reason}"
