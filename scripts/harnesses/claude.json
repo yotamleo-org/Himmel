@@ -15,6 +15,7 @@
   "event_map": {
     "PreToolUse": "PreToolUse",
     "PostToolUse": "PostToolUse",
+    "PostToolUseFailure": "PostToolUseFailure",
     "UserPromptSubmit": "UserPromptSubmit",
     "SessionStart": "SessionStart",
     "Stop": "Stop",

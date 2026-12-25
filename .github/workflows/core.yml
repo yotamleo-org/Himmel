@@ -6,6 +6,10 @@ on:
       - 'core/**'
       - '.github/workflows/core.yml'
       - 'scripts/himmel/test-core-version.sh'
+      - 'scripts/himmel/test-config-sdk-resolve.sh'
+      - 'scripts/lib/policy.mjs'
+      - 'scripts/lib/policy-home.cjs'
+      - 'scripts/hooks/lib/harness-tool-map.json'
       - 'scripts/guardrails/guards.json'
   push:
     tags: ['core/v*']
@@ -63,6 +67,14 @@ jobs:
 
       - name: test-core-version
         run: bash scripts/himmel/test-core-version.sh
+
+      - name: Go and Node give the same config answers
+        run: |
+          rc=0
+          out=$(bash scripts/himmel/test-config-sdk-resolve.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          # the suite ends with 0 when it skips
+          if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
   build:
     needs: test
