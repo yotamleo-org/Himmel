@@ -216,7 +216,7 @@ const LINES = [['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5'], ['PROJ-32', 'Ol
 const workData = (s) => s.rows('work').map((r) => [r.body.src, r.state, r.body.pieces, r.body.main, r.body.end, r.body.proof, r.body.why]);
 
 test('the pieces of an audit become rows once each, without the ones let go, and a line that leaves the audit stays', () => {
-  const s = audited([], ...LINES);
+  const s = audited([piece('L1')], ...LINES);
   assert.deepEqual(s.rows('piece').map((r) => [r.body.audit, r.body.key, r.body.text, r.body.worth]), [[AUDIT, 'PROJ-31', 'Show a year', '5'], [AUDIT, 'made-up branch', 'Print labels', '2']]);
   assert.equal(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.count, '2');
   assert.match(s.run().stdout, /, 0 written/);
