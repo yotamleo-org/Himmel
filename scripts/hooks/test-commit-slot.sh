@@ -85,7 +85,11 @@ if command -v flock >/dev/null 2>&1; then
 
     printf '%s\n' '#!/usr/bin/env -S bash -e' 'false' 'echo passed' >.git/hooks/pre-commit || exit 2
     bash "$here/install-commit-slots.sh" || bad "install into a hook with -e failed"
-    timeout 20 .git/hooks/pre-commit >/dev/null 2>&1 && bad "the slot lost the -e of the hook's first line"
+    out="$(timeout 20 .git/hooks/pre-commit 2>&1)"
+    rc=$?
+    if [ "$rc" -ne 1 ] || [[ "$out" == *passed* ]]; then
+        bad "the slot lost the -e of the hook's first line (rc $rc, got '$out')"
+    fi
 fi
 
 printf '%s\n' '#!/usr/bin/env python3' 'print()' >.git/hooks/pre-commit || exit 2
