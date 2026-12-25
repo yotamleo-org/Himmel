@@ -21,7 +21,7 @@ for lib in "$src"/lib/*.sh; do
   ln -s "$lib" "$w/lib/${lib##*/}" || fail "link lib"
 done
 printf '. %q\n' "$src/lib/gh-read.sh" > "$w/lib/gh-read.sh"
-printf '_ghr_fetch() {\n  printf "end"\n}\n' >> "$w/lib/gh-read.sh"
+printf '_ghr_fetch() {\n  printf "r1\\nr2\\nend"\n}\n' >> "$w/lib/gh-read.sh"
 
 real_bash=$(command -v bash) || fail "no bash"
 for tool in bash sh jq tr dirname git stat awk date mkdir rm cat cp mv mktemp head tail chmod basename grep cut sed sort uniq wc env touch uname id ls find sleep; do
