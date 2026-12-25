@@ -3093,6 +3093,31 @@ if [ "$(cat "$LAST_GH_LOG")" = "$GO_B_GHLOG" ]; then pass; else fail "2919-b/d: 
 HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "2919-d2: HIMMEL_CONSOLE_LEG=0, no GO → merged"
 
+himmel_anchor() { : > "$1/scripts/handover/chief-kit/go.sh"; }
+AD_REPO="$MOG_SUITE_TMP/ad-repo"; git init -q "$AD_REPO"
+rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-a: himmel clone, no marker, no GO → exit 17"
+assert_err_has "12089-a: stderr says every caller needs a GO" "every caller needs a GO here"
+assert_audit_has "12089-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go"
+no_merge_call "12089-a: no merge call"
+MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-b: the anchor's origin cannot be read, so himmel cannot be ruled out → exit 17"
+no_merge_call "12089-b: no merge call"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/Owner/Repo.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-c: the origin differs from the PR's repository in case only → exit 17"
+no_merge_call "12089-c: no merge call"
+go_write "$GO_ROOT" 77 "$GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-d: himmel clone, a valid GO on disk but not named → exit 17"
+assert_err_has "12089-d: stderr names the GO to pass" "a merge into the himmel clone needs --go $GO_ROOT/.locks/go/77.$GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-e: himmel clone, a valid GO → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+assert_merge_has "12089-e: merge pins the certified head" "--match-head-commit $GO_SHA"
+rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-f: a himmel anchor merging another repository needs no GO"
+
 mkdir -p "$GO_ROOT/.locks/go" "$GO_ROOT/consoles"
 VOICE_INBOX="$GO_ROOT/consoles/chief.md"
 VOICE_WORKER_MSG="$GO_ROOT/worker-message.txt"
