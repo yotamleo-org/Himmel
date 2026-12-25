@@ -220,7 +220,7 @@ for g in go-live:both oc1:trial oc4:both oc5:both; do
 done
 echo '{"opt_in":"flag","plan":"trial"}' >"$cr/state/runs/r1.json"
 closed_run() {
-    env HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" \
+    env HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" HIMMEL_BOAT_INPUTS="$cr" \
         bash "$HERE/boat-run.sh" "$@" </dev/null >"$WORK/out" 2>"$WORK/err"
     rc=$?
 }
