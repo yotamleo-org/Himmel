@@ -38,7 +38,7 @@ check() {
     [ "$rc" -eq 2 ] || bad="$bad selector-$1-exit-$rc"
     grep -qF 'FAST-LOCAL UNAVAILABLE (classifier: suite selection, impacted-selection.sh' <<< "$out" || bad="$bad selector-$1-unnamed"
     grep -qF 'at step: choosing the fast suites' <<< "$out" || bad="$bad selector-$1-no-step"
-    [ "$1" != 124 ] || grep -qF "over the time limit of 180s at merge base $base" <<< "$out" || bad="$bad selector-124-no-limit"
+    [ "$1" != 124 ] || grep -qF "over the time limit of 600s at merge base $base" <<< "$out" || bad="$bad selector-124-no-limit"
 }
 check 124
 check 1
