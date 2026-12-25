@@ -557,6 +557,8 @@ while IFS=$'\t' read -r label wdoc; do
     fi
     if [ "$mrc" -eq 0 ]; then
         alert "SILENT-WORKER-MERGE $label pr=$pr head=$head silent=${silent}m: the worker went silent after its GO; the chief's waiter merged it through merge-on-green.sh --go"
+    elif [ "$mrc" -eq 29 ]; then
+        alert "SILENT-WORKER-MERGE-OWED $label pr=$pr head=$head rc=29: the pull request is merged, but its owed lines are not recorded; re-run merge-on-green.sh on this station as its message says, do not merge by hand"
     else
         alert "SILENT-WORKER-MERGE-FAILED $label pr=$pr head=$head rc=$mrc: the worker went silent after its GO; merge-on-green.sh refused or failed, merge it by hand"
     fi

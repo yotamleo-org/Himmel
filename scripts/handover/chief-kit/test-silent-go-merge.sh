@@ -170,6 +170,9 @@ reset yes; go_file "$SHA"; echo 17 > "$STUB/merge.rc"; run
 check "(n10) a refused merge alerts with its rc" "1" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE-FAILED N9 pr=77 head=$SHA rc=17")"
 check "(n10) and the chief doc says so" "1" "$(n "$CD" "SILENT-WORKER-MERGE-FAILED N9")"
 
+reset yes; go_file "$SHA"; echo 29 > "$STUB/merge.rc"; run
+check "(n10b) exit 29 says merged with owed lines unrecorded, never merge by hand" "1/0" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE-OWED N9 pr=77 head=$SHA rc=29")/$(n "$STUB/pages" "merge it by hand")"
+
 reset yes; go_file "$SHA"; touch "$STUB/ps.fail"; run
 check "(n11) a failing process table: no merge" "0" "$(n "$STUB/merges")"
 check "(n11) it is held as alive" "1" "$(n "$STUB/pages" "reason=alive")"
