@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache or denial page record, and a clean fresh start (no record) still launches
 # verify: fix
-# mutate: scripts/t3/launch-preflight.sh::refuse B "BANK unreadable file=${CODEX_USAGE_CACHE:-$HOME/.himmel/cache/codex-bank.json} reason=\"$reason\"; the Codex bank cache exists but cannot be used: fix its permissions or delete it so the next probe rewrites it"
+# mutate: scripts/t3/launch-preflight.sh::the Codex bank cache exists but cannot be used
 # not-shown: a real operator bank cache or denial-acks directory and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
 set -u
 
