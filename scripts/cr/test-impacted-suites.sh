@@ -4233,6 +4233,15 @@ px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
 
+rm -rf "$px_memo"
+px_old=$(git -C "$PX" rev-parse "${px_range#*..}:scripts/lib/r1.sh")
+px_new=$(printf 'true\n' | git -C "$PX" hash-object -w --stdin)
+git -C "$PX" replace "$px_old" "$px_new" || fail "14067 cannot set up the replacement object"
+px_under=$(px_is "$px_range" --shell)
+px_off=$(export GIT_NO_REPLACE_OBJECTS=1; px_is "$px_range" --shell)
+git -C "$PX" replace -d "$px_old" >/dev/null || fail "14067 cannot remove the replacement object"
+if ! grepq "$px_under" -Fx scripts/test-r1.sh && grepq "$px_off" -Fx scripts/test-r1.sh; then pass "14067 a list kept under replacement objects is not served with them off"; else fail "14067 kept list crossed replacement settings: under=$px_under off=$px_off"; fi
+
 MT="$(fixture_mktemp_dir)" || exit 1
 (
     fixture_enter_git_init_dir "$MT" || exit 1
