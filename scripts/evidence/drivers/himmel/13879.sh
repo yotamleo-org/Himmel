@@ -47,7 +47,7 @@ echo "the merge's starter returned after $((SECONDS - started)) s"
 i=0
 while [ ! -s "$d/state/comment" ] && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.3; done
 if [ ! -s "$d/state/comment" ]; then
-    cat "$d/home/.himmel/state/done-check.out" 2>/dev/null # read-sink-ok: the log of the fixture check
+    find "$d/home" -name done-check.out -exec cat {} + # read-sink-ok: the log of the fixture check
     echo "EVIDENCE-CLAIM fails: no comment was posted"
     exit 1
 fi
