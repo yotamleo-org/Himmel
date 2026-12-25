@@ -209,7 +209,7 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     mkdir -p "$tmp/boundshim" "$tmp/slowshim" "$tmp/credshim"
     printf '#!/usr/bin/env bash\ncase " $* " in *"refs/heads/main:"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/hangshim/git"
     printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*"refs/heads/main:"*) %s 1 ;; *" fetch "*"refs/pull/"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/slowshim/git"
-    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) echo "fatal: unable to access https://u:pw@hidden/tail@h.invalid/x" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$PW_REAL_GIT" > "$tmp/credshim/git"
+    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) [ -e %q ] || { : > %q; echo "fatal: first fault" >&2; exit 128; }; echo "fatal: unable to access https://u:pw@hidden/tail@h.invalid/x" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$tmp/credshim.seen" "$tmp/credshim.seen" "$PW_REAL_GIT" > "$tmp/credshim/git"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %s "$@"\n' "$tmp/bounds.log" "$pw_real_timeout" > "$tmp/boundshim/timeout"
     printf '#!/usr/bin/env bash\n' > "$tmp/fetchshim/sleep"
     chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git" "$tmp/slowshim/git" "$tmp/credshim/git" "$tmp/boundshim/timeout"
@@ -228,7 +228,7 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     contains "13745 a lock released after the first try: the fetch is tried again and passes" "$out" "[PASS] 17b. modified-script wiring"
     notcontains "13745 a released lock leaves no fetch failure" "$out" "cannot fetch"
     pw_lock
-    printf "#!/usr/bin/env bash\necho \"\$1\" >> %q\n" "$tmp/pauses.log" > "$tmp/fetchshim/sleep"
+    printf "#!/usr/bin/env bash\ncase \"\$1\" in 1|2) echo \"\$1\" >> %q ;; *) exec %q \"\$@\" ;; esac\n" "$tmp/pauses.log" "$pw_real_sleep" > "$tmp/fetchshim/sleep"
     : > "$tmp/pauses.log"
     PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
     contains "13745 a lock held for good FAILs with git's own words" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch origin/main: error: cannot lock ref"
@@ -243,13 +243,16 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     check "13745 the first try of the first fetch gets the whole 25 s" "$(grep -m1 ' git fetch ' "$tmp/bounds.log" | cut -d' ' -f1-3)" "-k 5 25"
     pw_plain; pw_pr
     : > "$tmp/bounds.log"
-    PATH="$tmp/boundshim:$tmp/slowshim:$PATH" READY_CHECK_FETCH_LIMIT=3 STUB_BODY="$COV" pw_run full
-    contains "13745 a head that never answers after a slow main FAILs as timed out" "$out" "cannot fetch PR head $PW_HEAD: timed out, limit 3 s"
-    check "13745 the head's fetch gets only what main's left" "$(grep ' git fetch .*refs/pull/' "$tmp/bounds.log" | head -n1 | cut -d' ' -f3 | grep -cx '[12]')" "1"
+    PATH="$tmp/boundshim:$tmp/slowshim:$PATH" READY_CHECK_FETCH_LIMIT=8 STUB_BODY="$COV" pw_run full
+    contains "13745 a head that never answers after a slow main FAILs as timed out" "$out" "cannot fetch PR head $PW_HEAD: timed out, limit 8 s"
+    check "13745 the head's fetch gets only what main left" "$(grep ' git fetch .*refs/pull/' "$tmp/bounds.log" | head -n1 | cut -d' ' -f3 | grep -cx '[1-7]')" "1"
     pw_plain; pw_pr
-    PATH="$tmp/credshim:$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
+    : > "$tmp/bounds.log"
+    PATH="$tmp/boundshim:$tmp/credshim:$tmp/fetchshim:$PATH" READY_CHECK_FETCH_LIMIT=99 STUB_BODY="$COV" pw_run full
     contains "13745 a password in an address is left out" "$out" "https://h.invalid/x"
     notcontains "13745 no part of that password is printed" "$out" "hidden"
+    contains "13745 two different failures are both shown" "$out" "first try: fatal: first fault"
+    check "13745 the test setting cannot raise the limit" "$(grep -m1 ' git fetch ' "$tmp/bounds.log" | cut -d' ' -f1-3)" "-k 5 25"
 else
     echo "SKIP - 13745 fetch rows: no timeout binary"
 fi
