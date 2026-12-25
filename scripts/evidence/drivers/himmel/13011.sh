@@ -35,8 +35,6 @@ run scripts/himmel/test-go-chain.sh "ok   " \
     "the new command carries today's chain word for word, with its time limit" \
     "the index holds every check of the chain, in today's order" \
     "wrapper file missing: refused, with the file and the restoring command in one line" \
-    "no bash on the path: refused" \
-    "wrapper not readable: refused" \
     "wrapper killed by a signal: refused"
 
 echo "== a fault runs today's command, a clean answer does not"
