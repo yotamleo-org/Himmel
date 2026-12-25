@@ -807,9 +807,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
       const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
-      const content = weakEtag(url, steady + base);
-      let last = changed.get(url.search);
-      if (last?.content !== content) last = remember(changed, url.search, { content, at: generatedAt });
+      const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
+      let last = changed.get(shown);
+      if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
       const etag = weakEtag(url, steady + base + last.at);
       const res = cached(req, etag, () => JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base }));
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));

@@ -267,6 +267,15 @@ test("13885: a list that is missing, not read or old never reads as good news", 
   }
 });
 
+test("13885: a database that can no longer be read gives no all-clear from what was read before", () => {
+  const lost = "The list of open work could not be read again just now, so this is how it was before.";
+  const calm = withWork({ dropped: [], faster: [] }), busy = withWork({});
+  for (const m of [calm, busy]) m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
+  expect(nowWords(calm, NOW).stuck).toBe(`${lost} Nothing was stuck then.`);
+  expect(nowWords(calm, NOW).now).toStartWith(`${lost} 1 piece of work is being done`);
+  expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 1 piece of work yet.`);
+});
+
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
   const text = (work: object) => {
     const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;

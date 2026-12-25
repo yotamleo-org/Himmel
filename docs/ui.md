@@ -282,7 +282,7 @@ number that depends on it, and asks again after two seconds.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
-missing or that has hidden characters gets none, and says why. The bar counts only the points under a heading that
+missing, that has hidden characters or that holds a masked secret gets none, and says why. The bar counts only the points under a heading that
 starts with "Now". Without that list it holds one card for each item that is ready for you: an operator row of the owed
 ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
 else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the

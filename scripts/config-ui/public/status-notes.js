@@ -189,7 +189,7 @@ export function needsLine(needs) {
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
 
-const HIDDEN = /(?![\n\t])[\p{C}\p{Zl}\p{Zp}]/gu;
+const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}]/gu, MASKED = "\u2039redacted\u203a";
 /** Only a whole line that shows every character it has can be copied. */
 function uncopied(command, why) {
   const line = make("div"), shown = command.replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
@@ -216,6 +216,7 @@ function stepCard(ask, owed) {
     if (i % 2) {
       const command = words.replaceAll("\u2424", "\n");
       if (i === all.length - 1) return card.append(...uncopied(command, "The end of this line is missing here, so do not run it. The whole line is in your own list."));
+      if (command.includes(MASKED)) return card.append(...uncopied(command, "A secret is hidden in this line, so do not run it as it is. The whole line is in your own list."));
       if (command.search(HIDDEN) >= 0) return card.append(...uncopied(command, "This line has hidden characters, shown here by their codes, so do not run it as it is."));
       return card.append(commandLine(command));
     }

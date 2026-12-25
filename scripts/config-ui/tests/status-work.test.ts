@@ -12,7 +12,13 @@ const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
 test("without a list in the database there is no work to show, not an empty list", () => {
   expect(workOf([], [], asIs, NOW)).toBeNull();
+  expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
   expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, dropped: [], running: [], waiting: [], faster: [], merged: [] });
+});
+
+test("a row that somebody wrote without any copied list is shown all the same", () => {
+  const w = workOf([row("free", "open", { who: "" }), row("a", "claimed", {}, "thread-9")], [], asIs, NOW)!;
+  expect([w.lists, ids(w.dropped), ids(w.running)]).toEqual([{}, ["free"], ["a"]]);
 });
 
 test("each open piece is in one of dropped, running and waiting, silent ones first, then by the longest silence", () => {

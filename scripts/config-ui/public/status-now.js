@@ -37,13 +37,14 @@ const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
 
 export function nowWords(m, now = Date.now()) {
   const { work, asks } = m, listed = hasList(work, "ledger"), noList = !listed && `${NAMES.ledger} cannot be read here.`;
+  const lost = !noList && m.sources.db.state === "error" && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
   const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   const { running, waiting, merged, dropped, faster } = work, silent = dropped.filter((r) => r.why === "silent").length, nobody = dropped.length - silent;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
   const first = faster.find((r) => r.state === "running");
   return {
     now: sentences([
-      noList,
+      noList || lost,
       (listed || running.length + waiting.length > 0) && `${pieces(running.length)} ${isAre(running.length)} being done, and ${fmt(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for something.`,
       first && `First in line: ${first.text}.`,
       merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : readToday(m, now) ? "Nothing was merged today yet." : canRead(m) ? "What was merged today is not known: the list was last read before today." : "What was merged today cannot be read here.",
@@ -53,8 +54,9 @@ export function nowWords(m, now = Date.now()) {
       later && `${fmt(later)} more can wait: steps that come later and questions.`,
       unread,
     ]),
-    stuck: dropped.length || noList ? sentences([
-      noList,
+    stuck: dropped.length || noList || lost ? sentences([
+      noList || lost,
+      lost && !dropped.length && "Nothing was stuck then.",
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
     ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
