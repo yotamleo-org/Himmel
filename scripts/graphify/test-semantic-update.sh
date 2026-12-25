@@ -1165,6 +1165,8 @@ out=$(GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t70 --corpus-root "$C70" --co
 grep -q 'claude-shim-rc' "$WS/calls.log" && fail "T72 the replay shim missed an answer: $(cat "$WS/calls.log")" || pass "T72 every chunk prompt was answered from the batch"
 [[ "$out" == *"semantic-update: replay answered 1 chunk(s) by full prompt hash and 0 by chunk-body key"* ]] \
   && pass "T72 the run log says how many chunks matched by full hash and by chunk-body key" || fail "T72 replay match line: $out"
+[ "$(lastrun "$C70" replay_body_matches)" = "0" ] \
+  && pass "T72 the run row records 0 body-key matches" || fail "T72 replay_body_matches: $(tail -1 "$C70/graphify-out/semantic-runs.jsonl")"
 
 echo "T72c: a batch recorded under one set of graphify instructions is replayed under another and still answers, counted as a chunk-body match"
 BOUND72C='Now extract the knowledge graph from the following source file(s) and output ONLY the JSON object described above. No prose, no preamble, no markdown fences.'
@@ -1177,6 +1179,8 @@ out=$(GRAPHIFY_STUB_PROMPT="NEW INSTRUCTIONS, reworded\\n\\n$BOUND72C\\n\\n$CHUN
   && pass "T72c the changed instructions still got their answer from the batch" || fail "T72c (rc=$rc): $out / $(cat "$WS/calls.log")"
 [[ "$out" == *"semantic-update: replay answered 0 chunk(s) by full prompt hash and 1 by chunk-body key"* ]] \
   && pass "T72c the run log counts the chunk as a chunk-body match" || fail "T72c replay match line: $out"
+[ "$(lastrun "$C72C" replay_body_matches)" = "1" ] \
+  && pass "T72c the run row records 1 body-key match" || fail "T72c replay_body_matches: $(tail -1 "$C72C/graphify-out/semantic-runs.jsonl")"
 
 echo "T72b: the opt-in does not reach a batch, so a batch keeps semantic-r1 with the knob set"
 C72B="$WS/c72b"; new_corpus "$C72B"; batch_reset
@@ -1192,6 +1196,20 @@ GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73 --corpus-root "$C73" --corpus-c
 echo ended > "$WS/batch-status"
 out=$(BATCH_STUB_DROP=1 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73 --corpus-root "$C73" --corpus-class himmel-code --backend claude-api); rc=$?
 grep -q 'claude-shim-rc=1' "$WS/calls.log" && pass "T73 the replay shim exited 1 on the unanswered prompt" || fail "T73 (rc=$rc): $(cat "$WS/calls.log")"
+
+echo "T73b: a pending batch that misses every chunk at replay is moved aside, makes no paid call, and leaves the next fire behind the paid-run gates"
+C73B="$WS/c73b"; new_corpus "$C73B"; batch_reset
+GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api >/dev/null
+echo ended > "$WS/batch-status"; : > "$WS/calls.log"
+out=$(BATCH_STUB_DROP=1 GRAPHIFY_STUB_DROP_FAILED=1 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api); rc=$?
+[ "$rc" -ne 0 ] && [ ! -e "$C73B/graphify-out/semantic-batch" ] && compgen -G "$C73B/graphify-out/semantic-batch-retired-*" >/dev/null \
+  && [[ "$out" == *"semantic-batch-retired-"* ]] && [[ "$out" == *"missed every chunk"* ]] \
+  && pass "T73b total replay miss retired the pending batch aside and printed why" || fail "T73b (rc=$rc): $(ls "$C73B/graphify-out") $out"
+[ "$(grep -c '^submit' "$WS/batch.log")" -eq 1 ] && ! grep -q '^lane ' "$WS/calls.log" \
+  && pass "T73b retiring the missed batch made no paid call or resubmit" || fail "T73b paid calls: $(cat "$WS/batch.log") / $(cat "$WS/calls.log")"
+out2=$(env HIMMEL_API_LANE=off HIMMEL_API_ACCOUNT=A PATH="$WS/bin:$PATH" bash "$SCRIPT" --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api 2>&1); rc2=$?
+[ "$rc2" -eq 2 ] && [[ "$out2" == *"API lane is off"* ]] && [ "$(grep -c '^submit' "$WS/batch.log")" -eq 1 ] \
+  && pass "T73b the next fire still hits the paid-run gates with no pending batch" || fail "T73b next fire (rc=$rc2): $out2"
 
 echo "T74: auto routing rotates to the other account on a credit-exhausted answer (decision 229)"
 C74="$REPO/c74"; new_corpus "$C74"; batch_reset

@@ -1,1 +1,2 @@
-{"type":"assistant","message":{"content":[{"type":"tool_use","id":"h1","name":"Bash","input":{"command":"bash scripts/graphify/worker-graph.sh query x"}},{"type":"tool_use","id":"h2","name":"Bash","input":{"command":"qmd query y"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"h0","name":"Read","input":{"file_path":"a.txt"}},{"type":"tool_use","id":"h1","name":"Bash","input":{"command":"bash scripts/graphify/worker-graph.sh query x"}},{"type":"tool_use","id":"h2","name":"Bash","input":{"command":"qmd query y"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"h0","content":"ok"}]}}

@@ -46,8 +46,8 @@ QOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" 2>&1)"
 QRC=$?
 check "the qmd fixtures report exits 0 and prints a graph and a qmd table" '[ "$QRC" = 0 ] && grep -q "^== graph ==" <<<"$QOUT" && grep -q "^== qmd ==" <<<"$QOUT"'
 qcells() { s="$1"; r="$2"; k="$3"; shift 3; out=""; for c in "$@"; do out="$out/$(OUT="$QOUT" SEC=qmd ROLE="$r" cell "$s" claude "$k" "$c")"; done; echo "${out#/}"; }
-check "the console journal (name ends in -chief): 4 calls, 1 shell search, 1 mcp search (plugin name), 1 shell status, 1 mcp get, 2 wrapper" '[ "$(qcells all console main calls search_shell search_mcp other_shell other_mcp wrapper)" = 4/1/1/1/1/2 ]'
-check "the leg journal (HIMMEL-<key>-N<n>): a bare qmd query that failed and an env-prefixed sh qmd-bounded.sh search: 2 searches, 1 bare 1 failed, 1 wrapper" '[ "$(qcells all leg main search_shell bare bare_fail wrapper)" = 2/1/1/1 ]'
+check "the console journal (name ends in -chief): 4 calls, 1 shell search, 1 mcp search (plugin name), 1 shell status, 1 mcp get, 2 wrapper, 0 wrapper_fail" '[ "$(qcells all console main calls search_shell search_mcp other_shell other_mcp wrapper wrapper_fail)" = 4/1/1/1/1/2/0 ]'
+check "the leg journal (HIMMEL-<key>-N<n>): a bare qmd query that failed and a failed env-prefixed sh qmd-bounded.sh search: 2 searches, 1 bare 1 failed, 1 wrapper 1 failed" '[ "$(qcells all leg main search_shell bare bare_fail wrapper wrapper_fail)" = 2/1/1/1/1 ]'
 check "cat, git log and ls naming qmd-bounded.sh are not calls: the leg row holds 2 calls, not 4" '[ "$(qcells all leg main calls)" = 2 ]'
 check "an unnamed journal is role other; an echo that quotes the wrapper is not a call, an update after cd is a call but not a search" '[ "$(qcells himmel other main journals calls other_shell with_search)" = 1/1/1/0 ]'
 check "all projects add the journal outside himmel to role other: 2 journals, 1 with a search" '[ "$(qcells all other main journals with_search)" = 2/1 ]'
@@ -123,18 +123,18 @@ OKOUT="$(bash "$RPT" --days 36500 --root "$HERE/fixtures/graph-use-ok/claude/pro
 # shellcheck disable=SC2034
 OKRC=$?
 check "the report over the ok fixture exits 0" '[ "$OKRC" = 0 ]'
-check "a refused graph call (shell or mcp) and a call with no result are calls but not answered ones; a wrapper miss and an answered mcp call are answered; grep -c is no call: 8 journals, 5 with a graph call, 2 with an answered one, 25%" '[ "$(OUT="$OKOUT" cells all claude main journals with_graph with_graph_ok graph_ok_pct)" = 8/5/2/25% ]'
+check "a refused graph call (shell or mcp) and a call with no result (shell or mcp, even with an unrelated tool_result) are calls but not answered ones; a wrapper miss and an answered mcp call are answered; grep -c is no call: 9 journals, 6 with a graph call, 2 with an answered one, 22%" '[ "$(OUT="$OKOUT" cells all claude main journals with_graph with_graph_ok graph_ok_pct)" = 9/6/2/22% ]'
 check "searched_no_graph rests on answered calls: the refused-only journal and the grep -c journal both count" '[ "$(OUT="$OKOUT" cells all claude main searched searched_no_graph)" = 2/2 ]'
-check "a refused qmd query (shell or mcp, array content) and one with no result are searches but not answered ones: 4 with a search, 1 answered" '[ "$(OUT="$OKOUT" SEC=qmd cells all claude main with_search with_search_ok)" = 4/1 ]'
-check "the counted line states the ok rule and the no-result case" 'grep -q "^counted:.*answered" <<<"$OKOUT" && grep -q "^counted:.*no tool_result" <<<"$OKOUT"'
+check "a refused qmd query (shell or mcp, array content) and one with no result (shell or mcp, even with an unrelated tool_result) are searches but not answered ones: 5 with a search, 1 answered" '[ "$(OUT="$OKOUT" SEC=qmd cells all claude main with_search with_search_ok)" = 5/1 ]'
+check "the counted line states the full no-result rule and zsh -c, and not counted lists bash -e -c and wrapper-miss-only journals" 'grep -qF "a call with no tool_result, such as a session that ended mid-call, is not answered" <<<"$OKOUT" && grep -qF "zsh -c" <<<"$OKOUT" && grep -qF "bash -e -c" <<<"$OKOUT" && grep -qF "wrapper-miss-only" <<<"$OKOUT"'
 
 # shellcheck disable=SC2034
 EOUT="$(bash "$RPT" --days 36500 --root "$HERE/fixtures/graph-use-echo/claude/projects" --root "$HERE/fixtures/graph-use-echo/claude-codex/projects" 2>&1)"
 # shellcheck disable=SC2034
 EORC=$?
 check "the report over the echo fixture exits 0" '[ "$EORC" = 0 ]'
-check "an echo that quotes a graph or qmd call, even after a multi-line single-quoted python -c body, is no call: the claude lane has 1 journal with a tool, 0 graph calls and 0 qmd calls" '[ "$(OUT="$EOUT" cells all claude main with_tools calls)" = 1/0 ] && [ "$(OUT="$EOUT" SEC=qmd cells all claude main with_tools calls)" = 1/0 ]'
-check "a bash -c or sh -c body, a quoted argument and a command or backtick substitution inside double quotes still count as graph calls, as do a substitution with quoted arguments inside double quotes (graph and qmd) , a call after a multi-line single-quoted argument (jq) and a call after a here-doc body with an apostrophe (a control, it counted on base too): the codex lane has 9 graph calls, 7 query, 1 explain, 1 path, and 1 qmd call" '[ "$(OUT="$EOUT" cells all codex main calls query explain path)" = 9/7/1/1 ] && [ "$(OUT="$EOUT" SEC=qmd cells all codex main calls)" = 1 ]'
+check "an echo that quotes a graph or qmd call, even after a multi-line single-quoted python -c body, and foo.sh -c are no calls: the claude lane has 1 journal with a tool, 0 graph calls and 0 qmd calls" '[ "$(OUT="$EOUT" cells all claude main with_tools calls)" = 1/0 ] && [ "$(OUT="$EOUT" SEC=qmd cells all claude main with_tools calls)" = 1/0 ]'
+check "a bash -c, sh -c or zsh -c body, a quoted argument and a command or backtick substitution inside double quotes still count as graph calls, as do a substitution with quoted arguments inside double quotes (graph and qmd) , a call after a multi-line single-quoted argument (jq) and a call after a here-doc body with an apostrophe (a control, it counted on base too): the codex lane has 10 graph calls, 8 query, 1 explain, 1 path, and 1 qmd call" '[ "$(OUT="$EOUT" cells all codex main calls query explain path)" = 10/8/1/1 ] && [ "$(OUT="$EOUT" SEC=qmd cells all codex main calls)" = 1 ]'
 
 check "a bad argument exits 2" 'bash "$RPT" --days x >/dev/null 2>&1; [ $? = 2 ]'
 check "a root that does not exist exits 2" 'bash "$RPT" --root "$FX/no-such-root" >/dev/null 2>&1; [ $? = 2 ]'
