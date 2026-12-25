@@ -1760,6 +1760,15 @@ assert_eq "20vv every probe call and the review start the real program" "$REAL/c
 if grep -qxF -- "\"$REAL\" = \"read\"" "$F3_LOG.config" 2>/dev/null; then pass "20vv the grant is the real program's folder"; else fail "20vv config: $(cat "$F3_LOG.config" 2>&1)"; fi
 assert_eq "20vv exactly one absolute-path read grant" "1" "$(grep -cE '^"/.*" = "read"$' "$F3_LOG.config" 2>/dev/null)"
 
+mkdir -p "$ROW_DIR/shim"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "shim\\n" >> "%s"\nexec "%s" "$@"\n' "$ROW_DIR/shimmed" "$ROW_DIR/link/codex" > "$ROW_DIR/shim/codex-exec-shim.sh"
+chmod +x "$ROW_DIR/shim/codex-exec-shim.sh"
+ln -s codex-exec-shim.sh "$ROW_DIR/shim/codex"
+F3_BIN=codex f3_run PATH="$ROW_DIR/shim:$ROW_DIR/link:$PATH" -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20vw a review through our own wrapper runs" "rc=$RC out=$OUT"
+if [ -s "$ROW_DIR/shimmed" ]; then pass "20vw the wrapper is still what starts"; else fail "20vw the wrapper was skipped: $OUT"; fi
+
 f3_new
 f3_run F3_PROBE_LEAK=1 -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20x the probe refuses when the sentinel is readable" "rc=$RC out=$OUT"

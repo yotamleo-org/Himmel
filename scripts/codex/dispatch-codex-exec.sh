@@ -886,7 +886,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         echo "dispatch-codex-exec.sh: cannot locate the codex native binary to confine the review sandbox - refusing" >&2
         exit 2
     fi
-    [ ! "$CODEX_RESOLVED" -ef "$REVIEW_NATIVE_DIR/codex" ] || CODEX="$REVIEW_NATIVE_DIR/codex"
+    [ ! "$(command -v "$CODEX")" -ef "$REVIEW_NATIVE_DIR/codex" ] || CODEX="$REVIEW_NATIVE_DIR/codex"
     REVIEW_AUTH="${CODEX_HOME:-$HOME/.codex}/auth.json"
     if ! REVIEW_HOME="$(tmpdir 2>/dev/null)" || [ -z "$REVIEW_HOME" ]; then
         REVIEW_HOME=""
