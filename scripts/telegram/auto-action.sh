@@ -222,12 +222,16 @@ echo "resolved=$(basename "$RESOLVED")"
 SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
 THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
-if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>/dev/null)"; then
-    case "$($THREAD_CMD --doc "$RESOLVED" 2>&1)" in
-        *"more than one"*) echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2; exit 6 ;;
-    esac
+LOOKUP_ERR="$(mktemp "${TMPDIR:-/tmp}/auto-action-lookup.XXXXXX")" || exit 6
+if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>"$LOOKUP_ERR")"; then
+    if grep -q 'more than one' "$LOOKUP_ERR"; then
+        rm -f "$LOOKUP_ERR"
+        echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2
+        exit 6
+    fi
     THREAD="$($THREAD_CMD 2>/dev/null)" || THREAD=""
 fi
+rm -f "$LOOKUP_ERR"
 [ -n "$THREAD" ] || { echo "ERR auto-action: no active T3 chief thread to wake for $(basename "$RESOLVED")" >&2; exit 6; }
 MSG="$(mktemp "${TMPDIR:-/tmp}/auto-action-msg.XXXXXX")" || exit 6
 printf 'Operator /arm: load the handover %s and continue.\n' "$RESOLVED" > "$MSG" || { echo "ERR auto-action: cannot write the message; nothing sent" >&2; rm -f "$MSG"; exit 6; }
