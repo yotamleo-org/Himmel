@@ -239,7 +239,7 @@
 .w21-block li details p{margin:2px 0 0}
 .w21-block li>span{text-align:right;font-size:13px;white-space:nowrap}
 .w21-block>.w21-btn{margin-top:10px}
-@media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
+.w21-block>.w21-filters{padding:12px 0 4px}@media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
 
 /* Fleet health, under the heading of the four views */
 .w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}

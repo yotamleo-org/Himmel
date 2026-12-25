@@ -245,6 +245,6 @@ test('a row that is opened again, or names no piece any more, keeps nothing of i
   const s = audited([piece('L1', { state: 'done', piece: `${AUDIT}#A`, next: 'PR 12', main: 'part' }), piece('L2', { state: 'done', piece: `${AUDIT}#B`, next: 'PR 13' })], ...LINES);
   s.put('ledger.jsonl', [piece('L1', { piece: `${AUDIT}#A` }), piece('L2', { state: 'done' })]);
   assert.equal(s.run().status, 0);
-  assert.deepEqual(workData(s), [['ledger:L1', 'running', [`${AUDIT}#A`], '', '', '', ''], ['ledger:L2', 'done', [], '', '', '', '']]);
+  assert.deepEqual(workData(s), [['ledger:L1', 'running', [`${AUDIT}#A`], '', '', '', ''], ['ledger:L2', 'done', [], undefined, '', '', '']]);
   assert.match(s.run().stdout, /, 0 written/);
 });

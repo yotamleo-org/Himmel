@@ -111,7 +111,7 @@ export function trailOf(model, ui) {
 /** What the heading of Breakdown counts: the tickets of the open level, with the filters that are on. */
 export const scopeCounts = (model, ui) => tally(indexOf(model).all.filter((t) => kept(t, ui)));
 
-const field = (label, cls, ...kids) => {
+export const field = (label, cls, ...kids) => {
   const f = make("div", `w21-fld ${cls}`.trim()), row = make("div", "w21-fld-row");
   row.append(...kids);
   f.append(make("span", "w21-lbl", label), row);

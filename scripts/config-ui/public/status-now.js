@@ -71,7 +71,7 @@ export function nowWords(m, now = Date.now()) {
 
 /** The rows whose "More" is open, so that a redraw does not close them. */
 const opened = new Set();
-function more(r) {
+export function more(r) {
   const said = [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean);
   if (!said.length && !r.key) return [];
   const box = make("details"), p = make("p", "", said.join(" · "));
@@ -96,7 +96,7 @@ function rowOf(r, now) {
   return li;
 }
 
-function block({ id, title, count, lead, written, rows, all, go }) {
+export function block({ id, title, count, lead, written, rows, all, go }) {
   const box = make("section", "w21-block"), head = make("h2", "", title), ul = make("ul");
   box.dataset.block = id;
   head.append(" ", make("span", "w21-count", count === null ? "–" : fmt(count)));

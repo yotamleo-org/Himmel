@@ -25,8 +25,11 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 /** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. */
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
-/** lists: each source of the rows and when it was last written. */
-export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
+export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
+/** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
+export type Piece = { id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
+/** lists: each source of the rows and when it was last written. audit is absent where none was read; missing counts its pieces that did not arrive. */
+export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
