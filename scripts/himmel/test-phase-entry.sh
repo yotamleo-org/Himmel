@@ -522,12 +522,15 @@ for program in present absent; do
 done
 install_fake
 for code in 1 127; do
-    rm -f "$ARGS"
+    rm -f "$ARGS" "$TODAY_LOG"
     FAKE=refuse_plain ends PreToolUse "echo allow-answer; exit $code"
-    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'a check had refused' "$tmp/err")" "2 [] asked 1"
+    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'had reported a refusal' "$tmp/err")" "2 [] asked 1"
+    check "a refusal the launcher can't take, then an end with $code: the code is recorded" "$(grep -c " entry=shell-chain event=PreToolUse status=$code\$" "$TODAY_LOG" 2>/dev/null)" "1"
     FAKE=status ends PreToolUse "exit $code"
     check "a fault that is no refusal, then today's command ends with $code: not refused" "$rc" "0"
 done
+FAKE=refuse_plain ends UserPromptSubmit 'exit 1'
+check "a refusal the launcher can't take, then an odd end, on a prompt: refused" "$rc" "2"
 FAKE=refuse_plain ends PreToolUse 'exit 0'
 check "a refusal the launcher can't take: today's command decides" "$rc" "0"
 

@@ -86,15 +86,15 @@ today_ends() {
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
     if [ "$status" = 42 ]; then
-        printf 'himmel phase entry: a check had refused the call before that, so it is refused. Run it again\n' >&2
-        exit 2
+        printf 'himmel phase entry: the program had reported a refusal before that, so the call is refused. Run it again\n' >&2
+        record_end "$code" 2
     fi
-    record_end "$code"
+    record_end "$code" 0
 }
 record_end() {
     start 1 log_today "$1"
     if single; then job=''; else finish; fi
-    exit 0
+    exit "$2"
 }
 
 # Claude Code reads stdout as an answer on exit 0, so it is held until the code is known: https://docs.anthropic.com/en/docs/claude-code/hooks
@@ -421,7 +421,7 @@ case "$rc" in
     6)
         emit "$work/out" >&2; emit "$work/err" >&2
         printf 'himmel phase entry: the check ended with code %s\n' "$status" >&2
-        record_end "$status" ;;
+        record_end "$status" 0 ;;
     3) fall_back broken-answer "$status" ;;
     4) fall_back report "$status" ;;
     *) fall_back status "$status" ;;
