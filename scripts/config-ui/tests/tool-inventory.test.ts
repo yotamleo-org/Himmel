@@ -1,7 +1,7 @@
 // GET /api/tool-inventory (build spec 0.4 c): a read-only station scan over a temp HOME and repo.
 // Each source is present, absent or malformed on its own; no env value, MCP arg or secret reaches the output.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -48,6 +48,7 @@ function station() {
   json(join(home, ".himmel", "launch-profiles", "mcp-aaa", "chief.mcp.json"), { mcpServers: { qmd: { env: { Q: "SECRET-ENV-3" } }, "himmel-bus": {} } });
   json(join(home, ".himmel", "launch-profiles", "mcp-bbb", "chief.mcp.json"), { mcpServers: { qmd: {} } });
   put(join(home, "bin", "rtk"), "#!/bin/sh\necho 'rtk 9.9.9'\n"); chmodSync(join(home, "bin", "rtk"), 0o755);
+  symlinkSync("/bin/bash", join(home, "bin", "bash"));
   return { home, repo, env: { HOME: home, HIMMEL_REPO: repo, PATH: join(home, "bin") } };
 }
 
