@@ -374,6 +374,18 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
     if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
+{ cat "$DRV"; printf '%s\n' 'export HIMMEL_SECRETS_KEYRING=off' 'unset LANGUAGE'; } > "$F/keyoff.sh"
+out="$(node "$SCAN" --driver "$F/keyoff.sh" 2>&1)" && pass "(p) the line that turns the key store off is accepted" || bad "(p) key store off: $out"
+n=0
+for line in 'export HIMMEL_SECRETS_KEYRING=on' 'export HIMMEL_SECRETS_KEYRING=' 'HIMMEL_SECRETS_KEYRING=off' ' export HIMMEL_SECRETS_KEYRING=off' \
+    'export HIMMEL_SECRETS_KEYRING=off; keyring get x' 'export HIMMEL_SECRETS_KEYRING=off # x' 'unset HIMMEL_SECRETS_KEYRING' 'secret-tool lookup x'; do
+    n=$((n + 1))
+    { cat "$DRV"; echo 'export HIMMEL_SECRETS_KEYRING=off'; printf '%s\n' "$line"; } > "$F/keystore$n.sh"
+    out="$(node "$SCAN" --driver "$F/keystore$n.sh" 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && [ "$out" = "driver-secret-path $F/keystore$n.sh:7" ]; then pass "(p) still refused: $line"; else bad "(p) '$line': rc=$rc $out"; fi
+done
+{ cat "$DRV"; printf '%s\n' 'k=sk-an' 'export HIMMEL_SECRETS_KEYRING=off' "t-$A20"; } > "$F/splitoff.sh"
+has provider-key --driver "$F/splitoff.sh" && pass "(p) a key split around the accepted line is found" || bad "(p) a key split around the accepted line"
 printf '# not-shown: a\necho x\n' > "$F/h1.sh"
 printf '# evidence: a\n# evidence: b\n# not-shown: a\n' > "$F/h2.sh"
 printf '# evidence: a\n' > "$F/h3.sh"

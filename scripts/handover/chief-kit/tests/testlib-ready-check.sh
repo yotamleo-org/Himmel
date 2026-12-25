@@ -190,6 +190,7 @@ case "$args" in
             *) root="${STUB_MANIFEST_DIR:-/nonexistent}"; fail="${STUB_DL_FAIL:-}"; err='HTTP 500' ;;
         esac
         found=no
+        LC_ALL=C
         for dir in "$root"/$pattern; do
             [ -d "$dir" ] || continue
             name="${dir##*/}"

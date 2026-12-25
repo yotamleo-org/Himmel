@@ -28,6 +28,8 @@ no-session scripts/evidence/drivers/himmel/12803.sh
 no-session scripts/evidence/drivers/himmel/12814.sh
 no-session scripts/evidence/drivers/himmel/12850.sh
 no-session scripts/evidence/drivers/himmel/12910.sh
+no-session scripts/evidence/drivers/himmel/13294.sh
+no-session scripts/evidence/drivers/himmel/13521.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh

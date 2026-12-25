@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check item 4 accepts the same-model Claude floor only when the operator's policy.CR_FLOOR_FALLBACK is claude-only, a signed claude-floor row and artifact stand at the head and every non-Claude lane is quota-exhausted; an unset policy, a process-env value, an auth failure or a missing artifact each still refuse.
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh::[ "$pol" = "claude-only" ] || return 1
+# mutate: scripts/handover/chief-kit/ready-check.sh::then .lanes[$m] = {s: $s, r: $r}
 # not-shown: A live ready-check run against a real PR through gh (https://cli.github.com/), which the recorder cannot reach.
 # shellcheck disable=SC2034,SC2154
 set -u
@@ -15,7 +15,7 @@ w=$(tmpdir) || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$w"' EXIT
 
 grep -q '^item4_floor_fallback() {' "$src" || { echo "EVIDENCE-CLAIM fails: ready-check.sh has no item4_floor_fallback"; exit 1; }
-for fn in ledger_grep anchor_primary item4_floor_fallback; do
+for fn in ledger_grep anchor_primary item4_floor_swap item4_floor_label item4_floor_fallback; do
     awk -v f="$fn" '$0 ~ "^" f "\\(\\) \\{" { on = 1 } on { print } on && /^\}/ { on = 0 }' "$src" >> "$w/fns.sh"
 done
 
