@@ -110,9 +110,11 @@ function redact(input, opts) {
     s = s.replace(new RegExp(v.length < SHORT_LITERAL ? `(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, 'g'), REDACTED);
   }
   for (const re of TOKEN_SHAPES) s = s.replace(re, REDACTED);
-  if (opts && opts.idKey) return s;
-  s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
-  s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
+  if (!(opts && opts.idKey)) {
+    s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
+    s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
+  }
+  for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
   return s;
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the three hiding rules agree on keys, and ordinary names stay readable in reports.
+# evidence: the three hiding rules hide one more key spelling, and ordinary names stay readable.
 # verify: fix
 # mutate: scripts/himmelctl/lib/redact.js::AKIA[0-9A-Z]{16,}
 # not-shown: the other rows, which the redaction suite and the hook command filter test cover; scripts that keep a rule of their own; a live page or report (https://github.com/yotamleo-org/Himmel)

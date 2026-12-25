@@ -101,6 +101,7 @@ row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));
 row('keys row 2', () => eq(redact(KEY + '0123'), REDACTED));
 row('keys row 3', () => hides(redact('gh' + 'p_' + LET), LET));
 row('keys row 4', () => hides(redact('n_gh' + 'p_' + '7' + LET), LET));
+row('a value ending in _basic keeps the next setting hidden', () => hides(redact('method: client_secret_basic\nCLIENT_SECRET: ' + LET), LET));
 for (const [what, value] of Object.entries(SHAPES)) {
   row('group A: ' + what, () => hides(redact('n_' + value), value));
   row('group B: ' + what, () => hides(redact('7' + value), value));
