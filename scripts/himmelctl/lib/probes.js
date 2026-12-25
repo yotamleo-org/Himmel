@@ -1865,8 +1865,11 @@ function lastErrorLine(logPath) {
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
-  const lines = text.split('\n').map((l) => l.trim());
-  return lines.filter((l) => l && !/^\[(?:(?:[a-z]+ )?exit rc=\d+|PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*)\]$/.test(l)).pop();
+  const runEnd = /^(?:\[(?:[a-z]+ )?exit rc=\d+\]|== \S+ run rc=\d+)$/;
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/.test(l));
+  if (runEnd.test(lines[lines.length - 1])) lines.pop();
+  const last = lines.pop();
+  return last && !runEnd.test(last) ? last : undefined;
 }
 
 function intervalLabel(hours) {

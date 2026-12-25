@@ -363,12 +363,12 @@ cmd_status() {
                 *" run rc="*)
                     echo "             last line: [exit rc=${last##*rc=}]"
                     began="$(grep -E '^== [^ ]+ run start$' "$LOG" 2>/dev/null | tail -n 1 | cut -d' ' -f2)"
-                    began="$(date -u -d "$began" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$began" +%s 2>/dev/null)"  # gnu-ok: BSD date -j is paired on the same line
-                    for id in $STEPS; do
+                    [ -z "$began" ] || began="$(date -u -d "$began" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$began" +%s 2>/dev/null)"  # gnu-ok: BSD date -j is paired on the same line
+                    for id in ${began:+$STEPS}; do
                         f="$HEALTH_DIR/$id.json"
                         if [ ! -r "$f" ] || ! grep -Eq '"last_rc":[1-9]' "$f"; then continue; fi
                         at="$(sed -n 's/.*"last_ts":\([0-9]*\).*/\1/p' "$f")"
-                        [ "${at:-0}" -ge "${began:-0}" ] || continue
+                        [ "${at:-0}" -ge "$began" ] || continue
                         echo "             last error: $id: $(sed -n 's/.*"note":"\([^"]*\)".*/\1/p' "$f")"
                     done ;;
                 *" run start") echo "             last line: [no exit recorded]" ;;
