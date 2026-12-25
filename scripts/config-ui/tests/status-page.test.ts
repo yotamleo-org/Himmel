@@ -238,6 +238,7 @@ test("13885: the first view answers three questions in sentences", () => {
   const blind = withWork({ merged: [] });
   blind.sources.git = { state: "error", stale: false } as never;
   expect(nowWords(blind).now).toEndWith("What was merged today cannot be read here.");
+  expect((nowView(blind, { all: "" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
 });
 
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {

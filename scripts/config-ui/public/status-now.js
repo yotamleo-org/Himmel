@@ -83,7 +83,7 @@ function rowOf(r, now) {
 function block({ id, title, count, lead, written, rows, all, go }) {
   const box = make("section", "w21-block"), head = make("h2", "", title), ul = make("ul");
   box.dataset.block = id;
-  head.append(" ", make("span", "w21-count", fmt(count)));
+  head.append(" ", make("span", "w21-count", count === null ? "–" : fmt(count)));
   const open = all === id;
   ul.append(...(open ? rows : rows.slice(0, SHOWN)));
   box.append(head, ...(lead ? [make("p", "", lead)] : []), ...written, ul);
@@ -118,6 +118,6 @@ export function nowView(m, ui, go, now = Date.now()) {
     li.append(text, link(m.prBase && `${m.prBase}/pull/${p.number}`, `#${p.number}`));
     return li;
   });
-  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length, lead: work.merged.length || !canRead(m) ? "" : "Nothing yet.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
+  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length || canRead(m) ? work.merged.length : null, lead: work.merged.length || !canRead(m) ? "" : "Nothing yet.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
   return el;
 }
