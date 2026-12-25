@@ -1249,7 +1249,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	local	behaviour suite, 0 catches in 
 scripts/vm/test-upgrade-path-stage.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-clone-lib.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-lock.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/web/research/test-research-path.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/web/test-fetch-url.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-rollup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-segment.sh	local	behaviour suite, 0 catches in the 400-PR audit window

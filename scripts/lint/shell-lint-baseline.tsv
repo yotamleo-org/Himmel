@@ -799,7 +799,6 @@ scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
 scripts/vm/lib/seed-provenance.sh	errexit	1
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
-scripts/web/research/test-research-path.sh	errexit	1
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
 scripts/where-are-we/test-statusline-wrapper.sh	mktemp	1

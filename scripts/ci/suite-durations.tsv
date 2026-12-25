@@ -1278,7 +1278,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	53
 scripts/vm/test-upgrade-path-stage.sh	5
 scripts/vm/test-vm-clone-lib.sh	1
 scripts/vm/test-vm-lock.sh	23
-scripts/web/research/test-research-path.sh	0
 scripts/web/test-fetch-url.sh	2
 scripts/where-are-we/test-statusline-rollup.sh	0
 scripts/where-are-we/test-statusline-segment.sh	8
