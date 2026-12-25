@@ -42,13 +42,13 @@ export CLAUDE_BIN="$TMP/suite-no-claude" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/suite-no
 mkdir -p "$HOME/.claude"
 REAL_NPM="$(command -v npm 2>/dev/null || true)"
 if [ -n "$REAL_NPM" ]; then
-    mkdir -p "$TMP/npm-shim"
-    cat > "$TMP/npm-shim/npm" <<NPM
+    mkdir -p "$TMP/npm-shim" || exit 1
+    cat > "$TMP/npm-shim/npm" <<NPM || exit 1
 #!/bin/sh
 [ "\$1" = view ] && exit 1
-exec "$REAL_NPM" "\$@"
+exec $(printf '%q' "$REAL_NPM") "\$@"
 NPM
-    chmod +x "$TMP/npm-shim/npm"
+    chmod +x "$TMP/npm-shim/npm" || exit 1
     export PATH="$TMP/npm-shim:$PATH"
 fi
 

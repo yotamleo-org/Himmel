@@ -79,7 +79,7 @@ mkdir -p "$work/bin" || fail "b: cannot create the stub bin"
 cat > "$work/bin/claude" <<STUB || fail "b: cannot write the claude stub"
 #!/usr/bin/env bash
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
-  jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
+  jq -r '.enabledPlugins | keys[]' $(printf '%q' "$repo_root/docs/setup/settings-template.json") || exit 1
 fi
 exit 0
 STUB
