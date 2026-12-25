@@ -53,6 +53,7 @@ SPELLINGS='
 " 1 "|1
 "2"|1
 "anything"|1
+"t3"|1
 '
 
 unset -f chief_worker go_gate 2>/dev/null || true

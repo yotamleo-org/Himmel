@@ -423,22 +423,24 @@ KF_G2_SUITES=(
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )
 
-kf_matrix_covers_group2() {
-  local matrix_manifest="$1" suite mode plan
+kf_matrix_uncovered_group2() {
+  local matrix_manifest="$1" suite mode plan trust=0 tier="${SUITE_TIER_MODE:-}"
   IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
-  plan=$(cd "$KF_REPO" && bash scripts/ci/run-shell-tests.sh --list .) || return 1
+  if grep -Fxq "tier pr" "$matrix_manifest"; then trust=1 tier=pr; fi
+  plan=$(cd "$KF_REPO" && SUITE_TIER_MODE="$tier" bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
-    grep -Fxq "[RUN ] $suite" <<< "$plan" || return 1
-    if [ "$mode" = 'mode impacted' ]; then
-      grep -Fxq "suite $suite" "$matrix_manifest" || return 1
+    if grep -Fxq "[RUN ] $suite" <<< "$plan" &&
+      { [ "$mode" != 'mode impacted' ] || [ "$trust" = 1 ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
+      continue
     fi
+    printf '%s\n' "$suite"
   done
 }
 
 kf_group2() {
-  local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0
-  local -a qpid qidx
+  local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0 uncovered
+  local -a qpid qidx torun=("${KF_G2_SUITES[@]}")
   echo "== group 2: the trust floor (R12) =="
   for suite in "${KF_G2_SUITES[@]}"; do
     if [ ! -f "$KF_REPO/$suite" ]; then
@@ -452,10 +454,19 @@ kf_group2() {
     kf_bad "group 2 the ci.yml lanes-and-trust-suites job is missing"
   fi
   [ "$missing" -eq 0 ] || return 0
-  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ] &&
-    { [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || kf_matrix_covers_group2 "$KEEP_FLOOR_MANIFEST"; }; then
-    kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
-    return 0
+  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ]; then
+    uncovered=""
+    if [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || uncovered="$(kf_matrix_uncovered_group2 "$KEEP_FLOOR_MANIFEST")"; then
+      torun=()
+      while IFS= read -r suite; do
+        [ -z "$suite" ] || torun+=("$suite")
+      done <<< "$uncovered"
+      if [ "${#torun[@]}" -eq 0 ]; then
+        kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
+        return 0
+      fi
+      kf_ok "group 2 $((${#KF_G2_SUITES[@]} - ${#torun[@]})) named suites are covered by this run's CI matrix (not run here)"
+    fi
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
   . "$KF_REPO/scripts/lib/timeout-bin.sh" 2> /dev/null || _TIMEOUT_BIN=""
@@ -466,7 +477,7 @@ kf_group2() {
   mkdir -p "$logdir"
   qpid=()
   qidx=()
-  for suite in "${KF_G2_SUITES[@]}"; do
+  for suite in "${torun[@]}"; do
     idx=$((idx + 1))
     (
       cd "$KF_REPO" || exit 97
@@ -492,7 +503,7 @@ kf_group2() {
     i=$((i + 1))
   done
   idx=0
-  for suite in "${KF_G2_SUITES[@]}"; do
+  for suite in "${torun[@]}"; do
     idx=$((idx + 1))
     if [ "$(cat "$logdir/$idx.rc" 2> /dev/null)" = 0 ]; then
       kf_ok "group 2 $suite"
