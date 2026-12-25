@@ -40,13 +40,14 @@
  *   3 — run completed but at least one clip failed (distinct
  *       from 0 so a caller gating on exit code sees a 100%-failure run)
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, sep, dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { basename, join, relative, sep, dirname } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { trackClipWrite } from "./lib/clip-queue.mjs";
+import { lunaStateDir } from "./lib/enrichment-state.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
@@ -1419,16 +1420,25 @@ function resolvedThreadMarkers(fmRaw) {
   return markers;
 }
 
-function saveBeside(clipPath, bytes) {
+function saveCopy(clipPath, bytes) {
   const mode = statSync(clipPath).mode & 0o777;
-  for (let n = 1; ; n++) {
-    const path = `${clipPath}.kept-${n}`;
-    try {
-      writeFileSync(path, bytes, { flag: "wx", mode });
-      return path;
-    } catch (e) {
-      if (e.code !== "EEXIST" || n >= 100) throw e;
+  const write = (stem) => {
+    for (let n = 1; ; n++) {
+      const path = `${stem}.kept-${n}`;
+      try {
+        writeFileSync(path, bytes, { flag: "wx", mode });
+        return path;
+      } catch (e) {
+        if (e.code !== "EEXIST" || n >= 100) throw e;
+      }
     }
+  };
+  try {
+    return write(clipPath);
+  } catch {
+    const spare = join(lunaStateDir(), "kept-clips");
+    mkdirSync(spare, { recursive: true, mode: 0o700 });
+    return write(join(spare, basename(clipPath)));
   }
 }
 
@@ -1439,13 +1449,15 @@ async function flagIfInjected(clipPath, rel, original, written, onFlag = () => {
   const revert = (why) => {
     const failed = `${rel} -- injection flag-write failed (${why})`;
     let saved = "";
+    let lost = "";
     try {
       const now = readFileSync(clipPath);
-      if (!now.equals(Buffer.from(written, "utf-8"))) saved = saveBeside(clipPath, now);
+      if (!now.equals(Buffer.from(written, "utf-8"))) saved = saveCopy(clipPath, now);
     } catch (e) {
-      return `${failed}; COULD NOT SAVE what the clip holds (${e.message}): clip NOT reverted and NOT flagged, review it by hand`;
+      lost = e.message;
     }
     writeFileSync(clipPath, original, { encoding: "utf-8" });
+    if (lost) return `${failed}; reverted, AN EDIT MAY BE LOST: what the clip held could not be saved (${lost})`;
     return saved ? `${failed}; reverted, what changed in between is saved in ${saved}` : `${failed}; reverted`;
   };
   const flagOnce = async () => {

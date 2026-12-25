@@ -372,6 +372,18 @@ check "an edit made in between is saved beside the clip and named" "$r"
 [ "$(stat -c %a "$kept" 2>/dev/null || stat -f %Lp "$kept" 2>/dev/null)" = 600 ] && r=yes || r=no
 check "the saved file is no more readable than the clip" "$r"
 
+vault_nodir="$tmpdir/vault-nodir"
+mkdir -p "$vault_nodir/Clippings"
+nodir_clip="$vault_nodir/Clippings/tweet-nodir.md"
+cp "$tmpdir/flagfail.orig" "$nodir_clip"
+chmod 500 "$vault_nodir/Clippings"
+LUNA_STATE_DIR="$tmpdir/state-nodir" FXT_FIXTURE="$tmpdir/fixture-screenerr.json" FXT_SCREENER="$tmpdir/screen-breaks.py" \
+  node "$SCRIPT" --vault "$vault_nodir" >"$tmpdir/run9.out" 2>&1 || true
+chmod 700 "$vault_nodir/Clippings"
+spare="$tmpdir/state-nodir/kept-clips/tweet-nodir.md.kept-1"
+cmp -s "$nodir_clip" "$tmpdir/flagfail.orig" && grep -q "a person's line" "$spare" 2>/dev/null && r=yes || r=no
+check "with a folder that takes no new file, the clip is the stub and the edit is saved outside the vault" "$r"
+
 if [ "$fail" -ne 0 ]; then
   echo ""
   echo "run6 output:"; cat "$tmpdir/run6.out"
