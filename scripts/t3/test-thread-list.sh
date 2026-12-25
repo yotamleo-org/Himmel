@@ -334,6 +334,9 @@ if [ ! -s "$T/err" ]; then ok "U2 no server, no line"; else bad "U2 stderr: $(ca
 note 500 2023-11-14T22:13:00.000Z
 T3_USERDATA="$T/userdata4" expect_rc "U3 a note older than the process that now has its pid lists" 0 bash "$LIST"
 if [ ! -s "$T/err" ]; then ok "U3 a reused pid is no server, no line"; else bad "U3 stderr: $(cat "$T/err")"; fi
+note "\"500 x[\$(touch $T/ran)0]\"" "$UP"
+T3_USERDATA="$T/userdata4" expect_rc "U5 a note whose pid is a string lists" 0 bash "$LIST"
+if [ ! -e "$T/ran" ] && [ ! -s "$T/err" ]; then ok "U5 a string pid runs nothing and is no server"; else bad "U5 stderr: $(cat "$T/err")"; fi
 bash "$LIST" > "$T/before.json" 2>/dev/null
 printf '{"pid":100,"startedAt":"%s"}\n' "$UP" > "$T/userdata/server-runtime.json"
 expect_rc "U4 a server with a valid record lists" 0 bash "$LIST"

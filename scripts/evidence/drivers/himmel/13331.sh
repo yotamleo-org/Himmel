@@ -36,5 +36,6 @@ run known; check "with a record the list exits 0" $?
 [ "$(grep -c 'pid 500.*no provider registry record' "$w/bare.err")" = 1 ]; check "without a record one stderr line names the server's process id" $?
 [ ! -s "$w/known.err" ]; check "with a record there is no line" $?
 [ -s "$w/bare.out" ] && cmp -s "$w/bare.out" "$w/known.out"; check "the JSON on stdout is the same in both" $?
+jq -e . "$w/bare.out" >/dev/null 2>&1; check "stdout is JSON" $?
 [ "$bad" -eq 0 ] || { cat "$w/bare.err" "$w/known.err"; fail "the thread list did not name the server that has no record"; }
 echo "EVIDENCE-CLAIM holds"

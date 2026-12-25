@@ -427,6 +427,7 @@ $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threa
 EOF
     done
     read -r spid since <<< "$(jq -r 'select(.pid > 0) | "\(.pid) \(.startedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)"' "$USERDATA/server-runtime.json" 2>/dev/null)"
+    case "$spid,$since" in *[!0-9,]*|,*|*,) spid="" ;; esac
     case "$OWNERS" in *" $spid "*) spid="" ;; esac
     if [ -n "$spid" ] && line="$(cat "$PROC/$spid/stat" 2>/dev/null)"; then
         rest="${line##*) }"
