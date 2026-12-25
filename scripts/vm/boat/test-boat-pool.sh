@@ -1006,6 +1006,7 @@ put("hit/claude-long-display.txt", rows({"display": long, "pastedContents": {}, 
 put("hit/claude-prefixed.zip", b"#!/bin/sh\nexit 0\n" + zipped(("notes.txt", rows(prompt))))
 put("hit/self-extracting.rar.exe", b"MZ made up" + b"Rar!\x1a\x07\x01\x00 made up")
 put("hit/self-extracting.7z.run", b"#!/bin/sh\nexit 0\n" + b"7z\xbc\xaf\x27\x1c made up")
+put("hit/zip-then-rar.zip", zipped(("readme.txt", "made up")) + b"Rar!\x1a\x07\x01\x00 made up")
 put("hit/codex-long-first-row.txt", rows(meta))
 put("hit/codex-later-rows.txt", rows({"timestamp": "t", "type": "response_item", "payload": {"type": "message", "role": "user"}}))
 put("hit/codex-history.txt", rows({"session_id": "s", "ts": 1, "text": "made up"}))
@@ -1035,7 +1036,7 @@ session_files "$CASE/files" none "$CASE/list" >"$CASE/raw"
 scan=$?
 tr '\0' '\n' <"$CASE/raw" >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "41 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 41
+check "42 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 42
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
