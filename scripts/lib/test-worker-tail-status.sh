@@ -50,5 +50,16 @@ printf -- '- 09:00 LIVE - go\n- 10:00 WRAPPED - x\n' > "$NOREAD"; chmod 000 "$NO
 if [ -r "$NOREAD" ]; then echo "skip - unreadable file (this user reads mode 000)"
 else check "an unreadable file prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$NOREAD")" "rc=0"; fi
 
+read_tail() { bash -c '. "$1" && worker_tail_status "$2"' _ "$HELPER" "$1"; }
+RES="$W/resume.md"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n- 10:00 BLOCKED - need a ruling\n\n## Resume\n\n- wait for the WRAPPED bullet before closing\n' > "$RES"
+check "a later section's bullet never masks the Results tail" "$(read_tail "$RES")" BLOCKED # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+RUL="$W/rulings.md"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n\n## Chief Rulings\n\n- 10:00 FINDING - ruled\n' > "$RUL"
+check "a rulings section after Results is part of the tail" "$(read_tail "$RUL")" FINDING # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+FREE="$W/free.md"
+printf '# t\n\n## Notes\n\n- 09:00 READY - no Results section\n' > "$FREE"
+check "a doc with no Results section is read whole" "$(read_tail "$FREE")" READY # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all ok"
