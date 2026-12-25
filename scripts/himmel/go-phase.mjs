@@ -133,9 +133,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     hooks: null,
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--live': 'live', '--live-out': 'liveOut' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--live': 'live', '--live-out': 'liveOut', '--single-from': 'singleFrom' };
   const usage = () => {
-    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>]] [--live-out <file> [--live <file>]]]\n');
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>] [--single-from <40 hex program head>]] [--live-out <file> [--live <file>]]]\n');
     process.exit(64);
   };
   const withChain = process.argv.includes('--with-chain');
@@ -145,6 +145,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     args[keys[argv[i]]] = argv[i + 1];
   }
   if (Boolean(args.pin || args.liveOut) !== Boolean(args.program) || (args.program && !/^[0-9a-f]{64}$/.test(args.program))) usage();
+  if (args.singleFrom && (!args.pin || !/^[0-9a-f]{40}$/.test(args.singleFrom))) usage();
   args.wrapper ??= join(here, 'phase-entry.sh');
   args.live ??= join(here, 'phase', 'live');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
@@ -167,7 +168,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       `${event} ${name} ${args.program} ${sha(join(args.indexDir, `${entryKey(event, name)}.json`))} ${blob(join(here, '..', 'hooks', `${name}.sh`))}\n`).join(''));
   }
   if (args.pin) {
-    const entries = Object.entries(out.indexes).filter(([, index]) => BEFORE_CALL.has(index.groups[0].event)).map(([name]) => name).sort()
+    const entries = Object.entries(out.indexes).filter(([name, index]) => BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain')).map(([name]) => name).sort()
       .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
     writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\nPHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
   }

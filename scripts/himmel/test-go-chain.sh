@@ -106,7 +106,7 @@ PIN="$ROOT/scripts/hooks/lib/phase-pin.sh"
 prog=$(printf '1%.0s' {1..64})
 printf 'exit 0\n' > "$TMP/wrapper.sh"
 sum() { node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
-pin() { gen "$TMP/pin" --with-chain --pin-out "$1" --program-sha256 "$2" --wrapper "$3"; }
+pin() { gen "$TMP/pin" --with-chain --pin-out "$1" --program-sha256 "$2" --wrapper "$3" "${@:4}"; }
 check_pin() {
   local program_line_form_only
   program_line_form_only=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
@@ -122,7 +122,8 @@ check_pin() {
     printf "PHASE_PIN_ENTRY='%s %s %s'\n" "$n" "$(sum "$HERE/phase/$n.json")" "$(sum "$HERE/phase/$n.checks")"
   done
 } > "$TMP/pin.expected"
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got
