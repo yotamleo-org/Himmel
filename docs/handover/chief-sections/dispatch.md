@@ -5,7 +5,7 @@ Read on demand from the chief doc's `## On demand`, in the batch of your first d
 1. Write the brief from `<repo>/docs/handover/worker-brief-template.md` into
    `<state dir>`; a child inherits **nothing**. Search the topic (not salus):
    `bash <repo>/scripts/lib/qmd-bounded.sh query -c luna "prior art"`.
-2. **Shared files:** `next-dispatchable.sh` prints them. Nothing waits for one. Only a more important waiting change goes first.
+2. **Shared files:** `next-dispatchable.sh` prints them. A repo file written in separate worktrees never waits. Only a more important waiting change goes first.
 3. **Name an explicit model**; raise *effort* before tier.
 4. Launch: `since=$(date +%s)`, then `setsid nohup bash "<kit>/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
    <session-name> "<brief>" <signal-file> <deadline-epoch> <log> <model>
