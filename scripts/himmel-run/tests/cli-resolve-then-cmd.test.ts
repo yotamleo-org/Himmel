@@ -124,10 +124,12 @@ describe('the command line', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['git', 'diff', '--', 'x'] }));
   });
 
-  it('takes a -- that is the value of an option', async () => {
-    const { run, exits } = await cli('tag', '--redact-regex', '--', '--', 'true');
-    expect(exits).not.toContain(2);
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['true'] }));
+  it.each([
+    ['an option value that is --', ['tag', '--redact-regex', '--', '--', 'true']],
+    ['a stray argument before such a value', ['tag', 'echo', '--redact-regex', '--', '--', 'true']],
+  ])('refuses %s', async (_name, args) => {
+    const { exits } = await cli(...args);
+    expect(exits).toContain(2);
   });
 
   it('refuses a stray argument before --', async () => {

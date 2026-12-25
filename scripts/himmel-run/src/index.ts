@@ -76,7 +76,8 @@ program
   .allowUnknownOption(false)
   .allowExcessArguments()
   .action(async (tag: string, opts, command) => {
-    const wrapped = command.args.slice(1);
+    const dashIdx = process.argv.indexOf('--');
+    const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
     if (opts.inspect) {
       const { inspect } = await import('./inspect.js');
@@ -85,9 +86,13 @@ program
       process.exit(0);
     }
 
-    if (wrapped.length === 0 || process.argv[process.argv.length - wrapped.length - 1] !== '--') {
-      const stray = wrapped.length > 0 && process.argv.includes('--');
-      console.error(stray ? 'himmel-run: unexpected argument before --' : 'himmel-run: missing wrapped command after --');
+    if (wrapped.length === 0) {
+      console.error('himmel-run: missing wrapped command after --');
+      process.exit(2);
+    }
+
+    if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
+      console.error('himmel-run: only the tag and options may stand before the first --');
       process.exit(2);
     }
 
