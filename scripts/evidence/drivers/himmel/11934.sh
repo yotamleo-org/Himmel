@@ -58,7 +58,7 @@ printf 'systemctl %s\n' "\$*" >> "$calls"
 case "\$*" in *list-units*hermes*) echo "hermes-gateway.service loaded active running x" ;; esac
 exit 0
 EOF
-g() { git -c user.name=t -c user.email=t -c core.hooksPath=/dev/null -c init.defaultBranch=main "$@"; }
+g() { git -c user.name=t -c user.email=t -c init.defaultBranch=main "$@"; }
 
 up="$h/NousResearch/hermes-agent.git"; seed="$h/seed"
 g init -q --bare "$up" || fail "cannot make the fake upstream"
