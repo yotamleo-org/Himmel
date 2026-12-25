@@ -2691,9 +2691,7 @@ start-up. Its path comes from `os.userInfo().homedir`, with no env input:
 **Residuals:**
 
 - No `/proc` on macOS: only the environment check runs.
-- Code that already runs inside the CLI process, for example a Bun plugin or a
-  `bunfig.toml` preload, can defeat every check here. The preload check sees only
-  the flag and `NODE_OPTIONS` forms.
+- The fence is one layer of several; it isn't meant to stand alone.
 - A bridge running without its Bash sandbox can write `host-ns`. The namespace
   allow rests on the bridge sandbox's `denyWrite` of that path.
 - A process the bridge starts that leaves its ancestry (`setsid -f` plus a double
