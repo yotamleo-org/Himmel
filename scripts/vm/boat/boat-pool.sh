@@ -705,11 +705,17 @@ tidy() {
 }
 ensure_watcher() {
     local pid
+    local -a scope=()
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
     pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
     case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
-    (trap '' HUP; exec "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+    if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
+        scope=(systemd-run --user --scope --quiet --collect --)
+    else
+        log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    fi
+    (trap '' HUP; trap - TERM; exec ${scope[@]+"${scope[@]}"} "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
     printf '%s\n' "$!" >"$POOL/watcher.pid"
     disown "$!" 2>/dev/null || true
 }
@@ -717,6 +723,7 @@ ensure_watcher() {
 HELD=" "
 SPOILED=0
 SCRATCH=""
+WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
@@ -727,6 +734,7 @@ on_exit() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
 }
@@ -761,6 +769,7 @@ cmd_acquire() {
     local ids
     may_use
     setup
+    WATCHABLE=1
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
@@ -769,7 +778,6 @@ cmd_acquire() {
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
     done
     printf '%s\n' "$ids"
-    ensure_watcher
 }
 
 cmd_run() {
@@ -778,6 +786,7 @@ cmd_run() {
     [ -n "$PAYLOAD" ] || worktree_root
     may_use
     setup
+    WATCHABLE=1
     [ -z "$PAYLOAD" ] || stage_payload
     tidy
     while :; do
@@ -805,7 +814,6 @@ cmd_run() {
     rc=$?
     [ "$rc" != 0 ] || SPOILED=0
     settle "$LEASE_ID" "$WT"
-    ensure_watcher
     exit "$rc"
 }
 
@@ -842,6 +850,7 @@ cmd_fanout() {
     worktree_root
     may_use
     setup
+    WATCHABLE=1
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac
@@ -889,7 +898,6 @@ cmd_fanout() {
         esac
         i=$((i + 1))
     done <"$SCRATCH/suites"
-    ensure_watcher
     exit "$worst"
 }
 
