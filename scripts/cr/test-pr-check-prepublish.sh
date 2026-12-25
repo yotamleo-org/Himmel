@@ -285,7 +285,7 @@ oxa=$ox/anchor
 OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
 offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
 offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list offbox-scan-no-run-row offbox-scan-deferred
-offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list"
+offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list offbox-scan-old-base"
 ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
 ox_pin() {
     local sum
@@ -603,6 +603,19 @@ ox_case_offbox_scan_also_impacted() {
     ox_station
     ox_receipts ok2=0 ok=0
     ox_says 'SUITE scripts/t/test-ok2.sh = PASS'
+}
+ox_case_offbox_scan_old_base() {
+    git clone -q --bare "$ox/public.git" "$C/public.git" &&
+        printf '[url "file://%s"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$C/public.git" > "$C/home/.gitconfig" &&
+        git -C "$W" checkout -q main && git -C "$W" rm -q scripts/ci/final-check-scans.txt &&
+        git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm 'no list yet' && git -C "$W" push -q "$C/public.git" main &&
+        git -C "$W" checkout -q -B topic main && rm "$C/home/.himmel/config.json" && ox_write note.txt changed || exit 1
+    OX_LIST=ok
+    ox_check 0
+    ox_says 'no scan list before this change; the short scans are left to CI'
+    ox_station ok
+    if grep -q test-scan "$C/station"; then ox_fail "a scan ran without a list"; fi
+    ox_cert yes
 }
 ox_case_offbox_scan_tip_list() {
     cp -R "$oxa" "$C/anchor" && oxa=$C/anchor && printf 'scripts/t/test-red.sh\trun\t1\n' > "$oxa/scripts/ci/final-check-scans.txt" || exit 1
