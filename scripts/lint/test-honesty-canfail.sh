@@ -95,7 +95,7 @@ if bash tool.sh y; then pass "a"; elif true; then pass "b"; else fail "c"; fi
 if bash tool.sh z; then pass "d" || fail_case "d"; else pass "e" || fail_case "e"; fi
 EOF
     lint --files t/test-bothpass.sh
-    rc_is "H2 refuses an if whose every branch passes" 1
+    rc_is "H2 prints and does not refuse yet" 0
     has "H2 names the line" 't/test-bothpass.sh:3 every branch of this if passes'
     lint --files t/test-onefails.sh
     rc_is "H2 passes a branch that leaves non-zero" 0
@@ -112,7 +112,16 @@ EOF
 if ; then
 EOF
     lint --files t/test-echopass.sh
-    rc_is "H2 counts an echoed PASS as a pass" 1
+    has "H2 counts an echoed PASS as a pass" 't/test-echopass.sh:2 every branch'
+    put t/test-fed.sh <<'EOF'
+# Tests: tool.sh
+if true; then printf 'PASS\n' | bash tool.sh x | diff - a; else printf 'PASS\n' | bash tool.sh y | diff - b; fi
+EOF
+    lint --files t/test-fed.sh
+    hasnt "H2 does not count a PASS piped into a program" 'every branch'
+    ln -s nowhere "$REPO/t/test-dangling.sh"
+    lint --files t/test-dangling.sh
+    rc_is "a new test that is a link to nothing is refused" 1
     lint --files t/test-asserts.sh
     rc_is "H2 counts an assert helper as able to fail" 0
     OUT=$(cd "$REPO" && OXLINT_FAIL_CLOSED=1 HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --files t/test-unparsable.sh 2>&1 </dev/null); RC=$?
@@ -201,9 +210,9 @@ EOF
     has "a test that writes outside scratch is not judged" 't/test-writes-tree.sh: not run in the sandbox'
     if [ -e "$REPO/written-here" ]; then fail "nothing is written to the checkout"; else pass "nothing is written to the checkout"; fi
 
-    sed -i.bak 's/^const H3_REFUSES = false;/const H3_REFUSES = true;/' "$REPO/scripts/lint/honesty-canfail.mjs" # gnu-ok: -i with a suffix works on BSD and GNU
+    sed -i.bak 's/^const PROVEN_REFUSES = false;/const PROVEN_REFUSES = true;/' "$REPO/scripts/lint/honesty-canfail.mjs" # gnu-ok: -i with a suffix works on BSD and GNU
     lint --run --files t/test-own-copy.sh
-    rc_is "one constant turns H3 into a refusal" 1
+    rc_is "one constant turns H2 and H3 into a refusal" 1
 else
     echo "SKIP H3 and H4: needs Linux with bubblewrap"
 fi

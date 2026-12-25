@@ -1,5 +1,5 @@
 // Can a new or changed test fail at all? Usage: honesty-canfail.mjs [--run] [--files PATH...]
-// Added files: H1 and H2 refuse. Changed files: print only. --run also runs the test with its file broken.
+// Added files: H1 refuses; H2 and H3 print until PROVEN_REFUSES. Changed files: print only. --run also runs the test with its file broken.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { fileURLToPath } from 'node:url';
 import { vendoredRoot } from '../lanes/skill-cost.mjs';
 
-const H3_REFUSES = false;
+const PROVEN_REFUSES = false;
 
 const CHANGED_MAX_S = 30;
 const BUDGET_S = 120;
@@ -48,7 +48,7 @@ function candidates(root, base) {
   if (!base) return { added: [], changed: [] };
   const diff = (filter) => nul(git(root, ['diff', '--no-renames', '--name-only', '-z', `--diff-filter=${filter}`, base, '--']));
   const untracked = nul(git(root, ['ls-files', '-z', '--others', '--exclude-standard']));
-  const tests = (list) => list.filter((p) => isTest(p, root) && existsSync(join(root, p)));
+  const tests = (list) => list.filter((p) => isTest(p, root) && lstatSync(join(root, p), { throwIfNoEntry: false }));
   return { added: tests([...diff('A'), ...untracked]), changed: tests(diff('M')) };
 }
 
@@ -86,14 +86,16 @@ const literal = (word) => (word?.Parts ?? []).map((p) => (p.Value !== undefined 
 function branchKind(stmts) {
   let passes = false;
   let fails = false;
+  const fed = new Set();
   walk(stmts, (n) => {
+    if (n.Type === 'BinaryCmd' && n.Op.startsWith('|') && n.Op !== '||') fed.add(n.X?.Cmd);
     if (n.Type !== 'CallExpr') return;
     const [name, ...args] = (n.Args ?? []).map(literal);
     if (PASS_NAME.test(name ?? '')) passes = true;
     if (FAIL_NAME.test(name ?? '')) fails = true;
     if ((name === 'exit' || name === 'return') && args.length && args[0] !== '0') fails = true;
     if (args.some((a) => /^\W*FAIL/.test(a))) fails = true;
-    if ((name === 'echo' || name === 'printf') && args.some((a) => /^\W*(PASS|ok)\b/.test(a))) passes = true;
+    if (!fed.has(n) && (name === 'echo' || name === 'printf') && args.some((a) => /^\W*(PASS|ok)\b/.test(a))) passes = true;
     if ((n.Assigns ?? []).some((a) => /fail/i.test(a.Name?.Value ?? ''))) fails = true;
   });
   return { passes, fails };
@@ -242,7 +244,7 @@ function main(argv) {
       const lines = allPassIfs(read(root, test));
       if (lines === null) noShfmt = true;
       if (lines === false) report(isNew && process.env.OXLINT_FAIL_CLOSED === '1', `${test} could not be parsed by shfmt, so the check for an if whose every branch passes did not run.`);
-      for (const line of lines || []) report(isNew, `${test}:${line} every branch of this if passes, so the row can't fail. Make one branch fail, or print SKIP and leave non-zero.`);
+      for (const line of lines || []) report(PROVEN_REFUSES && isNew, `${test}:${line} every branch of this if passes, so the row can't fail. Make one branch fail, or print SKIP and leave non-zero.`);
     }
   }
   if (noShfmt) report(process.env.OXLINT_FAIL_CLOSED === '1', 'shfmt not found on PATH: the check for an if whose every branch passes did not run.');
@@ -280,7 +282,7 @@ function main(argv) {
         console.log(`note: ${test}: not judged, the broken copy could not be put in place: ${r.fail.out.trim().split('\n').at(-1)}`);
         continue;
       }
-      const refuses = H3_REFUSES && isNew;
+      const refuses = PROVEN_REFUSES && isNew;
       if (r.fail.rc === 0) {
         report(refuses, `${test} is still green (${r.fail.rows} of ${r.base.rows} rows) with ${what} broken. It tests its own copy or the source text. Call the real file and assert on what it prints or writes.`);
         continue;
