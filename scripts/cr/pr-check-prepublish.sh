@@ -419,6 +419,18 @@ nonshell_batch() {
     return "$bad"
 }
 
+final_scans() {
+    local list=$anchor/ci/final-check-scans.txt suite rc=0
+    if [ ! -f "$list" ]; then echo "prepublish: no whole-tree scan list at $list" >&2; return 1; fi
+    awk -F '\t' '$2 == "run" {print $1}' "$list" > "$tmp/scans" || return 1
+    shell_batch "$tmp/scans" . || rc=1
+    [ "$suite_deferred" = 0 ] || return 1
+    while IFS= read -r suite; do
+        grep -Fxq -- "$suite" "$tmp/passed" || { echo "prepublish: whole-tree scan without a pass: $suite" >&2; rc=1; }
+    done < "$tmp/scans"
+    return "$rc"
+}
+
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv bad=0 fast_bad
     [ ! -L "$log" ] || return 1
@@ -428,6 +440,7 @@ suites() {
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
+    final_scans || return 1
     reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
         if bash "$impact" --fast-local "$mb..$tip"; then
