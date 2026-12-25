@@ -17,11 +17,11 @@ TEMPLATE_CLAUDE_BLOB=1f6f2b22ee7ac91998b27e26a446fb6d09ee3b90
 seed_template_base() {
   [ -f _CLAUDE.md ] && [ ! -f .vault-template.base/_CLAUDE.md ] || return 0
   mkdir -p .vault-template.base
-  cp _CLAUDE.md .vault-template.base/_CLAUDE.md.new
-  if [ "$(git hash-object --no-filters .vault-template.base/_CLAUDE.md.new 2>/dev/null)" = "$TEMPLATE_CLAUDE_BLOB" ]; then
-    mv .vault-template.base/_CLAUDE.md.new .vault-template.base/_CLAUDE.md
+  cp _CLAUDE.md ".vault-template.base/_CLAUDE.md.new.$$"
+  if [ "$(git hash-object --no-filters ".vault-template.base/_CLAUDE.md.new.$$" 2>/dev/null)" = "$TEMPLATE_CLAUDE_BLOB" ]; then
+    mv ".vault-template.base/_CLAUDE.md.new.$$" .vault-template.base/_CLAUDE.md
   else
-    rm -f .vault-template.base/_CLAUDE.md.new
+    rm -f ".vault-template.base/_CLAUDE.md.new.$$"
     rmdir .vault-template.base 2>/dev/null || true
     echo "[0/6] _CLAUDE.md differs from the template's: no merge base recorded, so an upgrade keeps your text."
   fi

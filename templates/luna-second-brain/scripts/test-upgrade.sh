@@ -1820,6 +1820,17 @@ setup_run t85-cut; rc=$?
 assert_eq "T85-cut setup was killed at the copy" "137" "$rc"
 assert_eq "T85-cut a killed setup leaves no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 
+setup_fixture t85-overlap
+cat > "$TMP/t85-overlap-bin/mv" <<OVERLAP
+#!/bin/sh
+case "\$*" in *.vault-template.base/_CLAUDE.md) printf 'OTHER-RUN-EDIT\n' >> _CLAUDE.md; cp _CLAUDE.md .vault-template.base/_CLAUDE.md.new ;; esac
+exec "$(command -v mv)" "\$@"
+OVERLAP
+chmod +x "$TMP/t85-overlap-bin/mv"
+setup_run t85-overlap; rc=$?
+assert_eq "T85-overlap setup rc" "0" "$rc"
+assert_eq "T85-overlap another run's copy never becomes the base" "$(sha_of "$HERE/../_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
 nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
 nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
 T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
