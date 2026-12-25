@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# fresh-ci.sh [--dry-run] <pr>... : a CI run on each open PR's merge with today's main. Exit 0 all, 1 any refused or failed, 64 usage.
+# Env: FRESH_CI_WAIT (seconds between polls, 5), FRESH_CI_TRIES (polls, 60), FRESH_CI_REOPEN_SECS (give up reopening, 600).
+# Never touches a branch, label or review. A PR it cannot reopen stays closed: it says so and stops.
+set -uo pipefail
+
+usage() { echo "usage: fresh-ci.sh [--dry-run] <pr>..." >&2; exit 64; }
+
+DRY=0
+PRS=""
+for a in "$@"; do
+    case "$a" in
+        --dry-run) DRY=1 ;;
+        ''|*[!0-9]*) usage ;;
+        *) PRS="$PRS $a" ;;
+    esac
+done
+[ -n "$PRS" ] || usage
+
+WAIT=${FRESH_CI_WAIT:-5}
+TRIES=${FRESH_CI_TRIES:-60}
+REOPEN_SECS=${FRESH_CI_REOPEN_SECS:-600}
+CLOSED=""
+
+err() { echo "fresh-ci: PR $pr: $*" >&2; }
+say() { echo "fresh-ci: PR $pr: $*"; }
+
+read_pr() {
+    local row url
+    row=$(gh pr view "$pr" --json state,headRefOid,baseRefName,autoMergeRequest,mergeable,potentialMergeCommit,url \
+        --jq '[.state, .headRefOid, .baseRefName, (if .autoMergeRequest then "armed" else "-" end), (.mergeable // "UNKNOWN"), (.potentialMergeCommit.oid // "-"), .url] | @tsv') || { err "cannot read the PR"; return 1; }
+    IFS=$'\t' read -r state head base auto mergeable mc url <<< "$row"
+    repo=${url#https://github.com/}
+    repo=${repo%/pull/*}
+    [ -n "$head" ] && [ -n "$repo" ] || { err "incomplete PR read"; return 1; }
+}
+
+check_pr() {
+    [ "$state" = OPEN ] || { err "refused: it is $state, not open"; return 1; }
+    [ "$base" = main ] || { err "refused: its base is $base, not main"; return 1; }
+    [ "$auto" != armed ] || { err "refused: auto-merge is armed"; return 1; }
+    [ "$mergeable" != CONFLICTING ] || { err "refused: it conflicts with main, so no run can start"; return 1; }
+}
+
+main_tip() {
+    tip=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha) && [ -n "$tip" ] || { err "cannot read main"; return 1; }
+}
+
+list_runs() {
+    gh api "repos/$repo/actions/runs" -X GET -f head_sha="$head" -f event=pull_request -F per_page=100 \
+        --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
+}
+
+# The runs API gives the PR's current base even for old runs; only the checkout log says what ran: https://docs.github.com/en/rest/actions/workflow-runs
+tested_base() {
+    local job log
+    job=$(gh api "repos/$repo/actions/runs/$1/jobs?per_page=100" \
+        --jq '[.jobs[] | select(.status == "completed" and (.name == "plan" or .name == "leak-classes")) | .id] | first // empty' 2>/dev/null) || return 0
+    [ -n "$job" ] || return 0
+    # swallow-ok: an older gh has no such flag and the next line reads without it; an empty log means "not known yet"
+    log=$(gh api --allow-escape-sequences "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) ||
+        log=$(gh api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) || return 0 # swallow-ok: an unreadable log means "not known yet", which the callers report
+    printf '%s\n' "$log" | LC_ALL=C sed -n "s/.*HEAD is now at [0-9a-f]* Merge $head into \([0-9a-f]\{40\}\).*/\1/p" | sed -n 1p
+}
+
+check_runs() {
+    local rows date id num status concl created got
+    rows=$(list_runs) || { err "cannot read the CI runs"; return 1; }
+    date=$(gh api "repos/$repo/commits/$tip" --jq .commit.committer.date) && [ -n "$date" ] || { err "cannot read main's tip"; return 1; }
+    before=" "
+    while IFS=$'\t' read -r id num status concl created; do
+        [ -n "$id" ] || continue
+        before="$before$id "
+        [ "$status" != completed ] || [ "$concl" = success ] || continue
+        [[ "$created" < "$date" ]] && continue
+        got=$(tested_base "$id")
+        if [ "$got" = "$tip" ]; then
+            [ "$status" = completed ] && status=green || status=running
+            err "refused: run $num on today's main $tip is already $status"
+            return 1
+        fi
+        if [ -z "$got" ]; then
+            err "refused: run $num may be on today's main $tip and its log does not say yet; try again later"
+            return 1
+        fi
+    done <<< "$rows"
+}
+
+merge_is_fresh() {
+    local parents
+    [ "$mc" != - ] || return 1
+    parents=$(gh api "repos/$repo/git/commits/$mc" --jq '[.parents[].sha] | join(" ")') || return 1
+    [ "$parents" = "$tip $head" ]
+}
+
+reopen_until_open() {
+    local n=0 now delay why start=$SECONDS
+    while :; do
+        why=$(gh pr reopen "$CLOSED" 2>&1 >/dev/null)
+        now=$(gh pr view "$CLOSED" --json state --jq .state)
+        case "$now" in
+            OPEN) break ;;
+            MERGED) echo "fresh-ci: PR $CLOSED: it is MERGED, nothing to reopen" >&2; break ;;
+        esac
+        if [ $((SECONDS - start)) -ge "$REOPEN_SECS" ]; then
+            echo "fresh-ci: PR $CLOSED: THE PR IS CLOSED and could not be reopened (${why:-no error text}). Reopen it: gh pr reopen $CLOSED --repo $repo" >&2
+            CLOSED=""
+            exit 1
+        fi
+        n=$((n + 1))
+        delay=$((n * WAIT))
+        [ "$delay" -le 60 ] || delay=60
+        echo "fresh-ci: PR $CLOSED: not open yet (${now:-unreadable}), reopen try $n failed; retrying (by hand: gh pr reopen $CLOSED)" >&2
+        sleep "$delay"
+    done
+    CLOSED=""
+}
+trap '[ -z "$CLOSED" ] || reopen_until_open' EXIT
+
+# A reopen is the only event, short of a push, that starts ci.yml again: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
+cycle() {
+    local was=$head rc=0
+    read_pr || return 1
+    check_pr || return 1
+    [ "$head" = "$was" ] || { err "refused: the head changed while working ($was -> $head)"; return 1; }
+    trap '' HUP INT QUIT TERM PIPE
+    CLOSED=$pr
+    gh pr close "$pr" >/dev/null || rc=1
+    reopen_until_open
+    trap - HUP INT QUIT TERM PIPE
+    [ "$rc" -eq 0 ] || { err "close failed; the PR is open"; return 1; }
+    read_pr || return 1
+    [ "$head" = "$was" ] || { err "the head changed while working ($was -> $head); the PR is open and the push has its own run"; return 1; }
+}
+
+one_pr() {
+    local state head base auto mergeable mc repo tip before
+    local n rows id num status concl created new_id new_num got
+    read_pr && check_pr && main_tip && check_runs || return 1
+
+    if merge_is_fresh; then
+        [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is on main $tip; would close, reopen"; return 0; }
+    else
+        [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is not on main $tip; would close, reopen, wait for the new merge commit, close, reopen"; return 0; }
+        say "close and reopen, to make GitHub rebuild the merge commit"
+        cycle || return 1
+        n=0
+        until main_tip && merge_is_fresh; do
+            n=$((n + 1))
+            [ "$n" -lt "$TRIES" ] || { err "GitHub built no merge commit on main $tip; the PR is open, no fresh run. Run this again."; return 1; }
+            sleep "$WAIT"
+            read_pr || return 1
+        done
+        rows=$(list_runs) || { err "cannot read the CI runs"; return 1; }
+        while IFS=$'\t' read -r id num status concl created; do
+            [ -z "$id" ] || before="$before$id "
+        done <<< "$rows"
+    fi
+
+    # ci.yml's concurrency group cancels the PR's older run, so no cancel step: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+    say "close and reopen, for a run on main $tip"
+    cycle || return 1
+
+    new_id="" new_num="" got="" n=0
+    while :; do
+        if [ -z "$new_id" ]; then
+            rows=$(list_runs) || rows=""
+            while IFS=$'\t' read -r id num status concl created; do
+                [ -n "$id" ] && [ "$concl" != cancelled ] || continue
+                case "$before" in *" $id "*) continue ;; esac
+                new_id=$id new_num=$num
+                break
+            done <<< "$rows"
+        fi
+        [ -z "$new_id" ] || got=$(tested_base "$new_id")
+        [ -z "$got" ] || break
+        n=$((n + 1))
+        [ "$n" -lt "$TRIES" ] || break
+        sleep "$WAIT"
+    done
+
+    [ -n "$new_id" ] || { err "no new CI run appeared; the PR is open"; return 1; }
+    if [ -z "$got" ]; then
+        say "new run $new_num (id $new_id); log not readable yet, its merge commit was on main $tip"
+        return 0
+    fi
+    if [ "$got" != "$tip" ]; then
+        main_tip || return 1
+        [ "$got" = "$tip" ] || { err "run $new_num tests main $got, not today's $tip; run this again"; return 1; }
+    fi
+    say "new run $new_num (id $new_id) tests main $got"
+}
+
+rc=0
+for pr in $PRS; do
+    one_pr || rc=1
+done
+exit "$rc"
