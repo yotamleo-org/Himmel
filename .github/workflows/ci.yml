@@ -1296,6 +1296,8 @@ jobs:
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - if: ${{ matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test
+        env:
+          NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: luna-mcp build with source maps
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
