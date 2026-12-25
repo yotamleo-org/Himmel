@@ -300,6 +300,8 @@ async function bucketLine(env: Record<string, string | undefined>, key: string, 
   if (!current) return failed(`the versions file ${versionsPath} has no current version`);
   const broken = naming.find((d) => !d.parsed);
   if (broken) return failed(`${broken.path} does not parse, so the declared current cannot be read`);
+  const untimed = naming.find((d) => d.parsed && (d.ts ?? null) !== null && Number.isNaN(Date.parse(String(d.ts))));
+  if (untimed) return failed(`${untimed.path} has a time that cannot be read, so the declared current cannot be read`);
   const at = (d: ParsedDeclared): number => Date.parse(String(d.ts)) || 0;
   const declared = naming.filter((d): d is ParsedDeclared => d.parsed).sort((a, b) => at(a) - at(b)).at(-1);
   if (declared && declared.current !== current) {
