@@ -9,7 +9,7 @@ import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
-import { assertBacklogDecision, holdsRemainderAndResidual, intakeRelease, nextResidualDepth, queueBacklogIntake, verifyWords } from './create.js';
+import { assertBacklogDecision, declaredFor, holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake, verifyWords } from './create.js';
 import { agentSession, isBacklog, operatorDirectedRefusal } from '../release/filing-rules.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
@@ -392,7 +392,7 @@ async function checkBacklogDecision(key: string, o: EditOptions & { decision?: s
   if (!parks && !raises) return;
   const verified = o.decision === undefined && o.words === undefined
     ? undefined
-    : verifyWords(o, { release: intakeRelease(), current: '', versions: [] });
+    : verifyWords(o, declaredFor(projectFromKey(key)));
   assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision: verified?.decision });
 }
 

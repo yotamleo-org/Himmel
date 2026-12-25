@@ -1334,6 +1334,14 @@ describe('edit and the operator decision on a backlog Bug', () => {
     expect(puts()).toEqual([]);
   });
 
+  it('verifies the words against this project\'s release while another project has one too', async () => {
+    vi.stubEnv('JIRA_PROJECT_KEY', 'OTHER');
+    await cli((await import('./release.js')).registerRelease, ['release', 'operator', 'declare', 'R2', '--versions', 'v9.0.0', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    await edit('--priority', 'High', '--decision', '9', '--words', 'leave it for later');
+    expect(puts()).toHaveLength(1);
+  });
+
   it.each([
     ['raising priority with --decision and --words', {}, ['--priority', 'High', '--decision', '9', '--words', 'leave it for later']],
     ['a Medium Bug', {}, ['--priority', 'Low']],
