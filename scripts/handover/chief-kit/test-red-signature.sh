@@ -29,7 +29,7 @@ suite=scripts/ci/test-run-shell-tests.sh
 fails=0
 ok() { echo "  PASS  $1"; }
 no() { echo "  FAIL  $1"; printf '%s\n' "$out" | cut -c1-240 | sed 's/^/        /'; fails=$((fails + 1)); }
-run() { out="$(PATH="$T/bin:$PATH" RS_JOBS="$T/jobs" TMPDIR="$T" bash "$tool" "$@" 2>&1)"; rc=$?; }
+run() { out="$(PATH="$T/bin:$PATH" RS_JOBS="$T/jobs" TMPDIR="$T" RED_PART_STATE="$T/told" bash "$tool" "$@" 2>&1)"; rc=$?; }
 is() {
   if [ "$rc" = "$2" ] && [ "$(printf '%s\n' "$out" | head -n 1)" = "$3" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi
 }
@@ -350,6 +350,45 @@ run 51
 exits "a log with no failed suite is exit 2" 2
 run '1;id'
 exits "a job id that is not a number is refused" 2
+
+link() { printf 'https://github.com/o/r/actions/runs/%s/job/%s' "$1" "$2"; }
+lacks() { if printf '%s\n' "$out" | grep -qF -- "$2"; then no "$1"; else ok "$1"; fi; }
+quiet() { if [ "$rc" = 3 ] && [ -z "$out" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
+
+run --tell 'shell-unit (3)' "$(link 7 $bait)"
+is "the first red part of a run is told" 0 'RED on GitHub, run 7:'
+has "the part and its link are named" "shell-unit (3)  $(link 7 $bait)"
+has "the test and the line are named" "  $suite: 40a(b): queued=1"
+run --tell 'shell-unit (5)' "$(link 7 $lock)"
+quiet "a second red of the run is not told at once"
+run --tell --end 'shell-unit (3)' "$(link 7 $bait)" 'shell-unit (5)' "$(link 7 $lock)"
+is "the later reds come at the end" 0 'RED on GitHub, run 7, further parts:'
+has "the later part is named" "shell-unit (5)  "
+lacks "the part already told is left out" "shell-unit (3)  "
+run --tell --end 'shell-unit (3)' "$(link 7 $bait)" 'shell-unit (5)' "$(link 7 $lock)"
+quiet "the end of a run is told once"
+
+run --tell capped "$(link 8 41)"
+has "a suite at its cap is out of time" "  scripts/a/test-a.sh: out of time, "
+{ block 124 '  PASS  9'; summary; } > "$T/jobs/91.log"
+run --tell killed "$(link 9 91)"
+has "a suite killed by the clock is out of time" "  $suite: out of time, line not read"
+
+run --tell 'lint (cancelled)' "$(link 10 $bait)"
+quiet "a cancelled part brings no message"
+echo '2026-01-01T00:00:00.0Z ##[error]The job running on runner x has exceeded the maximum execution time of 15 minutes.' > "$T/jobs/92.log"
+run --tell 'lanes (cancelled)' "$(link 11 92)"
+has "a part stopped at its own limit is out of time" "  out of time: the part reached its own limit"
+
+printf '%s\n' 'ok 1 - reads' 'not ok 2 - writes the row' > "$T/jobs/93.log"
+run --tell jira-node "$(link 12 93)"
+has "a part that is no shell suite shows its failing line" "  not ok 2 - writes the row"
+run --tell gone "$(link 13 999)"
+has "a log that cannot be fetched is still told" "  test and line not read: the log could not be fetched"
+run --tell odd https://example.invalid/check/1
+is "a check that is no part of a run is named as not read" 0 'not read, not a part of a run: https://example.invalid/check/1'
+run --tell odd
+exits "a part without its link is refused" 2
 
 if [ "$fails" -eq 0 ]; then echo "OK: all red-signature cases passed"; else echo "FAIL: $fails case(s) failed"; fi
 [ "$fails" -eq 0 ]
