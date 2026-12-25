@@ -10,6 +10,8 @@ broken() { echo "driver setup failure: $1 (no claim)"; exit 2; }
 src="$(cd "${EVIDENCE_REPO:-.}" && pwd -P)" || broken "EVIDENCE_REPO unreadable"
 w="$(mktemp -d "${TMPDIR:?}/ev-13283.XXXXXX")" || broken "mktemp" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 w="$(cd "$w" && pwd -P)" || broken "scratch path"
+EV_ROOT="$(cd "$TMPDIR" && pwd -P)" || broken "scratch root"
+export EV_ROOT
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/u" GIT_CONFIG_NOSYSTEM=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/u/ledger"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_FAST_LOCAL_CLOSURE HIMMEL_SUITES_LOCAL
@@ -44,7 +46,10 @@ EOS
 cat > "$r/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
 printf 'mode full\nreason fixture\n' > "$SUITE_MANIFEST"
-while IFS= read -r s; do printf 'ran 0 %s\n' "$s" >> "$SUITE_MANIFEST"; done < "$2"
+dir=$(cd "$(dirname "$2")" && pwd -P) || exit 2
+real=$dir/$(basename "$2")
+case "$real" in "$EV_ROOT"/*) ;; *) echo "runner stub: list outside the scratch root" >&2; exit 2 ;; esac
+while IFS= read -r s; do printf 'ran 0 %s\n' "$s" >> "$SUITE_MANIFEST"; done < "$real"
 d=$FAIL_LOG_DIR
 : > "$d/.run-complete"
 echo 'live-witness: on, 2 suites watched, 0 hard, 0 warn'
