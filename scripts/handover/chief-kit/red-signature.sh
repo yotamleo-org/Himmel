@@ -4,7 +4,7 @@ set -u
 
 usage() {
   echo "usage: red-signature.sh <job-id> [--against <job-id>]  (exit 0 read or same, 1 different, 2 unknown)" >&2
-  echo "       red-signature.sh --tell [--end] <part> <link> [<part> <link> ...]  (exit 0 message, 3 nothing to send)" >&2
+  echo "       red-signature.sh --tell [--end] <part> <link> [<part> <link> ...]  (exit 0 message, 2 unreadable, 3 nothing to send)" >&2
   exit 2
 }
 
@@ -49,7 +49,7 @@ RETRY = re.compile(r'^\[RETRY\] (\S+) (?:failed \(rc=(\d+)\)|exceeded its \d+s c
 OUTSIDE = re.compile(r'\[LIVE-STATE\] (?!WARN )|home-canary: FAIL (?!runner exited)')
 NAMED = re.compile(r'home-canary: FAIL (?!runner exited).*?(?=\s+==>\s|$)')
 RANDOM = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
-LINK = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/(\d+)/job/(\d+)')
+LINK = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/(\d+)/job/(\d+)(?:[?#]\S*)?')
 LIMIT = re.compile(r'^##\[error\].*(?:exceeded the maximum execution time|has timed out after \d+ minutes)')
 
 
@@ -202,9 +202,9 @@ def first_difference(x, y):
 
 def told_of(job, part):
     text = fetch(job)
-    if text is None:
-        return ['  test and line not read: the log could not be fetched']
-    log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
+    if text is None and not part.endswith('(cancelled)'):
+        return ['  test and line not read: the log could not be fetched'], False
+    log = [clean(STAMP.sub('', l, count=1)) for l in (text or '').split('\n')]
     limit = any(LIMIT.match(l) for l in log)
     if part.endswith('(cancelled)') and not limit:
         return None
@@ -219,7 +219,7 @@ def told_of(job, part):
         lines = ['  ' + clip(l.strip()) for l in rows[:3] or errors[:1]] or ['  test and line not read']
     if limit:
         lines.insert(0, '  out of time: the part reached its own limit')
-    return lines
+    return lines, True
 
 
 def tell(argv):
@@ -240,23 +240,24 @@ def tell(argv):
     os.makedirs(state, exist_ok=True)
     for run, parts in runs.items():
         mark = os.path.join(state, run)
-        known = set()
-        if os.path.exists(mark):
+        before, known = os.path.exists(mark), set()
+        if before:
             if not end:
                 continue
             with open(mark) as f:
                 known = set(f.read().split())
-        out, told = [], []
+        out, done = [], []
         for job, (part, link) in parts.items():
-            lines = None if job in known else told_of(job, part)
-            if lines is not None:
-                out += ['%s  %s' % (part, link)] + lines
-                told.append(job)
-        if told:
-            with open(mark, 'a') as f:
-                f.write(''.join(job + '\n' for job in told))
-            print('RED on GitHub, run %s%s:' % (run, ', further parts' if known else ''))
+            told = None if job in known else told_of(job, part)
+            if told is not None:
+                out += ['%s  %s' % (part, link)] + told[0]
+                done += [job] if told[1] else []
+        if out:
+            print('RED on GitHub, run %s%s:' % (run, ', further parts' if before else ''))
             print('\n'.join(out))
+            sys.stdout.flush()
+            with open(mark, 'a') as f:
+                f.write(''.join(job + '\n' for job in done))
             code = 0
     return code
 

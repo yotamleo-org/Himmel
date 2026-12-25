@@ -385,6 +385,13 @@ run --tell jira-node "$(link 12 93)"
 has "a part that is no shell suite shows its failing line" "  not ok 2 - writes the row"
 run --tell gone "$(link 13 999)"
 has "a log that cannot be fetched is still told" "  test and line not read: the log could not be fetched"
+cp "$T/jobs/93.log" "$T/jobs/999.log"
+run --tell --end gone "$(link 13 999)"
+has "a log that came later is told at the end" "  not ok 2 - writes the row"
+run --tell 'gone (cancelled)' "$(link 14 998)"
+quiet "a cancelled part with no log brings no message"
+run --tell jira-node "$(link 15 93)#step:4:1"
+has "a link with a step on it is read" "  not ok 2 - writes the row"
 run --tell odd https://example.invalid/check/1
 is "a check that is no part of a run is named as not read" 0 'not read, not a part of a run: https://example.invalid/check/1'
 run --tell odd
