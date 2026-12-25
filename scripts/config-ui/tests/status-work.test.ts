@@ -38,6 +38,12 @@ test("what makes our work faster: the order of work in its order, then the capab
   expect(w.dropped).toEqual([]);
 });
 
+test("a copied row that brings no time has no last word, until somebody takes it", () => {
+  const copied = { kind: "improve", since: undefined, src: "order:x" };
+  const w = workOf([list("order", 1), row("a", "running", copied), row("b", "claimed", copied, "thread-9")], [], asIs, NOW)!;
+  expect(w.faster.map((r) => [r.id, r.since])).toEqual([["a", null], ["b", ago(0.5)]]);
+});
+
 test("a ticket is a link of its own and not part of the words", () => {
   const w = workOf([list("ledger", 1), row("a", "running", { text: "Draw the month (PROJ-12, PROJ-13) again", where: "PROJ-12 and #7" })], [], asIs, NOW)!;
   expect(w.running[0]).toMatchObject({ text: "Draw the month again", key: "PROJ-12" });

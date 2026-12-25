@@ -11,6 +11,8 @@ const PART = { github: "GitHub is still being read.", questions: "The open quest
 const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 /** "" when the whole list was read. */
 const unreadWords = (owed) => (owed.state === "failed" ? UNREAD : owed.outsideMissing ? INCOMPLETE : "");
+/** Why an empty list does not mean that nothing needs the operator, or "". */
+export const unreadList = (needs) => unreadWords(needs.owed) || (asking(needs) ? PART.questions : "");
 
 function seen(storage) {
   try { return JSON.parse(storage.getItem(SEEN)) ?? {}; } catch (_) { return {}; }
@@ -187,6 +189,14 @@ export function needsLine(needs) {
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
 
+const HIDDEN = /(?![\n\t])[\p{C}\p{Zl}\p{Zp}]/gu;
+/** Only a whole line that shows every character it has can be copied. */
+function uncopied(command, why) {
+  const line = make("div"), shown = command.replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
+  line.dataset.command = "1";
+  line.append(make("code", "", shown));
+  return [line, make("p", "", why)];
+}
 function commandLine(command) {
   const line = make("div"), copy = btn("w21-btn", "Copy", async () => {
     try { await navigator.clipboard.writeText(command); copy.textContent = "Copied"; } catch (_) { copy.textContent = "Not copied: mark the line and copy it"; }
@@ -202,8 +212,13 @@ function stepCard(ask, owed) {
   card.dataset.ask = ask.id;
   if (owed.state === "failed") card.dataset.old = "1";
   card.append(make("h3", "", `${ask.no}. ${ask.text}`));
-  ask.todo.split("`").forEach((words, i) => {
-    if (i % 2) return card.append(commandLine(words.replaceAll("\u2424", "\n")));
+  ask.todo.split("`").forEach((words, i, all) => {
+    if (i % 2) {
+      const command = words.replaceAll("\u2424", "\n");
+      if (i === all.length - 1) return card.append(...uncopied(command, "The end of this line is missing here, so do not run it. The whole line is in your own list."));
+      if (command.search(HIDDEN) >= 0) return card.append(...uncopied(command, "This line has hidden characters, shown here by their codes, so do not run it as it is."));
+      return card.append(commandLine(command));
+    }
     for (const line of words.split("\u2424")) {
       const text = line.replace(/^[\s,.;:]+/, "").trim();
       if (text) card.append(make("p", "", text.charAt(0).toUpperCase() + text.slice(1)));

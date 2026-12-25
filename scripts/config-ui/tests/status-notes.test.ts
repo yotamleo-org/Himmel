@@ -229,6 +229,20 @@ test("13885: the operator's own list keeps its order, its headings and its numbe
   expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
 });
 
+test("13885: a line whose end is missing, or with hidden characters, has no copy button and says why", () => {
+  const rows: [string, string, string][] = [
+    ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],
+    ["Type `ok --one` then `echo a \u202E;x mr\u202C \u200Bdone`", "echo a <U+202E>;x mr<U+202C> <U+200B>done", "This line has hidden characters"],
+    ["Type `ok --one` then `echo \u001b[2K\rdone`", "echo <U+001B>[2K<U+000D>done", "This line has hidden characters"],
+  ];
+  for (const [todo, shown, why] of rows) {
+    const el = card(needs({ asks: [point("a", "1", { todo })] }));
+    expect(el.all("code").map((c) => c.textContent)).toEqual(["ok --one", shown]);
+    expect(el.all("button")).toHaveLength(1);
+    expect(el.textContent).toContain(why);
+  }
+});
+
 test("13885: only what can be done now is counted in the bar and shown in the bell", () => {
   const list = needs({ asks: [point("a", "1"), point("c", "9", { part: "Later", now: false })] }), { bar, tools, stop } = mountBar(kept());
   try {

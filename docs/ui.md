@@ -268,8 +268,9 @@ Where the state database holds work rows, the page opens on **Now**. It answers 
 going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has or whose owner
 has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
 today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
-written, and says so plainly when that is long ago. The rows come from
-the files that the state feed copies ([cadences.md](cadences.md)). Without work rows the page opens on Breakdown.
+written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
+there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
+rows the page opens on Breakdown.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
@@ -280,8 +281,9 @@ when neither has a recent answer it shows the rest, says which of the two is sti
 number that depends on it, and asks again after two seconds.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
-with its number, under its heading, and each line to run with a **Copy** button. The bar counts only the points under a
-heading that starts with "Now". Without that list it holds one card for each item that is ready for you: an operator row of the owed
+with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
+missing or that has hidden characters gets none, and says why. The bar counts only the points under a heading that
+starts with "Now". Without that list it holds one card for each item that is ready for you: an operator row of the owed
 ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
 else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its

@@ -226,19 +226,45 @@ const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work:
 
 test("13885: the first view answers three questions in sentences", () => {
   const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
-  expect(nowWords(withWork({}, asks))).toEqual({
+  expect(nowWords(withWork({}, asks), NOW)).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. First in line: Piece f1. 1 change was merged today, the last one: The month opens at once.",
     you: "1 thing waits for you now. First: Swap the account. 1 more can wait: steps that come later and questions.",
     stuck: "Nobody works on 1 piece of work yet. The chief hands them out. 1 piece of work is marked as running, but nothing was heard for over three hours.",
   });
-  expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }))).toEqual({
+  expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }), NOW)).toEqual({
     now: "1 piece of work is being done, and 1 waits for something. Nothing was merged today yet.", you: "Nothing waits for you right now.",
     stuck: "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   });
   const blind = withWork({ merged: [] });
   blind.sources.git = { state: "error", stale: false } as never;
-  expect(nowWords(blind).now).toEndWith("What was merged today cannot be read here.");
+  expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
   expect((nowView(blind, { all: "" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+});
+
+test("13885: a list that is missing, not read or old never reads as good news", () => {
+  const none = { dropped: [], running: [], waiting: [], faster: [], merged: [] }, fine = { ledger: ago(0.2) }, noLedger = "The list of open work cannot be read here.";
+  const later = [{ id: "b", text: "Read it", now: false }], good = /Nothing waits|Nothing\. Every|0 pieces|Nothing was merged|Nothing yet/;
+  const cases: [string, object, object, object[], string, Record<string, string>][] = [
+    ["A no list of open work", { lists: { needs: ago(0.2) } }, {}, later, "", { now: `${noLedger} What was merged today is not known: the list was last read before today.`, stuck: noLedger }],
+    ["B the ledger cannot be read", { lists: fine }, { state: "failed" }, [], "", { you: "This list could not be read." }],
+    ["C the questions are still being read", { lists: fine }, { state: "ok", reading: ["questions"] }, [], "", { you: "The open questions are still being read." }],
+    ["D some places could not be read", { lists: fine }, { state: "ok", outsideMissing: true }, [], "", { you: "Some places could not be read, so this list may be incomplete." }],
+    ["E the operator's list is nine days old", { lists: { ...fine, needs: ago(216) } }, { state: "ok" }, later, "you", {}],
+    ["F main was read yesterday", { lists: fine }, { state: "absent" }, [], "", { now: "0 pieces of work are being done, and 0 wait for something. What was merged today is not known: the list was last read before today.", you: "There is no list for you on this machine." }],
+    ["the list of open work is old", { lists: { ...fine, ledger: ago(5) } }, { state: "ok" }, [], "stuck", {}],
+  ];
+  for (const [name, work, owed, asks, old, words] of cases) {
+    const m = { ...withWork({ ...none, ...work }, asks), owed } as ReturnType<typeof withWork>;
+    m.sources.git = { state: "ok", at: ago(20), stale: false };
+    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, answer = (id: string) => el.marked("answer", id)[0];
+    for (const [id, text] of Object.entries(words)) {
+      expect([name, id, answer(id).tags("p")[0].textContent]).toEqual([name, id, text]);
+      if (id !== "now" || name.startsWith("A")) expect([name, answer(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
+    }
+    if (old) expect([name, answer(old).textContent]).toEqual([name, expect.stringContaining("It is old, so this may not be true any more.")]);
+    expect([name, el.marked("block", "merged")[0].textContent]).toEqual([name, expect.stringContaining("Merged today –Not known")]);
+    if (name.startsWith("A")) for (const id of ["dropped", "running", "waiting"]) expect([id, el.marked("block", id)[0].tags("h2")[0].textContent]).toEqual([id, expect.stringMatching(/ –$/)]);
+  }
 });
 
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
@@ -523,6 +549,23 @@ test("13493: a screen reader gets the whole list's promise sentence as text, onc
   };
   expect(heard(model.promises)).toEqual([[first.text], 0]);
   expect(heard(model.promises.map((p) => ({ ...p, part: "Also in this version" })))).toEqual([[], 0]);
+});
+
+test("13885: a check that finds nothing new leaves the cards of Needs you as they are", async () => {
+  const work = { ...WORK, lists: { needs: new Date().toISOString() } }, asks = [{ id: "a", no: "1", part: "Now", now: true, text: "Try it", todo: "`run --month`", also: [], covers: [] }];
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, work, asks }), async (host, serve) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const card = () => host.find((e) => e.dataset.ask === "a")[0], before = card();
+      expect(before.tags("button")).toHaveLength(1);
+      serve(async () => new Response(null, { status: 304 }));
+      await status.load();
+      expect(card() === before).toBe(true);
+    } finally {
+      unmount();
+    }
+  });
 });
 
 test("13085: the Status page lists the order of work with a title, a state and a link per ticket", async () => {

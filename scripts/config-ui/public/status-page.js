@@ -142,7 +142,7 @@ export function statusPage(page) {
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
-    if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView(m, seen, go)];
+    if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView({ ...m, owed: needsOf().owed }, seen, go)];
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
@@ -185,8 +185,8 @@ export function statusPage(page) {
     if (moved && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start" });
   }
   function redrawAges() {
-    if (shownModel?.work && ["now", "needs"].includes(ui.view) && !has(ui.t)) return draw();
-    if (shownModel && ui.view === "needs" && !has(ui.t)) return;
+    if (shownModel?.work && ui.view === "now" && !has(ui.t)) return draw();
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now()));
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
     else draw();

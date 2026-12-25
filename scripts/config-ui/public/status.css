@@ -223,6 +223,7 @@
 .w21-answers section[data-answer="you"]{border-left:3px solid var(--c-amber)}
 .w21-answers h2{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--muted)}
 .w21-answers p{margin:0;font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+.w21-answers p.w21-written{margin-top:10px;font-size:13px}
 .w21-answers .w21-btn{margin-top:12px}
 .w21-block{padding:22px 0 0}
 .w21-block h2{margin:0;font-size:18px;font-weight:600}

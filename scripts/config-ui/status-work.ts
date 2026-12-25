@@ -22,7 +22,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
   if (!Object.keys(lists).length) return null;
   const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
-    .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: (r.owner ? "" : r.body.since) || r.changed } }));
+    .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
     const key = KEY.exec(text(r.body.where))?.[0] ?? null;
     return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}) };

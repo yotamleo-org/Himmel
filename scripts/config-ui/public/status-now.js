@@ -1,5 +1,6 @@
 // The first view of the Status page: what is going on, what needs the operator and what nobody has, in sentences, then the lists behind them.
 import { btn, fmt, link, make } from "./status.js";
+import { unreadList } from "./status-notes.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8;
 /** A list older than this is called old. */
@@ -29,24 +30,31 @@ export const plainTitle = (title) => {
 };
 const sentences = (parts) => parts.filter(Boolean).join(" ");
 
-const canRead = (m) => m.sources.git.state === "ok";
+const canRead = (m) => m.sources.git.state === "ok" && !!m.sources.git.at;
+/** Main was read today, so an empty list means that nothing was merged today. */
+const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
+const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
 
-export function nowWords(m) {
-  const { work, asks } = m;
+export function nowWords(m, now = Date.now()) {
+  const { work, asks } = m, listed = hasList(work, "ledger"), noList = !listed && `${NAMES.ledger} cannot be read here.`;
+  const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   const { running, waiting, merged, dropped, faster } = work, silent = dropped.filter((r) => r.why === "silent").length, nobody = dropped.length - silent;
-  const now = asks.filter((a) => a.now !== false), later = asks.length - now.length;
+  const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
   const first = faster.find((r) => r.state === "running");
   return {
     now: sentences([
-      `${pieces(running.length)} ${isAre(running.length)} being done, and ${fmt(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for something.`,
+      noList,
+      (listed || running.length + waiting.length > 0) && `${pieces(running.length)} ${isAre(running.length)} being done, and ${fmt(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for something.`,
       first && `First in line: ${first.text}.`,
-      merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : canRead(m) ? "Nothing was merged today yet." : "What was merged today cannot be read here.",
+      merged.length ? `${fmt(merged.length)} ${merged.length === 1 ? "change was" : "changes were"} merged today, the last one: ${plainTitle(merged[0].title)}.` : readToday(m, now) ? "Nothing was merged today yet." : canRead(m) ? "What was merged today is not known: the list was last read before today." : "What was merged today cannot be read here.",
     ]),
     you: sentences([
-      now.length ? `${fmt(now.length)} ${now.length === 1 ? "thing waits" : "things wait"} for you now. First: ${now[0].text}.` : "Nothing waits for you right now.",
+      ready.length ? `${fmt(ready.length)} ${ready.length === 1 ? "thing waits" : "things wait"} for you now. First: ${ready[0].text}.` : !unread && "Nothing waits for you right now.",
       later && `${fmt(later)} more can wait: steps that come later and questions.`,
+      unread,
     ]),
-    stuck: dropped.length ? sentences([
+    stuck: dropped.length || noList ? sentences([
+      noList,
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
     ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
@@ -96,18 +104,19 @@ function block({ id, title, count, lead, written, rows, all, go }) {
 }
 
 export function nowView(m, ui, go, now = Date.now()) {
-  const { work } = m, el = make("div", "w21-now"), words = nowWords(m), answers = make("div", "w21-answers");
-  const answer = (id, title, text, action) => {
+  const { work } = m, el = make("div", "w21-now"), words = nowWords(m, now), answers = make("div", "w21-answers");
+  const oldList = () => (hasList(work, "ledger") && now - Date.parse(work.lists.ledger) > OLD.ledger ? [writtenLine(work, "ledger", now)] : []);
+  const answer = (id, title, text, ...more) => {
     const s = make("section");
     s.dataset.answer = id;
-    s.append(make("h2", "", title), make("p", "", text), ...(action ? [action] : []));
+    s.append(make("h2", "", title), make("p", "", text), ...more);
     answers.append(s);
   };
-  answer("now", "What is going on now", words.now);
-  answer("you", "What needs you", words.you, m.asks.length ? btn("w21-btn", "Open your list", () => go({ view: "needs" })) : null);
-  answer("stuck", "What is stuck or dropped", words.stuck);
+  answer("now", "What is going on now", words.now, ...oldList());
+  answer("you", "What needs you", words.you, ...(hasList(work, "needs") ? [writtenLine(work, "needs", now)] : []), ...(m.asks.length ? [btn("w21-btn", "Open your list", () => go({ view: "needs" }))] : []));
+  answer("stuck", "What is stuck or dropped", words.stuck, ...oldList());
   el.append(answers);
-  const add = (id, title, rows, lists, lead) => el.append(block({ id, title, count: rows.length, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
+  const add = (id, title, rows, lists, lead) => el.append(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
   add("dropped", "Dropped or without an owner", work.dropped, ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
   if (work.faster.length) add("faster", "Makes our own work faster", work.faster, ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
   add("running", "Running", work.running, ["ledger"]);
@@ -118,6 +127,6 @@ export function nowView(m, ui, go, now = Date.now()) {
     li.append(text, link(m.prBase && `${m.prBase}/pull/${p.number}`, `#${p.number}`));
     return li;
   });
-  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length || canRead(m) ? work.merged.length : null, lead: work.merged.length || !canRead(m) ? "" : "Nothing yet.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
+  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length || readToday(m, now) ? work.merged.length : null, lead: work.merged.length || !canRead(m) ? "" : readToday(m, now) ? "Nothing yet." : "Not known: the list was last read before today.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
   return el;
 }
