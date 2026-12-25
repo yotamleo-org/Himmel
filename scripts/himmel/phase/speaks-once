@@ -1,0 +1,4 @@
+# These checks speak once: a fall-back after the first run loses what it had to say. Never on the live list.
+auto-arm-on-subagent-cap    the fired marker makes the second run silent and exit 0
+detect-dirty-primary        the rewritten baseline makes the second run silent
+inject-search-tools-note    the one-time marker makes the second run silent
