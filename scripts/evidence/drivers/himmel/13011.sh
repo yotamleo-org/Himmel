@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer.
 # verify: feature
-# mutate: scripts/himmel/go-phase.mjs::(wanted.has(
+# mutate: scripts/himmel/go-phase.mjs::const wrapped = wanted.has(
 # not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks), and macOS
 set -u
 
