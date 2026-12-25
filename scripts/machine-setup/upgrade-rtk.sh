@@ -87,8 +87,9 @@ Exit codes:
      branch, or the release tag is malformed / asset could not be resolved
   3  another upgrade already holds the concurrency lock — refused, never
      queued (a stacked nightly cadence run must fail fast, not wait)
-  4  the upgrade was attempted and FAILED; the pre-upgrade backup was
-     restored (announced explicitly)
+  4  the downloaded file failed its checksum (the live binary was never
+     touched), or the upgrade was attempted and FAILED and the pre-upgrade
+     backup was restored (announced explicitly)
 USAGE
       exit 0
       ;;
