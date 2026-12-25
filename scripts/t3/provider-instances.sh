@@ -328,16 +328,8 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
-bus_free() {
-    local p="$1" src="$2" has=false body hash dir out
-    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
-        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
-    fi
-    if [ "$has" != '"true"' ]; then
-        printf '%s' "$src"
-        return 0
-    fi
-    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+put_list() {
+    local p="$1" src="$2" body="$3" hash dir out
     if command -v sha256sum >/dev/null 2>&1; then hash="$(printf '%s\n' "$body" | sha256sum | cut -c1-12)"
     else hash="$(printf '%s\n' "$body" | shasum -a 256 | cut -c1-12)"; fi
     [ "${#hash}" = 12 ] || return 1
@@ -349,6 +341,19 @@ bus_free() {
         return 1
     fi
     printf '%s' "$out"
+}
+
+bus_free() {
+    local p="$1" src="$2" has=false body
+    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
+    fi
+    if [ "$has" != '"true"' ]; then
+        printf '%s' "$src"
+        return 0
+    fi
+    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+    put_list "$p" "$src" "$body"
 }
 
 SUM_READ="$(cksum < "$FILE")"
@@ -472,11 +477,13 @@ for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select(
     slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
     [ -n "$slim" ] || continue
     p="${slim##*/}"; p="${p%.mcp.json}"
-    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ]; then
-        echo "provider-instances: warning: ${rid}_relay keeps the list without the message bus: profile '$p' mcp-config did not resolve" >&2
+    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ] \
+        || ! body="$(jq -c --slurpfile cur "$mp" '.mcpServers["himmel-bus"] = ($cur[0].mcpServers["himmel-bus"] // error("no bus"))' "$slim" 2>/dev/null)" \
+        || ! mp="$(put_list "$p" "$slim" "$body")"; then
+        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no list with the message bus for profile '$p'" >&2
+        COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
         continue
     fi
-    case "$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
     FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean/"$slim"/"$mp"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
 done
 NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '

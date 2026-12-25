@@ -1404,8 +1404,33 @@ expect_eq "nobus: an apply without the role exits 0" "$?" 0
 expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
 expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
 jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
 nb_apply t3-relay
 expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+
+cat > "$NB/moving.sh" <<'RES'
+#!/usr/bin/env bash
+[ "${1:-}" = moved ] && [ "${2:-}" = --mcp-config ] || exec "${BASH_SOURCE[0]%/*}/resolver.sh" "$@"
+[ ! -e "${BASH_SOURCE[0]%/*}/gone" ] || exit 1
+d="$HIMMEL_PROFILE_SETTINGS_DIR/moved-$(cksum < "${BASH_SOURCE[0]%/*}/list" | cut -d' ' -f1)"
+mkdir -p "$d" && cp "${BASH_SOURCE[0]%/*}/list" "$d/moved.mcp.json" && echo "$d/moved.mcp.json"
+RES
+chmod +x "$NB/moving.sh"
+NB_L="$NB/moving.json"; printf '{"providerInstances":{}}' > "$NB_L"
+printf '{"t3":{"relay_instances":["claudeAgent_moved"]}}' > "$CFG"
+mv_apply() { env HIMMEL_PROFILE_SETTINGS_DIR="$NB/moving" T3_PI_RESOLVER="$NB/moving.sh" T3_PI_PROFILES="$1" bash "$GEN" --apply --settings-file "$NB_L" 2>&1; }
+printf '{"mcpServers":{"himmel-bus":{"command":"x"},"a":{"command":"a"}}}' > "$NB/list"
+mv_apply moved,other >/dev/null
+printf '{"mcpServers":{"himmel-bus":{"command":"x"},"a":{"command":"a"},"b":{"command":"b"}}}' > "$NB/list"
+mv_apply other >/dev/null
+expect_eq "nobus: a _relay copy of a role left out has its base's list plus the bus" "$(later_servers claudeAgent_moved_relay)" '["a","himmel-bus"]'
+: > "$NB/gone"
+out="$(mv_apply other)"
+expect_eq "nobus: a role that no longer resolves leaves its _relay copy the bus" "$(later_servers claudeAgent_moved_relay)" '["a","himmel-bus"]'
+expect_ok "nobus: that copy is named" grep -q 'claudeAgent_moved_relay is left as it is' <<<"$out"
+jq 'del(.providerInstances["claudeAgent_moved_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+mv_apply other >/dev/null
+expect_eq "nobus: and no _relay copy without the bus is made for it" "$(jq '.providerInstances|has("claudeAgent_moved_relay")' "$NB_L")" false
 rm -f "$CFG"
 
 mkdir -p "$NB/t3home/userdata"
