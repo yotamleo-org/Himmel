@@ -90,7 +90,8 @@ so a worktree edit cannot widen it) and the PR targets the adapter's GO base
 
 1. Before you ask for the GO, write the branch's author record in the clone that
    holds the PR's commit: `bash <primary checkout>/scripts/cr/set-impl-family.sh
-   --model <id> --source <source> --actor chief --worktree <that clone's worktree>`.
+   --model <id> --source <source> --actor chief --worktree <that clone's worktree>`,
+   with the PR's branch checked out in that worktree.
    It names who really wrote the branch ([the chief override](t3-threads.md)).
 2. Start the approval **in that worktree**, naming it again with `--checkout`, because
    the route check reads the author record from the repository of the folder
