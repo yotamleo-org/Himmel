@@ -78,10 +78,16 @@ print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures" "$extra")" || return
             echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, model, or relay changed)" >&2
             return 2
         }
-    elif find -L "$d" -maxdepth 1 -type f -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
-        echo "run.sh: resume fingerprint missing for arm $arm with existing results" >&2
-        return 2
     else
+        local found="" find_rc=0
+        found="$(find -L "$d" -maxdepth 1 -type f -name '*.result.json' -print -quit 2>/dev/null)" || find_rc=$?
+        if [ -n "$found" ]; then
+            echo "run.sh: resume fingerprint missing for arm $arm with existing results" >&2
+            return 2
+        elif [ "$find_rc" -ne 0 ]; then
+            echo "run.sh: could not scan existing results for arm $arm" >&2
+            return 2
+        fi
         printf '%s\n' "$fp" >"$d/.fingerprint.tmp.$$" && mv -f "$d/.fingerprint.tmp.$$" "$d/.fingerprint" || return 2
     fi
 }
