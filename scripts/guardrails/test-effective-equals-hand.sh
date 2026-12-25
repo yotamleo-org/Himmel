@@ -31,9 +31,9 @@ check('every hand-table member names exactly one registry guard', [...new Set(ha
 const strip = ({ members, ...rest }) => rest;
 check('registry groups equal the hand-table entries, in table order, every wiring field included',
   JSON.stringify(reg.groups) === JSON.stringify(hand.map(strip)) ? [] : reg.groups.map((g, i) => JSON.stringify(g) === JSON.stringify(strip(hand[i] ?? {})) ? null : g.id).filter(Boolean).concat(hand.length !== reg.groups.length ? [`count ${reg.groups.length} vs ${hand.length}`] : []));
-const sample = (t) => t.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.\*/g, 'x');
+const sample = (t) => t.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.[*+]/g, 'x');
 const samples = (m) => (m ?? '').split('|').map(sample).filter((s, i, all) => /^[A-Za-z0-9_-]+$/.test(s) && matcherMatches(m, s) && all.indexOf(s) === i);
-const tools = [null, 'UnknownTool', 'mcp__other__tool', ...new Set(hand.flatMap((g) => samples(g.matcher)))];
+const tools = [null, 'UnknownTool', 'mcp__other__tool', 'BashOutput', 'KillBash', ...new Set(hand.flatMap((g) => samples(g.matcher)))];
 check('every regex matcher yields a sample tool name', hand.filter((g) => g.matcher && !['*', '.*'].includes(g.matcher) && samples(g.matcher).length === 0).map((g) => g.id));
 const handList = (table, event, tool) => hand.filter((g) => g.table === table && g.event === event && matcherMatches(g.matcher, tool))
   .flatMap((g) => g.members.map((m, order) => ({ guard: guardOf(m), group: g.id, table: g.table, matcher: g.matcher, order, timeoutS: g.timeoutS })));
