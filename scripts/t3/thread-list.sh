@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
-#
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>]
+# scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object. Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>]; --no-procs skips the process walk and per-thread `thread show` (owned [], pids [], exit 3 when CLI is not executable); --project prints the project path and exits 0; --working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}} (all 0 when T3 does not run; rc 4 when unreadable).
+# Prints {"threads":[...],"owned":[...]} (jq -c, one line): threads[] has threadId, title, state (running|waiting|blocked|settled), waitingOn (thread|reply|null), provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids, latestRunId, snoozed, worktreePath (unsettled threads only); owned[] has pid, thread.
+# Exit: 0 printed, 2 thread list unreadable or bad argument, 3 (--no-procs, --census) T3 CLI not installed, 4 statev2.sqlite unreadable (read-only). Env: T3_SEND_BIN, T3_SEND_PROJECT, T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc), T3_LIST_SHOW_TIMEOUT (default 5), THREAD_LIST_SHOW_JOBS (default 6).
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""
 case "${1:-}" in
