@@ -25,14 +25,14 @@ build() {
         _sb_bwrap_bin() { printf "%s\n" "$STAND_IN"; }
         _sb_overlay_ok() { return "$ANSWER"; }
         cd "$REPO_ROOT" && _suite_bwrap_build "$1" || exit 1
-        printf "%s\n" "${SUITE_BWRAP_ARGV[@]}" > "$2"' _ "$fx/$1" "$w/argv" 2> "$w/err" || { cat "$w/err"; fail "the sandbox arguments were not built for $1"; }
+        printf "%s\n" "${SUITE_BWRAP_ARGV[@]}" > "$2"' _ "$fx/$1" "$w/argv" 2> "$w/err" || fail "the sandbox arguments were not built for $1"
 }
 
 export STAND_IN="$w/bwrap"
 ANSWER=1; export ANSWER
 build test-asks.sh
 said="$(grep -c 'cannot mount a writable git copy.*(installed: bubblewrap 0\.9\.0)' "$w/err")"
-echo "asks, no overlay: $said line(s): $(cat "$w/err")"
+echo "asks, no overlay: $said line(s) with the reason and the installed version"
 [ "$said" -eq 1 ] || fail "no line with the reason and the installed version"
 grep -qx -- --tmp-overlay "$w/argv" && fail "an overlay was asked for although it cannot be mounted"
 argv=$'\n'"$(cat "$w/argv")"$'\n'
