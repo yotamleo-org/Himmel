@@ -15,6 +15,7 @@ assert_has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 -- missing '$3' in: $2
 TMP=$(mktemp -d -t record-sides-test.XXXXXX) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export TMP
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 git -C "$TMP" init -q || exit 1
 TREE=$(git -C "$TMP" mktree </dev/null) || exit 1
 commit() { git -C "$TMP" -c user.name=t -c user.email=t@example.invalid commit-tree "$TREE" -m "$1"; }
@@ -145,6 +146,15 @@ refused_run "unknown ref" "$A" "before,fails,$NONE"
 refused_run "unknown base" "$A" "before,fails,$A" "mutant,fails,$B,$NONE,scripts/x.sh:3"
 refused_run "short ref" "$A" "before,fails,${A:0:12}"
 refused_run "unknown driver ref" "$NONE" "before,fails,$A"
+
+for link in before before/out; do
+    seed_keep
+    rm -rf "$TMP/away"
+    mv "$TMP/keep/$link" "$TMP/away" && ln -s "$TMP/away" "$TMP/keep/$link"
+    bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/keep" --ticket TEST-1 --driver-ref "$A" "before,fails,$A" >/dev/null 2>&1
+    assert_eq "linked $link: exit 2" 2 "$?"
+    assert_eq "linked $link: target receipt kept" old-receipt "$(cat "$keep/out/side.json" 2>/dev/null)"
+done
 
 seed_keep
 bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/keep" --ticket TEST-1 --driver-ref "$A" "before,fails,$A" >/dev/null 2>&1
