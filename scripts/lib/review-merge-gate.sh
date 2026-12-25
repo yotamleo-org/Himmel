@@ -146,7 +146,7 @@ _crg_critic_states() {
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
     RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" \
-    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" "$node" -e '
+    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" RG_AMEND="$_CR_LEDGER_AMEND_AUTH" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
 const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
@@ -184,7 +184,10 @@ const atHead = (o, head) => {
 };
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
-for (const l of lines) {
+let counted = [];
+try { counted = require(e.RG_AMEND).filterLines(lines); }
+catch (_) { process.stdout.write("degraded\tledger-amend-auth.js cannot be applied\n"); process.exit(0); }
+for (const l of counted) {
     let a;
     try { a = JSON.parse(l); } catch (_) { continue; }
     if (!a || a.kind !== "amend" || !a.set || typeof a.set !== "object") continue;

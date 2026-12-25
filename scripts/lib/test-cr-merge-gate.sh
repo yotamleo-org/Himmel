@@ -880,6 +880,15 @@ rgj F9-fixed-finding-no-codex-row-at-carried-head-holds 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_amend "$FX_R")" "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","set":{"verdict":"agreed"}}' "$FX_R")" "$(fx_jg)"
 rgj F10-fixed-finding-reopened-by-later-amend-holds 1
 has "$TMP/out-F10-fixed-finding-reopened-by-later-amend-holds" '^HOLD: codex has open finding.*codex-1' "F10 HOLD names the reopened finding"
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+fx_signed() { fx_amend "$1" | sed "s/codex-1/$2/" | node -e 'const a=require(process.argv[1]);process.stdout.write(JSON.stringify(a.sign(JSON.parse(require("fs").readFileSync(0,"utf8")))))' "$SCRIPT_DIR/../cr/ledger-amend-auth.js"; }
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-1)" "$(fx_jg)"
+rgj F11-signed-amend-counts 0
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-9)" "$(fx_amend "$FX_R")" "$(fx_jg)"
+rgj F12-unsigned-amend-after-a-signed-one-does-not-count 1
+has "$TMP/out-F12-unsigned-amend-after-a-signed-one-does-not-count" '^HOLD: codex has open finding.*codex-1' "F12 HOLD names the finding"
+rm -f "$HOME/.config/himmel/go-hmac.key"
 mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
 mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }
 fx_commit checkout -qb mf-main

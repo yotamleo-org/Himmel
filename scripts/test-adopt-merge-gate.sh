@@ -66,7 +66,8 @@ test_adopt_merge_gate() (
       scripts/lib/timeout-bin.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh \
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
       scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
-      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json; do
+      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json \
+      scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"
     cmp -s "$repo_root/$f" "$target/$f" || fail "adopted trust dependency differs: $f"
   done

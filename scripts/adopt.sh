@@ -238,6 +238,8 @@ PORTABLE_FILES=(
   scripts/lib/fleet-reservation-key.sh
   scripts/lib/handover-path.sh
   scripts/cr/anchor-handoff.sh
+  scripts/cr/ledger-amend-auth.js
+  scripts/lib/station-id.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
   scripts/cr/known-findings.sh
