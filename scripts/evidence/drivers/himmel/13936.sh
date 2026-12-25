@@ -19,7 +19,7 @@ EOF
 chmod +x "$w/bin/git"
 
 entry="$(grep -o 'spec-sign\.test\.ts": [0-9]*' scripts/lint/landmines/.oxlintrc.json | grep -o '[0-9]*$')"
-limits="$(grep -oE 'testTimeout:|hookTimeout:|\}, [0-9_]+\);' scripts/jira/src/release/spec-sign.test.ts | wc -l | tr -d ' ')"
+limits="$(grep -oE 'testTimeout:|hookTimeout:|^ *\}, [0-9_]+\);' scripts/jira/src/release/spec-sign.test.ts | wc -l | tr -d ' ')"
 echo "spec-sign: lint count ${entry:-none}, raised limits in the suite $limits"
 if [ "$entry" != "$limits" ]; then
     echo "EVIDENCE-CLAIM fails: the lint count does not match the suite"
