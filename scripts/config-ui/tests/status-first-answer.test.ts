@@ -158,7 +158,7 @@ test("13445 Breakdown: with an unread step picked, a list that holds tickets giv
   const el = breakdown(marked, { step: `${read.step},${unread}` }, go) as unknown as El;
   const caps = el.cls("w21-cap");
   expect(caps.length).toBeGreaterThan(0);
-  for (const c of caps) expect(c.children[1]).toBe("");
+  for (const c of caps) expect(c.children.filter((k) => typeof k === "string")).toEqual([]);
 });
 
 test("13445 Live: an unread stage has a dash, and its ticket spans the unread stages", () => {
