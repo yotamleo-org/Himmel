@@ -668,7 +668,7 @@ assert_eq 2 "$rc" "auth failure: exit code"
 assert_has "$out" "could not resolve identity" "auth failure: error names identity resolution"
 if [ -f "$state/himmel-state/last_seen.json" ]; then fail "auth failure: state file should not exist"; else pass "auth failure: no state file written"; fi
 
-echo "== test: node dependency guard =="
+echo "== test: runs without node on PATH (pure bash + gh + jq) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 
@@ -677,13 +677,20 @@ mkdir -p "$node_free_bin"
 missing_tool=""
 real_bash=$(command -v bash 2>/dev/null) || missing_tool="bash"
 if [ -n "$real_bash" ]; then
-  for tool in jq tr dirname git; do
+  for tool in jq tr dirname git stat awk date mkdir rm cat cp mv mktemp head tail chmod basename grep cut sed sort uniq wc env touch; do
     tpath=$(command -v "$tool" 2>/dev/null) || { missing_tool="$tool"; break; }
     printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$tool"
     chmod +x "$node_free_bin/$tool"
   done
+  for opt in timeout gtimeout; do
+    if tpath=$(command -v "$opt" 2>/dev/null); then
+      printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$opt"
+      chmod +x "$node_free_bin/$opt"
+    fi
+  done
 fi
 cp "$state/gh" "$node_free_bin/gh" 2>/dev/null && chmod +x "$node_free_bin/gh"
+cp "$state/stubbin/"* "$node_free_bin/" 2>/dev/null || true
 
 if [ -n "$missing_tool" ]; then
   echo "  SKIP — could not resolve '$missing_tool' on this host's PATH to build a node-free PATH"
@@ -693,11 +700,47 @@ else
       UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
+      HOME="$state/home" \
+      HIMMEL_CONFIG_DIR="$state/home/.himmel" \
+      HIMMEL_QUOTA_DIR="$state/quota" \
+      UPSTREAM_WATCH_SLEEP="$node_free_bin/sleep" \
+      GH_TOKEN=fixture_main \
+      GITHUB_TOKEN=fixture_main \
+      CREDENTIALS_DIRECTORY="" \
       PATH="$node_free_bin" \
       "$real_bash" "$WATCH" 2>&1); rc=$?
-  assert_eq 2 "$rc" "node guard: exit code"
-  assert_has "$out" "node is required but not on PATH" "node guard: error names node"
-  assert_not_has "$out" "no handover registry entry" "node guard: does NOT misreport as an unmatched registry entry"
+  assert_eq 10 "$rc" "no-node PATH: delta run exits 10 without node"
+  assert_not_has "$out" "node is required" "no-node PATH: no node dependency error"
+  report="$(report_path "$state")"
+  if [ -f "$report" ]; then pass "no-node PATH: report written via jq registry lookup"; else fail "no-node PATH: report missing"; fi
+fi
+
+echo "== test: jq dependency guard =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+jq_free_bin="$state/no-jq-bin"
+mkdir -p "$jq_free_bin"
+jq_missing=""
+real_bash=$(command -v bash 2>/dev/null) || jq_missing="bash"
+if [ -n "$real_bash" ]; then
+  for tool in tr dirname; do
+    tpath=$(command -v "$tool" 2>/dev/null) || { jq_missing="$tool"; break; }
+    printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$jq_free_bin/$tool"
+    chmod +x "$jq_free_bin/$tool"
+  done
+fi
+if [ -n "$jq_missing" ]; then
+  echo "  SKIP — could not resolve '$jq_missing' on this host's PATH to build a jq-free PATH"
+else
+  out=$(UPSTREAM_WATCH_GH="$state/gh" \
+      UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+      HANDOVER_DIR="$state/handover" \
+      HANDOVER_REGISTRY="$state/registry.json" \
+      PATH="$jq_free_bin" \
+      "$real_bash" "$WATCH" 2>&1); rc=$?
+  assert_eq 2 "$rc" "jq guard: exit code"
+  assert_has "$out" "jq is required but not on PATH" "jq guard: error names jq"
 fi
 
 echo "== test: report-write failure leaves state untouched (retries next run) =="
@@ -802,15 +845,9 @@ seed_baseline "$state"
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 mkdir -p "$state/other-root"
 jq -n --arg other "$state/other-root" '{repos: {himmel: {path: $other, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
-cat > "$state/zero-ino.js" <<'EOF'
-const fs = require("fs");
-const real = fs.statSync;
-fs.statSync = function (p, o) {
-  if (o && o.bigint) return { dev: 1n, ino: 0n };
-  return real.apply(this, arguments);
-};
-EOF
-out=$(NODE_OPTIONS="--require $state/zero-ino.js" run_watch "$state" 2>&1); rc=$?
+printf '#!/bin/sh\necho "1:0"\n' > "$state/stubbin/stat"
+chmod +x "$state/stubbin/stat"
+out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 2 "$rc" "inode 0 on both sides: no identity match"
 assert_has "$out" "no handover registry entry" "inode 0: reported as unmatched"
 

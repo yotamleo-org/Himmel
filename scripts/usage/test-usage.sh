@@ -506,7 +506,9 @@ jq -nc '[{id: 8001, name: "CI", run_attempt: 2, created_at: "2026-11-01T10:00:00
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
 jq -nc --argjson real "$REAL" '{"8001": ($real | .billable.UBUNTU.total_ms = 900000), "8002": ($real | .billable.UBUNTU.total_ms = 999000)}' > "$F6/timing.json"
 : > "$CD/gh.log"
-check "rerun listed again: writer exits 0" "0" "$(circ "$F6" "$S6" write)"
+RERUN_OUT="$(cim "$F6" "$S6" write 2>&1)"; rerun_rc=$?
+check "rerun listed again: writer exits 0" "0" "$rerun_rc"
+check "rerun-only summary distinguishes refreshed from appended" "yes" "$(grep -qF 'appended 0 run(s), refreshed 1 run(s)' <<<"$RERUN_OUT" && echo yes || echo no)"
 check "rerun: the run id is stored once" "" "$(jq -r '.run_id' "$LR" | sort | uniq -d)"
 check "rerun: two runs, two rows" "2" "$(nrows "$LR")"
 check "rerun: the row carries the new attempt's minutes" "15/6/2" "$(jq -r 'select(.run_id==8001) | "\(.billed_min)/\(.wall_min)/\(.run_attempt)"' "$LR")"
@@ -516,7 +518,9 @@ REP6="$(CIM_FIX="$F6" CIM_LOG="$CD/gh.log" bash "$CIM" report --repo o/r --days 
 check "report counts the rerun run once" "yes" "$(grep -qx 'minutes: billed=20 wall=11' <<<"$REP6" && grep -qx 'runs: 2  gh_total_count: 2' <<<"$REP6" && echo yes || echo no)"
 S7="$CD/store-legacy"; mkdir -p "$S7"
 printf '%s\n' '{"schema":1,"repo":"o/r","run_id":8001,"workflow":"CI","created_at":"2026-11-01T10:00:00Z","wall_min":4,"billed_min":7}' > "$S7/ci-minutes.jsonl"
-check "legacy row (no run_attempt): rerun writer exits 0" "0" "$(circ "$F6" "$S7" write)"
+MIX_OUT="$(cim "$F6" "$S7" write 2>&1)"; mix_rc=$?
+check "legacy row (no run_attempt): rerun writer exits 0" "0" "$mix_rc"
+check "mixed summary distinguishes appended and refreshed" "yes" "$(grep -qF 'appended 1 run(s), refreshed 1 run(s)' <<<"$MIX_OUT" && echo yes || echo no)"
 check "legacy row refreshed by a rerun" "15/6/2" "$(jq -r 'select(.run_id==8001) | "\(.billed_min)/\(.wall_min)/\(.run_attempt)"' "$S7/ci-minutes.jsonl")"
 check "legacy row: the run id is stored once" "" "$(jq -r '.run_id' "$S7/ci-minutes.jsonl" | sort | uniq -d)"
 check "no --repo is refused" "1" "$(CIM_FIX="$F4" CIM_LOG="$CD/gh.log" bash "$CIM" write --store "$CD/store-x" --gh "$CD/bin/gh" >/dev/null 2>&1; echo $?)"

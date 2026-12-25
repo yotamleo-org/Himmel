@@ -797,5 +797,69 @@ echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--health --tsv -> rc2"; else fail "--health --tsv -> rc=$rc"; fi
 
+echo "== squash-merged rebased branch whose file later changed on main -> LANDED-ELSEWHERE by patch-id =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7649-rename-bundle"
+commit_dated "$t/repo" 50 rename.md "rename bundle content" "feat: rename bundle"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 other.md "unrelated main move" "chore: unrelated"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7649-rename-bundle-r2"
+commit_dated "$t/repo" 35 rename.md "rename bundle content" "feat: rename bundle (rebased)"
+commit_dated "$t/repo" 34 extra.md "extra file in r2" "chore: extra"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-7649-rename-bundle-r2" >/dev/null
+git -C "$t/repo" commit -q -m "chore: land rename bundle (#3972)"
+git -C "$t/repo" branch -q -D "feat/${kp}-7649-rename-bundle-r2"
+commit_dated "$t/repo" 10 rename.md $'rename bundle content\nupdated later on main' "chore: follow-up edit"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7649-rename-bundle")"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id'; then
+    pass "rebased squash-merged branch -> LANDED-ELSEWHERE by patch-id"
+else
+    fail "rebased squash-merged branch -> $row"
+fi
+rm -rf "$t"
+
+echo "== rebased branch merged via -r2 PR with follow-up edit on the same file -> LANDED-ELSEWHERE via merged PR patch-id =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7650-rebase-pr"
+commit_dated "$t/repo" 50 part1.md "v1" "feat: part1 v1"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 other.md "main move" "chore: move"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7650-rebase-pr-r2"
+commit_dated "$t/repo" 35 part1.md "v1" "feat: part1 v1 (rebased)"
+commit_dated "$t/repo" 34 part1.md "v2" "fix: review edit on part1"
+head750="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 30 part1.md "v2" "chore: squash merge (#750)"
+make_gh_stub "$t/stub" "feat/${kp}-7650-rebase-pr-r2:MERGED:750:$head750"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7650-rebase-pr")"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id'; then
+    pass "rebased branch with review-edited -r2 PR -> LANDED-ELSEWHERE by merged PR patch-id"
+else
+    fail "rebased branch with review-edited -r2 PR -> $row"
+fi
+rm -rf "$t"
+
+echo "== patch-id negative controls: partial landing and reverted squash stay UNLANDED-LIVE =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7651-partial"
+commit_dated "$t/repo" 50 p1.md "part one" "feat: part one"
+commit_dated "$t/repo" 49 p2.md "part two never landed" "feat: part two"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 p1.md "part one" "chore: land part one only"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7652-reverted"
+commit_dated "$t/repo" 50 rev.md "reverted work" "feat: reverted work"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 rev.md "reverted work" "chore: land reverted work"
+git -C "$t/repo" revert -q --no-edit HEAD
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+r_part="$(tsv_row "$out" "feat/${kp}-7651-partial")"
+r_rev="$(tsv_row "$out" "feat/${kp}-7652-reverted")"
+if grepq "$r_part" '^UNLANDED-LIVE'; then pass "control: partial landing stays UNLANDED-LIVE"; else fail "partial landing -> $r_part"; fi
+if grepq "$r_rev" '^UNLANDED-LIVE'; then pass "control: reverted squash stays UNLANDED-LIVE"; else fail "reverted squash -> $r_rev"; fi
+rm -rf "$t"
+
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

@@ -27,10 +27,6 @@ command -v tr >/dev/null 2>&1 || {
     echo "ERR upstream-watch: tr is required but not on PATH" >&2
     exit 2
 }
-command -v node >/dev/null 2>&1 || {
-    echo "ERR upstream-watch: node is required but not on PATH" >&2
-    exit 2
-}
 
 jq() { command jq "$@" | tr -d '\r'; }
 
@@ -568,60 +564,62 @@ if [ ! -f "$REGISTRY_FILE" ]; then
     exit 2
 fi
 
-reg_rc=0
-# shellcheck disable=SC2016  # the node program is single-quoted ON PURPOSE:
-REG_MATCH=$(REG="$REGISTRY_FILE" HROOT="$HIMMEL_ROOT_FOR_BUCKET" node -e '
-    const fs = require("fs"), e = process.env;
-    let j;
-    try { j = JSON.parse(fs.readFileSync(e.REG, "utf8")); }
-    catch (err) { console.error("registry parse error: " + err.message); process.exit(2); }
-    // A string miss falls back to dev/ino identity, covering symlinks and
-    // case-insensitive volumes without folding distinct POSIX checkouts.
-    function norm(p) {
-        if (!p) return "";
-        return String(p).replace(/\/+$/, "");
-    }
-    const target = norm(e.HROOT);
-    // A path that does not exist here (or any stat error) means "not this
-    // entry", never a fatal error. An inode of 0n is no identity (a file
-    // system that reports none), so two unrelated paths can never match on it.
-    function ident(p) {
-        try {
-            const st = fs.statSync(p, { bigint: true });
-            return st.ino === 0n ? null : st.dev + ":" + st.ino;
-        }
-        catch (err) { return null; }
-    }
-    const targetId = ident(e.HROOT);
-    const repos = (j && j.repos) || {};
-    for (const k of Object.keys(repos)) {
-        const entry = repos[k];
-        // A null or non-object entry is MALFORMED STRUCTURE, not a non-match.
-        // Dereferencing it threw an uncaught TypeError (rc=1), which the shell
-        // below reports as "no handover registry entry matches this checkout"
-        // -- an instrument failure wearing a benign verdict, the same
-        // misdiagnosis class this whole change exists to remove. Report it as
-        // the validation error it is (rc=2).
-        if (!entry || typeof entry !== "object") {
-            // Keep this program free of the single-quote character: the whole
-            // node -e body is one SINGLE-quoted shell word, so a literal one
-            // closes it and the shell then eats the surrounding double quotes.
-            // This exact line first shipped quoting the key by hand and reached
-            // the operator as "registry entry  + k +  is not an object" -- the
-            // key gone, the concatenation printed as text. JSON.stringify adds
-            // the quotes on the JavaScript side, where the shell cannot reach.
-            console.error("registry entry " + JSON.stringify(k) + " is not an object");
-            process.exit(2);
-        }
-        const p = norm(entry.path);
-        if (p && (p === target || (targetId && ident(entry.path) === targetId))) {
-            const bucket = entry.bucket_name || k;
-            process.stdout.write((entry.user || "") + "\t" + bucket);
-            process.exit(0);
-        }
-    }
-    process.exit(1);
-' 2>"$TMP/reg.err") || reg_rc=$?
+path_ident() {
+    local p="$1" out=""
+    [ -n "$p" ] || return 1
+    out="$(stat -L -c '%d:%i' "$p" 2>/dev/null || stat -L -f '%d:%i' "$p" 2>/dev/null)" || return 1
+    case "$out" in
+        *:0|''|*[!0-9:]*) return 1 ;;
+        *:*) printf '%s' "$out" ;;
+        *) return 1 ;;
+    esac
+}
+
+target_norm="$HIMMEL_ROOT_FOR_BUCKET"
+while [ -n "$target_norm" ] && [ "${target_norm%/}" != "$target_norm" ]; do target_norm="${target_norm%/}"; done
+target_id="$(path_ident "$HIMMEL_ROOT_FOR_BUCKET" || true)"
+
+reg_rc=1
+REG_MATCH=""
+# shellcheck disable=SC2016  # jq's own $vars
+if reg_entries=$(jq -r '
+    if type != "object" then error("registry root is not an object")
+    else (.repos // {})
+    | if type != "object" then error("registry repos is not an object")
+      else to_entries[]
+      | if (.value | type) != "object" then
+          error("registry entry " + (.key | tojson) + " is not an object")
+        else
+          .key as $k | .value as $v
+          | ($v.path // "" | tostring) as $p
+          | ($v.user // "" | tostring) as $u
+          | (if ($v.bucket_name // "") == "" then $k else ($v.bucket_name | tostring) end) as $b
+          | "\($p)\u001f\($u)\u001f\($b)"
+        end
+      end
+    end
+' "$REGISTRY_FILE" 2>"$TMP/reg.err"); then
+    while IFS=$'\x1f' read -r entry_path entry_user entry_bucket; do
+        entry_norm="$entry_path"
+        while [ -n "$entry_norm" ] && [ "${entry_norm%/}" != "$entry_norm" ]; do entry_norm="${entry_norm%/}"; done
+        [ -n "$entry_norm" ] || continue
+        if [ "$entry_norm" = "$target_norm" ]; then
+            REG_MATCH="${entry_user}"$'\t'"${entry_bucket}"
+            reg_rc=0
+            break
+        fi
+        if [ -n "$target_id" ]; then
+            entry_id="$(path_ident "$entry_path" || true)"
+            if [ -n "$entry_id" ] && [ "$entry_id" = "$target_id" ]; then
+                REG_MATCH="${entry_user}"$'\t'"${entry_bucket}"
+                reg_rc=0
+                break
+            fi
+        fi
+    done <<< "$reg_entries"
+else
+    reg_rc=2
+fi
 
 if [ "$reg_rc" -eq 2 ]; then
     echo "ERR upstream-watch: handover registry at $REGISTRY_FILE is not valid JSON, or an entry in it is malformed — delta WAS found ($DELTA_COUNT item(s)) but the report bucket cannot be resolved. State left untouched so this delta is retried next run:" >&2
