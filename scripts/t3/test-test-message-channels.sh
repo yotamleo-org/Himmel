@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Promise: the census reports only live hits, and counts and lists them per row.
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SUITE="$HERE/test-message-channels.sh"
+T="$(mktemp -d -t msgch-test.XXXXXX)" || exit 1
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+
+TOKEN="himmel-""bus"
+THREAD_TOOL="mcp__t3-code__t3_thread""_send"
+
+R="$T/repo"
+mkdir -p "$R/scripts/t3" "$R/docs/decisions" "$R/docs/release" "$R/docs/migration" "$R/pkg/fixtures" "$R/scripts/eval/x/results" \
+    "$R/scripts/eval/prose-ablation/marks" "$R/scripts/evidence/drivers/himmel" "$R/scripts/ci" "$R/scripts/lint"
+sed 's/^ACTIVE_ROWS=""$/ACTIVE_ROWS="M1 M5a"/' "$SUITE" > "$R/scripts/t3/test-message-channels.sh"
+echo "use $TOKEN here" > "$R/live.sh"
+for f in CHANGELOG.md docs/decisions/d1.md docs/release/v1-notes.md docs/migration/renamed-identifiers.md pkg/fixtures/a.txt \
+    scripts/eval/x/results/r.txt scripts/eval/prose-ablation/marks/m.txt scripts/evidence/drivers/himmel/1.sh \
+    x.patch x.jsonl x.golden scripts/ci/suite-durations.tsv scripts/lint/a-baseline.txt; do
+    echo "history $TOKEN" > "$R/$f"
+done
+echo "$TOKEN in the suite's own path" >> "$R/scripts/t3/test-message-channels.sh"
+echo "x $THREAD_TOOL y" > "$R/tool.txt"
+echo "a .t3_""thread field" > "$R/field.txt"
+git -C "$R" init -q && git -C "$R" add -A
+
+out="$(cd "$R" && bash scripts/t3/test-message-channels.sh 2>&1)"; rc=$?
+hits="$(printf '%s\n' "$out" | grep '^HIT ' | sort | tr '\n' ' ')"
+if [ "$rc" = 1 ] && [ "$hits" = "HIT M1 live.sh:1 HIT M5a field.txt:1 " ]; then ok "only the live hits are reported, rc 1"; else bad "live hits (rc=$rc hits=$hits)"; fi
+if printf '%s\n' "$out" | grep -q 'tool.txt'; then bad "a thread_send tool name must not hit M5a"; else ok "a thread_send tool name does not hit M5a"; fi
+
+count="$(cd "$R" && bash scripts/t3/test-message-channels.sh --count | grep -E '^(M1|M5a) ' | tr '\n' ' ')"
+if [ "$count" = "M1 1 M5a 1 " ]; then ok "--count prints one file per live hit"; else bad "--count ($count)"; fi
+list="$(cd "$R" && bash scripts/t3/test-message-channels.sh --list M1,M5a | tr '\n' ' ')"
+if [ "$list" = "field.txt live.sh " ]; then ok "--list names the live paths"; else bad "--list ($list)"; fi
+
+cp "$SUITE" "$R/shipped.sh"
+out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
+if [ "$rc" = 0 ]; then ok "the shipped suite has no active rows and passes"; else bad "shipped suite rc=$rc ($out)"; fi
+
+echo "message-channels self-test: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
