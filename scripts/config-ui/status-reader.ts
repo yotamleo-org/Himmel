@@ -33,13 +33,14 @@ type Questions = { items: OwedItem[]; missing: string[] };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))`;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|srv|Volumes))`;
+const QUOTED = String.raw`(?<=^"|[^\p{L}\d]")${ROOT}/[^"\n]*(?=")|(?<=^\x60|[^\p{L}\d]\x60)${ROOT}/[^\x60\n]*(?=\x60)|(?<=^'|[^\p{L}\d]')${ROOT}/[^'\n]*(?:(?<=[\p{L}\d])'(?=[\p{L}\d])[^'\n]*)*(?='(?![\p{L}\d]))`;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const SPACE = String.raw`(?<!\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
 const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
 const MORE = String.raw`(?!${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
 const RELATIVE = String.raw`(?<![\w/])[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.\-]+\.(?:md|jsonl)\b`;
-const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
+const PATHS = new RegExp(String.raw`${QUOTED}|${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
 
 /** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
