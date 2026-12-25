@@ -1807,13 +1807,17 @@ commit "h1 restore"
     wb_key() { printf 'token=gh%s_%s\n' p "$(openssl rand -hex 18)"; }
     wb_leak() { printf 'see /ho%s/%s/notes\n' me zelda; }
 
+    wb_only_shellcheck() {
+        [ "$(grep -E '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG" | sed -E 's,^cgroup --kind suite -- bash [^ ]*/ci/shellcheck-pr-range\.sh [0-9a-f]{40}$,shellcheck,')" = shellcheck ] ||
+            { out="started: $(cat "$LOG")"; return 1; }
+    }
     wb_plain() {
         wb_new && echo work >> scripts/sample/code && echo more >> docs/example && commit change || return 1
         export DECIDE=required
         wb_check
         unset DECIDE
         wb_certified || return 1
-        if grep -Eq '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG"; then out="started: $(cat "$LOG")"; return 1; fi
+        wb_only_shellcheck || return 1
         grep -Fxq 'step evidence owed' "$wcert" && grep -Eq '^step suites github [0-9]+$' "$wcert" || return 1
         [ "$(tail -n +13 "$wcert")" = "$(printf '%s\n' 'ran github scripts/sample/test-mapped.sh' 'ran skip documented-commands left to github' \
             'ran here shellcheck it never leaves this computer' 'ran owed evidence a recording is asked for before the merge')" ] || { out="certificate: $(cat "$wcert")"; return 1; }
@@ -1832,7 +1836,7 @@ commit "h1 restore"
         out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --tests github 2>&1)
         rc=$?
         wb_certified && grep -Fxq 'ran github scripts/sample/test-mapped.sh' "$wcert" || return 1
-        if grep -Eq '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG"; then out="started: $(cat "$LOG")"; return 1; fi
+        wb_only_shellcheck || return 1
         jq -se --arg h "$(git rev-parse HEAD)" 'map(select(.kind == "impacted" and .head == $h)) | length == 1 and .[0].unverdicted_n == 0' .git/cr-critic-scores.jsonl > /dev/null
     }
     wb_real
