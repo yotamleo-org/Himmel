@@ -763,10 +763,11 @@ scan_range() {
         case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
     done < "$main/.leak-classes-ignore"
     if ! { cp "$main/.leak-classes-ignore" "$scan/.leak-classes-ignore" && cp "$tmp/title" "$scan/$texts/title" && cp "$tmp/body" "$scan/$texts/body" &&
-        git log --format=%B "$mb..$tip" > "$scan/$texts/messages" &&
-        git -c core.quotePath=false log --full-history -p --text --no-textconv --no-ext-diff --no-renames --diff-merges=remerge --format= "$mb..$tip" \
+        { echo "messages in the range" && git log --format=%B "$mb..$tip"; } > "$scan/$texts/messages" &&
+        git -c core.quotePath=false log --no-color --full-history -p --text --no-textconv --no-ext-diff --no-renames --diff-merges=remerge --format= "$mb..$tip" \
             -- . ${drop[@]+"${drop[@]}"} > "$tmp/patches" &&
-        awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}' "$tmp/patches" > "$scan/$texts/added" &&
+        { echo "lines added in the range" && LC_ALL=C tr -d '\000' < "$tmp/patches" |
+            awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}'; } > "$scan/$texts/added" &&
         git -C "$scan" add -f -A && git -C "$scan" ls-files -z > "$tmp/scanned"; }; then
         fail secret-scan "the texts of the range cannot be collected" "check the range"
         return

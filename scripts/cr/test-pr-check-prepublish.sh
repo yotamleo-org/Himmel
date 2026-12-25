@@ -2057,6 +2057,38 @@ commit "h1 restore"
     }
     wb_leaked
     wb_row "WB a leak finding is refused"
+    wb_leaked_beside() {
+        wb_new && wb_leak > docs/note && printf '%b' "$1" > docs/a && commit leak && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked_beside 'plain\n'
+    wb_row "WB a leak added and removed again within the range is refused"
+    wb_leaked_beside 'a\0b\n'
+    wb_row "WB a leak added and removed again beside a file with a NUL byte is refused"
+    wb_removed_beside() {
+        wb_new && wb_key > docs/note && echo '%PDF-1.7' > docs/a && commit key && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_removed_beside
+    wb_row "WB a key added and removed again beside a file that begins like a PDF is refused"
+    wb_key_message() {
+        wb_new && echo fine > docs/note && commit "%PDF-1.7 $(wb_key)" || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_key_message
+    wb_row "WB a key in a commit message that begins like a PDF is refused"
+    wb_coloured() {
+        git config color.ui always
+        wb_leaked_beside 'plain\n'
+        local bad=$?
+        git config --unset color.ui
+        return "$bad"
+    }
+    wb_coloured
+    wb_row "WB a leak added and removed again is refused with color.ui=always"
     wb_leaked_message() {
         wb_new && echo fine > docs/note && commit "$(wb_leak)" || return 1
         wb_check
