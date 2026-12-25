@@ -1250,7 +1250,7 @@ for l in open(sys.argv[1]):
 i6_ok=yes
 i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate" || i6_ok=no
 i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate" || i6_ok=no
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets, the two bullets the acceptance tie-break rewrote and the one-off test question" \
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote" \
     "$([ "$i6_ok" = yes ] && [ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
 check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
 
