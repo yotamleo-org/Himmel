@@ -1,0 +1,134 @@
+// Promise: the work lists reach the rows whole and in order, a second run writes nothing, a row somebody else changed stays theirs, and one bad row holds back only itself.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as D from '../db.mjs';
+import { BREAK, needRows, orderRows } from '../import-work.mjs';
+
+const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
+fs.mkdirSync(BASE, { recursive: true, mode: 0o700 });
+const SCRATCH = fs.mkdtempSync(path.join(BASE, 'import-work.'));
+process.on('exit', () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
+let seq = 0;
+
+const piece = (id, x = {}) => ({ id, what: `Piece ${id}`, kind: 'work', state: 'running', owner: 'builder-1', waits: '', next: 'build it', where: 'PROJ-7', changed: '', ts: 1_768_000_000, ...x });
+const NEEDS = `# List
+
+## Now, when awake
+1. **Swap the account** on both computers, then say so.
+2. **Try it once.** In a terminal: \`cd ~/work\`, then type:
+   \`echo probe > /nonexistent/file\`
+
+## Later
+8a. **A short text.** Yes or no.
+
+## Four questions
+Each one is yours.
+
+**A. May the old results stay valid?**
+Today everything starts again.
+Recommended: yes.
+
+## Done
+- 1 Jan the first step
+3. **Never shown**
+`;
+
+function sandbox(files) {
+  const root = path.join(SCRATCH, `r${++seq}`), home = path.join(root, 'home'), lists = path.join(root, 'lists'), dbDir = path.join(root, 'state');
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(lists);
+  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: dbDir };
+  const node = (file, ...args) => spawnSync(process.execPath, [path.join(STATE, file), ...args], { env, encoding: 'utf8' });
+  const put = (name, text) => fs.writeFileSync(path.join(lists, name), Array.isArray(text) ? text.map((r) => JSON.stringify(r)).join('\n') : text);
+  for (const [name, text] of Object.entries(files)) put(name, text);
+  const run = () => node('import-work.mjs', lists);
+  const cli = (...args) => { const r = node('himmel-state.mjs', ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
+  const read = (sql) => { const db = D.openReader(path.join(dbDir, 'himmel-state.db')); try { return db.prepare(sql).all(); } finally { db.close(); } };
+  const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type })));
+  const events = () => read('SELECT count(*) c FROM events')[0].c;
+  return { put, run, cli, rows, events, lists };
+}
+const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
+
+test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
+  const s = sandbox({});
+  assert.deepEqual([s.run().status, s.run().stdout], [0, '']);
+  s.put('work-import.json', CONF);
+  const r = s.run();
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /nothing was written/);
+});
+
+test('the lists become rows, a second run writes nothing, and a change, an end and a removal follow', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1'), piece('L2', { state: 'waiting', owner: '', waits: 'a turn' }), piece('L3', { state: 'done' }), piece('L4', { state: 'open', owner: '-' })] });
+  s.cli('enable');
+  const first = s.run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(s.rows('work').map((r) => [r.body.src, r.state, r.body.who, r.body.waits]), [['ledger:L1', 'running', 'builder-1', ''], ['ledger:L2', 'waiting', '', 'a turn'], ['ledger:L4', 'open', '', '']]);
+  assert.equal(s.rows('work')[0].body.since, new Date(1_768_000_000_000).toISOString());
+  assert.deepEqual(s.rows('need').map((r) => [r.body.no, r.body.text, r.body.part]), [['1', 'Swap the account', 'Now, when awake'], ['2', 'Try it once', 'Now, when awake'], ['8a', 'A short text', 'Later'], ['A', 'May the old results stay valid?', 'Four questions']]);
+  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.body.written]), ['ledger', 'needs'].map((n) => [n, fs.statSync(path.join(s.lists, n === 'ledger' ? 'ledger.jsonl' : 'needs.md')).mtime.toISOString()]));
+  const events = s.events();
+  assert.match(s.run().stdout, /, 0 written/);
+  assert.equal(s.events(), events);
+
+  s.put('needs.md', NEEDS.replace(/^1\. .*\n/m, ''));
+  s.put('ledger.jsonl', [piece('L1', { state: 'done' }), piece('L2', { state: 'running', owner: 'builder-2' }), piece('L4', { state: 'open' })]);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('work').map((r) => [r.body.src, r.state]), [['ledger:L1', 'done'], ['ledger:L2', 'running'], ['ledger:L4', 'open']]);
+  assert.deepEqual(s.rows('need').filter((r) => r.state === 'open').map((r) => [r.body.no, r.body.place]), [['2', '1'], ['8a', '2'], ['A', '3']]);
+  assert.match(s.cli('verify'), /chain ok/);
+});
+
+test('a row somebody else changed is theirs', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L4', { state: 'open', owner: '' })] });
+  s.cli('enable');
+  s.run();
+  const [{ id }] = s.rows('work');
+  s.cli('row', 'claim', JSON.stringify({ id, actor: 'thread-9', role: 'worker' }));
+  s.put('ledger.jsonl', [piece('L4', { state: 'done' })]);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('work').map((r) => [r.state, r.owner]), [['claimed', 'thread-9']]);
+});
+
+test('a list that cannot be read keeps its rows and fails the run', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  for (const broken of ['{"id":', '']) {
+    s.put('ledger.jsonl', broken);
+    const r = s.run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /not read, its rows stay as they are: ledger/);
+    assert.deepEqual(s.rows('work').map((x) => x.state), ['running']);
+  }
+});
+
+test('a row with a secret is left out by its number, the others are written', { skip: spawnSync('gitleaks', ['version']).error ? 'gitleaks is not installed' : false }, () => {
+  const token = `ghp_${'a1B2c3D4e5F6'.repeat(3)}`;
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1'), piece('L2', { next: `use ${token}` }), piece('L3')] });
+  s.cli('enable');
+  const r = s.run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /1 refused by the secret scan: ledger:L2/);
+  assert.ok(!(r.stderr + r.stdout).includes(token));
+  assert.deepEqual(s.rows('work').map((x) => x.body.src), ['ledger:L1', 'ledger:L3']);
+});
+
+test('a point keeps its commands and its line breaks', () => {
+  const [, two, , four] = needRows(NEEDS);
+  assert.equal(two.data.todo, `In a terminal: \`cd ~/work\`, then type:${BREAK}\`echo probe > /nonexistent/file\``);
+  assert.equal(four.data.todo, `Today everything starts again.${BREAK}Recommended: yes.`);
+});
+
+test('the order of work gives its two tables, first things first', () => {
+  const rows = orderRows('### In front\n| # | What | Tickets | State, 02:59 | Owner | Since |\n|---|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | lead | 1 Jan |\n\n### Behind, in this order\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| Fewer messages | 14 | signed | beside |\n| One approval | 15 | ready | waits for line 1 |\n\n### Parked\n| What |\n|---|\n| Nothing |\n');
+  assert.deepEqual(rows.map((r) => [r.data.text, r.state, r.data.who, r.data.waits, r.data.next, r.data.place]), [
+    ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One approval', 'waiting', '', 'line 1', 'ready', '3']]);
+});
