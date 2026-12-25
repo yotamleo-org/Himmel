@@ -867,7 +867,7 @@ touch -d '3 hours ago' "$DK/impacted-suites.new/f" "$DK/tree-logs/new/f"
 ( exec 3< "$DK/impacted-suites.held/f" 4< "$DK/fast-local/aaaa/held/f"; exec sleep 3600 ) &
 HOLD27=$!; D_PIDS="$D_PIDS $HOLD27"
 i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD27/fd/4" 2>/dev/null)" != "$DK/fast-local/aaaa/held/f" ]; do sleep 0.1; i=$((i+1)); done
-out="$(dreap --apply)"; rc=$?
+out="$(TMP_REAP_REPO="$WR" dreap --apply)"; rc=$?
 check "27. apply rc 0" "$rc" 0
 absent "27. an old unused list tree is reaped" "$DK/impacted-suites.old"
 absent "27. an old unused fast step tree is reaped" "$DK/fast-local/aaaa/old"
