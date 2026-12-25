@@ -42,8 +42,8 @@ sy_forge() {
     scope=${dir#"$SY/handover/"}
     scope=${scope%/verdicts}
     sed '$d' "$from" | awk "$3" > "$SY/forged" && rm "$from" && mkdir -p "$dir/$to" || return 1
-    sy_x bash -c '. "$1" && printf "mac: %s\n" "$(go_verdict_mac "$2" "$3" "$4" < "$5")" >> "$5"' _ "$SY_ROOT/scripts/lib/go-gate.sh" "$scope" "$to" "$name" "$SY/forged" &&
-        mv "$SY/forged" "$dir/$to/$name.md"
+    sy_x bash -c '. "$1" && printf "mac: %s\n" "$(go_verdict_mac "$2" "$3" "$4")"' _ "$SY_ROOT/scripts/lib/go-gate.sh" "$scope" "$to" "$name" < "$SY/forged" > "$SY/mac" &&
+        cat "$SY/mac" >> "$SY/forged" && mv "$SY/forged" "$dir/$to/$name.md"
 }
 sy_yes() { sy_sign "$1" GO "$2" "$3" "$4" && sy_forge "$1" "$1" '1; /^route_id: / {print "tests-by-github: yes"}' "${SY_NAME:-judge}"; }
 sy_drop() { rm -rf "${SY:?}/handover"/*/*/verdicts/"$1"; }
