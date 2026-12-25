@@ -41,6 +41,7 @@ case "${FAKE:-allow}" in
     half) printf '{"decision":"al'; exit 0 ;;
     two) echo '{}'; echo '{}'; exit 0 ;;
     bare42) exit 42 ;;
+    skipped) echo 'himmel: not installed on this machine; guards are inactive here' >&2; exit 0 ;;
     stop_wrapper) kill -TERM "$PPID"; exec sleep 3 ;;
 esac
 FAKE
@@ -91,7 +92,7 @@ run refuse_quiet PreToolUse
 check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
-for mode in status usage killed hang half two bare42; do
+for mode in status usage killed hang half two bare42 skipped; do
     run "$mode" PreToolUse 6
     today_ran "fault $mode"
     check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
@@ -107,7 +108,17 @@ run allow PostToolUse
 today_ran "program that cannot be run"
 chmod 755 "$BIN"
 
-printf 'x\n' > "$tmp/not-a-dir"
+run hang PostToolUse 2
+today_ran "limit too short for the program"
+check "limit too short for the program: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+
+awk 'BEGIN { for (i = 0; i < 6000; i++) print "old line of the log 0123456789012345678901234567890123456789" }' > "$tmp/old-log"
+printf '%s' "$PAYLOAD" > "$tmp/call"
+cp "$tmp/old-log" "$LOG"
+FAKE=status bash -p "$WRAP" PostToolUse group-a 9 'true' < "$tmp/call" > /dev/null 2>&1
+check "a full log is set aside whole" "$(wc -l < "$LOG.1" | tr -d ' ')" "6000"
+check "a full log: the new one holds the new line" "$(wc -l < "$LOG" | tr -d ' ')" "1"
+
 if [ "$(id -u)" != 0 ]; then
     chmod 500 "$HOME/.himmel/phase"
     run allow PostToolUse

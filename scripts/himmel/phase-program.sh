@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# scripts/himmel/phase-program.sh - place the himmel program that phase-entry.sh asks, or remove it.
+# standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
+# Usage: phase-program.sh on <built-file> <sha256> | off. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
+set -uo pipefail
+
+usage() { echo "usage: phase-program.sh on <built-file> <sha256> | off" >&2; exit 2; }
+die() { echo "phase program: $*" >&2; exit 1; }
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
+    else shasum -a 256 "$1" | awk '{ print $1 }'; fi
+}
+
+[ -n "${HOME:-}" ] || die "no home directory"
+dir=$HOME/.himmel/phase
+
+case "${1:-}" in
+    on)
+        [ $# -eq 3 ] || usage
+        [ -f "$2" ] || die "no file at $2"
+        mkdir -p "$dir" || die "cannot create $dir"
+        new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
+        trap 'rm -f "$new" "$new.placed"' EXIT
+        cp "$2" "$new" || die "cannot copy $2"
+        [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
+        chmod 755 "$new" || die "cannot make the file runnable"
+        mtime=$(stat -c %Y "$new" 2>/dev/null || stat -f %m "$new") || die "cannot read the file's time"
+        printf 'sha256=%s\nsize=%s\nmtime=%s\n' "$3" "$(wc -c < "$new" | tr -d ' ')" "$mtime" > "$new.placed" || die "cannot write the record"
+        mv -f "$new" "$dir/himmel" || die "cannot place the file"
+        mv -f "$new.placed" "$dir/placed" || die "cannot place the record"
+        echo "phase program: on, $3" ;;
+    off)
+        [ $# -eq 1 ] || usage
+        rm -f "$dir/himmel" "$dir/placed" || die "cannot remove the program"
+        echo "phase program: off" ;;
+    *) usage ;;
+esac

@@ -35,7 +35,7 @@ log_fault() {
     session=$(jq -r '.session_id // empty' < "$work/in" 2>/dev/null | tr -cd 'A-Za-z0-9._-' | cut -c 1-100)
     mkdir -p "$dir" || return 0
     if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 262144 ]; then
-        tail -c 131072 "$log" > "$work/log" && cat "$work/log" > "$log"
+        mv -f "$log" "$log.1"
     fi
     printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
 }
@@ -50,6 +50,7 @@ fall_back() {
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
+[ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
 "$bin" hook --harness claude --event "$event" --index "${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name.json" < "$work/in" > "$work/out" 2> "$work/err" &
 pid=$!
@@ -70,6 +71,7 @@ pid='' dog=''
 [ ! -e "$work/late" ] || fall_back time "$rc"
 case "$rc" in
     0)
+        ! grep -q '^himmel: ' "$work/err" || fall_back not-run "$rc"
         [ ! -s "$work/out" ] || one_object "$work/out" || fall_back broken-answer "$rc"
         cat "$work/out"; cat "$work/err" >&2
         exit 0 ;;

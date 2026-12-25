@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-phase-program.sh - `on` places only the file whose digest was named, `off` removes it, and the wrapper follows both.
+# Promise: an unchecked or half-copied file would become the program, or `off` would not bring today's command back.
+# Platform guard: Linux/macOS bash 3.2+ (sha256sum or shasum) and jq. Every run has a temporary HOME.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"; mkdir -p "$HOME"
+fails=0; passes=0
+pass()  { echo "ok - $1"; passes=$((passes+1)); }
+flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
+sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
+
+CMD="$HERE/phase-program.sh"
+BIN="$HOME/.himmel/phase/himmel"
+RECORD="$HOME/.himmel/phase/placed"
+built="$tmp/built"
+printf '#!/bin/sh\nexit 0\n' > "$built"
+digest=$(sha_of "$built")
+cmd() { bash -p "$CMD" "$@" > /dev/null 2>&1; rc=$?; }
+place_state() { if [ -e "$BIN" ]; then echo placed; else echo absent; fi; }
+today_runs() { printf '{}' | CLAUDE_PROJECT_DIR=/proj bash -p "$HERE/phase-entry.sh" PostToolUse group-a 9 'echo today' 2>&1; }
+
+cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
+check "wrong digest: refused" "$rc" "1"
+check "wrong digest: nothing placed" "$(place_state)" "absent"
+check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+cmd on "$tmp/no-such-file" "$digest"
+check "missing built file: refused" "$rc" "1"
+
+cmd on "$built" "$digest"
+check "on: exit 0" "$rc" "0"
+check "on: the file stands at the fixed place" "$(sha_of "$BIN")" "$digest"
+check "on: it can be run" "$([ -x "$BIN" ] && echo yes || echo no)" "yes"
+check "on: the record holds the digest" "$(grep -c "^sha256=$digest\$" "$RECORD")" "1"
+check "on: the record holds the size" "$(grep -c "^size=$(wc -c < "$BIN" | tr -d ' ')\$" "$RECORD")" "1"
+check "on: the record holds the time" "$(grep -cE '^mtime=[0-9]+$' "$RECORD")" "1"
+check "after on: the wrapper uses the program" "$(today_runs)" ""
+
+printf 'other\n' > "$tmp/other"
+cmd on "$tmp/other" "$digest"
+check "a later wrong file: refused" "$rc" "1"
+check "a later wrong file: the placed one stays" "$(sha_of "$BIN")" "$digest"
+
+cmd off
+check "off: exit 0" "$rc" "0"
+check "off: the file is gone" "$(place_state)" "absent"
+check "off: the record is gone" "$([ -e "$RECORD" ] && echo yes || echo no)" "no"
+check "after off: today's command runs" "$(today_runs)" "today"
+cmd off
+check "off twice: exit 0" "$rc" "0"
+
+cmd
+check "no verb: usage" "$rc" "2"
+cmd on "$built"
+check "on without a digest: usage" "$rc" "2"
+
+echo "passes=$passes fails=$fails"
+[ "$fails" -eq 0 ]
