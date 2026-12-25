@@ -48,7 +48,7 @@ critic in `critics.local.json`; [Review by a second model](../guide/second-model
 has the details.
 
 Since 2026-12-25 the `claude-pair` critic and the Claude floor run `claude-opus-5-6`,
-not `claude-opus-5-5`. Do not compare `claude` numbers across that day as one reviewer.
+a newer model than before. Do not compare `claude` numbers across that day as one reviewer.
 
 Intervals are 95% percentile bootstrap intervals (2,000 resamples, seed 0,
 `bootstrap_ci` in `scripts/eval/lib/eval_runs.py`) that **resample whole PRs**,
