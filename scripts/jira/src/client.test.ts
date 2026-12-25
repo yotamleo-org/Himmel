@@ -1298,7 +1298,8 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     const main = join(dir, 'main');
     const linked = join(dir, 'linked');
     mkdirSync(main);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+    const repoVariables = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY'];
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !repoVariables.includes(name)));
     const git = (...args: string[]) => real.execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe', env });
     git('init', '--quiet');
     git('commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'made up');
