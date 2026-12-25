@@ -37,6 +37,7 @@ ran() { printf '%s\n' "$@" > "$report"; }
 all() { ran 'ran a.sh' 'ran b.sh' "$1"; }
 case "${FAKE:-allow}" in
     allow) all allow; exit 0 ;;
+    path) all allow; bash "$PROBE" > "$PROBED.new"; exit 0 ;;
     allow_json) all allow; echo '{"hookSpecificOutput":{"additionalContext":"hi"}}'; echo note >&2; exit 0 ;;
     refuse) ran 'ran a.sh' 'deny a.sh'; echo '{"decision":"block","reason":"nope"}'; echo 'refused: nope' >&2; exit 42 ;;
     refuse_quiet) all 'deny b.sh'; echo '{"hookSpecificOutput":{"permissionDecisionReason":"quiet nope"}}'; exit 42 ;;
@@ -442,6 +443,21 @@ check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
 
 out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 9 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
 out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse shell-chain 9 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
+
+install_fake
+export PROBE="$tmp/probe.sh" PROBED="$tmp/probed"
+# shellcheck disable=SC2016
+printf '%s\n' 'echo "$PATH"; command -v bash; echo "$BASH_VERSION"' > "$PROBE"
+printf '%s\n' 'require("child_process").execFileSync("bash", [process.env.PROBE], { stdio: "inherit" })' > "$tmp/probe.js"
+for shell in sh dash; do
+    command -v "$shell" > /dev/null 2>&1 || continue
+    # shellcheck disable=SC2016
+    today_sees=$("$shell" -c 'command -p sh "$0" "$1" < /dev/null' "$HERE/../lib/run-node.sh" "$tmp/probe.js" 2>&1)
+    # shellcheck disable=SC2016
+    printf '%s' "$PAYLOAD" | FAKE=path "$shell" -c 'command -p sh -c '\''exec bash -p "$0" "$@"'\'' "$0" "$@"' "$WRAP" PreToolUse shell-chain 30 true > /dev/null 2>&1
+    check "under $shell: a check sees today's PATH, bash and version through the program" "$(cat "$PROBED.new" 2>/dev/null)" "$today_sees"
+    rm -f "$PROBED.new"
+done
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

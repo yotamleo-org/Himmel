@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/himmel/phase-entry.sh - answer one hook-table entry with the himmel runtime, and with today's command on any fault of the runtime.
 # standalone-cli: operator — named by a hook table; run by hand to probe one entry.
-# Usage: phase-entry.sh <event> <name> <limit-seconds> <today's command>, call on stdin. Platform guard: POSIX bash 3.2+, no sourced files; jq or node checks an answer.
+# Usage: phase-entry.sh <event> <name> <limit-seconds> <today's command>, call on stdin. Platform guard: POSIX bash 3.2+, sources scripts/lib/resolve-node.sh in a subshell; jq or node checks an answer.
 # shellcheck disable=SC2329  # the functions are run by name, through start and the traps
 set -u
 
@@ -265,10 +265,25 @@ count_answer() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'entry=%s\n' "$name" >> "${HOME:-}/.himmel/log/answered.log"
 }
 
+node_path() (
+    case "$0" in */*) lib=${0%/*}/../lib/resolve-node.sh ;; *) lib=../lib/resolve-node.sh ;; esac
+    [ -r "$lib" ] || exit 1
+    # shellcheck source=../lib/resolve-node.sh
+    . "$lib"
+    node=$(resolve_node) && [ -n "$node" ] || exit 1
+    IFS=:
+    set -f
+    for d in "${node%/*}" ${RUN_NODE_EXTRA_PATH_DIRS-/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${HOME:-}/.local/bin:${HOME:-}/.bun/bin}; do
+        [ -n "$d" ] || continue
+        case ":$PATH:" in *":$d:"*) ;; *) PATH="${PATH:+$PATH:}$d" ;; esac
+    done
+    printf '%s' "$PATH"
+)
+
 ask() {
     local status reason
     trap : TERM
-    "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
+    PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
     status=$?
     printf '%s' "$status" > "$work/status"
     case "$status" in
@@ -335,6 +350,7 @@ case "$rc" in
     *) run_today ;;
 esac
 
+check_path=$(node_path) || fall_back no-node -
 left=$((share - SECONDS))
 [ "$left" -gt 0 ] || fall_back time -
 left_ms=''

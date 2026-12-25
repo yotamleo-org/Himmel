@@ -18,7 +18,8 @@ check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
 sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
 
 co="$tmp/checkout"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
-mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib"
+mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib" "$co/scripts/lib"
+cp "$HERE/../lib/resolve-node.sh" "$co/scripts/lib/"
 cp "$HERE/phase-program.sh" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
 CMD="$co/scripts/himmel/phase-program.sh"
 BIN="$HOME/.himmel/phase/himmel"
