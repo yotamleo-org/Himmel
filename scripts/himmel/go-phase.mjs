@@ -2,7 +2,7 @@
 // Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
 // Every other byte of the table stays. Writes only where it is told to; it changes no live table.
 // CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]; no arguments renew the stored files.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
@@ -90,12 +90,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')));
   mkdirSync(args.indexDir, { recursive: true });
-  for (const file of readdirSync(args.indexDir)) {
-    const name = file.endsWith('.checks') ? file.slice(0, -'.checks'.length) : null;
-    if (name === null || Object.hasOwn(out.indexes, name)) continue;
-    rmSync(join(args.indexDir, file));
-    rmSync(join(args.indexDir, `${name}.json`), { force: true });
-  }
   for (const [name, index] of Object.entries(out.indexes)) {
     writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
     writeFileSync(join(args.indexDir, `${name}.checks`), index.groups[0].members.map((m) => `${basename(m.script)}\n`).join(''));

@@ -87,7 +87,7 @@ unmatched_checks() {
   while read -r _ name; do
     jq -r '.groups[].members[].script | split("/") | last' "$1/$name.json" | cmp -s - "$1/$name.checks" &&
       printf '%s.sh\n' "$name" | cmp -s - "$1/$name.checks" || echo "$name: the list of checks differs"
-  done < "$LIST"
+  done < <(grep -Ev '^[[:space:]]*(#|$)' "${2:-$LIST}")
 }
 out=$(unmatched_checks "$HERE/phase")
 if [ -z "$out" ]; then ok "beside each index stand its check file names, in order"; else bad "$out"; fi
@@ -129,9 +129,13 @@ if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the ta
 jq '.hooks.PostToolUse += [{"hooks": [{"type": "prompt", "prompt": "x"}]}]' "$TABLE" > "$TMP/t.json"
 if gen "$TMP/t.json" "$LIST"; then ok "a hook without a command is left alone"; else bad "a hook without a command is left alone"; fi
 
-gen "$TABLE" "$LIST" && grep -v ' bus-deliver-hook$' "$LIST" > "$TMP/list" && : > "$TMP/out/idx/other.json" &&
-  node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$TMP/list" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json"
-if [ ! -e "$TMP/out/idx/bus-deliver-hook.json" ] && [ ! -e "$TMP/out/idx/bus-deliver-hook.checks" ] && [ -e "$TMP/out/idx/other.json" ]; then ok "a name taken off the list takes its two files along"; else bad "a name taken off the list takes its two files along"; fi
+gen "$TABLE" "$LIST" && : > "$TMP/out/idx/other.json" && : > "$TMP/out/idx/other.checks" &&
+  node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json"
+if [ -e "$TMP/out/idx/other.json" ] && [ -e "$TMP/out/idx/other.checks" ]; then ok "regeneration removes no file"; else bad "regeneration removes no file"; fi
+
+{ printf '# phase 1\n\n'; cat "$LIST"; } > "$TMP/list"
+out=$(unmatched_checks "$HERE/phase" "$TMP/list")
+if [ -z "$out" ]; then ok "a comment and a blank line in the list are not names"; else bad "a comment and a blank line in the list are not names: $out"; fi
 
 sed 's/PostToolUse bus-deliver-hook 30 /PostToolUse bus-deliver-hook 3 /' "$STORED" > "$TMP/h.json"
 red "a wrapper called with other arguments is named" "PostToolUse bus-deliver-hook: the wrapper is called with other arguments" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
