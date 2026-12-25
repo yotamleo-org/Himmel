@@ -150,3 +150,27 @@ one sentence with its reason; "ALWAYS find root cause", "Use for ANY technical i
 ANY fix", "You MUST complete each phase" and "MUST have before fixing" are
 plain imperatives. No phase, order or
 requirement changed. A re-vendor copies upstream over it: redo all of it.
+
+deviation=skills/subagent-driven-development/scripts/sdd-workspace marker=raw_dir=
+
+Deviation: upstream takes `..` out of a plan path before it follows links, so
+`docs/current/../plan.md` could name another plan and write into its workspace.
+Two lines now follow the links first, as the system does when it opens the
+file. Drop it when upstream does the same. A re-vendor copies upstream over it.
+
+## Findings on obra/superpowers 7.1.0
+
+Five review findings on text copied from 7.1.0. Upstream's `dev` branch had
+repaired none of them on 2026-12-25. Check each again at the next re-vendor.
+
+| Finding | Place in 7.1.0 | Decision |
+|---|---|---|
+| Cleanup deletes ignored files unasked | `finishing-a-development-branch/SKILL.md`, Step 6 | not repaired here: a separate change to Step 6 lists ignored files |
+| A worktree that starts from a newer remote main passes the base check | `using-git-worktrees/SKILL.md`, Step 1a | won't fix: nothing is lost, and it matters only for work on an older branch |
+| No brief for later tasks once a task has deleted the plan | `subagent-driven-development/scripts/task-brief` | won't fix: it stops with an error, and a repair has to keep a copy of the plan |
+| `..` behind a link names another plan | `subagent-driven-development/scripts/sdd-workspace` | repaired here, row above |
+| Two first calls at once on a disk without hard links make two workspaces for one plan | `subagent-driven-development/scripts/sdd-workspace` | won't fix: rare, and no file is lost |
+
+The `superpowers` row in `scripts/plugin-upstreams.json` follows upstream for a
+plugin that is installed outside this marketplace. It names the same release as
+the copies here.

@@ -103,4 +103,23 @@ for d in "$PLUGIN_ROOT"/skills/*/; do
   fi
 done
 
+W="$(mktemp -d "${TMPDIR:-/tmp}/lean-skills.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+trap 'rm -rf "$W"' EXIT
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+git init -q "$W"
+
+mkdir -p "$W/docs" "$W/archive/v2"
+printf '# Docs\n' >"$W/docs/plan.md"
+printf '# Archive\n' >"$W/archive/plan.md"
+ln -s ../archive/v2 "$W/docs/current"
+workspace() { bash "$PLUGIN_ROOT/skills/subagent-driven-development/scripts/sdd-workspace" -C "$W" "$1" 2>/dev/null; }
+if [ -L "$W/docs/current" ]; then
+  docs_ws=$(workspace docs/plan.md)
+  linked_ws=$(workspace docs/current/../plan.md)
+  [ -n "$docs_ws" ] || bad "sdd-workspace gave no folder for docs/plan.md"
+  [ "$linked_ws" != "$docs_ws" ] || bad "a plan named through a link and .. got the workspace of docs/plan.md"
+  [ "$linked_ws" = "$(workspace archive/plan.md)" ] || bad "a plan named through a link and .. did not get the workspace of the file it opens (got '$linked_ws')"
+  [ "$(workspace docs/nowhere/../plan.md)" = "$docs_ws" ] || bad "a plan path with .. behind a missing folder no longer resolves"
+fi
+
 [ "$fail" = "0" ] && echo "ALL PASS"; exit "$fail"

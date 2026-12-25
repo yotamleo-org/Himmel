@@ -78,6 +78,8 @@ case "$plan" in
   /*|[A-Za-z]:/*) raw_abs=$plan ;;
   *) raw_abs="$(pwd -P)/$plan" ;;
 esac
+raw_dir=$(CDPATH='' cd -P -- "${raw_abs%/*}/" 2>/dev/null && pwd -P) || raw_dir=""
+[ -z "$raw_dir" ] || raw_abs="${raw_dir%/}/${raw_abs##*/}"
 
 IFS=/ read -r -a raw_parts <<< "$raw_abs"
 parts=()
