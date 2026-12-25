@@ -55,8 +55,8 @@ quiet() {
     local label="$1" rc=0; shift
     printf '%s\n' "$event" | bash "$backfill" "$@" >"$fx/out" 2>"$fx/err" || rc=$?
     echo "$label: rc=$rc stdout=$(wc -c < "$fx/out") stderr=$(wc -c < "$fx/err") bytes"
-    [ "$rc" = 0 ] || fail "$label exited $rc: $(cat "$fx/err")"
-    [ ! -s "$fx/out" ] && [ ! -s "$fx/err" ] || fail "$label printed: $(cat "$fx/out" "$fx/err")"
+    [ "$rc" = 0 ] || fail "$label exited $rc"
+    [ ! -s "$fx/out" ] && [ ! -s "$fx/err" ] || fail "$label printed something"
     [ "$(state)" = "$before" ] || fail "$label changed the vault, the ledger or the Hermes folder"
 }
 quiet "old hook command" --hermes-finalize --hermes-profile agent "${common[@]}"
