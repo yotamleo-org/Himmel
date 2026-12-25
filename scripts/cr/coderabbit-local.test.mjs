@@ -536,7 +536,7 @@ test('the installed CLI without credentials is refused before any review', noCli
   }
 });
 
-function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAgent_console-judge', lane = 'claude-t3' } = {}) {
+function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAgent_console-judge', lane = 'claude-t3', author = 'gpt-6.2-sol' } = {}) {
   const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
   const { top, repo } = f;
   const overrides = {
@@ -574,7 +574,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   const head = sh(repo, 'rev-parse', 'HEAD');
   writeFileSync(overrides.T3_SEND_BIN, `#!/usr/bin/env bash\nprintf '{"thread":{"threadId":"judge-1","providerInstanceId":"${provider}","model":"${judge}","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}\\n'\n`);
   chmodSync(overrides.T3_SEND_BIN, 0o755);
-  tool('bash', [script('cr/set-impl-family.sh'), '--model', 'gpt-6.2-sol', '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
+  tool('bash', [script('cr/set-impl-family.sh'), '--model', author, '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
   const route = JSON.parse(tool('node', [script('lanes/route.mjs'), 'ask', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', head, '--no-lanes', '--record'])).route_id;
   tool('bash', [script('handover/launch-record.sh'), 'w1', 'bare', lane, 'judge', 't3:judge-1', judge, route, 'high', '--provider', provider, '--head', head, '--branch', 'feat']);
   const scratch = tool('bash', ['-c', `. "${script('lib/himmel-tmp.sh')}" && { himmel_judge_scratch_root || himmel_judge_scratch_legacy_root; }`]).trim();
@@ -659,7 +659,7 @@ test('a signed NO-GO is not a disposition', () => withVerdict({ answer: 'NO-GO' 
   refused(f, /rules NO-GO/);
 }));
 
-test('a judge of the author family is refused', () => withVerdict({ judge: 'gpt-6.2-sol', provider: 'codex', lane: 'codex-t3' }, (f) => {
+test('a judge of the author family is refused', () => withVerdict({ author: 'claude-opus-5-6' },(f) => {
   refused(f, /matches author family|different judge family/);
 }));
 
