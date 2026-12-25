@@ -2807,6 +2807,7 @@ $headed_launch_body"
     local self_clean="_scl=\$(crontab -l 2>/dev/null)
 _scr=\$?
 if [ \$_scr -eq 0 ]; then
+    [ \$(date +%s) -ge $((TARGET_EPOCH - 2700)) ] || exit 0
     if [ -e $q_fired ]; then
         echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
         exit 0
