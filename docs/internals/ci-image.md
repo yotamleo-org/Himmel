@@ -68,7 +68,7 @@ with `credentials:` from `github.actor` / `github.token` (check-no-secrets.sh re
 `tail -f /dev/null`, which never reaps an orphan, so a killed process group stays
 visible as zombies), `--user 1001` (the
 image's `runner` user) and `--privileged` where bwrap needs user namespaces (`ci-quick`,
-`shell-unit-shard`, `guard-corpus-full`, `lint`).
+`shell-unit-shard`, `guard-corpus-full`).
 
 - **Host fallback:** an empty image means no container (the runner treats `image: ''` as
   no job container), so the job runs on the host with its old setup steps. Those steps are

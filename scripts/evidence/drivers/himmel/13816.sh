@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# evidence: the honesty lint refuses a new shell test with no Tests: line and says what to add, and passes its twin that names the file under test
+# mutate: scripts/lint/honesty-canfail.mjs::if (header) report(isNew, header);
+# not-shown: the lint job on GitHub and the broken-file runs, which only print and need a sandbox inside the sandbox
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+src="$PWD"
+w="$(mktemp -d "${TMPDIR:?}/ev-13816.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$w"' EXIT
+
+mkdir -p "$w/t" "$w/scripts/lint" "$w/scripts/lanes" || fail "fixture folders"
+cp "$src/scripts/lint/honesty-canfail.mjs" "$w/scripts/lint/" 2>/dev/null || fail "no can-fail check at this ref, so a useless new test is not refused"
+cp "$src/scripts/lanes/skill-cost.mjs" "$w/scripts/lanes/" || fail "no helper"
+# shellcheck disable=SC2016 # written into the fixture as it stands
+printf 'greet() { echo "hello $1"; }\n' > "$w/tool.sh"
+git init -q "$w" || fail "git init"
+git -C "$w" add -A || fail "git add"
+git -C "$w" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false commit -q -m base || fail "base commit"
+printf 'echo "PASS x"\n' > "$w/t/test-useless.sh"
+# shellcheck disable=SC2016 # written into the fixture as it stands
+printf '# Tests: tool.sh\nout=$(bash tool.sh bob)\n[ -z "$out" ] || { echo "FAIL"; exit 1; }\n' > "$w/t/test-good.sh"
+
+gate() { (cd "$w" && HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --files "$1" 2>&1); }
+
+echo "1. honesty-canfail.mjs --files t/test-useless.sh"
+out="$(gate t/test-useless.sh)"; rc=$?
+printf '%s\n' "$out"
+echo "   exit $rc"
+[ "$rc" -eq 1 ] || fail "a new test with no Tests: line was not refused"
+printf '%s\n' "$out" | grep -qF 'has no "# Tests: <path>" line' || fail "the refusal does not say what to add"
+
+echo "2. honesty-canfail.mjs --files t/test-good.sh"
+out="$(gate t/test-good.sh)"; rc=$?
+printf '%s\n' "$out"
+echo "   exit $rc"
+[ "$rc" -eq 0 ] || fail "the twin that names its file was refused"
+echo "EVIDENCE-CLAIM holds"

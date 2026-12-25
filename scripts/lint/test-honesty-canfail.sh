@@ -142,6 +142,18 @@ else
     echo "SKIP H2: shfmt not on PATH"
 fi
 
+if [ "$(uname -s)" = Linux ] && command -v prlimit >/dev/null 2>&1; then
+    OUTSIDE=$(fixture_mktemp_dir) || exit 1
+    printf '#!/bin/sh\necho "bwrap: no user namespaces here" >&2\nexit 1\n' > "$OUTSIDE/bwrap"
+    chmod +x "$OUTSIDE/bwrap"
+    OUT=$(cd "$REPO" && PATH="$OUTSIDE:$PATH" HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --run --files t/test-header.sh 2>&1 </dev/null); RC=$?
+    rc_is "a sandbox that cannot start refuses nothing" 0
+    has "a sandbox that cannot start is said in one line" 'the runs with the tested file broken did not run: the sandbox cannot start here'
+    hasnt "and not once per test" 't/test-header.sh: not run'
+    rm -rf -- "$OUTSIDE"
+    OUTSIDE=""
+fi
+
 if [ "$(uname -s)" = Linux ] && (cd "$REPO" && bash scripts/lib/sandbox-run.sh -- true) >/dev/null 2>&1; then
     put t/test-own-copy.sh <<'EOF'
 # Tests: tool.sh

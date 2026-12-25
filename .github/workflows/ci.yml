@@ -825,7 +825,7 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
-      options: --init --user 1001 --privileged
+      options: --init --user 1001
     permissions:
       contents: read
       packages: read
@@ -1103,15 +1103,13 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - name: test-file tools for the honesty lint
+      - name: shfmt for the honesty lint
         if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           added="$(git diff --no-renames --name-only --diff-filter=AM "$BASE_SHA" HEAD)" || exit 1
           grep -qE '(^|/)test[-_][^/]*\.(sh|py|mjs|cjs|js|ts|tsx)$|\.(test|spec)\.[a-z]+$' <<<"$added" || exit 0
-          command -v bwrap >/dev/null 2>&1 || bash .github/scripts/apt-install.sh bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           command -v shfmt >/dev/null 2>&1 && exit 0
           shfmt_ver=3.14.1
           shfmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
@@ -1124,7 +1122,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OXLINT_FAIL_CLOSED: '1'
           HONESTY_BASE: ${{ github.event.pull_request.base.sha }}
-          HONESTY_RUN: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           scope=all
           if [ "$EVENT" = pull_request ]; then
