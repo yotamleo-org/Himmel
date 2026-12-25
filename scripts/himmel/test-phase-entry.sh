@@ -13,6 +13,7 @@ trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" CLAUDE_PROJECT_DIR="$tmp/proj"; mkdir -p "$HOME" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
 printf 'a.sh\nb.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks"
 export CALLS="$tmp/calls" SEEN="$tmp/seen" ARGS="$tmp/args"
+export MARK=$$
 fails=0; passes=0
 pass()  { echo "ok - $1"; passes=$((passes+1)); }
 flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
@@ -52,9 +53,9 @@ case "${FAKE:-allow}" in
     allow_says_deny) all 'deny b.sh'; exit 0 ;;
     refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
     refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
-    child) sleep 287 & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
-    stubborn) trap '' TERM; exec sleep 287 ;;
-    worker) sh -c 'trap "" TERM; exec sleep 287' & wait ;;
+    child) sleep 287.$MARK & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
+    stubborn) trap '' TERM; exec sleep 287.$MARK ;;
+    worker) sh -c 'trap "" TERM; exec sleep 287.$MARK' & wait ;;
     crash_before) ran 'fault a.sh' 'ran b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo 'refused: b' >&2; exit 42 ;;
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
@@ -225,7 +226,7 @@ check "another entry of the session without its line: today's command" "$ran" "t
 install_fake
 mkdir -p "$tmp/swap"
 # shellcheck disable=SC2016  # expanded by the stand-in when it runs
-printf '#!/bin/sh\nsleep 0.1\nchmod 755 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
+printf '#!/bin/sh\nsleep 0.1\nchmod 700 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
 chmod 755 "$tmp/swap/sha256sum"
 PATH="$tmp/swap:$PATH" run allow PreToolUse
 pinned_out "program touched while its digest is taken" pin-changed
@@ -242,7 +243,7 @@ today_not_run "first call of the pinned program"
 run allow PreToolUse
 today_not_run "a later call of the same program"
 sleep 0.1
-chmod 755 "$BIN"
+chmod 700 "$BIN"
 run allow PreToolUse
 pinned_out "program touched after the session's first call" pin-changed
 ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 30 'echo today' 2>/dev/null)
@@ -256,7 +257,7 @@ for _ in 1 2; do printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 9 '
 check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
 install_fake
 
-left_over() { pgrep -f "^sleep 2[789]7$" | wc -l | tr -d ' '; }
+left_over() { pgrep -f "^sleep 2[789]7[.]$MARK\$" | wc -l | tr -d ' '; }
 for mode in child stubborn worker; do
     install_fake
     started=$SECONDS
@@ -264,10 +265,10 @@ for mode in child stubborn worker; do
     today_ran "program past its time, $mode"
     check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no)" "yes"
     check "program past its time, $mode: no process is left" "$(left_over)" "0"
-    pkill -f '^sleep 287$'
+    pkill -f "^sleep 287[.]$MARK\$"
 done
 mkdir -p "$tmp/after-jq"
-printf '#!/bin/sh\nsleep 297\n' > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
+printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
 install_fake
 started=$SECONDS
 out=$(printf '%s' "$PAYLOAD" | FAKE=allow_json PATH="$tmp/after-jq:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
@@ -275,7 +276,7 @@ check "a hanging jq after the program: today's command starts by second ten" "$(
 check "a hanging jq after the program: no process is left" "$(left_over)" "0"
 for tool in git jq sha256sum; do
     mkdir -p "$tmp/hang-$tool"
-    printf '#!/bin/sh\nsleep 297\n' > "$tmp/hang-$tool/$tool"
+    printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/hang-$tool/$tool"
     chmod 755 "$tmp/hang-$tool/$tool"
     install_fake
     started=$SECONDS
@@ -286,7 +287,7 @@ for tool in git jq sha256sum; do
     check "a hanging $tool: the log says the pin check ran out of time" "$(grep -c ' cause=pin-time ' "$LOG" 2>/dev/null)" "1"
     check "a hanging $tool: no process is left" "$(left_over)" "0"
 done
-mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277\n' > "$tmp/hang-wc/wc"; chmod 755 "$tmp/hang-wc/wc"
+mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277.%s\n' "$MARK" > "$tmp/hang-wc/wc"; chmod 755 "$tmp/hang-wc/wc"
 install_fake
 started=$SECONDS
 out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
