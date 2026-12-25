@@ -442,7 +442,7 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   }
   const configured = (table.claude_instances?.judge ?? []).includes(writerLaunch.provider);
   if (opts['bound-from'] && !configured &&
-      !(writerLaunch.pr !== null && BARE_T3_JUDGES.includes(writerLaunch.provider))) {
+      !((writerLaunch.pr !== null || opts['branch-disposition']) && BARE_T3_JUDGES.includes(writerLaunch.provider))) {
     throw new RouteRefusal(`${writerLaunch.provider} is no configured judge instance for this bind`);
   }
   if (opts.pr && (writerLaunch.pr === null || (opts['bound-from'] && configured))) {
