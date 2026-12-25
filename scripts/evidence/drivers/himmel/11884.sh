@@ -7,7 +7,7 @@ set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 2
 repo=$PWD
 . scripts/lib/prim.sh || exit 2
-w=$(tmpdir) || exit 2
+w=$(TMPDIR=${HOME:?} tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
 git init -q -b main "$w/primary" || exit 2
 git -C "$w/primary" -c user.name=t -c user.email=t commit -q --allow-empty -m init || exit 2
