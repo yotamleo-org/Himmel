@@ -589,7 +589,7 @@ nu_host=""
 for d in url bare user port sp em emport cmt; do vm_guest_loop_npmrc_credential "$NU/$d/.npmrc" && nu_host="$nu_host $d"; done
 if [ "$nu_host" = " url bare sp em" ] && grep -q '/url/.npmrc' <<< "$nu_scan" && grep -q '/bare/.npmrc' <<< "$nu_scan" \
    && grep -q '/sp/.npmrc' <<< "$nu_scan" && grep -q '/em/.npmrc' <<< "$nu_scan" \
-   && ! grep -q 'loop-npmrc-url/\(user\|port\|emport\|cmt\)/' <<< "$nu_scan"; then
+   && ! grep -q '/user/\|/port/\|/emport/\|/cmt/' <<< "$nu_scan"; then
   pass "T8f loop profile: a password inside a registry URL in .npmrc is found (host and guest agree)"
 else
   fail_case "T8f .npmrc URL password host=[$nu_host] scan: $nu_scan"

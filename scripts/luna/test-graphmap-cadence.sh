@@ -2152,10 +2152,7 @@ if [ -z "$g1_base" ] || ! git -C "$g1_repo" cat-file -e "$g1_base^{commit}" 2>/d
 else
     echo "  G1 merge base: $g1_base"
     g1_tree="$TMP_ROOT/g1-tree"
-    git -C "$g1_repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$g1_tree" "$g1_base" >/dev/null 2>&1 \
-        || { git clone --quiet --shared --no-checkout "$g1_repo" "$g1_tree" >/dev/null 2>&1 \
-            && git -C "$g1_tree" -c core.hooksPath=/dev/null checkout --quiet --detach "$g1_base" >/dev/null 2>&1; } \
-        || g1_tree=""
+    git -C "$g1_repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$g1_tree" "$g1_base" >/dev/null 2>&1 || g1_tree=""
     g1_render() {
         local s="$1" d="$TMP_ROOT/g1run-$2" st="$TMP_ROOT/g1run-$2-state" fake f
         rm -rf "$d" "$st"; mkdir -p "$d" "$st"
