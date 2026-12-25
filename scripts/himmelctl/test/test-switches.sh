@@ -11,8 +11,8 @@ fail() { echo "FAIL - $1"; FAILED=1; }
 check() { local name=$1; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/switches.XXXXXX")" || exit 1
 . "$HERE/_hermetic-home.sh"
+W="$(mktemp -d "${_HPROV_BASE%/}/switches.XXXXXX")" || exit 1
 trap 'rm -rf "$W" "$HIMMEL_PROVENANCE_DIR"' EXIT
 export HOME="$W/home" CT="$W/tab"
 unset GRAPHMAP_BAT_DIR HIMMEL_CRONTAB_LOCK
