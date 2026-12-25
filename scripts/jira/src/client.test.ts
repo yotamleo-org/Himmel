@@ -1293,11 +1293,12 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
 
   const cli = (...argv: string[]) => run(entry, { ...cliEnv(), JIRA_PROJECT_KEY: 'HTEST' }, argv);
 
-  const linkedCheckoutWithMadeUpKey = (): string => {
+  const linkedCheckoutWithMadeUpKey = async (): Promise<string> => {
+    const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     const main = join(dir, 'main');
     const linked = join(dir, 'linked');
     mkdirSync(main);
-    const git = (...args: string[]) => execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe' });
+    const git = (...args: string[]) => real.execFileSync('git',['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe' });
     git('init', '--quiet');
     git('commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'made up');
     git('worktree', 'add', '--quiet', linked);
@@ -1313,12 +1314,12 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
   };
 
   it('a CLI spawned here does not read the main checkout .env', async () => {
-    const r = await run(join(linkedCheckoutWithMadeUpKey(), 'index.js'), cliEnv(), ['list']);
+    const r = await run(join(await linkedCheckoutWithMadeUpKey(), 'index.js'), cliEnv(), ['list']);
     expect(r.stderr).toContain('JIRA_PROJECT_KEY is not set');
   });
 
   it('the test setup keeps envFilePath off the main checkout .env', async () => {
-    const built = pathToFileURL(join(linkedCheckoutWithMadeUpKey(), 'env-file.js')).href;
+    const built = pathToFileURL(join(await linkedCheckoutWithMadeUpKey(), 'env-file.js')).href;
     const script = join(dir, 'where.mjs');
     writeFileSync(script, `import { existsSync } from 'node:fs';\nimport { envFilePath } from ${JSON.stringify(built)};\nconsole.log(existsSync(envFilePath()));\n`);
     const r = await run(script, { ...cliEnv(), JIRA_TEST_NO_INSTALL_ENV: process.env.JIRA_TEST_NO_INSTALL_ENV }, []);
