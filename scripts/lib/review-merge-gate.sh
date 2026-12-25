@@ -2,40 +2,6 @@
 # review-merge-gate.sh — shared predicate for the CR merge gate.
 #
 # cr_merge_gate <pr-selector> [<owner/repo>]
-#   rc 0 = allow; rc 2 = block, one-line reason on stdout.
-#   rc 3 = allow, but the SELECTOR did not resolve to a PR (gh pr view failed)
-#          — callers that extracted the selector heuristically (the PreToolUse
-#          hook) should retry once with a better-anchored selector (the cwd
-#          branch) so quoted/mis-tokenized selectors cannot dodge the gate.
-# Top-level consumers
-#          treat any non-2 rc as allow.
-# Who must pass is configuration (docs/configuration.md): every critics.json
-#   row is `mode` hard (must pass at the head), best-effort (open findings hold),
-#   or advisory (critic findings print a NOTE below advisory_precision_floor).
-#   cr_reviewer_gate shares that predicate with the release check; this gate
-#   reads its HOLD as a block, then adds CodeRabbit's outside-diff body findings.
-#   As shipped (codex hard, claude advisory, CodeRabbit best-effort), CodeRabbit's
-#   commit-status state prints a NOTE and never blocks on its own. Unresolved
-#   review threads always hold; outside-diff findings need a disposition unless
-#   coderabbit_outside_precision is below the floor. Unparseable findings hold.
-#
-#   A clone without the CodeRabbit app has the coderabbit row absent: no
-#   CodeRabbit call is made (scripts/lib/coderabbit-available.sh).
-#   A config error (a critics file that does not parse, a bad mode, no hard
-#   reviewer without "review": "no_code_review") BLOCKS: rc 2,
-#   `cr-reviewer-gate: config error: <file>: <why>` on stdout.
-#   INFRASTRUCTURE failures (gh missing, API error, no PR, parse failure) still
-#   fail OPEN (rc 0/3) with a "cr-merge-gate: degraded (...) - failing open" note
-#   — a broken query is not evidence of anything. The one exception: in an
-#   armed clone an unreadable CR ledger holds every hard or required critic,
-#   and a failed CodeRabbit read holds a hard coderabbit row.
-#   CR_MERGE_GATE_OK=1 or CR_PROFILE=none skip the gate entirely (rc 0).
-#
-# Sourceable from hooks and scripts: uses only `return`, never `exit`;
-# does not toggle set -e. bash 3.2-safe. Each `jq` command substitution is
-# made set -e-safe with a trailing `|| true` inside the subshell so that a
-# caller running `set -e` (pr-merge.sh) does not abort on a jq parse failure
-# (a parse failure is a normal fail-open input here, not a hard error).
 
 _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 

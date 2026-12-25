@@ -3,10 +3,6 @@
 # Tests for cr/clear-review-marker.sh — the CR-marker clearing
 # chokepoint. The script has NO env seams for the ledger / check-ci / gh (gate
 # integrity — a caller-pointed ledger would forge the very evidence the clear
-# depends on). So each case builds a REAL temp git repo, copies the script tree
-# into it ($tmp/scripts/cr/clear-review-marker.sh + a stub $tmp/scripts/check-ci.sh)
-# and puts a stub `gh` FIRST on PATH. The ledger + marker are written at the
-# fixed paths under the temp repo's own .git, exactly as the real ones resolve.
 set -uo pipefail
 _TK='ACME-'
 
@@ -2229,11 +2225,11 @@ if grepq "$LAST_CLEAR_OUT" -F 'r1-imp'; then pass; else
 if grepq "$LAST_CLEAR_OUT" -F 'r1-sug'; then pass; else
     fail "the refusal must name round-1 finding r1-sug: $LAST_CLEAR_OUT"; fi
 if grepq "$LAST_CLEAR_OUT" -F "scripts/cr/review-round.sh defer --head $_tip --branch feat/x"; then pass; else
-    fail "11392 earlier-round suggestion refusal must give the tip defer command"; fi
+    fail "earlier-round suggestion refusal must give the tip defer command"; fi
 if [ "$(grep -cF 'scripts/cr/review-round.sh defer --head' <<< "$LAST_CLEAR_OUT")" -eq 1 ]; then pass; else
-    fail "11392 Important, Critical and escape rows must get no defer command"; fi
+    fail "Important, Critical and escape rows must get no defer command"; fi
 if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh amend --head' && ! grepq "$LAST_CLEAR_OUT" -F '<agreed-or-disproved>'; then pass; else
-    fail "11392 excluded rows must get guidance to record the actual verdict"; fi
+    fail "excluded rows must get guidance to record the actual verdict"; fi
 if marker_exists "$tmp"; then pass; else fail "earlier-round unadjudicated: marker must REMAIN"; fi
 rm -rf "$tmp"
 
@@ -2267,9 +2263,9 @@ _defer_rc=0
 _defer_out=$(cd "$tmp" && PATH="$tmp/bin:$PATH" GH="$tmp/bin/gh" TRACKER=local CR_DEFER_TO='' \
     bash "$tmp/scripts/cr/review-round.sh" defer --branch feat/x --head "$_tip" 2>&1) || _defer_rc=$?
 if [ "$_defer_rc" -eq 0 ] && ! marker_exists "$tmp"; then pass; else
-    fail "11392 PR 6158 replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
+    fail "replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
 write_marker "$tmp" "$_tip"
-run_clear "$tmp" 0 "11392 PR 6158 replay clears again without a manual amend"
+run_clear "$tmp" 0 "replay clears again without a manual amend"
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -3756,31 +3752,31 @@ mfc_case() {
 }
 for mfc_kind in next own rename pick keep; do
     mfc_case "$mfc_kind"
-    run_clear "$tmp" 0 "10578 merge-carried-cases ($mfc_kind): the marker carries the merge of main at the reviewed head -> exit 0"
-    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "10578 merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    run_clear "$tmp" 0 "merge-carried-cases ($mfc_kind): the marker carries the merge of main at the reviewed head -> exit 0"
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
 
 pre_push_unpublished() {
-    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "13148: push main"
-    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "13148: publish only the reviewed head"
+    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "push main"
+    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "publish only the reviewed head"
 }
 for mfc_kind in next own rename pick keep; do
     mfc_case "$mfc_kind"; pre_push_unpublished
-    run_clear "$tmp" 0 "13148 pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
-    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "13148 pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    run_clear "$tmp" 0 "pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
 mfc_case clash; pre_push_unpublished
-run_clear "$tmp" 14 "13148 pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
+run_clear "$tmp" 14 "pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
 rm -rf "$tmp"
 mf_case 'echo b\n'; pre_push_unpublished
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 14 "13148 pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
+run_clear "$tmp" 14 "pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
 rm -rf "$tmp"
 mf_case; pre_push_unpublished
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "13148 pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
+run_clear "$tmp" 0 "pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
 rm -rf "$tmp"
 CM_ANCHOR_SELF=
 

@@ -2,10 +2,6 @@
 // scripts/cr/blast-scope.cjs — the one owner of the blast-radius scope: the
 // guard and gate paths whose change owes a `blast` row (clear-review-marker.sh
 // gate 4f) and, for an outside PR, a blast row at its head (ready-check item 16g).
-//
-// module.exports.inScope(path) -> boolean
-// CLI: NUL-separated paths on stdin; prints `touched` when any is in scope,
-// else `untouched`; exit 2 when stdin cannot be read.
 "use strict";
 
 const EXACT_FILES = [
