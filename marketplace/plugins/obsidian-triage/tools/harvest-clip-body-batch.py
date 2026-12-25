@@ -2291,16 +2291,16 @@ def run_reflag_silent_partials(vault: Path, dry_run: bool, limit: int = 0) -> in
 
 
 _FETCHED_SECTION_RE = re.compile(
-    r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips .* via (?:%s) \(.*\) -->[ \t]*\n"
+    r"(?m)^## Harvested content[ \t]*\r?\n<!-- harvest-clips .* via (?:%s) \(.*\) -->[ \t]*\r?\n"
     % "|".join(map(re.escape, BACKEND_REGISTRY)))
 
 
-def fetched_span(body: str) -> tuple[int, int] | None:
+def fetched_span(body: str) -> tuple[int, int, bool] | None:
     head = _FETCHED_SECTION_RE.search(body)
     if head is None:
         return None
     ends = [m.start() for m in re.finditer(r"(?m)^## Source\b", body) if m.start() >= head.end()]
-    return head.end(), ends[-1] if ends else len(body)
+    return head.end(), ends[0] if ends else len(body), len(ends) == 1
 
 
 def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
@@ -2317,12 +2317,13 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             print(f"FAIL {relpath} -- failed (read): {e}", file=sys.stderr)
             failed += 1
             continue
-        _fm, _fm_raw, body, fm_present = parse_frontmatter(text)
+        lf = text.replace("\r\n", "\n")
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(lf)
         span = fetched_span(body) if fm_present else None
         if span is None:
             continue
-        start, end = (len(text) - len(body) + n for n in span)
-        fetched = text[start:end]
+        start, end = (len(lf) - len(body) + n for n in span[:2])
+        fetched = lf[start:end]
         kept = strip_render_data(fetched)
         if kept == fetched:
             continue
@@ -2330,7 +2331,12 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             break
         found += 1
         note = f"{len(fetched) - len(kept)} of {len(fetched)} fetched characters are page rendering data"
-        reason = "CRLF" if "\r" in text else unusable_fetch_reason(fetched)
+        if "\r" in text:
+            reason = "CRLF"
+        elif not span[2]:
+            reason = "no single ## Source heading ends the fetched text"
+        else:
+            reason = unusable_fetch_reason(fetched)
         if reason:
             print(f"SKIP {relpath} -- {note}; left untouched ({reason})")
             skipped += 1

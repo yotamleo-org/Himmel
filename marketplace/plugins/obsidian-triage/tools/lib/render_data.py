@@ -19,7 +19,8 @@ _JS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_TICK}|{_COMMENT}|//[^\n]*|[\"'`(){{}}\[\
 _CSS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_COMMENT}|[\"'(){{}}\[\]]")
 
 _FENCE = re.compile(r"[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})(.*)")
-_PRE = re.compile(r"<pre\b[\s\S]*?(?:</pre\s*>|\Z)", re.IGNORECASE)
+_PRE_OPEN = re.compile(r"<pre\b", re.IGNORECASE)
+_PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
 _LINE_START = re.compile(r"(?m)^ {0,3}(?=\S)")
 _SPACES = re.compile(r"[ \t]*")
 _LINE_REST = re.compile(r"[ \t]*(?:\n|\Z)")
@@ -158,7 +159,7 @@ def _css_run(text, pos):
         if body and not body[0].isspace():
             minified += 3 if len(body) >= 300 else 1
         end = stop
-    return end, minified >= 3
+    return (end, True) if minified >= 3 else (start, False)
 
 
 def _tag_block(text, pos):
@@ -187,7 +188,16 @@ def _code_spans(text):
         pos = after
     if fence:
         spans.append((start, len(text)))
-    pre = [m.span() for m in _PRE.finditer(text)]
+    fence_starts = [a for a, _ in spans]
+    pre, at = [], 0
+    while opened := _PRE_OPEN.search(text, at):
+        i = bisect.bisect_right(fence_starts, opened.start())
+        if i and spans[i - 1][1] > opened.start():
+            at = spans[i - 1][1]
+            continue
+        closed = _PRE_CLOSE.search(text, opened.end())
+        at = closed.end() if closed else len(text)
+        pre.append((opened.start(), at))
     merged = []
     for a, b in sorted(spans + pre):
         if merged and a < merged[-1][1]:

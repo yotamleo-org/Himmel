@@ -253,8 +253,9 @@ ends with `summary: seen=N kept=K skipped=S fresh=F triage-skipped=T to-synthesi
 clips under `<folder>` whose fetched text holds the page's own rendering data, and changes
 no file. With `--apply` it cuts those blocks and nothing else. It reads only the
 `## Harvested content` section that a scrape rung wrote. Code in a fence, an indented
-block or a `<pre>` element is never cut. A clip with no usable text left, and a CRLF
-clip, are listed as `SKIP` and left alone.
+block or a `<pre>` element is never cut. A clip with no usable text left, a CRLF clip,
+and a clip where not exactly one `## Source` heading follows the fetched section are
+listed as `SKIP` and left alone.
 
 ### Re-flagging historical silent partials (`harvest-clip-body-batch.py --reflag-silent-partials`)
 
