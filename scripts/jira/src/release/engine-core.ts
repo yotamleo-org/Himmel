@@ -263,7 +263,6 @@ export function readLease(ctx: Ctx, k: Buffer): Lease {
 
 const sameAsk = (a: RequestRow, b: RequestRow): boolean => a.key === b.key && a.verb === b.verb && a.from_v === b.from_v && a.to_v === b.to_v;
 
-/** Two asks can stand under one number; the later one reads as <number>-2, so it never hides the older one. */
 export function withOwnNumbers(requests: Chain<RequestRow>): Chain<RequestRow> {
   const asksOf = new Map<string, RequestRow[]>();
   const numbered = (r: RequestRow): RequestRow => {

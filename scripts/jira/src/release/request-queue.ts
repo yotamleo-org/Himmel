@@ -109,7 +109,6 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
   return put(ctx, k, { ...rest, evidence });
 }
 
-/** True when a later applied or receipted operator ruling took the key out of the version the request asked it into. */
 export function removedSince(q: RequestRow, history: RequestRow[], rulings: RulingRow[]): boolean {
   if (q.to_v === null) return false;
   const order = new Map<string, number>();
@@ -231,9 +230,7 @@ export interface PullOut {
   rows: PullRow[];
   filed: RequestRow[];
   deferred: PullRow[];
-  /** Epic blockers: an Epic is not worked, so the chief decides. */
   skipped: string[];
-  /** Blockers the mirror does not hold. */
   unknown: string[];
 }
 
@@ -343,7 +340,6 @@ export function leaseRelease(ctx: Ctx): Lease {
   });
 }
 
-/** asks_operator is null when the mirror cannot say: it is unreadable, or does not hold the key. */
 export interface RefusedAsk { key: string; ruling: string; req: string; reason: string; ground: string; remedy: string; asks_operator: boolean | null }
 
 export function requiredParent(q: RequestRow | undefined): string | null {
