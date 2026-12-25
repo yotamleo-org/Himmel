@@ -70,6 +70,9 @@ scripts/handover/chief-kit/test-ready-check-c.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
 scripts/handover/chief-kit/test-ready-check-f.sh
+scripts/handover/chief-kit/test-ready-check-i.sh
+scripts/handover/chief-kit/test-ready-check-j.sh
+scripts/handover/chief-kit/test-ready-check-k.sh
 scripts/handover/chief-kit/test-ready-check.sh
 scripts/handover/chief-kit/test-shepherd.sh
 scripts/handover/test-arm-resume-1879.sh
