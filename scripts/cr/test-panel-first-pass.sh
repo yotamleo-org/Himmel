@@ -358,7 +358,7 @@ if [ -f "$CALL_LOG" ]; then bad "T8 panel invoked on an unresolvable pin"; else 
 
 mutant="$fx/scripts/cr/panel-first-pass.mutant.sh"
 awk '
-    index($0, "git rev-parse --verify --quiet") && index($0, "HEAD_SHA") { drop = 1 }
+    index($0, "if ! git rev-parse --verify --quiet") == 1 && index($0, "HEAD_SHA") { drop = 1 }
     drop && $0 == "fi" { drop = 0; next }
     !drop { print }
 ' "$SCRIPT" > "$mutant"
