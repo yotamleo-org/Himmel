@@ -45,7 +45,8 @@ r=no; [ "$got" != 4 ] || r=yes
 row "a second live judge is refused the same folder where /proc cannot be read" "$r"
 
 printf '{"run_id":"fx","lane":"native","model":"claude-x","effort":"high","task":"t1","rep":1,"accept_ok":true}\n' > "$w/run/runs.jsonl"
-got="$(env -u HIMMEL_BILLED_OK LQ_CLAUDE_BIN=/bin/false LQ_OPENAI_API_BIN=/bin/false LQ_GEMINI_API_BIN=/bin/false LQ_PREFLIGHT=/bin/false \
+off="/bin/false"
+got="$(env -u HIMMEL_BILLED_OK LQ_CLAUDE_BIN="$off" LQ_OPENAI_API_BIN="$off" LQ_GEMINI_API_BIN="$off" LQ_PREFLIGHT="$off" \
     bash scripts/eval/lane-quality/run.sh calibration "$w/run" --auto-graders --subject claude --no-ledger 2>&1)"
 case "$got" in *HIMMEL_BILLED_OK*) r=yes ;; *) r=no ;; esac
 row "automatic graders ask for the billing confirmation" "$r"
@@ -79,7 +80,7 @@ cat > "$w/bin/sudo" <<'STUB'
 : > "$(dirname "$0")/../sudo-ran"
 STUB
 chmod +x "$w/bin/rtk" "$w/bin/curl" "$w/bin/sudo" || fail "cannot write the stubs"
-env HOME="$w/home" PATH="$w/bin:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_INSTALL_DIR="$w/inst" RTK_LATEST_TAG=v0.44.0 \
+env HOME="$w/home" PATH="$w/bin:$PATH" RTK_UPGRADE_PLATFORM="linux" RTK_BIN_OWNER="dpkg" RTK_INSTALL_DIR="$w/inst" RTK_LATEST_TAG="v0.44.0" \
     bash scripts/machine-setup/upgrade-rtk.sh >"$w/rtk.out" 2>&1
 rc=$?
 r=no; [ -e "$w/sudo-ran" ] || [ "$rc" -ne 4 ] || ! grep -q 'does not match checksums.txt' "$w/rtk.out" || r=yes
