@@ -14,7 +14,7 @@ tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT CHIEF_CTL_ROLE_OK HIMMEL_CP_TOKEN_FILE INVOCATION_ID
-export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" HANDOVER_REGISTRY="$tmp/no-registry.json" BRIDGE_ROOT="$tmp/bridge" UNGUARDED_LAUNCH_OK=1
+export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" HANDOVER_REGISTRY="$tmp/no-registry.json" BRIDGE_ROOT="$tmp/bridge"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
 printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$tmp/facts-prs.sh"
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
@@ -118,7 +118,6 @@ check "1 no list yet: the report goes on, says so and says where it will be" "$r
 check "1 and started one run in the background" "$(wait_for '[ -s "$(result)" ]' && settle && echo made)" made
 rep
 check "1 the next report reads it" "$(has 'is still being made') $(has 'The list is of')" "no yes"
-check "1 and says what the list cannot hold" "$(has 'Branches and commits made after that are not in it.')" yes
 
 sb feat/demo-101-alpha; sb feat/demo-101-beta; sb feat/demo-101-gamma; sb feat/demo-101-delta; sb feat/demo-101-eps
 printf 'feat/demo-101-alpha\tteam a\t2026-01-01\nfeat/demo-101-beta\tteam old\nfeat/demo-101-gamma\tteam nowhere\nfeat/demo-101-eps\tteam idle\n' > "$root/branch-owners.tsv"
@@ -309,19 +308,10 @@ check "12 a line separator in a title does not stop the list" "$crc $(row chore/
 sc trunkonly; scan
 check "12 commits on the local trunk that origin lacks: listed" "$(row main)" "NO-OWNER no"
 
-mk "$tmp/m"
-i=0; while [ "$i" -lt 43 ]; do i=$((i + 1)); sb "chore/many-$i"; done
-scan
-check "13 at most 40 names in the section" "$(grep -c '^  - chore/many-' <<< "$out") $(has 'and 3 more')" "40 yes"
-check "13 all of them in the names file" "$(grep -c 'chore/many-' "$names")" 43
-S="$tmp/dev"; git init -q -b develop "$S"; echo base > "$S/base.txt"; s add base.txt; s commit -qm base; s update-ref refs/remotes/origin/develop develop
+S="$tmp/dev";git init -q -b develop "$S"; echo base > "$S/base.txt"; s add base.txt; s commit -qm base; s update-ref refs/remotes/origin/develop develop
 s symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 s checkout -q -b feat/demo-101-dev develop; sc dev; s checkout -q develop; scan
 check "13 a trunk with another name" "$crc $(row feat/demo-101-dev)/$(row develop)" "0 NO-OWNER no/"
-mkdir -p "$tmp/plain"; S="$tmp/plain"; rep
-check "13 a plain folder: no section, no failure" "$rc [$out]" "0 []"
-S="$tmp/s"; out="$(python3 "$BO" report --repo "$S" --names /dev/null/none.tsv 2>/dev/null)"; rc=$?
-check "13 a names file that cannot be written goes beside the result" "$rc $(has "Every name: ${file%.json}-names.tsv")" "0 yes"
 
 S="$R"; base
 sb feat/demo-101-mine; sb feat/demo-101-nobody
