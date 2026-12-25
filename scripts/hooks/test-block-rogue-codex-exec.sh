@@ -424,6 +424,12 @@ ask_case "off: the question leaves the list of scripts intact and comes once" of
 ask_case "warn: damaged input with both words is refused after the reminder" warn "rc 2, asked 1, reminder closed" DAMAGED
 ask_case "off: without jq both words are refused" off "rc 2, asked 1, closed" 'codex exec hi' PATH="$SD/ask-nojq"
 ask_case "off: without jq a harmless command passes" off "rc 0, asked 1, silent" 'ls -la' PATH="$SD/ask-nojq"
+echo 'if then' > "$SD/ask/scripts/lib/workflow-guards.sh"
+for row in '0|ls -la' '2|codex exec hi'; do
+  RC=0
+  jq -cn --arg c "${row#*|}" '{tool_name:"Bash",tool_input:{command:$c}}' | bash "$SD/ask/scripts/hooks/block-rogue-codex-exec.sh" >/dev/null 2>"$ERR" || RC=$?
+  [ "$RC" -eq "${row%%|*}" ] && grep -q "workflow-guards.sh: line 1: syntax error" "$ERR" && pass "workflow-guards.sh with a syntax error is reported: ${row#*|}" || fail "workflow-guards.sh with a syntax error, ${row#*|}: rc $RC, $(cat "$ERR")"
+done
 
 echo
 if [ "$fails" -ne 0 ]; then

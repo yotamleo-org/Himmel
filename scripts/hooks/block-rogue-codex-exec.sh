@@ -23,15 +23,17 @@ set -uo pipefail
 INPUT="$(cat 2>/dev/null || true)"
 
 _WG_RAW_CHOKEPOINT=
+_to_ask=0
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    _to_ask=1
+fi
 _ask_chokepoint() {
     [ -z "$_WG_RAW_CHOKEPOINT" ] || return 0
     _WG_RAW_CHOKEPOINT=1
-    if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
-        # shellcheck source=../lib/workflow-guards.sh
-        . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" </dev/null
-        if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec </dev/null; then
-            _WG_RAW_CHOKEPOINT=0
-        fi
+    if [ "$_to_ask" = 1 ] && command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec </dev/null; then
+        _WG_RAW_CHOKEPOINT=0
     fi
     [ "${CODEX_EXEC_RAW_OK:-0}" != "1" ] || _WG_RAW_CHOKEPOINT=0
 }

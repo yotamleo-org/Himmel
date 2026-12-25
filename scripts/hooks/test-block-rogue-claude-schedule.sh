@@ -134,6 +134,17 @@ ask_case "warn: a scheduled claude passes with the reminder" warn "rc 0, asked 1
 ask_case "on: the bypass still passes" on "rc 0, asked 1, silent" "$HIT" ROGUE_SCHEDULE_OK=1
 ask_case "on: without jq every command is refused" on "rc 2, asked 1, no-jq" "$(j_bash 'ls -la')" PATH="$STUB_BIN"
 ask_case "off: without jq the answer is asked first" off "rc 0, asked 1, silent" "$HIT" PATH="$STUB_BIN"
+damaged_case() {
+    local label="$1" want="$2" input="$3" rc=0 text=silent
+    printf '%s' "$input" | bash "$NOLIB_HOOK" >"$WG_TMP/out" 2>"$WG_TMP/err" || rc=$?
+    if grep -q "workflow-guards.sh: line 1: syntax error" "$WG_TMP/err"; then text="syntax error"; fi
+    assert_rc "$label" "$want" "rc $rc, $text"
+}
+echo 'if then' > "$WG_TMP/nolib/scripts/lib/workflow-guards.sh"
+damaged_case "workflow-guards.sh with a syntax error: a harmless command is refused" "rc 2, syntax error" "$(j_bash 'ls -la')"
+damaged_case "workflow-guards.sh with a syntax error: a scheduled claude is refused" "rc 2, syntax error" "$HIT"
+echo false > "$WG_TMP/nolib/scripts/lib/workflow-guards.sh"
+damaged_case "workflow-guards.sh that ends with a failure: the hook ends with it" "rc 1, silent" "$(j_bash 'ls -la')"
 
 if [ "$FAILED" -ne 0 ]; then
     echo "FAILED: $FAILED case(s)"

@@ -175,6 +175,15 @@ for call in "$SUBAGENT_BG" "$SUBAGENT_MONITOR"; do
 done
 ask_case "on: without jq the call passes with the note" on "rc 0, asked 1, no-jq" "$SUBAGENT_BG" PATH="$STUB_PATH_NO_JQ"
 ask_case "off: without jq the call passes silently" off "rc 0, asked 1, silent" "$SUBAGENT_BG" PATH="$STUB_PATH_NO_JQ"
+echo 'if then' > "$TMP/nolib/scripts/lib/workflow-guards.sh"
+damaged_case() {
+    local label="$1" want="$2" rc=0 text=silent
+    printf '%s' "$3" | "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-ask" 2>"$TMP/err-ask" || rc=$?
+    if grep -q "workflow-guards.sh: line 1: syntax error" "$TMP/err-ask"; then text="syntax error"; fi
+    assert_rc "$label" "$want" "rc $rc, $text"
+}
+damaged_case "workflow-guards.sh with a syntax error is reported, a main session passes" "rc 0, syntax error" "$MAIN_BG"
+damaged_case "workflow-guards.sh with a syntax error is reported, parking is denied" "rc 2, syntax error" "$SUBAGENT_BG"
 
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"
