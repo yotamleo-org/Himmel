@@ -313,7 +313,8 @@ def collect(a, state):
                   % (len(waiting), MAX_NEW))
     for key, created, found in pairs:
         if found & unfiled:
-            part[key] = [created, sorted(set(part.get(key, ["", []])[1]) | (found - unfiled))]
+            if found - unfiled:
+                part[key] = [created, sorted(set(part.get(key, ["", []])[1]) | (found - unfiled))]
         else:
             read[key] = created
             part.pop(key, None)
