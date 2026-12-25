@@ -89,6 +89,10 @@ Flags:
                         wait for the next run (removed trees leave the list).
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
+  --no-accounting      (prune) Only clean: the removals and the marker and
+                        checkpoint sweeps, without the kept-worktree
+                        accounting and the unlanded-work report.
+  --accounting-only     (prune) Only print those two reports; remove nothing.
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
                         alarm. Takes no other flag; never prunes.
@@ -160,6 +164,8 @@ NO_FETCH=0
 DRY_RUN=0
 APPLY=0
 REPORT=0
+NO_ACCOUNTING=0
+ACCOUNTING_ONLY=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
@@ -194,6 +200,8 @@ while [ $# -gt 0 ]; do
         --dry-run|--plan)    DRY_RUN=1; shift ;;
         --apply)             APPLY=1; shift ;;
         --report)            REPORT=1; shift ;;
+        --no-accounting)     NO_ACCOUNTING=1; shift ;;
+        --accounting-only)   ACCOUNTING_ONLY=1; shift ;;
         --include-landed)    INCLUDE_LANDED=1; shift ;;
         --max)
             case "${2:-}" in
@@ -259,7 +267,7 @@ elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
     usage_err
 fi
 
-if [ "$DRY_RUN" -eq 1 ]; then
+if [ "$DRY_RUN" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; then
     export GIT_OPTIONAL_LOCKS=0
     export WORKTREE_INUSE_READONLY=1
 fi
@@ -303,6 +311,18 @@ if [ "$APPLY" -eq 1 ] && [ "$DRY_RUN" -eq 1 ]; then
 fi
 if { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ]; } && [ "$SUBCMD" != "prune" ]; then
     echo "ERR worktree: --apply, --report, --include-landed and --max belong to prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ $((NO_ACCOUNTING + ACCOUNTING_ONLY)) -gt 0 ] && { [ "$SUBCMD" != "prune" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
+    echo "ERR worktree: --no-accounting and --accounting-only belong to prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ "$NO_ACCOUNTING" -eq 1 ] && { [ "$ACCOUNTING_ONLY" -eq 1 ] || [ "$REPORT" -eq 1 ]; }; then
+    echo "ERR worktree: --no-accounting cannot be combined with --accounting-only or --report" >&2
+    exit 2
+fi
+if [ "$ACCOUNTING_ONLY" -eq 1 ] && { [ "$APPLY" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ] || [ -n "$ONLY_TARGET" ] || [ -n "$TIME_BUDGET" ]; }; then
+    echo "ERR worktree: --accounting-only removes nothing; it takes no --apply, --include-landed, --max, --only or --time-budget" >&2
     exit 2
 fi
 if [ "$INCLUDE_LANDED" -eq 1 ] && [ -n "$ONLY_TARGET" ]; then
@@ -1985,6 +2005,7 @@ if [ -n "$ONLY_TARGET" ]; then
     fi
 fi
 if [ "$NO_PRUNE" -eq 0 ]; then
+if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     log "clean-garden: prune phase — scanning ${#WT_PATHS[@]} worktrees"
     for i in "${!WT_PATHS[@]}"; do
         wt="${WT_PATHS[$i]}"
@@ -2536,7 +2557,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         done < <(find "$CR_DIR" -type f 2>/dev/null | sort)
         echo "clean-garden: cr-pending sweep — $CR_SWEPT swept, $CR_KEPT kept (branch exists), $CR_NOTED kept (open PR)"
     fi
+fi
 
+if [ "$NO_ACCOUNTING" -eq 0 ]; then
     echo "clean-garden: full accounting — kept worktrees"
     report_kept_worktrees
     print_classes_line
@@ -2591,6 +2614,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     }
     report_unlanded_work
 fi
+fi
 
 CHECKPOINT_TTL_DAYS="${CHECKPOINT_TTL_DAYS:-14}"
 case "$CHECKPOINT_TTL_DAYS" in
@@ -2625,7 +2649,7 @@ prune_checkpoint_refs() {
     fi
 }
 
-if [ "$NO_PRUNE" -eq 0 ]; then
+if [ "$NO_PRUNE" -eq 0 ] && [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     prune_checkpoint_refs
 fi
 
