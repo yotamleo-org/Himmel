@@ -21,7 +21,17 @@ chmod +x "$w/.bun/bin/bun"
 
 short=""
 IFS=: read -r -a dirs <<<"$PATH"
-for d in "${dirs[@]}"; do [ -z "$d" ] || [ -e "$d/bun" ] || short="$short${short:+:}$d"; done
+n=0
+for d in "${dirs[@]}"; do
+    [ -n "$d" ] || continue
+    if [ -e "$d/bun" ]; then
+        n=$((n + 1))
+        mkdir "$w/nobun$n" || fail "no mirror directory"
+        for f in "$d"/*; do [ "${f##*/}" = bun ] || ln -s "$f" "$w/nobun$n/"; done
+        d="$w/nobun$n"
+    fi
+    short="$short${short:+:}$d"
+done
 PATH="$short"
 command -v bun >/dev/null 2>&1 && fail "the short PATH still finds a bun"
 
@@ -44,7 +54,9 @@ out="$(check_c91_api_policy_refusals)"
 grep -q 'WARN C91-api-alert-undelivered: 1 .*bun not on PATH' <<<"$out" || fail "the health check does not count the undelivered warning"
 grep -q 'private text' <<<"$out" && fail "the health check shows the record's reason field"
 printf '{"ts":1,"why":"bun not on PATH"}\n' >"$w/alerts/undelivered.jsonl"
-grep -q 'C91-api-alert-undelivered' <<<"$(check_c91_api_policy_refusals)" && fail "a record older than 7 days still warns"
+out="$(check_c91_api_policy_refusals)"
+grep -q 'OK C91-api-policy-refusals' <<<"$out" || fail "the health check did not finish on an old record"
+grep -q 'C91-api-alert-undelivered' <<<"$out" && fail "a record older than 7 days still warns"
 echo "2. the health check warns for a recent record only, without its reason field"
 
 echo "EVIDENCE-CLAIM holds"

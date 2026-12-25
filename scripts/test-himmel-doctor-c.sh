@@ -2036,9 +2036,9 @@ if grepq "$out" 'INFO C91-api-policy-refusals' && ! grepq "$out" 'OK   C91' && !
 echo "== C91: unsent paid-account warnings of the last 7 days -> one WARN with count and latest why, never the reason =="
 c91_und="$c91_t/home/.himmel/state/api-lane-alerts/undelivered.jsonl"
 c91_unsent() { mkdir -p "${c91_und%/*}"; printf '{"ts":%s,"why":"%s","reason":"c91-marker-text"}\n' "$(( $(date +%s) - $1 * 3600 ))" "$2" >> "$c91_und"; }
-c91_reset; c91_unsent 200 why-old; c91_unsent 30 why-first; c91_unsent 2 why-newer
+c91_reset; c91_unsent 200 why-old; c91_unsent -30 why-future; c91_unsent 30 why-first; c91_unsent 3 ''; c91_unsent 2 'why-a\nwhy-newer'
 out="$(c91_run)"
-if grepq "$out" 'WARN C91-api-alert-undelivered: 2 .*why-newer' && ! grepq "$out" -F 'c91-marker-text'; then pass "C91 unsent warnings -> count 2, latest why, no reason"; else fail "C91 unsent -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" 'WARN C91-api-alert-undelivered: 3 .*why-newer' && ! grepq "$out" -F 'c91-marker-text'; then pass "C91 unsent warnings -> count 3, latest why, no reason"; else fail "C91 unsent -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C91: an unreadable policy record and an unsent warning -> both lines =="
 c91_reset; mkdir -p "$c91_rec"; c91_unsent 2 why-newer
 out="$(c91_run)"

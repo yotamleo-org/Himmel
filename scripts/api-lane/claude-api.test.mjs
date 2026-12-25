@@ -865,7 +865,13 @@ test('a sender that is only under $HOME/.bun/bin is found from a timer job\'s sh
   mkdirSync(own, { recursive: true });
   const log = join(op.f.dir, 'own.log');
   writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\nenv > '${log}.env'\n`, { mode: 0o700 });
-  const path = process.env.PATH.split(':').filter((d) => d && !existsSync(join(d, 'bun'))).join(':');
+  const path = process.env.PATH.split(':').filter(Boolean).map((d, i) => {
+    if (!existsSync(join(d, 'bun'))) return d;
+    const mirror = join(op.f.dir, `nobun${i}`);
+    mkdirSync(mirror);
+    for (const n of readdirSync(d)) if (n !== 'bun') symlinkSync(join(d, n), join(mirror, n));
+    return mirror;
+  }).join(':');
   assert.notEqual(spawnSync('/bin/bash', ['-c', 'command -v bun'], { env: { PATH: path } }).status, 0);
   const r = op.go({ PATH: path });
   assert.deepEqual(op.undelivered(), []);
