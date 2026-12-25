@@ -167,7 +167,8 @@ function boatArgs(opt) {
 function boatProof(file, command, sidecars) {
     const unproven = () => refuse('boat-unproven');
     const r = readJson(file);
-    const entry = Array.isArray(r?.history?.commands) ? r.history.commands.find((c) => c?.command === command) : undefined;
+    const box = r?.sandbox?.sandbox?.id;
+    const entry =Array.isArray(r?.history?.commands) ? r.history.commands.find((c) => c?.command === command) : undefined;
     if (typeof box !== 'string' || !entry || entry.sandboxId !== box) unproven();
     if (entry.status !== 'exited' || entry.exitCode !== 0 || entry.outputTruncated !== false) unproven();
     if (![entry.commandId, entry.startedAt, entry.finishedAt].every((v) => typeof v === 'string' && v !== '')) unproven();
