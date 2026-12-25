@@ -32,7 +32,8 @@ for tail in API_KEY AUTH_TOKEN PROFILE FEDERATION_RULE_ID ORGANIZATION_ID ORG_A_
         OAUTH) name="CLAUDE_CODE_OAUTH_TOKEN" ;;
         *) name="ANTHROPIC_$tail" ;;
     esac
-    env -i PATH="$PATH" "$name=made-up" bash scripts/api-lane/strip-env.sh -- printenv "$name" >/dev/null && left="$left $name"
+    child=$(env -i PATH="$PATH" "$name=made-up" bash scripts/api-lane/strip-env.sh -- env) || fail "the wrapper failed with $name set"
+    case "$child" in *"$name="*) left="$left $name" ;; esac
 done
 echo "child env: left:${left:- none}"
 [ -z "$left" ] || fail "the child still has:$left"
