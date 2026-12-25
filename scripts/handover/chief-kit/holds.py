@@ -1979,7 +1979,9 @@ def op_summary(a):
             continue  # swallow-ok: a worker doc that is gone or unreadable is no live worker to seed
         if any(kind == 'file' for kind, _p in parse_text(text, repo)):
             norows += 1
-    print('%d/%d/%d' % (norows, stale, len(pending_asks(repo))))
+    asks = pending_asks(repo)
+    gone = asker_gone(repo, {k for k, _p, _h in asks}, open_prs)
+    print('%d/%d/%d' % (norows, stale, sum(k not in gone for k, _p, _h in asks)))
     return 0
 
 
