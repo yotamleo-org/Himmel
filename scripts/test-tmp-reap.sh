@@ -713,6 +713,8 @@ echo "== 21. extended disk families, git worktrees =="
 HM=HIMMEL
 WR="$T/wtrepo"; rm -rf "$WR"; mkdir -p "$WR"
 git -C "$WR" init -q && git -C "$WR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x || { echo "FATAL: cannot build the worktree fixture repo"; exit 1; }
+git -C "$WR" remote add origin "$WR" || { echo "FATAL: cannot give the fixture repo an origin"; exit 1; }
+mkdir -p "$T/gh-bin"; printf '#!/bin/sh\necho "[]"\n' > "$T/gh-bin/gh"; chmod +x "$T/gh-bin/gh"; export PATH="$T/gh-bin:$PATH"
 fresh_disk chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003 other-keep
 mkdir -p "$DK/$HM-9001"
 git -C "$WR" worktree add -q "$DK/$HM-9001/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
@@ -846,7 +848,7 @@ mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
-dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
 absent "25. unused empty session dir reaped" "$DK/session.empty"
 exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
@@ -854,7 +856,7 @@ exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
 absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
-old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
+old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 

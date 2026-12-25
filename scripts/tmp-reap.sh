@@ -56,6 +56,7 @@ DISK_SESSION_IDLE_MIN=1440
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
 HERE_REAP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="${TMP_REAP_REPO:-$HERE_REAP/..}"
+PILE_MAX="${TMP_REAP_PILE_MAX:-5000}"
 STATUS_FILE="${TMP_REAP_STATUS_FILE:-$HOME/.himmel/state/tmp-reap-last.json}"
 T3_BIN="${TMP_REAP_T3_BIN:-$HOME/.t3/bin/t3}"
 USED=0; REMAINING=0; KEPT=0
@@ -186,7 +187,7 @@ census_darwin_raw() {
         printf '%s\n' "$p"
         case "$p" in /private/*) printf '%s\n' "${p#/private}" ;; esac
     done
-    printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
+    printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^TMPDIR=/@@tmp /; s/^HIMMEL_[^=]*=/@@env /'
 }
 census() {
     local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
@@ -222,7 +223,7 @@ census() {
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n'
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | sed 's/^/@@ps /'
         for p in "$proc"/[0-9]*; do
-            [ -r "$p/environ" ] && { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
+            [ -r "$p/environ" ] && { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -E "$ENV_GREP" | sed 's/^TMPDIR=/@@tmp /; s/^HIMMEL_[^=]*=/@@env /'
         done
     )"
     census_finish "$raw"
@@ -234,7 +235,8 @@ census_finish() {
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
     OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"})"
-    ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
+    DIR_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | sort -u)"
+    ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p; s/^@@tmp //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
     fi
@@ -263,6 +265,16 @@ $1/"*) return 0 ;; esac
     while [ -n "$a" ] && [ "$a" != "${a%/*}" ]; do
         a="${a%/*}"
         case "$a" in "$TMP_ROOT"|"$DISK_ROOT"|"$DISK_ALIAS"|"$CLAUDE_ROOT") continue ;; esac
+        case "$a" in
+            "$DISK_ROOT"/session.t3-*/*|"$DISK_ALIAS"/session.t3-*/*) ;;
+            "$DISK_ROOT"/session.t3-*|"$DISK_ALIAS"/session.t3-*)
+                case "
+$DIR_ROOTS
+" in *"
+$a
+"*) return 0 ;; esac
+                continue ;;
+        esac
         case "
 $ENV_ROOTS
 " in *"
@@ -341,6 +353,37 @@ wt_protected() {
 $WT_PATHS
 EOF
     return 1
+}
+
+TICKETS_READ=0; TICKETS_UNKNOWN=1; TICKET_REFS=""
+tickets_read() {
+    local tmo refs remote prs
+    TICKETS_READ=1
+    tmo="$(command -v timeout)" || tmo="$HERE_REAP/lib/shims/timeout"
+    refs="$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null)" && [ -n "$refs" ] || return 0
+    remote="$(GIT_TERMINAL_PROMPT=0 "$tmo" 60 git -C "$REPO" ls-remote --heads origin 2>/dev/null </dev/null)" && [ -n "$remote" ] || return 0
+    prs="$(cd "$REPO" && GH_PROMPT_DISABLED=1 "$tmo" 60 gh pr list --state open --limit 1000 --json title,headRefName 2>/dev/null </dev/null)" && [ -n "$prs" ] || return 0
+    printf '%s' "$prs" | jq -e 'type == "array" and length < 1000 and all(.[]; (.title | type) == "string" and (.headRefName | type) == "string")' >/dev/null 2>&1 || return 0
+    prs="$(printf '%s' "$prs" | jq -r '.[] | .title, .headRefName')" || return 0
+    TICKET_REFS="$refs
+$(printf '%s\n' "$remote" | cut -f2)
+$prs"
+    TICKETS_UNKNOWN=0
+}
+ticket_held() {
+    local rest="${1##*/}" n
+    case "$rest" in HIMMEL-[0-9]*) ;; HIMMEL-*) return 0 ;; *) return 1 ;; esac
+    [ "$TICKETS_READ" = 1 ] || tickets_read
+    [ "$TICKETS_UNKNOWN" = 0 ] && [ -n "$WT_PATHS" ] || return 0
+    while :; do
+        case "$rest" in *HIMMEL-*) rest="${rest#*HIMMEL-}" ;; *) return 1 ;; esac
+        n="${rest%%[!0-9]*}"
+        [ -n "$n" ] || continue
+        case "
+$TICKET_REFS
+$WT_PATHS
+" in *[!0-9]"$n"[!0-9]*) return 0 ;; esac
+    done
 }
 
 judge_holder() {
@@ -558,17 +601,28 @@ disk_reap() {
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }
 disk_entry() {
+    local idle_min="${2:-$DISK_AGE_MIN}"
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
-    if young "$1" "$DISK_AGE_MIN"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
-    disk_reap "$1" "unused ${DISK_AGE_MIN} min"
+    if young "$1" "$idle_min"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$idle_min"; return 0; fi
+    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
+    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
+    disk_reap "$1" "unused $idle_min min"
 }
-disk_family_entry() {
-    if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
-    if wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
-    disk_entry "$1"
+disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
+shim_dead() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(ls -A "$1" 2>/dev/null)" = codex ] && [ -L "$1/codex" ] && [ ! -e "$1/codex" ]; }
+made_by_mktemp() {
+    local LC_ALL=C r="${1##*[.-]}"
+    [ "${#r}" -ge 6 ] || return 1
+    case "$r" in *[!A-Za-z0-9_]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
+    case "$r" in *[a-z0-9]*) return 0 ;; esac
+    return 1
 }
+DISK_FAMS=()
+set -f
+for fam in $FAMILIES; do DISK_FAMS+=(-o -name "$fam"); done
+set +f
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     while IFS= read -r -d '' e; do
@@ -592,15 +646,22 @@ disk_sweep() {
                 if disk_named_dir "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$e"; continue; fi
                 for k in "${kids[@]}"; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
-                    disk_entry "$k"
+                    if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
                 done
                 ;;
-            run.*|quiet-run-*) disk_entry "$e" ;;
-            *) disk_family_entry "$e" ;;
+            run.*|quiet-run-*.log) disk_entry "$e" ;;
+            codex-shim-*)
+                case "${e##*/codex-shim-}" in ''|*[!0-9]*) continue ;; esac
+                if shim_dead "$e"; then disk_family_entry "$e"
+                else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
+                ;;
+            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
+            *) made_by_mktemp "$e" && disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
+             -o \( -type d -o -type f \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do
@@ -645,14 +706,20 @@ if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
 fi
 
 write_status() {
-    local prev="" drained="" now_iso
+    local prev="" drained="" now_iso left=$((KEPT + REMAINING)) before="" alert=false
+    [ -f "$STATUS_FILE" ] && before="$(jq -r '.kept + .remaining | numbers | floor' "$STATUS_FILE" 2>/dev/null)"
+    if [ "$left" -gt "$PILE_MAX" ] && [ -n "$before" ] && [ "$left" -gt "$before" ]; then
+        alert=true
+        echo "WARN tmp-reap: $left entries left, over the limit of $PILE_MAX and more than the $before of the run before" >&2
+    fi
     now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     [ -f "$STATUS_FILE" ] && drained="$(jq -r '.last_drained_at // empty' "$STATUS_FILE" 2>/dev/null)"
     [ "$REMAINING" -ne 0 ] || [ "$failed" -ne 0 ] || drained="$now_iso"
     prev="$(jq -cn --arg at "$now_iso" --argjson epoch "$NOW" --arg drained "$drained" --arg max "$MAX_REAP" \
         --argjson reaped "$reaped" --argjson failed "$failed" --argjson kept "$KEPT" --argjson remaining "$REMAINING" \
+        --argjson left "$left" --argjson alert "$alert" \
         '{last_run_at:$at, last_run_epoch:$epoch, last_drained_at:(if $drained == "" then null else $drained end),
-          max_reap:(if $max == "" then null else ($max | tonumber) end), reaped:$reaped, failed:$failed, kept:$kept, remaining:$remaining}')" || return 1
+          max_reap:(if $max == "" then null else ($max | tonumber) end), reaped:$reaped, failed:$failed, kept:$kept, remaining:$remaining, left:$left, pile_alert:$alert}')" || return 1
     mkdir -p "${STATUS_FILE%/*}" && printf '%s\n' "$prev" | atomic_write "$STATUS_FILE"
 }
 if [ "$APPLY" = 1 ]; then

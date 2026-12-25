@@ -23,7 +23,8 @@ DK="$T/disk"
 H="$T/home"
 export HIMMEL_TMP_ROOT="$DK"
 export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SESSIONS_DIR="$T/sessions"
-export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/no-repo"
+export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/repo"
+git init -q "$T/repo" || exit 1
 export XDG_CONFIG_HOME="$T/noxdg" TMP_REAP_HOME="$H" TMP_REAP_CRONTAB="$T/no-crontab" TMP_REAP_ATQ="$T/no-atq"
 mkdir -p "$T/tmp" "$T/sessions" "$DK" "$H/.config/systemd/user" "$H/.claude/pipeline-cadence" "$H/Library/LaunchAgents"
 OLD=200001010000
