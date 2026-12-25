@@ -85,6 +85,7 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
 - On every computer `scripts/tmp-reap.sh --apply` deletes nothing until a person has run
   `bash scripts/tmp-reap.sh --allow` there once; until then it only lists what it would remove (decision 2520).
+  The permission names that computer's own number, so a copied home folder does not carry it.
 - `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
   without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
   a file in it open or names it in its command line, and while the entry holds a registered worktree.
