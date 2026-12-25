@@ -92,8 +92,8 @@ test("judge: every console and typed auto request refuses stale input", async ()
 test("judge: console commands tolerate five seconds of future clock skew", async () => {
   for (const skew of [1, 5]) {
     const r = root(); const f = heartbeat(r);
-    await inbound(r, fresh("/fleet", { ts: Math.floor(Date.now() / 1000) + skew }));
-    expect(readFileSync(f, "utf8")).toContain("] fleet status\n");
+    await inbound(r, fresh("/chief hi", { ts: Math.floor(Date.now() / 1000) + skew }));
+    expect(readFileSync(f, "utf8")).toContain("] hi\n");
   }
 });
 
@@ -101,7 +101,7 @@ test("judge: dangling lockdown symlink remains fail-closed", async () => {
   const r = root(); const f = heartbeat(r); const ran: string[] = [];
   symlinkSync(join(r, "missing"), join(r, "lockdown"));
   await inbound(r, fresh("hello"), [], ran);
-  await inbound(r, fresh("/fleet"), [], ran);
+  await inbound(r, fresh("/chief hi"), [], ran);
   expect(ran).toEqual([]);
   expect(readFileSync(f, "utf8")).toBe("");
 });
@@ -122,8 +122,8 @@ test("judge: max-age override works and invalid values fall back to 300 seconds"
     for (const [value, age, queued] of [["30", 60, false], ["600", 301, true], ["abc", 60, true], ["abc", 301, false], ["-5", 60, true], ["-5", 301, false]] as const) {
       process.env.TELEGRAM_VERB_MAX_AGE_S = value;
       const r = root(); const f = heartbeat(r);
-      await inbound(r, fresh("/fleet", { ts: Math.floor(Date.now() / 1000) - age }));
-      expect(readFileSync(f, "utf8").includes("fleet status")).toBe(queued);
+      await inbound(r, fresh("/chief hi", { ts: Math.floor(Date.now() / 1000) - age }));
+      expect(readFileSync(f, "utf8").includes("] hi")).toBe(queued);
     }
   } finally { if (saved === undefined) delete process.env.TELEGRAM_VERB_MAX_AGE_S; else process.env.TELEGRAM_VERB_MAX_AGE_S = saved; }
 });
@@ -137,46 +137,32 @@ async function inbound(r: string, msg: ReturnType<typeof say>, replies: string[]
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
 }
 
-test("short-verbs-auth-targeting", async () => {
-  const requests = ["fleet status", "workers", "go? N1490", "push N1490", "halt", "halt N1490"];
-  for (let i = 0; i < verbs.length; i++) {
-    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = [];
-    await inbound(r, fresh(verbs[i]), replies, ran);
-    expect(readFileSync(f, "utf8")).toContain(`] ${requests[i]}\n`);
-    expect(ran).toEqual([]);
-    expect(replies.join("\n")).toContain("queued");
-    expect(replies.join("\n")).not.toContain("completed");
-    expect(existsSync(join(r, "go"))).toBe(false);
-    expect(existsSync(join(r, "grants"))).toBe(false);
-    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${verbs[i]}` }]) {
-      writeFileSync(f, "");
-      await inbound(r, fresh(verbs[i], extra));
-      expect(readFileSync(f, "utf8")).toBe("");
+test("a removed fleet command is answered and queues nothing", async () => {
+  for (const text of verbs) {
+    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
+    await inbound(r, fresh(text), replies, ran, fired);
+    expect(replies).toEqual([`⚠️ ${text.split(" ")[0]} was removed — nothing was sent. Write to the chief: /chief <words>.`]);
+    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${text}` }]) {
+      const quiet: string[] = [];
+      await inbound(r, fresh(text, extra), quiet, ran, fired);
+      expect(quiet).toEqual([]);
     }
-    writeFileSync(f, "");
-    await inbound(r, fresh(verbs[i], { chat_id: -1 }));
-    expect(readFileSync(f, "utf8")).toContain(`[telegram from=1 chat=-1] ${requests[i]}`);
-  }
-  for (const count of [0, 2]) {
-    const r = root(); const old = heartbeat(r, "old", "waiting", 4000); const ran: string[] = [];
-    if (count) { heartbeat(r); heartbeat(r, "second"); }
-    for (const text of verbs) await inbound(r, fresh(text), [], ran);
-    expect(readFileSync(old, "utf8")).toBe("");
-    if (count) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
+    expect(readFileSync(f, "utf8")).toBe("");
     expect(ran).toEqual([]);
+    expect(fired).toEqual([]);
   }
 });
 
 test("slash-only-plain-words-are-chat", () => {
   for (const text of ["fleet", "workers", "go N1490", "push N1490", "halt", "lockdown", "/gopher", "/workersx", "/halting now", "/go@bridge_bot x"]) expect(classify(text).kind).toBe("chat");
   expect(classify("status")).toEqual({ kind: "control", verb: "status" });
-  for (const text of verbs) expect(classify(text).kind).toBe("fleet");
+  for (const text of verbs) expect(classify(text).kind).toBe("removed");
 });
 
 test("stale-verb-refused", async () => {
   for (const ts of [Math.floor(Date.now() / 1000) - 301, 0, undefined, Math.floor(Date.now() / 1000) + 60]) {
     const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = [];
-    for (const text of verbs) await inbound(r, fresh(text, { ts }), replies, ran);
+    await inbound(r, fresh("/chief hi", { ts }), replies, ran);
     expect(readFileSync(f, "utf8")).toBe("");
     expect(ran).toEqual([]);
     expect(replies.join("\n")).toContain("stale, resend");
@@ -1094,32 +1080,6 @@ test("ACME-10583 a report that names a salus key goes to the operator chat, neve
   expect(sent[1]).toContain(`${"SALUS"}-1`);
 });
 
-const malformed = ["/go foo..bar", "/go ../escape", "/push a..b", "/halt a/b", "/go a\\b", `/go ${"a".repeat(65)}`, "/push a\u0000b", "/halt a\nb", "/go", "/push", "/go a b", "/halt a b", "/fleet now", "/workers x", "/go  foo", "/push foo‮"];
-
-test("malformed-fleet-shapes-classify-terminal", () => {
-  for (const text of malformed) expect(classify(text).kind).toBe("fleet-malformed");
-  for (const text of ["/go a.b-c_1", "/push " + "a".repeat(64), "/halt", "/fleet", "/workers"]) expect(classify(text).kind).toBe("fleet");
-});
-
-test("malformed-fleet-inbound-refused-no-queue-no-spawn", async () => {
-  for (const text of malformed) {
-    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
-    await inbound(r, fresh(text), replies, ran, fired);
-    expect(readFileSync(f, "utf8")).toBe("");
-    expect(ran).toEqual([]);
-    expect(fired).toEqual([]);
-    expect(existsSync(join(r, "sessions", "__chat__", "inbox.jsonl"))).toBe(false);
-    expect(replies.join("\n")).toContain("malformed fleet command");
-    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${text}` }]) {
-      const quiet: string[] = [];
-      await inbound(r, fresh(text, extra), quiet, ran, fired);
-      expect(quiet).toEqual([]);
-    }
-    expect(readFileSync(f, "utf8")).toBe("");
-    expect(ran).toEqual([]);
-  }
-});
-
 test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async () => {
   const r = root(); await ensureSession(r, "__chat__");
   await writeMeta(r, "__chat__", { chat_id: 1, status: "idle", last_run_pid: null, last_run_at: null, task_name: null });
@@ -1166,13 +1126,6 @@ test("a waiter that exited on a wake reason is busy, not released", async () => 
   expect(reply).toContain(BUSY_SAY);
 });
 
-test("a fleet verb queues to a busy console", async () => {
-  const r = root(); const f = heartbeat(r, NAME, "sampling", 900); const replies: string[] = [];
-  await inbound(r, fresh("/fleet"), replies);
-  expect(readFileSync(f, "utf8")).toContain("] fleet status\n");
-  expect(replies.join("\n")).toContain(BUSY_SAY);
-});
-
 test("a unique name fragment routes to its console and is stripped from the text", async () => {
   const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief", "waiting", 900);
   for (const frag of ["CO", "roadmap-chi", "ROADMAP"]) {
@@ -1198,10 +1151,8 @@ test("a dead or released console still bounces", async () => {
   const stale = (r: string) => heartbeat(r, NAME, "waiting", 4000);
   const released = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=- state=exited exit=signal-TERM\n`); return f; };
   for (const mk of [stale, released]) {
-    const r = root(); const f = mk(r); const replies: string[] = [];
+    const r = root(); const f = mk(r);
     expect(await routeText(r, "/chief halt")).toContain("no live chief");
-    await inbound(r, fresh("/fleet"), replies);
-    expect(replies.join("\n")).toContain("no live chief");
     expect(readFileSync(f, "utf8")).toBe("");
   }
   const r = root();

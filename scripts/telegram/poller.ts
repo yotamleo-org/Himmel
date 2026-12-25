@@ -7,7 +7,7 @@ import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
-import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
@@ -399,24 +399,20 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
     else if (notifyChat && fromOperator) await notifyChat(msg.chat_id, "locked, reset at the station");
     return true;
   }
-  if (["fleet", "fleet-malformed", "lockdown", "console", "consoles", "approve"].includes(route.kind) && !eligible) return true;
-  if (route.kind === "fleet-malformed") {
-    await reply(msg.chat_id, "⚠️ malformed fleet command — nothing was queued. Use /go, /push or /halt with one label of 1–64 letters, digits, _ . or - (no ..).");
+  if (["removed", "lockdown", "console", "consoles", "approve"].includes(route.kind) && !eligible) return true;
+  if (route.kind === "removed") {
+    await reply(msg.chat_id, `⚠️ ${route.verb} was removed — nothing was sent. Write to the chief: /chief <words>.`);
     return true;
   }
   const threadName = eligible && (route.kind === "chat" || route.kind === "followup") && !msg.text.trimStart().startsWith("/") && msg.reply_to_message_id != null
     ? await consoleReplyTarget(root, msg.chat_id, msg.reply_to_message_id) : null;
   const typedAuto = !tagged && route.kind === "auto" && auto?.authorize(msg.from, msg.chat_id) && msg.caption === false && !msg.forwarded;
-  if ((eligible && (["fleet", "console", "consoles", "approve"].includes(route.kind) || threadName) || typedAuto) && staleConsoleCommand(msg.ts)) {
+  if ((eligible && (["console", "consoles", "approve"].includes(route.kind) || threadName) || typedAuto) && staleConsoleCommand(msg.ts)) {
     if (consoleRoute) await reply(msg.chat_id, "⚠️ stale, resend — nothing was queued.");
     else if (notifyChat) await notifyChat(msg.chat_id, "⚠️ stale, resend — nothing was queued.");
     return true;
   }
   if (!eligible) return false;
-  if (route.kind === "fleet") {
-    await routeFleetCommand(root, msg, route, consoleRoute);
-    return true;
-  }
   if (route.kind === "approve") {
     await routeApprove(msg, route, consoleRoute);
     return true;

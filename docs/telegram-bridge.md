@@ -84,7 +84,7 @@ The first word names a chief only when that inbox already exists; otherwise
 it is part of the bare text. `/chiefs` lists live names, heartbeat timestamps,
 and bucket/project (older chiefs without launch metadata show `unknown`).
 The first word also selects a chief by a unique fragment of its name, and a
-message to a live chief that is busy is queued rather than dropped. `/chief`, the fleet verbs and `/lockdown` accept any letter
+message to a live chief that is busy is queued rather than dropped. `/chief` and `/lockdown` accept any letter
 case and the `/verb@botname` form. `/console` and `/consoles` are not bridge verbs; they reach the session as ordinary chat.
 These bridge verbs are separate from Claude Code's commands, where `/chief` is the only name.
 
@@ -198,8 +198,6 @@ A line that arrives more than a minute after you wrote it also carries
   name, gets the line through the inbox, not T3. A reply to a chief whose Konsole
   inbox is gone, or an unset default inbox, goes to the live T3 chief even while
   another Konsole chief is armed; with no T3 chief the answer is "no live chief".
-- **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)
-  only see Konsole chiefs.
 
 A fixed name can still be registered for one thread, and `/chief <name> <text>`
 then reaches it:
@@ -209,37 +207,11 @@ bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
 bun scripts/telegram/chief-route.ts t3-unregister <chief name>
 ```
 
-## Slash chief requests and emergency lockdown
+## Emergency lockdown
 
-These **slash forms only** carry the same authority as free `/chief` text:
-
-| Command | Queued chief request |
-|---|---|
-| `/fleet` | fleet status |
-| `/workers` (or `/legs`) | list workers |
-| `/go <worker>` | ask whether GO is pending; never write GO or a grant |
-| `/push <worker>` | request a push through the chief's normal gates |
-| `/halt [<worker>]` | request a halt of that worker, or the batch |
-
-Fleet verbs accept any letter case; worker labels stay case-exact.
-Worker labels are 1–64 ASCII letters, digits, underscores, dots or hyphens; `..`,
-path separators and controls refuse the command shape. A reserved verb
-(`/go`, `/push`, `/halt`, `/fleet`, `/workers`) with any other shape (bad,
-oversized or traversal label, control characters, extra arguments, a missing
-label) is a **terminal refusal** ("malformed fleet command —
-nothing was queued"), never agent chat; a nonoperator's malformed shape is
-dropped silently. Bare `fleet`, `workers`,
-`go`, `push` and `halt` (no slash) remain chat; existing `status` still reports bridge
-session status. Messages must pass the existing operator/allowed-chat gate,
-be typed, unforwarded and without a `model:` tag.
-
-A trusted reply receipt selects its original chief **only while fresh**;
-otherwise exactly one fresh chief must be live. Zero or multiple live
-chiefs queue nothing. Reply to the chosen chief's announcement or answer
-to disambiguate. Unlike explicitly named `/chief`, these requests refuse
-stale targets. Their acknowledgement says **queued**, never completed, and
-replies thread to the inbound message while retaining the same chief receipt
-owner. No handler launches a session, runs git, or grants approval.
+The fleet commands (`/fleet`, `/workers`, `/legs`, `/go`, `/push`, `/halt`) were
+removed. The bridge answers one line that says so and sends nothing: write to the
+chief with `/chief <words>`. `/lockdown` stays.
 
 An inbound command older than `TELEGRAM_VERB_MAX_AGE_S` (default **300 seconds**)
 is refused with **“stale, resend”**, preventing outage replay. Missing/invalid

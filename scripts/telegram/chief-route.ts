@@ -221,29 +221,6 @@ export function staleConsoleCommand(ts?: number): boolean {
   return !Number.isSafeInteger(ts) || age < -5 || age > maxAge;
 }
 
-export async function routeFleetCommand(
-  root: string,
-  msg: { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number },
-  route: Extract<import("./router").Route, { kind: "fleet" }>,
-  gate: ConsoleRouteGate,
-): Promise<void> {
-  if (!gate.authorize(msg.from, msg.chat_id)) return;
-  const reply: ConsoleReplyFn = (chat, text, name) => gate.reply(chat, text, name, msg.message_id);
-  if (staleConsoleCommand(msg.ts)) {
-    await reply(msg.chat_id, "⚠️ stale, resend — nothing was queued.");
-    return;
-  }
-  const pinned = msg.reply_to_message_id == null ? null : await consoleReplyTarget(root, msg.chat_id, msg.reply_to_message_id);
-  const live = await armedConsoles(root);
-  const target = pinned ? live.find(c => c.name === pinned) : live.length === 1 ? live[0] : undefined;
-  if (!target) {
-    await reply(msg.chat_id, pinned ? `⚠️ chief ${pinned} is stale or not live — nothing was queued.` : live.length > 1 ? `More than one chief is live; reply to its announcement or answer:\n${describeConsoles(live)}` : "⚠️ no live chief — nothing was queued.");
-    return;
-  }
-  const text = route.verb === "status" ? "fleet status" : `${route.verb}${route.worker ? ` ${route.worker}` : ""}`;
-  await routeToConsole(root, msg, { kind: "console", name: target.name, text, thread: true }, (chat, ack, name) => reply(chat, name ? `queued ${text} → chief ${name}${ack.includes(BUSY_NOTE) ? ` — ${BUSY_NOTE}` : ""}` : ack, name));
-}
-
 export type ApproveRoute = Extract<import("./router").Route, { kind: "approve" }>;
 export type ApproveMsg = { from: number; chat_id: number; message_id?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; forwarded?: boolean; caption?: boolean };
 const APPROVE_REQUEST = /^outside-approve-request ([1-9][0-9]{0,5}) ([0-9a-f]{40})$/;
