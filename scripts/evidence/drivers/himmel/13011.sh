@@ -1,30 +1,57 @@
 #!/usr/bin/env bash
-# evidence: the phase-1 hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and the wirer reads such an entry as today's.
+# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer.
 # verify: feature
 # mutate: scripts/himmel/go-phase.mjs::(wanted.has(
-# not-shown: the wrapper answering a call in a live session, because no hook table calls it yet (https://docs.anthropic.com/en/docs/claude-code/hooks), and macOS
+# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks), and macOS
 set -u
 
-suite=scripts/himmel/test-go-phase.sh
-[ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
-rc=$?
 bad=""
 
+run() {
+    local suite=$1 prefix=$2 row rc
+    shift 2
+    [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
+    TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
+    rc=$?
+    for row in "$@"; do
+        if grep -qxF "$prefix$row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
+    done
+    echo "== $suite exit $rc"
+    [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
+}
+
 echo "== the generated table, and nothing outside the list"
-for row in \
+run scripts/himmel/test-go-phase.sh "ok   " \
     "without the wrappers the table is today's byte for byte" \
     "the listed entries are wrapped" \
     "the wirer reads the wrapped table as today's" \
     "each listed index holds today's entry, and nothing else changed" \
-    "a change outside the list is named"; do
-    if grep -qxF "ok   $row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
-done
+    "a change outside the list is named"
 
-echo "== whole suite exit $rc"
-[ "$rc" = 0 ] || { bad="$bad suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
+echo "== the chain before a shell command"
+run scripts/himmel/test-go-chain.sh "ok   " \
+    "the new command carries today's chain word for word, with its time limit" \
+    "the index holds every check of the chain, in today's order" \
+    "wrapper file missing: refused, with the file and the restoring command in one line" \
+    "no bash on the path: refused" \
+    "wrapper not readable: refused" \
+    "wrapper killed by a signal: refused"
+
+echo "== a fault runs today's command, a clean answer does not"
+run scripts/himmel/test-phase-entry.sh "ok - " \
+    "no program file: today's command ran once" \
+    "fault killed: today's command ran once" \
+    "fault hang: today's command ran once" \
+    "fault half: today's command ran once" \
+    "clean allow, no output: today's command did not run" \
+    "fault one_check_short: today's command ran once" \
+    "PreToolUse clean refusal: exit 2" \
+    "time over: the log says so"
+
+echo "== the program's on and off command"
+run scripts/himmel/test-phase-program.sh ""
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

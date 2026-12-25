@@ -126,6 +126,8 @@ printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='shell-chain
   "$prog" "$(sum "$TMP/wrapper.sh")" "$(sum "$INDEX")" "$(sum "$CHECKS")" > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected"; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 if pin "$TMP/pin.bad" short "$TMP/wrapper.sh" 2>/dev/null || [ -e "$TMP/pin.bad" ]; then bad "a program digest that is none is taken"; else ok "a program digest that is none is refused, nothing written"; fi
+eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
+if [ "$(name=shell-chain pin_program "$TMP/pin.sh")" = "$prog" ]; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
 printf 'exit 1\n' > "$TMP/wrapper2.sh"
 if said=$(check_pin "$TMP/pin.expected" "$TMP/wrapper2.sh"); then
   bad "a changed wrapper is not seen"
