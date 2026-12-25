@@ -304,7 +304,8 @@ export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: C
 const T3_CHIEF_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const T3_SEND_SH = join(import.meta.dir, "../t3/t3-send.sh");
 const T3_SEND_KILL_MS = 60_000;
-export type T3Send = (threadId: string, text: string, key?: string) => Promise<{ ok: boolean; detail: string; settled?: boolean; retired?: boolean; down?: boolean }>;
+export type SendGuard = { lockdown: string; lockdownSeen: string; repeatOf?: string };
+export type T3Send = (threadId: string, text: string, key?: string, killMs?: number, guard?: SendGuard) => Promise<{ ok: boolean; detail: string; settled?: boolean; retired?: boolean; down?: boolean; halted?: boolean; unsure?: boolean }>;
 
 function t3ChiefPath(root: string, name: string): string | null {
   return T3_CHIEF_NAME.test(name) && !name.includes("..") && consoleInboxPath(root, name) ? join(root, "consoles", `${name}.t3.json`) : null;
@@ -333,7 +334,7 @@ export async function unregisterT3Chief(root: string, name: string): Promise<voi
   await rm(file, { force: true });
 }
 
-export const spawnT3Send = async (threadId: string, text: string, key?: string, killMs = T3_SEND_KILL_MS): ReturnType<T3Send> => {
+export const spawnT3Send = async (threadId: string, text: string, key?: string, killMs = T3_SEND_KILL_MS, guard?: SendGuard): ReturnType<T3Send> => {
   if (!T3_THREAD_ID.test(threadId)) return { ok: false, detail: "not a T3 thread id" };
   const run = async (flags: string[]): Promise<[string, number] | null> => {
     const p = Bun.spawn([BASH_BIN, T3_SEND_SH, ...flags, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
@@ -343,10 +344,12 @@ export const spawnT3Send = async (threadId: string, text: string, key?: string, 
   };
   try {
     const id = key ? ["--idempotency-key", key] : [];
-    const out = await run([...id, "--refuse-settled"]);
+    const halt = guard ? ["--halt-if-exists", guard.lockdown, "--halt-if-newer", guard.lockdownSeen, ...(guard.repeatOf ? ["--repeat-of", guard.repeatOf] : [])] : [];
+    const out = await run([...id, ...halt, "--refuse-settled"]);
     if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
     const [err, code] = out;
     if (code === 0) return { ok: true, detail: "", retired: /WARNING: RETIRED/.test(err) };
+    if (code === 9 || code === 10) return { ok: false, detail: "nothing sent", halted: code === 9, unsure: code === 10 };
     const shown = err.split("\n").map(l => l.trim()).filter(Boolean).join(" | ").slice(0, 300) || `t3-send exited ${code}`;
     return { ok: false, detail: /WRITE_STATE: unknown/.test(err) && !shown.includes("WRITE_STATE: unknown") ? `${shown} | WRITE_STATE: unknown` : shown, settled: code === 6, down: code === 1 && !/WRITE_STATE: unknown|explicit recovery required/.test(err) };
   } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
@@ -464,7 +467,7 @@ export async function chiefDeliveriesIdle(): Promise<void> {
 }
 
 type Msg = { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string };
-type Held = { msg: Msg; key: string; body: string; project?: string; want?: string; ended?: string; was?: string; tried?: boolean; waits?: boolean; why?: string; check?: boolean; thread?: string; label?: string; alias?: string; copy?: boolean };
+type Held = { msg: Msg; key: string; body: string; at?: number; project?: string; want?: string; ended?: string; was?: string; tried?: boolean; triedAt?: string; text?: string; chosen?: boolean; waits?: boolean; why?: string; check?: boolean; thread?: string; label?: string; alias?: string; copy?: boolean };
 type Courier = { root: string; cli: T3Cli | null; send: T3Send; reply: ConsoleReplyFn };
 type Waiting = { c: Courier; held: Held; file: string | null; busy: boolean; nextAt: number; pointed: boolean; chosen?: boolean; since: number; turn: number; over: () => void };
 type Place = { since: number; turn: number };
@@ -492,6 +495,27 @@ async function tell(c: Courier, chat: number, text: string, name?: string): Prom
 
 const queues = new Map<string, Waiting[]>();
 const lockedAt = new Map<string, number>();
+const lockdownSeenPath = (root: string) => join(root, "consoles", "lockdown-seen");
+
+export function noteLockdown(root: string): void {
+  const now = Date.now();
+  lockedAt.set(root, now);
+  try {
+    const file = lockdownSeenPath(root);
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, String(now), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (e) { console.error(`[chief-route] lockdown not recorded: ${e instanceof Error ? e.message : e}`); }
+}
+
+function lastLockdown(root: string): number {
+  let seen = 0;
+  try { seen = Number(readFileSync(lockdownSeenPath(root), "utf8")); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+  if (!Number.isFinite(seen)) throw new Error("the lockdown record is not a time");
+  return Math.max(seen, lockedAt.get(root) ?? 0);
+}
 
 let turns = 0;
 function enter(w: Waiting): void {
@@ -547,10 +571,13 @@ function begin(w: Waiting, step: () => Promise<void>): void {
 export function sendWaiting(root: string, now = Date.now()): void {
   const q = queues.get(root) ?? [];
   let locked: boolean;
-  try { locked = lockdownEnabled(root); }
-  catch (e) { if (q.length) console.error(`[chief-route] lockdown state not read, nothing is sent: ${e instanceof Error ? e.message : e}`); return; }
+  let seen = 0;
+  try {
+    locked = lockdownEnabled(root);
+    if (locked) noteLockdown(root);
+    else if (q.length) seen = lastLockdown(root);
+  } catch (e) { if (q.length) console.error(`[chief-route] lockdown state not read, nothing is sent: ${e instanceof Error ? e.message : e}`); return; }
   if (locked) {
-    lockedAt.set(root, Date.now());
     for (const w of [...q]) if (!w.busy) begin(w, () => refuseLocked(w));
     return;
   }
@@ -561,11 +588,12 @@ export function sendWaiting(root: string, now = Date.now()): void {
   let open = true;
   for (const w of [...q]) {
     const { thread } = w.held;
-    if (!w.busy && w.since <= (lockedAt.get(root) ?? 0)) begin(w, () => refuseLocked(w));
+    if (!w.busy && w.since <= seen) begin(w, () => refuseLocked(w));
     else if (open && !w.busy && w.nextAt <= now && !(thread && (taken.has(thread) || waitsForEarlierCopy(w, thread)))) begin(w, () => (thread ? sendNow(w) : findChief(w)));
     else if (!w.busy && !w.file) begin(w, () => finish(w, `⚠️ your line has to wait, but the bridge cannot store it — ${fate(w.held)}.`));
     if (thread) taken.add(thread); else open = false;
-    if (thread && w.chosen) chosen.add(thread);
+    const replying = w.busy && !w.held.copy && w.held.msg.reply_to_message_id != null;
+    if (thread && (w.chosen || replying)) chosen.add(thread);
   }
 }
 
@@ -574,12 +602,12 @@ async function hold(c: Courier, held: Held, at?: string | null, pointed = false,
   const file = at ?? join(heldDir(c.root), heldName());
   let over!: () => void;
   const gone = new Promise<void>(done => { over = done; });
-  const w: Waiting = { c, held, file, busy: true, nextAt: 0, pointed, since, turn, over };
+  const w: Waiting = { c, held: { ...held, at: since }, file, busy: true, nextAt: 0, pointed, since, turn, over };
   enter(w);
-  if (!(await writeHeld(file, held))) w.file = null;
+  if (!(await writeHeld(file, w.held))) w.file = null;
   w.busy = false;
   sendWaiting(c.root);
-  if (!w.file || !c.cli) await gone;
+  if (!w.file || (!c.cli && w.busy)) await gone;
 }
 
 function lateTag(ts?: number): string {
@@ -591,12 +619,14 @@ async function sendTo(c: Courier, held: Held, thread: string, file: string | nul
   const quoteText = await bridgeQuote(c.root, msg);
   const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
   const bound = await bindAsk(c.root, msg, held.alias ? [thread, held.alias] : [thread]);
-  if (file) await writeHeld(file, { ...held, tried: true });
+  const id = msg.message_id == null ? "" : ` msg=${msg.message_id}`;
+  const text = (held.tried && held.text) || `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}${id}${lateTag(msg.ts)}] ${foldLine(body)}`;
+  const repeatOf = held.tried ? held.triedAt : undefined;
+  if (file) await writeHeld(file, { ...held, tried: true, text, triedAt: repeatOf ?? new Date().toISOString() });
   if (lockdownEnabled(c.root)) return null;
   const unnote = noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
-  const id = msg.message_id == null ? "" : ` msg=${msg.message_id}`;
-  const sent = await c.send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}${id}${lateTag(msg.ts)}] ${foldLine(body)}`, held.key);
-  if (!sent.ok && !/WRITE_STATE: unknown/.test(sent.detail)) unnote();
+  const sent = await c.send(thread, text, held.key, undefined, { lockdown: join(c.root, "lockdown"), lockdownSeen: lockdownSeenPath(c.root), repeatOf });
+  if (!sent.ok && !sent.unsure && !/WRITE_STATE: unknown/.test(sent.detail)) unnote();
   return { sent, bound };
 }
 
@@ -617,8 +647,8 @@ function refusal(h: Held): string | null {
     return h.tried ? `⚠️ stale — ${fate(h)}. If no answer comes, send the line again.`
       : `⚠️ T3 did not take your line within ${T3_WAIT_MAX_S / 60} minutes${h.why ? ` (${h.why})` : ""} — ${fate(h)}. Send it again if it still matters.`;
   }
-  const foreign = h.project === undefined ? !h.thread : h.project !== projectPath();
-  return foreign ? `⚠️ the bridge now works for another project than when you wrote this line — ${fate(h)}.` : null;
+  if (h.project === undefined) return h.thread ? null : `⚠️ your line was stored before an update, without its project — ${fate(h)}.`;
+  return h.project === projectPath() ? null : `⚠️ the bridge now works for another project than when you wrote this line — ${fate(h)}.`;
 }
 
 async function findChief(w: Waiting): Promise<void> {
@@ -634,7 +664,7 @@ async function findChief(w: Waiting): Promise<void> {
     return w.file ? park(w, why) : finish(w, `⚠️ ${why} — ${fate(held)}.`);
   }
   if (!chief) return finish(w, held.copy ? `⚠️ ${held.was} has retired and there is no successor yet — only the retired chief has the line.` : `⚠️ no live chief${held.want ? ` for "chief:${held.want}"` : ""} — nothing was sent.`);
-  w.held = { ...held, thread: chief.thread, label: chief.name };
+  w.held = { ...held, thread: chief.thread, label: chief.name, chosen: true };
   w.pointed = pointed;
   w.chosen = true;
 }
@@ -644,11 +674,13 @@ async function sendNow(w: Waiting): Promise<void> {
   const no = refusal(held);
   if (no) return finish(w, no);
   const attempt = await sendTo(c, held, held.thread!, w.file);
-  if (!attempt) return refuseLocked(w);
+  if (!attempt || attempt.sent.halted) return refuseLocked(w);
   const { sent, bound } = attempt;
   if (sent.ok) return arrived(w, sent.retired === true, bound);
+  if (sent.unsure) return finish(w, `⚠️ T3 chief "${held.label}" may have taken your line before the restart — it is not sent again.`);
+  if (sent.settled && held.tried) return finish(w, `⚠️ T3 chief "${held.label}" is settled now and your line may have arrived before the restart — it is not sent again.`);
   if (sent.settled && c.cli && !held.ended) {
-    w.held = { msg: held.msg, key: held.key, body: held.body, project: held.project, want: held.want, waits: held.waits, why: held.why, ended: held.thread, was: held.label };
+    w.held = { msg: held.msg, key: held.key, body: held.body, at: held.at, project: held.project, want: held.want, waits: held.waits, why: held.why, ended: held.thread, was: held.label };
     if (w.file) await writeHeld(w.file, w.held);
     return;
   }
@@ -667,8 +699,8 @@ async function arrived(w: Waiting, saidRetired: boolean, bound: { close: () => P
   try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
   await tell(c, chat, `→ T3 chief ${held.label}${held.was && !held.copy ? ` (${held.was} handed over)` : ""}`, thread);
   const gone = saidRetired || readRetired(c.root).has(thread);
-  if (!c.cli || held.copy || !(gone || w.pointed)) { await dropHeld(file); return leave(w); }
-  const copy: Held = { msg: held.msg, key: held.key, body: held.body, project: held.project, ended: thread, was: held.label, copy: true };
+  if (!c.cli || !(gone || (!held.copy && w.pointed))) { await dropHeld(file); return leave(w); }
+  const copy: Held = { msg: held.msg, key: held.key, body: held.body, at: w.since, project: held.project, ended: thread, was: held.label, copy: true };
   leave(w);
   if (gone && !checks.size) return hold(c, copy, file, false, w);
   const stored = file ? writeHeld(file, { ...copy, check: true }) : null;
@@ -728,9 +760,10 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
     return;
   }
   const c = replayCourier(root, deps, held.msg.message_id);
+  const since = held.at ?? (held.msg.ts ?? 0) * 1000;
   if (held.check) {
     const { check: _check, ...copy } = held;
-    checkInTurn(root, copy.ended!, turn, () => copyIfRetired(c, copy, false, file, { since: Date.now(), turn }, true));
+    checkInTurn(root, copy.ended!, turn, () => copyIfRetired(c, copy, false, file, { since, turn }, true));
     return;
   }
   const { thread } = held;
@@ -740,7 +773,7 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
     if (await tell(c, held.msg.chat_id, text)) await dropHeld(file);
     return;
   }
-  loaded.push({ c, held, file, busy: false, nextAt: 0, pointed: true, since: Date.now(), turn, over: () => {} });
+  loaded.push({ c, held, file, busy: false, nextAt: 0, pointed: true, chosen: held.chosen, since, turn, over: () => {} });
 }
 
 const operatorOf = (deps: ReplayDeps) => deps.operator ?? (async () => operatorChatId(await loadAccess()));
