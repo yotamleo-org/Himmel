@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: test-claude-api.sh cuts the API lane suite into shards and runs every shard of every test file exactly once, through a pool that never holds more than API_LANE_TEST_JOBS node processes at a time, and any failing shard fails the suite, and a TERM sent to the suite alone stops its node processes.
 # not-shown: the wall-clock time of the real suite on a CI shard (the driver runs a stub node, not the tests), and the managed-call TERM cases, which need /proc and a real fleet manifest
-# mutate: scripts/api-lane/test-claude-api.sh:20
+# mutate: scripts/api-lane/test-claude-api.sh::"judge-call|2/4|judge-call.test.mjs"
 # billed-exempt: hermetic evidence driver running test-claude-api.sh against a stub node; it makes no billed call
 set -u
 

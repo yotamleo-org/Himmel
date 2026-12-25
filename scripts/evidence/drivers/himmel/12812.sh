@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: After three signed judge NO-GOs on one file the next judge call stops with JUDGE-REPEAT-ALERT before any spend and runs again with a continuation note, and a GO whose repeat-ruling: is copied from the question is refused.
 # verify: feat
-# mutate: scripts/api-lane/judge-call.sh:148
+# mutate: scripts/api-lane/judge-call.sh::echo "judge-call: JUDGE-REPEAT-ALERT - signed NO-GOs keep naming the same place: $REPEATED" >&2
 # billed-exempt: Check 25 evidence driver runs judge-call.sh with the API lane off, so no call leaves the machine
 set -uo pipefail
 # not-shown: A live judge choosing its own ruling (https://docs.anthropic.com/en/docs/claude-code/headless is not called), the prompt rubric text, the thin-question re-ask and in-process judges that pass no --question-file.

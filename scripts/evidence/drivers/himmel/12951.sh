@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/verify/t3-wake-contract.sh:47
+# mutate: scripts/verify/t3-wake-contract.sh::*/himmel|*/himmel.git) die "--live refuses the production repo $repo; use a disposable project" ;;
 # evidence: the T3 wake-contract verifier passes only when all five wake rows (green checks, red checks, payload safety, delegate completion, top-level control) hold and the recorded wake payload is well formed (known fields only, no T3 boundary marker); a missing row or an unexpected payload field fails it, and --live refuses the production repo by name (https://github.com/yotamleo-org/Himmel).
 # not-shown: a live T3 session producing the wake observations, which need the operator's T3 install (https://github.com/yotamleo-org/Himmel)
 set -u

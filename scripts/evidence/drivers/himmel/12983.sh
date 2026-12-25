@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a Codex profile skill that holds only the empty .in_use dir Claude Code adds is not drift: --check prints OK and --apply leaves it UNCHANGED, while a real file difference beside it still fails the check.
 # not-shown: the live codex_design and codex_creative homes on the station and the Mac mini (the fixture is one profile built the same way)
-# mutate: scripts/codex/codex-profiles.sh:21
+# mutate: scripts/codex/codex-profiles.sh::SKILL_DIFF_SKIP=(-x .in_use)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The hook-integrity recorder publishes a done record for this repository and for 3000 hooks, fresh and resumed, and a tampered hook is still refused.
 # not-shown: A live Claude Code session start.
-# mutate: scripts/hooks/record-hook-integrity.sh:207
+# mutate: scripts/hooks/record-hook-integrity.sh::printf '%s\n' "$pins_fresh" > "$pf_file" 2>/dev/null || exit 0
 set -uo pipefail
 umask 077
 

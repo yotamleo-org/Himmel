@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: poc.sh names image_type=raw on every disk it hands Cloud Hypervisor v55.0, the spike rootfs and the poc guest rootfs and scratch disks, so the VMM no longer stops with "Image type required for disk".
 # verify: fix
-# mutate: scripts/vm/microvm/poc.sh:637
+# mutate: scripts/vm/microvm/poc.sh::--disk "path=$GEN/rootfs.img,readonly=on,image_type=raw" "path=$dir/scratch.img,image_type=raw" --cpus boot=1 --memory size=3G \
 # not-shown: a real Cloud Hypervisor v55.0 boot; the spike VMM is a stub that records its argv, and the poc guest disks are checked in the poc.sh text because boot_guest does not run (https://github.com/cloud-hypervisor/cloud-hypervisor)
 set -uo pipefail
 

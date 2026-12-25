@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a worker's headed child does not inherit its parent worker's context guard mode, while a chief's launch and an explicit --context-guard still reach the child.
-# mutate: scripts/handover/chief-kit/headed-arm-worker.sh:508
+# mutate: scripts/handover/chief-kit/headed-arm-worker.sh::[ -z "${HIMMEL_CONSOLE_LEG:-}" ] || CONTEXT_GUARD=""
 # not-shown: a real launched worker session and the hook that reads the mode; the launcher runs with --dry-run and its launch report is read
 set -u
 

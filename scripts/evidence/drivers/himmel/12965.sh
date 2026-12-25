@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The cgroup sampler row now records psi.cpu, per-interval PSI total deltas, the largest Btrfs last and max commit time across filesystems, and the tick lateness, each degrading to null when its source is missing.
 # not-shown: a live Btrfs filesystem under a real Snapper deletion and a real 60 s timer on the station (https://bun.sh/docs/cli/test)
-# mutate: scripts/station-ops/cgroup-sampler.ts:130
+# mutate: scripts/station-ops/cgroup-sampler.ts::out = { last_commit_ms: Math.max(out?.last_commit_ms ?? 0, Number(kv.last_commit_ms)), max_commit_ms: Math.max(out?.max_commit_ms ?? 0, Number(kv.max_commit_ms)) };
 # tools: bun
 set -u
 

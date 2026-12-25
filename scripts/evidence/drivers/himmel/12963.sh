@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The adopt smoke tests no longer run as one alone-only suite: no scripts/test-adopt*.sh suite matches the parallel-deny list, so plan-shards.sh 32 plans more than the 19 shards the monolith pinned it to, while the suites that bind a fixed port stay alone-only and each split-off suite sources the shared fixture that gives it its own temp root.
 # not-shown: a full CI sweep at 32 shards, which needs the workflow bump and the duration rows that land after this change
-# mutate: scripts/test-adopt-qmd-jira.sh:10
+# mutate: scripts/test-adopt-qmd-jira.sh::. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
