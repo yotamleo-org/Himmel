@@ -13,7 +13,6 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-floor.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-export GIT_CONFIG_NOSYSTEM=1
 export QMD_SYSTEMCTL="$w/bin/systemctl" QMD_UNIT_DIR="$w/units" QMD_DAEMON_OFF_FLAG="$w/qmd-daemon.off" # t13b-ok: points the off flag at the scratch dir, starts nothing
 mkdir -p "$w/bin" || fail "cannot build fixtures"
 for t in pre-commit systemctl; do
@@ -37,11 +36,11 @@ git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fa
 why=""
 run() {
     local label="$1" version="$2" says="$3" d="$w/$1" out rc n
-    mkdir -p "$d/home/.claude" "$d/project" "$d/prov" || fail "cannot build fixtures"
+    mkdir -p "$d/u/.claude" "$d/project" "$d/prov" || fail "cannot build fixtures"
     git init -q "$d/project" || fail "cannot make the target project"
     find "$d" -type f | LC_ALL=C sort > "$w/$label.before"
-    out="$(cd "$d/project" && env HOME="$d/home" CLAUDE_CONFIG_DIR="$d/home/.claude" HIMMEL_PROVENANCE_DIR="$d/prov" \
-        GIT_CONFIG_GLOBAL="$d/home/.gitconfig" STAND_IN_VERSION="$version" STAND_IN_INSTALLED="$w/$label.installed" \
+    out="$(cd "$d/project" && env HOME="$d/u" CLAUDE_CONFIG_DIR="$d/u/.claude" HIMMEL_PROVENANCE_DIR="$d/prov" \
+        GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$d/u/.gitconfig" STAND_IN_VERSION="$version" STAND_IN_INSTALLED="$w/$label.installed" \
         bash "$src/scripts/adopt.sh" --profile core --scope project --target "$d/project" 2>&1 </dev/null)"
     rc=$?
     find "$d" -type f | LC_ALL=C sort > "$w/$label.after"
