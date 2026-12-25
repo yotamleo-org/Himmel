@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # test-ledger-lines.sh - the review steps answer the same from the picked CR ledger lines as from the whole record.
+# Promise: no review step drops or adds a record line when it reads only its own branch's lines.
 # Usage: bash scripts/cr/test-ledger-lines.sh [scratch-parent]
 # shellcheck disable=SC2016  # the programs and child shells expand their own variables
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER CR_TARGET_HEAD CR_TARGET_BRANCH KNOWN_FINDINGS_FILE NODE_OPTIONS
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
-W="$(mktemp -d "${1:-${TMPDIR:-/tmp}}/ledger-lines.XXXXXX")" || exit 2
+. "$HERE/../lib/prim.sh" || exit 2
+W="$(TMPDIR="${1:-${TMPDIR:-}}" tmpdir)" || exit 2
 trap 'chmod -R u+rw "$W" 2>/dev/null; rm -rf "$W"' EXIT
 export HOME="$W/home" HIMMEL_TMP_ROOT="$W"
 mkdir -p "$HOME/.config/himmel" "$W/new" "$W/repo" || exit 2
