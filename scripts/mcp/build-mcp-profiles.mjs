@@ -51,15 +51,11 @@ function externalizeSecrets(key, spec) {
   const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
   const dir = path.join(secretsRoot, key);
   const mine = new Set((writtenNames[key] || []).filter((n) => fs.existsSync(path.join(dir, n))));
-  for (const n of mine) {
-    if (secretNames.includes(n)) continue;
-    fs.rmSync(path.join(dir, n), { force: true });
-    mine.delete(n);
-  }
-  if (secretNames.length === 0) {
-    recordWritten(key, mine);
-    return spec;
-  }
+  const unneeded = [...mine].filter((n) => !secretNames.includes(n));
+  for (const n of unneeded) mine.delete(n);
+  recordWritten(key, mine);
+  for (const n of unneeded) fs.rmSync(path.join(dir, n), { force: true });
+  if (secretNames.length === 0) return spec;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(secretsRoot, 0o700);
   fs.chmodSync(dir, 0o700);
@@ -79,8 +75,8 @@ function externalizeSecrets(key, spec) {
     }
     mine.add(n);
     if (!present || readText(f) !== value) {
-      fs.rmSync(f, { force: true });
-      fs.writeFileSync(f, value, { mode: 0o600 });
+      if (present) fs.rmSync(f, { force: true });
+      fs.writeFileSync(f, value, { mode: 0o600, flag: "wx" });
     }
     fs.chmodSync(f, 0o600);
     recordWritten(key, mine);

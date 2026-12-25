@@ -129,6 +129,25 @@ printf '{"mcpServers":{"obsidian-vault":{"type":"http","url":"http://127.0.0.1:9
 gen; rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$D/OBSIDIAN_API_KEY" ]; then ok "our key file is removed when the server turns remote"; else bad "our key file stays after the server turned remote (rc=$rc)"; fi
 
+fresh unlisted
+userkey KEPT_TOKEN
+ours "\"OLD_TOKEN\":\"$OURKEY\",\"KEPT_TOKEN\":\"$OURKEY\""
+gen
+ours "\"KEPT_TOKEN\":\"$OURKEY\""
+gen
+userkey OLD_TOKEN
+gen
+if [ "$(cat "$D/OLD_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a removed name leaves the list when the remaining key is the user's"; else bad "a removed name stayed on the list and the user's new key was deleted"; fi
+
+fresh raced
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+cat >"$T/raced.cjs" <<'EOF'
+const fs = require("fs"), look = fs.lstatSync, write = fs.writeFileSync;
+fs.lstatSync = (f, ...a) => { const r = look(f, ...a); if (!r && String(f).endsWith("OBSIDIAN_API_KEY")) write(f, process.env.RACED_KEY); return r; };
+EOF
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require $T/raced.cjs" gen
+if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
+
 fresh cut
 ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
 cat >"$T/cut.cjs" <<'EOF'
