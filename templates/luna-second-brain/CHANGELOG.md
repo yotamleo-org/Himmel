@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.164] — 2026-12-25
+
+### Fixed
+- A `Retrieval Routing` section that the vault had before its first upgrade stays deleted too.
+
 ## [0.4.163] — 2026-12-25
 
 ### Fixed

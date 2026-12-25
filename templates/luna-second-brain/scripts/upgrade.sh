@@ -706,8 +706,8 @@ claude_threeway() {
         [ -f "$base" ] || cmp -s "$merged" "$theirs" || CLAUDE_MERGE_RESULT="nobase"
         if [ "$execute" = 1 ]; then
             if write_file "$merged" "$ours"; then
-                [ "$ours_in" = "$ours" ] || { mkdir -p "$base_dir" && : > "$routed"; } \
-                    || echo "  WARN: could not record that Retrieval Routing was added (a later run may add it again)" >&2
+                [ "$CLAUDE_MERGE_RESULT" != "nobase" ] || ! grep -q '^## Retrieval Routing' "$merged" || { mkdir -p "$base_dir" && : > "$routed"; } \
+                    || echo "  WARN: could not record that Retrieval Routing is there (a later run may add it again)" >&2
                 [ "$CLAUDE_MERGE_RESULT" = "nobase" ] || advance_base
             else
                 WRITE_FAILURES=$((WRITE_FAILURES+1))

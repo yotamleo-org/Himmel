@@ -1531,6 +1531,10 @@ t71b_before=$(sha_of "$V/_CLAUDE.md")
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: an existing section is not duplicated" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: an existing section leaves _CLAUDE.md untouched" "$t71b_before" "$(sha_of "$V/_CLAUDE.md")"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71b upgrade after the owner deleted their own section rc" "0" "$rc"
+assert_eq "T71b a section the vault had before its first upgrade stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71c-tmpl"; V="$TMP/t71c-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.3.6"
 rr_old "$V/_CLAUDE.md"; rr_old "$V/.vault-template.base/_CLAUDE.md"
