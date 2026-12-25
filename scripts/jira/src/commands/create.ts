@@ -999,9 +999,8 @@ export async function rulesPlacement(o: RulesInput, declared: Declared | null): 
     throw new CreateRefused(`jira create: ${placement.reason}, but ${o.project} has no unreleased version; create one, or file with --backlog --proposed-version backlog --why <why>`);
   }
   if (declared === null && placement.propose !== undefined) {
-    const remedy = placement.residual
-      ? 'declare one (jira release operator declare) or pass --gate must:<ref>'
-      : 'pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>';
+    let remedy = 'pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>';
+    if (placement.residual) remedy = 'declare one (jira release operator declare) or pass --gate must:<ref>';
     throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so ${remedy}`);
   }
   if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A' && placement.rule !== 'V') {

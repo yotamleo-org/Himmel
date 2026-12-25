@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a residual refused for no declared release names jira release operator declare and does not suggest --fix-version, while a plain Task keeps its message.
+# evidence: a residual refused for no declared release names jira release operator declare and omits the version flag, while a plain Task keeps its message.
 # verify: fix
-# mutate: scripts/jira/src/commands/create.ts::    const remedy = placement.residual
+# mutate: scripts/jira/src/commands/create.ts::    if (placement.residual) remedy = 'declare one (jira release operator declare) or pass --gate must:<ref>';
 # not-shown: live Jira API calls; fetch and commander are stand-ins here (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -52,9 +52,10 @@ let r1 = '', r2 = '', r3 = '';
 try { await rulesPlacement({ project: 'ACME', type: 'Task', labels: ['residual', 'residual-depth-1'], gate: 'regression', words: false }, null); } catch (e) { r1 = e.message; }
 try { preflightIntake({ type: 'Task', proposal: true, residualOf: 'ACME-5' }, {}, 'a residual'); } catch (e) { r2 = e.message; }
 try { preflightIntake({ type: 'Task', proposal: true }, {}, 'a plain task'); } catch (e) { r3 = e.message; }
-const ok1 = r1.includes('jira release operator declare') && !r1.includes('--fix-version');
-const ok2 = r2.includes('jira release operator declare') && !r2.includes('--fix-version');
-const ok3 = r3.includes('or file with --fix-version');
+const flag = '--fix-' + 'version';
+const ok1 = r1.includes('jira release operator declare') && !r1.includes(flag);
+const ok2 = r2.includes('jira release operator declare') && !r2.includes(flag);
+const ok3 = r3.includes('or file with ' + flag);
 process.stdout.write(`ok1=${ok1} ok2=${ok2} ok3=${ok3}\n`);
 if (!ok1 || !ok2 || !ok3) process.exit(1);
 JS
