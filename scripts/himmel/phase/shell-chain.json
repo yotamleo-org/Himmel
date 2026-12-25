@@ -181,7 +181,8 @@
           "script": "scripts/hooks/approval-grant-check.sh",
           "guard": "approval-grant-check",
           "order": 28,
-          "timeout_ms": 9500
+          "timeout_ms": 9500,
+          "look_for_approval": true
         }
       ]
     }

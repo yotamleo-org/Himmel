@@ -22,6 +22,7 @@ export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himm
 
 const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);
 const CHAIN_NAMES = new Set(Object.values(CHAINS));
+const APPROVAL_CHECK = 'approval-grant-check.sh';
 
 const isSingleBeforeCall = (event, name) => BEFORE_CALL.has(event) && !CHAIN_NAMES.has(name);
 
@@ -101,7 +102,7 @@ export function build(source, registry, list, later = []) {
           format: 1,
           groups: [{
             id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
-            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, hook.timeout) })),
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, hook.timeout), ...(m.guard.script === APPROVAL_CHECK ? { look_for_approval: true } : {}) })),
           }],
         };
         const wrapped = wanted.has(`${event} ${name}`);
