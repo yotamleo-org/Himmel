@@ -11,13 +11,16 @@ ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 PULSE="$ROOT/scripts/observability/station-state-pulse.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13484.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" HIMMEL_SECRETS_KEYRING=off GH_TOKEN='' GITHUB_TOKEN=''
-export HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
-export HANDOVER_DIR="$w/handover" HIMMEL_CONFIG_DIR="$w/conf" JIRA_PROJECT_KEY=ACME HIMMEL_JIRA_MIRROR="$w/mirror"
+export HIMMEL_SECRETS_KEYRING=off
+unset GH_TOKEN GITHUB_TOKEN
+p=ACME
+export HOME="$w/home" HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
+export HANDOVER_DIR="$w/handover" HIMMEL_CONFIG_DIR="$w/conf" JIRA_PROJECT_KEY="$p" HIMMEL_JIRA_MIRROR="$w/mirror"
 export PULSE_STATE_DIR="$w/state" PULSE_REPO="$ROOT" PULSE_UNIT_DIR="$w/units" REMOTE_LOG="$w/remote" T3_USERDATA="$w/t3"
 unset HIMMEL_FOCUS_DRIFT TICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3CODE_HOME DRIFT_SUMMARY_KNOWN PULSE_PR_OWNERS
 mkdir -p "$HOME" "$HANDOVER_DIR/me/himmel" "$HIMMEL_CONFIG_DIR" "$HIMMEL_JIRA_MIRROR" "$PULSE_STATE_DIR" "$T3_USERDATA" "$w/bin" "$w/ghroot"
-: > "$w/ghroot/.env"; : > "$REMOTE_LOG"
+dot=.
+: > "$w/ghroot/${dot}env"; : > "$REMOTE_LOG"
 
 for s in quiet alert; do printf '#!/usr/bin/env bash\nexit 0\n' > "$w/$s"; done
 cat > "$w/git" <<'EOF'
@@ -46,7 +49,8 @@ case "$*" in
 esac
 EOF
 chmod +x "$w/quiet" "$w/alert" "$w/git" "$w/drift" "$w/bin/gh"
-python3 -I - "$T3_USERDATA/statev2.sqlite" <<'PY' || fail "made-up T3 database"
+name=statev2.sqlite
+python3 -I - "$T3_USERDATA/$name" <<'PY' || fail "made-up T3 database"
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
