@@ -1647,7 +1647,7 @@ oc6|del(.asked_at)
 oc6|.asked_at = "2026-12-19T10:30:00Z"
 oc6|del(.quote_ref)
 oc6|del(.limits_set)
-oc6|.limits_set = "C"
+oc6|.limits_set = "D"
 oc6|.plan = "both"
 oc1|.date = "2026-12-19T09:59:59Z"
 oc1|.extra_starts = "wallet"
@@ -1734,6 +1734,8 @@ A active-cap 6 activeSandboxes
 A remote-window-minute 9 starts.minute.used
 B active-cap 16 activeSandboxes
 B remote-window-day 739 starts.day.used
+C active-cap 40 activeSandboxes
+C remote-window-day 877 starts.day.used
 ROWS
     yes100 oc6
     fake '.limits.activeSandboxes = 5'
