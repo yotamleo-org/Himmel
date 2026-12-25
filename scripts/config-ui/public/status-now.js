@@ -50,17 +50,27 @@ export function nowWords({ work, asks }) {
   };
 }
 
-function rowOf(r, now) {
-  const li = make("li"), words = make("div"), small = make("small"), side = make("span", r.why ? "w21-warn" : "");
-  const said = [r.who && `With ${r.who}`, r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean);
-  li.dataset.work = r.id;
-  small.append(said.join(" · "));
+/** The rows whose "More" is open, so that a redraw does not close them. */
+const opened = new Set();
+function more(r) {
+  const said = [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean);
+  if (!said.length && !r.key) return [];
+  const box = make("details"), p = make("p", "", said.join(" · "));
   if (r.key) {
     const a = make("a", "w21-key", r.key);
     a.href = `#/status?t=${encodeURIComponent(r.key)}`;
-    small.append(said.length ? " · " : "", a);
+    p.append(said.length ? " · " : "", a);
   }
-  words.append(make("b", "", r.text), small);
+  box.open = opened.has(r.id);
+  box.ontoggle = () => { opened[box.open ? "add" : "delete"](r.id); };
+  box.append(make("summary", "", "More"), p);
+  return [box];
+}
+
+function rowOf(r, now) {
+  const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
+  li.dataset.work = r.id;
+  words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...more(r));
   const state = r.why === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.state;
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);

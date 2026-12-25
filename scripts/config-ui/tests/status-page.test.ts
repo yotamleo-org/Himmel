@@ -247,8 +247,9 @@ test("13885: each block has its count, its rows and the time its source was writ
     ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["merged", "Merged today 1"]]);
   for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
   expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*silentlast word 9 hours ago/);
-  expect(fresh.block("running").textContent).toContain("With builder-1 · Next: measure it · PROJ-7");
-  expect(fresh.block("waiting").textContent).toContain("Waits for: a turn");
+  const more = (id: string) => fresh.block(id).tags("details").map((d) => d.textContent);
+  expect([more("running"), more("waiting"), more("faster")]).toEqual([["MoreNext: measure it · PROJ-7"], ["MoreWaits for: a turn"], []]);
+  expect(fresh.block("running").tags("small")[0].textContent).toBe("With builder-1");
   expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
   const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
   for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
@@ -261,6 +262,12 @@ test("13885: a long list shows eight rows, and one press shows all", () => {
   drawn("").tags("button")[0].onclick!();
   expect(went).toEqual([{ all: "running" }]);
   expect(drawn("running").tags("li")).toHaveLength(11);
+});
+
+test("13885: a row's More stays open when the page draws itself again", () => {
+  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "running")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
+  const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
+  expect([details().open, press(true), press(false)]).toEqual([false, true, false]);
 });
 
 test("13885: outside text stays text in the first view, and ages and titles read as words", () => {

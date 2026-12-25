@@ -267,7 +267,8 @@ it conflicts; without it the page says "CI not known" instead of a zero.
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
 going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has or whose owner
 has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
-today. Each list says when its source was last written, and says so plainly when that is long ago. The rows come from
+today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
+written, and says so plainly when that is long ago. The rows come from
 the files that the state feed copies ([cadences.md](cadences.md)). Without work rows the page opens on Breakdown.
 
 Four views draw the tickets: **Breakdown**
