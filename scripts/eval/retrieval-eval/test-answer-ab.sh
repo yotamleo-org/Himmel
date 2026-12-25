@@ -51,7 +51,6 @@ longprose)
   exit 0 ;;
 garbage) echo 'not json'; exit 0 ;;
 esac
-# A realistic session (--mcp-config given) is played by session.py, which calls the route tool for real.
 case "$*" in
 *--mcp-config*) printf '%s' "$prompt" | python3 -I "$STUB_DIR/session.py" "$@"; exit $? ;;
 esac

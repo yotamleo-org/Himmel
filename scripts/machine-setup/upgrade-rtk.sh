@@ -1,80 +1,5 @@
 #!/usr/bin/env bash
-# upgrade-rtk.sh — upgrade the installed rtk binary (rtk-ai/rtk) to the latest
-# GitHub release (drift-fix cadence; the "upgrade.command" on the
-# "rtk" entry in scripts/upstreams.json points here).
-#
-# WHY this exists: rtk is tracked kind=tag_release/mode=probe — there is no
-# in-repo version pin, only `rtk --version` on whatever machine has it
-# installed. "Repairing" rtk drift therefore means upgrading the actual
-# installed binary, not editing a file, and there is no `rtk self-update`
-# verb. himmel installs rtk only as a side effect of full machine
-# provisioning (scripts/machine-setup/ubuntu.sh, "Install RTK"
-# step) — this script reuses those exact artifact sources (the GitHub
-# release .deb) instead of upstream's `curl | sh` one-liner, which
-# himmel does not run unattended.
-#
-# On Linux, install method is selected by who owns RTK_BIN_PATH:
-# a dpkg-owned binary (Debian/Ubuntu) still takes the deb + `sudo apt` path
-# above, verified the same way; a NON-package-owned binary (e.g. the ~/.local/bin/rtk static-pie
-# musl build machine-setup's non-apt path leaves behind, or any other
-# machine with no apt at all) is replaced directly from the release's
-# `<arch>-unknown-linux-*` tarball, verified against that release's own
-# `checksums.txt` -- no `sudo`, since the path is already user-writable.
-#
-# This is an UPGRADER, not an installer: a machine with no rtk installed is
-# rc=2, not a fresh install. Safety is the whole point:
-#   1. record the current version (rtk --version)
-#   2. back up the current binary before touching anything
-#   3. replace it (deb+apt, or tarball+checksum -- a checksum mismatch is
-#      fail-closed: the live binary is never written)
-#   4. smoke-test the replacement — --version must parse strictly newer, PLUS
-#      one trivial functional probe (`rtk ls <tmpdir>`, verified by hand
-#      against the real 0.43.0 install before this script was written)
-#   5. ANY smoke-test failure restores the backup and exits 4 — a machine
-#      must never be left with a broken rtk.
-#
-# Usage:
-#   bash scripts/machine-setup/upgrade-rtk.sh [--dry-run]
-#
-# Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
-#   RTK_UPGRADE_PLATFORM  force linux|macos instead of deriving from
-#                         OSTYPE. Lets the Linux backup/smoke/rollback logic
-#                         run hermetically on any host OS, and lets
-#                         the "unsupported platform" path be exercised
-#                         without an actual Mac.
-#   RTK_BIN               command name resolved via `command -v` for
-#                         --version / the functional probe (default: rtk).
-#   RTK_LATEST_TAG         skip the GitHub releases/latest API call and use
-#                         this tag directly (e.g. v0.44.0).
-#   RTK_INSTALL_DIR        scratch dir for the downloaded .deb (or tarball +
-#                         checksums.txt) + the pre-upgrade backup (default: a
-#                         fresh mktemp -d).
-#   RTK_DOWNLOAD_CMD       replace the entire fetch+install step with this
-#                         shell command (env RTK_TARGET_VERSION,
-#                         RTK_TARGET_TAG, RTK_BIN_PATH, RTK_INSTALL_DIR are
-#                         exported to it), taking precedence over BOTH the
-#                         deb+apt and tarball+checksum branches below.
-#                         Unset in production: does the real deb+apt or
-#                         tarball+checksum flow, chosen by RTK_BIN_OWNER.
-#   RTK_BIN_OWNER          force dpkg|other instead of auto-detecting via
-#                         `dpkg -S "$RTK_BIN_PATH"` -- selects the deb+apt
-#                         install (dpkg) or the tarball+checksum install
-#                         (other, or any host with no dpkg at all).
-#   RTK_UPGRADE_ARCH       force x86_64|aarch64 instead of deriving from
-#                         `uname -m`, for the tarball asset name (only
-#                         consulted on the "other" RTK_BIN_OWNER branch).
-#   RTK_UPGRADE_LOCK_TTL   seconds after which a held concurrency lock is
-#                         presumed abandoned and reclaimed (default: 1800).
-#
-# Exit codes:
-#   0  upgraded, or already current (both are a clean no-op on re-run)
-#   2  environment unusable — no rtk installed, unsupported platform, no
-#      curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
-#      branch, or the release tag is malformed / asset could not be resolved
-#   3  another upgrade already holds the concurrency lock — refused, never
-#      queued (a stacked nightly cadence run must fail fast, not wait)
-#   4  the upgrade was attempted and FAILED; the pre-upgrade backup was
-#      restored (announced explicitly)
+# upgrade-rtk.sh — upgrade the installed rtk binary to the latest GitHub release.
 set -uo pipefail
 
 # shellcheck source=../lib/prim.sh
@@ -87,7 +12,84 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+      cat <<'USAGE'
+upgrade-rtk.sh - upgrade the installed rtk binary (rtk-ai/rtk) to the latest
+GitHub release (drift-fix cadence; the "upgrade.command" on the
+"rtk" entry in scripts/upstreams.json points here).
+
+WHY this exists: rtk is tracked kind=tag_release/mode=probe — there is no
+in-repo version pin, only `rtk --version` on whatever machine has it
+installed. "Repairing" rtk drift therefore means upgrading the actual
+installed binary, not editing a file, and there is no `rtk self-update`
+verb. himmel installs rtk only as a side effect of full machine
+provisioning (scripts/machine-setup/ubuntu.sh, "Install RTK"
+step) — this script reuses those exact artifact sources (the GitHub
+release .deb) instead of upstream's `curl | sh` one-liner, which
+himmel does not run unattended.
+
+On Linux, install method is selected by who owns RTK_BIN_PATH:
+a dpkg-owned binary (Debian/Ubuntu) still takes the deb + `sudo apt` path
+above, verified the same way; a NON-package-owned binary (e.g. the ~/.local/bin/rtk static-pie
+musl build machine-setup's non-apt path leaves behind, or any other
+machine with no apt at all) is replaced directly from the release's
+`<arch>-unknown-linux-*` tarball, verified against that release's own
+`checksums.txt` -- no `sudo`, since the path is already user-writable.
+
+This is an UPGRADER, not an installer: a machine with no rtk installed is
+rc=2, not a fresh install. Safety is the whole point:
+  1. record the current version (rtk --version)
+  2. back up the current binary before touching anything
+  3. replace it (deb+apt, or tarball+checksum -- a checksum mismatch is
+     fail-closed: the live binary is never written)
+  4. smoke-test the replacement — --version must parse strictly newer, PLUS
+     one trivial functional probe (`rtk ls <tmpdir>`, verified by hand
+     against the real 0.43.0 install before this script was written)
+  5. ANY smoke-test failure restores the backup and exits 4 — a machine
+     must never be left with a broken rtk.
+
+Usage:
+  bash scripts/machine-setup/upgrade-rtk.sh [--dry-run]
+
+Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
+  RTK_UPGRADE_PLATFORM  force linux|macos instead of deriving from
+                        OSTYPE. Lets the Linux backup/smoke/rollback logic
+                        run hermetically on any host OS, and lets
+                        the "unsupported platform" path be exercised
+                        without an actual Mac.
+  RTK_BIN               command name resolved via `command -v` for
+                        --version / the functional probe (default: rtk).
+  RTK_LATEST_TAG         skip the GitHub releases/latest API call and use
+                        this tag directly (e.g. v0.44.0).
+  RTK_INSTALL_DIR        scratch dir for the downloaded .deb (or tarball +
+                        checksums.txt) + the pre-upgrade backup (default: a
+                        fresh temporary directory).
+  RTK_DOWNLOAD_CMD       replace the entire fetch+install step with this
+                        shell command (env RTK_TARGET_VERSION,
+                        RTK_TARGET_TAG, RTK_BIN_PATH, RTK_INSTALL_DIR are
+                        exported to it), taking precedence over BOTH the
+                        deb+apt and tarball+checksum paths.
+                        Unset in production: does the real deb+apt or
+                        tarball+checksum flow, chosen by RTK_BIN_OWNER.
+  RTK_BIN_OWNER          force dpkg|other instead of auto-detecting via
+                        `dpkg -S "$RTK_BIN_PATH"` -- selects the deb+apt
+                        install (dpkg) or the tarball+checksum install
+                        (other, or any host with no dpkg at all).
+  RTK_UPGRADE_ARCH       force x86_64|aarch64 instead of deriving from
+                        `uname -m`, for the tarball asset name (only
+                        consulted on the "other" RTK_BIN_OWNER branch).
+  RTK_UPGRADE_LOCK_TTL   seconds after which a held concurrency lock is
+                        presumed abandoned and reclaimed (default: 1800).
+
+Exit codes:
+  0  upgraded, or already current (both are a clean no-op on re-run)
+  2  environment unusable — no rtk installed, unsupported platform, no
+     curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
+     branch, or the release tag is malformed / asset could not be resolved
+  3  another upgrade already holds the concurrency lock — refused, never
+     queued (a stacked nightly cadence run must fail fast, not wait)
+  4  the upgrade was attempted and FAILED; the pre-upgrade backup was
+     restored (announced explicitly)
+USAGE
       exit 0
       ;;
     *) echo "upgrade-rtk: unknown argument: $1" >&2; exit 2 ;;

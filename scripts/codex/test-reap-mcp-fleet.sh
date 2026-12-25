@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic tests for reap-mcp-fleet.sh's descendant-walk logic and platform
-# refusal. No real process table is touched: this file
-# sources reap-mcp-fleet.sh (the sourcing guard skips production code, only
-# defining functions - same seam shared-branch-lock.sh uses) and feeds
-# _reap_descendants a synthetic proc-table fixture.
+# test-reap-mcp-fleet.sh — hermetic tests for reap-mcp-fleet.sh's descendant walk and platform refusal.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

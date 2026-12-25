@@ -396,7 +396,6 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 promo_regex_result="$(node -e '
-// Mirror of PROMOTION_SECTION_RE from fxtwitter-enrich.mjs.
 const PROMOTION_SECTION_RE = /\n## Promotion candidate\n<!-- triage (?:(?!-->)[\s\S])*?-->[\s\S]*?(?=\n## |\s*$)/;
 
 const normalComment = "\n## Promotion candidate\n<!-- triage 2026-06-13 — do NOT auto-promote -->\n- bullet\n";
