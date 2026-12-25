@@ -1426,9 +1426,9 @@ for ns_args in "--resume-only --classify" "--classify --resume-only"; do
     check "11797: $ns_args neither sorts nor reads live" "|" "$(cat "$NS_SORT_LOG")|$(ns_reads)"
 done
 
-printf 'ACME-2010 ~\nACME-2030 Done\n' > "$NS_STATUS"
+printf 'ACME-2002 Done\nACME-2010 ~\nACME-2030 In Progress\n' > "$NS_STATUS"
 nst="$(NEXT_DISPATCH_BATCH_S=4 ns_run "$NS_M" 0 --top 8)"
-has "batch-stall: statuses read before a stalled one are kept" "$nst" "LOCAL	ACME-2001	"
+has "batch-stall: statuses read before a stalled one are kept" "$nst" "LOCAL	ACME-2009	"
 has "batch-stall: the stalled ticket prints LOCAL?" "$nst" "LOCAL?	ACME-2010	"
 : > "$NS_STATUS"
 NS_OLD=1 NEXT_DISPATCH_BATCH_S=3 ns_run "$NS_M" 0 --top 8 > /dev/null
