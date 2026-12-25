@@ -2,7 +2,7 @@
 # evidence: the real spec page generator draws a fenced code block that is not a diagram as one pre element whose text equals the fence body byte for byte, without the language word, and still draws the svg fence as a figure.
 # verify: fix
 # mutate: scripts/telegram/spec-page-gen.py::else f"<pre><code>{html.escape(src
-# not-shown: how a browser lays out and prints the pre element (https://developer.mozilla.org/en-US/docs/Web/HTML/Element/pre); the whole suite scripts/telegram/test-spec-page-gen.sh, which needs https://bun.sh
+# not-shown: how a browser lays out and prints the pre element (https://developer.mozilla.org); the whole suite scripts/telegram/test-spec-page-gen.sh, which needs https://bun.sh
 # shellcheck disable=SC2016 # the md fixture holds literal backticks
 set -u
 
