@@ -19,7 +19,7 @@ at() { HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" node "
 import() { out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)" || fail "the import ended in an error: $out"; echo "  $out"; }
 rows() {
     at scripts/state/himmel-state.mjs row list "{\"type\":\"$1\"}" |
-        node -e 'for (const r of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log(r.body.src + ": " + r.state + (r.owner ? " with " + r.owner : ""))'
+        node -e 'const n = (r) => Number(r.id.split("-")[1]); for (const r of JSON.parse(require("fs").readFileSync(0, "utf8")).sort((a, b) => n(a) - n(b))) console.log(r.body.src + ": " + r.state + (r.owner ? " with " + r.owner : ""))'
 }
 piece() { printf '{"id":"%s","what":"Piece %s","kind":"work","state":"%s","owner":"%s","waits":"","next":"build it","where":"","ts":1768000000}\n' "$1" "$1" "$2" "$3"; }
 
