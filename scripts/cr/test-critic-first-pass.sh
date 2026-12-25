@@ -847,9 +847,9 @@ index 0000000..2222222 100644
 +two"
 golden_small(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$DIFF" | CRITIC_KNOWN_FINDINGS=0 bash "$CFP" --model "$m" --print-prompt "$@"; done | h256; }
 golden_big(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$BIG" | CRITIC_KNOWN_FINDINGS=0 CRITIC_FIRST_PASS_CAP_BYTES=200 bash "$CFP" --model "$m" --print-prompt; done | h256; }
-check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "25cd015eb74f86324e43ed98d0ea385e722e6012d19d3af8672c2a5543e50ffd"
-check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "dcae1bec5d63244de28f40e535b688217a78730b1546ec8b840298b83e8a8d95"
-check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "25cd015eb74f86324e43ed98d0ea385e722e6012d19d3af8672c2a5543e50ffd"
+check "I10 golden: small-diff prompt is byte-stable" "$(golden_small)" "a16d7ebdd9a97086ce5de7ef544d8943495539fbe0dd29974343442a294c319c"
+check "I10 golden: over-cap diff prompt is byte-stable" "$(golden_big)" "f5d20b2c93ede915ad7da80e9a79eb7b1a89b22c31437331e80227e313dd8915"
+check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "a16d7ebdd9a97086ce5de7ef544d8943495539fbe0dd29974343442a294c319c"
 
 ctx="$tmp/ctx.txt"
 printf '%s\n' '{"range": ["lib/util.sh", 40, 50]}' '{"range": ["foo.sh", 1, 5]}' '' 'function helper() {' '  return 1' '}' > "$ctx"
@@ -1246,11 +1246,11 @@ done
 rm -f "$tmp/i6-tmp/flow-runs.jsonl"
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
-    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
+    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities", "- Could this new test"))) for a in json.loads(l)]))' "$1"; }
 i6_ok=yes
 i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate" || i6_ok=no
 i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate" || i6_ok=no
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote" \
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets, the two bullets the acceptance tie-break rewrote and the one-off test question" \
     "$([ "$i6_ok" = yes ] && [ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
 check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
 
