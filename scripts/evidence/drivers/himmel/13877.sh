@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the judge-route check accepts a medium judge for the first verdict of an ordinary change, and still refuses medium for a protected change.
 # verify: fix
-# mutate: scripts/lib/verify-judge-route.mjs::!asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust')
+# mutate: scripts/lib/verify-judge-route.mjs::  if (asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust')) return false;
 # not-shown: a live judge on a paid interface or in a thread (https://platform.claude.com/docs/en/build-with-claude/effort; the script asks the check with made-up routes, threads and repository)
 set -u
 

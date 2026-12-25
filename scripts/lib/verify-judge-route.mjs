@@ -84,8 +84,9 @@ function parseCli(argv) {
 }
 
 function needsHigh(required, deep, asks, opts) {
-  return opts['trust-change'] === 'true' || (required >= deep &&
-    !asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust'));
+  if (opts['trust-change'] === 'true') return true;
+  if (asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust')) return false;
+  return required >= deep;
 }
 
 function isFindingAsk(row) {
