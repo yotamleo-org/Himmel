@@ -322,6 +322,8 @@ emit_runner() {
     if [ -n "$q_node_dir" ]; then
         printf 'PATH=%s:$PATH\nexport PATH\n' "$q_node_dir"
     fi
+    printf 'PATH="$HOME/.local/bin:$PATH"\nexport PATH\n'
+    printf '[ ! -r %s/scripts/lib/resolve-bun.sh ] || { . %s/scripts/lib/resolve-bun.sh && prefer_bun_on_path; }\n' "$q_root" "$q_root"
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"
     printf 'if [ -f "$log" ]; then mv -f "$log" "$log.prev" 2>/dev/null; fi\n'
