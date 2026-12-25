@@ -5,7 +5,7 @@ model: opus
 color: green
 ---
 
-Review the diff in the user message, or the unstaged changes from `git diff` when the message carries none, against the project rules in CLAUDE.md. Report bugs, rule violations and significant quality problems.
+Review the diff in the user message against the project rules in CLAUDE.md. When the message carries no diff, review the scope the caller names, by default the unstaged changes from `git diff`. Report bugs, rule violations and significant quality problems.
 
 ## Core Review Responsibilities
 
