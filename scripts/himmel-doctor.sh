@@ -516,16 +516,14 @@ EOF_PINS
         emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
-    local missing="" cmd rel target
+    local missing="" rel target
     for hooks_json in "${hooks_files[@]}"; do
-        while IFS= read -r cmd; do
-            [ -n "$cmd" ] || continue
-            rel="$(printf '%s\n' "$cmd" | sed -n 's#.*CLAUDE_PROJECT_DIR/\([^"]*\)".*#\1#p')"
+        while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             target="$REPO_ROOT/$rel"
             [ -f "$target" ] || missing="$missing $rel"
         done <<EOF_CMDS
-$(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // empty | select(contains("CLAUDE_PROJECT_DIR/"))' "$hooks_json" 2>/dev/null)
+$(jq -r '[(.hooks // {})[][]? | .hooks[]? | .command // empty | scan("CLAUDE_PROJECT_DIR/([^\"]*)\"")[0]] | unique[]' "$hooks_json" 2>/dev/null)
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
@@ -4278,12 +4276,25 @@ check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and ask
     esac
 }
 
+_chain_on_old_harness() {
+    local id="$1" harness="$2" bin="$3" f rc=0
+    shift 3
+    chain_floor_check "$harness" "$bin" || rc=$?
+    case "$rc" in 1|2) ;; *) return 0 ;; esac
+    for f in "$@"; do
+        grep -qs -e ' --each ' "$f" || continue
+        emit FAIL "$id" "$(chain_floor_message "$harness")" "update it, restart it, then run /himmel-ops:himmel-update"
+        return 0
+    done
+}
+
 check_c61_codex_cli() {
     local bin="${DOCTOR_CODEX_BIN:-codex}" cur latest older timeout_bin="" t
     if ! command -v "$bin" >/dev/null 2>&1; then
         emit INFO C61-codex-cli "codex CLI not installed — version not checked"
         return
     fi
+    _chain_on_old_harness C61-codex-cli codex "$bin" "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json
     cur="$("$bin" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
     latest="${DOCTOR_CODEX_LATEST:-}"
     if [ -z "$latest" ] && command -v npm >/dev/null 2>&1; then
@@ -4334,6 +4345,7 @@ check_c63_claude_cli() {
         1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
+    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
 }
 
 check_c64_vm_runner() {

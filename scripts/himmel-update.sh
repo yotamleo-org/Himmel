@@ -1579,7 +1579,14 @@ STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
 update_pull() {
-    local before after autostash="" channel
+    local before after autostash="" channel floor_rc=0
+    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
+    case "$floor_rc" in
+        1|2)
+            echo "update: nothing was pulled. $(chain_floor_message claude)" >&2
+            STATUS_pull="failed"; DETAIL_pull="Claude Code ${CHAIN_FLOOR_SEEN:-with an unreadable version} is below $CHAIN_MIN_CLAUDE"
+            return 1 ;;
+    esac
     if ! channel=$(_resolve_update_channel); then
         STATUS_pull="failed"; DETAIL_pull="could not resolve update channel — see the message above"
         return 1
@@ -4304,8 +4311,8 @@ report_codex_hook_trust() {
     primary="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && primary="${primary%/.git}" || primary="$ROOT"
     echo ""
     echo "==> attention: codex hook approval"
-    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them."
-    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve."
+    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them. Where an older version was approved, Codex refuses every shell command until you approve the new one, in running threads too."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
 # ─── bus state directories ────────────────────────────────────

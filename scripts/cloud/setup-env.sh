@@ -160,10 +160,17 @@ if [ -n "$PLUGINS" ]; then
   if have claude || [ "$DRY" -eq 1 ]; then
     soft_step plugins-marketplace add "$ROOT/marketplace" -- $TMO 120 claude plugin marketplace add "$ROOT/marketplace"
     IFS=, read -r -a plugin_list <<< "$PLUGINS"
+    chain_floor_rc=0
+    # shellcheck source=scripts/lib/claude-version.sh
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/../lib/claude-version.sh"
+    chain_floor_check claude || chain_floor_rc=$?
     for p in "${plugin_list[@]}"; do
       case "$p" in
         ''|*[!a-z0-9-]*) plan "plugin:$p" skip "invalid name"; echo "setup-env: plugin name '$p' is invalid, skipped" >&2 ;;
-        *) if [ -d "$ROOT/marketplace/plugins/$p" ]; then
+        *) if [ "$p" = himmel-ops ] && { [ "$chain_floor_rc" -eq 1 ] || [ "$chain_floor_rc" -eq 2 ]; }; then
+             plan "plugin:$p" skip "Claude Code is too old or unreadable"; echo "setup-env: plugin '$p' was not installed. $(chain_floor_message claude)" >&2
+           elif [ -d "$ROOT/marketplace/plugins/$p" ]; then
              soft_step "plugin:$p" install "$p@himmel" -- $TMO 120 claude plugin install "$p@himmel"
            else
              plan "plugin:$p" skip "not in marketplace/plugins"; echo "setup-env: plugin '$p' not in the marketplace, skipped" >&2
