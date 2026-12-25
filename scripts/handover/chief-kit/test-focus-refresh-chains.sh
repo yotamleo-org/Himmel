@@ -552,6 +552,7 @@ esac
 EOS
 fi
 chmod +x "$WB"/bin/*
+[ "$(uname -s)" != Darwin ] || [ "$(PATH="$WB/bin:$PATH" command -v security)" = "$WB/bin/security" ] || { echo "FAIL the security stand-in does not resolve first"; exit 1; }
 wrun() {
     reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
     WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \

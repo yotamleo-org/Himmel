@@ -170,11 +170,11 @@ while True:
     if done:
         break
     done, status = os.waitpid(pid, os.WNOHANG)
-code = os.waitstatus_to_exitcode(status)
-sys.exit(128 - code if code < 0 else code)
+sys.exit(128 + os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
 STUB
     chmod +x "$KBIN/security" "$KBIN/script"
     [ "$(command -v security)" = "$KBIN/security" ] || { echo "FAIL the security stand-in does not resolve first"; exit 1; }
+    script -qec true /dev/null >/dev/null 2>&1 || { echo "FAIL the script stand-in cannot run a command"; exit 1; }
 fi
 if ! script -qec true /dev/null >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
     echo "SKIP apply rows: no script and timeout for a terminal"
