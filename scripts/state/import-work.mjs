@@ -183,6 +183,7 @@ export function changes(have, { rows, read }) {
   for (const { src, type, state, data: given } of rows) {
     const cur = mine.get(src), data = { ...given, src };
     if (cur && cur.actor !== ACTOR) continue;
+    if (cur?.body.failed) data.failed = '';
     if (!cur) { if (state) out.push({ type, state, data }); continue; }
     let ended = false;
     for (const [k, none] of Object.entries(NO_END)) {
@@ -257,7 +258,10 @@ export function main(dir, repo, cache) {
       }
     } else want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
     const isCount = (r) => r.src === 'list:ledger';
-    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list, L.leakCheck, order?.event_id);
+    const unread = want.failed.map((f) => `list:${f.split(':')[0]}`), since = new Date().toISOString();
+    const stale = have.filter((r) => r.actor === ACTOR && unread.includes(r.body.src) && !r.body.failed)
+      .map((cur) => ({ cur, kind: 'row.set', state: cur.state, data: { ...cur.body, failed: since } }));
+    const list = [...changes(have, want).filter((c) => !isCount(c.data)), ...stale], refused = apply(R, db, list, L.leakCheck, order?.event_id);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
     const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
     refused.push(...apply(R, db, counts));

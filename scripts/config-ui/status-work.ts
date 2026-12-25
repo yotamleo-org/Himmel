@@ -22,6 +22,7 @@ export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s:
 export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string) => string, now: number): Work | null {
   const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
   if (!rows.some((r) => r.type === "list" || r.type === "work")) return null;
+  const failed = Object.fromEntries(rows.filter((r) => r.type === "list" && text(r.body.failed)).map((r) => [text(r.body.text), text(r.body.failed)]));
   const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
@@ -33,7 +34,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const kept = (state: string) => own.filter((r) => r.state === state && r.body.who).map((r) => show(r, reason(r))).sort((a, b) => Number(!!b.why) - Number(!!a.why) || oldest(a, b));
   const audit = droppedOf(rows, plain, (s) => s.replace(KEYS, ""));
   return {
-    ...(audit ? { audit } : {}), lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
+    ...(audit ? { audit } : {}), lists, ...(Object.keys(failed).length ? { failed } : {}), lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
     dropped: own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort(oldest), unstarted: kept("open"), running: kept("running"), waiting: kept("waiting"), merged,
     faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r, r.state === "running" && r.body.who ? reason(r) : undefined)),
   };
