@@ -692,6 +692,13 @@ for at in '1; /^route_id: / { print "tests-by-github: no" }' '1; /^route_id: / {
     row "PV1. another line, another place or a second one is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
     n=$((n + 1))
 done
+row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
+bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
+mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
+cp "$TMP/bg1.save" "$src"
+cp "$verdicts/bg45/judge.md" "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
+row "BG54. the GO of another repository under the same name" 2 "is not the one in the verdict folder" bind_check "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
+row "BG54. ...our own" 0 "" bind_check "$src"
 bound_line() { grep -c '^tests-by-github: yes$' "$verdicts/$1/bind-pr101-$SHA_CODEX.md"; }
 out="$(branch_go pw4 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --tests-by-github)" || bad "PW4 setup: $out"
 row "PW4. a branch GO with the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4
@@ -700,13 +707,6 @@ row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
 out="$(branch_go pw4n judge-br "$CJ")" || bad "PW4 setup: $out"
 row "PW4. a branch GO without the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4n
 check "PW4. ...the bound record has no line" "$(bound_line pw4n)" 0
-row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
-bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
-mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
-cp "$TMP/bg1.save" "$src"
-cp "$verdicts/bg45/judge.md" "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
-row "BG54. the GO of another repository under the same name" 2 "is not the one in the verdict folder" bind_check "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
-row "BG54. ...our own" 0 "" bind_check "$src"
 AS_REPO=github.com/acme/fork row "BG55. a merge check for another repository" 2 "is no proof for another repository" direct --bound-from bg1/judge.md
 row "BG55. ...for no named repository" 2 "is no proof for another repository" \
     node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work --pr 101 --bound-from bg1/judge.md
