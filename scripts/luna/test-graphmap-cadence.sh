@@ -2063,7 +2063,8 @@ rm -f "$PMSTATE/crontab"
 run_pm arm --vault "$VAULT" --ast-only >/dev/null 2>&1 || true
 run_pm post-merge graph >/dev/null 2>&1 || true
 out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || true
-assert_not_contains "hourly_covered: the dry-run adds no hourly entry" "15 * * * *" "$out"
+assert_contains "hourly_covered: the dry-run says the hourly run is skipped" "HIMMEL-GraphMapAst-Himmel is skipped" "$out"
+assert_not_contains "hourly_covered: the dry-run writes no hourly runner" "would write $PMDIR/graphmap-ast-himmel.sh" "$out"
 rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force 2>&1) || rc=$?
 assert_rc "hourly_covered: arm exits 0" 0 "$rc"
 assert_not_contains "hourly_covered: the hourly row is removed" "# HIMMEL-GraphMapAst-Himmel" "$(pm_tab)"
