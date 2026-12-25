@@ -187,7 +187,7 @@ pin_program() {
 
 sha_of() {
     local got
-    if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$1"); else got=$(shasum -a 256 < "$1"); fi
+    if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$1"); else got=$(shasum -a 256 < "$1"); fi # read-sink-ok: only a checksum leaves; callers pass the entry's index and the program
     printf '%s' "${got%% *}"
 }
 
@@ -338,7 +338,7 @@ ask() {
 
 emit() {
     local text=''
-    LC_ALL=C IFS= read -r -d '' text 2>/dev/null < "$1" || :
+    LC_ALL=C IFS= read -r -d '' text 2>/dev/null < "$1" || : # read-sink-ok: this script's own scratch files
     printf '%s' "$text"
 }
 
