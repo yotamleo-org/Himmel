@@ -29,7 +29,8 @@ kind:
   past-limit  a run still stands in the list of a live session after the limit; never a Monitor
   failed      the last turn failed for another reason; never woken
   person      (only for a thread with a chief) a run that only a person can end, such as a sign-in. The message goes to the thread in the fourth
-              column, its chief: the open parent thread, or --chief-thread for a row in a manifest of --bucket.
+              column, its chief: the open parent thread, or --chief-thread for a row in a manifest of --bucket or a
+              thread without a parent.
               The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
@@ -327,7 +328,7 @@ def chief_of(t3, thread, options):
     parent = (thread["body"].get("lineage") or {}).get("parentThreadId")
     if parent and parent != thread["id"] and t3.thread(parent) is not None:
         return parent
-    if thread["id"] in options.leads.named and options.chief != thread["id"]:
+    if (not parent or thread["id"] in options.leads.named) and options.chief != thread["id"]:
         return options.chief
     return None
 

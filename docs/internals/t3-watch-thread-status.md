@@ -135,7 +135,7 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
   between two looks is not seen.
 - Such a thread with a chief has a `person` row. With `--wake` its chief gets one message 90 seconds after the first sight at the
   earliest: the open parent thread, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a row in a
-  manifest of `--bucket`. The waiting thread gets nothing. A newer turn or settling the thread ends the case. A chief that
+  manifest of `--bucket` or for a thread that has no parent. The waiting thread gets nothing. A newer turn or settling the thread ends the case. A chief that
   waits for a person itself is told at a later run. Nothing runs the script by itself: how soon a chief hears depends on
   how often it is run.
 - The record of sent messages is cut to its newest 2000 lines once it has more than 4000. A wait that is still open after
