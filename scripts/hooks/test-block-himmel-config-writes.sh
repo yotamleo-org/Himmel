@@ -526,9 +526,9 @@ allow_ms() {
     local s rc=0
     s=$(now_ms)
     if command -v timeout >/dev/null 2>&1; then
-        timeout 60 bash "$HOOK" < "$1" >/dev/null 2>&1 || rc=$?
+        timeout 60 bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
     else
-        bash "$HOOK" < "$1" >/dev/null 2>&1 || rc=$?
+        bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
     fi
     MS=$(($(now_ms) - s))
     return "$rc"
@@ -539,9 +539,11 @@ grow_case() {
     bigjson "$sf" > "$T/small.json"
     for _ in 1 2 3; do
         t=$(yard_ms); if [ -z "$yard" ] || [ "$t" -lt "$yard" ]; then yard=$t; fi
-        allow_ms "$T/small.json" || { bad "$label - the small input was not allowed (rc=$?)"; return; }
+        cp "$T/small.json" "$T/now.json"
+        allow_ms || { bad "$label - the small input was not allowed (rc=$?)"; return; }
         if [ -z "$small" ] || [ "$MS" -lt "$small" ]; then small=$MS; fi
-        allow_ms "$T/big.json" || { bad "$label - expected allow, got rc=$?"; return; }
+        cp "$T/big.json" "$T/now.json"
+        allow_ms || { bad "$label - expected allow, got rc=$?"; return; }
         if [ -z "$big" ] || [ "$MS" -lt "$big" ]; then big=$MS; fi
     done
     t="1000 headers ${big} ms, 125 headers ${small} ms, yardstick ${yard} ms"
