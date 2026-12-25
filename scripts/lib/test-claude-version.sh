@@ -51,6 +51,9 @@ chain_at cb claude "2.1.295 (Claude Code)" 0
 chain_at cc claude "no version" 2
 msg="$(chain_floor_message claude)"
 case "$msg" in *"cannot be read"*"claude --version"*) echo "ok - chain floor names the way out of an unreadable version" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
+case "$(chain_floor_message claude "run the same install command again")" in *"run the same install command again"*) echo "ok - chain floor takes the caller's next step" ;; *) echo "FAIL - chain floor next step (unreadable)"; fails=$((fails+1)) ;; esac
+chain_at cg claude "2.1.294 (Claude Code)" 1
+case "$(chain_floor_message claude "run the same install command again")" in *"--only clis, then run the same install command again."*) echo "ok - too-old text takes the caller's next step" ;; *) echo "FAIL - chain floor next step (old)"; fails=$((fails+1)) ;; esac
 chain_at cd codex "codex-cli 0.172.9" 1
 msg="$(chain_floor_message codex)"
 case "$msg" in *0.172.9*"$CHAIN_MIN_CODEX"*"--only clis"*) echo "ok - chain floor names both versions" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
