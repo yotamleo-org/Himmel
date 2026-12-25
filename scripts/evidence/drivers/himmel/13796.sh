@@ -3,7 +3,7 @@
 # evidence: Three optional checks look at the command first and ask whether they are switched on only when they would act: a plain ls starts no node, and what they refuse or let pass is unchanged, switched on and off (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/hooks/block-subagent-park.sh::[ "$deny" = "1" ] || exit 0::+1
-# not-shown: the time saved inside a live session, and the checks on macOS and Windows (https://man7.org)
+# not-shown: the time saved inside a live session, and the checks on macOS (https://man7.org)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
