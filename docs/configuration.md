@@ -641,6 +641,7 @@ not under an unprotected path below is protected.
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
+| `policy.FUNDED_MAX_PCT_CODEX` | yes | `scripts/lanes/funded-max-pct.mjs` | Used percent at which the Codex bank counts as spent, 1 to 100. |
 | `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
