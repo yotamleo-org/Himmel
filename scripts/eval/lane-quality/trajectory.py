@@ -356,7 +356,10 @@ def _aim(call):
     cmd = str(inp.get("command") or "")
     while LEAD_RE.match(cmd):
         cmd = cmd[LEAD_RE.match(cmd).end():]
-    words = cmd.split() or [""]
+    try:
+        words = shlex.split(cmd) or [""]
+    except ValueError:
+        words = cmd.split() or [""]
     first = os.path.basename(words[0])
     if first in AIM_RUNNERS:
         script = SCRIPT_RE.search(cmd)
