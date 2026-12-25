@@ -253,6 +253,9 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 		return Decision{}, fmt.Errorf("conflicting event identity %s", o.Event)
 	}
 	r.event = canonical
+	if payload, err = h.translate(payload); err != nil {
+		return r.failClosed("himmel: " + err.Error()), nil
+	}
 	if r.call, err = h.Normalize(payload, o.Event, canonical); err != nil {
 		return r.failClosed("himmel: refusing a malformed " + event + " payload (" + err.Error() + "); no guard can evaluate it"), nil
 	}
