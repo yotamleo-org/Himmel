@@ -20,9 +20,9 @@ fi
 export HOME="$w/hm" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_CONFIG_DIR="$w/hm" HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
 export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT CLAUDE_CODE_SESSION_ID T3_THREAD_ID HIMMEL_REPO
-printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 
-head_sha=0123456789abcdef0123456789abcdef01234567
+head_sha="$(printf '%040d' 1)"
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"headRefName\":\"feat/x\",\"headRefOid\":\"$head_sha\",\"isCrossRepository\":false,\"state\":\"OPEN\"}'" > "$w/gh"
 chmod +x "$w/gh"
 scratch="/tmp/claude-$(id -u)"
