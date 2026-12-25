@@ -263,7 +263,7 @@ rs_carry() {
     printf 'carried\n' > "$jev/noop-$1.md"
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess HIMMEL_REPO="$PWD" \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-$1.md" \
-        >/dev/null 2>"$tmp/wv.err" || [ "$2" = added ] || fail "rs_carry $1: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
+        >/dev/null 2>"$tmp/wv.err" || { [ "$2" = added ] && grep -q 'delta-class.sh classifies' "$tmp/wv.err"; } || fail "rs_carry $1: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
     jgo "$rsn"
     git update-ref refs/remotes/origin/main "$rs_oldmain"
 }

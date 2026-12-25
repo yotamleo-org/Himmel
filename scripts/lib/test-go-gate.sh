@@ -1055,6 +1055,7 @@ MOT=$(mo rev-parse HEAD)
 mo checkout -q -b topic main; mo_put topic t
 mo checkout -q main; mo merge -q --no-ff -m land topic
 mo update-ref refs/remotes/origin/main "$(mo rev-parse main)"
+mo merge-base --is-ancestor topic origin/main || fail "merge_only: the topic did not land on origin/main"
 mo checkout -q -b landed "$MOJ"; mo merge -q --no-ff -m landed topic
 MOL=$(mo rev-parse HEAD)
 mo_only() { USER_SLUG=u HOME="$PINHOME" gg12 go_merge_only "$MO" "$1" "$2"; }
