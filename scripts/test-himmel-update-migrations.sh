@@ -601,7 +601,7 @@ assert_contains 'skip drift: the drift step says hermes is left out' 'hermes is 
 if grep -Fq 'hermes-lanes' <<< "$out"; then assert_fail 'skip drift: a hermes row is still listed'; else assert_pass 'skip drift: no hermes row'; fi
 
 rm -f "$REPAIRED"
-run_update --skip drift-check
+run_update --skip hermes,drift-check
 assert_eq 'skip drift-check: full update succeeds' 0 "$rc"
 assert_contains 'skip drift-check: the drift repair still runs' 'converged pre-commit-hooks' "$out"
 assert_contains 'skip drift-check: the row says the repair ran' 'drift-check  *left out  *read-only pass of --check left out with --skip; the drift repair still ran' "$out"
