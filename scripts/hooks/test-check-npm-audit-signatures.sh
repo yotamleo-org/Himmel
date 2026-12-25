@@ -28,6 +28,9 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 SIG_SH="$SCRIPT_DIR/check-npm-audit-signatures.sh"
+# shellcheck source=scripts/lib/git-clean.sh
+. "$SCRIPT_DIR/../lib/git-clean.sh"
+git_env_scrub
 
 FAILED=0
 assert_eq() {
@@ -57,7 +60,7 @@ make_pkg() {
 }
 
 for outside in marketplace/plugins/demo plugins/demo scripts/a/b/c/d; do
-    d0=$(make_pkg '{"name":"z"}')
+    d0=$(make_pkg '{"name":"z"}') || exit 1
     mkdir -p "$d0/$outside"
     printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$d0/$outside/package.json"
     git -C "$d0" add "$outside" || exit 1
@@ -74,7 +77,7 @@ for outside in marketplace/plugins/demo plugins/demo scripts/a/b/c/d; do
     rm -rf "$d0"
 done
 
-df=$(make_pkg '{"name":"z"}')
+df=$(make_pkg '{"name":"z"}') || exit 1
 mkdir -p "$df/scripts/lanes/bench/fixtures/x"
 printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$df/scripts/lanes/bench/fixtures/x/package.json"
 git -C "$df" add scripts || exit 1
@@ -83,7 +86,7 @@ rc=0
 assert_eq "benchmark fixture package is not read (exit 0)" "0" "$rc"
 rm -rf "$df"
 
-d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}')
+d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}') || exit 1
 rc=0
 out1=$( cd "$d1" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "zero-prod-dep pkg → gate exits 0 (skip)" "0" "$rc"
@@ -96,7 +99,7 @@ else
 fi
 rm -rf "$d1"
 
-d2=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}')
+d2=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
 rc=0
 out2=$( cd "$d2" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "prod-dep pkg, no node_modules → gate blocks (exit 1)" "1" "$rc"
@@ -109,7 +112,7 @@ else
 fi
 rm -rf "$d2"
 
-d3=$(make_pkg '{"name":"b","dependencies":{"x":"1.0.0"}}' bunlock)
+d3=$(make_pkg '{"name":"b","dependencies":{"x":"1.0.0"}}' bunlock) || exit 1
 rc=0
 out3=$( cd "$d3" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "bun.lock pkg → gate exits 0 (skip)" "0" "$rc"
@@ -139,7 +142,7 @@ run_with_npm() {
     ( cd "$2" && PATH="$npm_stub:$PATH" NPM_LOG="$3" NPM_STUB_VERSION="$1" bash "$SIG_SH" ) > "$4" 2>&1 || rc=$?
 }
 
-d4=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d4=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log4=$(mktemp)
 rc=0
 ( cd "$d4" && PATH="$npm_stub:$PATH" NPM_LOG="$log4" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
@@ -148,7 +151,7 @@ assert_eq "prod-dep pkg + node_modules → gate reaches npm audit signatures" "a
 assert_eq "prod-dep pkg + node_modules → gate passes when signatures ok (exit 0)" "0" "$rc"
 rm -rf "$d4"; rm -f "$log4"
 
-d5=$(make_pkg '{"name":"o","optionalDependencies":{"fsevents":"2.3.0"}}')
+d5=$(make_pkg '{"name":"o","optionalDependencies":{"fsevents":"2.3.0"}}') || exit 1
 rc=0
 out5=$( cd "$d5" && bash "$SIG_SH" 2>&1 ) || rc=$?
 assert_eq "optionalDependencies-only pkg, no node_modules → gate blocks (exit 1, not skipped)" "1" "$rc"
@@ -161,7 +164,7 @@ else
 fi
 rm -rf "$d5"
 
-d6=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d6=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1
 run_with_npm "9.2.0" "$d6" "$log6" "$of6"
@@ -184,7 +187,7 @@ else
 fi
 rm -rf "$d6"; rm -f "$log6" "$of6"
 
-d7=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
+d7=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules) || exit 1
 log7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1
 run_with_npm "11.19.1" "$d7" "$log7" "$of7"
@@ -193,6 +196,29 @@ assert_eq "npm 11.19.1 → gate still reaches npm audit signatures" "audit signa
 rm -rf "$d7"; rm -f "$log7" "$of7"
 
 rm -rf "$npm_stub"
+
+du=$(make_pkg '{"name":"z"}') || exit 1
+mkdir -p "$du/plugins/café"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$du/plugins/café/package.json"
+git -C "$du" add plugins || exit 1
+rc=0
+( cd "$du" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "prod-dep pkg under a non-ASCII folder → gate blocks (exit 1)" "1" "$rc"
+rm -rf "$du"
+
+if [ -z "${SIG_TEST_CHILD:-}" ]; then
+    probe=$(mktemp -d "${TMPDIR:-/tmp}/cr-npmsig-probe.XXXXXX") || exit 1
+    SIG_TEST_CHILD=1 GIT_INDEX_FILE="$probe/index" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" >/dev/null 2>&1
+    assert_eq "a caller's GIT_INDEX_FILE is not written" "no" "$([ -e "$probe/index" ] && echo yes || echo no)"
+    mkdir "$probe/bin" "$probe/cwd"
+    printf '#!/bin/sh\nexit 1\n' > "$probe/bin/mktemp"
+    printf '#!/bin/sh\nexit 1\n' > "$probe/bin/git"
+    printf '#!/bin/sh\necho "$@" >> "%s/made"\n' "$probe" > "$probe/bin/mkdir"
+    chmod +x "$probe/bin/mktemp" "$probe/bin/git" "$probe/bin/mkdir"
+    ( cd "$probe/cwd" && SIG_TEST_CHILD=1 PATH="$probe/bin:$PATH" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" ) >/dev/null 2>&1
+    assert_eq "a failed fixture setup stops the suite before it makes a folder" "no" "$([ -e "$probe/made" ] && echo yes || echo no)"
+    rm -rf "$probe"
+fi
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
