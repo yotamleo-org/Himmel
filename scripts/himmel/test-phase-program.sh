@@ -133,5 +133,30 @@ check "no verb: usage" "$rc" "2"
 cmd on "$built"
 check "on without a digest: usage" "$rc" "2"
 
+mkdir -p "$tmp/cwd" "$tmp/no-mktemp" "$tmp/no-cp"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/no-mktemp/mktemp"
+chmod 755 "$tmp/no-mktemp/mktemp"
+: > "$tmp/cwd/.placed"; : > "$tmp/cwd/.live"
+write_pin "$digest"
+( cd "$tmp/cwd" && PATH="$tmp/no-mktemp:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1 ); rc=$?
+check "no new file can be made: refused" "$rc" "1"
+check "no new file can be made: the caller's folder is left alone" "$(find "$tmp/cwd" -type f | wc -l | tr -d ' ')" "2"
+check "no new file can be made: the lock is gone" "$([ -d "$HOME/.himmel/phase/.lock" ] && echo held || echo free)" "free"
+
+cmd on "$built" "$digest"
+printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+printf 'PreToolUse one x y z\n' > "$tmp/list"
+cat > "$tmp/no-cp/cp" <<NOCP
+#!/bin/sh
+case "\$*" in *"$tmp/list"*) exit 1 ;; esac
+exec "$(command -v cp)" "\$@"
+NOCP
+chmod 755 "$tmp/no-cp/cp"
+PATH="$tmp/no-cp:$PATH" bash -p "$CMD" on "$tmp/second" "$(sha_of "$tmp/second")" "$tmp/list" > /dev/null 2>&1; rc=$?
+check "the live list cannot be copied: refused" "$rc" "1"
+check "the live list cannot be copied: the placed program stays" "$(sha_of "$BIN")" "$digest"
+check "the live list cannot be copied: its record stays" "$(sed -n 's/^sha256=//p' "$RECORD")" "$digest"
+cmd off
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

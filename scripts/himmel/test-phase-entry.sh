@@ -503,6 +503,18 @@ export PROBE="$tmp/probe.sh" PROBED="$tmp/probed"
 # shellcheck disable=SC2016
 printf '%s\n' 'echo "$PATH"; command -v bash; echo "$BASH_VERSION"' > "$PROBE"
 printf '%s\n' 'require("child_process").execFileSync("bash", [process.env.PROBE], { stdio: "inherit" })' > "$tmp/probe.js"
+install_fake
+live PostToolUse one PostToolUse.one
+idx="$CLAUDE_PROJECT_DIR/scripts/himmel/phase/PostToolUse.one.json"
+rm -f "$RECORDS"/s-1.phase-check.*
+one_after() { rm -f "$CALLS" "$ARGS" "$LOG"; printf '%s' "$PAYLOAD" | FAKE=one_allow bash -p "$WRAP" PostToolUse PostToolUse.one 30 "$TODAY" > /dev/null 2>&1; sleep 0.3; }
+mv "$idx" "$tmp/idx"
+one_after
+check "no index at the first call after: today's command, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+mv "$tmp/idx" "$idx"
+one_after
+check "the index back: the program is started again" "$([ -e "$ARGS" ] && echo started)" "started"
+
 for shell in sh dash; do
     command -v "$shell" > /dev/null 2>&1 || continue
     # shellcheck disable=SC2016
