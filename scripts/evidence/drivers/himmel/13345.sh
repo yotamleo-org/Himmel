@@ -12,7 +12,7 @@ setup() { echo "setup: $1"; exit 2; }
 work="$(mktemp -d "${TMPDIR:?}/ev-13345.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
-mkdir -p "$HOME" "$work/anchor/cr" "$work/anchor/ci" "$work/repo/scripts/ci" "$work/repo/scripts/t" "$work/tmp" || setup "no demo repository"
+mkdir -p "$HOME" "$work/anchor/cr" "$work/repo/scripts/ci" "$work/repo/scripts/t" "$work/tmp" || setup "no demo repository"
 step="$ROOT/scripts/cr/pr-check-prepublish.sh"
 for f in station_runner shell_batch final_scans reuse suites; do sed -n "/^$f() {\$/,/^}\$/p" "$step"; done > "$work/step.sh"
 grep -q '^suites() {$' "$work/step.sh" || setup "the final check has no suite step"
@@ -30,9 +30,13 @@ while IFS= read -r s; do
 done < "$list"
 RUNNER
 
+demo() { git -C "$work/repo" -c user.name=demo -c user.email=demo@localhost -c commit.gpgsign=false "$@"; }
+git init -q "$work/repo" || setup "no demo git"
+printf 'scripts/t/test-scan.sh\trun\t1\n' > "$work/repo/scripts/ci/final-check-scans.txt"
+
 check() {
     echo "exit $1" > "$work/repo/scripts/t/test-scan.sh"
-    printf 'scripts/t/test-scan.sh\trun\t1\n' > "$work/anchor/ci/final-check-scans.txt"
+    demo add -A && demo commit -qm "scan $1" && tip=$(demo rev-parse HEAD) || setup "no demo commit"
     rm -rf "$work/tmp" && mkdir "$work/tmp" && : > "$work/receipts" || setup "no scratch"
     (
         cd "$work/repo" || exit 2
@@ -40,7 +44,7 @@ check() {
         . "$work/step.sh"
         offbox_batch() { :; }
         nonshell_batch() { :; }
-        anchor=$work/anchor tmp=$work/tmp cert=$work/receipts-cert common=$work branch=topic tip=demo mb=demo suite_deferred=0 suite_count=0
+        anchor=$work/anchor tmp=$work/tmp cert=$work/receipts-cert common=$work branch=topic mb=$tip suite_deferred=0 suite_count=0
         suites
     ) > "$work/out" 2>&1
 }
