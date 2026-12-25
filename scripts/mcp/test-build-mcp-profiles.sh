@@ -138,7 +138,18 @@ EOF
 NODE_OPTIONS="--require $T/cut.cjs" gen
 ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
 gen
-if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key written by a cut-off run is still updated"; else bad "a key written by a cut-off run is never updated"; fi
+if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$OURKEY" ]; then ok "a key written by a run cut off before listing it is kept"; else bad "a key written by a run cut off before listing it is overwritten"; fi
+
+fresh cutbefore
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+cat >"$T/cutbefore.cjs" <<'EOF'
+const fs = require("fs"), write = fs.writeFileSync;
+fs.writeFileSync = (f, ...a) => { if (String(f).endsWith("OBSIDIAN_API_KEY")) process.exit(9); write(f, ...a); };
+EOF
+NODE_OPTIONS="--require $T/cutbefore.cjs" gen
+mkdir -p "$D" && printf '%s' "$USERKEY" >"$D/OBSIDIAN_API_KEY"
+gen
+if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a hand-made key file after a run cut off before the write is kept"; else bad "a hand-made key file after a run cut off before the write is overwritten"; fi
 
 n=0
 for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}' '{"obsidian-vault":["../OTHER_TOKEN"]}'; do

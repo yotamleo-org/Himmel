@@ -78,12 +78,12 @@ function externalizeSecrets(key, spec) {
       continue;
     }
     mine.add(n);
-    recordWritten(key, mine);
     if (!present || readText(f) !== value) {
       fs.rmSync(f, { force: true });
       fs.writeFileSync(f, value, { mode: 0o600 });
     }
     fs.chmodSync(f, 0o600);
+    recordWritten(key, mine);
   }
   const out = { ...spec, command: "node", args: [launcher, key, spec.command, ...(spec.args || [])] };
   if (process.env.HIMMEL_MCP_SECRETS_DIR) rest.HIMMEL_MCP_SECRETS_DIR = process.env.HIMMEL_MCP_SECRETS_DIR;
