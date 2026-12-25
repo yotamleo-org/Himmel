@@ -60,7 +60,7 @@ reset() {
     rm -f "${S:?}"/*
     printf '{"models":[]}' > "$S/replay"
     printf 'ABC-1: a ticket\n' > "$S/ticket"
-    printf '7 success %s\n' "$SHA" > "$S/run-at"
+    printf '7 completed %s success\n' "$SHA" > "$S/run-at"
     map scripts/thing.sh
 }
 run() { OUT="$(bash "$W/scripts/handover/done-check.sh" "$@" ABC-1 5 2>&1)"; RC=$?; }
@@ -71,6 +71,7 @@ has "no run row reads not proven" "$OUT" "1. Run proof: WARN not proven: no run 
 lacks "no run row never reads passed" "$OUT" "passed"
 has "no chart is said" "$OUT" "no chart registered"
 has "callers and green main run" "$OUT" "2 callers of 1 changed files (scripts/caller.sh scripts/test-thing.sh); main CI green at 111111111111"
+has "the missing row is said" "$OUT" "Row: missing"
 has "no Runs line" "$OUT" 'has no "Runs:" line'
 [ "$(posts)" = 1 ] && pass "one comment" || bad "one comment (got $(posts))"
 run
@@ -82,7 +83,7 @@ reset; run --dry-run
 reset
 printf '{"models":[{"id":"lock","verdict":"CONFIRMED"}]}' > "$S/replay"
 rm "$S/run-at"
-printf '9 failure 2222222222222222222222222222222222222222\n' > "$S/run-newest"
+printf '9 completed 2222222222222222222222222222222222222222 failure\n' > "$S/run-newest"
 printf 'FAIL test-thing.sh\n' > "$S/failed-log"
 printf 'Runs: a timer\nCalled by: x.timer\n' > "$S/ticket"
 printf 'export const x = 1;\n' > "$W/scripts/jira/dist/commands/runs-gate.js"
@@ -90,7 +91,7 @@ echo missing > "$S/runs-said"
 echo disabled > "$S/timer"
 run
 has "broken chart warns" "$OUT" "2. Chart: WARN lock CONFIRMED"
-has "no run at the merge commit is said" "$OUT" "no main CI run at this commit; WARN red in main CI at 222222222222: test-thing.sh"
+has "no run at the merge commit is said" "$OUT" "no main CI run at this commit; WARN red in last finished main run at 222222222222: test-thing.sh"
 has "missing line warns" "$OUT" 'Caller: WARN the ticket says it runs'
 has "timer not enabled warns" "$OUT" "WARN x.timer is not enabled"
 
@@ -98,6 +99,10 @@ reset; rm "$W/graphify-out/graph.json"; rm "$S/replay"; run
 has "replay failure is one line" "$OUT" "2. Chart: check not done:"
 has "code map failure is one line" "$OUT" "3. Blast radius: check not done:"
 has "the other lines still come" "$OUT" "4. Caller:"
+
+reset; printf '8 in_progress %s \n' "$SHA" > "$S/run-at"
+printf '9 completed 2222222222222222222222222222222222222222 success\n' > "$S/run-newest"; run
+has "a running main CI is said, never green" "$OUT" "main CI running at this commit; last finished main run green at 222222222222"
 
 reset; map scripts/other.sh; run
 has "a file the map does not know is said" "$OUT" "3. Blast radius: the code map does not know the 1 changed code files"

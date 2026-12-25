@@ -105,27 +105,30 @@ print("\n".join(sorted(c for c in callers - files if c and not c.endswith(".md")
     [ "$unknown" -eq 0 ] || printf '; %s changed files not in the code map' "$unknown"
     [ -n "$suites" ] || { printf '; no suite among the callers'; return 0; }
 
-    run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --commit "$sha" --status completed --limit 1 --json databaseId,conclusion,headSha --jq '.[] | "\(.databaseId) \(.conclusion) \(.headSha)"' 2>/dev/null)" # swallow-ok: no run is said as check not done
-    if [ -z "$run" ]; then
-        where="; no main CI run at this commit"
-        run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --status completed --limit 1 --json databaseId,conclusion,headSha --jq '.[] | "\(.databaseId) \(.conclusion) \(.headSha)"' 2>/dev/null)" # swallow-ok: no run is said as check not done
+    local state label="main CI" fields='"\(.databaseId) \(.status) \(.headSha) \(.conclusion)"'
+    run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --commit "$sha" --limit 5 --json databaseId,status,conclusion,headSha --jq "(map(select(.status == \"completed\"))[0] // .[0] // empty) | $fields" 2>/dev/null)" # swallow-ok: no run is said as no run at this commit
+    read -r run state run_sha concl <<<"$run"
+    if [ "$state" != completed ]; then
+        if [ -n "$state" ]; then where="; main CI running at this commit"; else where="; no main CI run at this commit"; fi
+        label="last finished main run"
+        run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --status completed --limit 1 --json databaseId,status,conclusion,headSha --jq ".[] | $fields" 2>/dev/null)" # swallow-ok: no run is said as check not done
+        read -r run state run_sha concl <<<"$run"
     fi
-    if [ -z "$run" ]; then printf '; check not done: no finished main CI run could be read'; return 0; fi
-    read -r run concl run_sha <<<"$run"
     printf '%s' "$where"
+    if [ -z "$run" ]; then printf '; check not done: no finished main CI run could be read'; return 0; fi
     if [ "$concl" = success ]; then
-        printf '; main CI green at %s' "${run_sha:0:12}"
+        printf '; %s green at %s' "$label" "${run_sha:0:12}"
         return 0
     fi
     if ! log="$(cd "$root" && bounded 10 gh run view "$run" --log-failed 2>/dev/null)" || [ -z "$log" ]; then # swallow-ok: an unread log is said
-        printf '; WARN main CI %s at %s, its failed log could not be read' "$concl" "${run_sha:0:12}"
+        printf '; WARN %s %s at %s, its failed log could not be read' "$label" "$concl" "${run_sha:0:12}"
         return 0
     fi
     while IFS= read -r s; do
         case "$log" in *"$s"*) red+=" $s" ;; esac
     done <<<"$suites"
-    if [ -n "$red" ]; then printf '; WARN red in main CI at %s:%s' "${run_sha:0:12}" "$red"
-    else printf '; WARN main CI %s at %s, none of these suites is named in its failed log' "$concl" "${run_sha:0:12}"; fi
+    if [ -n "$red" ]; then printf '; WARN red in %s at %s:%s' "$label" "${run_sha:0:12}" "$red"
+    else printf '; WARN %s %s at %s, none of these suites is named in its failed log' "$label" "$concl" "${run_sha:0:12}"; fi
 }
 
 caller_line() {
@@ -162,5 +165,6 @@ post "$head_line
 1. $run_line
 2. $(chart_line)
 3. $(blast_line)
-4. $(caller_line)"
+4. $(caller_line)
+Row: missing, there is no rows table on main yet"
 exit 0
