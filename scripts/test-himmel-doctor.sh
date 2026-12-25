@@ -742,6 +742,32 @@ else
 fi
 rm -rf "$t"
 
+echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c8.XXXXXX")" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
+if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
+    && grepq "$out" 'bash scripts/upstreams/drift-fix-cadence.sh arm --force'; then
+    pass "C8 -> WARN (stale drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --no-color 2>&1)"
+if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
+    && ! grepq "$out" 'WARN C8-cadence'; then
+    pass "C8 -> OK (current drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+rm -rf "$t"
+
 echo "== C8: pipeline-only current runner -> OK, no false nudges =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/pipeline"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$CADENCE_VER" > "$t/pipeline/pipeline-harvest.sh"

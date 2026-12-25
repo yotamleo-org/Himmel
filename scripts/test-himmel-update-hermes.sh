@@ -660,6 +660,7 @@ unset PS_STUB_FAIL
 expect_restarts "process list unreadable -> no restart" 0
 check "unreadable process list is named in the pending step" "pending: hermes-gateway restart NOT done.*could not read the process list" "$out"
 
+export DRIFTFIX_BAT_DIR="$tmp/drift-none"
 
 out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" \
   GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
@@ -745,7 +746,7 @@ uh=$(USERPROFILE='' HOME="$tmp/fake-home" cadence_user_home)
 if [ "$uh" = "$tmp/fake-home" ]; then echo "ok: cadence_user_home falls back to HOME"; else echo "FAIL: cadence_user_home got '$uh'"; fail=1; fi
 
 rr="$tmp/rearm-root"; mkdir -p "$rr/scripts/luna" "$rr/scripts/cleanup" "$rr/scripts/upstreams" "$rr/scripts/graphify"
-for s in luna/pipeline-cadence luna/graphmap-cadence luna/qmd-cadence upstreams/upstream-watch-cadence graphify/graph-choices-cadence cleanup/steering-cull-cadence; do
+for s in luna/pipeline-cadence luna/graphmap-cadence luna/qmd-cadence upstreams/upstream-watch-cadence graphify/graph-choices-cadence cleanup/steering-cull-cadence upstreams/drift-fix-cadence; do
   printf '#!/usr/bin/env bash\necho "%s $* [$#]" >> "%s/arm.log"\necho "stub ARMED"\n' "$s" "$rr" > "$rr/scripts/$s.sh"
 done
 mkdir -p "$tmp/rr-pipeline" "$tmp/rr-graphmap-absent" "$tmp/rr-qmd-absent"
@@ -828,6 +829,27 @@ out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="
   STEERING_CULL_CRONTAB="$tmp/rr-cronstub/crontab" report_cadence_stale apply 2>&1)
 check "steering-cull with an unreadable runner falls back to the nudge" "steering-cull-cadence runners are STALE" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: unreadable steering-cull runner is not armed blind"; else echo "FAIL: steering-cull armed without its proposal dir"; fail=1; fi
+
+mkdir -p "$tmp/rr-drift"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n    /bin/claude --model opus do\\ it < /dev/null\n' > "$tmp/rr-drift/drift-fix.sh"
+printf '#!/bin/sh\ncat <<EOT\n15 06 * * * /x/d.sh # HIMMEL-DriftFix\n09 08 * * * /x/r.sh # HIMMEL-ForkResync\nEOT\n' > "$tmp/rr-crons/crontab-drift"; chmod +x "$tmp/rr-crons/crontab-drift"
+drift_env() { HIMMEL_REARM_ROOT="$rr" PIPELINE_BAT_DIR="$tmp/rr-none" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" \
+  DRIFTFIX_BAT_DIR="$tmp/rr-drift" DRIFTFIX_CRONTAB="$tmp/rr-crons/crontab-drift" "$@"; }
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale check 2>&1)
+check "stale drift-fix cadence is named" "drift-fix-cadence runners are STALE" "$out"
+check "stale drift-fix cadence gets a re-arm hint" "bash scripts/upstreams/drift-fix-cadence.sh arm --force" "$out"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "drift-fix re-armed with its own times and model" "upstreams/drift-fix-cadence arm --force --time 06:15 --resync-time 08:09 --model opus" "$(cat "$rr/arm.log")"
+printf '#!/bin/sh\necho "15 06 * * * /x/d.sh # HIMMEL-DriftFix"\n' > "$tmp/rr-crons/crontab-drift"
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "drift-fix with one entry missing falls back to the nudge" "drift-fix-cadence runners are STALE" "$out"
+if [ ! -s "$rr/arm.log" ]; then echo "ok: half-read drift-fix is not re-armed"; else echo "FAIL: drift-fix re-armed without both times"; cat "$rr/arm.log"; fail=1; fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$CADENCE_RUNNER_FORMAT_VERSION" > "$tmp/rr-drift/drift-fix.sh"
+out=$(drift_env report_cadence_stale check 2>&1)
+if [ -z "$out" ]; then echo "ok: current drift-fix cadence → silent"; else echo "FAIL: current drift-fix cadence wrongly nudged"; printf '%s\n' "$out"; fail=1; fi
 
 bareP="$tmp/bareP/NousResearch/hermes-agent.git"
 mkdir -p "$bareP"; git init -q --bare "$bareP"
