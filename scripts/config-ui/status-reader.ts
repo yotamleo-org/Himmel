@@ -34,7 +34,7 @@ type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
 const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|srv|Volumes))`;
-const QUOTED = String.raw`(?<=^"|[^\p{L}\d\\]")${ROOT}/(?:[^"\\\n]|\\[^\n])*(?=")|(?<=^\x60|[^\p{L}\d\\]\x60)${ROOT}/(?:[^\x60\\\n]|\\[^\n])*(?=\x60)|(?<=^'|[^\p{L}\d\\]')${ROOT}/(?:[^'\\\n]|\\[^\n]|(?<=[\p{L}\d])'(?=[\p{L}\d]))*(?='(?![\p{L}\d]))`;
+const QUOTED = String.raw`(?<=^"|[^\p{L}\d\\]")${ROOT}/(?:[^"\\\n]|\\[^\n])*(?=")|(?<=^\\"|[^\\]\\")${ROOT}/(?:[^"\\\n]|\\[^"\n])*(?=\\")|(?<=^\x60|[^\p{L}\d\\]\x60)${ROOT}/(?:[^\x60\\\n]|\\[^\n])*(?=\x60)|(?<=^\\\x60|[^\\]\\\x60)${ROOT}/(?:[^\x60\\\n]|\\[^\x60\n])*(?=\\\x60)|(?<=^'|[^\p{L}\d\\]')${ROOT}/(?:[^'\\\n]|\\[^\n]|(?<=[\p{L}\d])'(?=[\p{L}\d]))*(?='(?![\p{L}\d]))|(?<=^\\'|[^\\]\\')${ROOT}/(?:[^'\\\n]|\\[^'\n]|(?<=[\p{L}\d])'(?=[\p{L}\d]))*(?=\\')`;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const SPACE = String.raw`(?<!\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
 const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
