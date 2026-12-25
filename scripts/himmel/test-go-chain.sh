@@ -124,13 +124,37 @@ reads() {
   [ "$got" = "$prog" ]
 }
 if reads; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
+wraps_before_call() {
+  local n
+  n=$(jq '[(.hooks.PreToolUse, .hooks.PermissionRequest) | .[]?.hooks[]?.command // "" | select(contains("phase-entry.sh"))] | length' "$1") || return 0
+  [ "$n" != 0 ]
+}
+pin_form() {
+  local h='[0-9a-f]{64}'
+  sed -n 1p "$1" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
+    sed -n 2p "$1" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
+    ! sed 1,2d "$1" | grep -qvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$"
+}
+pin_row() {
+  if wraps_before_call "$2"; then check_pin "$1" "$HERE/phase-entry.sh"; return; fi
+  pin_form "$1" && return 0
+  echo "the pin file is not in the written form; generate it again with go-phase.mjs --pin-out"
+  return 1
+}
 if [ ! -e "$PIN" ]; then
   ok "no pin file yet: nothing to compare"
-elif said=$(check_pin "$PIN" "$HERE/phase-entry.sh"); then
-  ok "the pin file is what the generator makes"
+elif said=$(pin_row "$PIN" "$LIVE"); then
+  ok "the pin file passes against the project's table"
 else
   bad "$said"
 fi
+jq '(.hooks[][].hooks[] | select(has("command")) | .command) = "true"' "$STORED" > "$TMP/unwrapped.json"
+jq '.hooks.PostToolUse[0].hooks[0].command = "sh scripts/himmel/phase-entry.sh"' "$TMP/unwrapped.json" > "$TMP/after.json"
+printf 'PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=short\n' "$prog" > "$TMP/pin.broken"
+if pin_row "$TMP/pin.expected" "$STORED" >/dev/null; then bad "a stale pin file passes a table that wraps an entry before a call"; else ok "a stale pin file is refused when the table wraps an entry before a call"; fi
+if pin_row "$TMP/pin.expected" "$TMP/unwrapped.json" >/dev/null; then ok "a stale pin file passes while the table wraps nothing"; else bad "a stale pin file is refused while the table wraps nothing"; fi
+if pin_row "$TMP/pin.expected" "$TMP/after.json" >/dev/null; then ok "a stale pin file passes while only an entry after a call is wrapped"; else bad "a stale pin file is refused while only an entry after a call is wrapped"; fi
+if pin_row "$TMP/pin.broken" "$TMP/unwrapped.json" >/dev/null; then bad "a malformed pin file passes"; else ok "a malformed pin file is refused"; fi
 
 told() {
   local name=$1 check=$2 p=$TMP/left h=$TMP/left-home
