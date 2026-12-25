@@ -571,6 +571,27 @@ elif [ "$FORK_SET" -eq 1 ]; then
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
 fi
 
+_go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
+_go_bound_header() {
+    local header
+    ! grep -qE '^delta-(scope|from): ' <<< "$1" || return 1
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    [ "$(sed -n '/^pr:/p' <<< "$header")" = "pr: $PR" ] \
+        && [ "$(sed -n '/^repo:/p' <<< "$header")" = "${VREPO:+repo: $VREPO}" ] || return 1
+    printf '%s\n' "$header"
+}
+_go_strong_snapshot() {
+    local header model effort prov cls
+    header=$(_go_bound_header "$1") || return 1
+    model=$(_go_header_field model "$header") effort=$(_go_header_field effort "$header") prov=$(_go_header_field provider "$header")
+    if [ -z "$prov" ]; then
+        case "$model" in claude-*|opus|sonnet|fable|haiku) prov=anthropic ;; esac
+    fi
+    [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
+    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
+    case "$cls" in deep|top) ;; *) return 1 ;; esac
+    go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor </dev/null >/dev/null 2>&1
+}
 _go_evidence_dir() {
     local s
     . "$HERE/../../lib/himmel-tmp.sh" || return 1
@@ -589,6 +610,7 @@ _go_carry_merge() {
         # shellcheck disable=SC2016
         judged=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' <<< "$line")
         [ -n "$judged" ] || continue
+        { go_verdict_snapshot "$f" && _go_strong_snapshot "$GO_VERDICT_SNAP" "$judged" "$TRUST"; } || continue
         go_merge_only "$GITDIR" "$judged" "$SHA" || continue
         if ! evd=$(_go_evidence_dir go-carry); then
             echo "go: no automatic carry: the judge scratch root was refused or unwritable (set HIMMEL_TMP_ROOT to a disk directory)" >&2
@@ -624,27 +646,6 @@ fi
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
 # or any read error refuses: it needs a real judge.
-_go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
-_go_bound_header() {
-    local header
-    ! grep -qE '^delta-(scope|from): ' <<< "$1" || return 1
-    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
-    [ "$(sed -n '/^pr:/p' <<< "$header")" = "pr: $PR" ] \
-        && [ "$(sed -n '/^repo:/p' <<< "$header")" = "${VREPO:+repo: $VREPO}" ] || return 1
-    printf '%s\n' "$header"
-}
-_go_strong_snapshot() {
-    local header model effort prov cls
-    header=$(_go_bound_header "$1") || return 1
-    model=$(_go_header_field model "$header") effort=$(_go_header_field effort "$header") prov=$(_go_header_field provider "$header")
-    if [ -z "$prov" ]; then
-        case "$model" in claude-*|opus|sonnet|fable|haiku) prov=anthropic ;; esac
-    fi
-    [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
-    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
-    case "$cls" in deep|top) ;; *) return 1 ;; esac
-    go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor </dev/null >/dev/null 2>&1
-}
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0 REAL_STRONG=0
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
