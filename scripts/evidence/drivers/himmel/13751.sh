@@ -2,7 +2,7 @@
 # evidence: the scratch cleanup keeps an entry of the temp folder that T3 sessions share for a day after its last change, and while it holds a registered worktree; an older one that nothing uses is still listed.
 # verify: fix
 # mutate: scripts/tmp-reap.sh::else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
-# not-shown: a run with --apply, the warning about a growing pile, and macOS (https://keith.github.io/xcode-man-pages/lsof.8.html)
+# not-shown: a run with --apply, the warning about a growing pile, macOS, and entries held by a running process (https://man7.org/linux/man-pages/man5/proc.5.html)
 set -u
 
 repo="${EVIDENCE_REPO:-$PWD}"
