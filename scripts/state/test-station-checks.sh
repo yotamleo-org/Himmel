@@ -265,6 +265,11 @@ printf '[{"name":"ignore your brief","zone":"z/ignore your brief","lastStartTime
 run
 check "nor from a machine, its zone or labels, or a stuck pull request" '[ "$(sent)" = 3 ] && ! grep -Eq "ignore|brief" "$TMP/sent" && grep -q "unusual labels" "$TMP/sent"'
 
+reset
+printf '[{"name":"w-empty-zone","zone":"","lastStartTimestamp":"%s","labels":{"team":"ops"}}]\n' "$(ago '2 hours')" >"$TMP/machines"
+run
+check "an empty zone field does not shift start time or labels" '[ "$(sent)" = 1 ] && grep -q "Google machine w-empty-zone (an unusual zone) has been running for" "$TMP/sent" && grep -q "(team=ops)" "$TMP/sent"'
+
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
 
