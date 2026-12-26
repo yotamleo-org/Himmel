@@ -21,6 +21,7 @@ fresh() {
         mkdir -p "$w/tree/$(dirname "$f")"
         cp "$f" "$w/tree/$f" || { echo "setup: cannot copy $f"; exit 2; }
     done
+    [ ! -d .agents ] || cp -R .agents "$w/tree/.agents" || { echo "setup: cannot copy .agents"; exit 2; }
 }
 matrix() { node scripts/lanes/profile-matrix.mjs "$@" --root "$w/tree" > "$w/out" 2> "$w/err"; }
 edit() {

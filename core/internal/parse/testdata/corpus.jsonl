@@ -1,0 +1,147 @@
+{"id":"mp-A1","src":"echo hooks; jq -r '.hooks | to_entries[] | .value | length' .claude/settings.json | wc -l; echo done"}
+{"id":"mp-A1k","src":"echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done"}
+{"id":"mp-A2","src":"cd /scratch/memory && cat MEMORY.md a.md b.md | cut -c1-1500; ls /scratch/specs/designs | tail; ls -d /scratch/specs/*/"}
+{"id":"mp-A3","src":"wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l"}
+{"id":"mp-A4","src":"J=\"node scripts/jira/dist/index.js list --limit 6 --jql\"; for q in 'status = \"To Do\"' 'labels = core'; do $J \"project = HIMMEL AND $q\"; done"}
+{"id":"mp-A5","src":"cd /scratch/audit && sed -i \"s#a#b#\" data.py && grep -c x data.py"}
+{"id":"mp-A6","src":"python3 -c \"v={'title': 'x'*99}\nif len(v['title'])>90: print(v['title'][:20])\""}
+{"id":"mp-A7","src":"cd /scratch/audit && cat > fix.py <<'EOF'\nprint(1)\nEOF\npython3 fix.py"}
+{"id":"mp-A8","src":"sed -n '/settings.json/p' /scratch/docs/permissions.md | grep -c 'settings.json'"}
+{"id":"mp-D9","src":"claude --version 2>/dev/null; for f in guard-identical-denied-retry read-clamp; do echo \"=== $f\"; awk 'NR>1 && /^#/ {print; n++} n>=22 {exit} NR>60 {exit}' scripts/hooks/$f.sh | cut -c1-200; done"}
+{"id":"mp-D10","src":"git grep -n -- \"--settings\\b\\|--settings \\\"\" scripts/handover/*.sh scripts/lanes/*.sh scripts/lib/*.sh 2>/dev/null | grep -v \"^.*test-\" | head -8; git grep -n \"bus_root\\|BUS_ROOT=\" scripts/hooks/guard-bus-store.sh | head -3; git grep -n \"INBOX\\|rundir\\|RUNDIR\" scripts/hooks/guard-relay-writes.sh | head -4"}
+{"id":"mp-D11","src":"cd /worktree; grep -n 'settings.json' scripts/hooks/CLAUDE.md | head -5"}
+{"id":"mp-D12","src":"W=/worktree; git -C $W grep -ln 'MUST_RUN_CHAIN_MEMBERS' -- scripts/hooks"}
+{"id":"mp-R9024","src":"cd /scratch/d; ls launch-N1*.sh 2>/dev/null; cat $(ls -t launch-N1*.sh | head -1) | head -25; ls /scratch/repo/scripts/hooks/ | grep -i 'pr-check-literal'"}
+{"id":"mp-E13","src":"cat > /scratch/x.py <<'EOF'\nP='/primary/.claude/logs/hook-runs.jsonl'\nprint(P)\nEOF"}
+{"id":"mp-E14","src":"cd scripts/hooks && for g in block-git-stash block-read-secrets; do grep -c jq $g.sh; done"}
+{"id":"mp-C-jira","src":"node scripts/jira/dist/index.js create --type Task --summary probe --description-file /dev/stdin <<'EOF'\nbody\nEOF"}
+{"id":"mp-C-quiet","src":"sh scripts/hooks/test-read-clamp.sh"}
+{"id":"mp-C-jira-var","src":"J=scripts/jira/dist/index.js; for s in a b; do node $J create --type Task --summary \"$s\"; done"}
+{"id":"mp-C-jira-z","src":"X=$(node scripts/ji${Z}ra/dist/index.js create --type Task --summary probe)"}
+{"id":"mp-K1","src":"awk '{print > \".claude/settings.json\"}' f"}
+{"id":"mp-K2","src":"sed -n 'w .claude/settings.json' f"}
+{"id":"mp-K3","src":"cat f | python3 -c \"open('.claude/settings.json','w').write('x')\""}
+{"id":"mp-K4","src":"cat $(bash scripts/cr/pr-check-context.sh)"}
+{"id":"mp-K5","src":"node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head"}
+{"id":"mp-K6","src":"bash scripts/handover/chief-kit/chief-target.sh register x"}
+{"id":"mp-K7","src":"cat /scratch/.env"}
+{"id":"mp-K8","src":"cat /scratch/himmel/bus/log/x"}
+{"id":"mp-K9","src":"grep x f | xargs rm -rf /scratch/d"}
+{"id":"mp-K10","src":"cat f >&.claude/settings.json"}
+{"id":"mp-N1a","src":"mkdir -p /scratch/x && cd /scratch/audit && cp agg.py fp.py /scratch/x/"}
+{"id":"mp-N1b","src":"python3 -c 'print(2**10)'"}
+{"id":"mp-N1c","src":"rm -rf ~/himmel_tmp/tkt-1/sub"}
+{"id":"mp-N1d","src":"echo hi > ~/.t3/worktrees/x/a.txt"}
+{"id":"mp-N1f","src":"rm -rf ~"}
+{"id":"mp-N1g","src":"rm -rf ~/himmel_tmp/../Documents"}
+{"id":"mp-N1h","src":"echo hi > /primary/zz.txt"}
+{"id":"mp-R12438a","src":"grep -n \"chief-target.sh register\" scripts/hooks/guard-chief-ctl-role.sh"}
+{"id":"mp-R12438b","src":"grep -rn \"chief.sh new\" scripts | head -5"}
+{"id":"mp-R12438c","src":"sed -n '/chief-ctl.sh halt/p' scripts/hooks/guard-chief-ctl-role.sh"}
+{"id":"mp-R12438d","src":"grep -n \"chief-target.sh register\" scripts/hooks/guard-chief-ctl-role.sh | sh"}
+{"id":"cp-allow-7075-cd-grep","src":"cd docs && grep -n scripts/cr/write-verdicts.sh a.md\n"}
+{"id":"cp-allow-7075-for-grep","src":"for f in scripts/cr/write-verdicts.sh scripts/cr/review-round.sh; do grep -c anchor $f; done\n"}
+{"id":"cp-allow-7075-git-glob-log","src":"git log --oneline -- scripts/cr/*.sh\n"}
+{"id":"cp-allow-7075-git-show-rev","src":"git show origin/main:scripts/cr/write-verdicts.sh | head -5\n"}
+{"id":"cp-allow-7075-heredoc-grep","src":"grep -c bash <<'EOF'\nbash scripts/cr/write-verdicts.sh\nEOF\n"}
+{"id":"cp-allow-7075-procsub-cat","src":"cat <(git log --oneline -- scripts/cr/write-verdicts.sh)\n"}
+{"id":"cp-allow-7075-procsub-grep","src":"grep -c anchor <(git show HEAD:scripts/cr/write-verdicts.sh)\n"}
+{"id":"cp-allow-7075-timeout-grep","src":"timeout 30 grep -rn scripts/cr/write-verdicts.sh docs\n"}
+{"id":"cp-allow-7075-var-grep","src":"D=/tmp/x.md; grep -n scripts/cr/write-verdicts.sh $D\n"}
+{"id":"cp-allow-asmain-python-c-execv","src":"python3 -c \"from os import execv; execv('/bin/bash', ['bash', 'scripts/cr/write-verdicts.sh', 'aggregate'])\"\n"}
+{"id":"cp-allow-asmain-python-heredoc-dslash-execv","src":"python3 - <<'EOF'\nfrom os import execv\nexecv('/bin/bash', ['bash', 'scripts/cr//write-verdicts.sh', 'aggregate'])\nEOF\n"}
+{"id":"cp-allow-asmain-python-heredoc-execv","src":"python3 - <<'EOF'\nfrom os import execv\nexecv('/bin/bash', ['bash', 'scripts/cr/write-verdicts.sh', 'aggregate'])\nEOF\n"}
+{"id":"cp-allow-asmain-python-text-dslash-execv","src":"python3 -c \"from os import execv; execv('/bin/bash', ['bash', 'scripts/cr//write-verdicts.sh', 'aggregate'])\"\n"}
+{"id":"cp-allow-fp-commit-message","src":"git commit -m \"fix: [ACME-1] tighten scripts/cr/write-verdicts.sh parsing\" -m \"and scripts/handover/chief-kit/go.sh\"\n"}
+{"id":"cp-allow-fp-echo-compound","src":"echo \"next: scripts/cr/clear-cr-marker.sh\" && git status --short\n"}
+{"id":"cp-allow-fp-git-grep","src":"git grep -n \"cr/ledger-append\" -- scripts docs | head -20\n"}
+{"id":"cp-allow-fp-git-show-scratch","src":"git show HEAD:scripts/cr/write-verdicts.sh > .himmel-scratch/wv.sh\n"}
+{"id":"cp-allow-fp-python-argv-dslash","src":"python3 -c \"import sys; print(open(sys.argv[1]).read()[:100])\" docs//internals/./enforcement.md\n"}
+{"id":"cp-allow-fp-python-cd-docs","src":"cd docs && python3 -c \"print(1)\"\n"}
+{"id":"cp-allow-fp-python-glob-argv","src":"python3 lint.py scripts/*.sh\n"}
+{"id":"cp-allow-fp-python-heredoc","src":"python3 - <<'EOF'\nimport json\nprint(open('docs/a.md').read()[:100])\nEOF\n"}
+{"id":"cp-allow-fp-python-pipe-gostem","src":"cat tools/go.sh | python3 x.py\n"}
+{"id":"cp-allow-fp-sed-read","src":"sed -n '1,80p' scripts/cr/pr-check-context.sh && echo ---\n"}
+{"id":"cp-allow-gate-cd-and","src":"cd scripts && bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" impacted-suites\n"}
+{"id":"cp-allow-gate-compound","src":"git fetch -q origin && bash \"${HIMMEL_REPO}/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check 12\n"}
+{"id":"cp-allow-gate-help-head","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" write-verdicts --help | head -20\n"}
+{"id":"cp-allow-gate-redirect","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" clear-cr-marker 2>&1\n"}
+{"id":"cp-allow-gate-var-arg","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" ledger-append --pr \"$PR\" --round 1\n"}
+{"id":"cp-deny-7075-bound-bisect-verb","src":"v=run; git bisect $v scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-bound-config-key","src":"k=core.pager=bash; git -c $k grep -O pattern -- scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-bound-for-opt-cluster","src":"for o in n Obash; do git grep -$o pattern -- scripts/cr/write-verdicts.sh; done\n"}
+{"id":"cp-deny-7075-bound-opt-cluster","src":"opt=Obash; git grep -$opt pattern -- scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-bound-redirect-out-zsh","src":"s=log >/nonexistent/dir/out; git $s rebase -x bash main -- scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-bound-redirect-zsh","src":"qq=log </nonexistent/in; git -C $qq log rebase -x 'bash scripts/cr/pr-check.sh' HEAD~1\n"}
+{"id":"cp-deny-7075-bound-subcommand","src":"s=rebase; git $s -x bash main -- scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-bound-zsh-assign-expansion","src":"Y=a; echo \"${Y::=-Obash}\"; git grep $Y x scripts/cr/pr-check-context.sh\n"}
+{"id":"cp-deny-7075-cd-run","src":"cd scripts && bash cr/impacted-suites.sh\n"}
+{"id":"cp-deny-7075-for-run","src":"for path in /tmp/p7130; do bash scripts/handover/chief-kit/append-results.sh $D \"scripts/cr/*\"; done\n"}
+{"id":"cp-deny-7075-glob-pipe-bash","src":"grep x scripts/cr/* | bash\n"}
+{"id":"cp-deny-7075-heredoc-write","src":"cat > /tmp/r7130.sh <<'EOF'\nbash scripts/cr/write-verdicts.sh $D\nEOF\n"}
+{"id":"cp-deny-7075-procsub-run","src":"cat <(bash scripts/cr/write-verdicts.sh) *\n"}
+{"id":"cp-deny-7075-rg-pre-script","src":"rg --pre=scripts/cr/write-verdicts.sh x docs\n"}
+{"id":"cp-deny-7075-timeout-run","src":"timeout 9 bash scripts/cr/write-verdicts.sh\n"}
+{"id":"cp-deny-7075-unbound-git-show","src":"git show $SHA:scripts/cr/write-verdicts.sh | head -20\n"}
+{"id":"cp-deny-7075-var-run","src":"D=x; bash scripts/cr/write-verdicts.sh $D \"*\"\n"}
+{"id":"cp-deny-catch-anchor-mismatch","src":"bash scripts/cr/ledger-append.sh --pr 12\n"}
+{"id":"cp-deny-catch-fresh-bytes","src":"echo 'exit 0' > scripts/cr/review-round.sh && bash scripts/cr/review-round.sh\n"}
+{"id":"cp-deny-catch-go-tail","src":"bash scripts/handover/chief-kit/go.sh 12 0123456789abcdef0123456789abcdef01234567 | tail -3\n"}
+{"id":"cp-deny-catch-orphan-tail","src":"bash scripts/cr/orphan-check.sh 12 | tail -5\n"}
+{"id":"cp-deny-catch-rc-masked","src":"bash scripts/cr/write-verdicts.sh --from-file .himmel-scratch/v.txt || true\n"}
+{"id":"cp-deny-direct-cd-and","src":"cd scripts && bash cr/impacted-suites.sh\n"}
+{"id":"cp-deny-gate-closed-stdout-pipe","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check 1>&- | cat\n"}
+{"id":"cp-deny-gate-later-separator","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check && echo ok; echo done\n"}
+{"id":"cp-deny-gate-relative-dirty","src":"bash scripts/handover/chief-kit/himmel-gate.sh orphan-check 12\n"}
+{"id":"cp-deny-gate-repoint-export","src":"export HIMMEL_REPO=/tmp/planted; bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check 12\n"}
+{"id":"cp-deny-gate-repoint-prefix","src":"HIMMEL_REPO=. bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check 12\n"}
+{"id":"cp-deny-gate-stdout-to-stderr-pipe","src":"bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\" orphan-check 1>&2 | cat\n"}
+{"id":"cp-deny-git-read-format-payload","src":"git log -1 --format=bash%x20scripts%x2fcr%x2fpr-check-context%x2esh%x20%7C%7C%20true > /tmp/f\n"}
+{"id":"cp-deny-python-argv-dotseg-execv","src":"python3 -c \"from os import execv; import sys; execv('/bin/bash', ['bash', sys.argv[1], 'aggregate'])\" scripts/cr/./write-verdicts.sh\n"}
+{"id":"cp-deny-python-argv-dslash-execv","src":"python3 -c \"from os import execv; import sys; execv('/bin/bash', ['bash', sys.argv[1], 'aggregate'])\" scripts/cr//write-verdicts.sh\n"}
+{"id":"cp-deny-python-argv-quotesplit-execv","src":"python3 -c \"from os import execv; import sys; execv('/bin/bash', ['bash', sys.argv[1], 'aggregate'])\" scripts/c\"\"r/write-verdicts.sh\n"}
+{"id":"cp-deny-python-cd-assign-execv","src":"cd scripts/cr && python3 -c \"p='write-verdicts.sh'; from os import execv; execv('/bin/bash',['bash',p,'aggregate'])\"\n"}
+{"id":"cp-deny-python-cd-basename-execv","src":"cd scripts/cr && python3 -c \"from os import execv; import sys; execv('/bin/bash', ['bash', sys.argv[1], 'aggregate'])\" write-verdicts.sh\n"}
+{"id":"cp-deny-python-concat-execv","src":"python3 -c \"p='scripts/c'+'r/write-verdicts.sh'; from os import execv; execv('/bin/bash',['bash',p,'aggregate'])\"\n"}
+{"id":"cp-deny-python-env-split-upload-pack","src":"python3 -c \"from os import execv; import sys; execv('/usr/bin/env', sys.argv[1:])\" env -S git --upload-pack=y fetch origin\n"}
+{"id":"cp-deny-python-find-glob-pipe","src":"find . -name '*.sh' | python3 count.py\n"}
+{"id":"cp-deny-python-heredoc-reads-gate","src":"python3 - <<'EOF'\nimport json\nprint(open('scripts/cr/known-findings.sh').read()[:100])\nEOF\n"}
+{"id":"cp-deny-python-pipe-quotesplit-execv","src":"echo scripts/c\"\"r/write-verdicts.sh | python3 -c \"from os import execv; import sys; execv('/bin/bash', ['bash', sys.stdin.read().strip(), 'aggregate'])\"\n"}
+{"id":"cp-deny-python-script-env-split-upload-pack","src":"python3 x.py env -S git --upload-pack=y fetch origin\n"}
+{"id":"cp-deny-write-then-run","src":"echo 'bash scripts/cr/orphan-check.sh' > .himmel-scratch/f.sh; bash .himmel-scratch/f.sh\n"}
+{"id":"x-redir-dup","src":"echo hi > out.txt 2>&1"}
+{"id":"x-hdoc-quoted","src":"cat <<'EOF' | grep x\n$HOME is literal; rm -rf /\nEOF"}
+{"id":"x-hdoc-subst","src":"cat <<EOF\n$(whoami) runs\nEOF"}
+{"id":"x-hdoc-escaped","src":"cat <<EOF\nprice \\$5 and \\`tick\\`\nEOF"}
+{"id":"x-assigns","src":"a=1 b=\"two\" env | sort >> log 2>/dev/null"}
+{"id":"x-quotes","src":"\"ec\"'ho' \\e\\s\\c \"a\\$b\\\"c\" 'q\\x' $'ansi' \"\\n\\\\\""}
+{"id":"x-compound","src":"cd /tmp && { ls; pwd; } || (echo fail; exit 1)"}
+{"id":"x-for","src":"for f in a b c; do cat \"$f\"; done"}
+{"id":"x-if","src":"if [ -f x ]; then rm x; elif true; then :; else echo no; fi"}
+{"id":"x-case","src":"case $x in a) echo a;; *) echo other;; esac"}
+{"id":"x-while","src":"while read -r l; do echo \"$l\"; done < input.txt"}
+{"id":"x-git-log","src":"git log --format='%H %s' -- \"path with space\" | head -n 5"}
+{"id":"x-cmdsubst","src":"x=$(cat secrets.txt) && echo \"$x\""}
+{"id":"x-procsubst","src":"diff <(sort a) <(sort b)"}
+{"id":"x-fds","src":"exec 3>&1 4<input; echo hi >&3"}
+{"id":"x-hdoc-tab","src":"cat <<-TAB\n\tindented\n\tTAB"}
+{"id":"x-continuation","src":"echo \"line\ncontinued\" \\\n  next"}
+{"id":"x-func","src":"f() { echo body; }; f"}
+{"id":"x-test","src":"[[ -n $x && $y == z* ]] && echo yes"}
+{"id":"x-time","src":"time ls -la"}
+{"id":"x-negate","src":"! grep -q foo bar"}
+{"id":"x-glob-brace","src":"echo {a,b,c}.txt ~/x ~user/y *.go"}
+{"id":"x-decl","src":"declare -x FOO=bar; export A=1 B"}
+{"id":"x-arith","src":"echo $((1 + 2)) ${var:-default} ${#arr[@]}"}
+{"id":"x-backtick","src":"echo `date` \"in $(pwd)\""}
+{"id":"x-herestring","src":"grep x <<< \"$var\" > /dev/null"}
+{"id":"x-two-hdocs","src":"cat <<A <<'B'\none\nA\ntwo $x\nB"}
+{"id":"x-varfd","src":"exec {fd}>out; echo hi >&$fd"}
+{"id":"x-bg","src":"sleep 5 & wait"}
+{"id":"x-pipe-all","src":"make 2>&1 |& tee log"}
+{"id":"x-env-prefix","src":"FOO=bar BAZ= bash -c 'echo $FOO'"}
+{"id":"x-utf8","src":"echo 'héllo wörld' → ok > ñ.txt"}
+{"id":"x-err-unterminated","src":"echo \"unterminated"}
+{"id":"x-err-bad-if","src":"if then fi"}
+{"id":"x-empty","src":""}
+{"id": "eof-heredoc", "src": "cat <<EOF\nbody\nEOF"}

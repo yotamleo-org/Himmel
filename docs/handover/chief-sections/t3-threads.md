@@ -179,6 +179,11 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
   `t3` READY is escalated by auto-go, never merged).
+- **When `t3_thread_send` fails, fall back through the policy.** When the MCP call was refused (401) or never
+  reached the server, run `bash scripts/t3/t3-send.sh --mcp-fallback none --caller chief --harness <your harness id>
+  <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7
+  means stop; do not repeat the send without the flag
+  ([rules](../../internals/t3-tool-call-rules.md#escalation-policy)).
 - **Ownership follows the live chief.** One chief binds path B at a time. The owner is
   the chief whose queue lock is held; when it is released or gone, the next chief to run
   a scan takes over by itself and prints `OWNER-TAKEN`. A manifest that descends from the
@@ -312,24 +317,47 @@ with no fresh schedule (event-only) has no automatic recovery during a quiet per
 wake ends before its checkpoint stays unconsumed until the next relay or your explicit recovery request runs
 the replay comparison above.
 
-#### A finished top-level T3 thread does not wake its launcher
+#### Waking the launcher of a top-level T3 thread
 
-A worker that a chief or coordinator opens with a top-level T3 launch can end its turn without waking the
-launcher. T3's completion wake goes to the parent of a real `delegate_task` child. A top-level launch is not a
-child, so its turn end wakes no one, and the result waits until someone looks. Baseline on T3 server 0.1.13, 2026-11-28, in a
-disposable project with no schedule or peers:
+A thread opened with `t3_thread_launch` wakes its launcher at its end only when the launch sets
+`notifyOnCompletion: true`. Without it the thread ends in silence. The wake is a notice with the thread's link and
+how it ended, also when it failed; it carries no result. T3 sends it once. Seen live on T3 `0.1.18-nightly.20261223.6701`,
+2026-12-24:
 
-| Row | Setup | Seen | Result |
-|---|---|---|---|
-| `test-launch-turn-end-wake` | An idle launcher opens a top-level worker that answers one marker line and ends without sending | 0 launcher runs in the 120 s after the worker's turn end | RED |
-| `test-delegate-completion-control` | A chief-role parent runs `delegate_task` with a child that answers one marker line | 1 parent run, quoting the child's line, within 120 s | pass |
+| Start | What the starter gets |
+|---|---|
+| `t3_thread_launch` with `notifyOnCompletion: true` | a notice: ended, with the link |
+| `t3_thread_launch` without it | nothing (watched for 11 minutes) |
+| `delegate_task` | a notice with the child's last answer |
 
-- **Until T3 ships the wake, keep the fallback.** Every brief and relay to a top-level worker ends with "report
-  to the launching thread with `t3_thread_send`, never end silently". The coordinator checks each live worker
-  thread on every wake, and its capped `freshSession: true` sweep stays on. A threadless tracking row, such as
-  a pending adoption row, counts for neither the empty-work test nor the thread checks.
-- **T3 owns the fix.** The requirement goes to T3 in
-  [discussion #15148](https://github.com/pingdotgg/t3code/discussions/15148): an enrolled launcher gets a
-  queued, fresh wake carrying the run's final line on every turn boundary, with replay and a blocker when it is
-  not acknowledged. Adopting it on a supported pin, and retiring the fallback for proven routes, waits on that
-  pin and its live proof; recording this baseline removes no fallback.
+- **Set `notifyOnCompletion: true` on every top-level launch whose result you wait for.**
+- **The brief, and every later message with work for that thread, still ends with "report to the launching thread with
+  `t3_thread_send`, never end silently".** The notice comes once, holds no result, and can be lost.
+- **Wait for the notice or the report; do not read the thread to see whether it is done.** The coordinator's capped
+  `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless
+  tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.
+- A message to a delegated child before its first report replaces that report:
+  [`t3-tool-call-rules.md`](../../internals/t3-tool-call-rules.md#messages-to-a-working-thread).
+
+Not shown: a launcher or a launched thread on a provider other than Claude.
+
+#### A fresh start in the same thread
+
+`t3_thread_send` to the own thread with `freshContext: true` ends the session's memory and keeps the thread. T3 waits
+for the running turn to end, then a new session reads the message. Seen live on the same T3 version, 2026-12-24, with a
+Claude chief that had one running child, in a thread of 11 items and in one of 221:
+
+| Question | Seen |
+|---|---|
+| Does the new session know the old conversation? | no, only the message |
+| Does a message sent behind it arrive? | yes, in the new session |
+| Where does the running child's report go? | to the same thread, into the new session |
+| Is the thread still the registered chief? | yes. The guard accepts the new session and refuses the old one |
+| How long does the change take? | about half a second after the turn's end |
+
+After a handover into a **new** thread the same child's report goes to the old thread, and the new one gets nothing.
+
+- The register entry needs no new registration, and a second one for the same thread is refused. Its generation number
+  and its handover file stay those of the first registration.
+- This describes what T3 does. How a chief hands over is unchanged: [`handing-over.md`](handing-over.md).
+- Not shown: other providers, several children at once, a T3 restart during the change.

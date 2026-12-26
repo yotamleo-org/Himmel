@@ -56,6 +56,25 @@ T3's `link_issue` resolves its own issue links and does not resolve a Jira brows
 for Jira: name the ticket key in the thread title and brief, and use the Jira plugin
 (`scripts/jira/dist/index.js`) for anything on the ticket.
 
+## Messages to a working thread
+
+- **A `delegate_task` child that has not reported yet:** a message joins the running task. The task ends with the
+  child's last answer, so its first report never reaches you, and the send returns no `taskId`. Wait for the
+  report before you send more work. If the message can't wait, ask in it for one final answer that covers both.
+  Seen with Claude and Codex children; other providers were not tried.
+- **A child that has reported:** the send returns a `taskId`, and its answer comes as a notice of its own.
+- **When the message is read:** without a `mode`, a working thread reads it within the turn (`delivery: steered`).
+  If another message has been waiting there for more than five minutes, or one of yours still waits, it is
+  `queued` until the turn ends. For something urgent use `mode: "steer"`: it is read at once, before those that wait.
+
+## Reading a thread
+
+- Never read a thread only to see whether it is done. A `delegate_task` child wakes you, and so does a launched
+  thread with `notifyOnCompletion: true`. For the state alone use `t3_thread_list`.
+- When you read a thread again, ask only for what is new: pass the `nextPosition` of your last read as
+  `afterPosition`.
+- Every read carries the thread's own data and its last runs. Pass `runLimit: 1` unless you need the older runs.
+
 ## Coordinator schedules and wakes
 
 A T3 coordinator runs as short fresh sessions that read a state file, act, checkpoint and end
@@ -187,6 +206,13 @@ request), `writeState`, `stepsTaken`. The dispatcher fills caller, thread, harne
 context, never from a worker's say-so.
 Before widening a thread the dispatcher runs `node scripts/lanes/route.mjs escalate <request.json>`: it prints the decision and exits 0 for
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
+
+**Caller.** `scripts/t3/t3-send.sh --mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]
+<threadId> <msg-file>` asks the evaluator before it sends: `auto_escalate` sends, `ask` exits 8, and `fail_closed` (or
+an evaluator that cannot run) exits 7, both with nothing sent. A missing caller or harness is a `fail_closed`. A send
+with no `--mcp-fallback` is not an escalation and is not checked, and the values are the caller's own word, so this
+records and limits a chief's fallback; it does not stop a session that omits the flag. No script asks the evaluator
+for a `mode-step-up` or a `model-ladder` step yet.
 
 **Ledger.** Every decision appends (best effort: a refusal is returned even when the row cannot be written, but a Tier B step is not) `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
 `~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
