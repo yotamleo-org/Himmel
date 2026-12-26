@@ -150,6 +150,33 @@ else
     bad "the packed file differs from the plain one"
 fi
 
+echo "a write error at the last flush publishes nothing"
+mkdir -p "$TMP/full-disk"
+cat > "$TMP/full-disk/sitecustomize.py" <<'PY'
+import builtins, errno, io, os
+real_open = builtins.open
+class Full(io.FileIO):
+    def write(self, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+def opener(file, mode="r", *args, **kwargs):
+    if mode == "wb" and str(file).endswith("/" + os.environ.get("FULL_FILE", "graph.json")):
+        return io.BufferedWriter(Full(file, "w"))
+    return real_open(file, mode, *args, **kwargs)
+builtins.open = opener
+PY
+FLUSH_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "flush"}\n' "$SEED_SHA" > "$SRC/graph.json"
+PYTHONPATH="$TMP/full-disk" run_publish
+check_eq "a failed flush is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal says the graph was not written" "graph.json could not be written without blanks" "$PUB_OUT"
+check_eq "a failed flush leaves the published graph" "$FLUSH_TIP" "$(tip)"
+for full in graph.json.gz graph.json.sha256; do
+    FULL_FILE="$full" PYTHONPATH="$TMP/full-disk" run_publish
+    check_eq "a failed flush of $full is refused rc 2" 2 "$PUB_RC"
+    check_has "$full: the refusal says the graph was not packed" "graph.json could not be packed" "$PUB_OUT"
+    check_eq "a failed flush of $full leaves the published graph" "$FLUSH_TIP" "$(tip)"
+done
+
 echo "the size limit and the warning, set low"
 SIZE_TIP="$(tip)"
 SIZE_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
@@ -160,6 +187,7 @@ check_eq "a packed graph above the limit is refused rc 2" 2 "$PUB_RC"
 check_has "the refusal names the file and the rule" "file=graph.json.gz rule=size-limit" "$PUB_OUT"
 check_has "the refusal names the limit" "above the limit of 1000 bytes" "$PUB_OUT"
 check_has "the refusal raises an alert" "fail graph-channel-publish" "$(alerts)"
+check_has "the alert names the file and the limit" "is above the limit of 1000 bytes" "$(alerts)"
 check_eq "a refused graph leaves the published one" "$SIZE_TIP" "$(tip)"
 check_eq "a refused graph is not pushed" "$SIZE_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
 GRAPH_CHANNEL_SIZE_WARN=1000 run_publish
@@ -169,6 +197,9 @@ if [ "$(tip)" != "$SIZE_TIP" ]; then ok "the warned graph is on the branch"; els
 GRAPH_CHANNEL_SIZE_LIMIT="$(published | wc -c | tr -d ' ')" run_publish
 check_eq "a graph exactly at the limit is not refused" 0 "$PUB_RC"
 check_has "a graph exactly at the limit stays published plain" " graph.json " "$(on_branch)"
+AT_SIZE="$(published | wc -c | tr -d ' ')"
+GRAPH_CHANNEL_SIZE_WARN="$AT_SIZE" run_publish
+check_has "a graph exactly at the warning size warns" "WARNING graph.json is $AT_SIZE bytes" "$PUB_OUT"
 PLAIN_LIMIT="$(($(published | wc -c) - 1))"
 GRAPH_CHANNEL_SIZE_LIMIT="$PLAIN_LIMIT" run_publish
 check_eq "a plain graph above the limit publishes rc 0" 0 "$PUB_RC"
@@ -179,6 +210,7 @@ run_publish
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
 SAME_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+check_eq "the six publishes that changed the branch were pushed and logged" 6"$SAME_PUSHES"
 : > "$TMP/alerts.log"
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"

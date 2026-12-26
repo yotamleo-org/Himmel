@@ -62,7 +62,8 @@ printf '%s\n' "$BAC" > "$STAGE/built_at_commit" || refuse 5 "could not write bui
 python3 -c 'import json,sys
 raw = open(sys.argv[1], "rb").read()
 body = json.dumps(json.loads(raw), ensure_ascii=raw.isascii(), separators=(",", ":")).encode("utf-8")
-open(sys.argv[1], "wb").write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
+with open(sys.argv[1], "wb") as out:
+    out.write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
     || refuse 2 "graph.json could not be written without blanks"
 
 for f in $FILES built_at_commit; do
@@ -98,9 +99,11 @@ out = io.BytesIO()
 with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=out, mtime=0) as z:
     z.write(raw)
 body = out.getvalue()
-open(packed, "wb").write(body)
+with open(packed, "wb") as fh:
+    fh.write(body)
 lines = "%s  graph.json.gz\n%s  graph.json\n" % (hashlib.sha256(body).hexdigest(), hashlib.sha256(raw).hexdigest())
-open(sums, "wb").write(lines.encode("ascii"))' "$STAGE/graph.json" "$STAGE/graph.json.gz" "$STAGE/graph.json.sha256" \
+with open(sums, "wb") as fh:
+    fh.write(lines.encode("ascii"))' "$STAGE/graph.json" "$STAGE/graph.json.gz" "$STAGE/graph.json.sha256" \
     || refuse 2 "graph.json could not be packed"
 
 PLAIN=graph.json

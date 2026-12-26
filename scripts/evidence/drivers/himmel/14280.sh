@@ -11,6 +11,7 @@ repo=$PWD
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
 bad=0
+unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
 
 git init --quiet --bare "$w/origin.git" && git init --quiet "$w/co" || exit 2
 mkdir -p "$w/src" || exit 2
