@@ -7,7 +7,8 @@ anchor=$HIMMEL_REPO/scripts
 # shellcheck disable=SC1091
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-prepublish.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # shellcheck disable=SC1091
-. "$anchor/lib/review-default-base.sh" || exit 2
+{ . "$anchor/lib/review-default-base.sh" && . "$anchor/lib/tests-github.sh"; } || exit 2
+tests_github=0 gh_yes=""
 # shellcheck disable=SC1091
 . "$anchor/lib/git-clean.sh" || exit 2
 git_env_scrub
@@ -453,15 +454,28 @@ documented_commands() {
 documented_result() {
     if [ "$1" = 0 ]; then docs_status=0; pass documented-commands; else fail documented-commands "broken command" "update the documentation"; fi
 }
+github_runs() {
+    local rc=0
+    case "${1##*/}" in
+        test-*.sh) bash "$HIMMEL_REPO/scripts/handover/suite-coverage.sh" --root "$PWD" "$1" > "$tmp/asked" < /dev/null && grep -Fq -- "$1: runs in PR CI" "$tmp/asked" ;;
+        *)
+            echo "SUITE $1 = SKIP left to github" > "$tmp/ask" || return 1
+            bash "$impact" --check "$mb..$tip" --from-file "$tmp/ask" > "$tmp/asked" 2>&1 < /dev/null || rc=$?
+            [ "$rc" -le 1 ] && ! grep -Fq -- "SKIP NOT ACCEPTED $1 (" "$tmp/asked" ;;
+    esac
+}
 away_jobs() {
-    awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" &&
-        awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
-            "$tmp/station" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
+    local suite reason
+    awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" || return 1
+    while IFS=$'\t' read -r suite reason; do
+        if grep -Fxq -- "$suite" "$tmp/local" && ! grep -Fxq -- "$suite" "$tmp/passed" && github_runs "$suite"; then
+            printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/left" || return 1
+        fi
+    done < "$tmp/station"
+    awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
+        "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
     if [ "$fast_place" = wanted ]; then
-        if awk '$1=="LOCAL-FAST" {print $2}' "$tmp/plan" | grep -Fxf <(cut -f 1 "$tmp/station") > "$tmp/fast-station"; then
-            [ "$trial" = 0 ] || { suites_why="a trial runs no fast suite here"; order=none; return 1; }
-            fast_place=here
-        elif [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
+        if [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
             awk -F '\t' 'NF==6 && ($2=="unrun" || $2=="timeout") {open=1} END {exit open}' "$record"; then
             fast_place=before
         else
@@ -471,10 +485,10 @@ away_jobs() {
     [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs"
 }
 away_red() {
-    local suite=$1 reason=$2
+    local suite=$1 reason=$2 log
     echo "suite failed at $place: $suite${reason:+ ($reason)}"
     case "$suite" in
-        *.sh) awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/away/logs/batch.log" ;;
+        *.sh) for log in "$tmp"/away/logs/batch.log "$tmp"/away/logs/daily.log; do [ ! -f "$log" ] || awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
         *) cat "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
     esac
 }
@@ -491,7 +505,7 @@ away() {
         4)
             [ "$trial" = 0 ] || { suites_why="a fenced path, so there is nothing to try"; order=none; return 1; }
             order="" here_reason="fenced path"
-            : > "$tmp/station"
+            : > "$tmp/station" && : > "$tmp/left" || return 1
             [ "$fast_place" = "" ] || fast_place=here
             if [ "$docs_status" = sent ]; then
                 rc=0
@@ -579,25 +593,28 @@ ran_rows() {
         FILENAME==ARGV[5] {skipped[$1]=$2; next}
         FILENAME==ARGV[6] {ci[$0]; next}
         FILENAME==ARGV[7] {station[$1]=$2; next}
+        FILENAME==ARGV[8] {left[$1]; next}
         function ran(place, reason) {print "ran " place " " $0 (reason=="" ? "" : " " reason)}
-        function here() {ran("here", $0 in station ? station[$0] : why!="" ? why : "a fast suite of this change has a station row")}
         $0 in before {ran("before", before[$0]); next}
-        $0 in passed {if ($0 in where) ran(where[$0]); else here(); next}
+        $0 in passed {if ($0 in where) ran(where[$0], station[$0]); else ran("here", why); next}
         $0 in quick {
             if (quick[$0]!="pass") ran("github", quick[$0])
             else if (fast=="before") ran("before", tip)
-            else if (fast=="here") here()
-            else ran(fast)
+            else if (fast=="here") ran("here", why)
+            else ran(fast, station[$0])
             next
         }
         $0 in skipped {ran("skip", skipped[$0]); next}
-        $0 in ci {ran("github")}' \
-        "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/impacted" || return 1
+        $0 in ci || $0 in left {ran("github", station[$0])}' \
+        "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/left" "$tmp/impacted" || return 1
     if [ "$docs_status" = skip ]; then echo "ran skip documented-commands no-docs-skills-hooks"
     elif [ -n "$here_reason" ]; then echo "ran here documented-commands $here_reason"
     else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
+    ran_last
+}
+ran_last() {
     echo "ran here shellcheck it never leaves this computer"
-    echo "ran here evidence $(if [ "$evidence_status" = skip ]; then echo "none was run"; else echo "it never leaves this computer"; fi)"
+    if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
 }
 
 suites() {
@@ -608,14 +625,14 @@ suites() {
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
-    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
         away || bad=1
         [ "$fast_place" != wanted ] || order=none
         [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
-        [ -z "$order" ] || { awk -F '\t' 'FILENAME==ARGV[1] {here[$1]; next} $0 in here' "$tmp/station" "$tmp/local" > "$tmp/stay" && cp "$tmp/stay" "$tmp/local"; } || return 1
+        [ -z "$order" ] || : > "$tmp/local" || return 1
     fi
     [ "$trial" = 0 ] || record=$common/$store/.fast/$tip.tsv
     case "$fast_place" in
@@ -638,12 +655,14 @@ suites() {
         FILENAME==ARGV[3] {passed[$0];next}
         FILENAME==ARGV[4] {skipped[$1]=$2;next}
         FILENAME==ARGV[5] {ci[$0];next}
+        FILENAME==ARGV[6] {left[$1]=$2;next}
         $0 in failed {next}
         $0 in passed {print "SUITE " $0 " = PASS"; next}
         $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
         $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
+        $0 in left {print "SUITE " $0 " = SKIP left to github, a ruled skip with its run and sum is owed: " left[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
-        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1
+        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/left" "$tmp/impacted" > "$tmp/verdicts" || return 1
     if [ "$trial" = 1 ]; then
         bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --into "$common/$store/.fast" || bad=1
     else
@@ -669,6 +688,7 @@ evidence_key() {
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
+    if [ "$tests_github" = 1 ] || [ -n "$way" ]; then return; fi
     evidence_sandbox "$key"
 }
 evidence_sandbox() {
@@ -725,6 +745,150 @@ finish() {
     exit 1
 }
 
+scan_range() {
+    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
+    local -a drop=()
+    mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
+    out=$(git rev-list --min-parents=3 "$mb..$tip") || { fail secret-scan "the commits of the range cannot be read" "check the range"; return; }
+    if [ -n "$out" ]; then
+        fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*}" "make it again as merges of two branches each"
+        return
+    fi
+    if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
+        tar -xf - -C "$main" && git init -q "$scan" && git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"; }; then
+        fail secret-scan "the scan cannot be set up" "check that main holds the two scanners"
+        return
+    fi
+    while IFS= read -r -d '' f; do
+        out=$(git ls-tree "$tip" -- ":(literal)$f") || { fail secret-scan "cannot read $f" "check the range"; return; }
+        case "$out" in 160000*) continue ;; esac
+        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then fail secret-scan "cannot copy $f" "check the range"; return; fi
+    done < "$tmp/heads"
+    while IFS= read -r p; do
+        case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
+    done < "$main/.leak-classes-ignore"
+    if ! { cp "$main/.leak-classes-ignore" "$scan/.leak-classes-ignore" &&
+        { echo "title of the change" && cat "$tmp/title"; } > "$scan/$texts/title" &&
+        { echo "text of the change" && cat "$tmp/body"; } > "$scan/$texts/body" &&
+        { echo "messages in the range" && git log --format=%B "$mb..$tip"; } > "$scan/$texts/messages" &&
+        git -c core.quotePath=false log --no-color --full-history -p --text --no-textconv --no-ext-diff --no-renames --diff-merges=remerge --format= "$mb..$tip" \
+            -- . ${drop[@]+"${drop[@]}"} > "$tmp/patches" &&
+        { echo "lines added in the range" && LC_ALL=C tr -d '\000' < "$tmp/patches" |
+            awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}'; } > "$scan/$texts/added" &&
+        git -C "$scan" add -f -A && git -C "$scan" ls-files -z > "$tmp/scanned"; }; then
+        fail secret-scan "the texts of the range cannot be collected" "check the range"
+        return
+    fi
+    while IFS= read -r -d '' f; do
+        out=$(cd "$scan" && bash "$main/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$main/.gitleaks.toml" "$f") ||
+            { fail secret-scan "$f: $out" "remove it from every commit of the branch"; return; }
+    done < "$tmp/scanned"
+    pass secret-scan
+    if (cd "$scan" && xargs -0 bash "$main/scripts/guardrails/leak-classes.sh" --files < "$tmp/scanned"); then
+        pass leak-scan
+    else
+        fail leak-scan "a finding, or the scan did not run" "remove it from the files and texts of the branch"
+    fi
+}
+suites_github() {
+    local impact=$anchor/cr/impacted-suites.sh
+    local log=$cert.suites rc=0
+    : > "$tmp/where" && : > "$tmp/ruled" && : > "$tmp/impacted" || return 1
+    suites_github_row > "$tmp/row" 2>&1 || rc=$?
+    cat "$tmp/row"
+    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
+    [ "$rc" != 0 ] || return 0
+    awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row
+}
+suites_github_row() {
+    awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github --ci-rest-into "$tmp/impacted"
+}
+left_out_answers() {
+    local log=$cert.suites cert=$cert file
+    local -a logs=()
+    record_file cr-prepublish-google
+    away_log=$cert
+    for file in "$log" "$away_log"; do [ ! -e "$file" ] || logs+=("$file"); done
+    : > "$tmp/red" || return 1
+    awk -v tip="$tip" -v away="$away_log" -v red="$tmp/red" '
+        FILENAME==ARGV[1] {left[$0]; next}
+        $1!=tip || !($2 in left) {next}
+        $3!="0" {failed[$2]}
+        FILENAME==away && NF==4 {code[$2]=$3; at[$2]=$4}
+        END {
+            for (s in failed) print s > red
+            for (s in code) if (code[s]=="0") print s "\t" at[s]
+        }' "$tmp/left-out" ${logs[@]+"${logs[@]}"} > "$tmp/where" &&
+        awk -F '\t' 'FILENAME==ARGV[1] {passed[$1]; next} !($0 in passed)' "$tmp/where" "$tmp/left-out" > "$tmp/unpassed" &&
+        tests_github_skips "$base" "$mb" "$tip" "$branch" "$tmp/unpassed" "$tmp/red" "$tmp"
+}
+ruled_in_text() {
+    local suite bad=0
+    while IFS=$'\t' read -r suite _; do
+        grep -Fxq -- "Ruled skip: $suite" "$tmp/body" || { echo "the text of the pull request lacks this line: Ruled skip: $suite"; bad=1; }
+    done < "$tmp/ruled"
+    [ "$bad" = 1 ] || return 0
+    suites_why="the text of the pull request does not name a ruled skip" suites_fix="add the lines named above and rerun check"
+    return 1
+}
+suites_left_out() {
+    local order suite why bad=0 rc=0
+    suites_why="what counts for the suites GitHub leaves out cannot be read" suites_fix="read the error above and rerun check"
+    bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" || return 1
+    left_out_answers && ruled_in_text || return 1
+    [ -s "$tmp/open" ] || return 0
+    cut -f 1 "$tmp/open" > "$tmp/local" || return 1
+    awk 'FILENAME==ARGV[1] {left[$0]; next} $1=="LOCAL-FAST" && $2 in left {hit=1} END {exit !hit}' "$tmp/local" "$tmp/plan" || rc=$?
+    case "$rc" in 0 | 1) ;; *) suites_why="the fast class cannot be read"; return 1 ;; esac
+    order=$(bash "$anchor/cr/pr-check-offbox.sh" left-out)
+    if [ "$order" != boat ]; then
+        order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
+        case "$order" in google | boat-google) ;; *) order="" ;; esac
+    fi
+    if [ "$rc" = 0 ]; then
+        suites_why="GitHub leaves out a suite of the fast class" suites_fix="run check without --tests"
+    elif [ -z "$order" ]; then
+        suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="run check without --tests"
+    else
+        suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
+        awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next} !($1 in skipped) {print $1}' \
+            "$tmp/reasons" "$tmp/open" > "$tmp/local" || return 1
+        away || bad=1
+        [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
+        left_out_answers && ruled_in_text || return 1
+    fi
+    while IFS=$'\t' read -r suite why; do
+        echo "left out by GitHub, no pass from a test machine: $suite (no ruled skip: $why)"
+        bad=1
+    done < "$tmp/open"
+    return "$bad"
+}
+ran_rows_github() {
+    awk -F '\t' '
+        FILENAME==ARGV[1] {at[$1]=$2; next}
+        FILENAME==ARGV[2] {ruled[$1]="ruled skip, decision " $2 ", " $3; next}
+        $0 in ruled {print "ran skip " $0 " " ruled[$0]; next}
+        {print "ran " ($0 in at ? at[$0] : "github") " " $0}' "$tmp/where" "$tmp/ruled" "$tmp/impacted" || return 1
+    echo "ran skip documented-commands left to github"
+    ran_last
+}
+check_github() {
+    local step
+    if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
+    docs_status=skip
+    suites_why="the suite row was not recorded" suites_fix="read the refusal above"
+    scan_range
+    [ "$failed" = 0 ] || finish
+    for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
+    if suites_github; then return; fi
+    if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
+        defer suites "$suites_why" "$suites_fix"
+    else
+        fail suites "$suites_why" "$suites_fix"
+    fi
+}
 check() {
     local title="" body=""
     local docs_status=0 evidence_status=skip suite_count=0
@@ -733,6 +897,7 @@ check() {
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
+            --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
             --trial) case "$2" in google|boat-google) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google or boat-google" ;; esac ;;
             --google-hostkey) hostkey=(--google-hostkey "$2") ;;
             --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
@@ -742,9 +907,10 @@ check() {
     done
     [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
     [ "$trial" = 1 ] || [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey goes only with --trial"
+    [ "$((trial + tests_github))" -lt 2 ] || die "--trial and --tests do not go together"
     if [ "$trial" = 1 ]; then
         echo "TRIAL $order: this check counts for nothing"
-    else
+    elif [ "$tests_github" = 0 ]; then
         order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
         case "$order" in google|boat-google) ;; *) order="" ;; esac
     fi
@@ -769,10 +935,29 @@ check() {
     else
         fail body "invalid PR" "correct the title and body"
     fi
+    if [ "$tests_github" = 1 ]; then
+        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "run check without --tests"
+        [ "$failed" = 0 ] || finish
+    fi
     evidence_decide
     ranges cheap
     [ "$failed" = 0 ] || finish
-    if [ "$trial" = 1 ]; then skip evidence trial; else evidence_steps; fi
+    if [ "$tests_github" = 1 ]; then
+        check_github
+        ranges slow
+        review
+        if [ "$failed" = 0 ]; then
+            clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
+            write_certificate
+        fi
+        finish
+    fi
+    if [ "$trial" = 1 ]; then skip evidence trial
+    elif [ -z "$way" ]; then evidence_steps
+    elif [ -s "$tmp/ev-required" ]; then
+        evidence_status=owed
+        skip evidence "owed: the recording is asked for before the merge"
+    fi
     [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
@@ -800,6 +985,7 @@ check() {
     skip coderabbit github-app
     ranges slow
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
+    install_recipe
     if [ "$failed" = 0 ]; then
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
@@ -808,6 +994,11 @@ check() {
 }
 
 note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
+install_recipe() {
+    local line
+    line=$(bash "$anchor/vm/try-install.sh" --check "$mb" "$tip") || line="cannot tell whether this head was tried"
+    [ -z "$line" ] || note install-recipe "$line"
+}
 replay_run() {
     local rc=0
     ns_sig=""
@@ -887,9 +1078,10 @@ record_file() {
     [ ! -L "$cert" ] && [ ! -d "$cert" ] || die "unsafe certificate"
 }
 write_certificate() {
-    local t b p form='v 2'
+    local t b p form='v 2' ran=0
     : > "$tmp/ran"
     if [ -n "$way" ]; then form='v 3'; ran_rows > "$tmp/ran" || die "cannot name where the tests ran"; fi
+    if [ "$tests_github" = 1 ]; then form='v 3' ran=github; ran_rows_github > "$tmp/ran" || die "cannot name where the tests run"; fi
     if [ "$trial" = 1 ]; then form="TRIAL $way"; fi
     # shellcheck disable=SC1091
     . "$anchor/lib/sha256-bin.sh" || exit 2
@@ -898,15 +1090,49 @@ write_certificate() {
     p=$(sha256_hex "$tmp/proofs") || die "cannot hash inputs"
     umask 077
     if ! { printf '%s\n' "$form" "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
-        'step range-gates 0' "step documented-commands $docs_status" "step suites 0 $suite_count" \
+        'step range-gates 0' "step documented-commands $docs_status" "step suites $ran $suite_count" \
         'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' && cat "$tmp/ran"; } | atomic_write "$cert"; then
         die "cannot save certificate"
     fi
 }
 
 refuse() { echo "REFUSED $1"; failed=1; }
+left_out_refused() {
+    local dir=$tmp/main-ci top suite place words why rc=0
+    local -a names=()
+    if ! { mkdir "$dir" && git archive "$base" scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$dir" && [ -r "$dir/scripts/ci/suite-tiers.tsv" ] &&
+        top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands"' "$cert" > "$tmp/rows"; }; then
+        refuse "tests-github: main's suite coverage or suite tiers are unreadable"
+        return
+    fi
+    while read -r _ _ suite _; do case "${suite##*/}" in test-*.sh) names+=("$suite") ;; esac; done < "$tmp/rows"
+    if ! { : > "$tmp/coverage" && awk '$2!="github" {print $3}' "$tmp/rows" > "$tmp/left-out"; }; then refuse "tests-github: the certificate cannot be read"; return; fi
+    if [ "${#names[@]}" -gt 0 ]; then
+        bash "$dir/scripts/handover/suite-coverage.sh" --root "$top" "${names[@]}" > "$tmp/coverage" < /dev/null || rc=$?
+        case "$rc" in 0 | 3) ;; *) refuse "tests-github: main's suite coverage gave no answer"; return ;; esac
+    fi
+    if ! { awk -F '\t' '$2=="daily" || $2=="quarantine" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" > "$tmp/nightly" && sed -n 's/: runs in PR CI.*$//p' "$tmp/coverage" > "$tmp/covered" &&
+        awk 'FILENAME==ARGV[1] {nightly[$0]; next} !($0 in nightly)' "$tmp/nightly" "$tmp/covered" > "$tmp/at-github"; }; then
+        refuse "tests-github: main's suite tiers or its suite coverage cannot be read"
+        return
+    fi
+    if [ -s "$tmp/left-out" ] && ! left_out_answers; then refuse "tests-github: what counts for the suites GitHub leaves out cannot be read"; return; fi
+    while read -r _ place suite words; do
+        case "$place" in
+            github)
+                case "${suite##*/}" in test-*.sh) ;; *) continue ;; esac
+                grep -Fxq -- "$suite" "$tmp/at-github" || refuse "tests-github: GitHub leaves out $suite" ;;
+            skip)
+                if ! awk -F '\t' -v s="$suite" -v w="$words" '$1==s && index(w, "ruled skip, decision " $2 ", ")==1 {hit=1} END {exit !hit}' "$tmp/ruled"; then
+                    why=$(awk -F '\t' -v s="$suite" '$1==s {print $2}' "$tmp/open")
+                    refuse "tests-github: $suite has no ruled skip${why:+: $why}"
+                fi ;;
+            *) grep -Fxq -- "$suite"$'\t'"$place" "$tmp/where" || refuse "tests-github: $suite has no pass from $place at this version in the record of the last check" ;;
+        esac
+    done < "$tmp/rows"
+}
 verify() {
-    local requested="" record_only=0 cert_head title="" body="" want_t want_b
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -924,6 +1150,10 @@ verify() {
     record_path
     if [ ! -f "$cert" ]; then refuse missing-certificate; exit 1; fi
     [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] || die "branch is not checked out"
+    if [[ "$(sed -n '8p' "$cert")" == "step suites github "* ]]; then
+        by_github=1
+        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || refuse "tests-github: $gh_yes"
+    fi
     if ! awk '
         NR==1 && $0=="v 1" {v=1; next}
         NR==1 && $0=="v 2" {v=2; next}
@@ -933,23 +1163,30 @@ verify() {
         NR==4 && /^base [0-9a-f]+$/ && length==45 {next}
         NR==5 && /^inputs [0-9a-f]+ [0-9a-f]+ ([0-9a-f]+|-)$/ && length($2)==64 && length($3)==64 && (length($4)==64 || $4=="-") {next}
         NR==6 && $0=="step range-gates 0" {next}
-        NR==7 && /^step documented-commands (0|skip)$/ {next}
+        NR==7 && /^step documented-commands (0|skip)$/ {docs=$3; next}
         NR==8 && /^step suites 0 [0-9]+$/ {suites=$4; next}
+        NR==8 && v==3 && /^step suites github [0-9]+$/ {github=1; suites=$4; next}
         NR==9 && v==1 && /^step coderabbit (0|skip)$/ {next}
         NR==9 && v>=2 && $0=="step coderabbit app" {next}
-        NR==10 && /^step evidence (0|skip)$/ {next}
+        NR==10 && v<3 && /^step evidence (0|skip)$/ {next}
+        NR==10 && v==3 && /^step evidence (owed|skip)$/ {owed=($3=="owed"); next}
         NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
-        NR>12 && v==3 && /^ran (google|boat|here|github|skip|before) [^ ]+( .+)?$/ && !($3 in ran) {
+        NR>12 && v==3 && /^ran (google|boat|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
             ran[$3]=$2
-            if (($2=="here" || $2=="skip") && NF<4) bad=1
+            if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
+            if ($2=="owed" && $3!="evidence") bad=1
+            if (github && $3=="documented-commands" && $2!="skip") bad=1
+            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $2!="github" && $2!="boat" && $2!="google" &&
+                !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
             if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
             next
         }
         {bad=1}
         END {
-            if (v==3 && (ran["shellcheck"]!="here" || ran["evidence"]!="here" || !("documented-commands" in ran))) bad=1
+            if (v==3 && (ran["shellcheck"]!="here" || ran["evidence"]!=(owed ? "owed" : "here") || !("documented-commands" in ran))) bad=1
+            if (github && docs!="skip") bad=1
             exit (bad || NR!=(v==3 ? 15+suites : 12))
         }
     ' "$cert"; then refuse invalid-format; fi
@@ -957,6 +1194,7 @@ verify() {
         ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
         refuse evidence-ci-unavailable
     fi
+    [ "$by_github" = 0 ] || left_out_refused
     if [ -n "$title$body" ]; then
         [ -f "$title" ] && [ -f "$body" ] || die "supply both --title-file and --body-file"
         # shellcheck disable=SC1091

@@ -1,0 +1,21 @@
+# path-faults.tsv: the planted faults each path suite must catch (decision 2543). One file for all paths.
+# path ids: ticket-to-merge, commit-push, guard-in-session, install-cycle, real-install, worktree,
+# worker-round-trip, status-page.
+# Five tab-separated fields, sorted by path, then break:
+#   path   one path id from the list above
+#   suite  the tracked test that must go red
+#   break  <file>::<text>[::+k], resolved by scripts/evidence/mutate-resolve.awk; the break is that one line made blank
+#   red    plain text the suite prints when it catches the fault
+#   old    <test file>#<row label> of a small test that catches the same fault today, or -
+# A change to a file named in field 3 that moves a line mends the row in the same pull request.
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/cr/ledger-append.sh::nothing written (dedup on head+model).::+4	FAIL - review: the row binds the head, the model and status ok	scripts/cr/test-ledger-append.sh#avail write under the argv cap lands its row
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=	FAIL - a: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-go.sh#4565: unreviewed head (no ledger ok row) -> exit 4
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::the diff touches a CI trust path). Have an independent judge::+1	FAIL - b: a plain GO on a trust-path PR is refused (exit 8)	scripts/handover/chief-kit/test-go.sh#6033: plain GO on $shape -> exit 8
+# not caught on 2026-12-25, reported
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::echo "[FAIL] 7. ticket coverage:${cov_bad#;}"::+5	FAIL - d: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-ready-check-j.sh#coverage deferred to nonexistent key: exit 1
+# not caught on 2026-12-25, reported
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::mergeStateStatus=$mss (want CLEAN)"::+2	FAIL - c: go.sh refuses a head that is no longer the PR head (exit 4)	scripts/handover/chief-kit/test-ready-check-k.sh#11356-head-moved: exit 1
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::no critic avail or branch-bound evidence/judge-go row::+2	FAIL - a: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-ready-check.sh#declared claude floor, no artifact: exit 1
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-go-flag::+1	FAIL - e: merge-on-green.sh refuses a worker with no --go	scripts/handover/test-merge-on-green.sh#7165-a: chief worker without --go (valid GO on disk)
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/merge-on-green.sh::gate=check-ci:0 prune=	FAIL - happy: MERGED is audited	scripts/handover/test-merge-on-green.sh#2380-1: MERGED line carries the CR state
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/lib/go-gate.sh::if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then::+2	FAIL - b: go-gate refuses a record edited after signing	-

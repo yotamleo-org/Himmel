@@ -121,6 +121,7 @@ page() { printf '%s\n' "$1" > "$repo/docs/page.md" && g add docs/page.md && g co
 rename_diff() { (cd "$repo" && env -u PRE_COMMIT_TO_REF bash "$tree/scripts/ci/check-rename-diff.sh" start) > "$w/out" 2>&1; }
 doc_literals() { bash "$tree/scripts/ci/check-doc-literals.sh" --root "$repo" > "$w/out" 2>&1; }
 
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 { mkdir -p "$repo/docs" && git init -q "$repo" && page "Start." && g branch start; } || fail "no scratch repository"
 
 # shellcheck disable=SC2016  # the backticks are page text

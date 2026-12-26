@@ -275,6 +275,10 @@ verdict_heads() {
     done
 }
 
+doc_contract() { sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$1" | sort | head -n 1; }
+contract_compare() { [ "$1" != yes ] || printf 'first compare with the PR text (gh pr view %s --json body --jq .body) and take no when it says completes-ticket: no or leaves a remainder; then ' "$2"; }
+contract_find() { printf 'find the answer: does PR %s finish its ticket? %s has no Completes ticket line above its Results; read the completes-ticket line of the PR text (gh pr view %s --json body --jq .body), the claim of the worker, which you confirm, else the brief; then run ' "$1" "$(q "$2")" "$1"; }
+
 judge_prs=""
 legitems=""
 jp_scope_read=0 jp_scope="" jp_unread=0
@@ -297,7 +301,17 @@ while IFS=$'\t' read -r label ldoc lane; do
         gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
         age=$(( now - gm )); [ "$age" -ge 0 ] || age=0
         [ "$age" -ge 600 ] || continue
-        flag=""; grep -qiE '^>? ?\*{0,2}completes[ -]ticket:?\*{0,2} *yes' "$ldoc" 2>/dev/null && flag=" --jira-transition"
+        ct=$(sed -n 's/^contract=//p' "$gofile" | head -n 1)
+        if [ -z "$ct" ]; then
+            if ct=$(doc_contract "$ldoc") && [ -n "$ct" ]; then
+                nx="$(contract_compare "$ct" "$pr")bash $(q "$kit")/go.sh --contract $ct $pr $head (merges.md)"
+            else
+                nx="$(contract_find "$pr" "$ldoc")go.sh in $(q "$kit") with --contract yes or --contract no before $pr $head (merges.md)"
+            fi
+            legitems="$legitems$(printf 'DUTY merge-owed %s :: GO file %sm old, PR open at this head, lane %s, but the GO file names no contract and merge-on-green.sh refuses it :: next: %s' "$id" "$((age / 60))" "$lane" "$nx")"$'\n'
+            continue
+        fi
+        flag=""; [ "$ct" != yes ] || flag=" --jira-transition"
         legitems="$legitems$(printf 'DUTY merge-owed %s :: GO file %sm old, PR open at this head, lane %s so the chief merges :: next: bash %s/scripts/handover/merge-on-green.sh %s%s --worker-doc %s --go %s' "$id" "$((age / 60))" "$lane" "$(q "$anchor")" "$pr" "$flag" "$(q "$ldoc")" "$(q "$gofile")")"$'\n'
         continue
     fi
@@ -405,8 +419,10 @@ while IFS=$'\t' read -r label ldoc lane; do
     qkit=$(q "$kit")
     if [ "$lane" = native ]; then
         nx="bash $qkit/auto-go.sh --dry-run --doc $(q "$doc") --fleet $(q "$from") --worker $label $pr $head"
+    elif ct=$(doc_contract "$ldoc") && [ -n "$ct" ]; then
+        nx="$(contract_compare "$ct" "$pr")bash $qkit/ready-check.sh --contract $ct $pr $head, then the judge or trust review, then bash $qkit/go.sh --contract $ct $pr $head (merges.md)"
     else
-        nx="bash $qkit/ready-check.sh $pr $head, then the judge or trust review, then bash $qkit/go.sh $pr $head (merges.md)"
+        nx="$(contract_find "$pr" "$ldoc")ready-check.sh and, after the judge or trust review, go.sh in $qkit, both with --contract yes or --contract no before $pr $head (merges.md)"
     fi
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
 done <<< "$fleet_rows"
