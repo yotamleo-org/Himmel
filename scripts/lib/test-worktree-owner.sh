@@ -57,25 +57,25 @@ same_file() {
 plain_and_runnable() { [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ]; }
 admin_of() { git -C "$1" rev-parse --absolute-git-dir; }
 record_of() { cat "$(admin_of "$1")/himmel-owner" 2>/dev/null; }
-add() { timeout 60 git -C "$REPO" worktree add -q "$@" >"$TMP/out" 2>"$TMP/err"; }
+add() { timeout 60 git -C "$FIXTURE_REPO" worktree add -q "$@" >"$TMP/out" 2>"$TMP/err"; }
 
-REPO="$TMP/repo"
-new_repo "$REPO"
-INSTALL="$REPO/scripts/hooks/install-worktree-owner-hook.sh"
-LIB="$REPO/scripts/lib/worktree-owner.sh"
-HOOK="$REPO/.git/hooks/post-checkout"
-HEAD_AT=$(git -C "$REPO" rev-parse main)
+FIXTURE_REPO="$TMP/repo"
+new_repo "$FIXTURE_REPO"
+INSTALL="$FIXTURE_REPO/scripts/hooks/install-worktree-owner-hook.sh"
+LIB="$FIXTURE_REPO/scripts/lib/worktree-owner.sh"
+HOOK="$FIXTURE_REPO/.git/hooks/post-checkout"
+HEAD_AT=$(git -C "$FIXTURE_REPO" rev-parse main)
 
-install_in "$REPO"; check "the installer succeeds" 0 $?
+install_in "$FIXTURE_REPO"; check "the installer succeeds" 0 $?
 holds "the hook is a plain file that can run" plain_and_runnable "$HOOK"
 holds "the hook names the primary checkout's copy of the record script" grep -Fxq "target='$LIB'" "$HOOK"
-check "the installer writes nothing into git config" "" "$(git -C "$REPO" config --local --get-regexp '^himmel-worktree-owner' 2>/dev/null)"
+check "the installer writes nothing into git config" "" "$(git -C "$FIXTURE_REPO" config --local --get-regexp '^himmel-worktree-owner' 2>/dev/null)"
 first=$(same_file "$HOOK")
-install_in "$REPO"; check "a second install succeeds" 0 $?
+install_in "$FIXTURE_REPO"; check "a second install succeeds" 0 $?
 check "a second install leaves the very same file" "$first" "$(same_file "$HOOK")"
-check "the installer leaves no other file in the hooks folder" "post-checkout" "$(find "$REPO/.git/hooks" -type f ! -name '*.sample' | sed 's|.*/||')"
+check "the installer leaves no other file in the hooks folder" "post-checkout" "$(find "$FIXTURE_REPO/.git/hooks" -type f ! -name '*.sample' | sed 's|.*/||')"
 
-git -C "$REPO" worktree add -q --detach "$TMP/trees/installer-copy" main
+git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/installer-copy" main
 (cd "$TMP/trees/installer-copy" && bash "$TMP/trees/installer-copy/scripts/hooks/install-worktree-owner-hook.sh" >"$TMP/out" 2>"$TMP/err")
 check "the installer run from a linked worktree's copy succeeds" 0 $?
 check "and it names the primary checkout's script too: the hook is the very same file" "$first" "$(same_file "$HOOK")"
@@ -150,7 +150,7 @@ OWN_TICKET="HIMMEL-$$"
 T3CODE_THREAD_ID=$T3ID CLAUDE_CODE_SESSION_ID=sess-1 add -b "$OWN_BRANCH" "$TMP/trees/a"; check "a tree on a new branch is made" 0 $?
 record_is "new branch, T3 thread, Claude session" "$TMP/trees/a" "$OWN_BRANCH" "$T3ID" "claude sess-1" "$OWN_TICKET"
 holds "the hook sets no lock" test ! -e "$(admin_of "$TMP/trees/a")/locked"
-git -C "$REPO" branch chore/tidy
+git -C "$FIXTURE_REPO" branch chore/tidy
 CODEX_THREAD_ID=cx-9 add "$TMP/trees/b" chore/tidy; check "a tree on an existing branch is made" 0 $?
 record_is "existing branch, Codex session" "$TMP/trees/b" chore/tidy unknown "codex cx-9" unknown
 add --detach "$TMP/trees/with space" main; check "a tree on no branch, in a folder with a space, is made" 0 $?
@@ -161,16 +161,16 @@ JIRA_PROJECT_KEY=ABC add -b feat/abc-12-thing "$TMP/trees/key"
 record_is "the ticket of another project" "$TMP/trees/key" feat/abc-12-thing unknown unknown ABC-12
 add -b fix/trial-2 "$TMP/trees/no-ticket"
 record_is "a number that is no ticket" "$TMP/trees/no-ticket" fix/trial-2 unknown unknown unknown
-git -C "$REPO" tag fix/tagged
+git -C "$FIXTURE_REPO" tag fix/tagged
 add -b fix/tagged "$TMP/trees/tagged"; check "a tree on a branch that shares its name with a tag is made" 0 $?
 has "a branch that shares its name with a tag is written down by its own name" "$(record_of "$TMP/trees/tagged")" "branch fix/tagged"
 
-timeout 60 git -C "$REPO" -c checkout.workers=0 worktree add -q --lock --reason t3-create-1f0e -b fix/t3-made -- "$TMP/trees/t3" >"$TMP/out" 2>"$TMP/err"
+timeout 60 git -C "$FIXTURE_REPO" -c checkout.workers=0 worktree add -q --lock --reason t3-create-1f0e -b fix/t3-made -- "$TMP/trees/t3" >"$TMP/out" 2>"$TMP/err"
 check "T3's way, under T3's own lock: the tree is made" 0 $?
 record_is "T3's way" "$TMP/trees/t3" fix/t3-made unknown unknown unknown
 check "T3's own lock is left word for word" "t3-create-1f0e" "$(cat "$(admin_of "$TMP/trees/t3")/locked")"
-git -C "$REPO" worktree unlock -- "$TMP/trees/t3"; check "T3 can take its lock off" 0 $?
-git -C "$REPO" worktree remove -- "$TMP/trees/t3"; check "T3 can remove its tree without force" 0 $?
+git -C "$FIXTURE_REPO" worktree unlock -- "$TMP/trees/t3"; check "T3 can take its lock off" 0 $?
+git -C "$FIXTURE_REPO" worktree remove -- "$TMP/trees/t3"; check "T3 can remove its tree without force" 0 $?
 
 add --no-checkout --detach "$TMP/trees/fast" main
 holds "a tree made without a checkout has no record" test ! -e "$(admin_of "$TMP/trees/fast")/himmel-owner"
@@ -182,13 +182,13 @@ git -C "$TMP/trees/a" checkout -q -b later; git -C "$TMP/trees/a" checkout -q --
 (cd "$TMP/trees/a" && CLAUDE_CODE_SESSION_ID=somebody-else bash "$LIB" record "$NULL" "$HEAD_AT" 1); check "a second run of the record script succeeds" 0 $?
 check "later checkouts and a second run leave the very same record" "$before" "$(same_file "$(admin_of "$TMP/trees/a")/himmel-owner")"
 (cd "$TMP/trees/a" && env -i PATH=/nonexistent /bin/sh "$HOOK" "$HEAD_AT" "$HEAD_AT" 1); check "for an ordinary checkout the hook ends before it starts any program" 0 $?
-(cd "$REPO" && bash "$LIB" record "$NULL" "$HEAD_AT" 1); check "in the main checkout the record script succeeds" 0 $?
-holds "the main checkout gets no record" test ! -e "$REPO/.git/himmel-owner"
+(cd "$FIXTURE_REPO" && bash "$LIB" record "$NULL" "$HEAD_AT" 1); check "in the main checkout the record script succeeds" 0 $?
+holds "the main checkout gets no record" test ! -e "$FIXTURE_REPO/.git/himmel-owner"
 
 add_goes_through() {
     local name=$1 tree="$TMP/trees/soft-$2"
     shift 2
-    "$@" git -C "$REPO" worktree add -q --detach "$tree" main >"$TMP/out" 2>"$TMP/err"
+    "$@" git -C "$FIXTURE_REPO" worktree add -q --detach "$tree" main >"$TMP/out" 2>"$TMP/err"
     check "$name: the tree is made" 0 $?
     holds "$name: the tree is complete" test -f "$tree/tracked.txt"
     has "$name: one line says so" "$(cat "$TMP/err")" "no owner was written down"
@@ -250,16 +250,16 @@ else
     fail "this suite must not run as root: the unwritable record cannot be made"
 fi
 
-PATH="$TMP/no-timeout" git -C "$REPO" worktree add -q --detach "$TMP/trees/stand-in" main >"$TMP/out" 2>"$TMP/err"
+PATH="$TMP/no-timeout" git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/stand-in" main >"$TMP/out" 2>"$TMP/err"
 check "no time-limit tool on the machine: the tree is made" 0 $?
 record_is "no time-limit tool on the machine: the repository's own stand-in sets the limit" "$TMP/trees/stand-in" detached unknown unknown unknown
-mv "$REPO/scripts/lib/shims/timeout" "$TMP/timeout.aside"
+mv "$FIXTURE_REPO/scripts/lib/shims/timeout" "$TMP/timeout.aside"
 add_goes_through "no time limit can be set at all" unbounded env PATH="$TMP/no-timeout"
-mv "$TMP/timeout.aside" "$REPO/scripts/lib/shims/timeout"
+mv "$TMP/timeout.aside" "$FIXTURE_REPO/scripts/lib/shims/timeout"
 
 pids=""
 for i in 1 2 3 4 5 6; do
-    timeout 60 git -C "$REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>&1 &
+    timeout 60 git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>&1 &
     pids="$pids $!"
 done
 made=0
@@ -283,9 +283,9 @@ check "five more trees are made, each with its record" 5 "$made"
 if [ "$took" -le 10 ]; then pass "five new trees take ${took}s, hook included (limit 10)"; else fail "five new trees took ${took}s, hook included"; fi
 
 rm -rf "$TMP/trees/par6"
-admin_sum() { (cd "$REPO/.git/worktrees" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum <"$f")"; done); }
+admin_sum() { (cd "$FIXTURE_REPO/.git/worktrees" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum <"$f")"; done); }
 before=$(admin_sum)
-listing=$(bash "$LIB" list "$REPO" 2>"$TMP/err"); check "the list succeeds" 0 $?
+listing=$(bash "$LIB" list "$FIXTURE_REPO" 2>"$TMP/err"); check "the list succeeds" 0 $?
 check "the list changes nothing in git's records" "$before" "$(admin_sum)"
 tab=$(printf '\t')
 check "the list starts with its heading" "tree${tab}made${tab}branch then${tab}commit then${tab}thread${tab}session${tab}ticket" "$(printf '%s\n' "$listing" | sed -n 1p)"
@@ -294,7 +294,7 @@ check "the list shows a tree with its owner" "$OWN_BRANCH${tab}$HEAD_AT${tab}$T3
 check "the list shows a tree in a folder with a space" "detached${tab}$HEAD_AT${tab}unknown${tab}unknown${tab}unknown" "$(row "$TMP/trees/with space")"
 check "the list shows a tree without a record as such" "$TMP/trees/soft-missing${tab}no record${tab}unknown${tab}unknown${tab}unknown${tab}unknown${tab}unknown" "$(printf '%s\n' "$listing" | grep -F "$TMP/trees/soft-missing$tab")"
 holds "the list still shows a tree whose folder is gone" test -n "$(row "$TMP/trees/par6")"
-check "the list has one row for each linked tree" "$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ')" "$(printf '%s\n' "$listing" | grep -c .)"
+check "the list has one row for each linked tree" "$(git -C "$FIXTURE_REPO" worktree list --porcelain | grep -c '^worktree ')" "$(printf '%s\n' "$listing" | grep -c .)"
 has "the list says that a missing owner is no reason to remove a tree" "$(cat "$TMP/err")" "never a reason to remove a tree"
 check "the list from inside a linked tree is the same" "$listing" "$(cd "$TMP/trees/a" && bash "$LIB" list 2>/dev/null)"
 bash "$LIB" list "$TMP/home" >/dev/null 2>&1; check "the list outside a repository fails" 1 $?
