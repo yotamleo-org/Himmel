@@ -26,6 +26,14 @@ const LATE_SHAPES = [
 const SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!‹)(["']?)[^\s"',;)]{4,}\3/gi;
 const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 
+const MORE = '\uFDD0';
+const SETTING = '(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w‹$/]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])';
+const PART = '[A-Za-z0-9._~+/=‹›-]';
+const REST = new RegExp(`${MORE}(?:(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~‹]|[a-z][A-Z]))${PART}+)?`, 'g');
+const REST_LATE = new RegExp(`(?<![A-Za-z])((?:Bearer|Basic)\\s+)(?![\\w-]+=${REDACTED}(?!${PART}))${PART}{12,}`, 'gi');
+const REST_JOINED = new RegExp(`(?<=${REDACTED})${REDACTED}${PART}+`, 'g');
+const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
+
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
 function isMcpToolName(run) {
   const m = MCP_TOOL.exec(run);
@@ -120,11 +128,12 @@ function redact(input, opts) {
   }
   for (const re of TOKEN_SHAPES) s = s.replace(re, REDACTED);
   if (!(opts && opts.idKey)) {
-    s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
-    s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
+    s = s.replace(SECRET_ASSIGN, (m, name, sep) => `${name}${sep}${mask(m)}`);
+    s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : mask(m)));
   }
   for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
-  return s;
+  s = s.replace(REST, (_m, gap) => (gap ? gap + REDACTED : ''));
+  return s.replace(REST_LATE, `$1${REDACTED}`).replace(REST_JOINED, REDACTED);
 }
 
 function redactDeep(v, opts) {

@@ -97,6 +97,38 @@ const SHAPES = {
 };
 const hides = (out, value) => eq(out.includes(value.slice(-12)), false, 'still readable');
 
+const MADE = 'zq9K' + 'f3mQ' + '2xW7' + 'hT4';
+const RUN = 'Q7x2'.repeat(8);
+const WORDS = ['Bear' + 'er', 'Ba' + 'sic', ('Bear' + 'er').toLowerCase(), ('Ba' + 'sic').toUpperCase()];
+const LONG = [MADE, LET, MADE + '==', MADE + '+' + MADE, MADE + '/' + MADE, RUN, RUN + '+' + MADE, RUN + '/' + MADE, RUN + '=' + MADE, KEY + '+' + MADE, 'ab.cd.ef.gh.ij+' + RUN + '+' + MADE];
+const SHORT = ['a7Kq', 'zq9K' + 'f3', 'aB' + 'cDeFgH', 'zq9+' + 'f3m'];
+const shows = (out, value) => Array.from({ length: value.length - 3 }, (_, i) => value.slice(i, i + 4)).find((piece) => out.includes(piece));
+const SPELLED = [];
+for (const word of WORDS) for (const before of ['', 'n_', '7', 'http_']) {
+  for (const value of LONG) for (const lead of ['scheme=', 'AUTH_TOKEN=', 'API_PASSWORD: ', 'client_secret = ']) SPELLED.push([lead + before + word + ' ' + value + ' end', value]);
+  for (const value of SHORT) for (const lead of ['AUTH_TOKEN=', 'API_PASSWORD: ']) SPELLED.push([lead + before + word + ' ' + value, value]);
+}
+const NEXT = [];
+for (const gap of [' ', '\n']) for (const sep of ['=', ': ', ' = ']) for (const name of ['CLIENT_SECRET', 'client_secret', 'OAUTH2_API_KEY']) NEXT.push(['AUTH_TOKEN_KIND=client_secret_basic' + gap + name + sep + MADE, name + sep]);
+const open = (rule, first) => SPELLED.flatMap(([text, value], i) => (text.startsWith('scheme=') !== first && shows(rule(text), value) ? [i] : [])).join(' ');
+
+row('added step, first part: every row is hidden', () => eq(open(redact, true), ''));
+row('added step, second part: every row is hidden', () => eq(open(redact, false), ''));
+row('added step: the next setting stays hidden and keeps its name', () => {
+  for (const [i, [text, name]] of NEXT.entries()) {
+    const out = redact(text);
+    if (shows(out, MADE)) throw new Error('row ' + i + ' still readable');
+    if (!out.includes(name)) throw new Error('row ' + i + ' lost its name');
+  }
+});
+row('added step: a second secret on the line is hidden too', () => {
+  for (const word of WORDS) eq(shows(redact('AUTH_TOKEN=n_' + word + ' ' + LET + ' CLIENT_SECRET=' + MADE), LET + ' ' + MADE), undefined);
+});
+row('added step: an ordinary next line stays readable', () => {
+  eq(redact('AUTH_TOKEN_KIND=client_secret_basic\nHOSTNAME=station7\nready'), 'AUTH_TOKEN_KIND=' + REDACTED + '\nHOSTNAME=station7\nready');
+  eq(redact('auth_token: bearer token is missing'), 'auth_token: ' + REDACTED + ' token is missing');
+});
+
 row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));
 row('keys row 2', () => eq(redact(KEY + '0123'), REDACTED));
 row('keys row 3', () => hides(redact('gh' + 'p_' + LET), LET));
@@ -139,6 +171,12 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token']) {
     row('page redactor, group C: ' + what, () => hides(page.redact('n' + SHAPES[what]), SHAPES[what]));
   }
+  row('page redactor, added step, first part: every row is hidden', () => eq(open(page.redact, true), ''));
+  row('page redactor, added step, second part: every row is hidden', () => eq(open(page.redact, false), ''));
+  row('page redactor, added step: ordinary text stays readable', () => {
+    for (const [text] of NEXT) eq(page.redact(text), text);
+    for (const text of ['basic authentication of the page', 'http_basic authentication, step 2 of 12', 'the bearer of this configuration', 'auth_token: bearer token is missing']) eq(page.redact(text), text);
+  });
   for (const text of PLAIN) row('page redactor control: stays readable: ' + text, () => eq(page.redact(text), text));
 
   console.log(fails ? fails + ' failure(s)' : 'all rows passed');
