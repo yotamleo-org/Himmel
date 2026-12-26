@@ -7,13 +7,6 @@ _r4138() {
     _subst_row "$1" "$2" "$c"
 }
 
-_r4213() {
-    local c="$3"
-    c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"
-    _subst_row "$1, cwd /tmp" "$2" "$c" /tmp
-    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
-}
-
 _r4228q() {
     local c="$3"
     c="${c//@P@/$_PR}"
@@ -191,6 +184,13 @@ _r4138 "87f x=(a b) touch worktree (ALLOW)"                            allow 'x=
 _r4138 "88a dq \$(echo showcase; cat <<E it's E); touch primary"       block 'x="$(echo showcase; cat <<E\nit'"'"'s\nE\n)"; touch @P@/f'
 _r4138 "88b dq \$(echo lowercase-esacs; cat <<E it's E); touch primary" block 'x="$(echo lowercase esacs; cat <<E\nit'"'"'s\nE\n)"; touch @P@/f'
 _r4138 "88c dq \$(echo showcase; cat <<E it's E); touch worktree (ALLOW)" allow 'x="$(echo showcase; cat <<E\nit'"'"'s\nE\n)"; touch @W@/f'
+}
+
+_r4213() {
+    local c="$3"
+    c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"
+    _subst_row "$1, cwd /tmp" "$2" "$c" /tmp
+    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
 }
 
 # shellcheck disable=SC2016  # row templates are literal shell text
