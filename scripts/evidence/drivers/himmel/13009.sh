@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: adopt.sh --with-guard-plugin enables himmel-guard only in the project's settings.local.json, records that enablement in the provenance ledger, and uninstall.sh removes it again!
 # not-shown: the wizard question, the --with-qmd / --with-jira opt-ins (unit suite) and a real claude plugin install (claude is a stub)
-# mutate: scripts/adopt.sh:751
+# mutate: scripts/adopt.sh::--unit /enabledPlugins/himmel-guard@himmel
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -22,6 +22,7 @@ for t in pre-commit systemctl; do
 done
 cat > "$w/bin/claude" <<STUB
 #!/usr/bin/env bash
+if [ "\$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; fi
 if [ "\$1 \$2" = "plugin list" ]; then
     jq -r '.enabledPlugins | keys[]' "$src/docs/setup/settings-template.json"
 fi

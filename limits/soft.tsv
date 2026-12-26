@@ -8,7 +8,7 @@
 # Lowering a limit and adding a row need no new reason. Deleting a row or this file is refused.
 # To retire a row: keep it, set its limit to - and write why in its reason column.
 claude-md.himmel-bytes	4474	bytes	claude-md:himmel	Loaded into every session; raised on 2026-12-24 for rule texts the operator approved that day; the sizing ticket brings it down again.
-listing.project-chars	1183	chars	listing:project	Project commands and skills that every session lists by name and description.
+listing.project-chars	1990	chars	listing:project	Project commands and skills that every session lists by name and description, raised so each model-invoked command can say when to use it, the CLAUDE.md audit by the PR it gates.
 listing.plugin-chars	4552	chars	listing:plugins	Enabled in-repo plugin commands and skills that every session lists by name and description.
 doc.worker-preface	12500	bytes	doc:docs/handover/worker-preface.md	Read at the start of every worker.
 doc.worker-preface-native	1700	bytes	doc:docs/handover/worker-preface-native.md	Read at the start of every native worker.

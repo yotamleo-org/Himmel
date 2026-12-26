@@ -33,9 +33,9 @@ file name for a tree-wide name scan to count:
   with no row is allowed none, so a new file starts at zero.
 - A touched file's limit is the lower of its row and the count of the base's version of
   the file (the path it was renamed from, for a rename). A sweep that deletes comments
-  therefore never has to write the baseline: it lowers the file's limit by itself, a
-  later change that adds one back is refused, and a separate PR rewrites the rows
-  afterwards. The refusal then names the base's count instead of the row.
+  therefore never has to write the baseline: it lowers the file's limit by itself, and a
+  later change that adds one back is refused. The refusal then names the base's count
+  instead of the row. The baseline is empty and stays empty.
 - The baseline only goes down. A row may not rise above the base's row for that path,
   or for the path the file was renamed from in the same change; a new row above zero
   is refused. CI reads the base's baseline, so a change cannot raise the rows that
@@ -53,16 +53,26 @@ file name for a tree-wide name scan to count:
   row, then the added comment lines as `path:line: text`. A raised row whose key matches
   no file at the tip or the base is refused by its key.
 
+What the gate reads: `.sh`, `.bash`, `.zsh`, the `ps1` and `psm1` types, `.py`, `.js`, `.mjs`, `.cjs`,
+`.ts`, `.tsx`, `.mts`, `.cts`, `.yml`, `.yaml`, `.css` (`/* */`),
+`.awk` (`#`), and a file with no extension that starts with a shebang, read by its
+interpreter. In a YAML `run:` block, `#` comments count like shell comments.
+
 What the classifier keeps, because a line-based check can recognise it: the first three
 comment lines of a file before its first code line (a one-line purpose and a usage line;
 the fourth and later leading lines count like body comments, a blank line inside the
 block does not reset the budget, and a shebang, a kept line below or a `/** */` block
 does not use it up); a license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
-`oxlint`, `prettier-ignore`, `biome-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, `pragma: no cover`, the leak-gate
+`stylelint`, `oxlint`, `prettier-ignore`, `biome-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, `pragma: no cover`, the leak-gate
 markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
-`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read, a fixed list in the classifier); a comment carrying an `http(s)` link; a `/** */`
-doc block. There is no keep marker. A comment about behaviour forced by an external
-dependency, platform or protocol stays by carrying the link to that constraint.
+`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read, a fixed list in the classifier); an `http(s)` link; a JS or TS `/** */`
+doc block. A license, directive, marker or link is kept only when it opens the comment
+text (a link may follow `see`, `ref`, `per`, `from` or `source`): the same words later in
+a sentence keep nothing. In an evidence driver (`scripts/evidence/drivers/`), the header
+fields `evidence`, `verify`, `mutate`, `not-shown`, `size`, `tools` and `capture` are kept
+on any comment line that starts with one of those names, because the evidence tools read them. There is no keep marker.
+A comment about behaviour forced by an external dependency, platform or protocol stays by
+opening with the link to that constraint.
 Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc
 body, a Python triple-quoted string and a shell string that spans lines (single or double
 quoted, `$'...'`, a command substitution nested inside a double-quoted string) are skipped,
@@ -83,12 +93,8 @@ reads the tree. A tree joins by a `vendor` row when `VENDORED.md` records it as 
 apart from the listed deviations; a tree we modified freely (telegram-himmel,
 `scripts/statusline`) does not.
 
-`bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
-the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a
-file. The baseline carries no row for a leading block past three lines: such a file is held to the count
-of the base's version, so it cannot gain a line, and the sweeps that trim those blocks never
-write a row. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
-merge, and in the PR that renames a file so the row moves with the file. The sweep itself is the `/no-comments` skill
+The baseline is empty and stays empty: a sweep lowers each file's limit by itself, so
+nothing rewrites rows afterwards. The sweep itself is the `/no-comments` skill
 (`.claude/skills/no-comments/SKILL.md`).
 
 To read a baseline diff, hash the paths the change touches and match the keys:
@@ -118,8 +124,10 @@ the same limit (the lower of the baseline row and the base's count).
 - A file already over its limit passes an edit that adds no comment.
 - To move a comment, delete it first, or make the move one MultiEdit; an insert before
   the delete is refused.
-- It judges only the paths `--code-re` selects, a path through a symlinked directory by
-  its physical path, and never a `file_path` that is itself a symlink.
+- It judges only the paths `--code-re` selects (that includes every file with no
+  extension; the classifier then counts only one with a shebang), a path through a
+  symlinked directory by its physical path, and never a `file_path` that is itself a
+  symlink.
 - It runs a repository's own gate script only for a file in the session's own repository
   (a work tree listed by `git worktree list` in `CLAUDE_PROJECT_DIR`), so an edit in a repository the
   session did not start in never executes that repository's code.
@@ -149,8 +157,31 @@ key is data (K5), refused only on a whole-line comment and in four citation shap
 keys in parentheses right before a closing quote, `SKIP` or `FAIL` followed by a
 key, a quoted message that opens with a key and a colon, and a trailing comment
 outside every quote. The escape for a test that asserts product text carrying a key
-is a key built at runtime. Review-round, "CR fix" and judge-qid
-wording is refused on whole-line comments in code files only. Binary files are
+is a key built at runtime.
+
+**History wording** is refused in an added comment, whole-line or trailing, of a
+code or YAML file (test files included): review rounds, "CR fix" notes, judge
+qids, PR numbers (`PR #9`, or two digits or more), issue numbers (`#42`; a lone
+`#1` is an ordinal), an ISO date framed as history (opening the comment, in
+parentheses, or after "on", "since", "as of", "until", "before", "after",
+"ruling" or "ruled"), "used to", "formerly", "previously", "was renamed / moved /
+removed / replaced", "operator ruling" and a framed incident. "No longer" is not
+refused: it mostly describes present behaviour. Block-comment continuation lines
+and docstrings are not read, a trailing `#` directly followed by a digit is data, and a `#` line added to a YAML block scalar is read
+as a comment.
+
+**Release numbers.** An added line of a code or YAML file, comment or code, may not
+name a release of Himmel with its `v`: read `VERSION`, or name the thing rather
+than the release. The series is told from the `VERSION` file, not from git tags:
+the current major up to the next minor (prereleases included), plus the 0.1 to
+0.3 releases. Test files, `vendor` trees, `unversioned` rows (evidence drivers and
+the site sidebar), Markdown, JSON and other non-code files pass, as do action pin
+tags after `@<sha>` and the `rev:` lines of a pre-commit config. The accepted limits: a third-party
+version that falls inside that series is refused unless it has one of those pin
+shapes (write it without the `v`), a release of an earlier major after the first is
+not recognised, and a repository without a `VERSION` file has no such rule.
+
+Binary files are
 skipped by content; there is no `history-ok` or `ticket-ok` exemption. Detection is
 line-based, not a language parser: split calls and strings on continuation lines
 are not tracked. Existing unchanged lines are not touched; the removal of the keys

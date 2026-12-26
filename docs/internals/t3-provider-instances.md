@@ -83,7 +83,11 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   no usable disk temp root exists. A dry run prints `dry run scratch folder <path>` and one
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
-- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
+- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
+  without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
+  a file in it open or names it in its command line, and while the entry holds a registered worktree.
+- There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
+  open PR has that number, or when that cannot be read.
 
 ## Worker mark
 
