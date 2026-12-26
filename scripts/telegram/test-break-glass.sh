@@ -3,7 +3,7 @@
 # Tests for scripts/telegram/break-glass.sh and scripts/cr/cr-reset.sh
 #: the shell half of the Telegram break-glass ops. Everything is
 # a fixture: a bare origin + primary clone + linked worktree under mktemp, a
-# fake HOME, and stubs for gh, systemctl, the bank preflight, the worker launcher,
+# fake HOME, and stubs for gh, systemctl, the bank preflight, the T3 send and thread lookup,
 # chief.sh and close-wrapped-worker.sh. No real launch, merge or restart.
 # BREAK_GLASS_SUT / CR_RESET_SUT override the scripts under test (RED control).
 set -uo pipefail
@@ -75,6 +75,26 @@ cat > "$TMP/bin/record" <<'EOF'
 #!/usr/bin/env bash
 { echo "pwd=$PWD"; echo "args=$*"; echo "bypass=${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-unset}"
   echo "other=${OTHER_GUARD_OK:-unset}"; echo "legrepo=${WORKER_SESSION_REPO:-unset}"; echo "token=${TELEGRAM_BOT_TOKEN:-unset}"; } > "$RECORD"
+EOF
+cat > "$TMP/bin/threadstub" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$THREAD_LOG"
+[ -z "${THREAD_NONE:-}" ] || exit 3
+[ -z "${THREAD_PRIMARY_ONLY:-}" ] || [ "$#" -eq 0 ] || exit 3
+echo thr-fleet
+EOF
+cat > "$TMP/bin/sendstub" <<'EOF'
+#!/usr/bin/env bash
+flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
+case "$2" in */wake-*|*/relaunch-*) ;; *) echo "not a message file: $2" >&2; exit 9 ;; esac
+{ echo "flag=$flag"; echo "thread=$1"; echo "msg=$(cat "$2")"; echo "other=${OTHER_GUARD_OK:-unset}"; echo "token=${TELEGRAM_BOT_TOKEN:-unset}"; echo "bypass=${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-unset}"; } > "$SEND_REC"
+[ "${SEND_RC:-0}" != 0 ] || echo "${SEND_OUT-sent $1 (chief)}"
+exit "${SEND_RC:-0}"
+EOF
+cat > "$TMP/bin/chiefstub" <<'EOF'
+#!/usr/bin/env bash
+{ echo "pwd=$PWD"; echo "args=$*"; echo "bypass=${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-unset}"; echo "other=${OTHER_GUARD_OK:-unset}"; } > "$RECORD"
+echo "doc: /handovers/successor-chief.md"
 EOF
 chmod +x "$TMP/bin/"*
 if ! command -v setsid >/dev/null 2>&1; then
@@ -252,19 +272,28 @@ cat > "$FLEET" <<EOF
  {"doc":"$BUCKET/ACME-1-N9-x-2026-10-09.md","label":"N9"},
  {"doc":"$BUCKET/a.md","label":"N5"},{"doc":"$BUCKET/b.md","label":"N5"}]}
 EOF
-export BREAK_GLASS_FLEET="$FLEET" BREAK_GLASS_WORKER_CMD="$TMP/bin/record" RECORD="$TMP/worker.rec"
+export BREAK_GLASS_FLEET="$FLEET" RECORD="$TMP/worker.rec" BREAK_GLASS_STATE="$TMP/bgstate"
+export BREAK_GLASS_THREAD_CMD="$TMP/bin/threadstub" BREAK_GLASS_SEND_CMD="$TMP/bin/sendstub" THREAD_LOG="$TMP/thread.log" SEND_REC="$TMP/send.rec"
 rm -f "$RECORD"; bg launch-worker N7 bypass >/dev/null
 assert_rc "L1 --hook-bypass is refused for a manifest worker (no recorded sha256)" 23 "$?"
 rm -f "$RECORD"; out=$(bg launch-worker N7 -); rc=$?
-assert_rc "L2 a manifest worker with a linked worktree launches" 0 "$rc"
-wait_for "$RECORD"; rec="$(cat "$RECORD" 2>/dev/null)"
+assert_rc "L2 a manifest worker with a linked worktree is handed to the chief thread" 0 "$rc"
+rec="$(cat "$SEND_REC" 2>/dev/null)"
 assert_contains "L3 every other *_OK is scrubbed" "other=unset" "$rec"
 assert_contains "L4 the bot token is scrubbed" "token=unset" "$rec"
-assert_contains "L5 it launches in the worker's own worktree" "legrepo=$TMP/wt" "$rec"
-assert_contains "L6 with the doc's model, session name and fleet/chief" "--fleet $FLEET --chief HIMMEL-nextleg-2026-10-09ZZ-roadmap-console ACME-1-N7-x-2026-10-09 $BUCKET/ACME-1-N7-x-2026-10-09.md" "$rec"
+assert_contains "L5 the wake names the worker's own worktree" "$TMP/wt" "$rec"
+assert_contains "L6 the wake goes to the fleet chief's thread and names the doc" "thread=thr-fleet" "$rec"
+assert_contains "L6b and the worker doc" "$BUCKET/ACME-1-N7-x-2026-10-09.md" "$rec"
 assert_contains "L7 and the model named in the doc" "claude-opus-5-5" "$rec"
-rm -f "$RECORD"; bg launch-worker N7 - >/dev/null; wait_for "$RECORD"
-assert_contains "L8 without --hook-bypass nothing is exported" "bypass=unset" "$(cat "$RECORD" 2>/dev/null)"
+assert_contains "L7b the thread is looked up by the fleet's chief doc" "--doc ${FLEET%.fleet.json}.md" "$(cat "$THREAD_LOG")"
+assert_contains "L7c the answer says the chief was asked" "asked chief thread thr-fleet to launch N7" "$out"
+rm -f "$SEND_REC"; bg launch-worker N7 - >/dev/null
+assert_contains "L8 without --hook-bypass nothing is exported" "bypass=unset" "$(cat "$SEND_REC" 2>/dev/null)"
+THREAD_NONE=1 bg launch-worker N7 - >/dev/null; assert_rc "L8b no registered chief thread refuses the launch" 23 "$?"
+assert_contains "L8d a settled chief thread is refused by the send" "flag=--refuse-settled" "$(cat "$SEND_REC" 2>/dev/null)"
+rm -f "$SEND_REC"; THREAD_PRIMARY_ONLY=1 bg launch-worker N7 - >/dev/null; assert_rc "L8e the primary chief is not asked in place of the fleet's chief" 23 "$?"
+SEND_RC=6 bg launch-worker N7 - >/dev/null; assert_contains "L8f a settled thread is named" "settled; nothing sent" "$(cat "$TMP/err")"
+SEND_RC=1 bg launch-worker N7 - >/dev/null; assert_rc "L8c a failed wake is refused, not reported as launched" 23 "$?"
 bg launch-worker N8 - >/dev/null; assert_rc "L9 a worker whose worktree is gone is refused" 23 "$?"
 bg launch-worker N9 - >/dev/null; assert_rc "L10 the primary (not a linked worktree) is refused" 23 "$?"
 bg launch-worker N5 bypass >/dev/null; assert_rc "L11 a label naming two workers is refused" 23 "$?"
@@ -303,14 +332,13 @@ jq --arg d "$BUCKET/ACME-1-N3-x-2026-10-09.md" '.workers += [{"doc":$d,"label":"
 rm -f "$RECORD"; bg launch-worker N3 - >/dev/null; rc=$?; assert_rc "L22 a linked worktree of another repo is refused" 23 "$rc"
 assert_contains "L22b and it is the worktree check that refuses" "is not a linked worktree of" "$(cat "$TMP/err")"
 jq 'del(.workers[] | select(.label == "N3"))' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET"
-out=$(BREAK_GLASS_WORKER_CMD="$TMP/bin/no-such-launcher" bg launch-worker N7 bypass); rc=$?
-assert_rc "L23 a launcher command that is not there is not reported as launched" 23 "$rc"
-assert_not_contains "L24 and it never says launching" "launching" "$out"
+out=$(BREAK_GLASS_SEND_CMD="$TMP/bin/no-such-sender" bg launch-worker N7 -); rc=$?
+assert_rc "L23 a sender that is not there is not reported as launched" 23 "$rc"
+assert_not_contains "L24 and it never says asked" "asked chief" "$out"
 OLDF="$BUCKET/HIMMEL-nextleg-2026-10-09ZW-roadmap-console.fleet.json"
 jq '{schema, legs: .workers}' "$FLEET" > "$OLDF"
 rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null
 assert_rc "L25 the old array is not read" 23 "$?"
-unset BREAK_GLASS_WORKER_CMD
 
 cat > "$TMP/bin/closer" <<'EOF'
 #!/usr/bin/env bash
@@ -340,14 +368,30 @@ BREAK_GLASS_FLEET="$BAD" bg launch-worker N7 - >/dev/null
 assert_rc "C12 launch-worker on a malformed manifest is refused" 23 "$?"
 assert_contains "C13 without falling through to a launcher" "cannot read" "$(cat "$TMP/err")"
 
-export BREAK_GLASS_CHIEF_CMD="$TMP/bin/record" RECORD="$TMP/chief.rec"
+export BREAK_GLASS_CHIEF_CMD="$TMP/bin/chiefstub" RECORD="$TMP/chief.rec"
 out=$(bg relaunch-chief roadmap-chief -); rc=$?
 assert_rc "K1 relaunch-chief runs chief.sh next" 0 "$rc"
 rec="$(cat "$RECORD" 2>/dev/null)"
-assert_contains "K2 with --arm and the chief name" "args=next --arm --name roadmap-chief" "$rec"
+assert_contains "K2 with the chief name and no --arm" "args=next --name roadmap-chief" "$rec"
+assert_not_contains "K2b nothing is armed" "--arm" "$rec"
 assert_contains "K3 from the primary" "pwd=$PRIMARY" "$rec"
 assert_contains "K4 with no hook-integrity bypass" "bypass=unset" "$rec"
 assert_contains "K5 and every *_OK scrubbed" "other=unset" "$rec"
+assert_contains "K5b the chief thread is woken onto the new doc" "msg=Operator break-glass relaunch: load the successor doc /handovers/successor-chief.md" "$(cat "$SEND_REC")"
+assert_contains "K5c the thread is the one registered under the chief name" "--name roadmap-chief" "$(cat "$THREAD_LOG")"
+assert_contains "K5d the answer names the thread and doc" "woke chief thread thr-fleet onto /handovers/successor-chief.md" "$out"
+: > "$RECORD"
+THREAD_NONE=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5e no registered chief thread is refused" 23 "$?"
+assert_not_contains "K5e2 and no successor is made" "args=next" "$(cat "$RECORD")"
+THREAD_PRIMARY_ONLY=1 bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5f the primary chief is not woken in place of the named one" 23 "$?"
+SEND_OUT="" bg relaunch-chief roadmap-chief - >/dev/null; assert_rc "K5g a silent success of the sender is not reported as woken" 23 "$?"
+assert_contains "K5h the first line, which is what the phone shows, names the doc and says not to repeat" "successor doc /handovers/successor-chief.md is made, do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
+assert_not_contains "K5i and it does not point the named chief's doc at /arm" "/arm" "$(cat "$TMP/err")"
+SEND_RC=6 bg relaunch-chief roadmap-chief - >/dev/null
+assert_contains "K5j a settled thread says the same in its first line" "do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
+: > "$TMP/statefile"
+BREAK_GLASS_STATE="$TMP/statefile" bg relaunch-chief roadmap-chief - >/dev/null
+assert_contains "K5k an unwritable state path still names the doc first" "successor doc /handovers/successor-chief.md is made, do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
 bg relaunch-chief - - >/dev/null
 assert_contains "K6 the default name is console" "--name console" "$(cat "$RECORD")"
 bg relaunch-chief 'Bad;Name' - >/dev/null; assert_rc "K7 a bad chief name is bad input" 1 "$?"
