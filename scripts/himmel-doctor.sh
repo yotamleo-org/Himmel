@@ -5627,8 +5627,14 @@ check_c118_sudo_chat() {
     n=$(printf '%s\n' "$out" | sed -n 's/^result=members .*count=\([0-9][0-9]*\)$/\1/p' | head -n 1)
     if [ -z "$n" ]; then
         emit WARN C118-sudo-chat "the sudo chat's member count could not be read (${out:-no answer from the helper})" "re-install afk-sudo as root so the helper has notice-chat-members: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+    elif [ "$n" -eq 3 ] && [[ $out != *$'\n'* ]] && [[ $out == "result=members chat="*" operator=yes sudo_bot=yes bridge_bot=yes count=3" ]]; then
+        emit OK C118-sudo-chat "the sudo chat has 3 members (you, the sudo bot and the bridge bot)"
+    elif [ "$n" -le 2 ] && [[ $out == *" operator="* && $out != *" operator=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members and Telegram does not confirm you as one of them, so who can read a nonce there is not known" "open the sudo asks group with your own account and remove everyone but yourself, the sudo bot and this station's bridge bot. If you are in it, make the sudo bot an administrator of the group, so Telegram answers for the other members"
+    elif [ "$n" -eq 2 ] && [[ $out == *" sudo_bot="* && $out != *" sudo_bot=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has 2 members and Telegram does not confirm the sudo bot as one of them" "open the sudo asks group with your own account, remove everyone but yourself, the sudo bot and this station's bridge bot, and add the sudo bot if it is missing"
     elif [ "$n" -gt 2 ]; then
-        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members: anyone there but you and the sudo bot can read a nonce" "remove every other member from the sudo asks group, the luna bot included"
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members, not confirmed as only you, the sudo bot and this station's bridge bot: anyone else there can read a nonce" "remove every other member from the sudo asks group. For the bridge bot to stay, set bridge_bot_id in $cfg to its numeric id and re-install afk-sudo: sudo bash scripts/lib/afk-sudo/install.sh $(id -un). If this still fails, make the sudo bot an administrator of the group, so Telegram answers for the other members"
     else
         emit OK C118-sudo-chat "the sudo chat has $n members (you and the sudo bot)"
     fi
@@ -5859,7 +5865,114 @@ EOF
     emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
 }
 
+_c123_rules_scan() (
+    local lib="$REPO_ROOT/scripts/lib" tpl="$REPO_ROOT/docs/setup/user-scope-claude-md-template.md" f ledger rc=0 file out state
+    local default_texts="add4c97c3709ed9f7f8d87b5c7cfd7c98a54c0b2f2259e1c602463d5eeb41619 df2b2294f5f52bdaf322b57e495b338d7e0349d29779824c976498c42d5f5b45"
+    command -v jq >/dev/null 2>&1 || { printf 'jq'; exit 1; }
+    for f in "$lib/canon-path.sh" "$lib/provenance.sh" "$lib/user-claude-md.sh" "$lib/unwire-user-claude-md.sh" "$REPO_ROOT/scripts/t3/harness-setup.sh" "$tpl"; do
+        [ -f "$f" ] || { printf '%s' "${f#"$REPO_ROOT/"}"; exit 1; }
+    done
+    # shellcheck source=scripts/lib/provenance.sh
+    . "$lib/provenance.sh" || { printf 'scripts/lib/provenance.sh'; exit 1; }
+    # shellcheck source=scripts/lib/user-claude-md.sh
+    . "$lib/user-claude-md.sh" || { printf 'scripts/lib/user-claude-md.sh'; exit 1; }
+    # shellcheck source=scripts/t3/harness-setup.sh
+    . "$REPO_ROOT/scripts/t3/harness-setup.sh" || { printf 'scripts/t3/harness-setup.sh'; exit 1; }
+    ledger="$(prov_ledger_path)" || ledger=""
+    if [ -z "$ledger" ]; then
+        printf 'choice\tunread\n'
+    elif [ ! -e "$ledger" ]; then
+        printf 'choice\tnone\n'
+    elif [ ! -f "$ledger" ] || [ ! -r "$ledger" ]; then
+        printf 'choice\tunread\n'
+    else
+        jq -R -s -e --arg defaults "$default_texts" '
+            [split("\n")[] | fromjson? | objects] as $rows
+            | if ($rows | length) == 0 then error("no rows") else . end
+            | ([$rows | to_entries[] | select(.value.op == "uninstall-begin") | .key] | max // -1) as $cut
+            | any($rows[$cut + 1:][]; .op == "insert" and .kind == "block" and .unit == "himmel-working-principles"
+                and ((.post.sha // "") as $sha | $sha != "" and ($defaults | contains($sha) | not)))
+        ' "$ledger" >/dev/null 2>&1 || rc=$?
+        case "$rc" in
+            0) printf 'choice\tchosen\n' ;;
+            1) printf 'choice\tnone\n' ;;
+            *) printf 'choice\tunread\n' ;;
+        esac
+    fi
+    export DRY_RUN=1
+    for file in .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md; do
+        rc=0
+        case "$file" in
+            .gemini/*) out="$(wire_user_gemini_md "$tpl" 2>&1)" || rc=$? ;;
+            *)
+                f="${file%%/*}"
+                harness_setup "${f#.}" || continue
+                out="$(wire_user_claude_md "$tpl" "$HOME/$file" 2>&1)" || rc=$? ;;
+        esac
+        [ "$rc" -eq 0 ] || out="unread"
+        case "$out" in
+            "") continue ;;
+            unread) state=unread ;;
+            "DRY: "*) state=lacks ;;
+            *"block already present"*) state=has ;;
+            *"kept the existing block"*) state=changed ;;
+            *"stated by hand"*) state=hand ;;
+            *"regular file"*) state=linked ;;
+            *"kept read-only"*) state=locked ;;
+            *"block already exists in"*) state=elsewhere ;;
+            *) state=unclear ;;
+        esac
+        printf '%s\t%s\n' "$state" "$file"
+    done
+)
+
+_c123_rules() {
+    local scan state file choice="" lacks="" has="" note="" unsure="" add="" tpl="docs/setup/user-scope-claude-md-template.md"
+    if ! scan="$(_c123_rules_scan 2>/dev/null)"; then
+        emit INFO C123-harness-sources "rules: not checked, because ${scan:-a part of this check} is missing or could not be loaded"
+        return 0
+    fi
+    while IFS=$'\t' read -r state file; do
+        [ "$state" = choice ] || file='~'"/$file"
+        case "$state" in
+            choice) choice="$file" ;;
+            lacks)
+                lacks="${lacks:+$lacks, }$file"
+                case "$file" in
+                    *GEMINI.md) add="$add && wire_user_gemini_md $tpl" ;;
+                    *) add="$add && wire_user_claude_md $tpl $file" ;;
+                esac ;;
+            has) has="${has:+$has, }$file" ;;
+            changed) has="${has:+$has, }$file"; note="${note:+$note; }the block in $file differs from the current text and is kept" ;;
+            hand) unsure=1; note="${note:+$note; }$file states the principles by hand" ;;
+            linked) unsure=1; note="${note:+$note; }$file is a link, sits in a linked folder or is not a regular file" ;;
+            locked) unsure=1; note="${note:+$note; }$file is read-only and has no block" ;;
+            elsewhere) note="${note:+$note; }the block is in ~/.gemini/AGENTS.md instead of $file" ;;
+            unread) unsure=1; note="${note:+$note; }$file could not be read" ;;
+            *) unsure=1; note="${note:+$note; }the block markers in $file are unclear" ;;
+        esac
+    done <<EOF
+$scan
+EOF
+    if [ -n "$lacks" ] && [ "$choice" = chosen ]; then
+        emit WARN C123-harness-sources "rules: the working-principles block was chosen on this computer but is missing from $lacks" \
+            "cd $(printf %q "$REPO_ROOT") && DRY_RUN=0 bash -c '. scripts/lib/provenance.sh && . scripts/lib/user-claude-md.sh$add'   # adds only the block"
+    elif [ -n "$lacks" ] && [ "$choice" = unread ]; then
+        note="the install record could not be read, so it is unknown whether the block missing from $lacks was chosen${note:+; $note}"
+    elif [ -n "$lacks" ]; then
+        note="no install record says that the optional working-principles block was chosen; ${has:+it is in $has and }not in $lacks${note:+; $note}"
+    elif [ -n "$has" ] && [ -n "$unsure" ]; then
+        note="the working-principles block is in $has; $note"
+    elif [ -n "$has" ]; then
+        emit OK C123-harness-sources "rules: no set-up home lacks the working-principles block; it is in $has"
+    elif [ -z "$note" ]; then
+        note="no harness home is set up"
+    fi
+    [ -z "$note" ] || emit INFO C123-harness-sources "rules: $note"
+}
+
 check_c123_harness_sources() {
+    _c123_rules
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then

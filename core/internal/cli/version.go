@@ -1,3 +1,4 @@
+// Package cli holds himmel's subcommands.
 package cli
 
 import (
@@ -11,6 +12,8 @@ import (
 
 	// Linked so that version reports the shell parser this binary carries.
 	_ "mvdan.cc/sh/v3/syntax"
+
+	"himmel/core/internal/dispatch"
 )
 
 // Version is the release version, set at build time with
@@ -36,11 +39,13 @@ func currentVersion() VersionInfo {
 		Triple:       runtime.GOOS + "-" + runtime.GOARCH,
 		Go:           runtime.Version(),
 		MvdanSh:      moduleVersion(bi, shellModule),
-		Schemas:      map[string]int{},
-		IndexFormats: []int{},
+		Schemas:      dispatch.SchemaVersions(),
+		IndexFormats: dispatch.IndexFormats,
 	}
 }
 
+// moduleVersion returns the version of module path linked into bi, following
+// a replace directive, or "" when it is not linked.
 func moduleVersion(bi *debug.BuildInfo, path string) string {
 	if bi == nil {
 		return ""

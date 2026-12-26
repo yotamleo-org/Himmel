@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TOO_HIGH, buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { TOO_HIGH, buildCostModel, buildFableByLogin, buildT3Section, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -412,6 +412,109 @@ test("cost: non-string model fields fall through to the valid legacy session mod
   expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
 });
 
+test("cost: a partial T3 turn counts its tokens and dollars, and says it is partial", () => {
+  const { env } = makeT3Home([
+    { thread: "whole", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T10:00:00.000Z`, usage: use(100_000, 0, 0, 10_000) },
+    { thread: "cut", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T11:00:00.000Z`, usage: { ...use(100_000, 0, 0, 10_000), usageStatus: "partial" } },
+    { thread: "empty", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T12:00:00.000Z`, usage: { usageScope: "main_agent", usageStatus: "partial", hasSubagents: false } },
+  ], { whole: "Whole", cut: "Cut", empty: "Empty" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ turns: 3, in: 200_000, out: 20_000, usd: 0.6, mark: "counted" });
+  expect(codex.note).toContain("1 of 3 turns have partial usage");
+  expect(codex.note).toContain("1 of 3 turns carry no usage");
+});
+
+test("cost: a partial T3 turn that carries only cache or helper tokens still counts", () => {
+  const cut = { usageScope: "main_agent", usageStatus: "partial", hasSubagents: false };
+  const { env } = makeT3Home([
+    { thread: "read", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cachedInputTokens: 5_000 } },
+    { thread: "write", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cacheCreationTokens: 3_000 } },
+    { thread: "helper", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, hasSubagents: true, otherUsage: { inputTokens: 2_000, outputTokens: 100 } } },
+    { thread: "said", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, hasSubagents: true, otherUsage: { inputTokens: 0, outputTokens: 40 } } },
+  ], { read: "Read", write: "Write", helper: "Helper", said: "Said" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ turns: 4, in: 2_000, out: 140, cache_read: 5_000, cache_write: 3_000 });
+  expect(codex.note).toContain("4 of 4 turns have partial usage");
+});
+
+test("cost: a helper token count that is not whole never makes a negative count", () => {
+  const { env } = makeT3Home([
+    { thread: "frac", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 100_000, 0, 0), hasSubagents: true, otherUsage: { inputTokens: 0.75, outputTokens: 0 } } },
+  ], { frac: "Frac" });
+  expect(readCost(env, T3_DAY).t3!.providers[0]).toMatchObject({ in: 0, cache_read: 100_000, cache_write: 0 });
+});
+
+test("cost: splitting helper input never adds a token that the turn did not record", () => {
+  const { env } = makeT3Home([
+    { thread: "odd", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 50_000, 50_000, 0), hasSubagents: true, otherUsage: { inputTokens: 1_001, outputTokens: 0 } } },
+  ], { odd: "Odd" });
+  expect(readCost(env, T3_DAY).t3!.providers[0]).toMatchObject({ in: 0, cache_read: 50_501, cache_write: 50_500 });
+});
+
+test("cost: a T3 turn falls on the viewer's local day, not the UTC day", () => {
+  const { env } = makeT3Home([
+    { thread: "late", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T23:30:00.000Z`, usage: use(100_000, 0, 0, 10_000) },
+  ], { late: "Late" });
+  expect(readT3Turns({ ...env, TZ: "Europe/Berlin" })!.map((t) => t.day)).toEqual(["2026-11-25"]);
+  expect(readT3Turns({ ...env, TZ: "UTC" })!.map((t) => t.day)).toEqual([T3_DAY]);
+});
+
+test("cost: the helper usage a T3 turn records apart is added, split like the turn's own input and marked derived", () => {
+  const { env } = makeT3Home([
+    { thread: "helpers", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 80_000, 0, 10_000), hasSubagents: true, otherUsage: { inputTokens: 50_000, outputTokens: 4_000 } } },
+  ], { helpers: "Helpers" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ in: 30_000, cache_read: 120_000, cache_write: 0, out: 14_000, mark: "derived" });
+  expect(codex.note).toContain("1 of 1 turns include helper usage");
+});
+
+test("cost: a turn's price tier comes from its own input, not from the helper tokens added to it", () => {
+  const { env } = makeT3Home([
+    { thread: "tier", driver: "claudeAgent", model: "claude-haiku-5-5", at: T3_DAY,
+      usage: { ...use(90_000, 0, 0, 0), hasSubagents: true, otherUsage: { inputTokens: 20_000, outputTokens: 0 } } },
+  ], { tier: "Tier" });
+  expect(readCost(env, T3_DAY).t3!.providers[0]).toMatchObject({ in: 110_000, usd: 0.011 });
+});
+
+test("cost: the card's total and the full total say derived when a turn has helper usage", () => {
+  const { env } = makeT3Home([
+    { thread: "helpers", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), hasSubagents: true, otherUsage: { inputTokens: 1_000, outputTokens: 100 } } },
+  ], { helpers: "Helpers" });
+  const m = readCost(env, T3_DAY);
+  expect(m.t3).toMatchObject({ mark: "derived", fullMark: "derived", fullUnpriced: 0 });
+  const html = renderCost(m, { open: [] });
+  expect(html).toMatch(/Full T3 total[^<]*\$[\d.]+ <span class="mk derived"/);
+  expect(html).not.toContain("without a price row");
+  expect(html).toContain("T3 helper input split between new and cached like the turn&#39;s own input");
+});
+
+test("cost: helper usage only in a Claude turn of the phase table marks the full total derived, not the card's total", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "priced", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage },
+    { thread: "phased", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: T3_DAY,
+      usage: { ...usage, hasSubagents: true, otherUsage: { inputTokens: 1_000, outputTokens: 100 } } },
+  ], { priced: "Priced", phased: "Phased" });
+  expect(readCost(env, T3_DAY).t3).toMatchObject({ mark: "counted", fullMark: "derived" });
+});
+
+test("cost: the full total says how many turns without a price row it leaves out, phase-table sessions included", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "priced", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage },
+    { thread: "phased", driver: "claudeAgent", native: "p1", model: "claude-unpriced-9", at: T3_DAY, usage },
+  ], { priced: "Priced", phased: "Phased" });
+  const m = readCost(env, T3_DAY);
+  expect(m.t3).toMatchObject({ mark: "counted", fullMark: "unpriced", fullUnpriced: 1 });
+  const html = renderCost(m, { open: [] });
+  expect(html).toMatch(/Full T3 total[^<]*\$[\d.]+ <span class="mk unpriced"/);
+  expect(html).toContain("1 turn without a price row is left out");
+});
+
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const m = readCost(env);
@@ -427,6 +530,16 @@ test("cost: T3 Code rows list usage, tokens and cost per provider for the day, f
   expect(t3.mark).toBe("unpriced");
   expect(t3.providers.find((p) => p.id === "cursor")!.name).toBe("Grok Build");
   expect(t3.providers.find((p) => p.id === "grok")!.note).toContain("1 of 1 turns carry no usage");
+});
+
+test("cost: the T3 card also shows the full day total, with the Claude sessions the phase table already counts", () => {
+  const { env } = makeT3Home(T3_TURNS, T3_TITLES);
+  const model = readCost(env);
+  const everything = buildT3Section(readT3Turns(env), T3_DAY).usd!;
+  expect(model.t3!.usd).toBe(0.44);
+  expect(everything).toBeGreaterThan(0.44);
+  expect(model.t3!.full).toBe(everything);
+  expect(renderCost(model, { open: [] })).toContain(`Full T3 total, with the Claude dollars the phase table already counts: $${everything.toFixed(1)}`);
 });
 
 test("cost: T3 Code rows list the day's threads biggest first, with the thread's title and no ticket key", () => {
@@ -470,6 +583,7 @@ test("cost: the page renders the T3 Code card per provider and per thread, as te
   for (const name of ["Claude", "Codex", "Antigravity", "Grok Build", "Grok", "ACP registry"]) expect(providers).toContain(`<td>${name}</td>`);
   expect(html).toContain("Build the thing");
   expect(html).toContain("$0.4");
+  expect(html).toContain("Antigravity reads low here");
   expect(html).not.toContain("<script>");
   expect(html).not.toMatch(/[A-Z][A-Z0-9]*-\d+/);
 });
@@ -719,19 +833,94 @@ test("cost route: a day with ledger steps but no launch rows still shows its ste
   expect(buildRouteSection([], [odd], DAY)).toMatchObject({ state: "nodata" });
 });
 
-test("cost route: the Haiku miss rate is the leaf asks of the day that stepped up to a higher class, null with no leaf ask", () => {
-  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", ...o });
-  const stepped = (o: Partial<LedgerRow>) => lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", ...o });
-  const ledger = [
-    leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "w9w9w9w9w9w9", rule: "W9" }), leaf({ route_id: "h2h2h2h2h2h2", rule: "H2" }),
-    stepped({ route_id: "h1h1h1h1h1h1", rule: "H1" }), stepped({ route_id: "h1h1h1h1h1h1", rule: "H1", class: "top" }),
-    stepped({ route_id: "j1j1j1j1j1j1", rule: "F-J1" }),
-    leaf({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }), stepped({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }),
+test("cost route: the Haiku miss rate counts a leaf ask that was stepped up, from ledger rows the router wrote", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-miss-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const ledgerPath = join(dir, "route-ledger.jsonl");
+  const route = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "..", "lanes", "route.mjs"), ...args], {
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledgerPath },
+    });
+    expect(r.stderr).not.toContain("ledger not written");
+    expect([0, 1]).toContain(r.status!);
+  };
+  const verify = (session: string, line: string, model: string, ...more: string[]) =>
+    route("verify", "--helper", "--route-line", line, "--model", model, "--effort", "medium", "--session", session, "--tool-use-id", `${session}-${model}`, ...more);
+  const why = ["--reason", "the Haiku extract came back incomplete"];
+  verify("s1", "ROUTE: extract", "haiku", "--agent-type", "haiku-worker");
+  verify("s1", "ROUTE: extract +1 check:out.txt", "sonnet", ...why);
+  verify("s2", "ROUTE: extract", "haiku", "--agent-type", "haiku-worker");
+  verify("s4", "ROUTE: extract +1 check:out.txt", "sonnet", ...why);
+  const ask = ["ask", "--kind", "edit-list", "--no-lanes", "--record", "--session", "s3"];
+  route(...ask, "--tool-use-id", "a1");
+  route(...ask, "--tool-use-id", "a2", "--step", "+1", "--authority", "check:out.txt");
+
+  const written = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const rows = written.map((r) => ({ ...r, time: written[0].time }));
+  const asks = rows.filter((r) => r.event === "ask" && r.class === "leaf");
+  const stepped = rows.find((r) => r.event === "ask" && r.class === "standard")!;
+  expect(asks).toHaveLength(3);
+  expect(rows.filter((r) => r.event === "deviation" && r.direction === "up")).toHaveLength(2);
+  expect(stepped.route_id).not.toBe(asks.find((r) => r.rule === stepped.rule)!.route_id);
+
+  const day = rows[0].time!.slice(0, 10);
+  expect(buildRouteSection([], rows, day).haikuMiss).toEqual({ asks: 3, stepped: 2, noSession: 0, rate: 2 / 3 });
+  expect(buildRouteSection([call({ tool_use_id: "t1" })], LEDGER, DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, noSession: 0, rate: null });
+  expect(buildRouteSection([], [], DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, noSession: 0, rate: null });
+});
+
+test("cost route: a step asked by hand and the launch that follows it use up one Haiku ask, not two", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-pair-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const ledgerPath = join(dir, "route-ledger.jsonl");
+  const route = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "..", "lanes", "route.mjs"), ...args], {
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledgerPath },
+    });
+    expect(r.stderr).not.toContain("ledger not written");
+    expect([0, 1]).toContain(r.status!);
+  };
+  const verify = (line: string, model: string, id: string, ...more: string[]) =>
+    route("verify", "--helper", "--route-line", line, "--model", model, "--effort", "medium", "--session", "s1", "--tool-use-id", id, ...more);
+  verify("ROUTE: extract", "haiku", "h1", "--agent-type", "haiku-worker");
+  verify("ROUTE: extract", "haiku", "h2", "--agent-type", "haiku-worker");
+  route("ask", "--kind", "extract", "--no-lanes", "--session", "s1", "--step", "+1", "--authority", "check:out.txt");
+  verify("ROUTE: extract +1 check:out.txt", "sonnet", "up", "--reason", "the Haiku extract came back incomplete");
+
+  const written = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const rows = written.map((r) => ({ ...r, time: written[0].time }));
+  expect(rows.filter((r) => r.event === "ask" && r.class === "standard" && !r.tool_use_id)).toHaveLength(1);
+  const day = rows[0].time!.slice(0, 10);
+  expect(buildRouteSection([], rows, day).haikuMiss).toMatchObject({ asks: 2, stepped: 1, rate: 0.5 });
+});
+
+test("cost route: a launch takes the earlier step asked by hand even with a new Haiku ask between them", () => {
+  const leaf = () => lrow({ class: "leaf", rule: "H1", session: "s1" });
+  const byHand = lrow({ class: "standard", rule: "H1", session: "s1" });
+  const launch = lrow({ event: "step", class: "standard", rule: "H1", session: "s1", tool_use_id: "up" });
+  expect(buildRouteSection([], [leaf(), byHand, leaf(), launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 1 });
+  expect(buildRouteSection([], [leaf(), leaf(), byHand, launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 1 });
+});
+
+test("cost route: an ask of another day is in neither Haiku count, even when it is stepped up on the picked day", () => {
+  const leaf = (o: Partial<LedgerRow>) => lrow({ class: "leaf", rule: "H1", ...o });
+  const rows = [
+    leaf({ session: "s1", time: "2026-11-03T10:00:00.000Z" }),
+    lrow({ event: "step", class: "standard", rule: "H1", session: "s1" }),
+    leaf({ session: "s2" }),
   ];
-  const s = buildRouteSection([call({ tool_use_id: "t1" })], ledger, DAY);
-  expect(s.haikuMiss).toEqual({ asks: 4, stepped: 1, rate: 0.25 });
-  expect(buildRouteSection([call({ tool_use_id: "t1" })], LEDGER, DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
-  expect(buildRouteSection([], [], DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
+  expect(buildRouteSection([], rows, DAY).haikuMiss).toMatchObject({ asks: 1, stepped: 0, rate: 0 });
+});
+
+test("cost route: a Haiku ask without a session is left out of the rate and counted beside it", () => {
+  const leaf = (o: Partial<LedgerRow>) => lrow({ class: "leaf", rule: "W9", ...o });
+  const up = lrow({ event: "step", class: "standard", rule: "W9" });
+  const s = buildRouteSection([], [leaf({}), up, leaf({ session: "s1" }), leaf({ time: "2026-11-03T10:00:00.000Z" })], DAY);
+  expect(s.haikuMiss).toEqual({ asks: 1, stepped: 0, noSession: 1, rate: 0 });
+  const page = (rows: LedgerRow[]) => renderCost({ ...buildCostModel([], DAY), route: buildRouteSection([], rows, DAY) } as never, { open: [] });
+  expect(page([leaf({}), leaf({ session: "s1" })])).toContain("1 ask without a session is not counted; a relay launch also has a counted one");
+  expect(page([leaf({}), leaf({})])).toContain("2 asks without a session are not counted");
+  expect(page([leaf({ session: "s1" })])).not.toContain("without a session");
 });
 
 test("cost route: readCost carries the route table read from records.jsonl and the ledger beside it", () => {
@@ -748,13 +937,15 @@ test("cost route: readCost carries the route table read from records.jsonl and t
 });
 
 test("the cost page shows the Haiku miss rate, and no Routing card with no Haiku ask", () => {
-  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", ...o });
-  const stepped = lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", route_id: "h1h1h1h1h1h1", rule: "H1" });
+  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", session: "c1", ...o });
+  const stepped = lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", route_id: "h1h1h1h1h1h1", rule: "H1", session: "c1" });
   const ledger = [leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h3", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h4", rule: "H1" }), stepped];
   const { store, env } = seedStore([call({ tool_use_id: "t1" })]);
   writeFileSync(join(store, "route-ledger.jsonl"), ledger.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  expect(renderCost(readCost(env, DAY))).toContain("Haiku misses: 1 of 4 Haiku asks stepped up to a higher class (25.0%)");
-  expect(renderCost(readCost(seedStore([call({ tool_use_id: "t1" })]).env, DAY))).not.toContain("Haiku misses");
+  const html = renderCost(readCost(env, DAY));
+  expect(html).toContain("1 of 4 Haiku asks sent again as the same kind of job to a stronger model in the same session (25.0%); a redo under another kind isn't seen");
+  expect(html).not.toContain("Haiku misses");
+  expect(renderCost(readCost(seedStore([call({ tool_use_id: "t1" })]).env, DAY))).not.toContain("to a stronger model");
 });
 
 function seedStore(rows: object[]) {

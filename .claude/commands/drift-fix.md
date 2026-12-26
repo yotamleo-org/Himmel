@@ -1,5 +1,5 @@
 ---
-description: Bump drifted upstream pins via a PR.
+description: Bump drifted upstream pins via a PR. Use when the drift cadence reports a pin behind upstream.
 argument-hint: [--dry-run]
 ---
 
