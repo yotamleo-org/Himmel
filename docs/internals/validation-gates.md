@@ -392,9 +392,14 @@ One kind of change is tested by GitHub after the review: item 12 answers `TRUST-
 path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt`.
 There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
 `skip` line or a tier does not.
-A suite that a registered model replays, when main's registry says that the model covers a changed path, is
+A change is covered by a registered model when main's registry names a changed path as a source of the model
+or as one of its own files under `scripts/`. It is merged only with a kept model run for this head, merge base
+and main's registry in which TLC ran every covering model and no answer is `CONFIRMED`
+([`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)): `the model run of <sha7> has no result that counts: ...`.
+A ruled skip of a suite does not stand in for it.
+A suite that a registered model replays, when the model covers a changed source, is
 proven by an exact `ran 0` line, a local PASS or a ruled SKIP. A CI `skip` line or a tier does not prove it:
-`<p> (the replay of <models> is owed and run <id> has no ran-0 row for it)`.
+`<p> (the model <model> replays it for a changed source and run <id> has no ran-0 row for it)`.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head

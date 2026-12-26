@@ -895,12 +895,16 @@ def replay_text(head):
         path = os.path.join(out('git', 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'qa-replay', head + '.json')
         with open(path) as f:
             got = json.load(f)
-        seen = {m['id']: m['verdict'] for m in got['models']}
+        seen = {m['id']: m for m in got['models']}
         key = out('git', 'hash-object', os.path.join(QA_DIR, 'model-registry.json'))
         if (got['head'], got['base'], got['key']) != (head, picked['base'], key):
             raise ValueError(head)
-        return '\n'.join(['MODEL REPLAY, reasons and evidence in %s' % path]
-                         + ['%s %s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m])], m) for m in models])
+        lines = ['MODEL REPLAY, reasons and evidence in %s' % path]
+        for m in models:
+            altered = [p for p in seen[m].get('changed') or [] if re.fullmatch(r'scripts/[A-Za-z0-9._/-]+', str(p))]
+            lines.append('%s %s%s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m]['verdict'])], m,
+                                      ', the change alters the model file: %s' % ' '.join(altered) if altered else ''))
+        return '\n'.join(lines)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         pass
     try:
@@ -995,9 +999,9 @@ def evidence_text(s):
     if s.get('head'):
         replayed = replay_text(s['head'])
         if replayed is not None and replayed.startswith(REPLAY_OWED):
-            item('TLA+ models that cover the touched files. They were not run for this head, and need not be: the answer of a '
-                 'model does not depend on the change. Item 19 of the ready check asks for a pass or a ruled skip of every '
-                 'suite they replay before the merge. A file named after a model has changed since the model was last matched '
+            item('TLA+ models that cover the touched files. Their run is owed for this head: item 19 of the ready check '
+                 'refuses the merge until a result that counts is kept, and it asks for a pass or a ruled skip of every suite '
+                 'they replay for a changed source. A file named after a model has changed since the model was last matched '
                  'to it.\n\n```text\n%s\n```' % replayed)
         elif replayed is not None:
             item('TLA+ models that cover the touched files, and their replay on the real code at this head. Only CONFIRMED '

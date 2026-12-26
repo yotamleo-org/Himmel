@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. Nothing else does |
+| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. A covered change without a run that counts is not merged |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -97,9 +97,20 @@ The result covers the model's bounds and the suites that ran, and nothing beyond
 
 ### In the prepublish check
 
-With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started. When main's registry covers a changed file, the check prints `SKIP model-replay owed: <models>` and the certificate says the same. The suites those models replay are on the affected list through `scripts/ci/tree-invariant-suites.txt`, and item 19 of the ready check wants a green result or a ruled skip for each of them before the merge. The models themselves are not run: their files are pinned, so no change can alter their answer. The judge brief names the models and the files that are newer than each one.
+A model covers a change when a changed path, old or new name, is a source it is matched to (`synced.blobs`) or one of its own files under `scripts/`, in main's registry.
 
-Otherwise the check runs the replay after the suites pass, with the registry of the primary checkout and 900 seconds for all models together (`--budget-s`).
+With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started on your computer. The run of a covered change goes to Boat, when `PREPUBLISH_LEFT_OUT` is on `boat`: in the start that carries the suites GitHub leaves out, else in a start of its own. The model files of the covering models that are kept in the state repo are sent there after a secret scan and deleted from the machine afterwards. The files kept in this repository are taken from main's commit, so a change cannot alter the model that judges it; the result names every such file that the change alters or deletes. The machine runs the replay only when it can box it off from the network.
+
+A kept result that counts is used again and starts nothing. A `v 3` certificate for a covered change has one line:
+
+| Line | Meaning |
+|---|---|
+| `ran boat model-replay <models>` | a result that counts is kept |
+| `ran owed model-replay <models>: the merge waits for the run on Boat` | none is kept; the check printed `SKIP model-replay owed: <models>: <reason>` |
+
+Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, or a time limit reached before TLC started means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
+
+Otherwise the check runs the replay on your computer after the suites pass, with the registry of the primary checkout, the model files of this repository from main's commit, and 900 seconds for all models together (`--budget-s`). Its kept result counts at point 19 like one from Boat.
 
 | Result | Printed | Blocks |
 |---|---|---|
