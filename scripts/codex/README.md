@@ -42,6 +42,10 @@ line endings). It is **idempotent** and **non-destructive**:
    this takes the change from one more installer run, then a restart of Codex and
    of whatever starts it (T3 Code). On Windows the entry still takes the token
    from `QMD_HTTP_TOKEN`, which the environment that launches Codex must export.
+   A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no
+   longer needs it for Codex: remove it with
+   `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
+   `~/Library/LaunchAgents/org.himmel.qmd-signin.plist`.
 
 4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
    itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old
