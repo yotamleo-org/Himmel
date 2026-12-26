@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the Go core builds as a static binary named himmel, and the version contract check rejects a binary that still calls itself himmel-core.
-# not-shown: the shell parser and the debug command, stubbed here because the sandbox has no module cache; go test, the release job and darwin signing run in the Core CI workflow. Requires Go from core/go.mod and jq.
-# mutate: scripts/himmel/test-core-version.sh:85
+# not-shown: the shell parser and the debug, hook and config commands, stubbed here because the sandbox has no module cache; go test, the release job and darwin signing run in the Core CI workflow. Requires Go from core/go.mod and jq. (https://github.com/yotamleo-org/Himmel)
+# verify: fix
+# mutate: scripts/himmel/test-core-version.sh::contains "no command: usage on stderr"
 # billed-exempt: local go build with the standard library only, and a shell check on shell stubs
 set -u
 
@@ -15,13 +16,20 @@ command -v jq >/dev/null 2>&1 || { echo "setup: jq is required" >&2; exit 2; }
 sandbox=$(mktemp -d "${TMPDIR:-.}/core-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$sandbox"' EXIT
 
-echo "1. go build ./cmd/himmel (shell parser stubbed)"
+echo "1. go build ./cmd/himmel (packages with module dependencies stubbed)"
 cp -R core "$sandbox/core" || fail "cannot copy core"
 mkdir -p "$sandbox/sh/syntax" || fail "cannot make the parser stub"
 printf 'module mvdan.cc/sh/v3\n\ngo 1.27\n' > "$sandbox/sh/go.mod"
 printf 'package syntax\n' > "$sandbox/sh/syntax/syntax.go"
 printf 'package main\n\nimport "io"\n\nfunc debugShell([]string, io.Reader, io.Writer) error { return nil }\n' > "$sandbox/core/cmd/himmel/debug.go"
-printf '\nreplace mvdan.cc/sh/v3 => ../sh\n' >> "$sandbox/core/go.mod"
+cli="$sandbox/core/internal/cli"
+find "$cli" -type f ! -name version.go -delete || fail "cannot trim the cli package"
+printf 'package cli\n\nimport (\n\t"io"\n\t"time"\n)\n\ntype HookIO struct {\n\tStdin io.Reader\n\tStdout, Stderr io.Writer\n\tEnv []string\n\tStart time.Time\n}\n\nfunc RunHook([]string, HookIO) int { return 2 }\n\nfunc RunConfig([]string, io.Writer) error { return nil }\n' > "$cli/stub.go"
+rm -rf "$sandbox/core/internal/dispatch"
+mkdir -p "$sandbox/core/internal/dispatch" || fail "cannot make the dispatch stub"
+printf 'package dispatch\n\nvar IndexFormats []int\n\nfunc SchemaVersions() map[string]int { return nil }\n' > "$sandbox/core/internal/dispatch/stub.go"
+printf 'module himmel/core\n\ngo 1.27\n\nrequire mvdan.cc/sh/v3 v3.0.0\n\nreplace mvdan.cc/sh/v3 => ../sh\n' > "$sandbox/core/go.mod"
+rm -f "$sandbox/core/go.sum"
 (cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
     go build -gcflags=runtime=-dwarf=false -ldflags='-s -w' -o "$sandbox/himmel" ./cmd/himmel) || fail "go build"
 out=$("$sandbox/himmel" version) || fail "version did not run"

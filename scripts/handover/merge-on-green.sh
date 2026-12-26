@@ -76,8 +76,8 @@
 #                      A chief worker MUST pass it, so the merge command itself names
 #                      the review it relies on; it must be the file for THIS PR at
 #                      the certified head (else exit 17), and the verified evidence
-#                      (file, pr, head, trust id) is printed. Any other caller may
-#                      pass it, and then it is checked the same way.
+#                      (file, pr, head, trust id) is printed. Any other caller must
+#                      pass it for a himmel change and may for another; it is checked the same way.
 #   --worker-doc PATH     the worker's brief doc (else $HIMMEL_WORKER_SESSION_DOC); its
 #                      `> **Completes ticket:** yes|no` line above `## Results`
 #                      (any no wins; lines below Results are ignored) binds the merge:
@@ -168,7 +168,7 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in four cases: (1) HIMMEL_CONSOLE_LEG
+#   17  policy-refused by the chief-GO gate, in five cases: (1) HIMMEL_CONSOLE_LEG
 #       is truthy and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
@@ -182,7 +182,7 @@
 #       another github.com repo) — checked after check-ci, before any merge
 #       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
 #       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
-#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later). Before
+#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later); (5) a himmel change without --go, whoever runs this. Before
 #       this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
@@ -953,6 +953,22 @@ if ! declare -F agy_lane_role >/dev/null 2>&1; then
     exit 17
 fi
 
+for_himmel() {
+    local origin
+    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
+    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
+    origin=${origin%/}; origin=${origin%.git}
+    case "$origin" in
+        https://github.com/*) origin=${origin#https://github.com/} ;;
+        ssh://git@github.com/*) origin=${origin#ssh://git@github.com/} ;;
+        git@github.com:*) origin=${origin#git@github.com:} ;;
+        *) origin="" ;;
+    esac
+    case "$origin" in */*/*|*[!A-Za-z0-9._/-]*) origin="" ;; ?*/?*) ;; *) origin="" ;; esac
+    [ -z "$origin" ] || [ "$(printf '%s' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
+
 SOLO_TAG=""
 solo_cfg=""
 solo_set=0
@@ -977,21 +993,7 @@ if [ "$solo_set" = 1 ]; then
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || solo_refuse solo-himmel-clone "the himmel clone merges only on a GO"
-    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ]; then
-        solo_origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || solo_origin=""
-        solo_origin=${solo_origin%/}; solo_origin=${solo_origin%.git}
-        case "$solo_origin" in
-            https://github.com/*) solo_origin=${solo_origin#https://github.com/} ;;
-            ssh://git@github.com/*) solo_origin=${solo_origin#ssh://git@github.com/} ;;
-            git@github.com:*) solo_origin=${solo_origin#git@github.com:} ;;
-            *) solo_origin="" ;;
-        esac
-        case "$solo_origin" in */*/*|*[!A-Za-z0-9._/-]*) solo_origin="" ;; ?*/?*) ;; *) solo_origin="" ;; esac
-        [ -n "$solo_origin" ] \
-            && [ "$(printf '%s' "$solo_origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ] \
-            || solo_refuse solo-himmel-clone "the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
-    fi
+    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries chief-kit/go.sh, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -1011,6 +1013,11 @@ if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)"
     chief_worker || is_worker=0
 else
     is_worker=0
+fi
+if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && for_himmel; then
+    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $pr_num $sha, then merge-on-green.sh $pr_num --go <GO file>." >&2
+    audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
 fi
 if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     go_root=""

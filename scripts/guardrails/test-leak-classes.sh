@@ -1415,7 +1415,7 @@ run_class_red_control "RED-app-connector" "app-connector" \
 
 r=$(new_repo)
 printf '%s\n' \
-    '["mcp__codex_apps__qmd__query", "mcp__codex_apps__obsidian-vault__read"]' \
+    '["mcp__codex_apps__qmd__query"]' \
     '["user-t3-code", "user-context7"]' > "$r/mcp-inventory.jsonl"
 printf 'Prose mentioning user-InventedMoonLedger and mcp__codex_apps__invented_moon_ledger.\n' > "$r/README.md"
 git -C "$r" add mcp-inventory.jsonl README.md || exit 2
@@ -1424,6 +1424,15 @@ if [ "$SCAN_RC" -eq 0 ]; then
     pass "owned connector names and ordinary prose pass"
 else
     fail "owned connector names or ordinary prose were flagged (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+printf '%s\n' '["mcp__codex_apps__obsidian-vault__read"]' '["user-obsidian-vault"]' > "$r/mcp-probe.json"
+git -C "$r" add mcp-probe.json || exit 2
+scan "$r" --files mcp-probe.json
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-probe.json:1:' &&
+    grepq "$SCAN_OUT" -F 'app-connector mcp-probe.json:2:'; then
+    pass "obsidian-vault is no owned connector name"
+else
+    fail "obsidian-vault passed as an owned connector name (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
 printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' '- user-facing: documentation' '- user-research: notes from interviews' '- user-facing, not internal-only' > "$r/inventory.md"

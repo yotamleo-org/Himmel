@@ -604,7 +604,7 @@ go_trust_verdict() {
 
 go_verdict_line() {
     local l
-    l=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' "$1" 2>/dev/null) || return 2
+    l=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; d = 1 }' "$1" 2>/dev/null) || return 2
     printf '%s\n' "$l"
 }
 
@@ -656,14 +656,14 @@ go_noop_chain() {
 
 go_written_at() {
     local t
-    t=$(awk '{ sub(/\r$/, "") } /^## Verdict[[:space:]]*$/ { exit } /^written-at: / { print substr($0, 13); exit }' "$1" 2>/dev/null) || return 2
+    t=$(awk 'd { next } { sub(/\r$/, "") } /^## Verdict[[:space:]]*$/ { d = 1; next } /^written-at: / { print substr($0, 13); d = 1 }' "$1" 2>/dev/null) || return 2
     [[ $t =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && printf '%s\n' "$t"
     return 0
 }
 
 go_header_lines() {
     local h
-    h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
+    h=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }' "$1" 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 

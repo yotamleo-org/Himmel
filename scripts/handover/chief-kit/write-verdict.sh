@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -224,7 +224,7 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 . "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--question-file <path>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github] [--question-file <path>]
        write-verdict.sh <qid> GO|NO-GO <head> --branch <name> --base <name> [--lane] --evidence-file <path>
        write-verdict.sh lane-pr<n> GO <head> --lane --bind --pr <n> --source-qid <qid>
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
@@ -240,7 +240,7 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-BASE="" SOURCE_QID="" LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
+BASE="" SOURCE_QID="" LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0 BY_GITHUB=0
 ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION="" VERIFY_ROUTE=0 QUESTION=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -248,6 +248,7 @@ while [ "$#" -gt 0 ]; do
         --question-file) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; QUESTION=$2; shift 2 ;;
         --verify-route) VERIFY_ROUTE=1; shift ;;
         --lane) LANE=1; shift ;;
+        --tests-by-github) BY_GITHUB=1; shift ;;
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
         --effort) [ "$#" -ge 2 ] || usage; EFFORT=$2; shift 2 ;;
@@ -287,6 +288,10 @@ if [ "$VREPO_SET" -eq 1 ]; then
     fi
 fi
 case "$ANSWER" in GO|NO-GO) ;; *) echo "write-verdict: the answer must be GO or NO-GO (got '$ANSWER')" >&2; exit 2 ;; esac
+if [ "$BY_GITHUB" -eq 1 ] && { [ "$ANSWER" != GO ] || [ "$PRBIND" -eq 1 ] || [ -n "$DNOOP" ] || [ "$LANE" -eq 1 ]; }; then
+    echo "write-verdict: --tests-by-github goes with a judge's own GO only, not with a NO-GO, --bind, --delta-noop or --lane" >&2
+    exit 2
+fi
 if [ "$ANSWER" = GO ] && [ "$CAUSE_SET" -eq 1 ]; then
     echo "write-verdict: --cause ignored on a GO" >&2
     CAUSE_SET=0
@@ -386,6 +391,10 @@ elif [ "$PRBIND" -eq 0 ] && [ "$ROUTE_SET" -eq 0 ]; then
 fi
 if [ "$ROUTE_ID" != none ] && ! [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]]; then
     echo "write-verdict: --route-id must be 12 lowercase hexadecimal characters or none" >&2
+    exit 2
+fi
+if [ "$BY_GITHUB" -eq 1 ] && [ "$ROUTE_ID" = none ]; then
+    echo "write-verdict: --tests-by-github needs --route-id: a GO without a route number never lets GitHub test a protected change" >&2
     exit 2
 fi
 if [ "$PRBIND" -eq 0 ]; then
@@ -576,6 +585,10 @@ if grep -Eq '^supersedes:' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a supersedes: line; pass --supersedes <qid>/<name>:<sha256> and the writer checks and records it" >&2
     exit 2
 fi
+if grep -Eq '^tests-by-github:' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a tests-by-github: line; pass --tests-by-github and the writer records it" >&2
+    exit 2
+fi
 if [ "$ANSWER" = GO ]; then
     if [ -n "$QUESTION" ]; then
         { [ -f "$QUESTION" ] && [ -r "$QUESTION" ]; } || { echo "write-verdict: --question-file '$QUESTION' is not a readable file" >&2; exit 2; }
@@ -758,6 +771,7 @@ if [ "$PRBIND" -eq 1 ]; then
             echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
         fi
     fi
+    [ "$(bind_field "$bsnap" tests-by-github)" != yes ] || BY_GITHUB=1
     BASE=$(bind_field "$bsnap" base)
     BASE=${BASE:-main}
 fi
@@ -1131,6 +1145,7 @@ if ! {
     printf 'model: %s\neffort: %s\n' "$MODEL" "$EFFORT" &&
     { [ -z "$PROVIDER" ] || printf 'provider: %s\n' "$PROVIDER"; } &&
     printf 'route_id: %s\n' "$ROUTE_ID" &&
+    { [ "$BY_GITHUB" -eq 0 ] || printf 'tests-by-github: yes\n'; } &&
     { [ -z "$ROUTE_SESSION" ] || printf 'route-session: %s\n' "$ROUTE_SESSION"; } &&
     { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
     { [ -z "$BIND_FROM" ] || printf 'bound-from: %s\nbound-source-sha256: %s\nbound-pr-head: %s\nbound-by: write-verdict --bind; no new judgement\n' "$BIND_FROM" "$BIND_SHA" "$BIND_PRHEAD"; } &&

@@ -1548,6 +1548,38 @@ check "a judge-worded repeat-ruling: is written" "$rc" 0
 rc=0; wv qrr2 GO "$SHA_A" --evidence-file "$evd/rr-own.md" --question-file "$tmp/no-such" >/dev/null 2>&1 || rc=$?
 check "an unreadable --question-file is refused" "$rc" 2
 
+pw_header() { bash -c '. "$1" && go_header_lines "$2"' _ "$REPO/scripts/lib/go-gate.sh" "$1"; }
+pw_none() { check "$1: nothing written" "$([ -e "$scope_dir/$2" ] && echo yes || echo no)" no; }
+rc=0; out=$(wv pw1 GO "$SHA_A" --evidence-file "$ev" --route-id aaaaaaaaaaaa --tests-by-github 2>&1) || rc=$?
+check "PW1: --tests-by-github with a GO and a route number is written" "$rc" 0
+check "PW1: the line stands in the header, once" "$(pw_header "$scope_dir/pw1/judge.md" | grep '^tests-by-github:')" "tests-by-github: yes"
+check "PW1: ...and nowhere else" "$(grep -c '^tests-by-github:' "$scope_dir/pw1/judge.md")" 1
+rc=0; bash -c '. "$1" && go_verdict_mac_ok "$2" "$3" pw1 judge' _ "$REPO/scripts/lib/go-gate.sh" "$scope_dir/pw1/judge.md" "$scope" || rc=$?
+check "PW1: the signature holds" "$rc" 0
+printf 'seen\ntests-by-github: yes\n' > "$evd/pw2.md"
+for pw in "" --tests-by-github; do
+    # shellcheck disable=SC2086
+    rc=0; out=$(wv pw2 GO "$SHA_A" --evidence-file "$evd/pw2.md" --route-id aaaaaaaaaaaa $pw 2>&1) || rc=$?
+    check "PW2: evidence that carries the line${pw:+, with the option} is refused" "$rc" 2
+    contains "PW2: ...by name" "$out" "the evidence carries a tests-by-github: line"
+    pw_none "PW2" pw2
+done
+pw_refused() {
+    local name=$1 qid=$2 text=$3
+    shift 3
+    rc=0; out=$(WV_NOPR="$PW_PR" wv "$qid" "$@" --tests-by-github 2>&1) || rc=$?
+    check "PW3: the option with $name is refused" "$rc" 2
+    contains "PW3: ...by name" "$out" "$text"
+    pw_none "PW3" "$qid"
+}
+PW_PR="--pr 501"
+pw_refused "a NO-GO" pw3a "--tests-by-github goes with a judge's own GO only" NO-GO "$SHA_A" --evidence-file "$ev" --route-id aaaaaaaaaaaa
+pw_refused "--delta-noop" pw3b "--tests-by-github goes with a judge's own GO only" GO "$SHA_A" --delta-noop "$SHA_B" --evidence-file "$ev"
+pw_refused "--lane" lane-pr501 "--tests-by-github goes with a judge's own GO only" GO "$SHA_A" --lane --evidence-file "$ev" --route-id aaaaaaaaaaaa
+pw_refused "no route number" pw3d "--tests-by-github needs --route-id" GO "$SHA_A" --evidence-file "$ev"
+PW_PR="--bind --pr 9845"
+pw_refused "--bind" pw3e "--tests-by-github goes with a judge's own GO only" GO "$SHA_A"
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

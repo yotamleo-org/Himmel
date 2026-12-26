@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, Edit, Write
-description: Autonomous triage pass over Clippings/ — summarize, tag, suggest related notes, extract action items, mark processed.
+description: Triage pass over Clippings/ — summarize, tag, suggest related notes, extract action items, mark processed. Use for the pipeline's triage stage.
 argument-hint: "[vault-path] [--dry-run] [--limit N]"
 ---
 

@@ -1173,6 +1173,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
+scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
@@ -1251,6 +1252,7 @@ scripts/test-worktree-verbs.sh	38
 scripts/testing/test-added-unwired-prepush.sh	1
 scripts/testing/test-check-added-unwired.sh	2
 scripts/testing/test-documented-commands.sh	117
+scripts/testing/test-flow-commit-push.sh	15
 scripts/testing/test-unwired-hooks.sh	1
 scripts/tests/test-setup-hooks-guardrail.sh	1
 scripts/upstream/test-run-target-tests.sh	1

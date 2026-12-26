@@ -1884,6 +1884,100 @@ f3_new
 f3_run -- --review-scratch "$SCR" --stdin-brief
 if [ "$RC" -eq 0 ] && [ -e "$F3_LOG.cwd" ] && [ -z "$(cat "$F3_LOG.cwd")" ]; then pass "21e the control file is gone before codex exec starts"; else fail "21e passing case: rc=$RC cwd=[$(cat "$F3_LOG.cwd" 2>&1)]"; fi
 
+echo "--- 22: one stop signal, and two in a row"
+mkdir -p "$TMP/stops"
+cat > "$TMP/stops/codex" <<'EOF'
+#!/usr/bin/env bash
+echo $$ > "$STOP_ROW/pid"
+exec sleep 60
+EOF
+cat > "$TMP/stops/hold.sh" <<'EOF'
+trap() {
+  if [ -z "$1" ] && [ -e "$STOP_ROW/arm" ] && [ ! -e "$STOP_ROW/held" ]; then
+    : > "$STOP_ROW/held"
+    while [ ! -e "$STOP_ROW/sent" ]; do sleep 0.05; done
+  fi
+  builtin trap "$@"
+}
+EOF
+chmod +x "$TMP/stops/codex"
+cat > "$TMP/stops/run.js" <<'EOF'
+const { spawn } = require("child_process");
+const fs = require("fs"), path = require("path");
+const [root, dispatch, wt, reap] = process.argv.slice(2);
+const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
+const nap = ms => new Promise(done => setTimeout(done, ms));
+const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
+const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const send = (row, signal) => { try { process.kill(row.child.pid, signal); } catch {} };
+const rows = [];
+for (const signal of Object.keys(CODE)) rows.push({ name: `one ${signal}`, signal }, { name: `held ${signal}`, signal, held: true });
+for (const gap of [0, 10, 20, 30, 40, 50, 60, 80, 100, 130, 160, 200, 300, 500, 1000, 2000]) rows.push({ name: "gaps", signal: "SIGTERM", gap });
+rows.forEach((row, i) => {
+  row.dir = path.join(root, `row${i}`);
+  fs.mkdirSync(row.dir);
+  const out = fs.openSync(path.join(row.dir, "out"), "w");
+  row.child = spawn("bash", [dispatch, "--worktree", wt, "--model", "qwen-plus", "do-it"], {
+    detached: true, stdio: ["ignore", out, out],
+    env: { ...process.env, STOP_ROW: row.dir, CODEX_EXEC_TIMEOUT: "60", CODEX_BIN: path.join(root, "codex"), CODEX_JOBS_DIR: path.join(row.dir, "jobs"),
+      CODEX_REAP_HELPER: reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(row.dir, "ledger"), ...(row.held ? { BASH_ENV: path.join(root, "hold.sh") } : {}) },
+  });
+  row.child.on("exit", (code, signal) => { row.rc = signal || code; });
+});
+(async () => {
+  await until(() => rows.every(row => row.rc !== undefined || (read(path.join(row.dir, "pid")) && entries(path.join(row.dir, "jobs")))), 30000);
+  await nap(100);
+  for (const row of rows) {
+    row.pid = Number(read(path.join(row.dir, "pid")));
+    if (row.held) fs.writeFileSync(path.join(row.dir, "arm"), "");
+    send(row, row.signal);
+    if (row.gap === undefined) continue;
+    const end = process.hrtime.bigint() + BigInt(row.gap * 1000);
+    while (process.hrtime.bigint() < end);
+    send(row, row.signal);
+  }
+  for (const row of rows.filter(row => row.held)) {
+    row.reached = await until(() => fs.existsSync(path.join(row.dir, "held")), 15000);
+    send(row, row.signal);
+    fs.writeFileSync(path.join(row.dir, "sent"), "");
+  }
+  await until(() => rows.every(row => row.rc !== undefined), 30000);
+  const groups = {};
+  for (const row of rows) {
+    const jobs = path.join(row.dir, "jobs"), bad = [];
+    if (!row.pid) bad.push("codex never started");
+    else if (alive(row.pid)) { bad.push("codex alive"); process.kill(row.pid, "SIGKILL"); }
+    if (row.held && !row.reached) bad.push("never held");
+    if (entries(jobs)) bad.push("live job entry");
+    if (!entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
+    if (!read(path.join(row.dir, "ledger")).includes('"ev":"end"')) bad.push("no end row");
+    if (row.rc !== CODE[row.signal]) bad.push(`exit ${row.rc}`);
+    if (row.rc === undefined) try { process.kill(-row.child.pid, "SIGKILL"); } catch {}
+    const group = groups[row.name] ||= { all: 0, bad: [] };
+    group.all++;
+    if (bad.length) group.bad.push((row.gap === undefined ? "" : `${row.gap} us: `) + bad.join(", "));
+  }
+  for (const [name, { all, bad }] of Object.entries(groups)) console.log(`${name}|${bad.length} of ${all}|${bad.join("; ")}`);
+})();
+EOF
+T0="$(now_ms)"
+node "$TMP/stops/run.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/stops/result" 2>&1 || true
+echo "  (22 took $(( $(now_ms) - T0 )) ms)"
+for row in 'one SIGTERM' 'one SIGINT' 'one SIGHUP' 'held SIGTERM' 'held SIGINT' 'held SIGHUP' gaps; do
+  got="$(grep "^$row|" "$TMP/stops/result" || true)"
+  case "$row" in
+    one*) what="22a ${row#one } once: codex ends, the job entry closes, the exit code is kept" ;;
+    held*) what="22b ${row#held } again before the clean-up has begun: codex ends, the job entry closes, the exit code is kept" ;;
+    *) what="22c SIGTERM twice, 0 to 2 ms apart: codex ends and the job entry closes every time" ;;
+  esac
+  case "$got" in
+    "$row|0 of "*) pass "$what" ;;
+    *) fail "$what - lost ${got:-no result: $(cat "$TMP/stops/result")}" ;;
+  esac
+done
+
 echo
 if [ "$fails" -ne 0 ]; then
   echo "FAILED: $fails test(s)"; exit 1

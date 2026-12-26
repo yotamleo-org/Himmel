@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { MergedPr } from "./status-types";
 
 const MAIN = "refs/remotes/origin/main";
-type History = { of: Map<string, MergedPr[]>; fetchedAt: string | null };
+type History = { of: Map<string, MergedPr[]>; recent: MergedPr[]; fetchedAt: string | null };
+const RECENT = 600;
 
 function git(repo: string, args: string[]): Promise<string | null> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
@@ -14,14 +15,18 @@ function git(repo: string, args: string[]): Promise<string | null> {
   });
 }
 
+const prOf = (line: string): MergedPr | null => {
+  const [day, ...rest] = line.split("\t"), m = /^(.*?)\s*\(#(\d+)\)$/.exec(rest.join("\t"));
+  return m && { number: Number(m[2]), day, title: m[1] };
+};
+
 /** log: one line per commit, `day<TAB>subject`, newest first. */
 export function mergedOf(log: string, project: string): Map<string, MergedPr[]> {
   const of = new Map<string, MergedPr[]>(), KEYS = new RegExp(`\\b${project}-\\d+\\b`, "g");
   for (const line of log.split("\n")) {
-    const [day, ...rest] = line.split("\t"), m = /^(.*?)\s*\(#(\d+)\)$/.exec(rest.join("\t"));
-    if (!m) continue;
-    const pr = { number: Number(m[2]), day, title: m[1] };
-    for (const key of new Set(m[1].match(KEYS) ?? [])) {
+    const pr = prOf(line);
+    if (!pr) continue;
+    for (const key of new Set(pr.title.match(KEYS) ?? [])) {
       const list = of.get(key);
       if (!list) of.set(key, [pr]);
       else if (!list.some((p) => p.number === pr.number)) list.push(pr);
@@ -42,18 +47,19 @@ async function fetchedAt(common: string): Promise<string | null> {
 }
 
 export function createHistory(repo: string, project: string): { read(): Promise<History | null> } {
-  let hash = "", of = new Map<string, MergedPr[]>(), running: Promise<History | null> | null = null;
+  let hash = "", of = new Map<string, MergedPr[]>(), recent: MergedPr[] = [], running: Promise<History | null> | null = null;
   async function read(): Promise<History | null> {
     const now = (await git(repo, ["rev-parse", "--verify", "--quiet", MAIN]))?.trim();
     const common = (await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim();
     if (!now || !common) { if (hash) throw new Error("the merged history cannot be read"); return null; }
     if (now !== hash) {
-      const log = await git(repo, ["log", "--format=%cs%x09%s", now]);
+      const log = await git(repo, ["log", "--date=short-local", "--format=%cd%x09%s", now]);
       if (log === null) throw new Error("the merged history cannot be read");
       of = mergedOf(log, project);
+      recent = log.split("\n", RECENT).map(prOf).filter((p) => p !== null);
       hash = now;
     }
-    return { of, fetchedAt: await fetchedAt(common) };
+    return { of, recent, fetchedAt: await fetchedAt(common) };
   }
   return { read: () => (running ??= read().finally(() => { running = null; })) };
 }

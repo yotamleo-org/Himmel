@@ -28,6 +28,20 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   guards give the read-only lane to that line, to `Read, Bash, Write` and
   `Read, Bash`, and to the same lines with `Grep, Glob` after `Read`. You write the file by hand only when the judge's reply reports a
   refused write.
+- **A judge says whether GitHub may test a change to protected files**: with
+  `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
+  record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
+  exactly that head, before the full suite list has run elsewhere. "Protected" is a changed
+  path, old or new name, on `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or
+  `core-paths.txt` of `origin/main`. The chief puts the question into the brief, and the
+  judge passes the option only when both hold:
+  - the change is no INTERNAL repair, whether or not its ticket carries that mark;
+  - it changes nothing that chooses, runs or counts GitHub's tests: `.github/workflows/`,
+    `scripts/ci/`, `scripts/cr/impacted-suites.sh`, `scripts/handover/suite-coverage.sh`,
+    `scripts/check-ci.sh`.
+
+  In doubt the judge leaves it out: the change then runs its whole list first, as before.
+  The option needs `--route-id`; a new head needs a new GO.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -215,7 +229,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   Once the PR is open from that branch at that head, `write-verdict.sh <qid> GO <head> --bind --pr <n>` ties that
   GO to it, for an API judge and for a T3 judge; a launch without `pr=` counts only there. It needs exactly one
   judge under the route number. A second judge asked for in the same way at the same head gets the same number, and
-  then neither GO counts. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
+  then neither GO counts, so `launch-record.sh` refuses the second T3 record. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
   launch it with `--pr` once the PR is open. A T3 judge launched without `pr=` counts only when it was asked with
   `--phase first` and `--delta-class trust` or `non-trust`, both written out: a judge that reads the whole branch at a
   new head is a first ask. The chief who launches a T3 judge asks the router by hand, so that chief writes both:
