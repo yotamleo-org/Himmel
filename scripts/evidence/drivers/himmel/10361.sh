@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a merge whose owed lines cannot be written to the owe spool ends with exit 29 and says to re-run, a re-run writes only the rows the spool lacks, the look-up counts a recorded line that was replaced before the re-run as missing, and the merge-rows helper warns with the ticket key on a garbled GitHub answer and on a PR that is not a number.
+# evidence: a merge whose owed lines cannot be written to the owe spool ends with exit 29 and says to re-run, a re-run writes only the rows the spool lacks, the look-up counts a recorded line as missing when the re-run carries another line in its place, and the merge-rows helper warns with the ticket key on a garbled GitHub answer and on a PR that is not a number.
 # verify: fix
 # mutate: scripts/handover/merge-on-green.sh::out=$(python3 -I "$tool" spool --missing "$1"
 # not-shown: the live merge call (https://cli.github.com/manual/gh_pr_merge) and the gate's refusals before it, with the one for identities that cannot be computed; the status-log row check, the exit 29 of a whole re-run with a missing line, rows of older versions, a renamed repository, a state folder that is no folder, a MERGED answer without a full head, the ready-check item and the close reader's own refusal, which the unit suites cover
