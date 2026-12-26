@@ -321,6 +321,38 @@ func TestReportAsksForNoInstallation(t *testing.T) {
 	}
 }
 
+func TestReportKeepsTheIndex(t *testing.T) {
+	const event = "PostToolUse"
+	tr := newTrial(t, map[string]string{"quiet": "exit 0\n"})
+	index := tr.index(event, check("quiet"))
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(tr.home, "report")
+	tr.want("beside the index", tr.finish(tr.command(event, index, report), report), 0, "ran quiet.sh", "allow")
+
+	link := filepath.Join(tr.home, "linked")
+	if err := os.Link(index, link); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(tr.dir, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, arg, report string }{
+		{"hard link", relative, link},
+		{"same path", index, index},
+	} {
+		cmd := tr.command(event, c.arg, c.report)
+		cmd.Dir = filepath.Join(tr.dir, "scripts")
+		tr.want(c.name, tr.finish(cmd, c.report), 44, string(before))
+		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(after, before) {
+			t.Errorf("%s: index after the call: %q, %v, want %q", c.name, after, err, before)
+		}
+	}
+}
+
 func TestReportFile(t *testing.T) {
 	tr := newTrial(t, map[string]string{"wait": "echo started >\"$SEEN\"\nexec sleep 20\n", "quiet": "exit 0\n", "refuse": "sleep 0.3\necho no >&2\nexit 2\n"})
 	quiet := tr.index("PreToolUse", check("quiet"))

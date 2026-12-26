@@ -1,10 +1,10 @@
 // Command himmel is himmel's native hook runtime.
 //
-// Exit contract (spec 4.2.1): 0 is an allow. A deliberate deny is 42 for
-// every harness, written only after a complete JSON decision. With
-// --report, for an index before a call without --left-ms, or after a signal,
-// 44 says the program did not decide. Any other end, including exitUsage
-// without a decision, is a crash that the launcher fails closed.
+// Exit contract (spec 4.2.1): 0 allows and 42 refuses. A refusal carries a
+// complete JSON decision or, with --report, may give only a reason on stderr.
+// Exit 44 means no decision, for example after a signal or when --report
+// needs --left-ms before a call and it is missing. The launcher treats any
+// other status as a crash and fails closed.
 package main
 
 import (

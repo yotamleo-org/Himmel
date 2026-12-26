@@ -46,29 +46,32 @@ func TestFaultOnABlockingEventIsARefusal(t *testing.T) {
 	dir := project(t)
 	for _, c := range []struct {
 		harness, event, command string
-		unreadable              bool
+		unreadable, unwritable  bool
 		want                    int
 		text                    string
 	}{
-		{"claude", "PreToolUse", "ls", true, 42, "reading the payload"},
-		{"claude", "PostToolUse", "ls", true, exitCrash, "reading the payload"},
-		{"codex", "PreToolUse", "ls", true, exitCrash, "reading the payload"},
-		{"claude", "PreToolUse", "cat .env", false, exitCrash, "secret file"},
-		{"claude", "Stop", "cat .env", false, exitCrash, "secret file"},
-		{"codex", "PreToolUse", "cat .env", false, exitCrash, "secret file"},
+		{"claude", "PreToolUse", "ls", true, false, 42, "reading the payload"},
+		{"claude", "PreToolUse", "ls", true, true, exitCrash, "reading the payload"},
+		{"claude", "PostToolUse", "ls", true, false, exitCrash, "reading the payload"},
+		{"codex", "PreToolUse", "ls", true, false, exitCrash, "reading the payload"},
+		{"claude", "PreToolUse", "cat .env", false, true, exitCrash, "secret file"},
+		{"claude", "Stop", "cat .env", false, true, exitCrash, "secret file"},
+		{"codex", "PreToolUse", "cat .env", false, true, exitCrash, "secret file"},
 	} {
 		var errOut strings.Builder
 		home := t.TempDir()
 		var out bytes.Buffer
-		hio := HookIO{LoginHome: home, Stdout: failWriter{}, Stderr: &errOut, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CLAUDE_PROJECT_DIR=" + dir}, Start: time.Now()}
+		hio := HookIO{LoginHome: home, Stdout: &out, Stderr: &errOut, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CLAUDE_PROJECT_DIR=" + dir}, Start: time.Now()}
 		hio.Stdin = strings.NewReader(fmt.Sprintf(`{"session_id":"s","tool_name":"Bash","tool_input":{"command":%q}}`, c.command))
 		if c.unreadable {
 			hio.Stdin = failReader{}
-			hio.Stdout = &out
+		}
+		if c.unwritable {
+			hio.Stdout = failWriter{}
 		}
 		rc := RunHook([]string{"--harness", c.harness, "--event", c.event, "--config", filepath.Join(dir, "none.json"), "--chain", "scripts/hooks/secrets.sh"}, hio)
 		if rc != c.want || !strings.Contains(errOut.String(), c.text) {
-			t.Errorf("%s %s unreadable=%v: exit %d, want %d (stderr %q)", c.harness, c.event, c.unreadable, rc, c.want, errOut.String())
+			t.Errorf("%s %s unreadable=%v unwritable=%v: exit %d, want %d (stderr %q)", c.harness, c.event, c.unreadable, c.unwritable, rc, c.want, errOut.String())
 		}
 		if c.unreadable && json.Valid(out.Bytes()) != (c.want == 42) {
 			t.Errorf("%s %s: a refusal carries one whole object and a crash none: %q", c.harness, c.event, out.String())

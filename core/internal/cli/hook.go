@@ -40,9 +40,9 @@ type HookIO struct {
 	Ending    *Ending
 }
 
-// RunHook implements `himmel hook` and returns the process status: 0 for an
-// allow and, once a complete JSON decision is written, ExitDeny for a deny.
-// Any other status is a call the launcher must fail closed.
+// RunHook returns 0 for an allow, ExitDeny for a refusal and ExitFault for
+// no decision. Without --report, ExitDeny requires a complete JSON decision
+// on stdout. With --report, a reason on stderr alone can suffice.
 func RunHook(args []string, hio HookIO) int {
 	if hio.Ending == nil {
 		hio.Ending = &Ending{}
@@ -109,7 +109,10 @@ func faultStatus(o dispatch.Options, hio HookIO, cause string) int {
 	if o.Harness != "claude" || !dispatch.IsBlocking(o.Event) {
 		return exitCrash
 	}
-	_, _ = hio.Stdout.Write(dispatch.Refusal(o.Harness, o.Event, cause))
+	answer := dispatch.Refusal(o.Harness, o.Event, cause)
+	if n, err := hio.Stdout.Write(answer); err != nil || n != len(answer) {
+		return exitCrash
+	}
 	return ExitDeny
 }
 
@@ -197,7 +200,19 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 		o.Env = env
 		var err error
 		o.Project, err = filepath.Abs(o.Project)
-		return o, err
+		if err != nil {
+			return o, err
+		}
+		index := o.IndexPath
+		if !filepath.IsAbs(index) {
+			index = filepath.Join(o.Project, index)
+		}
+		indexInfo, indexErr := os.Stat(index)
+		reportInfo, reportErr := os.Stat(o.ReportPath)
+		if indexErr == nil && reportErr == nil && os.SameFile(indexInfo, reportInfo) {
+			return o, errors.New("--report and --index must name different files")
+		}
+		return o, nil
 	}
 	o.Home = loginHome
 	if o.Home == "" {
