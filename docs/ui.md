@@ -278,7 +278,10 @@ A piece gets its state only from the rows whose `piece` field names it as `<audi
 joined by ` + `). A piece without such a row has nobody on it, and a name beside it changes nothing. It is **on main**
 when its row is `done` and names a pull request or commit in `where`, `next`, `changed` or `waits`; **let go** when its
 row is `letgo` and gives a reason; **part on main** when its row has `"main": "part"`. Of several rows an open one wins
-over a closed one. The counts add up to all pieces, and the list has a search and filters.
+over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The counts add up to
+all pieces, and the list has a search and filters. Each audit is named with the date its folder name starts with and how
+long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
+has somebody.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is

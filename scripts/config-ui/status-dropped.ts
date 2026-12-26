@@ -14,7 +14,8 @@ function verdict(rows: DbRow[]): Verdict {
   const live = rows.filter((r) => LIVE.includes(r.state)), part = rows.find((r) => r.body.main === "part");
   if (live.length) {
     const running = live.find((r) => r.state === "running" || r.state === "claimed"), waiting = live.find((r) => r.state === "waiting" && who(r));
-    if (part) return { state: "part", row: live.find((r) => r.body.main === "part") ?? running ?? waiting ?? part };
+    const partly = live.find((r) => r.body.main === "part");
+    if (partly) return { state: "part", row: partly };
     if (running) return { state: "working", row: running };
     return waiting ? { state: "waits", row: waiting } : { state: "nobody", row: live[0] };
   }

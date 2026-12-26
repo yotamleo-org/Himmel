@@ -32,22 +32,31 @@ function searchOf(ui, go) {
   return q;
 }
 
+/** An audit's folder name starts with the day it was made. */
+function dated(audit, now) {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(audit)?.[0], at = Date.parse(day ?? "");
+  if (!Number.isFinite(at)) return audit;
+  const days = Math.max(0, Math.floor((now - at) / 86_400_000));
+  return `${audit} (dated ${day}, ${days ? `${fmt(days)} ${days === 1 ? "day" : "days"} ago` : "today"})`;
+}
+
 export function droppedBlock(work, ui, go, now) {
   const { pieces, missing } = work.audit, q = (ui.dq ?? "").trim().toLowerCase();
   const state = Object.hasOwn(STATES, ui.ds) ? ui.ds : "", audits = [...new Set(pieces.map((p) => p.audit))].sort();
-  const shown = pieces.filter((p) => (!state || p.state === state) && (!ui.dw || String(p.worth) === ui.dw) && (!ui.da || p.audit === ui.da) && (!q || matches(p, q)));
+  const da = audits.length > 1 && audits.includes(ui.da) ? ui.da : "";
+  const shown = pieces.filter((p) => (!state || p.state === state) && (!ui.dw || String(p.worth) === ui.dw) && (!da || p.audit === da) && (!q || matches(p, q)));
   const chip = (id, label, n) => press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ ds: id })), state === id);
   const bar = make("div", "w21-filters");
   bar.append(
     field("State", "", chip("", "All", pieces.length), ...Object.entries(STATES).map(([id, [label]]) => chip(id, label, pieces.filter((p) => p.state === id).length))),
     field("Find a piece of work", "w21-fld-find", searchOf(ui, go)),
     field("Worth", "w21-fld-sel w21-fld-sm", pick("Worth", [["", "Any"], ...["5", "4", "3", "2", "1"].map((w) => [w, `${w} of 5`])], ui.dw, (dw) => go({ dw }))),
-    ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], ui.da, (da) => go({ da })))] : []),
+    ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], da, (next) => go({ da: next })))] : []),
   );
   const said = [
     ...(missing ? [make("p", "w21-warn", `${fmt(missing)} ${missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${missing === 1 ? "is" : "are"} not counted here.`)] : []),
-    ...(state || q || ui.dw || ui.da ? [make("p", "", shown.length ? `${fmt(shown.length)} ${shown.length === 1 ? "piece matches" : "pieces match"}.` : "No piece matches.")] : []),
+    ...(state || q || ui.dw || da ?[make("p", "", shown.length ? `${fmt(shown.length)} ${shown.length === 1 ? "piece matches" : "pieces match"}.` : "No piece matches.")] : []),
   ];
-  return block({ id: "pieces", title: "Dropped work", count: pieces.length, lead: `Every piece worth something in ${audits.length > 1 ? "the audits" : `the audit ${audits[0] ?? ""}`}. A piece leaves the open part only when it is on main or let go with a reason.`,
+  return block({ id: "pieces", title: "Dropped work", count: pieces.length, lead: `Every piece worth something in ${audits.length > 1 ? "the audits" : "the audit"} ${audits.map((a) => dated(a, now)).join(", ")}. A piece leaves the open part only when it is on main or let go with a reason.`,
     written: [writtenLine(work, "ledger", now), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
 }
