@@ -61,6 +61,7 @@ age_file() {
 }
 
 mkdir -p "$W/proc" "$W/bin" "$W/wt" "$W/handover-root"
+export HANDOVER_DIR="$W/handover-root"
 CALLS="$W/calls.log"
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || REPO_ROOT=""
@@ -326,6 +327,14 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "zero-match: rc 0 (the window already exited)" "$rc" "0"
 contains "zero-match: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "zero-match: kill never called" "$(cat "$CALLS")" ""
+
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin/pgrep"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "count fails: rc 1" "$rc" "1"
+contains "count fails: says the census failed" "$out" "census failed (rc=2)"
+check "count fails: kill never called" "$(cat "$CALLS")" ""
+pgrep_x_stub 201
 
 mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"
 reset_calls
@@ -2658,7 +2667,12 @@ rm -f "$O9662" "$R9662"
 
 post_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
-check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "$pre_handovers"
+if [ "$pre_handovers" = present ]; then
+    echo "SKIP: cannot judge no-leak: $REPO_ROOT/handovers was there before this suite started"
+    check "no-leak: the handovers/ dir that was there is still there" "$post_handovers" "present"
+else
+    check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "absent"
+fi
 
 echo "----"
 PKEY=ACME-9848
