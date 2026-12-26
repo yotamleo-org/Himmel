@@ -776,11 +776,14 @@ A tool call copied into a forked session (its assistant journal line carries
 `forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
 fork counts it neither as a call nor as a failure. Limits: a copied call
 without that `forkedFrom` mark still counts again, and if the parent session
-was never digested its copied calls are counted nowhere. Rows recorded before
-this change stay as written until `worker_ledger.py backfill --refresh`
-re-digests those already-`ok`, non-live sessions whose journals are still on
-disk, appending a superseding eval-runs row and replacing that session's
-worker-failures rows with their original timestamps preserved.
+was never digested its copied calls are counted nowhere.
+
+Digest v4 marks this change. Rows recorded before it stay as they are, with
+the copied calls in them (about 11 % of the failures counted since
+15 December 2026 were copies). Rates from before and after the change are not
+comparable: while the chosen days hold both, the Tool health page says "mixed
+definition versions, not a certified comparison", and the daily record of a
+day that holds both is `partial`.
 
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,

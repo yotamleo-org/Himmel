@@ -12,7 +12,7 @@ import { denyLinesByCall, memberOfGuardClass, readChainLogs, rollupChain } from 
 import { cacheReadWeight } from "../../lib/burn-weights.mjs";
 
 const { spawnSync } = Bun;
-const DIGEST_SCHEMA = 3;
+const DIGEST_SCHEMA = 4;
 const LANES = new Set(["native", "claudex", "openrouter", "cloud", "unknown"]);
 const laneEnv = process.env.WORKER_SESSION_LANE || "";
 const lane = LANES.has(laneEnv) ? laneEnv : "unknown";

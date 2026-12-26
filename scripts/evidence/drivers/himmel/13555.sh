@@ -53,18 +53,8 @@ export RUN_HOOK_CHAIN_SKIP_LOG="$w/no-skips.jsonl"
 export RUN_HOOK_CHAIN_RUN_LOG="$w/no-runs.jsonl"
 export HIMMEL_CGROUP_EVENTS_LEDGER="$w/no-cgroup.jsonl"
 if [ ! -e .git ]; then
-  real_git="$(command -v git)" || fail "git missing"
-  mkdir -p "$w/bin" || fail "cannot prepare bin directory"
-  cat >"$w/bin/git" <<'SH'
-#!/usr/bin/env bash
-case " $* " in
-  *" ls-files -z "*) exit 0 ;;
-esac
-exec "${REAL_GIT:?}" "$@"
-SH
-  chmod +x "$w/bin/git" || fail "cannot chmod git helper"
-  export REAL_GIT="$real_git"
-  export PATH="$w/bin:$PATH"
+  git init -q "$w/empty" || fail "cannot prepare an empty git index"
+  export GIT_DIR="$w/empty/.git" GIT_WORK_TREE="$PWD"
 fi
 
 echo "1. Digest parent and forked session journals with worker-digest.ts."
