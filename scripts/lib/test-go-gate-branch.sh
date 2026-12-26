@@ -143,8 +143,8 @@ listing_calls() (
     wc -l < "$tmp/calls"
 )
 many() {
-    local i
-    for ((i = 0; i < $2; i++)); do
+    local i n=$2
+    for ((i = 0; i < n; i++)); do
         mkdir -p "$1/q$i"
         printf '## Verdict\n\n**GO** x.\n\nbranch: feat/a\n\nEvidence.\n' > "$1/q$i/j.md"
     done
