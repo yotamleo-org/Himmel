@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run]
+# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run] | heal-setting
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StatePulse"
@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json branch_list"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -91,6 +91,8 @@ step_run() {
 
 step_skip() { step_done "$1" 0 "skipped:$2"; }
 
+step_no_doc() { state_health_skip "$HEALTH_DIR" "$1" "" "no-chief-doc" || FAILED="${FAILED:+$FAILED; }$1 skip-unwritable"; }
+
 step_node() {
     local repo="$1" pkg="$1/package.json" why="" out rc
     if [ -e "$pkg" ]; then
@@ -116,8 +118,31 @@ healable_count() {
     case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
 }
 
+heal_setting() {
+    local cfg="${HOME:-}/.himmel/config.json" v
+    [ -e "$cfg" ] || [ -L "$cfg" ] || { echo on; return 0; }
+    v="$(jq -r 'if type != "object" then "bad" elif has("station") | not then "on" elif (.station | type) != "object" then "bad" elif .station | has("heal") | not then "on" elif .station.heal == "on" or .station.heal == "off" then .station.heal else "bad" end' "$cfg" 2>/dev/null)" || v=""
+    case "$v" in
+        on) echo on ;;
+        off) echo off ;;
+        bad) echo "station.heal is not on or off" ;;
+        *) echo "config.json cannot be read" ;;
+    esac
+}
+
+heal_off() {
+    local why="station.heal is off" since="$STATE_DIR/station-heal-off-since"
+    [ "$1" = off ] || why="$1"
+    if [ "$1" = off ] && [ ! -s "$since" ]; then
+        date +%s | atomic_write "$since" || FAILED="${FAILED:+$FAILED; }station_heal since-unwritable"
+    fi
+    printf '== %s station_heal skipped: %s\n' "$(date -u +%FT%TZ)" "$why" >> "$LOG" 2>/dev/null
+    state_health_skip "$HEALTH_DIR" station_heal "" "$why" || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
+}
+
 heal_refresh() {
     local cur
+    [ "$(heal_setting)" = on ] || return 0
     case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
     grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
     cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
@@ -127,7 +152,7 @@ heal_refresh() {
 }
 
 step_station() {
-    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
+    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal
     statefile="$STATE_DIR/station-sync.state"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
@@ -136,8 +161,12 @@ step_station() {
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
+    heal="$(heal_setting)"
+    [ "$heal" != on ] || rm -f "$STATE_DIR/station-heal-off-since"
     if [ "$behind" -gt 0 ]; then
-        if [ -z "$bucket" ]; then
+        if [ "$heal" != on ]; then
+            heal_off "$heal"
+        elif [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
         else
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
@@ -170,16 +199,46 @@ step_station() {
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
+step_jira_copy() {
+    local repo="$1" key dir jira out rc tmp
+    jira=(node "$repo/scripts/jira/dist/index.js")
+    [ -z "${PULSE_JIRA:-}" ] || jira=("$PULSE_JIRA")
+    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
+    if [ -z "$key" ]; then step_done jira_copy 1 "cannot look up the project key with scripts/lib/jira-project.sh"; return 0; fi
+    dir="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_mirror_dir 2>/dev/null)" || dir=""
+    if [ -z "$dir" ]; then step_done jira_copy 1 "cannot look up the copy folder with scripts/lib/jira-project.sh"; return 0; fi
+    if [ ! -f "$dir/.cursor.json" ]; then step_skip jira_copy "no-copy"; return 0; fi
+    if [ -z "${PULSE_JIRA:-}" ] && [ ! -f "$repo/scripts/jira/dist/index.js" ]; then
+        state_health_skip "$HEALTH_DIR" jira_copy "" "no-jira-command" || FAILED="${FAILED:+$FAILED; }jira_copy skip-unwritable"
+        return 0
+    fi
+    out="$(JIRA_PROJECT_KEY="$key" "$TO" 180 "${jira[@]}" mirror --root "$dir" 2>&1 </dev/null)"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        if tmp="$(mktemp "$dir.versions.tsv.XXXXXX")"; then
+            out="$(JIRA_PROJECT_KEY="$key" "$TO" 60 "${jira[@]}" versions 2>&1 >"$tmp" </dev/null)"; rc=$?
+            if [ "$rc" -ne 0 ]; then out="versions: $out"
+            elif [ ! -s "$tmp" ]; then rc=1; out="versions answered nothing, the old list is kept"
+            elif ! mv -f "$tmp" "$dir.versions.tsv"; then rc=1; out="cannot replace $dir.versions.tsv" # prim-ok: a rename inside one directory, so a reader sees the old or the new list
+            fi
+            rm -f "$tmp"
+        else
+            rc=1; out="cannot write beside $dir"
+        fi
+    fi
+    { printf '== %s jira_copy rc=%s\n' "$(date -u +%FT%TZ)" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    step_done jira_copy "$rc" "$(printf '%s' "$out" | tail -n 5)"
+}
+
 step_spool() {
     local repo="$1" bucket="$2" stem="$3" key root owed sweep rc=0 out
     owed=(python3 -I "$repo/scripts/handover/chief-kit/owed-events.py")
     [ -z "${PULSE_OWED:-}" ] || owed=("$PULSE_OWED")
     sweep=(bash "$repo/scripts/handover/chief-kit/close-sweep.sh" --drain)
     [ -z "${PULSE_SWEEP:-}" ] || sweep=("$PULSE_SWEEP")
-    if [ -z "$bucket" ]; then step_skip owe_spool "no-chief-doc"; return 0; fi
+    if [ -z "$bucket" ]; then step_no_doc owe_spool; return 0; fi
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
     root="$(. "$repo/scripts/lib/handover-path.sh" >/dev/null 2>&1; handover_root 2>/dev/null)"
-    out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date -u +%FT%TZ)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
+    out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
         --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         printf '== %s owe_spool owed-events rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$(printf '%s' "$out" | tail -n 40)" >> "$LOG" 2>/dev/null
@@ -202,20 +261,25 @@ step_chief_load() {
     local repo="$1" bucket="$2" cl
     cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
     [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
-    if [ -z "$bucket" ]; then step_skip chief_load "no-chief-doc"; return 0; fi
+    if [ -z "$bucket" ]; then step_no_doc chief_load; return 0; fi
     step_run chief_load 120 "${cl[@]}" --bucket "$bucket" --live-checkpoint
 }
 
-step_focus_board() {
-    local repo="$1" doc="$2" focus board
-    focus=(bash "$repo/scripts/handover/chief-kit/focus-refresh.sh")
-    [ -z "${PULSE_FOCUS:-}" ] || focus=("$PULSE_FOCUS")
+step_board() {
+    local repo="$1" doc="$2" board out rc why="board too slow, not refreshed"
     board=(node "$repo/scripts/handover/chief-kit/board.mjs")
     [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
     board=(env TICK_NO_SCAN=1 "${board[@]}")
-    if [ -z "$doc" ]; then step_skip focus_state "no-chief-doc"; step_skip board_json "no-chief-doc"; return 0; fi
-    step_run focus_state 300 "${focus[@]}" --doc "$doc"
-    step_run board_json 120 "${board[@]}" --doc "$doc"
+    if [ -z "$doc" ]; then step_no_doc board_json; return 0; fi
+    out="$(TICK_DOCTOR_TTL_MIN=0 "$TO" 120 "${board[@]}" --doc "$doc" 2>&1 </dev/null)"; rc=$?
+    { printf '== %s board_json rc=%s\n' "$(date -u +%FT%TZ)" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    case "$rc" in
+        3|124)
+            printf '== %s board_json skipped: %s\n' "$(date -u +%FT%TZ)" "$why" >> "$LOG" 2>/dev/null
+            state_health_skip "$HEALTH_DIR" board_json "" "$why" || FAILED="${FAILED:+$FAILED; }board_json skip-unwritable"
+            ;;
+        *) step_done board_json "$rc" "$(printf '%s' "$out" | tail -n 5)" ;;
+    esac
 }
 
 step_branch_list() {
@@ -262,10 +326,11 @@ run_body() {
     step_node "$repo"
     step_station "$repo" "$bucket" "$stem"
     heal_refresh
+    step_jira_copy "$repo"
     step_spool "$repo" "$bucket" "$stem"
     step_usage "$repo"
     step_chief_load "$repo" "$bucket"
-    step_focus_board "$repo" "$doc"
+    step_board "$repo" "$doc"
     step_branch_list "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
@@ -394,6 +459,7 @@ case "$sub" in
     run) cmd_run "$@" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
+    heal-setting) heal_setting ;;
     disarm) cmd_disarm "$@" ;;
-    *) echo "Usage: station-state-pulse.sh <run|arm|status|disarm>" >&2; exit 64 ;;
+    *) echo "Usage: station-state-pulse.sh <run|arm|status|disarm|heal-setting>" >&2; exit 64 ;;
 esac
