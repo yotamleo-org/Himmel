@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the cleaned test files carry no cygpath conversion and the Hermes parity guard suite passes; Telegram accepts a slash-rooted working directory and rejects drive, UNC and relative paths.
 # verify: fix
-# mutate: scripts/telegram/gate.ts::if (typeof cwd !== "string" || !ABSOLUTE_CWD.test(cwd)) return null;
+# mutate: scripts/telegram/gate.ts::const ABSOLUTE_CWD = /^\//;
 set -u
 # not-shown: macOS, chat delivery, the filesystem, the other product code and tools, and the test files left for a later slice; bun loads the TypeScript source as it is (https://bun.sh/docs/runtime/typescript)
 
