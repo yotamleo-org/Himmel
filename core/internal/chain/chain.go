@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -35,14 +34,16 @@ const (
 )
 
 type Result struct {
-	Kind    Kind
-	Status  int
-	Signal  string
-	Output  map[string]any
-	Stdout  string
-	Stderr  string
-	Reason  string
-	Elapsed time.Duration
+	Kind       Kind
+	Status     int
+	Signal     string
+	SignalName string
+	Output     map[string]any
+	Stdout     string
+	Stderr     string
+	Reason     string
+	Elapsed    time.Duration
+	Held       bool // the check had ended, but its output was open at the end of its time
 }
 
 // ResolveBash returns the first absolute bash on PATH, then /bin/bash and
@@ -99,8 +100,9 @@ func (o *outputs) read() (stdout, stderr string, over bool) {
 	return o.bufs[0].String(), o.bufs[1].String(), o.over
 }
 
+// Darwin answers EPERM when everything in the group has ended.
 func killGroup(pid int) string {
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, syscall.EPERM) {
 		return "; killing its process group failed: " + err.Error()
 	}
 	return ""
@@ -112,86 +114,92 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 	start := time.Now()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
-	out := &outputs{overflow: make(chan struct{})}
-	cmd := exec.Command(bash, script) //nolint:gosec // G204: bash is ResolveBash's absolute interpreter and script a member the dispatcher verified.
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.Stdout, cmd.Stderr = stream{out, 0}, stream{out, 1}
-	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = waitDelay
 	if err := ctx.Err(); err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
-	if err := cmd.Start(); err != nil {
+	p, err := launch(bash, script, input, env)
+	if err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
-	var waitErr error
+	defer p.collect()
+	defer p.closePipes()
+	var end syscall.WaitStatus
+	late := false
 	done := make(chan struct{})
 	go func() {
-		waitErr = cmd.Wait()
-		close(done)
+		defer close(done)
+		end = <-p.ended
+		select {
+		case <-p.written:
+		case <-time.After(waitDelay):
+			late = true
+		}
 	}()
 	killed, killErr := "", ""
 	select {
 	case <-done:
 	case <-timer.C:
 		killed = "ETIMEDOUT"
-	case <-out.overflow:
+	case <-p.out.overflow:
 		killed = "ENOBUFS"
 	case <-ctx.Done():
 		killed = "cancelled"
 	}
 	if killed != "" {
-		killErr = killGroup(cmd.Process.Pid)
+		killErr = killGroup(p.pid)
 		<-done
 	}
-	stdout, stderr, over := out.read()
+	stdout, stderr, over := p.out.read()
 	elapsed := time.Since(start)
 	switch {
 	case over:
 		if killed == "" {
-			killErr = killGroup(cmd.Process.Pid)
+			killErr = killGroup(p.pid)
 		}
 		killed = "ENOBUFS"
 	case killed == "" && elapsed >= bound:
-		killed, killErr = "ETIMEDOUT", killGroup(cmd.Process.Pid)
-	case killed == "" && errors.Is(waitErr, exec.ErrWaitDelay):
-		killed, killErr = "a descendant held its output open after it exited", killGroup(cmd.Process.Pid)
-	case killed == "" && waitErr != nil:
-		// A nonzero exit hides ErrWaitDelay, so a helper holding the pipe is not reported. https://pkg.go.dev/os/exec#Cmd.Wait
-		killErr = killGroup(cmd.Process.Pid)
+		killed, killErr = "ETIMEDOUT", killGroup(p.pid)
+	case killed == "" && late && end == 0:
+		killed, killErr = "a descendant held its output open after it exited", killGroup(p.pid)
+	case killed == "" && end != 0:
+		_ = killGroup(p.pid)
 	}
 	if killed != "" {
+		if r, no := completeNo(end, filepath.Base(script), stdout, stderr); no && !over {
+			r.Elapsed = elapsed
+			return r
+		}
 		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}
 	}
 	r := Result{Stdout: stdout, Stderr: stderr, Elapsed: elapsed, Status: -1}
-	var exit *exec.ExitError
-	switch {
-	case waitErr == nil:
-		r.Status = 0
-	case errors.As(waitErr, &exit):
-		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			r.Signal = ws.Signal().String()
-		} else {
-			r.Status = exit.ExitCode()
-		}
-	default:
-		return Result{Kind: Spawn, Reason: waitErr.Error(), Elapsed: elapsed}
+	if end.Signaled() {
+		r.Signal = end.Signal().String()
+	} else {
+		r.Status = end.ExitStatus()
 	}
 	classify(&r, filepath.Base(script))
 	return r
 }
 
 func parseObject(s string) map[string]any {
-	if strings.TrimSpace(s) == "" {
+	if !json.Valid([]byte(s)) {
 		return nil
 	}
 	var v any
-	if json.Unmarshal([]byte(s), &v) != nil {
+	in := json.NewDecoder(strings.NewReader(s))
+	in.UseNumber() // a number no float64 holds must not hide the object around it
+	if in.Decode(&v) != nil {
 		return nil
 	}
 	m, _ := v.(map[string]any)
 	return m
+}
+
+// Trim cuts the white space that JavaScript's trim cuts.
+func Trim(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return strings.ContainsRune("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff", r) || r >= 0x2000 && r <= 0x200a
+	})
 }
 
 func IsDeny(out map[string]any) bool {
@@ -205,7 +213,7 @@ func IsDeny(out map[string]any) bool {
 	return h != nil && h["permissionDecision"] == "deny"
 }
 
-func blockReason(out map[string]any) string {
+func BlockReason(out map[string]any) string {
 	if out == nil {
 		return ""
 	}
@@ -240,7 +248,7 @@ func classify(r *Result, base string) {
 		r.Kind = Deny
 		r.Reason = strings.TrimSpace(r.Stderr)
 		if r.Reason == "" {
-			r.Reason = strings.TrimSpace(blockReason(r.Output))
+			r.Reason = strings.TrimSpace(BlockReason(r.Output))
 		}
 	case r.Status == 0:
 		r.Kind = Allow
