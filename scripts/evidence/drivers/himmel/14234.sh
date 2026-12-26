@@ -56,7 +56,7 @@ record() {
     ! grep -q '^acquire ' "$work/pool" 2>/dev/null || asked=yes
     refused="$(sed -n 's/^EVIDENCE-REFUSED //p' <<<"$out")"
 }
-no() { tail -n 5 <<<"$out"; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+no() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 record "feat: [$kind-100] the head"
 echo "101 commits, the head last: sandbox asked for: $asked (then: $refused)"
