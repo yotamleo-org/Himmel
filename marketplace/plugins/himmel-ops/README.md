@@ -123,8 +123,9 @@ it is silently dropped at load = partial recall). `scripts/memory/audit-memory-c
 (`take|verify|restore --expect`) backs every pass with a conflict-aware
 rollback. It encodes the by-hand compaction as one pass:
 
-1. **Mine** (READ-ONLY reader fan-out, single-writer rule) each topic file for
-   its durable gotcha / decision vs ephemeral status.
+1. **Mine** (READ-ONLY reader fan-out, single-writer rule): check each line
+   against main and sort it as wrong, open work, already in the repo, a gap in the
+   repo, history, or staying.
 2. **Land** (one writer) each durable learning in the matching luna
    `30-Resources/Tech/` note — or himmel `docs/internals/` if adopter-generic —
    deduping against existing curated content.

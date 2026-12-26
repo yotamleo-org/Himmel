@@ -5,18 +5,12 @@ description: Use when memory nears the first 200 lines or 25 KB, whichever comes
 
 # memory-compound — distil auto-memory into searchable substrate
 
-Lean-invoke skill. Run it when `MEMORY.md` approaches its load limit (the
-first 200 lines or 25 KB, whichever comes first — Claude Code loads no more of
-the index) or when `audit-memory-capture.sh --structure` reports an over-cap
+Lean-invoke skill. Run it when `MEMORY.md` approaches its load limit (step 0)
+or when `audit-memory-capture.sh --structure` reports an over-cap
 topic file. The session-load size-limit warning and the SessionStart
-index-state notice are the natural cues. It encodes the by-hand 56KB → 16KB compaction as one pass. Do **not**
+index-state notice are the natural cues. Do **not**
 wire this as an
-always-on hook — the classification (durable vs disposable), dedupe, and
-placement are judgement-heavy, which is exactly why it sits at the
-lean-invoke layer.
-
-The documented move it automates: [`docs/luna/compounding.md` §"A second loop:
-auto-memory → vault"](../../../../../docs/luna/compounding.md#a-second-loop-auto-memory--vault).
+always-on hook: classification, dedupe and placement need judgement.
 
 ## Safety rails — read first
 
@@ -30,35 +24,33 @@ Keep this order: the pass is zero-loss only when every rail below holds.
    directive 2026-07-14): himmel docs through the normal worktree → PR flow,
    and vault notes via a vault worktree on a `chore/memory-compound-<date>`
    branch (`git -C <vault> worktree add <path-outside-vault> -b <branch>`),
-   committed + pushed, and merged by the operator after review. The vault is
-   a single-writer personal repo with no PR gate by design (the
-   `.single-writer` convention in root `CLAUDE.md`) — the branch + operator
-   merge is its review step; himmel-side landings keep the full PR + approval
-   flow. Never write the live vault checkout or main directly — the branch is
-   about trackability and reviewable merges, not parallelism.
+   committed + pushed, and merged by the operator after review. The vault has
+   no PR gate: the branch + operator merge is its review step; himmel-side landings keep the full PR + approval
+   flow. Never write the live vault checkout or main directly.
 2. **Land before you trim.** Append the durable learning to its vault note
    before you touch `MEMORY.md`, and trim `MEMORY.md` before deleting any topic
-   file.
+   file. This is about durable content: the rows of step 3 leave earlier, after
+   the snapshot, each with its entry.
 3. **qmd gate before any deletion.** Re-index (`qmd update` + `qmd embed`) and
    spot-check that the moved content is findable. Delete a topic file **only**
    after its content is confirmed searchable in the vault. No gate pass → no
-   deletion.
+   deletion. A note with no line left after step 3 is not covered by this rail.
 4. **Snapshot first.** Before the first write, `memory-snapshot.sh take
    --pre-pass <key>` commits the store, then copies it whole; a checkpoint
    follows each step (step 5), so a wrong pass rolls back without clobbering
    another writer's edits. If the script is missing or the take exits 2 (the
    store is no git repository), stop: never run a pass without a verified
    snapshot.
-5. **Status is disposable, not durable.** PR numbers, "merged", ticket state,
-   dates → drop them (already recoverable from Jira, git history, and the
-   `sessions/` captures). Only the reusable gotcha / decision compounds.
-6. **Run in a dedicated session.** A hurried inline trim loses recall hooks,
+5. **Finished is history, open is not.** Merged PRs, closed tickets and dates →
+   drop them (Jira, git history and the `sessions/` captures keep them). Work
+   still to be done gets its home first (step 3). Only the reusable gotcha /
+   decision compounds.
+6. **Run in a dedicated session, on Sonnet or a larger model.** A hurried inline trim loses recall hooks,
    and the judgement (what compounds, what is disposable) deserves its own
    context. When the size warning fires mid-task: note it, finish the task,
    run the `himmel-ops:memory-compound` skill in its own session. (Adding a genuinely new entry
-   mid-task stays fine.) **Cache cost is small, not a reason to defer** — still
-   batch the edits into one pass; measurement in
-   [references/cache-cost.md](references/cache-cost.md).
+   mid-task stays fine.) Batch the edits
+   into one pass ([cache cost](references/cache-cost.md)).
 7. **Memory does not propagate — adopter-generic learnings must land in
    himmel docs.** Auto-memory and the luna vault are operator-side only; a
    generic gotcha compounded only into luna is invisible to every other
@@ -95,7 +87,7 @@ The auto-memory lives at `~/.claude/projects/<project-slug>/memory/`, where
 `<project-slug>` is the primary checkout's path with every character outside
 `[A-Za-z0-9]` turned into `-`. The `MEMORY.md` already injected into this
 session is the authoritative target — do not guess a different store. Three
-documented knobs relocate it: `autoMemoryDirectory` (settings),
+knobs relocate it: `autoMemoryDirectory` (settings),
 `CLAUDE_CODE_PROJECT_DIR_NAME` and `CLAUDE_CONFIG_DIR`. The scripts below
 follow only the last one. Locate the directory:
 
@@ -117,13 +109,15 @@ doing work — a clean one means there may be nothing to compound.
 
 Also inventory stale `*.bak` backups, orphaned sibling stores and remote
 stations in the same pass. **Read [references/inventory.md](references/inventory.md)**
-for the procedure (a remote host that is unreachable is a WARN, never a
-silent skip; skip cleanly when the station registry is absent).
+for the procedure.
 
 ## Runbook
 
 ### 1. Inventory
-Run the audit and read its findings (one command per tool call):
+If the store's git log has a `pre-pass <key>` commit without its `memory-compound
+<key>` commit, a pass broke off: run step 6's `--lost-lines` against that
+snapshot with its explained file, then [close it](references/lost-line-gate.md). Fetch main of the repository this store belongs to, `<repo>` in the brief
+(`git -C <repo> fetch origin main`): the readers judge by it. Then run the audit and read its findings (one command per tool call):
 
 ```bash
 bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
@@ -135,42 +129,54 @@ bash <himmel>/scripts/memory/check-memory-truth.sh
 
 The audit lists over-cap and unreachable topic files, dead links and wikilinks, and
 the load-limit and staleness warnings. The truth
-check lists each note line naming a repo path missing on main (`dead-path`) and
-each "wait on" / "sync with" ticket the Jira mirror shows Done (`closed-wait`),
-and each returned corrected line (`known-wrong`, [format](references/known-wrong-ledger.md));
-it only reports. Hand each listed note to its reader batch: the synthesis
-corrects it against main, keeps the old fact as a line starting
-`Incident YYYY-MM-DD:` (the check skips its paragraph),
-and sets `verified:` in its
-front matter (docs/operator-conventions.md). The doctor shows the same count as
-`C105-memory-truth`. Then read
-`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`). Each topic file is one fact with frontmatter (`type:` =
+check lists note lines naming a repo path missing on main (`dead-path`),
+"wait on" / "sync with" tickets the Jira mirror shows Done (`closed-wait`),
+and returned corrected lines (`known-wrong`, [format](references/known-wrong-ledger.md));
+it only reports. Doctor
+`C105-memory-truth` counts the same. Hand each listed note to its reader batch.
+Then read
+`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`),
+without the sensitive-named ones: a name with secret, token, credential, password,
+passwd, keyring or private in it, or key, keys or env as a word. Nobody opens
+those, so no glob and no "all files" in a read.
+`MEMORY.md` goes to a reader too; the brief says which lines. Each topic file is one fact with frontmatter (`type:` =
 `user|feedback|project|reference`). Group the files by theme — environment
 traps, harness gotchas, operator conventions, project status, … — so each
-batch is coherent.
+batch is coherent. Now run step 5's `take` and `verify`: step 3 already writes.
 
 ### 2. Mine (READ-ONLY fan-out)
-Dispatch one **read-only** reader subagent per theme group (`general-purpose`,
+Dispatch one **read-only** reader subagent per theme group, for a small store too (`general-purpose`,
 `sonnet`, medium, first line `ROUTE: research`). Its brief lists the
 **explicit file paths** it reads (never "the memory dir" or a glob): a
 reader told to find files drifts to the wrong store. A section is a unit; a
 unit over about 2 KB splits at paragraph or bullet boundaries. Each reader
-reads its topic files and returns, per file, a structured verdict:
-
-- **durable gotcha / decision** — the reusable learning, distilled to 1–3
-  lines, plus the theme it belongs to, any `[[wikilinks]]` it already
-  carries, and its **propagation class** — operator-specific vs
-  adopter-generic (the step-3 review makes the final call). (Compoundable.)
-- **pure status** — ephemeral (PR/ticket/date/"merged"). (Droppable, no
-  synthesis.)
-- **mixed** — durable core + status chrome; return only the durable core.
-
-Readers write nothing. Every reader brief carries the dated-record rule: dated
-records, quotes and pasted output keep their old text, the current name added
-after ([references/propagation-review.md](references/propagation-review.md)).
+follows [references/reader-brief.md](references/reader-brief.md), which you paste
+into its prompt. It checks each line against main and returns one row per line that
+must change: `wrong`, `open work`, `in the repo`, `repo gap` or `history`, with
+evidence. A line with no row stays as it is. For each file it also returns the
+durable core in 1–3 lines, with its theme and `[[wikilinks]]`, for step 3.
 
 ### 3. Propagation review + Land (single-writer synthesis)
-You (the one writer) append each durable learning to the matching reference
+Write the exact text of every protected line the readers returned to
+`<snap>-protected.txt`. **Then the rows of step 2, in this order**, each old line
+going into the explained file of step 5:
+
+1. `wrong`: write the new line, set `verified:` in the front matter (not in the index)
+   (docs/operator-conventions.md), add one `applied` row to the correction ledger
+   (`:: wrong: <evidence>, now <new line, or removed>`).
+2. `open work`: write it into its home first, an open ticket or the file the next
+   session reads; then remove it (`:: open work -> <KEY or absolute path>`). A line
+   that is wrong and still open takes this reason alone.
+3. `in the repo` (`:: in the repo: <path>`) and `history` (`:: history`): use a new line, else remove.
+4. `repo gap`: keep it until its text is on main. If a ticket carries it, write
+   `wait for <KEY>: <rule>` (`:: repo gap, waits for <KEY>`); the truth check
+   reports that line when the ticket closes.
+
+A note with no line left goes at once, with its index line: nothing in it is left
+to find, so no qmd gate applies. An index line that holds a rule or claim of its own
+without a row stays, as a bare line without the link.
+
+Then you append each durable learning to the matching reference
 note, **deduping against existing curated content** — extend or sharpen an
 existing line rather than appending a near-duplicate.
 
@@ -218,8 +224,9 @@ pass run as a post-merge follow-up. **Read [references/qmd-gate.md](references/q
 for the collection scoping and the split gate.
 
 ### 5. Slim `MEMORY.md`
-Snapshot the whole store before the first write of the pass; snapshots are kept
-until the change they back is accepted. **Abort the slim if the snapshot did not
+The whole-store snapshot is taken at the end of step 1, before the first write. A session that stops before this step ends
+with both checks of step 6 over its own removals and step 7; the post-merge
+follow-up takes a new snapshot under its own key before it writes. **Abort the slim if the snapshot did not
 write or does not verify**: never edit the index without a recoverable copy.
 `<snap>` is `<home>/.himmel/state/memory-snapshots/<YYYY-MM-DD>-<key>`
 (`<home>` from `printenv HOME`, `<key>` a short label for the pass, e.g. `slim`);
@@ -251,44 +258,34 @@ topic-file trims, body lines of deleted topic files), one
 and for restore conflicts.
 
 Then, in the index — matching the shipped post-migration format (`- [Title](topic.md) — <keyword hooks>` for facts; a bare `- <directive>` line for directives):
-- **Drop** pure-status entries outright.
+- **Drop** `history` entries; an entry with open work gets its home first (step 3).
+- The lines in `<snap>-protected.txt` stay byte for byte, here and in step 6: never
+  reword, shorten or drop one. A post-merge follow-up takes the file the first
+  session's last message names.
 - **Fact-shaped** entry → collapse to a **routing line ≤200 chars**:
   `- [Title](topic.md) — <keyword hooks>`. **Keep the `[Title](topic.md)`
-  link** — it is the native route to the tier-2 topic file the D7 read-protocol
-  reads first (root `CLAUDE.md`: "read the theme topic file its keyword names").
+  link**: it is the route to the topic file.
   The hooks are a short comma-list of symptom keywords, **not** inlined bodies —
   bodies live in the topic file, never in the index line.
   **If the keyword-hook list would push the line past 200 chars, split the
   theme** — carve the overflowing domain into its own topic file + routing line;
-  do not drop keywords and do not chain ~24 gotchas onto one fat line. This binds
-  compound's own output: the 2026-07-16 pass emitted a 1,472-char line — that
-  line *is* the store, which `context-architecture.md` forbids.
+  do not drop keywords and do not chain ~24 gotchas onto one fat line.
 - **Fact-shaped, graduated to an adopter himmel doc** (its topic file is deleted
   in step 6) → `- <keyword hooks> → docs/internals/<doc>.md`. Use a **bare
   repo-relative path, not `[…](topic.md)` link form** — the step-6 audit counts
-  `[title](file.md)` links, so a bare path is (correctly) ignored, and there is
-  no local topic file for it to point at.
+  `[title](file.md)` links, so a bare path is (correctly) ignored.
 - **Directive-shaped** entry → a resident bare `- <directive> …` line ≤200 chars
   (no topic-file link; it must fire unprompted — see the shape triage in step 3).
 - **Compound is not exempt from `guard-memory-capture.sh`** and
-  must **not** be launched with its bypass (`MEMORY_CAPTURE_OK=1`) set — that
-  would reduce it to prose-governed, the layer this design rejects. The snapshot
+  must **not** be launched with its bypass (`MEMORY_CAPTURE_OK=1`) set. The snapshot
   script's restore writes through the shell and needs no bypass; only a hand
   restore through the Write tool does, in a separate session. If a legitimate multi-host fold exceeds the 400B growth cap
   in one write, use the narrow waiver (growth cap relaxed only when *every* line
   passes the 200-char rule), never a blanket bypass.
 
-The goal is an index back under budget where every routing line is ≤200 chars
-and resolves to where the fact lives: a kept, trimmed topic file (the common,
-deterministic recall path), or — for an adopter-graduated fact — the himmel doc
-that now carries it. Durable content is additionally graduated to luna/himmel
-for durability + reach.
-
 ### 6. Trim topic files; delete only when fully graduated (after the gate)
 
-**Graduate, do not delete a fact you can only recall by symptom.** The 2026-07-17 spike measured symptom-shaped qmd recall at
-**4/10** even inside a scoped collection, while reading the
-theme topic file the routing line names is **3/3 deterministic**. So the topic
+**Graduate, do not delete a fact you can only recall by symptom.** The topic
 file is the primary (tier-2) recall path, and folding a fact to luna is a
 tier-3 durability/propagation copy — **not** a reason to delete its topic file.
 Delete a topic file **only** when its content is reachable *without* a symptom
@@ -296,8 +293,7 @@ qmd query: it graduated to an **adopter-generic himmel doc** (qmd-findable in
 the `himmel` collection *and* path-addressable), or its fact is fully carried by
 a **resident** directive line. For a fact whose only home is a `luna` note,
 **keep a trimmed topic file** (routing line + the distilled body) rather than
-deleting it. (The full fold-and-trim semantics + the inverted orphan-topic-file
-audit run separately from this pass; this guard is the safe floor.)
+deleting it.
 
 For each remaining topic file whose durable content is **confirmed findable**
 (step 4), whose index entry is now a pointer (step 5), and which has **fully
@@ -308,11 +304,9 @@ above, delete it:
 rm <memdir>/<compounded-topic>.md
 ```
 
-**Post-slim gate — no dangling links, nothing lost.** Same discipline as the
-step-4 qmd gate: a check, not a hope. After the deletions, every
+**Post-slim gate — no dangling links, nothing lost.** After the deletions, every
 `[Title](file.md)` link in the store must point at a file that still exists, and
-every topic file must be reachable from `MEMORY.md` — a link to a just-deleted
-topic file is exactly the drift this guard catches. Run the audit
+every topic file must be reachable from `MEMORY.md`. Run the audit
 and the lost-line check against the pre-pass snapshot with the explained-drops
 file from step 5 (one command per tool call; drop `--explained` and its file
 when the pass recorded no entry):
@@ -331,11 +325,12 @@ the fact now lives: `- <hook> → docs/internals/<doc>.md` for an adopter-gradua
 fact (a bare repo-relative path, **not** in `[…](…)` link form, so the audit
 ignores it), or fold it into a resident directive line (drop the dead
 `[…](file.md)` link), then re-run. `--lost-lines` with `--explained` prints only unexplained lines: add an entry for
-status dropped on purpose or content findable elsewhere, restore a real loss.
+history dropped on purpose, content findable elsewhere or a line another session
+corrected; restore a real loss.
 A clean `--structure` and a `--lost-lines` exit 0 are both required.
 
-Leave any file you could not confidently compound (ambiguous, still-active
-project state) in place — partial progress is fine and safe. Adopter-generic
+Leave any file you could not confidently compound (ambiguous, or a
+reader's doubt) in place — partial progress is fine and safe. Adopter-generic
 items whose docs PR has not merged yet also stay (topic file or collapsed
 pointer line) until the post-merge `himmel`-collection re-index finds them
 (step 4 caveat). Keep the
@@ -345,6 +340,9 @@ can be removed.
 ### 7. Commit the pass
 When both gates are clean (or the pass stops early), commit the store on top of
 `pre-pass <key>`: [references/lost-line-gate.md](references/lost-line-gate.md).
+The last message names `<snap>-protected.txt` and lists every `wrong` line, old and new, every `open work` line's home, every `repo gap`, every doubt
+and, when `--structure` prints `skipped-sensitive` above 0, that number and the names
+of the deleted files: a link to one inside such a note is not checked.
 
 ## Lesson provenance carry
 
@@ -359,7 +357,7 @@ exact fields and command.
 
 This SKILL.md *defines* the compaction. When you are developing the skill (not
 running a real compaction), do **not** delete or rewrite any real `MEMORY.md`
-topic file — you are shipping the runbook, not executing it.
+topic file.
 
 ## Optional: monthly safety-net nudge
 
@@ -368,6 +366,4 @@ A monthly reminder may **nudge, never auto-run** — the pass needs judgement
 
 ## Reference
 
-- Documented pass: [`docs/luna/compounding.md`](../../../../../docs/luna/compounding.md#a-second-loop-auto-memory--vault).
-- Worked precedent: the by-hand 56KB → 16KB compaction this automates.
 - Lesson provenance schema + validator: [`docs/internals/lesson-provenance.md`](../../../../../docs/internals/lesson-provenance.md).
