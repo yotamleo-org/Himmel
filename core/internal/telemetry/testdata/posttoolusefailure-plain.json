@@ -1,0 +1,25 @@
+{
+  "session_id": "fixture-session",
+  "transcript_path": "/fixture/transcript.jsonl",
+  "cwd": "/fixture",
+  "scratchpad_dir": "/fixture/scratch",
+  "prompt_id": "fixture-prompt",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "ls nonexistent-himmel-fixture",
+    "description": "List nonexistent himmel fixture path once"
+  },
+  "tool_use_id": "toolu_fixture",
+  "error": "Exit code 2\nls: cannot access 'nonexistent-himmel-fixture': No such file or directory",
+  "is_interrupt": false,
+  "duration_ms": 640
+}
