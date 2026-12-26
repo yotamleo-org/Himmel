@@ -398,7 +398,7 @@ mkdir -p "$S17R/scripts/ci" "$S17R/scripts/qa" "$S17R/scripts/pathfile" "$S17R/s
 printf '^scripts/trustlisted/\n^scripts/lib/s17-lib\n' > "$S17R/scripts/ci/ci-trust-paths.txt"
 printf '^scripts/corefile/\n' > "$S17R/scripts/ci/ci-trust-paths-core.txt"
 printf '^scripts/pathfile/\n' > "$S17R/scripts/ci/core-paths.txt"
-printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.txt"}]}}]}\n' > "$S17R/scripts/qa/model-registry.json"
+printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.txt"}]},"replay":[{"cmd":["bash","%s"]}]}]}\n' "$S17_A" > "$S17R/scripts/qa/model-registry.json"
 printf 'a\n' > "$S17R/scripts/pathfile/a.txt"
 printf 'a\n' > "$S17R/scripts/model/covered.txt"
 git -C "$S17R" add -A
@@ -458,7 +458,28 @@ contains "19 WB the same with a core file moved away: refused" "$(line17 "$out")
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
 scripts/model/covered.txt"
 s17_at "$S17_HGMODEL"
-contains "19 WB the same with a file the model replay covers: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+contains "19 MR a covered change that touches the replayed suite, green at GitHub: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
+S17_HMR=$(s17_gh_head scripts/model/covered.txt scripts/lib/s17-lib.sh)
+S17_HNOMR=$(s17_gh_head scripts/lib/s17-lib.sh)
+S17_OWED="1 suite(s) proven nowhere: $S17_A (the replay of m is owed and run 555 has no ran-0 row for it)"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+s17_at "$S17_HMR"
+contains "19 MR control: a replayed suite that GitHub ran green: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"
+s17_at "$S17_HMR"
+contains "19 MR a replayed suite that GitHub skipped: refused, suite and model are named" "$(line17 "$out")" "$S17_OWED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_B"; s17_tier "$S17_A" local
+s17_at "$S17_HMR"
+contains "19 MR a replayed suite of the tier local without a line from GitHub: refused, suite and model are named" "$(line17 "$out")" "$S17_OWED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"; S17_LP="[\"$S17_A\"]"
+s17_at "$S17_HMR"
+contains "19 MR control: the same with a pass from a test machine: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 1 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"; S17_RS="[\"$S17_A\"]"
+s17_at "$S17_HMR"
+contains "19 MR control: the same with a ruled SKIP: passes and names it" "$(line17 "$out")" "1 ruled SKIP: $S17_A"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"
+s17_at "$S17_HNOMR"
+contains "19 MR control: the same skip for a change that no model covers: passes" "$(line17 "$out")" "1 tier-skipped: $S17_A (CI skip)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A"; STUB_RUN_HEAD_SHA="$S17_GB"
 s17_at "$S17_HG"
 contains "19 WB green at another head: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A (no settled CI run (run 555 is not at ${S17_HG:0:7}))"

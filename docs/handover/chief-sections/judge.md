@@ -93,7 +93,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
-  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. Item 19 of the
+  ready check asks for the suites instead. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as

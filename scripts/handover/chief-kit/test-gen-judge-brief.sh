@@ -289,9 +289,35 @@ RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
 sed -i.bak "s/$CHEAD/$RHEAD/" "$WORK/cspec.json"
-rnone="none recorded on this machine for this head, base and registry: chief-lock, queue-lock-lifecycle, queue-lock-release"
+rnone="MODEL REPLAY: owed, no result is recorded for this head, base and registry"
 cb="$(cbrief "$WORK/ceilings.tsv" I)"
-has "replay: a covered change with no record says so" "$cb" "MODEL REPLAY: $rnone"
+has "replay: a covered change with no record says it is owed" "$cb" "$rnone
+chief-lock, newer than the model: "
+has "replay: the brief names each covering model and its newer files" "$cb" "
+queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
+queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
+has "replay: an owed replay names the item that asks for its suites" "$cb" "Item 19 of the ready check asks for a pass or a ruled skip of every suite they replay"
+lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
+mkdir -p "$WORK/qa"
+printf 'console.log(JSON.stringify({ base: "x", rules: [{ rule: "model:m" }] }));\n' > "$WORK/qa/qa-select.mjs"
+rmatched() {
+    printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"a.sh","blob":"%s"}]}}]}\n' "$1" > "$WORK/qa/model-registry.json"
+    (cd "$CREPO" && python3 - "$SUT" "$WORK/qa" "$RHEAD" <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('brief', sys.argv[1])
+brief = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(brief)
+brief.QA_DIR = sys.argv[2]
+print(brief.replay_text(sys.argv[3]))
+PYEOF
+    )
+}
+rsame="$(rmatched "$(git -C "$CREPO" rev-parse "$RHEAD:a.sh")")"
+if [ "$rsame" = "$rnone
+m, newer than the model: nothing" ]; then pass "replay: control, a model matched to exactly this code has no newer file"; else fail "replay: matched model: $rsame"; fi
+rolder="$(rmatched "$(git -C "$CREPO" rev-parse "$RBASE:a.sh")")"
+if [ "$rolder" = "$rnone
+m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
     printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>"},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y"}%s]}\n' \

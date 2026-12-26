@@ -26,17 +26,18 @@ tests_github_match() {
             *) echo "a line of main's $list is rejected by grep"; return 1 ;;
         esac
     done
-    if ! { git show "$base:scripts/qa/model-registry.json" > "$dir/raw" && jq -er '.models[].synced.blobs[].path' "$dir/raw" > "$dir/synced"; }; then
-        echo "scripts/qa/model-registry.json of main is unreadable"
-        return 1
-    fi
-    rc=0
-    grep --null-data -F -x -f "$dir/synced" "$dir/changed" > "$dir/hit" || rc=$?
-    case "$rc" in
-        0) echo "$(tr '\0' '\n' < "$dir/hit" | head -n 1) is covered by the model replay of main's registry"; return 1 ;;
-        1) [ -z "$yes" ] || echo "$yes" ;;
-        *) echo "the model registry's files cannot be matched"; return 1 ;;
-    esac
+    tests_github_replayed "$base" "$mb" "$tip" > "$dir/replayed" || { echo "scripts/qa/model-registry.json of main is unreadable"; return 1; }
+    [ -z "$yes" ] || echo "$yes"
+}
+
+tests_github_replayed() {
+    local base=$1 mb=$2 tip=$3 changed registry
+    changed=$(git diff --name-only --no-renames "$mb" "$tip") && registry=$(git show "$base:scripts/qa/model-registry.json") || return 1
+    { jq -Rs 'split("\n")' <<< "$changed" && printf '%s\n' "$registry"; } | jq -rs '
+        .[0] as $changed | .[1].models | if length > 0 then .[] else error("no models") end
+        | select(any(.synced.blobs[].path; IN($changed[])))
+        | .id as $id | [.replay[]? | (if .cwd then .cwd + "/" else "" end) as $dir | .cmd[] | select(test("\\.(sh|mjs|ts)$")) | $dir + .]
+        | if . == [] then ["-"] else . end | .[] | "\($id)\t\(.)"'
 }
 
 tests_github_rulings() {

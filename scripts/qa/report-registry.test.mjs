@@ -34,6 +34,7 @@ function harness(t, commits, options = {}, { files = null, registry = null, afte
   cpSync(s.bucket, join(state, 'fixture/himmel'), { recursive: true });
   exec(join(bin, 'sha256sum'), "printf '%s  fixture\\n' 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88\n");
   exec(join(bin, 'gh'), 'case " $* " in *" --jq "*) echo "$EXPECTED_HEAD" ;; *) echo "$PR_METADATA" ;; esac\n');
+  exec(join(bin, 'offbox'), '[ "$*" = place ] && [ "$PLACE" != unknown ] || exit 2\necho "$PLACE"\n');
   exec(join(bin, 'node'), `printf '%s\\n' "$*" >> "$NODE_CALLS"\nexec '${process.execPath}' "$@"\n`);
   mkdirSync(join(dir, 'compiler'));
   exec(join(dir, 'compiler/statechart'), `[ -z "$COMPILER_FAILS" ] || exit 2
@@ -44,6 +45,7 @@ mkdir -p "$out" && printf '# Model\\n\\n## Rules that hold\\nSafe\\n' > "$out/re
   const script = put(dir, 'report.sh', readFileSync(SCRIPT, 'utf8')
     .replace(/^HERE=.*$/m, () => `HERE='${join(REPO, 'scripts/handover/chief-kit')}'`)
     .replace(/^REPO=.*$/m, () => `REPO='${repo}'`)
+    .replace('"$HERE/../../cr/pr-check-offbox.sh"', () => `'${join(bin, 'offbox')}'`)
     .replace('bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6', treeDigest(join(dir, 'compiler'))));
   put(dir, 'view.mjs', 'export const title = "fixture";\n');
   put(dir, 'Model.tla', '---- MODULE Model ----\n====\n');
@@ -115,6 +117,20 @@ test('a confirmed replay fails the report', (t) => {
   assert.match(r.report, /^The real-code replay confirms a product failure\.\n/);
   assert.match(r.report, /Verdict: CONFIRMED\n[^]*A confirmed product failure on the real code\./);
   assert.match(r.stdout, / exit=1\n/);
+});
+
+test('a model id starts nothing where the tests of this computer go to a test machine', (t) => {
+  const h = harness(t, [GOOD, { 'thing.sh': 'echo bad\n' }]);
+  for (const [PLACE, status, said] of [['google', 3, /not run; .*PREPUBLISH_OFFBOX is google.*Item 19/], ['boat-google', 3, /not run; .*PREPUBLISH_OFFBOX is boat-google.*Item 19/], ['unknown', 2, /cannot read where/]]) {
+    const r = h.run('thing', { PLACE });
+    assert.equal(r.status, status, r.stderr);
+    assert.match(r.stderr, said);
+    assert.equal(r.out, null);
+    assert.equal(r.nodeCalls, '');
+  }
+  const asBefore = h.run('thing', { PLACE: 'boat' });
+  assert.equal(asBefore.status, 1, asBefore.stderr);
+  assert.match(asBefore.report, /Verdict: CONFIRMED\n/);
 });
 
 test('a confirmed replay survives a failed compiler, but not a head that moved', (t) => {

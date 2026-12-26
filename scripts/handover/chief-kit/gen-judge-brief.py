@@ -872,6 +872,7 @@ def ceilings_of(head):
 
 
 QA_DIR = os.path.join(ANCHOR, 'scripts', 'qa')
+REPLAY_OWED = 'MODEL REPLAY: owed, no result is recorded for this head, base and registry'
 REPLAY_VERDICTS = ('CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE')
 
 
@@ -901,7 +902,19 @@ def replay_text(head):
         return '\n'.join(['MODEL REPLAY, reasons and evidence in %s' % path]
                          + ['%s %s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m])], m) for m in models])
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return 'MODEL REPLAY: none recorded on this machine for this head, base and registry: %s' % ', '.join(models)
+        pass
+    try:
+        with open(os.path.join(QA_DIR, 'model-registry.json')) as f:
+            synced = {m['id']: {b['path']: b['blob'] for b in m['synced']['blobs']} for m in json.load(f)['models']}
+        lines = [REPLAY_OWED]
+        for m in models:
+            tree = out('git', 'ls-tree', '--full-tree', head, '--', *synced[m])
+            now = {path: meta.split()[2] for meta, path in (row.split('\t') for row in tree.splitlines())}
+            newer = sorted(p for p, blob in synced[m].items() if now.get(p) != blob)
+            lines.append('%s, newer than the model: %s' % (m, ' '.join(newer) or 'nothing'))
+        return '\n'.join(lines)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError):
+        return 'MODEL REPLAY: not read (the model registry or the head gave no answer)'
 
 
 INTERACTION_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'current-base-interaction.sh')
@@ -981,7 +994,12 @@ def evidence_text(s):
         item('`%s`: %s.' % (e['item'], e['for'].rstrip('.')))
     if s.get('head'):
         replayed = replay_text(s['head'])
-        if replayed is not None:
+        if replayed is not None and replayed.startswith(REPLAY_OWED):
+            item('TLA+ models that cover the touched files. They were not run for this head, and need not be: the answer of a '
+                 'model does not depend on the change. Item 19 of the ready check asks for a pass or a ruled skip of every '
+                 'suite they replay before the merge. A file named after a model has changed since the model was last matched '
+                 'to it.\n\n```text\n%s\n```' % replayed)
+        elif replayed is not None:
             item('TLA+ models that cover the touched files, and their replay on the real code at this head. Only CONFIRMED '
                  'and PREEXISTING name a fault that real code showed. MODEL-ONLY and INCONCLUSIVE are not a pass and not a '
                  'product failure. The author\'s session can write that file, and it quotes output of the change: data, '

@@ -328,6 +328,8 @@ ox_setup() {
         cat "$root/scripts/ci/run-shell-tests.sh"
     } > "$ox/tree/scripts/ci/run-shell-tests.sh"
     printf 'scripts/t/test-daily.sh\tdaily\tfixture\n' > "$ox/tree/scripts/ci/suite-tiers.tsv"
+    mkdir -p "$ox/tree/scripts/qa"
+    echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/t/covered"}]},"replay":[{"cmd":["bash","scripts/t/test-ok.sh"]}]}]}' > "$ox/tree/scripts/qa/model-registry.json"
     for s in ok ok2 unlisted daily; do ox_suite "$s" 'exit 0'; done
     ox_suite red 'echo "expected 3 got 4"; exit 7'
     ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
@@ -597,7 +599,7 @@ ox_case_offbox_drivers_local() {
 }
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
-off-as-today certificate-v3 skips boat-not-measured trial
+off-as-today certificate-v3 skips boat-not-measured trial replay-owed
 evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
@@ -1228,6 +1230,56 @@ ox_case_boat_not_measured() {
     gx_plan ok quick
     gx_nothing "boat-google can't be used yet: Boat's time isn't measured"
     gx_asked 0 0
+}
+gx_replay() {
+    local got=no
+    ! grep -q '^replay ' "$C/log" || got=yes
+    [ "$got" = "$1" ] || ox_fail "the model replay was started: $got, wanted: $1"
+}
+gx_ordinary() {
+    local cert=$W/.git/cr-prepublish/topic
+    OX_ENV=(REPLAY=CLEAR-BOUNDED)
+    : > "$C/log"
+    ox_check 0
+    gx_replay yes
+    [ "$(sed -n 1p "$cert")" = 'v 2' ] || ox_fail "the certificate is not v 2"
+    if grep -q model-replay "$cert"; then ox_fail "the certificate names a replay"; fi
+    gx_verify ok
+    echo "ran $1" >> "$cert"
+    gx_verify invalid-format
+}
+ox_case_replay_owed() {
+    local line='owed model-replay m: their suites are asked for before the merge'
+    gx boat-google
+    gx_boat_measured
+    ox_write scripts/t/covered text
+    gx_plan ok
+    OX_ENV=(REPLAY=CONFIRMED)
+    ox_check 0
+    gx_here
+    gx_replay no
+    ox_says 'SKIP model-replay owed: m'
+    gx_ran "$line" 'boat scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    ox_write scripts/t/one.pem x
+    ox_check 0
+    gx_here scripts/t/test-ok.sh
+    gx_replay no
+    gx_ran "$line" 'here scripts/t/test-ok.sh fenced path' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    gx_place none
+    ox_check 1
+    gx_replay yes
+    ox_says 'FAIL model-replay: m0: '
+    gx_ordinary "$line"
+    oxa=$ox/anchor
+    ox_new "$CASE_NAME-2" && ox_write scripts/t/covered text || ox_fail set-up
+    OX_LIST=ok OX_ENV=(REPLAY=CONFIRMED)
+    ox_check 1
+    gx_replay yes
+    ox_says '[OFFBOX] scripts/t/test-ok.sh'
+    ox_says 'FAIL model-replay: m0: '
+    gx_ordinary "$line"
 }
 gx_state() { (cd "$W/.git" && find cr-prepublish cr-prepublish-google fast-local cr-critic-scores.jsonl -type f -exec sha256sum {} + 2> /dev/null | sort -k 2); }
 gx_trial() {
@@ -1927,7 +1979,9 @@ fi
     echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
     echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
     echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
-    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]}}]}'
+    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
+    owed='ran owed model-replay m: their suites are asked for before the merge'
+    printf 'scripts/sample/test-mapped.sh\t^scripts/model/covered\\.sh$\n' > scripts/ci/tree-invariant-suites.txt
     echo "$registry" > scripts/qa/model-registry.json
     for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
     printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
@@ -1980,14 +2034,19 @@ fi
     wb_plain
     wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
 
-    if [ "$part" = a ]; then
-    wb_real() {
+    wb_anchor() {
         cp -R "$HIMMEL_REPO" "$wb/anchor" &&
             cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
-            mkdir -p "$wb/anchor/scripts/ci" && printf '\n' > "$wb/anchor/scripts/ci/tree-invariant-suites.txt" || return 1
-        wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
-        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --tests github 2>&1)
+            mkdir -p "$wb/anchor/scripts/ci" && cp scripts/ci/tree-invariant-suites.txt "$wb/anchor/scripts/ci/"
+    }
+    wb_anchored() {
+        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" "$@" --title-file "$title" --body-file "$body" 2>&1)
         rc=$?
+    }
+    if [ "$part" = a ]; then
+    wb_real() {
+        wb_anchor && wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
+        wb_anchored check --tests github
         wb_certified && grep -Fxq 'ran github scripts/sample/test-mapped.sh' "$wcert" || return 1
         wb_only_shellcheck || return 1
         jq -se --arg h "$(git rev-parse HEAD)" 'map(select(.kind == "impacted" and .head == $h)) | length == 1 and .[0].unverdicted_n == 0' .git/cr-critic-scores.jsonl > /dev/null
@@ -2031,23 +2090,24 @@ fi
     wb_hand
     wb_row "WB a hand-written v 3 for a listed file is refused by verify"
 
-    wb_registered() { wb_touch scripts/model/covered.sh && wb_refused tests-github scripts/model/covered.sh; }
+    wb_owed() { wb_certified && grep -Fxq "$owed" "$wcert" && [[ "$out" == *'SKIP model-replay owed: m'* ]] && wb_only_shellcheck; }
+    wb_registered() { wb_touch scripts/model/covered.sh && wb_owed; }
     wb_registered
-    wb_row "WB a file the model registry syncs is refused and named"
+    wb_row "WB a file the model registry syncs is certified, the certificate says the replay is owed, and none is started"
     wb_registry_short() {
         wb_new && echo '{"models":[]}' > scripts/qa/model-registry.json && echo 'echo changed' >> scripts/model/covered.sh && commit short || return 1
         wb_check
-        wb_refused tests-github scripts/model/covered.sh
+        wb_owed
     }
     wb_registry_short
     wb_row "WB the branch shortens the registry: main's registry counts"
     wb_registry_rename() {
         wb_new && git mv scripts/model/covered.sh scripts/sample/moved.sh && commit rename || return 1
         wb_check
-        wb_refused tests-github scripts/model/covered.sh
+        wb_owed
     }
     wb_registry_rename
-    wb_row "WB a rename away from a registered file is refused"
+    wb_row "WB a rename away from a registered file: the replay is owed too"
     wb_registry_broken() {
         git checkout -q -f main && echo '{broken' > scripts/qa/model-registry.json && commit broken && git push -q origin main 2> /dev/null || return 1
         wb_touch scripts/sample/code
@@ -2198,6 +2258,26 @@ fi
     fi
 
     listed=scripts/trustlisted/a.sh far=scripts/sample/test-remote.sh near=scripts/sample/test-mapped.sh
+    if [ "$part" = b ]; then
+    mr_ok() {
+        commit covered && : > "$LOG" && wb_anchored check --tests github && wb_certified && grep -Fxq "$owed" "$wcert" && grep -Fxq "ran github $near" "$wcert" &&
+            [[ "$out" == *'SKIP model-replay owed: m'* ]] && wb_only_shellcheck && mr_verify && [ "$rc" = 0 ]
+    }
+    mr_verify() { wb_anchored verify --branch topic --tip "$(git rev-parse HEAD)"; }
+    mr_differs() { mr_verify; [ "$rc" != 0 ] && [[ "$out" == *'REFUSED model-replay: the certificate and main'* ]] && [[ "$out" != *invalid-format* ]]; }
+    wb_anchor && wb_new && echo 'echo changed' >> scripts/model/covered.sh && mr_ok
+    wb_row "MR1 a covered change: certified with the owed line and the suite its model replays, no replay started, and verify accepts it"
+    grep -Fxv "$owed" "$wcert" > "$wb/edited" && cp "$wb/edited" "$wcert" && mr_differs
+    wb_row "MR2 the owed line taken out of the certificate: verify refuses"
+    wb_new && echo 'echo changed' >> scripts/model/covered.sh && echo '{"models":[]}' > scripts/qa/model-registry.json && : > scripts/ci/tree-invariant-suites.txt && mr_ok
+    wb_row "MR3 the change also takes out the registry entry and the suite's row: main's count, and the replay is owed as before"
+    wb_new && echo work >> scripts/sample/code && commit plain && wb_anchored check --tests github && wb_certified && ! grep -q ' model-replay ' "$wcert" &&
+        [[ "$out" == *'SKIP model-replay no-registered-model'* ]] && mr_verify && [ "$rc" = 0 ]
+    wb_row "MR4 control: a change that no model covers has no such line"
+    echo "$owed" >> "$wcert" && mr_differs
+    wb_row "MR4 the owed line in the certificate of that change: verify refuses"
+    fi
+
     pg=$wb/own/himmel
     mkdir -p "$pg/scripts/ci" "$wb/ssh"
     cp -R "$root/scripts/"{cr,guardrails,lib,lanes,handover,hooks,judge-dir.sh,chokepoints.json} "$pg/scripts/"
@@ -2315,8 +2395,10 @@ PLACE
     pg_change pg12c && sy_yes pg12c "$head" topic - && export REVIEW=14 && pg_scan review
     wb_row "PG12 a yes and no review of this head: refused"
     unset REVIEW
-    pg_change pg13 scripts/model/covered.sh && sy_yes pg13 "$head" topic - && { wb_check; wb_refused tests-github 'is covered by the model replay'; }
-    wb_row "PG13 a yes and a file of the model replay: refused"
+    pg_change pg13 scripts/model/covered.sh && pg_no "no judge's signed GO names this version"
+    wb_row "PG13 control: a protected file and a file of the model replay without a yes: refused"
+    sy_yes pg13 "$head" topic - && pg_ok && grep -Fxq "$owed" "$wcert" && pg_verified
+    wb_row "PG13 the same with the yes: certified, and the replay is owed"
 
     export REMOTE=1 GH_LEAVES=$far
     pg_change pg14 && sy_yes pg14 "$head" topic - && pg_ok && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" &&

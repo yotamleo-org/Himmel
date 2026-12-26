@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source. `model-check-report.sh` runs it for a registered model id | `CONFIRMED` fails the prepublish check. Nothing else does |
+| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. Nothing else does |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -97,7 +97,9 @@ The result covers the model's bounds and the suites that ran, and nothing beyond
 
 ### In the prepublish check
 
-After the suites pass, the check runs the replay with the registry of the primary checkout and 900 seconds for all models together (`--budget-s`).
+With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started. When main's registry covers a changed file, the check prints `SKIP model-replay owed: <models>` and the certificate says the same. The suites those models replay are on the affected list through `scripts/ci/tree-invariant-suites.txt`, and item 19 of the ready check wants a green result or a ruled skip for each of them before the merge. The models themselves are not run: their files are pinned, so no change can alter their answer. The judge brief names the models and the files that are newer than each one.
+
+Otherwise the check runs the replay after the suites pass, with the registry of the primary checkout and 900 seconds for all models together (`--budget-s`).
 
 | Result | Printed | Blocks |
 |---|---|---|

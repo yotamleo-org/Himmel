@@ -612,7 +612,23 @@ ran_rows() {
     else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
     ran_last
 }
+replay_line() {
+    local models
+    models=$(tests_github_replayed "$base" "$mb" "$tip") || return 1
+    [ -z "$models" ] || echo "ran owed model-replay $(cut -f 1 <<< "$models" | sort -u | paste -sd , -): their suites are asked for before the merge"
+}
+replay_owed() {
+    local models
+    if ! replay_line > "$tmp/replay-owed"; then
+        fail model-replay "the model registry of main cannot be read" "read the error above and rerun check"
+    elif read -r _ _ _ models _ < "$tmp/replay-owed"; then
+        skip model-replay "owed: ${models%:}"
+    else
+        skip model-replay no-registered-model
+    fi
+}
 ran_last() {
+    if [ "$trial" = 0 ]; then cat "$tmp/replay-owed" || return 1; fi
     echo "ran here shellcheck it never leaves this computer"
     if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
 }
@@ -886,7 +902,8 @@ check_github() {
     suites_why="the suite row was not recorded" suites_fix="read the refusal above"
     scan_range
     [ "$failed" = 0 ] || finish
-    for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
+    for step in evidence documented-commands suites fast-local; do skip "$step" "left to github"; done
+    replay_owed
     if suites_github; then return; fi
     if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "$suites_why" "$suites_fix"
@@ -986,6 +1003,7 @@ check() {
         fail suites "$suites_why" "$suites_fix"
     fi
     if [ "$trial" = 1 ]; then skip model-replay trial
+    elif [ -n "$way" ]; then replay_owed
     elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
     ranges slow
@@ -1106,7 +1124,7 @@ left_out_refused() {
     local dir=$tmp/main-ci top suite place words why rc=0
     local -a names=()
     if ! { mkdir "$dir" && git archive "$base" scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$dir" && [ -r "$dir/scripts/ci/suite-tiers.tsv" ] &&
-        top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands"' "$cert" > "$tmp/rows"; }; then
+        top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay"' "$cert" > "$tmp/rows"; }; then
         refuse "tests-github: main's suite coverage or suite tiers are unreadable"
         return
     fi
@@ -1137,7 +1155,7 @@ left_out_refused() {
     done < "$tmp/rows"
 }
 verify() {
-    local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0 owed
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1181,9 +1199,10 @@ verify() {
         NR>12 && v==3 && /^ran (google|boat|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
             ran[$3]=$2
             if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
-            if ($2=="owed" && $3!="evidence") bad=1
+            if ($2=="owed" && $3!="evidence" && $3!="model-replay") bad=1
+            if ($3=="model-replay" && $2!="owed") bad=1
             if (github && $3=="documented-commands" && $2!="skip") bad=1
-            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $2!="github" && $2!="boat" && $2!="google" &&
+            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="google" &&
                 !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
             if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
             next
@@ -1192,12 +1211,16 @@ verify() {
         END {
             if (v==3 && (ran["shellcheck"]!="here" || ran["evidence"]!=(owed ? "owed" : "here") || !("documented-commands" in ran))) bad=1
             if (github && docs!="skip") bad=1
-            exit (bad || NR!=(v==3 ? 15+suites : 12))
+            exit (bad || NR!=(v==3 ? 15+suites+("model-replay" in ran) : 12))
         }
     ' "$cert"; then refuse invalid-format; fi
     if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
         ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
         refuse evidence-ci-unavailable
+    fi
+    if [ "$(sed -n '1p' "$cert")" = 'v 3' ]; then
+        if ! owed=$(replay_line); then refuse "model-replay: the model registry of main cannot be read"
+        elif [ "$(grep '^ran [^ ]* model-replay ' "$cert")" != "$owed" ]; then refuse "model-replay: the certificate and main's model registry differ on what is owed"; fi
     fi
     [ "$by_github" = 0 ] || left_out_refused
     if [ -n "$title$body" ]; then
