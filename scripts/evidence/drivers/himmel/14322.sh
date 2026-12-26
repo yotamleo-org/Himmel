@@ -42,6 +42,7 @@ PY
         bash -c '. "$1/scripts/himmel-update.sh"; ROOT="$2"; update_codex apply' _ "$src" "$w/root" 2>&1)" \
         || fail "the step ended with an error: $out"
     printf '%s\n' "$out" | sed 's/^/   /'
+    echo "(end of the step)"
 }
 
 echo "a Codex session works"
