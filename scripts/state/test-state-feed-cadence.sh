@@ -15,7 +15,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
 [ -f "$CAD" ] || { fail "state-feed-cadence.sh is present"; echo "state-feed-cadence: $PASS passed, $FAIL failed"; exit 1; }
 
-STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home" "$TMP/runner"
+STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home" "$TMP/runner" "$TMP/handover"
 export HOME="$TMP/home"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/notify"; chmod +x "$STUB/notify"
 cat >"$STUB/crontab" <<EOF
@@ -58,10 +58,14 @@ case "\$1" in
     --refresh) exit "\${STUB_PLAN_REFRESH_RC:-0}" ;;
 esac
 EOF
+printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-0}"\n' "$TMP" >"$STUB/line-pass"
+export STATE_FEED_LINE_PASS="$STUB/line-pass"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
     STATE_FEED_PLAN_DIR="$TMP/plan" STATE_FEED_MIRROR_DIR="$TMP/mirror"
+printf 'require("fs").appendFileSync(process.env.STUB_WORK_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_WORK_RC || 0));\n' >"$STUB/import-work.js"
+export STATE_FEED_IMPORT_WORK="$STUB/import-work.js" STUB_WORK_CALLS="$TMP/work.calls"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
@@ -82,10 +86,11 @@ check "arm --every-min 0 exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" arm --doc relative.md --force >/dev/null 2>&1; rc=$?
 check "arm with a relative --doc exits 1" '[ "$rc" = 1 ]'
 
-bash "$CAD" run --repo "$TMP" >"$TMP/run0.out" 2>&1; rc=$?
+HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/run0.out" 2>&1; rc=$?
 check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] && grep -q "^pr list --limit 200 --json " "$TMP/gh.args"'
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
+check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'
@@ -97,10 +102,29 @@ check "a failing feed exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "th
 : >"$TMP/hold.calls"
 STUB_OBSERVE_RC=3 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
 check "a failing feed does not stop the hold release" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/hold.calls"
+STUB_WORK_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
+check "work lists that were not imported whole fail the run, and the hold release still runs" '[ "$rc" = 1 ] && grep -q "the work lists were not imported whole" "$TMP/run3.out" && [ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/pass.calls"
+STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
+check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_STATE_RC || 0));\n' >"$STUB/state.js"
+export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"
+: >"$STUB_STATE_CALLS"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "without the switch file the feed migrates nothing" '[ ! -s "$STUB_STATE_CALLS" ]'
+: >"$STATE_FEED_MIGRATE_SWITCH"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "with the switch file the feed asks for the pending migration" '[ "$rc" = 0 ] && grep -qx "migrate pending" "$STUB_STATE_CALLS"'
+: >"$TMP/observe.args"
+STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
+rm -f "$STATE_FEED_MIGRATE_SWITCH"
 
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
 check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'

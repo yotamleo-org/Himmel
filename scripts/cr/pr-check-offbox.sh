@@ -1,30 +1,53 @@
 #!/usr/bin/env bash
-# pr-check-offbox.sh — runs listed shell suites of one exact git tree on a boat sandbox and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]...
-# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty.
+# pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
+# Usage: pr-check-offbox.sh enabled | place | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
+BOAT_RUN_SECS=""
+BOAT_HOURS_STOP=60
+LOG_BYTES_MOST=100000000
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-offbox.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 enabled() {
     local cfg="${HOME:-}/.himmel/config.json"
     [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(jq -r '.policy.PREPUBLISH_OFFBOX // empty' "$cfg")" = boat ]
 }
-enabled || exit 3
+setting_in() { [ -f "$1" ] && [ ! -L "$1" ] && jq -r '.policy.PREPUBLISH_OFFBOX // empty' "$1" 2>/dev/null; }
+place() {
+    local value
+    value=$(setting_in "${HOME:-}/.himmel/config.json")
+    case "$value" in
+        boat) echo boat ;;
+        google | boat-google) [ "$(setting_in "$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)")" != "$value" ] || printf '%s\n' "$value" ;;
+    esac
+}
+case "$*" in
+    place) place; exit 0 ;;
+    "run --mode all "* | "judge "*) ;;
+    *) enabled || exit 3 ;;
+esac
 
 die() { echo "pr-check-offbox: $*" >&2; exit 2; }
 verb=${1:-}
 [ "$#" = 0 ] || shift
 case "$verb" in
     enabled) [ "$#" = 0 ] || die "enabled takes no arguments"; exit 0 ;;
-    run) ;;
+    run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
-mode="" base="" head="" list="" jobs="" out="" caps=""
+mode="" base="" head="" list="" jobs="" out="" caps="" order="" jobs_file="" js_jobs="" sent="" answer="" hostkey=()
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die "$1 needs a value, or is unknown"
     case "$1" in
-        --mode) [ "$2" = batch ] || die "unknown mode $2"; mode=$2 ;;
+        --mode) case "$2" in batch | all) ;; *) die "unknown mode $2" ;; esac; mode=$2 ;;
+        --order) case "$2" in google | boat-google) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
+        --jobs-file) jobs_file=$2 ;;
+        --js-jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--js-jobs takes a number from 1 to 99"; js_jobs=$2 ;;
+        --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 ;;
+        --google-hostkey) hostkey=(--google-hostkey "$2") ;;
+        --sent) sent=$2 ;;
+        --answer) answer=$2 ;;
         --base) base=$2 ;;
         --head) head=$2 ;;
         --list) list=$2 ;;
@@ -35,32 +58,47 @@ while [ "$#" -gt 0 ]; do
     esac
     shift 2
 done
-[ -n "$mode" ] && [ -n "$jobs" ] && [ -f "$list" ] && [ -n "$out" ] || die "run needs --mode, --base, --head, --list, --jobs and --out"
-[[ "$base $head" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || die "--base and --head take full commit ids"
+case "$verb:$mode" in
+    judge:) mode=judge; [ -f "$sent/jobs" ] && [ -f "$sent/meta" ] && [ -f "$answer" ] && [ -n "$out" ] || die "judge needs --sent, --answer and --out" ;;
+    judge:*) die "judge takes no --mode" ;;
+    run:all) [ -n "$order" ] && [ -f "$jobs_file" ] && [ -n "$jobs" ] && [ -n "$js_jobs" ] && [ -n "$out" ] || die "run --mode all needs --order, --base, --head, --jobs-file, --jobs, --js-jobs and --out" ;;
+    *) [ -n "$mode" ] && [ -n "$jobs" ] && [ -f "$list" ] && [ -n "$out" ] || die "run needs --mode, --base, --head, --list, --jobs and --out" ;;
+esac
+[ "$mode" != batch ] || enabled || exit 3
+[ "$mode" = judge ] || [[ "$base $head" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || die "--base and --head take full commit ids"
 case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
 . "$HIMMEL_REPO/scripts/lib/git-clean.sh" || exit 2
 . "$HIMMEL_REPO/scripts/lib/prim.sh" || exit 2
 . "$HIMMEL_REPO/scripts/vm/boat/lib/boat-fence.sh" || exit 2
 git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1 LC_ALL=C
-common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
-tmp=$(tmpdir) || die "no scratch directory"
+home=""
+if [ "$mode" = batch ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+    tmp=$(tmpdir) || die "no scratch directory"
+else
+    user=$(/usr/bin/id -un) && [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] && eval "home=~$user" && [ -d "$home" ] || die "the system names no home for this account"
+    [ "$mode" = judge ] || common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+    tmp=$(umask 077 && mkdir -p "$home/.himmel/state" && TMPDIR="$home/.himmel/state" tmpdir) || die "no scratch directory"
+fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted pool_pid=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
     line=$(jq -cn --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg mode "$mode" --arg head "$head" --arg tree "$tree" --arg lease "$lease" \
-        --argjson seconds "$SECONDS" --arg outcome "$reason" --rawfile list "$tmp/list" --rawfile verdicts "$tmp/verdicts" '
+        --arg place "$place" --arg machine "$machine" --arg address "$address" --argjson seconds "$SECONDS" --arg outcome "$reason" --rawfile list "$tmp/list" --rawfile verdicts "$tmp/verdicts" '
         ($verdicts | split("\n") | map(select(. != "") | split("\t"))) as $v
         | ($lease | split(" ")) as $l
         | {time: $time, mode: $mode, head: $head, tree: $tree, sandbox: ($l[1] // null), start: ({started: "new", reused: "reused"}[$l[0] // ""]),
            seconds: $seconds, outcome: $outcome,
            passed: [$v[] | select(.[1] == "pass") | .[0]], red: [$v[] | select(.[1] == "red") | .[0]],
-           none: (($list | split("\n") | map(select(. != ""))) - [$v[][0]])}') &&
+           none: (($list | split("\n") | map(select(. != ""))) - [$v[] | select(.[1] != "cut") | .[0]])}
+        + if $mode == "all" then {place: $place, machine: $machine} else {} end
+        + if $address != "" then {address: $address} else {} end') &&
         [ ! -L "$file" ] && printf '%s\n' "$line" >>"$file" || echo "pr-check-offbox: cannot write the audit line to $file" >&2
 }
 # shellcheck disable=SC2329
@@ -72,7 +110,7 @@ on_exit() {
         rm -rf "${out:?}"/*
         : >"$tmp/verdicts"
     fi
-    audit
+    [ "$mode" = judge ] || audit
     rm -rf "$tmp"
     exit "$rc"
 }
@@ -82,32 +120,274 @@ trap 'exit 143' TERM
 refuse() {
     reason=$(printf '%s' "$*" | plain)
     printf 'OFFBOX none: %s\n' "$reason" >&2
-    exit 75
+    exit "$refusal"
 }
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+decode() { jq -rj --arg k "$1" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$tmp/stdout" 2>/dev/null; }
 
-[ -z "${HIMMEL_BOAT_TEST+x}" ] || refuse "HIMMEL_BOAT_TEST is set, so the pool would run the caller's CLI"
+why="" to="" log="" log_rc=125 log_why="" cut=false
+unpack() { base64 --decode 2>/dev/null | gzip -dc 2>/dev/null | head -c "$((LOG_BYTES_MOST + 1))" >"$tmp/raw" && [ "$(wc -c <"$tmp/raw")" -le "$LOG_BYTES_MOST" ]; }
+row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
+sent_value() { sed -n "s/^$1=//p" "$sent/meta"; }
+answer_counts() {
+    jq -e 'def text: type == "string"; (.nonce | text) and (.before | text) and (.after | text) and (.cut | type) == "boolean" and (.changed | type) == "array"
+        and (.files | type) == "object" and (.jobs | type) == "array" and all(.jobs[]; (.kind | text) and (.name | text) and (.log | text))' "$answer" >/dev/null 2>&1 ||
+        { why="the result is malformed"; return 1; }
+    [ "$(jq -r .nonce "$answer")" = "$(sent_value nonce)" ] || { why="the result belongs to another run"; return 1; }
+}
+read_log() {
+    local kind=$1 name=$2
+    log="$to/logs/$(printf '%s' "$name" | tr '/' '_').log" log_rc=125 log_why=""
+    : >"$log"
+    case "$(jq --arg kind "$kind" --arg name "$name" '[.jobs[] | select(.kind == $kind and .name == $name)] | length' "$answer")" in
+        0) log_why="no log"; return ;;
+        1) ;;
+        *) log_why="twice"; return ;;
+    esac
+    jq -j --arg kind "$kind" --arg name "$name" '.jobs[] | select(.kind == $kind and .name == $name) | .log' "$answer" | unpack || log_why="not readable"
+    if [ "$(wc -c <"$tmp/raw")" -gt "$LOG_BYTES_MOST" ]; then
+        log_why="cut off"
+        echo "pr-check-offbox: the log of $name is larger than $LOG_BYTES_MOST bytes, so it counts as cut off" >&2
+    fi
+    [ -z "$log_why" ] || return
+    log_why=$(awk -v nonce="$(sent_value nonce)" -v head="$(sent_value head)" -v kind="$kind" -v name="$name" '
+        { last = $0 }
+        NR == 1 { first = $0 }
+        index($0, "OFFBOX-LOG " nonce " ") == 1 { starts++ }
+        index($0, "OFFBOX-END " nonce " ") == 1 { ends++ }
+        END {
+            split(first, f, " ")
+            if (f[1] == "OFFBOX-LOG" && f[3] != head) print "another head"
+            else if (f[1] != "OFFBOX-LOG" || f[2] != nonce) print "cut off"
+            else if (first != "OFFBOX-LOG " nonce " " head " " kind " " name) print "not readable"
+            else if (starts > 1 || ends > 1) print "twice"
+            else if (split(last, l, " ") != 3 || l[1] != "OFFBOX-END" || l[2] != nonce || l[3] !~ /^[0-9]+$/) print "cut off"
+            else print "ends with " l[3]
+        }' "$tmp/raw") || log_why="not readable"
+    sed '1d' "$tmp/raw" >"$log"
+    case "$log_why" in
+        "ends with "*)
+            [ -z "$(tail -c 1 "$tmp/raw")" ] || { log_why="cut off"; return; }
+            log_rc=${log_why#ends with } log_why=""
+            sed '1d;$d' "$tmp/raw" >"$log" ;;
+    esac
+}
+bad_log() {
+    case "$cut:$log_why" in
+        "true:no log" | "true:cut off") row "$1" cut - - "not finished before the limit" ;;
+        *) row "$1" red 125 - "$log_why" ;;
+    esac
+}
+file_of_run() {
+    case "$(jq -r --arg k "$1" '.files[$k] | type' "$answer")" in
+        string) jq -j --arg k "$1" '.files[$k]' "$answer" | unpack && atomic_write "$2" <"$tmp/raw" && [ -z "$(tail -c 1 "$2")" ] ;;
+        null) : >"$2" ;;
+        *) return 1 ;;
+    esac
+}
+judge_shell() {
+    local whole="" suite
+    read_log shell batch
+    if [ -n "$log_why" ]; then
+        while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/shell"
+        return
+    fi
+    : >"$to/manifest" && : >"$to/skip-passes.txt" && file_of_run manifest "$to/manifest" && file_of_run skips "$to/skip-passes.txt" || whole="the list of finished suites is not readable"
+    awk -v code="$log_rc" -v whole="$whole" '
+        function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
+        FILENAME == ARGV[1] { order[++total] = $0; next }
+        FILENAME == ARGV[2] { split($0, f, "\t"); if (f[1] == "skip") may[f[2]] = f[3]; next }
+        FILENAME == ARGV[3] { sub(/^\.\//, ""); if (!($0 in part)) parts++; part[$0]; next }
+        FILENAME == ARGV[4] {
+            if ($1 == "ran") { rows[name($3)]++; ran[name($3)] = $2 }
+            else if ($1 == "skip" || $1 == "unrun" || $1 == "notfound") { rows[name($2)]++; state[name($2)] = $1 }
+            next
+        }
+        /^== Summary ==$/ { summaries++ }
+        summaries && /^ PASS: [0-9]+$/ { counts++; want = $2 }
+        summaries && /^ skipped=[0-9]+ / { skip_counts++; want_parts = substr($1, 9) }
+        /^\[PASS\] / { got++ }
+        {
+            if (match($0, /^\[[^]]*\] +/)) tag = substr($0, 2, index($0, "]") - 2)
+            else if (match($0, /^CAP-[A-Z]+ /)) tag = substr($0, 1, RLENGTH - 1)
+            else next
+            rest = substr($0, RLENGTH + 1)
+            suite = name(rest)
+            if (tag == "PASS" && rest ~ /^[^ ]+ \([0-9]+s\)$/) { pass[suite]++; seconds[suite] = rest }
+            else if (tag == "FAIL") {
+                fail[suite]++
+                if (rest ~ /^[^ ]+ \(rc=[0-9]+, [0-9]+s\)$/) { seconds[suite] = rest; rc[suite] = rest; sub(/.*\(rc=/, "", rc[suite]); sub(/,.*/, "", rc[suite]) }
+            }
+            else if (tag == "SKIP") { skip[suite]++; sub(/^[^ ]+ +(— +)?/, "", rest); said[suite] = rest }
+            else if (tag == "FLAKE") flake[suite]++
+            else if (tag == "QUARANTINE" || tag ~ /^CAP[ -]/) note[suite] = "the runner says " tag
+        }
+        END {
+            if (whole == "" && code != 0 && code != 1) whole = "the runner ended with exit " code
+            if (whole == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
+            if (whole == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
+            if (whole == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
+            for (i = 1; i <= total; i++) if (fail[order[i]] || flake[order[i]] || order[i] in note || state[order[i]] == "unrun") told = 1
+            if (whole == "" && code == 1 && got && !told) whole = "the runner ended with exit 1, and no suite line says why"
+            for (i = 1; i <= total; i++) {
+                s = order[i]
+                sub(/.*[ (]/, "", seconds[s]); sub(/s\)$/, "", seconds[s])
+                if (seconds[s] == "") seconds[s] = "-"
+                verdict = "red"; number = 125; reason = ""
+                if (whole != "") reason = whole
+                else if (fail[s]) { if (rc[s] + 0 > 0) number = rc[s] }
+                else if (flake[s]) reason = "it passed only at the second try"
+                else if (pass[s] == 1 && !skip[s] && rows[s] == 1 && ran[s] == "0") { verdict = "pass"; number = 0; if (s in part) reason = "skipped cases" }
+                else if (pass[s]) reason = "the log and the list of finished suites disagree"
+                else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
+                else if (skip[s]) reason = "it was skipped there: " said[s]
+                else if (s in note) reason = note[s]
+                else if (state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
+                else reason = "no line of the log names it"
+                printf "%s\t%s\t%s\t%s\t%s\n", s, verdict, number, seconds[s], reason
+            }
+        }
+    ' "$tmp/shell" "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$to/skip-passes.txt" "$to/manifest" "$log"
+}
+judge_js() {
+    local name=$1 sign=$2 found
+    read_log js "$name"
+    if [ -n "$log_why" ]; then bad_log "$name"; return; fi
+    if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
+    found=$(awk -v sign="$sign" -v own="/$name" '
+        /^(ℹ|#) fail [1-9]/ || /^ *[1-9][0-9]* fail$/ || (/^ *Tests +/ && /[1-9][0-9]* failed/) { failed = 1 }
+        /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
+        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
+        sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
+        sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
+            sum = 0
+            n = split($0, word, /[ |()]+/)
+            for (i = 1; i < n; i++) if (word[i] ~ /^[0-9]+$/ && word[i + 1] ~ /^[a-z]/) sum += word[i]
+            if (match($0, /\([0-9]+\) *$/) && substr($0, RSTART + 1) + 0 == sum) ended = 1; else short = 1
+        }
+        END { print failed ? "failed" : (ended != 1 || short) ? "early" : skipped ? "skipped" : "good" }
+    ' "$log")
+    case "$found" in
+        good) row "$name" pass 0 - "" ;;
+        skipped) row "$name" pass 0 - "skipped cases" ;;
+        failed) row "$name" red 125 - "exit 0, but a summary line counts a failure" ;;
+        *) row "$name" red 125 - "stopped early" ;;
+    esac
+}
+unpack_fast() {
+    local tag name data file form='^(roots|record|P[123]/(list|header|manifest|canary[.]status|canary[.]log|fail-logs/[A-Za-z0-9._-]+))$'
+    while read -r tag name data; do
+        [ "$tag" = OFFBOX-FAST ] || continue
+        file="$to/fast/$name"
+        [[ "$name" =~ $form ]] && [ ! -e "$file" ] && mkdir -p "${file%/*}" && printf '%s' "$data" | unpack && atomic_write "$file" <"$tmp/raw" || return 1
+    done <"$log"
+    [ -f "$to/fast/roots" ]
+}
+judge_other() {
+    read_log "$1" "$2"
+    if [ -n "$log_why" ]; then bad_log "$2"; return; fi
+    if [ "$1" = fast ] && ! unpack_fast; then
+        rm -rf "${to:?}/fast"
+        log_why="not readable"
+        bad_log "$2"
+    elif [ "$log_rc" != 0 ]; then row "$2" red "$log_rc" - ""
+    elif [ "$1" = fast ] && ! grep -qE $'^status\t(complete|partial)$' "$to/fast/record"; then row "$2" red 125 - "exit 0, but its record is not complete or partial"
+    elif [ "$1" = commands ] && grep -q '^FAIL ' "$log"; then row "$2" red 125 - "exit 0, but the log has a FAIL line"
+    elif [ "$1" = commands ] && [ "$(grep -cE '^OK documented commands: [1-9][0-9]* rows' "$log")" != 1 ]; then row "$2" red 125 - "stopped early"
+    else row "$2" pass 0 - ""
+    fi
+}
+judge_answer() {
+    local kind name sign moved=""
+    to=$1
+    answer_counts || return 1
+    cut=$(jq -r .cut "$answer")
+    mkdir "$to/logs" && awk -F '\t' '$1 == "shell" { print $2 }' "$sent/jobs" >"$tmp/shell" || { why="cannot write the verdicts"; return 1; }
+    if [ "$(jq -r '.before + " " + .after' "$answer")" != "$(sent_value tree) $(sent_value tree)" ]; then
+        moved="the checkout there was not the head's tree: $(jq -r '.changed | map(tostring) | join(" ")' "$answer" | plain)"
+    fi
+    {
+        [ ! -s "$tmp/shell" ] || judge_shell
+        while IFS=$'\t' read -r kind name sign; do
+            case "$kind" in
+                js) judge_js "$name" "$sign" ;;
+                fast | commands) judge_other "$kind" "$name" ;;
+            esac
+        done <"$sent/jobs"
+    } | awk -F '\t' -v OFS='\t' -v moved="$moved" 'moved != "" { $2 = "red"; $3 = 125; $5 = moved } { print }' >"$to/verdicts" || { why="cannot judge the result"; return 1; }
+    [ "$(cut -f 1 "$to/verdicts" | sort)" = "$(cut -f 2 "$sent/jobs" | sort)" ] || { why="cannot judge the result"; return 1; }
+}
+if [ "$mode" = judge ]; then
+    judge_answer "$out" || refuse "$why"
+    exit 0
+fi
+
+[ "$mode" != batch ] || [ -z "${HIMMEL_BOAT_TEST+x}" ] || refuse "HIMMEL_BOAT_TEST is set, so the pool would run the caller's CLI"
 tree=$(git rev-parse --verify --quiet "$head^{tree}") || refuse "cannot read the head's tree"
 
 git -c diff.relative=false diff --name-only --no-renames -z "$base" "$head" >"$tmp/diff" || refuse "cannot list the changed files"
 : >"$tmp/changed"
 while IFS= read -r -d '' path; do
-    if secret_path "$path"; then refuse "the diff holds the fenced path $(printf '%q' "$path")"; fi
+    if secret_path "$path"; then
+        [ "$mode" = batch ] || refusal=4
+        refuse "the diff holds the fenced path $(printf '%q' "$path")"
+    fi
     printf '%s\n' "$path" >>"$tmp/changed" || refuse "cannot list the changed files"
 done <"$tmp/diff" || refuse "cannot read the changed files"
 [ -z "$path" ] || refuse "the list of changed files is cut off"
 
-awk -F '\t' '
-    FILENAME == ARGV[1] { touched[$0]; next }
-    FILENAME == ARGV[2] {
-        if ($1 != "offbox") next
-        row[$2]
-        n = split($3, file, " ")
-        for (i = 1; i <= n; i++) if (file[i] in touched) home[$2]
-        next
-    }
-    ($0 in row) && !($0 in home) && !($0 in touched) && !sent[$0]++
-' "$tmp/changed" "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$list" >"$tmp/list" || refuse "cannot read the offbox rows"
-[ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
+if [ "$mode" = batch ]; then
+    awk -F '\t' '
+        FILENAME == ARGV[1] { touched[$0]; next }
+        FILENAME == ARGV[2] {
+            if ($1 != "offbox") next
+            row[$2]
+            n = split($3, file, " ")
+            for (i = 1; i <= n; i++) if (file[i] in touched) home[$2]
+            next
+        }
+        ($0 in row) && !($0 in home) && !($0 in touched) && !sent[$0]++
+    ' "$tmp/changed" "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$list" >"$tmp/list" || refuse "cannot read the offbox rows"
+    [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
+else
+    cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^(shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+fi
+
+for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
+for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
+copy_in_use() {
+    local changed
+    anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
+    [ -n "$(git -C "$HIMMEL_REPO" for-each-ref --contains "$anchor" --format='%(refname)' refs/remotes/origin)" ] || refuse "the commit ${anchor:0:12} of the himmel copy in use is not public"
+    changed=$(git -C "$HIMMEL_REPO" --no-optional-locks status --porcelain --untracked-files=no &&
+        git -C "$HIMMEL_REPO" ls-files --others --exclude-standard -- scripts/cr scripts/ci scripts/lib scripts/hooks scripts/testing scripts/vm) || refuse "the files of the himmel copy in use cannot be compared"
+    [ -z "$changed" ] || refuse "the himmel copy in use has changed files, first $(printf '%s\n' "$changed" | awk 'NR == 1')"
+}
+never_boat() {
+    local numbers texts
+    if ! numbers=$("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" never-boat </dev/null 2>"$tmp/never-boat") || ! [[ "$numbers" =~ ^[0-9]+($'\n'[0-9]+)*$ ]]; then
+        numbers=$(sed -n 's/^google-pool: //p' "$tmp/never-boat" | tail -n 1 | plain)
+        no_boat="Boat is closed: ${numbers:-the never-to-Boat list cannot be read}"
+        return
+    fi
+    no_boat="this change may not go to Boat: its ticket can't be told"
+    [ "$(git rev-parse --verify --quiet HEAD)" = "$head" ] && texts=$(git symbolic-ref --quiet --short HEAD && git -c log.showSignature=false log --format=%s "$base..$head" --) || return
+    grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || return
+    printf '%s\n' "${texts//[!0-9]/$'\n'}" | sed 's/^0*\([0-9]\)/\1/' >"$tmp/numbers" && numbers=$(printf '%s\n' "$numbers" | sed 's/^0*\([0-9]\)/\1/') || return
+    grep -qxF -e "$numbers" "$tmp/numbers"
+    case "$?" in
+        0) no_boat="this change may not go to Boat" ;;
+        1) no_boat="" ;;
+    esac
+}
+no_boat=""
+if [ "$mode" = all ]; then
+    [[ "$caps" != *SUITE_RUN_BUDGET* ]] || die "--mode all takes only the cap SUITE_TIMEOUT"
+    [ "$order" = google ] || [ -n "$BOAT_RUN_SECS" ] || refuse "boat-google can't be used yet: Boat's time isn't measured"
+    copy_in_use
+    never_boat
+fi
 
 url=$(git config --get remote.origin.url) || refuse "remote.origin.url is not set"
 case "$url" in
@@ -141,6 +421,148 @@ pin_rows() {
 pin_rows >"$tmp/payload/pins" &&
     [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
 
+more_pins() {
+    local dockerfile="$HIMMEL_REPO/.github/ci-image/Dockerfile" jq_v gitleaks_v
+    jq_v=$(pin "$dockerfile" 'ARG JQ_VERSION')
+    gitleaks_v=$(pin "$dockerfile" 'ARG GITLEAKS_VERSION')
+    printf '%s\t%s\t%s\t%s\n' \
+        jq "$jq_v" "https://github.com/jqlang/jq/releases/download/jq-$jq_v/jq-linux-amd64" "$(pin "$dockerfile" 'ARG JQ_SHA256')" \
+        gitleaks "$gitleaks_v" "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_v/gitleaks_${gitleaks_v}_linux_x64.tar.gz" "$(pin "$dockerfile" 'ARG GITLEAKS_SHA256')"
+}
+package_rows() {
+    printf '%s\t%s\t%s\n' \
+        bison '2:3.8.2+dfsg-1ubuntu0.24.04.1' 9d75084d1293f68f3c1a2ee677dea5baa4e010bac2d4c455d8e23177e97aa353 \
+        expect 5.45.4-3 c674010c394cbd3a40fe0635fd4a660c95c5faf5bda29b74d15be3866a1d93f3 \
+        tcl-expect 5.45.4-3 622bac80cc9e896dcef94f191103cb1ce36ff7ce6e819ca8e3d31716cb2085b8 \
+        fish 3.7.0-1 da21699b9750e8d90b7306192267e72900c1d51c1849b4fa1a680363a8d50cde \
+        fish-common 3.7.0-1 38fdb2f1a820e65b93d6ef99063e8d070998eb70c34e2ddacf35294ddbf935a4 \
+        zsh 5.9-6ubuntu2 bd5cc8dd3a01a6db38c0a815d75202c356a9c7f378674ba7bed9bc86dcba8af0 \
+        zsh-common 5.9-6ubuntu2 56d160585b417af0cc04d7372f74a3b734609d7cc43ef8ea6e92bfdfc27f77c3 \
+        python3 3.12.3 -
+}
+sign_of() {
+    case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
+        *vitest\ run*) echo vitest ;;
+        *bun\ test*) echo bun ;;
+        "") if [ -f "$1" ] && grep -q "[\"']bun:test[\"']" "$1"; then echo bun; else echo node; fi ;;
+        *) echo node ;;
+    esac
+}
+write_payload() {
+    local kind name
+    more_pins >>"$tmp/payload/pins" && [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 6 ] || refuse "cannot read the tool pins"
+    while IFS=$'\t' read -r kind name; do
+        if [ "$kind" = js ]; then printf '%s\t%s\t%s\n' "$kind" "$name" "$(sign_of "$name")"; else printf '%s\t%s\n' "$kind" "$name"; fi
+    done <"$jobs_file" >"$tmp/payload/jobs" &&
+        package_rows >"$tmp/payload/packages" &&
+        printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
+    if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
+        [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
+        awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
+            refuse "the list of SUITE_PARALLEL_DENY holds something other than paths of suites"
+    fi
+    mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
+    sent="$out/sent"
+}
+relay() {
+    local shown=0 lines alive=1 line
+    while [ "$alive" = 1 ]; do
+        kill -0 "$pool_pid" 2>/dev/null || alive=0
+        lines=$(wc -l <"$tmp/stderr" | tr -d ' ')
+        sed -n "$((shown + 1)),${lines}p" "$tmp/stderr" | grep -E '^(google|boat)-pool: ' | while IFS= read -r line; do printf '%s\n' "$(printf '%s' "$line" | plain)"; done >&2
+        shown=$lines
+        [ "$alive" = 0 ] || sleep 1
+    done
+}
+boat_open() {
+    local left
+    left=$("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" status --json --pool prepublish-google </dev/null 2>/dev/null |
+        jq -r '.remote.vm_hours_remaining | select(type == "number") | . * 100 | floor' 2>/dev/null) || left=""
+    [[ "$left" =~ ^-?[0-9]+$ ]] || { why="the hours left in Boat's plan cannot be read"; return 1; }
+    [ "$left" -gt "$((BOAT_HOURS_STOP * 100))" ] || { why="Boat's plan has $((left / 100)) hours left, and the last check stops at $BOAT_HOURS_STOP"; return 1; }
+}
+take_answer() {
+    local found
+    if [ "$place" = boat ]; then decode stdout >"$tmp/plain" || { why="the output is not readable"; return 1; }; else cp "$tmp/stdout" "$tmp/plain"; fi
+    found=$(grep -c '^OFFBOX1 ' "$tmp/plain")
+    [ "$found" = 1 ] || { why="it printed $found result lines, not one"; return 1; }
+    [ -z "$(tail -c 1 "$tmp/plain")" ] && awk '/^OFFBOX1 / { printf "%s", $3; exit NF != 3 }' "$tmp/plain" >"$tmp/frame" || { why="its result line is cut off"; return 1; }
+    [ "$(sha256 <"$tmp/frame")" = "$(awk '/^OFFBOX1 / { print $2 }' "$tmp/plain")" ] || { why="the result does not match its SHA-256"; return 1; }
+    answer="$out/answer"
+    base64 --decode <"$tmp/frame" >"$answer" 2>/dev/null || { why="the result is malformed"; return 1; }
+    answer_counts
+}
+ask() {
+    local until=$2 secs=4200 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
+    local -a pool
+    place=$1 why=""
+    if [ "$place" = boat ]; then
+        secs=${BOAT_RUN_SECS:-4200}
+        boat_open || return 1
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day 120 --type default)
+    else
+        pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
+    fi
+    nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n') && [ "${#nonce}" = 32 ] &&
+        printf '%s=%s\n' nonce "$nonce" head "$head" tree "$tree" base "$base" commit "$commit" place "$place" jobs "$jobs" js_jobs "$js_jobs" limit "$((secs - 200))" budget 3000 >"$tmp/payload/meta" &&
+        printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
+    while :; do
+        : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
+        "${pool[@]}" --timeout "$secs" --wait-secs "$((until > SECONDS ? until - SECONDS : 0))" --payload "$tmp/payload" -- bash keeper.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
+        pool_pid=$!
+        relay
+        wait "$pool_pid"
+        rc=$?
+        pool_pid=""
+        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
+        [[ "$place:$rc" = boat:125 && "$said" =~ $busy ]] || break
+        [ "$SECONDS" -lt "$until" ] || { why="only busy"; return 2; }
+        sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
+    done
+    machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
+    address=""
+    case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
+    ! take_answer || return 0
+    case "$place:$rc:$said" in
+        *:0:* | *:91:*) return 1 ;;
+        "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
+        google:125:* | boat:125:* | boat:2:*) ;;
+        google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
+        boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
+    esac
+    why="${said:-the run ended with exit $rc}"
+    return 1
+}
+if [ "$mode" = all ]; then
+    write_payload
+    case "$order" in google) places="google boat" ;; *) places="boat google" ;; esac
+    until_secs=1200 told=""
+    if [ -n "$no_boat" ]; then
+        printf 'OFFBOX not run at boat: %s\n' "$no_boat" >&2
+        places=google until_secs=2400
+    fi
+    for next in $places; do
+        if [ "$SECONDS" -gt 2400 ]; then
+            told="$told; too little time is left for $next"
+            break
+        fi
+        rc=0
+        ask "$next" "$until_secs" || rc=$?
+        [ "$rc" != 0 ] || break
+        [ "$rc" != 2 ] || refusal=76
+        printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
+        told="${told:+$told; }$next: $why" place="" machine="" address=""
+        until_secs=2400
+    done
+    [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+; boat: $no_boat})"
+    refusal=75
+    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
+    reason=finished
+    exit 0
+fi
+
 nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 [ "${#nonce}" = 32 ] || refuse "cannot make a nonce"
 printf '%s=%s\n' mode "$mode" url "$url" base "$base" commit "$commit" tree "$tree" nonce "$nonce" jobs "$jobs" >"$tmp/payload/meta" &&
@@ -155,7 +577,6 @@ wait "$pool_pid"
 rc=$?
 pool_pid=""
 
-decode() { jq -rj --arg k "$1" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$tmp/stdout" 2>/dev/null; }
 if [ "$rc" != 0 ]; then
     said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1)
     case "$rc" in 2 | 125) said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | grep -v '^started \|^reused ' | tail -n 1) ;; esac
@@ -171,7 +592,6 @@ found=$(grep -c '^OFFBOX1 ' "$tmp/plain")
 [ "$found" = 1 ] || refuse "the sandbox printed $found result lines, not one"
 [ -z "$(tail -c 1 "$tmp/plain")" ] || refuse "the sandbox's output is cut off"
 awk '/^OFFBOX1 / { printf "%s", $3; exit NF != 3 }' "$tmp/plain" >"$tmp/frame" || refuse "the result line is malformed"
-sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 [ "$(sha256 <"$tmp/frame")" = "$(awk '/^OFFBOX1 / { print $2 }' "$tmp/plain")" ] || refuse "the result does not match its SHA-256"
 base64 --decode <"$tmp/frame" >"$tmp/result" 2>/dev/null &&
     jq -e 'type == "object" and (.files | type) == "object" and (.changed | type) == "array" and (.exit | tostring | test("^[0-9]{1,3}$"))' "$tmp/result" >/dev/null 2>&1 ||
