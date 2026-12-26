@@ -44,7 +44,10 @@ fix="$work/probe-quoting.sh"
 
 out="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$fix" 2>&1)"
 rc=$?
-printf '%s\n' "${out:-(no output)}" | sed 's/^/  /'
+clean_out="${out//"$work/"/}"
+clean_out="${clean_out//"$work"/<work>}"
+clean_out="${clean_out//"${TMPDIR%/}/"/}"
+printf '%s\n' "${clean_out:-(no output)}" | sed 's/^/  /'
 
 not_found() { local rc=0; grep -qF "$1" <<< "$2" || rc=$?; [ "$rc" -eq 1 ]; }
 
