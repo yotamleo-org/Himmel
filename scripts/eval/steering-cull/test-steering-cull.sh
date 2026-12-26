@@ -31,10 +31,10 @@ eq "live cull: the specs-location rule names the decision-records gate" \
     "$(grep -c -x -F -- "  \`specs/<type>/\`, never himmel \`docs/\`. [enforced: docs-decision-records]" "$LIVE")" "1"
 # shellcheck disable=SC2016  # literal backticks in the paragraph, nothing to expand
 billing="$(printf '%s\n%s' '### Claude invocation billing' '`claude -p`/`--print`/`--bg` on a subscription draws the same 5-hour / weekly budget as interactive use. Unattended sites preflight with `scripts/lib/usage-preflight.sh`, parse `--output-format json` and set `--permission-mode` (never `bypassPermissions`). Detail: `docs/internals/enforcement.md#claude-invocation-billing`.')"
-kept_missing() { if [[ "$(cat "$1")" == *"$billing"* ]]; then echo none; else echo r4-billing; fi; }
-eq "live cull: the billing paragraph is byte-present in CLAUDE.md" "$(kept_missing "$LIVE")" "none"
+kept_missing() { if [[ "$1" == *"$billing"* ]]; then echo none; else echo r4-billing; fi; }
+eq "live cull: the billing paragraph is byte-present in CLAUDE.md" "$(kept_missing "$(cat "$LIVE")")" "none"
 grep -v -F -- 'draws the same 5-hour / weekly budget' "$LIVE" > "$TMP/kept-red.md"
-eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$TMP/kept-red.md")" "r4-billing"
+eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$(cat "$TMP/kept-red.md")")" "r4-billing"
 
 python3 "$CULL" build --arm baseline --dest "$TMP/arm-baseline" >/dev/null 2>&1
 python3 "$CULL" build --arm cut --dest "$TMP/arm-cut" >/dev/null 2>&1
