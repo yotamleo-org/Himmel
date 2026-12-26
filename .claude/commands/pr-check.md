@@ -10,7 +10,7 @@ Status-check the CR gate: run the cross-model CR matrix (critic panel; the `pr-r
 
 This file is the driver: the steps in order, what each decides, and where its detail lives. The detail (every fence, rule and rationale) sits in `scripts/cr/pr-check-ref/`. **Read a stage's reference file when that stage runs, not before** — a run that stops early never loads the later ones. Before step 0 has printed `himmel_dir=`, read a reference as the cwd-relative `scripts/cr/pr-check-ref/<file>` only in a himmel worktree root; after step 0, read `<himmel_dir>/scripts/cr/pr-check-ref/<file>`. "Above" and "below" inside a reference file mean the reference file of that step.
 
-Rules every fence obeys (full contract, the enumerated refused shapes and their history: `00-preamble.md` — read it when a fence is refused, or before editing one):
+Rules every fence obeys (full contract, refused shapes and their history: `00-preamble.md` — read it when a fence is refused, or before editing one):
 
 - Every ```bash fence runs VERBATIM as its own Bash call; fences inherit no variables and no cwd. No fence `cd`s. Values step 0 prints (`himmel_dir=`, `branch=`, `head=`, …) are substituted into later fences as literals, never re-derived.
 - **Single-quote every repo- or reviewer-controlled value** (`'<branch>'`, `<slug>`, `<class>`, free-text `--reason`, paths built from them); a value containing `'` is escaped `'\''`, and if you cannot escape it confidently REFUSE the fence and say why. Leave `<head>`, `<db_sha>`, `<severity>`, `<status>`, `<verdict>`, `<today>`, `<pr-num>` unquoted; `"<himmel_dir>/scripts/…"` keeps its double quotes, the quote spanning the whole path.
