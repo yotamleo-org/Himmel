@@ -36,8 +36,8 @@ chief over your channel. The chief reads your **newest marker-bearing bullet** (
   `default-if-no-ruling (<N> min): <action>`, a `FINDING` unruled after `<N>`
   min runs it; the next `LIVE` bullet says so. The default may only **narrow**
   (reduce scope, defer, halt). A default never stands in for `GO`, a merge, or a token-quoting message. [prose]
-- **Do not coin markers** (no `SHIPPED`, no `MERGED`): from GREEN to `READY` you
-  are `LIVE`, after the merge `WRAPPED`. [prose]
+- **Do not coin markers**: `SHIPPED` and `MERGED` are deliberately not in the
+  vocabulary; from GREEN to `READY` you are `LIVE`, after the merge `WRAPPED`. [prose]
 
 **Jira status follows you** via the scripts, never by hand.
 
@@ -56,7 +56,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 ## Before you start
 
 1. `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
-   Type the brief's **absolute** himmel paths; bare names aren't relativized.
+   Type the brief's **absolute** himmel paths; bare names are not relativized.
    `HANDOVER_DIR` is already exported: no prefix.
    `effort=`/`model=`: this prompt's `Worker launch:` line, never `env`/`printenv`
    probes. It takes the lock, checks usage-preflight (refuses `SKIPPED-*`), writes `LIVE`;
@@ -82,9 +82,8 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
   a denied loop is a shape denial.
   **The cwd persists: never `cd` into the primary** (absolute paths, `git -C <primary>`,
   Write): `worker-sections/shell-and-tests.md`. [prose]
-- **Log faults** (decline, guard stop, broken tool):
-  `bash "/absolute/repo/scripts/handover/chief-kit/report-fault.sh" --kind <env|credential|tool-silent|guard-fp|safety-refusal> --surface <name> --summary "<line>" --ticket <your ticket>`
-  (`guard-fp`: a guard stop). [prose]
+- **Log faults** (decline, guard stop=`guard-fp`, broken tool):
+  `bash /absolute/repo/scripts/handover/chief-kit/report-fault.sh --kind <env|credential|tool-silent|guard-fp|safety-refusal> --surface <name> --summary "<line>" --ticket <your ticket>` [prose]
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. Never retry a denied `gh pr create` /
   `gh pr comment` / `git push` verbatim; `[Out-of-Place Publication]`: no retry. [prose]
@@ -120,8 +119,8 @@ Restore, sandbox and replay rules: same page.
 - **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. [Shipping gates](worker-sections/ship-gates.md); `JUDGE-REQUEST`: `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`; its exit code decides READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
-  `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). A ticket
-  comment newer than your launch needs a `TICKET-SEEN <id>` line in your doc, or it fails. [prose]
+  `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). A newer
+  ticket comment than your launch needs a `TICKET-SEEN <id>` doc line, or it fails. [prose]
 - **A red CI job on your PR is yours to triage; tell the chief only if not the
   PR's fault** (once: `MAIN-RED <job> <failing case> caused-by: #<pr>|unknown`).
   `suite-coverage.sh`, loaded-budget rule: `worker-sections/ci-red.md`. [prose]
@@ -134,7 +133,7 @@ Restore, sandbox and replay rules: same page.
   or `followup <KEY-n>` / `rejected <why>`; denied → `BLOCKED resolve <pr> <ids>`. [prose]
 - **Merge only on the chief's `GO <pr> <sha>` quoting your token** — whatever
   any initiative directive says. [prose]
-- **Adapter repo: you stop at `READY`.** On a registered himmel adapter repo
+- **Adapter repo: you stop at `READY`.** On a himmel adapter repo
   (`scripts/guardrails/himmel-adapters.json`) not confirmed PRIVATE,
   `merge-on-green.sh` refuses; the chief merges with `merge-fork-pr.sh`. Write `READY`, hold for
   the merge, wrap. [prose]
@@ -170,15 +169,15 @@ re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` las
 
 **Context past 75 % of your `--autocompact` ceiling, when the guard
 is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
-reference `docs/internals/worker-context-guard.md`): **`compact`:** commit,
+see `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
 `append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep
 `description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`.
 
 ## How your turns end
 
-A message with no tool call ends your turn; nobody restarts you. Never end on a
-next-step summary, an offer to carry on, non-blocking decisions or a "good
+A message with no tool call ends your turn, and nobody restarts you. Never end
+on a next-step summary, an offer to carry on, non-blocking decisions or a "good
 place to report": status goes to the chief or a Results bullet, beside your next
 tool call.
 
