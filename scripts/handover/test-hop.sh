@@ -12,6 +12,10 @@ HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 unset HOP_PROFILE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/bin"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
+export PATH="$TMP/bin:$PATH"
 SLUG="dpz$$"
 mkdir -p "$TMP/handovers/$SLUG"
 
