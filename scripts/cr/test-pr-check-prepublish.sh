@@ -1262,13 +1262,23 @@ ox_case_replay_owed() {
     gx_ran "$line" 'boat scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
     local offbox=$oxa/scripts/cr/pr-check-offbox.sh
-    cp "$offbox" "$C/offbox.saved" && { printf 'case "$*" in left-out) echo boat; exit 0 ;; *replay-jobs*) echo "$*" >> %q; echo "OFFBOX none: stand-in" >&2; exit 1 ;; esac\n' "$C/replay-asked" && cat "$C/offbox.saved"; } > "$offbox" &&
-        gx_publish "$CASE_NAME" || ox_fail set-up
+    cp "$offbox" "$C/offbox.saved" && { printf 'case "$*" in left-out) echo boat; exit 0 ;; *replay-jobs*) echo "$*" >> %q; . %q; exit ;; esac\n' "$C/replay-asked" "$C/replay-answer" && cat "$C/offbox.saved"; } > "$offbox" &&
+        echo 'echo "OFFBOX none: stand-in" >&2; exit 1' > "$C/replay-answer" && gx_publish "$CASE_NAME" || ox_fail set-up
     ox_check 0
     gx_replay no
     ox_says 'SKIP model-replay owed: m: stand-in'
     [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
     if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
+    cat > "$C/replay-answer" <<'GXREPLAY'
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
+mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log" && printf 'model-replay\tpass\t0\t1\t-\n' > "$to/verdicts" &&
+    jq -n --arg h "$head" --arg b "$base" '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
+GXREPLAY
+    ox_check 0
+    gx_here
+    gx_replay no
+    grep -Fxq 'ran boat model-replay m' "$W/.git/cr-prepublish/topic" || ox_fail "the certificate does not name the answer of Boat: $(cat "$W/.git/cr-prepublish/topic")"
+    gx_verify ok
     cat "$C/offbox.saved" > "$offbox" && gx_publish "$CASE_NAME" || ox_fail set-up
     sed -i.kept '/ model-replay /d' "$W/.git/cr-prepublish/topic" && rm "$W/.git/cr-prepublish/topic.kept"
     gx_verify "REFUSED model-replay: the certificate and main's model registry differ on what is owed"

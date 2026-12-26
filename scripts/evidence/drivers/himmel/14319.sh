@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: impacted-suites.sh --check --tests-github takes a change of a file that a registered model covers, and still refuses a protected file; with the setting PREPUBLISH_OFFBOX on boat-google, pr-check-prepublish.sh check starts no model replay for such a change, also with a fenced path, and writes a certificate that says the replay is owed, which verify accepts; without the setting, and with boat, the replay starts as before; all over stand-ins for the machines and the replay.
+# evidence: impacted-suites.sh --check --tests-github takes a change of a file that a registered model covers, and still refuses a protected file; with the setting PREPUBLISH_OFFBOX on boat-google, pr-check-prepublish.sh check starts no model replay on this computer for such a change, also with a fenced path; with PREPUBLISH_LEFT_OUT on boat it asks Boat for the run and the certificate names the answer, and without an answer the certificate says the run is owed; verify accepts both; without the setting the replay starts here as before; all over stand-ins for the machines and the replay.
 # verify: feature
-# mutate: scripts/cr/pr-check-prepublish.sh::if [ "$trial" = 0 ]; then cat "$tmp/replay-owed" || return 1; fi
-# not-shown: that the merge check refuses while a replayed suite has no result, which test-ready-check-g.sh covers (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/cr/pr-check-prepublish.sh::if [ "$trial" = 0 ]; then replay_line || return 1; fi
+# not-shown: that the merge check refuses a covered change without a counted model run, which test-ready-check-g.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a run on a real test machine and a real model replay (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
