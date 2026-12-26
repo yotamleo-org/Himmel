@@ -283,7 +283,7 @@ flowchart TD
     ROUTE -->|"plain text / voice / photo"| CHAT["chat session (voice → local whisper.cpp;<br/>files → attachments, ~20MB cap)"]
     ROUTE -->|"/arm · /mergepub · /restart<br/>and the other typed auto ops"| PRIV{{"privileged path:<br/>TELEGRAM_AUTO_ACTIONS enables the op<br/>+ sender is the global operator<br/>+ message not forwarded, not a caption"}}
     PRIV -->|refused| AUDIT["refused + audited"]
-    PRIV -->|"/arm ticket"| ARM["auto-action.sh → arm-resume.sh<br/>(schedules a session relaunch)"]
+    PRIV -->|"/arm ticket"| ARM["auto-action.sh → t3-send.sh<br/>(sends the handover to the chief thread)"]
     PRIV -->|"/mergepub pr sha12"| MPUB["merge-public-on-green.sh —<br/>SHA prefix-match, CI green, fresh re-verify,<br/>refuses if CLAUDECODE is set"]
     AUDIT ~~~ ARM
     SESS ~~~ CHAT
@@ -1186,8 +1186,9 @@ opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
    scheduled relaunch and force a handover. The one default-on rung (it ships
    with the hooks); kill with `AUTO_ARM_DISABLE=1`.
-3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`, Telegram `/arm`) — a
-   scheduled task relaunches `claude` with a handover at a chosen time.
+3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`) — a
+   scheduled task relaunches `claude` with a handover at a chosen time. Telegram `/arm` schedules nothing: it sends the
+   handover to the registered T3 chief thread at once.
 4. **Armed auto-merge** (`ARMAUTOMERGE=1` + `merge-on-green.sh`) — merges a
    green, thread-resolved PR without a human click, on a private repo or on
    the one configured public origin under live-verified branch protection
