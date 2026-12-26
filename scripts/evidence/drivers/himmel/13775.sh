@@ -10,7 +10,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -f scripts/cr/pr-check-offbox-keeper.sh ] || fail no-keeper
 
-case_dir="$(mktemp -d "${TMPDIR:?}/ev-13775.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
+case_dir="$(mktemp -d "${HOME:?}/ev-13775.XXXXXX")" || fail setup-scratch # prim-ok: the sandbox's TMPDIR is /tmp, which the checked program refuses
 trap 'rm -rf "$case_dir"' EXIT
 
 for name in programs-copy programs-way timed-jobs; do
