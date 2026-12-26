@@ -1171,6 +1171,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
+scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
