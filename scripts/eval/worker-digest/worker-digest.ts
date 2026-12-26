@@ -187,9 +187,10 @@ type Row = {
   session: string; agent: Agent; class: string; failure: string; count: number;
   identical_retry: number | null; recovered: boolean | null;
   first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; final_red?: boolean; refusal_line?: string | null;
+  stopped?: boolean;
 };
 const allIds = new WeakMap<Row, string[]>();
-type Denial = { tool_call_id: string; recovered: boolean; identical: number };
+type Denial = { tool_call_id: string; recovered: boolean; identical: number; got_past: boolean };
 type LedgerRow = { ts: number; tag: string; tool: string; used: boolean };
 
 function usage(msg: string): never {
@@ -615,6 +616,7 @@ async function main() {
     if (ds.length === 0) continue;
     r.identical_retry = ds.reduce((n, d) => n + d.identical, 0);
     r.recovered = ds.every((d) => d.recovered);
+    r.stopped = ds.some((d) => !d.got_past);
   }
   let refusalOf: (id: string, member: string) => string | null = () => null;
   try { if (chain) refusalOf = denyLinesByCall(chain); } catch {}

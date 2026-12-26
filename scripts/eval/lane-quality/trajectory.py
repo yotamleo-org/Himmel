@@ -13,7 +13,7 @@ Usage:
   trajectory.py score <transcript.jsonl> [--report FILE] [--denials]
       one JSON object on stdout; FILE is the run's final report (run.sh's
       <stem>.report.md), else the assistant text after the last tool call.
-      --denials adds "denials": one {tool_call_id, recovered, identical} per
+      --denials adds "denials": one {tool_call_id, recovered, identical, got_past} per
       denied call, in issue order (the worker digest joins it to the
       AG-UI mapper's denied events). recovered: the next call issued after
       its result is not identical to the denied call, or no call follows;
@@ -343,18 +343,55 @@ def claims(report):
     return out
 
 
+SCRIPT_RE = re.compile(r"[\w.-]+\.(?:sh|py|mjs|js|ts)\b")
+AIM_RUNNERS = ("bash", "sh", "zsh", "source", "python", "python3", "node", "bun", "nice", "timeout")
+LEAD_RE = re.compile(r"""^\s*(?:(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;))|(?:[A-Za-z_]\w*=\S*))\s*""")
+
+
+def _aim(call):
+    """What a call was after: a Bash script name or first command word, a tool's file, else the tool."""
+    inp = call["input"] if isinstance(call["input"], dict) else {}
+    if call["name"] != "Bash":
+        return (call["name"], str(inp.get("file_path") or ""))
+    cmd = str(inp.get("command") or "")
+    while LEAD_RE.match(cmd):
+        cmd = cmd[LEAD_RE.match(cmd).end():]
+    try:
+        words = shlex.split(cmd) or [""]
+    except ValueError:
+        words = cmd.split() or [""]
+    first = os.path.basename(words[0])
+    if first in AIM_RUNNERS:
+        script = SCRIPT_RE.search(cmd)
+        return ("Bash", script.group(0) if script else first)
+    if first in ("git", "gh"):
+        rest = iter(words[1:])
+        for w in rest:
+            if w in ("-C", "-c", "-R", "--repo"):
+                next(rest, None)
+            elif not w.startswith("-"):
+                return ("Bash", first + " " + w)
+    return ("Bash", first)
+
+
 def denial_list(calls):
-    """[{tool_call_id, recovered, identical}] for each denied call, in issue order.
+    """[{tool_call_id, recovered, identical, got_past}] for each denied call, in issue order.
+    got_past: a later call with the same aim succeeded.
     Near-linear: O((calls + denials) * log n), one bisect and one sort."""
     keys = [_canon(c) for c in calls]
     di = [i for i, c in enumerate(calls) if denied(c)]
     den = [calls[i] for i in di]
     dkeys = [keys[i] for i in di]
     positions = [c["pos"] for c in calls]
+    last_ok = {}
+    for c in calls:
+        if c["result"] and not c["result"]["is_error"]:
+            last_ok[_aim(c)] = c["pos"]
     out = []
     for d, dk in zip(den, dkeys):
         i = bisect.bisect_right(positions, d["result"]["pos"])
-        out.append({"tool_call_id": d["id"], "recovered": i >= len(calls) or keys[i] != dk, "identical": 0})
+        out.append({"tool_call_id": d["id"], "recovered": i >= len(calls) or keys[i] != dk, "identical": 0,
+                    "got_past": last_ok.get(_aim(d), -1) > d["result"]["pos"]})
     order = sorted(range(len(den)), key=lambda j: den[j]["result"]["pos"])
     latest, k = {}, 0
     for i, c in enumerate(calls):

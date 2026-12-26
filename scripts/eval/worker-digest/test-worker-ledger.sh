@@ -389,13 +389,15 @@ printf '%s\n' "$0 $*" >>"$(dirname "$0")/../tripwire.log"
 EOF
 chmod +x "$PIN/stub/jira" "$PIN/stub/notify" "$PIN/stub/route-notify" "$PIN/stub/tripwire"
 PNOW=2026-10-07T12:00:00Z
+touch "$PIN/go"
+export HIMMEL_FAILURE_ROUTES_GO="$PIN/go"
 pinrows() {
   local n
-  for n in 1 2; do
+  for n in 1 2 3; do
     jq -nc --arg cls "$2" --argjson rl "$3" --arg w "N$n" --arg sid "8575c1a5-0000-4000-8000-00000000009$n" '
       {v:1, ts:"2026-10-07T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
        leg:$w, console:"c", ticket:"ACME-8575", pr:2030, agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
-       class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
+       class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, stopped:true, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
   done
 }
 pinrun() {
