@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: pr-merge does not run its --admin retry when the pull request was moved to another base after the first attempt, and still runs it when the base is unchanged (https://cli.github.com/manual/gh_pr_merge)
+# evidence: pr-merge does not run its --admin retry on a pull request that changed to another base after the first attempt, and still runs it when the base is unchanged (https://cli.github.com/manual/gh_pr_merge)
 # not-shown: the Dependabot sweep, a live GitHub merge, and a base moved after the last read; pr-merge is driven with a stub gh
 # verify: fix
 # mutate: scripts/handover/pr-merge.sh::_pm_base_check "$num" || return 1
