@@ -31,12 +31,19 @@ cat >"$w/sender" <<'STUB'
 #!/usr/bin/env bash
 echo "$1" >>"$STUB_SENT"
 STUB
-chmod +x "$w/machine" "$w/sender"
+cat >"$w/crontab" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+    -l) [ -s "$STUB_CRON" ] || { echo "no crontab for evidence" >&2; exit 1; }; cat "$STUB_CRON" ;;
+    -) cat >"$STUB_CRON" ;;
+esac
+STUB
+chmod +x "$w/machine" "$w/sender" "$w/crontab"
 : >"$w/sent"
 
 bad=""
 run() {
-    STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" NIGHTLY_REPO="$w/repo" NIGHTLY_POOL="$w/machine" \
+    TZ=UTC0 STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" STUB_CRON="$w/cron" NIGHTLY_CRONTAB="$w/crontab" NIGHTLY_PRIMARY="$tree" NIGHTLY_REPO="$w/repo" NIGHTLY_POOL="$w/machine" \
         NIGHTLY_MACHINE_ID=station NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
         CADENCE_ALERT_SEND_CMD="$w/sender" bash "$script" "$@" >"$w/out" 2>&1
     rc=$?
@@ -51,6 +58,8 @@ step() {
 }
 
 now=1000000
+run arm
+[ "$rc" = 0 ] || bad="$bad arm"
 echo "0 0" >"$w/answer"
 run run --night
 step green 0 red 0 0
