@@ -499,6 +499,8 @@ pasted into the brief. Detail:
   path such as `src/main.py`, `Makefile` or `LICENSE` keeps
   `worker-impl`. `worker-eval` is only an explicit `"profile"` key in the workers
   JSON.
+- The launch passes `--autocompact auto`, the provider's own summary point; the sizes below are
+  the worker guard's ceilings.
 - On the native lane, a standard-context launch of a model in the Sonnet 5.0
   to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
   unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
