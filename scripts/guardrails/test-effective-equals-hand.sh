@@ -97,6 +97,20 @@ node "$ROOT/scripts/himmel/go-phase.mjs" --list "$ROOT/scripts/himmel/phase/live
   --hooks-out "$TMP/hooks.json" --table-out "$TMP/hand/.claude/settings.json" || exit 1
 grep -q 'phase-entry\.sh' "$TMP/hand/.claude/settings.json" || exit 1
 accepted "a table with entries behind the phase launcher reproduces parity"
+claude="$TMP/hand/.claude/settings.json"
+mv "$claude" "$TMP/wrapped.json" || exit 1
+change_wrapped() {
+  jq -e '
+    . as $before
+    | (.hooks.PostToolUse[].hooks[] | select(.command | contains("phase-entry.sh\" PostToolUse record-read-clamp "))) |= ('"$1"')
+    | select(. != $before)
+  ' "$TMP/wrapped.json" > "$claude"
+}
+change_wrapped '.command |= gsub("/record-read-clamp\\.sh"; "/check-hook-file-parse.sh")' || exit 1
+refused "a changed script in a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+change_wrapped '.timeout -= 1' || exit 1
+refused "a changed timeout on a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+mv "$TMP/wrapped.json" "$claude" || exit 1
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 
