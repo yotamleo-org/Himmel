@@ -48,5 +48,5 @@
 */scripts/luna-vitals/connectors/test-pull-cadence-arm.sh writes flow-runs.jsonl under HOME
 */templates/luna-second-brain/scripts/test-vault-git.sh writes .local/bin under HOME
 ci-quick/claude-startup__consult writes cadence-ledger.jsonl, launch-logs and the bus peers dir under HOME
-lanes-and-trust-suites/hook-lib-suites writes stop-queue under HOME
+hook-lib-suites/hook-lib-suites writes stop-queue under HOME
 lanes-and-trust-suites/lanes writes cache/codex-bank.json.refresh.attempt under HOME
