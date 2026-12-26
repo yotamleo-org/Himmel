@@ -145,7 +145,7 @@ export function wanted(dir, orderSource) {
   try {
     files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8'));
     if (!files || typeof files !== 'object') throw new Error('it holds no lists');
-  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, unlisted: false }; }
+  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, unlisted: false, damaged: true }; }
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
@@ -164,12 +164,15 @@ export function wanted(dir, orderSource) {
   }
   let whole = true;
   for (const name of files.audits ?? []) {
+    let audit;
     try {
-      const file = path.resolve(dir, name), audit = path.basename(path.dirname(file)), at = fs.statSync(file).mtime.toISOString();
+      const file = path.resolve(dir, name);
+      audit = path.basename(path.dirname(file));
+      const at = fs.statSync(file).mtime.toISOString();
       const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
       if (!got.length) throw new Error('no piece was found in it');
       rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
-    } catch (e) { failed.push(`${name}: ${e.message}`); whole = false; }
+    } catch (e) { failed.push(`${audit ? `audit:${audit}: ` : ''}${name}: ${e.message}`); whole = false; }
   }
   if (whole && files.audits) read.push('piece:', 'list:audit:');
   return { rows, read, failed, partial, unlisted: !files.audits };
@@ -263,8 +266,8 @@ export function main(dir, repo, cache) {
       }
     } else want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
     const isCount = (r) => r.src === 'list:ledger';
-    const unread = want.failed.map((f) => `list:${f.split(':')[0]}`), since = new Date().toISOString();
-    const stale = have.filter((r) => r.actor === ACTOR && unread.includes(r.body.src) && !r.body.failed)
+    const unread = want.failed.map((f) => `list:${f.split(': ')[0]}`), since = new Date().toISOString();
+    const stale = have.filter((r) => r.actor === ACTOR && (unread.includes(r.body.src) || (want.damaged && r.body.src?.startsWith('list:audit:'))) && !r.body.failed)
       .map((cur) => ({ cur, kind: 'row.set', state: cur.state, data: { ...cur.body, failed: since } }));
     const list = [...changes(have, want).filter((c) => !isCount(c.data)), ...stale], refused = apply(R, db, list, L.leakCheck, order?.event_id);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;

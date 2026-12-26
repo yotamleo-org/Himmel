@@ -888,6 +888,20 @@ test('a version column assigns a piece, and a piece without one carries none', (
   assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', ''], ['made-up branch', undefined]]);
 });
 
+test('an audit that cannot be read is marked until it is read again, also when the file that names the lists is damaged', () => {
+  const s = audited([piece('L1')], ...LINES);
+  const mark = () => Date.parse(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.failed) > 0;
+  const conf = fs.readFileSync(path.join(s.lists, 'work-import.json'), 'utf8');
+  for (const [name, bad, good] of [[`${AUDIT}/all.tsv`, '', tsv(...LINES)], ['work-import.json', 'null', conf]]) {
+    s.put(name, bad);
+    assert.equal(s.run().status, 1);
+    assert.ok(mark(), name);
+    s.put(name, good);
+    assert.equal(s.run().status, 0);
+    assert.ok(!mark(), name);
+  }
+});
+
 test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {
   const named = `${AUDIT}#PROJ-31 + ${AUDIT}#made-up branch`;
   const s = audited([
