@@ -379,29 +379,55 @@ POOL
                 ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
 POOL
     cat > "$SCR/tk8-pool9.new" <<'POOL'
+versionless-done= and vmismatch=, and changes no board-fp input. TICK_NO_SCAN=1 (the station
+pulse's board step) starts neither next-dispatchable scan and serves the last snapshot; the
+two scans otherwise run one at a time. No probe spends more than a
+POOL
+    cat > "$SCR/tk8-pool9.old" <<'POOL'
+versionless-done= and vmismatch=, and changes no board-fp input. No probe spends more than a
+POOL
+    cat > "$SCR/tk8-pool10.new" <<'POOL'
+    [ "${TICK_NO_SCAN:-0}" = 1 ] || tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
+POOL
+    cat > "$SCR/tk8-pool10.old" <<'POOL'
+    tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
+POOL
+    cat > "$SCR/tk8-pool11.new" <<'POOL'
+    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
+POOL
+    cat > "$SCR/tk8-pool11.old" <<'POOL'
+    if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
+POOL
+    cat > "$SCR/tk8-pool12.new" <<'POOL'
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" flock -w 300 -E 75 "${ow_base:-$pd_base.resume}.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+POOL
+    cat > "$SCR/tk8-pool12.old" <<'POOL'
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+POOL
+    cat > "$SCR/tk8-pool13.new" <<'POOL'
 `# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
 pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
 POOL
-    cat > "$SCR/tk8-pool9.old" <<'POOL'
+    cat > "$SCR/tk8-pool13.old" <<'POOL'
 `# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
 POOL
-    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool10.new"
-    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool10.old"
-    cat > "$SCR/tk8-pool11.new" <<'POOL'
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool14.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool15.new" <<'POOL'
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
                 [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
 POOL
-    cat > "$SCR/tk8-pool11.old" <<'POOL'
+    cat > "$SCR/tk8-pool15.old" <<'POOL'
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
 POOL
-    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool12.new"
-    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool12.old"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool16.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool16.old"
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in map(str, range(1, 13)):
+for n in map(str, range(1, 17)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
