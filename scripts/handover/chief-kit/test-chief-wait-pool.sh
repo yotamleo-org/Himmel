@@ -679,7 +679,7 @@ printf '{"schema":1,"workers":[]}\n' > "$WPSIB"
 : > "$WPLOG"
 I="$(new_inbox wp2c)"
 NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2c.out" 2>/dev/null
-check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL${TAB}${KP}-2" || true)"
+check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL?${TAB}${KP}-2" || true)"
 check "9335 WP2.ctl: with a valid sibling manifest there is no owner-unknown line" "0" "$(grep -c '^# owner unknown' "$WPD/wp2c.out" || true)"
 
 WP1D="$WORK/wp10769"; mkdir -p "$WP1D/mirror/HIMMEL"
@@ -702,7 +702,7 @@ git init -q -b main "$WP1D/git" && git -C "$WP1D/git" -c user.name=t -c user.ema
 NEXT_DISPATCH_GIT_DIR="$WP1D/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 cp "$WP1D/tick.line.saved" "$STUB/tick.line"
 check "10769 T-WP1: the waiter exits 0 with an underfilled wake" "0:WAKE underfilled" "$rc:$(head -n1 "$WP1D/wake.out" | cut -c1-16)"
-check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL.$KP-7101")"
+check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL?.$KP-7101")"
 check "10769 T-WP1: dispatchable= names F and R1, not R2 (the base counted 3)" "dispatchable=2 keys=${KP}-7101,${KP}-7102" "$(head -n1 "$WP1D/wake.out" | grep -o 'dispatchable=[0-9]* keys=[^ ]*')"
 
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
@@ -927,9 +927,9 @@ export NEXT_DISPATCH_MIRROR="$M"
 I="$(new_inbox lp)"
 timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(lp) the LOW pool wakes the waiter (rc 0)" "0" "$rc"
-check "(lp) the pool rows are listed" "2" "$(grep -c '^LOCAL.HIMMEL-[13]	' "$WORK/lp.out")"
-check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LOCAL.$KP-1[0-4]	" "$WORK/lp.out")"
-check "(lp) a pool row is not listed twice" "1" "$(grep -c "^LOCAL.$KP-1	" "$WORK/lp.out")"
+check "(lp) the pool rows are listed" "2" "$(grep -c '^LOCAL?.HIMMEL-[13]	' "$WORK/lp.out")"
+check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LOCAL?.$KP-1[0-4]	" "$WORK/lp.out")"
+check "(lp) a pool row is not listed twice" "1" "$(grep -c "^LOCAL?.$KP-1	" "$WORK/lp.out")"
 check "(lp) a full pool runs no second pass, so the wake line carries no dispatchable count" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=7/0/0/7" "$(head -n1 "$WORK/lp.out")"
 
 check "(8134) the current-version rows sit under one '# dispatchable in <version>' heading" "1" "$(grep -c '^# dispatchable in v1.0.1' "$WORK/lp.out")"
