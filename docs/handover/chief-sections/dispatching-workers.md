@@ -4,6 +4,8 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## Dispatching workers
 
+Bigger work goes live in phases. Phase 1 is the smallest useful part, in hours. Before it goes live: tests green, a fault falls back to what worked before, and the way back is one tried step. Then it is repaired live while the next phase is built beside it. No soak time. The fallback goes when the work is declared finished. Guards are never looser than before.
+
 **Pre-dispatch trust-path check:** trace the planned scope and
 list the trust paths it will plausibly need (shared libraries, hooks, launchers,
 settings, or guardrail inventories). Put the exact paths, permitted operations,

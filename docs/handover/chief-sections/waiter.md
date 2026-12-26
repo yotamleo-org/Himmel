@@ -482,7 +482,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
-    that worker's bullet, with no wake. The 240 s bound allows a slow close and
+    that worker's bullet, with no wake. The relay hands its end down: a merge check
+    stops 40 s before it, `go.sh` 30 s before it. The 240 s bound allows a slow close and
     refresh without exceeding heartbeat consumers' limits; tracker/focus work
     that exceeds it escalates. WRAPPED workers with a PR take the wrap path too.
     A Telegram line waits for at most one relay attempt (including a retryable
@@ -566,7 +567,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     is `READY <pr> <head40> GREEN` wakes you with one line:
     `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL> disposition=<ok|open:<n>|STALLED> out=<file>`,
     plus the tick line. Before waking, the waiter ran `ready-check.sh <pr> <head>`
-    (bounded 15 s above `READY_CHECK_DEADLINE`, 165 s by default), one bounded
+    (bounded at 165 s: the waiter gives it a limit of 150 s, and 15 s more), one bounded
     `gh pr checks` read (a failed read is `PENDING`, never `GREEN`; a rate-limit
     refusal is `PAUSED`: ready-check already judged CI) and `cr-disposition.sh check
     <pr> <head>` (read only; `open:?` = it could not evaluate); `coverage=` is

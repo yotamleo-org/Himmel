@@ -76,7 +76,7 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   const rows = lines(ledgerFile(f.ledger)).map((l) => JSON.parse(l));
   assert.equal(rows.length, f.db.prepare('SELECT count(*) c FROM events').get().c);
   assert.deepEqual(rows.map((r) => r.id), rows.map((_, i) => i + 1));
-  assert.ok(rows.every((r) => r.schema === 1 && typeof r.prev === 'string' && typeof r.hash === 'string'));
+  assert.ok(rows.every((r) => r.schema === 2 &&typeof r.prev === 'string' && typeof r.hash === 'string'));
   const rb = f.cli(['rebuild', f.ledger]);
   assert.equal(rb.status, 0, rb.stdout + rb.stderr);
   assert.match(rb.stdout, /zero differences/);
@@ -124,7 +124,7 @@ for (const legacy of [false, true]) {
       M.setTicketProofMeta(tx, { ticket: 'PROJ-1', needs_model_call: true, proof_target: 'container' }, ev());
     }, { fence: f.fence });
     assert.equal(f.db.prepare('SELECT count(*) c FROM events').get().c, before + 2);
-    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
+    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '2');
     assert.equal(M.verifyChain(f.db).ok, true);
     assert.equal(f.cli(['export', f.ledger]).status, 0);
     const rb = f.cli(['rebuild', f.ledger]);
