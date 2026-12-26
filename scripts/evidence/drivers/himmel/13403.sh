@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The updater's version-report test passes when the package registry cannot be reached (https://github.com/yotamleo-org/Himmel).
+# evidence: The updater's version-report test passes when the package registry cannot be reached, and the npm stand-in the other updater suites source answers its lookup there (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/test-himmel-update-versions.sh::STUB_CLAUDE_LATEST:-0.0.1
+# mutate: scripts/lib/testlib-npm-view-stub.sh::export PATH="$dir:$PATH"
 # tools: bun
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
@@ -29,4 +29,11 @@ PATH="$TMP/bin:$PATH" CLAUDE_BIN="$TMP/bin/claude" bash scripts/test-himmel-upda
 grep -E 'FAIL: current: rc|FAIL: claude' "$TMP/out" | head -5
 [ "$rc" -eq 0 ] || fail "the version-report test did not pass"
 echo "the version-report test passed"
+
+echo "the npm stand-in of the other updater suites answers the same failing lookup"
+got=$(PATH="$TMP/bin:$PATH"
+    . scripts/lib/testlib-npm-view-stub.sh && npm_view_stub "$TMP/helper" && npm view @openai/codex version) ||
+    fail "the updater suites' npm stand-in did not answer npm view"
+[ "$got" = 0.0.1 ] || fail "the updater suites' npm stand-in answered '$got'"
+echo "it answered $got"
 echo "EVIDENCE-CLAIM holds"
