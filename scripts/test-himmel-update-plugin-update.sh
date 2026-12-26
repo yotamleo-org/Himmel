@@ -36,7 +36,7 @@ fi
 
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
-export CLAUDE_BIN="$TMP/not-installed"
+export CODEX_BIN="$TMP/not-installed" CLAUDE_BIN="$TMP/not-installed"
 
 pass=0
 fail=0

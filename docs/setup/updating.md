@@ -487,7 +487,8 @@ calls it only for a plugin that is behind or due:
   retried at most once per `HIMMEL_UPDATE_EXTERNAL_TTL_HOURS` (default 24, `0`
   means every run). `--refresh-external` retries every item now, and
   `--only marketplaces` always does for marketplaces. A failure marks only that
-  item, and each run prints `<item>: last attempt failed <h>h ago`.
+  item, and each run prints `<item>: last attempt failed <h>h ago`. A himmel
+  plugin from the checkout that has no version is neither updated nor retried.
 - After a call the registry is read again. A plugin counts as updated only when
   the registry shows the offered value; a recorded install directory must also
   exist. One installed at
@@ -497,7 +498,8 @@ calls it only for a plugin that is behind or due:
   store cannot be seen, and an uninstall deletes it. A failed install is tried
   twice. If that moves it, it counts as updated; if
   both installs fail it counts as failed; otherwise it is reported `still behind`.
-  A plugin that failed or is still behind is retried only after the TTL. The step ends with one line:
+  A plugin that failed or is still behind is retried only after the TTL; one
+  that was uninstalled and not installed again is retried on every run. The step ends with one line:
   `<c> current, <u> updated, <b> still behind, <f> failed, <d> deferred (TTL)`.
 - The update chain also prunes `@himmel` registry entries for deleted paths and for
   linked worktrees of a plugin that keeps a user-scope install, and keeps the newest
