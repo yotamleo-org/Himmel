@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -633,6 +633,14 @@ rc=0; out=$(go31 77 "$SHA") || rc=$?
 check    "9479: both callees rc 0 -> exit 0" "$rc" "0"
 check    "9479: both callees rc 0 -> a GO" "$(gofiles31)" "1"
 
+seen31="$S31/scripts/handover/chief-kit/live.seen"
+fresh31; rm -f "$seen31"
+rc=0; out=$(unset READY_CHECK_LIVE_VERIFY; go31 77 "$SHA") || rc=$?
+check    "P26 an approval hands the ready check 0" "$(cat "$seen31" 2>/dev/null)" "0"
+fresh31; rm -f "$seen31"
+rc=0; out=$(READY_CHECK_LIVE_VERIFY=1 go31 77 "$SHA") || rc=$?
+check    "P26 a 1 in the caller's environment is not handed on" "$(cat "$seen31" 2>/dev/null)" "0"
+
 fresh31
 rc=0; out=$(STUB_GH_RL=1 go31 77 "$SHA") || rc=$?
 check    "9479 I4: a refused repo view -> exit 11" "$rc" "11"
@@ -653,8 +661,33 @@ fresh31
 rc=0; out=$(STUB_RC_SLEEP=20 GO_DEADLINE=2 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut before the mv -> exit 11" "$rc" "11"
 check    "9479: a cut before the mv writes no GO" "$(gofiles31)" "0"
-check    "9479 I4: a cut leaves a marker keyed <pr>.<head>" "$(find "$Q31/blocked" -type f -name "77.$SHA" 2>/dev/null | wc -l | tr -d ' ')" "1"
+check    "11402: a cut with no timed-out read leaves no stall marker" "$(find "$Q31/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 contains "9479: a cut names GO_DEADLINE" "$out" "GO_DEADLINE"
+contains "11402: a cut names the local work" "$out" "no GitHub read had timed out"
+check    "11402: a cut prints no GH-STALL line" "$(printf '%s\n' "$out" | grep -c GH-STALL)" "0"
+fresh31
+GO_TIMEOUT31="$(command -v timeout)"  # gnu-ok: Linux-only kit
+mkdir -p "$S31/tbin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncase " $* " in *"/go.sh "*) printf "%%s\\n" "$3" >> "%s/bounds" ;; esac\nexec "%s" "$@"\n' "$S31/tbin" "$GO_TIMEOUT31" > "$S31/tbin/timeout"
+chmod +x "$S31/tbin/timeout"
+rc=0; out=$(PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+check    "11402: the default bound is 570 s, ready-check's 450 s and 120 s more" "$rc|$(cat "$S31/tbin/bounds" 2>/dev/null)" "0|570"
+fresh31; rm -f "$S31/tbin/bounds"
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 240))" PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+gd_seen=$(cat "$S31/tbin/bounds" 2>/dev/null)
+check    "11402 F2: in the waiter's relay go.sh ends 30 s before it" "$rc $([ "${gd_seen:-0}" -ge 200 ] && [ "${gd_seen:-0}" -le 210 ] && echo inside || echo "bound $gd_seen")" "0 inside"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 34))" STUB_RC_SLEEP=12 go31 77 "$SHA") || rc=$?
+check    "11402 F2: no GO is written in the last 30 s of a relay" "$rc $(gofiles31)" "11 0"
+contains "11402 F2: and nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged, no GO written"
+fresh31
+relay31=$(($(date +%s) + 60))
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$relay31" STUB_WV_SLEEP=70 go31 77 "$SHA") || rc=$?
+check    "11402 F2: after a written GO go.sh returns with time left to deliver it" "$rc $(gofiles31) $([ $((relay31 - $(date +%s))) -ge 15 ] && echo left || echo none)" "0 1 left"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))" go31 77 "$SHA") || rc=$?
+check    "11402 F2: a relay with no time left writes no GO" "$rc $(gofiles31)" "11 0"
 fresh31
 rc=0; out=$(STUB_WV_SLEEP=60 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut after the mv -> exit 0" "$rc" "0"

@@ -392,6 +392,140 @@ s17_at "$S17_HJS"
 contains "19 T-JS19 the suite only in the red package: no proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (CI job node-suites-jira did not succeed)"
 s17_clear
 
+S17_CHANGED="(the PR changed it: a CI line does not count, run it locally)"
+git -C "$S17R" checkout -q -f "$S17_BASE"
+mkdir -p "$S17R/scripts/ci" "$S17R/scripts/qa" "$S17R/scripts/pathfile" "$S17R/scripts/model"
+printf '^scripts/trustlisted/\n^scripts/lib/s17-lib\n' > "$S17R/scripts/ci/ci-trust-paths.txt"
+printf '^scripts/corefile/\n' > "$S17R/scripts/ci/ci-trust-paths-core.txt"
+printf '^scripts/pathfile/\n' > "$S17R/scripts/ci/core-paths.txt"
+printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.txt"}]}}]}\n' > "$S17R/scripts/qa/model-registry.json"
+printf 'a\n' > "$S17R/scripts/pathfile/a.txt"
+printf 'a\n' > "$S17R/scripts/model/covered.txt"
+git -C "$S17R" add -A
+git -C "$S17R" commit -q -m "chore: the lists"
+S17_GB=$(git -C "$S17R" rev-parse HEAD)
+git -C "$S17R" push -q origin HEAD:refs/heads/main
+s17_gh_head() {
+    local f
+    git -C "$S17R" checkout -q -f "$S17_GB"
+    for f in "$@"; do printf '# changed\n' >> "$S17R/$f"; done
+    git -C "$S17R" commit -q -a -m "test: change the suite"
+    git -C "$S17R" rev-parse HEAD
+}
+S17_HG=$(s17_gh_head "$S17_A")
+S17_HGCORE=$(s17_gh_head "$S17_A" scripts/pathfile/a.txt)
+S17_HGMODEL=$(s17_gh_head "$S17_A" scripts/model/covered.txt)
+S17_HGJS=$(s17_gh_head "$S17_JS")
+git -C "$S17R" checkout -q -f "$S17_GB"
+git -C "$S17R" mv scripts/pathfile/a.txt scripts/moved.txt
+printf '# changed\n' >> "$S17R/$S17_A"
+git -C "$S17R" commit -q -a -m "test: move a file away"
+S17_HGMOVE=$(git -C "$S17R" rev-parse HEAD)
+S17_MAN_SKIPA="$tmp/s17-man-skipa"; s17_man "$S17_MAN_SKIPA" "skip $S17_A" "ran 0 $S17_B"
+S17_MAN_B="$tmp/s17-man-b"; s17_man "$S17_MAN_B" "ran 0 $S17_B"
+S17_MAN_ARED="$tmp/s17-man-ared"; s17_man "$S17_MAN_ARED" "ran 1 $S17_A"
+
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A"
+s17_at "$S17_HG"
+contains "19 WB a touched suite, green at GitHub at the head, no listed file: point 12 says no" "$out" "TRUST-PATH: no"
+contains "19 WB a touched suite, green at GitHub at the head, no listed file: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/lib/s17-lib.sh"
+s17_at "$S17_HG"
+contains "19 WB the same with a trust file: point 12 says yes" "$out" "TRUST-PATH: yes"
+contains "19 WB the same with a trust file: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A"; STUB_TRUST_LIST_FAIL=1
+s17_at "$S17_HG"
+notcontains "19 WB an unreadable trust list: point 12 says nothing" "$out" "TRUST-PATH: no"
+contains "19 WB an unreadable trust list: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/pathfile/a.txt"
+s17_at "$S17_HGCORE"
+contains "19 WB the same with a core file: point 12 says no" "$out" "TRUST-PATH: no"
+contains "19 WB the same with a core file: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/pathfile/a.txt"; S17_LP="[]"; S17_RS="[]"
+s17_at "$S17_HGCORE"
+contains "19 WB the same with a bare SKIP recorded: refused by name" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/pathfile/a.txt"; S17_LP="[]"; S17_RS="[\"$S17_A\"]"
+s17_at "$S17_HGCORE"
+contains "19 WB the same with the ruled SKIP: passes and names it" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 0 from CI run -, 0 local, 1 ruled SKIP: $S17_A"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/moved.txt"
+s17_at "$S17_HGMOVE"
+contains "19 WB the same with a core file moved away: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/model/covered.txt"
+s17_at "$S17_HGMODEL"
+contains "19 WB the same with a file the model replay covers: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A"; STUB_RUN_HEAD_SHA="$S17_GB"
+s17_at "$S17_HG"
+contains "19 WB green at another head: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A (no settled CI run (run 555 is not at ${S17_HG:0:7}))"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"; STUB_FILES="$S17_A"
+s17_at "$S17_HG"
+contains "19 WB a touched suite with only a CI skip line: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A (the PR changed it and run 555 has no ran-0 row for it)"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_ARED"; STUB_FILES="$S17_A"
+s17_at "$S17_HG"
+contains "19 WB a touched suite that GitHub ran red: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A (CI ran it and it failed)"
+for s17_t in daily local quarantine; do
+    s17_clear; STUB_MANIFEST_DIR="$S17_MAN_B"; STUB_FILES="$S17_A"; s17_tier "$S17_A" "$s17_t"
+    s17_at "$S17_HG"
+    contains "19 WB a touched suite of tier $s17_t with no ran-0 row: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A (the PR changed it and run 555 has no ran-0 row for it)"
+done
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_B"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"; STUB_FILES="$S17_JS"
+s17_at "$S17_HGJS"
+contains "19 WB a touched JS suite with ran 0 in a JS manifest: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_B"; STUB_JS_MANIFEST_DIR="$S17_JSM_SKIP"; STUB_FILES="$S17_JS"
+s17_at "$S17_HGJS"
+contains "19 WB a touched JS suite with only a skip line: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (the PR changed it and run 555 has no ran-0 row for it)"
+s17_clear
+
+
+# shellcheck source=scripts/lib/signed-yes-fixture.sh
+. "$HERE/../../lib/signed-yes-fixture.sh"
+S17_YB="feat/${kpl}-100-thing"
+S17_HGTRUST=$(s17_gh_head "$S17_A" scripts/lib/s17-lib.sh)
+git -C "$S17R" checkout -q -B "$S17_YB"
+sy_setup "$(cd "$HERE/../../.." && pwd)" "$S17R"
+trap 'sy_gone; rm -rf "$tmp"' EXIT
+: > "$S17R/.git/cr-critic-scores.jsonl"
+SY_BRANCH=$S17_YB; export SY_BRANCH
+sy_author; check "19 PR set-up: the branch has an author" "$?" 0
+S17_AUTHOR=$(cat "$S17R/.git/cr-critic-scores.jsonl")
+git -C "$S17R" checkout -q --detach
+s17_yes_at() {
+    S17_ROWS_PRE=$S17_AUTHOR; STUB_FILES="$S17_A
+$2"
+    RUN_HOME="$SY_HOME" RUN_LAUNCH_CACHE="$SY/cache"
+    export "${SY_ENV[@]}"
+    s17_at "$1"
+    unset "${SY_ENV[@]%%=*}" RUN_HOME RUN_LAUNCH_CACHE
+}
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR3 a trust file without a judge's yes: point 12 says yes" "$out" "TRUST-PATH: yes"
+contains "19 PR3 a trust file without a judge's yes: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+sy_yes pr1 "$S17_HGTRUST" "$S17_YB" "$PR"; check "19 PR1 set-up: a signed yes" "$?" 0
+sy_yes pr2 "$S17_HGCORE" "$S17_YB" "$PR"; check "19 PR2 set-up: a signed yes" "$?" 0
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR1 the same with the yes for this pull request: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
+s17_yes_at "$S17_HGCORE" scripts/pathfile/a.txt
+contains "19 PR2 a core file with the yes: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_RUN_HEAD_SHA="$S17_GB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, green at another head: refused" "$(line17 "$out")" "(no settled CI run (run 555 is not at ${S17_HGTRUST:0:7}))"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, only a skip line: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A ("
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_TRUST_LIST_FAIL=1
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, point 12 says nothing: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear
+sy_gone
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"

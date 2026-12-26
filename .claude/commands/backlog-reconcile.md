@@ -1,5 +1,5 @@
 ---
-description: Close Jira tickets done by merged commits.
+description: Close Jira tickets done by merged commits. Use when sweeping the backlog.
 ---
 
 Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs` — the
