@@ -351,7 +351,7 @@ if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else
 rm -rf "$t"
 
 echo "== C33: an undelivered station finding -> WARN naming why; no mark -> silent =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
 printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
 out="$(env -u STATION_CHECK_STATE_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
