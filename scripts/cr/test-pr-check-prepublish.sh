@@ -1269,6 +1269,14 @@ ox_case_replay_owed() {
     ox_says 'SKIP model-replay owed: m: stand-in'
     [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
     if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
+    gx_plan ok red
+    ox_write scripts/t/again text
+    : > "$C/replay-asked"
+    ox_check 1
+    ox_says 'SKIP model-replay earlier-failure'
+    [ ! -s "$C/replay-asked" ] || ox_fail 'a red suite still got the model run a start'
+    gx_plan ok
+    ox_write scripts/t/after text
     cat > "$C/replay-answer" <<'GXREPLAY'
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log" && printf 'model-replay\tpass\t0\t1\t-\n' > "$to/verdicts" &&
@@ -2324,7 +2332,7 @@ while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --or
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
 mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
-cut -f 2 "$jobs" | while read -r name; do printf '%s\t%s\t%s\t1\t-\n' "$name" "${MR_SUITE:-pass}" "${MR_CODE:-0}"; done > "$to/verdicts"
+cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
 grep -q '^replay' "$jobs" || exit 0
 jq -n --arg h "$head" --arg b "$base" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
     '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
@@ -2354,11 +2362,6 @@ BOAT
     wb_row "R8 no answer: the owed line and the reason"
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
-    mr_covered && MR_PLACE=boat-google wb_anchored check && [ "$rc" = 0 ] && grep -Fxq 'sent boat model-replay ' "$LOG" &&
-        ! grep -q '^sent boat-google .*model-replay' "$LOG" && grep -Fxq 'ran boat model-replay m' "$wcert"
-    wb_row "R8 boat-google: the check's own start has no model job, one start more has the order boat"
-    mr_covered && { MR_PLACE=boat-google MR_SUITE=red MR_CODE=1 wb_anchored check; [ "$rc" != 0 ]; } && [[ "$out" == *'SKIP model-replay earlier-failure'* ]] && ! grep -q model-replay "$LOG"
-    wb_row "R8 control: a red suite, no start for the model run"
     cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
     fi
 
