@@ -40,6 +40,10 @@ export function nowWords(m, now = Date.now()) {
   const { work, asks } = m, listed = hasList(work, "ledger"), noList = !listed && `${NAMES.ledger} cannot be read here.`;
   const lost = !noList && (m.sources.db.state === "error" || !!work.failed?.ledger) && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
   const unread = (work.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) ||(m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
+  const behind = sentences([
+    work.failed?.order && `${NAMES.order} could not be read again just now, so this is how it was before.`,
+    Object.keys(work.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
+  ]);
   const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length, unowned = faster.filter((r) => !r.who).length;
   const first = faster.find((r) => r.state === "running"), adrift = work.audit?.pieces.some((p) => p.state === "nobody");
@@ -59,11 +63,13 @@ export function nowWords(m, now = Date.now()) {
     ]),
     stuck: nobody || silent || noList || lost ? sentences([
       noList || lost,
+      behind,
       lost && !nobody && !silent && !left && !unowned && "Nothing was stuck then.",
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
-    ]) : left || unowned ? sentences([
-      unowned ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
+    ]) : left || unowned || behind ? sentences([
+      behind,
+      unowned || behind ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
       unowned && `The order of work names nobody for ${pieces(unowned)}.`,
       left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
     ]) : adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",

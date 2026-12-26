@@ -273,8 +273,8 @@ row waits for, what comes next and its ticket are behind **More**. Each list say
 written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). When the feed
 cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
-time of the first failed read. The page then says that the list of open work or your own list could not be read, and
-gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
+time of the first failed read. The page then says which of them could not be read (the list of open work, your own
+list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
 rows the page opens on Breakdown.
 
 Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth

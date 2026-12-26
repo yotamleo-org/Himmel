@@ -7,7 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
-import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
+import { ageWords, nowView, nowWords, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -296,6 +296,20 @@ test("a list that could not be read gives no all-clear", () => {
   const quiet = { dropped: [], faster: [], merged: [], failed: { ledger: ago(3), needs: ago(3) } };
   expect(nowWords(withWork(quiet), NOW).you).toBe("Your own list could not be read again, so something may wait for you that is not here.");
   expect(nowWords(withWork(quiet), NOW).stuck).toStartWith("The list of open work could not be read again");
+});
+
+test.each([["order", "The order of work could not be read again"], ["audit:2026-01-01-made-up", "An audit could not be read again"]])("no all-clear while %s is not read", (id, said) => {
+  const quiet = { dropped: [], running: [], faster: [], audit: { missing: 0, pieces: [{ state: "working" }] } };
+  const { stuck } = nowWords(withWork({ ...quiet, failed: { [id]: ago(3) } }), NOW);
+  expect(stuck).toStartWith(said);
+  expect(stuck).not.toContain("Every piece of work has somebody");
+});
+
+test("a list and an audit that could not be read say since when", () => {
+  const work = { ...WORK, failed: { ledger: ago(3), "audit:2026-01-01-made-up": ago(3) } };
+  expect(writtenLine(work, "ledger", NOW).textContent).toContain("It could not be read since 3 hours ago");
+  const pieces = [{ id: "a#K", audit: "2026-01-01-made-up", key: "K", text: "Piece K", worth: 3, state: "working", who: "x", waits: "", next: "", note: "" }];
+  expect((droppedBlock({ ...work, audit: { missing: 0, pieces } }, { all: "" }, () => {}, NOW) as unknown as El).textContent).toContain("2026-01-01-made-up could not be read since 3 hours ago");
 });
 
 test("the first view answers three questions in sentences", () => {

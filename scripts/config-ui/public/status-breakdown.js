@@ -419,7 +419,7 @@ export function ticketList(model, ui, go, label, tickets, board) {
     const pager = make("div", "w21-pager"), back = btn("", "Previous", () => go({ page: page - 1 })), next = btn("", "Next", () => go({ page: page + 1 }));
     back.disabled = page === 0;
     next.disabled = page === pages - 1;
-    pager.append(back, make("span", "", `Page ${fmt(page + 1)} of ${fmt(pages)}`), next);
+    pager.append(back, make("span", "", `Page ${fmt(page + 1)}${asksUnread(model, ui) ? "" : ` of ${fmt(pages)}`}`), next);
     f.append(pager);
   }
   return f;
