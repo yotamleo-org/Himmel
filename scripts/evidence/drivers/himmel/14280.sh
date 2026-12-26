@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/graphify/publish-graph-channel.sh::[ "$size" -le "$SIZE_LIMIT" ] ||
 set -uo pipefail
-# not-shown: GitHub's own refusal of a large file (https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github), the pre-push hooks of a real checkout, and the real published map
+# not-shown: GitHub's own refusal of a large file (https://docs.github.com/en/repositories), the pre-push hooks of a real checkout, and the real published map
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 repo=$PWD
