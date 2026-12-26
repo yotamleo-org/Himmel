@@ -760,6 +760,63 @@ run "K1 control: find -name glob" allow "$W" 'find . -name chief-ctl*'
 }
 RUN_CWD=""
 
+echo "TEST 13305: a T3 thread sets only its own state file on record"
+DB_OLD="$DB"
+DB="$TMP/thread-doc.sqlite"
+python3 -I - "$DB" <<'PY' || exit 1
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT, "
+            "archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT)")
+for tid, active, archived, deleted in (("thread-chief", "pt-c", None, None), ("a%3Ab", "pt-w", None, None), ("open-1", "pt-1", None, None),
+                                       ("open-2", "pt-2", None, None), ("open-3", "pt-3", None, None), ("old-3", "pt-o3", "x", None),
+                                       ("gone", "pt-g", None, "x"), ("open-4", "pt-4", None, None), ("open-5", "pt-new", None, None)):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,'{}')", (tid, active, archived, deleted))
+for pid, tid, sid in (("pt-c", "thread-chief", "native-chief-session"), ("pt-w", "a%3Ab", "native-worker-session"), ("pt-1", "open-1", "two"),
+                      ("pt-2", "open-2", "two"), ("pt-3", "open-3", "archived-too"), ("pt-o3", "old-3", "archived-too"), ("pt-g", "gone", "gone"),
+                      ("pt-4", "open-4", "nobody-too"), ("pt-n", "", "nobody-too"), ("pt-5", "open-5", "not-active")):
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
+                (pid, tid, json.dumps({"nativeThreadRef": {"nativeId": sid}})))
+con.commit()
+PY
+TD="bash scripts/handover/chief-kit/thread-doc.sh"
+OWN="$TD set --thread a%3Ab --doc /home/u/state.md"
+run "own thread" allow "$W" "$OWN"
+run "own thread, absolute script, quoted path with a space" allow "$W" "bash /r/scripts/handover/chief-kit/thread-doc.sh set --thread a%3Ab --doc '/home/u/my state.md'"
+run "the chief's own thread" allow "$C" "$TD set --thread thread-chief --doc /home/u/c.md"
+run "a worker names the chief's thread" deny "$W" "$TD set --thread thread-chief --doc /home/u/state.md"
+run "the bypass does not open it" deny "$W" "$TD set --thread thread-chief --doc /home/u/state.md" CHIEF_CTL_ROLE_OK=1
+run "the native chief's token does not open it" deny "$W" "$TD set --thread thread-chief --doc /home/u/state.md" HIMMEL_CP_TOKEN_FILE="$TOKEN"
+if grep -q 'registered chief session\|CHIEF_CTL_ROLE_OK' "$TMP/err" || ! grep -q 'thread-doc.sh set --thread <own thread id>' "$TMP/err"; then
+    echo "  FAIL: the refusal does not give the advice for this command"; FAIL=$((FAIL+1))
+else
+    echo "  PASS: the refusal gives the advice for this command"; PASS=$((PASS+1))
+fi
+run "no session id" deny "" "$OWN"
+run "unknown session" deny nobody "$OWN"
+run "two open threads with the session" deny two "$TD set --thread open-1 --doc /home/u/s.md"
+run "an archived thread with the session too" deny archived-too "$TD set --thread open-3 --doc /home/u/s.md"
+run "a row without a thread too" deny nobody-too "$TD set --thread open-4 --doc /home/u/s.md"
+run "only a deleted thread" deny gone "$TD set --thread gone --doc /home/u/s.md"
+run "a session the thread no longer runs" deny not-active "$TD set --thread open-5 --doc /home/u/s.md"
+run "database unreadable" deny "$W" "$OWN" GUARD_CHIEF_CTL_T3_DB="$TMP/no-such.sqlite"
+# shellcheck disable=SC2016
+for form in "$TD set --doc /home/u/s.md" "$TD set --thread a%3Ab --thread thread-chief --doc /home/u/s.md" "$TD set --thread \$T --doc /home/u/s.md" \
+    "$TD set --thread a%3Ab --doc state.md" "$TD \$A" "$OWN; $TD set --thread thread-chief --doc /home/u/s.md" "HOME=/x $OWN" \
+    "bash -c '$TD set --thread thread-chief --doc /home/u/s.md'" "echo set --thread thread-chief --doc /a | xargs $TD" \
+    "bash scripts/handover/chief-kit/thread-'doc'.sh set --thread thread-chief --doc /home/u/s.md" "$OWN > /home/u/out"; do
+    run "not the one plain form: $form" deny "$W" "$form"
+done
+run "reading the script" allow "$W" "grep -n 'set' scripts/handover/chief-kit/thread-doc.sh"
+run "staging the script" allow "$W" "git add scripts/handover/chief-kit/thread-doc.sh"
+run "its test suite" allow "$W" "bash scripts/quiet-run.sh set -- bash scripts/handover/chief-kit/test-thread-doc.sh"
+rc=0
+jq -nc --arg c "$OWN" --arg s "$W" '{tool_name:"Bash",tool_input:{command:$c},session_id:$s,agent_id:"helper-1"}' |
+    env -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then echo "  PASS: a helper in the own thread"; PASS=$((PASS+1)); else echo "  FAIL: a helper in the own thread (rc=$rc)"; FAIL=$((FAIL+1)); fi
+DB="$DB_OLD"
+
 echo
 echo "test summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

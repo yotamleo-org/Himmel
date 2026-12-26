@@ -225,6 +225,34 @@ else
     fail "registry: no jq on PATH (rc=$rc out='$out')"
 fi
 
+expect_t3() {
+    local out rc
+    out="$(current_t3_session_id)"; rc=$?
+    if [ "$rc" -eq "$2" ] && [ "$out" = "$3" ]; then pass "$1"; else fail "$1 (rc=$rc out='$out')"; fi
+}
+fake_registry "$(reg '"Epoch 16 chief priorities"')"
+expect_t3 "T3 session: any title gives the session id" 0 e2fa1afe
+fake_registry "$(reg '"Epoch 16 chief priorities"')" -
+expect_t3 "T3 session: no /proc stat leaves the other checks" 0 e2fa1afe
+export SESSION_NAME_CMDLINE_FILE="$WORK/no-such-cmdline"
+expect_t3 "T3 session: no argv leaves the other checks" 0 e2fa1afe
+fake_registry "$(reg '"x"')"
+fake_cmdline claude -n some-chief
+expect_t3 "T3 session: -n in the argv is a terminal session" 1 ""
+fake_registry "$(reg '"x"' cli)"
+expect_t3 "T3 session: another entrypoint" 1 ""
+fake_registry "$(reg '"x"' t3-code 54321)"
+expect_t3 "T3 session: the registry file of another process" 1 ""
+fake_registry "$(reg '"x"')" 999
+expect_t3 "T3 session: another start time" 1 ""
+fake_registry '{"pid":12345,"entrypoint":"t3-code","procStart":"25111526"}'
+expect_t3 "T3 session: no session id" 1 ""
+fake_registry '{"pid":12345,"entrypoint":"t3-code",'
+expect_t3 "T3 session: a broken registry file" 1 ""
+fake_registry "$(reg '"x"')"
+export SESSION_NAME_REGISTRY_FILE="$WORK/no-such-registry"
+expect_t3 "T3 session: no registry file" 1 ""
+
 unset SESSION_NAME_REGISTRY_FILE SESSION_NAME_PROC_STAT_FILE
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi

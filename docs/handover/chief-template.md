@@ -94,6 +94,8 @@ and, in the same batch, `Read` each `specs/decisions/chief-decisions-<date>.md`
 that `decisions:` names and, while a ruling line sits outside the `Rulings in force`
 index, each direction companion file that the line of
 `## Current direction` beginning `Full original text` names.
+If the hook names your state file (T3 threads), read that file first, then write the
+`COMPACTED` bullet.
 If the hook warned that `## Live state` is missing, write it from step 2's lock
 sweep first.
 
