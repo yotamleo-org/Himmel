@@ -11,7 +11,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$(pwd)"
 [ -f scripts/cr/test-critic-panel.sh ] || fail "no critic-panel suite at this ref"
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-8849.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+w="$(mktemp -d "${TMPDIR:?}/ev-8849.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/station-cache" || fail "fixture folders"
 printf '%s' '{"panel":[{"slug":"stationonly","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$w/station-cache/critics.local.json"
