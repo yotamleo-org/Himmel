@@ -73,6 +73,7 @@ row=$(jq -r --arg sep "$SOH" '
     ((.tool_use_id // "")|tostring|chk) + $sep +
     (.agent_id|type) + $sep +
     ((.agent_id // "")|tostring|chk) + $sep +
+    (if .caller_harness == "antigravity" then "antigravity" else "" end) + $sep +
     ((.tool_input // {}) | if type == "object" then (keys - ["file_path","offset","limit"] | length | tostring) else "x" end)
 ' <<<"$input" 2>/dev/null) || exit 0
 [ -n "$row" ] || exit 0
@@ -87,7 +88,8 @@ split_row() {
     head="${row%%"$SOH"*}"; session_id=$head; row="${row:${#head}+1}"
     head="${row%%"$SOH"*}"; tool_use_id=$head; row="${row:${#head}+1}"
     head="${row%%"$SOH"*}"; agent_type=$head; row="${row:${#head}+1}"
-    head="${row%%"$SOH"*}"; agent_id=$head; extra_args="${row:${#head}+1}"
+    head="${row%%"$SOH"*}"; agent_id=$head; row="${row:${#head}+1}"
+    head="${row%%"$SOH"*}"; harness=$head; extra_args="${row:${#head}+1}"
 }
 split_row
 
@@ -96,15 +98,26 @@ file_line_count() {
     wc -l < "$1" 2>/dev/null  # fail-open-ok: an unreadable-but-regular file returns empty/rc!=0 here, and the caller's `|| exit 0` already treats that as allow -- documented fail-open (never deny on a guess)
 }
 
+page() {
+    local last=$(($1 + LIMIT_LINES - 1))
+    [ "$last" -le "$2" ] || last=$(($2))
+    if [ "$harness" = antigravity ]; then
+        printf 'StartLine=%s EndLine=%s' "$1" "$last"
+    else
+        printf 'offset=%s limit=%s' "$1" "$LIMIT_LINES"
+    fi
+}
+
 clamp_deny() {
-    local pages="" off=1 n=0
+    local pages="" off=1 n=0 range="offset=<n> limit=<m>" call="Read file_path=$1"
+    [ "$harness" != antigravity ] || { range="StartLine=<n> EndLine=<m>"; call="read_file Path=$1"; }
     while [ "$off" -le "$2" ] && [ "$n" -lt 8 ]; do
-        pages="${pages:+$pages; }offset=$off limit=${LIMIT_LINES}"
+        pages="${pages:+$pages; }$(page "$off" "$2")"
         off=$((off + LIMIT_LINES))
         n=$((n + 1))
     done
-    [ "$off" -le "$2" ] && pages="$pages; then offset=$off limit=${LIMIT_LINES} and so on up to line $2"
-    echo "⛔ read-clamp: $1 has $2 lines (> ${LIMIT_LINES}); read it in pages, not whole: offset=<n> limit=<m>. Retry: Read file_path=$1 offset=1 limit=${LIMIT_LINES}. Pages: $pages" >&2
+    [ "$off" -le "$2" ] && pages="$pages; then $(page "$off" "$2") and so on up to line $2"
+    echo "⛔ read-clamp: $1 has $2 lines (> ${LIMIT_LINES}); read it in pages, not whole: $range. Retry: $call $(page 1 "$2"). Pages: $pages" >&2
     exit 2
 }
 
@@ -135,10 +148,13 @@ case "$tool" in
             exit 2
         fi
 
-        if [ -z "$offset" ] && [ -z "$limit" ]; then
+        if { [ -z "$offset" ] && [ -z "$limit" ]; } || [ "$harness" = antigravity ]; then
             lines=$(file_line_count "$fp") || exit 0
             [ -n "$lines" ] || exit 0
-            if [ "$lines" -gt "$LIMIT_LINES" ] 2>/dev/null; then
+            part=$lines
+            if [[ $offset =~ ^[1-9][0-9]{0,8}$ ]]; then part=$((lines - offset + 1)); fi
+            if [[ $limit =~ ^[1-9][0-9]{0,8}$ ]] && [ "$limit" -lt "$part" ]; then part=$limit; fi
+            if [ "$part" -gt "$LIMIT_LINES" ] 2>/dev/null; then
                 clamp_deny "$fp" "$lines"
             fi
         fi

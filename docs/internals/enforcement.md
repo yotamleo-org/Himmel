@@ -5441,7 +5441,7 @@ token bill; the instructional layer already existed (the
 worker system prompt's read-range sentence, #692) — this is the structural escalation on
 second drift.
 
-`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the `offset=<n> limit=<m>` pages so any lane retries in one step.
+`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the pages in the caller's own words, `offset=<n> limit=<m>` or Antigravity's `StartLine=<n> EndLine=<m>`, so any lane retries in one step. For Antigravity the lines of the asked part count, so a part over the limit is denied too.
 
 **Read lifecycle** (state `himmel-read-clamp/v2`): the header of `scripts/hooks/lib/read-clamp-state.sh` states it; `record-read-clamp.sh` and `read-clamp-failure.sh` are wired by `scripts/hooks/wire-hook-bash.mjs`.
 

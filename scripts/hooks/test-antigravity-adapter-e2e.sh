@@ -160,6 +160,32 @@ assert_pass "read_resource allowed" "$(make_pre read_resource '{"ServerName":"t3
 assert_pass "benign mcp_t3-code_t3_environment_read fixture" "$(cat "$FIX/pre-mcp-t3-code.json")"
 assert_pass "write_file inside session artifactDirectoryPath allowed" "$(make_pre write_file "$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,Content:"ok"}')")"
 
+echo "== 1b. A long file is read in parts =="
+seq 1 10 > "$WT_REPO/long.txt"
+mkdir -p "$TMP/clamp-run"
+CLAMP_ENV=(HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR="$TMP/clamp-run")
+long_read() { make_pre read_file "$(jq -cn --arg p "$WT_REPO/long.txt" --argjson r "$1" '{Path:$p} + $r')"; }
+assert_deny "the whole long file is refused" "read_file Path=$WT_REPO/long.txt StartLine=1 EndLine=5" \
+    "$(long_read '{}')" "${CLAMP_ENV[@]}"
+assert_pass "its first part is read" "$(long_read '{"StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
+assert_pass "its last part is read" "$(long_read '{"StartLine":6,"EndLine":10}')" "${CLAMP_ENV[@]}"
+assert_pass "a part with only a last line is read" "$(long_read '{"EndLine":5}')" "${CLAMP_ENV[@]}"
+assert_pass "a part with only a first line is read" "$(long_read '{"StartLine":6}')" "${CLAMP_ENV[@]}"
+assert_deny "a last line without a number counts as the whole file" "10 lines" \
+    "$(long_read '{"EndLine":"all"}')" "${CLAMP_ENV[@]}"
+assert_deny "a last line before the first line of the file counts as the whole file" "10 lines" \
+    "$(long_read '{"EndLine":0}')" "${CLAMP_ENV[@]}"
+assert_deny "the whole long file asked for as a range is refused" "10 lines" \
+    "$(long_read '{"StartLine":1,"EndLine":10}')" "${CLAMP_ENV[@]}"
+assert_deny "everything from the first line on is refused" "10 lines" \
+    "$(long_read '{"StartLine":1}')" "${CLAMP_ENV[@]}"
+assert_deny "a part longer than the limit is refused" "10 lines" \
+    "$(long_read '{"EndLine":9}')" "${CLAMP_ENV[@]}"
+assert_deny "a first line with a last line that is no number is refused" "10 lines" \
+    "$(long_read '{"StartLine":1,"EndLine":"all"}')" "${CLAMP_ENV[@]}"
+assert_deny "a part of a secret file stays refused" "secret" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
+
 echo "== 2. Core invariant deny-guards through adapter =="
 assert_deny "block-edit-on-main denies edit_file in primary main" "main" \
     "$(make_pre edit_file "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$MAIN_REPO")"
