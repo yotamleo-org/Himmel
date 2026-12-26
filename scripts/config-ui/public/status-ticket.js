@@ -1,6 +1,6 @@
 // The page of one ticket: its steps, its subtasks, what it is tied to and who works on it.
 import {
-  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, versionName,
+  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, unreadMark, versionName,
 } from "./status.js";
 import { listHead, ticketRow } from "./status-breakdown.js";
 
@@ -44,17 +44,22 @@ export function connections(model, key) {
   };
 }
 
+/** True while GitHub has not said which of the unread stages this step is in. */
+const unreadAt = (model, step) => model.stages.some((s) => s.unread && s.id === stageOf(step));
+
 function ladder(model, step) {
-  const wrap = make("div", "w21-scroll"), g = make("div", "w21-ladder"), at = model.stages.findIndex((s) => s.id === stageOf(step));
+  const wrap = make("div", "w21-scroll"), g = make("div", "w21-ladder"), span = unreadAt(model, step);
+  const at = model.stages.findIndex((s) => (span ? s.unread : s.id === stageOf(step)));
   model.stages.forEach((s, i) => {
-    const col = make("div", `w21-lad ${i === at ? "w21-cur" : i < at ? "w21-past" : "w21-ahead"}`), l = make("div", "w21-shl");
+    const mine = span ? !!s.unread : i === at, col = make("div", `w21-lad ${mine ? "w21-cur" : i < at ? "w21-past" : "w21-ahead"}`), l = make("div", "w21-shl");
     l.append(sw(s.id), s.label);
+    if (span && s.unread) l.append(" ", unreadMark());
     col.append(l);
     col.dataset.stage = s.id;
     for (const x of s.steps) {
-      const row = make("div", `w21-f${x.id === step ? " w21-cur" : ""}${x.live ? "" : " w21-nf"}`, x.live ? x.label : `– ${x.label}`);
+      const row = make("div", `w21-f${x.id === step && !span ? " w21-cur" : ""}${x.live ? "" : " w21-nf"}`, x.live ? x.label : `– ${x.label}`);
       row.dataset.step = x.id;
-      if (x.id === step) row.setAttribute("aria-current", "step");
+      if (x.id === step && !span) row.setAttribute("aria-current", "step");
       col.append(tip(row, `${meaning(model, x.id)}${x.live ? "" : " Nothing reports this step yet."}`.trim(), true));
     }
     col.append(tip(make("div", "w21-gt", s.gate), s.gateWhy, true));
@@ -65,7 +70,8 @@ function ladder(model, step) {
 }
 function means(model, step, note) {
   const m = make("div", "w21-means");
-  m.append(make("b", "", `${stepLabel(model, step)}. `), meaning(model, step), note ? ` ${note}.` : "");
+  const said = step === "checks/unknown" && unreadAt(model, step) ? "The pull request is open. GitHub has not answered yet." : meaning(model, step);
+  m.append(make("b", "", `${stepLabel(model, step)}. `), said, note ? ` ${note}.` : "");
   return m;
 }
 const pane = (title, ...kids) => {
@@ -80,7 +86,7 @@ function pullRequests(model, t) {
   const p = pane("Open pull requests");
   for (const pr of t.prs ?? []) {
     const row = make("div", "w21-rel");
-    row.append(prLink(model, pr), make("small", STOP.has(pr.step) ? "w21-stop" : "", [pr.draft ? "draft" : "", stepLabel(model, pr.step), CI[pr.ci], pr.note ?? ""].filter(Boolean).join(" · ")));
+    row.append(prLink(model, pr), make("small", STOP.has(pr.step) ? "w21-stop" : "", [pr.draft ? "draft" : "", stepLabel(model, pr.step), model.sources.github.state === "reading" ? "" : CI[pr.ci], pr.note ?? ""].filter(Boolean).join(" · ")));
     p.append(row);
   }
   if (!t.prs?.length) p.append(line("None."));
