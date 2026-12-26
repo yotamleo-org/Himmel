@@ -3425,7 +3425,7 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     // fixed it — promoting it here would stamp an untouched, still-present
     // issue as resolved on zero evidence. Leave it agreed; it needs a real
     // disposition (a follow-up fix at a fresh head, or a deferral), the same
-    // way the cap deferral handles a same-head pending suggestion instead of
+    // way the round-4 cap defers a same-head pending suggestion instead of
     // fabricating a fix for it.
     action = "still-open";
   } else if (!isAncestorOfHead(row.head)) {
