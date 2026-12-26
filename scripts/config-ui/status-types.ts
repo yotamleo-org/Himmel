@@ -29,7 +29,8 @@ export type WorkRow = { id: string; text: string; state: "open" | "running" | "w
 export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
-export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
+export type OrderPlace = "front" | "behind" | "parked";
+export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 export type StatusModel = {
   order: Order | null;
   /** null = the state database holds no work rows here. */

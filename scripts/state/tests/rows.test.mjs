@@ -84,6 +84,9 @@ test('Q3 of two claims at one moment one wins and the other exits 4 naming the h
   assert.deepEqual(both.map((r) => r.code).sort(), [0, 4], both.map((r) => r.err).join());
   const winner = both.find((r) => r.code === 0).actor;
   assert.match(both.find((r) => r.code === 4).err, new RegExp(`held by ${winner}`));
+  const other = s.row('answer', { id, actor: 'thread-c', role: 'chief', data: { answer: 'mine' } });
+  assert.equal(other.status, 4, other.stderr);
+  s.rowOk('answer', { id, actor: winner, role: 'worker', data: { answer: 'taken' } });
 });
 
 test('Q4 claim, release, claim ends claimed', () => {
@@ -129,12 +132,17 @@ test('Q6 200 rows and a real head export with the real scanner and rebuild with 
   const s = sandbox();
   Object.assign(process.env, s.env);
   const db = D.openWriter(s.dbPath);
+  const write = (op, a) => D.writeRow(db, op, a, { check: () => {} });
+  assert.throws(() => D.writeRow(db, 'open', ask('no scan')), /needs its secret check/);
+  const line = { actor: ASKER, role: 'chief', data: { what: 'a line', place: 'front', owner: ASKER, why: 'test' } };
+  assert.throws(() => D.writeLine(db, line), /needs its secret check/);
+  for (const bad of [() => D.writeRow(db, 'open', ask('late scan'), { check: async () => {} }), () => D.writeLine(db, line, { check: async () => {} })]) assert.throws(bad, /must finish before/);
   for (let i = 0; i < 200; i++) {
-    const { id } = D.writeRow(db, 'open', ask(`question ${i}`, { head_sha: HEAD }));
-    if (i % 2) D.writeRow(db, 'claim', { id, actor: ASKER, role: 'worker' });
-    if (i % 3 === 0) D.writeRow(db, 'answer', { id, actor: 'chief-t', role: 'chief', data: { answer: `yes ${i}` } });
-    if (i % 9 === 0) D.writeRow(db, 'miss', { id, actor: 'line-pass', role: 'cron' });
-    if (i % 6 === 0) D.writeRow(db, 'deliver', { id, actor: 'line-pass', role: 'cron' });
+    const { id } = write('open', ask(`question ${i}`, { head_sha: HEAD }));
+    if (i % 2) write('claim', { id, actor: 'chief-t', role: 'chief' });
+    if (i % 3 === 0) write('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: `yes ${i}` } });
+    if (i % 9 === 0) write('miss', { id, actor: 'line-pass', role: 'cron' });
+    if (i % 6 === 0) write('deliver', { id, actor: 'line-pass', role: 'cron' });
   }
   db.close();
   const ledger = path.join(s.root, 'ledger');
@@ -235,4 +243,69 @@ test('Q13 a change that names an older event is refused, and only one answer sta
   assert.equal(s.row('answer', { id, actor: 'other', role: 'worker', data: { answer: 'no' } }).status, 4);
   s.rowOk('deliver', { id, actor: 'line-pass', role: 'cron', prev: answered.event_id });
   assert.equal(s.row('claim', { id, actor: 'a', role: 'worker' }).status, 4);
+});
+
+const line = (data, extra = {}) => ({ actor: 'chief-t', role: 'chief', data: { why: 'Yotam said so', ...data }, ...extra });
+const linesOf = (s) => JSON.parse(s.ok('row', 'list', '{"type":"line"}'));
+const inFront = (s) => linesOf(s).filter((r) => r.state === 'front').sort((a, b) => a.body.rank - b.body.rank).map((r) => r.id);
+
+test('L1 a sixth line in front needs the one that steps back, which moves to the top of behind', () => {
+  const s = sandbox();
+  const behind = s.rowOk('line', line({ what: 'waiting', place: 'behind', owner: 'lead' })).id;
+  const ids = [1, 2, 3, 4, 5].map((i) => s.rowOk('line', line({ what: `thing ${i}`, place: 'front', owner: 'lead' })).id);
+  const before = s.events();
+  const sixth = line({ what: 'new thing', place: 'front', owner: 'lead', rank: '1' });
+  const refused = s.row('line', sixth);
+  assert.equal(refused.status, 4, refused.stderr);
+  for (const id of ids) assert.ok(refused.stderr.includes(id), refused.stderr);
+  assert.equal(s.row('line', { ...sixth, back: behind }).status, 4);
+  assert.equal(s.events(), before);
+  const added = s.rowOk('line', { ...sixth, back: ids[2] });
+  assert.deepEqual(inFront(s), [added.id, ids[0], ids[1], ids[3], ids[4]]);
+  const at = (id) => { const r = linesOf(s).find((x) => x.id === id); return [r.state, r.body.rank, r.owner, r.body.owner]; };
+  assert.deepEqual(at(ids[2]), ['behind', 1, 'lead', undefined]);
+  assert.deepEqual(at(behind), ['behind', 2, 'lead', undefined]);
+});
+
+test('L2 the log gives each write once, with who, why and every line before and after', () => {
+  const s = sandbox();
+  const a = s.rowOk('line', line({ what: 'first', place: 'front', owner: 'lead', tickets: '' })).id;
+  const b = s.rowOk('line', line({ what: 'second', place: 'front', owner: 'lead' })).id;
+  const moved = s.rowOk('line', line({ rank: '1', sentence: 'started', why: 'it is urgent' }, { id: b }));
+  assert.deepEqual(s.rowOk('line', line({ rank: '1' }, { id: b })), { id: b, place: 'front', rank: 1, existing: true });
+  s.rowOk('line', line({ place: 'parked', reverses: String(moved.event_id) }, { id: a }));
+  const log = JSON.parse(s.ok('row', 'log', JSON.stringify({ type: 'line', id: a })));
+  assert.deepEqual(log.map((w) => [w.actor, w.role, w.why]), [['chief-t', 'chief', 'Yotam said so'], ['chief-t', 'chief', 'it is urgent'], ['chief-t', 'chief', 'Yotam said so']]);
+  assert.equal(log[0].changes[0].before, null);
+  assert.equal(log[1].event_id, moved.event_id);
+  assert.deepEqual(log[1].changes.map((c) => [c.id, c.before.rank, c.after.rank]), [[b, 2, 1], [a, 1, 2]]);
+  assert.ok(log[1].changes[0].after.sentence_at);
+  assert.equal(log[2].reverses, String(moved.event_id));
+  assert.deepEqual([log[2].changes[0].before.place, log[2].changes[0].after.place, log[2].changes[0].after.what], ['front', 'parked', 'first']);
+});
+
+test('L3 a line takes no question verb, no missing why and no secret', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('line', line({ what: 'one', place: 'front', owner: 'lead' }));
+  const before = s.events();
+  const who = { id, actor: 'a', role: 'worker' };
+  assert.equal(s.row('claim', who).status, 1);
+  assert.equal(s.row('answer', { ...who, data: { answer: 'x' } }).status, 1);
+  assert.equal(s.row('open', { type: 'line', actor: 'a', role: 'worker', data: { text: 'x' } }).status, 1);
+  assert.equal(s.row('line', { actor: 'a', role: 'worker', id, data: { place: 'parked' } }).status, 1);
+  assert.equal(s.row('line', line({ place: 'nowhere' }, { id })).status, 1);
+  assert.equal(s.row('line', line({ sentence: `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}` }, { id })).status, 1);
+  assert.equal(s.events(), before);
+});
+
+test('L4 lines export and rebuild with zero differences', () => {
+  const s = sandbox();
+  const a = s.rowOk('line', line({ what: 'one', place: 'front', owner: 'lead', tickets: 'PROJ-1,PROJ-2' })).id;
+  s.rowOk('line', line({ what: 'two', place: 'front', owner: 'lead', rank: '1' }));
+  s.rowOk('line', line({ place: 'dropped', owner: 'other' }, { id: a }));
+  const ledger = path.join(s.root, 'ledger');
+  s.ok('export', ledger);
+  const out = s.ok('rebuild', ledger);
+  assert.match(out, /rows: 2 rows, 0 differences/);
+  assert.match(out, /zero differences/);
 });

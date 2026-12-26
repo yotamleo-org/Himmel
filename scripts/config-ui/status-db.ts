@@ -30,7 +30,7 @@ export function factsOf(db: Db): DbFacts {
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       rows: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length
-        ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list') AND state <> 'done' ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
+        ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','line') AND state <> 'done' ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };
   } finally {

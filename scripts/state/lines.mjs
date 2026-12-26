@@ -1,0 +1,118 @@
+// The lines of the order of work: rows of type line, written only through `himmel-state row line`.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(HERE, 'himmel-state.mjs');
+const PRIORITY = path.join(HERE, '../handover/chief-kit/priority.sh');
+const PLACES = ['front', 'behind', 'parked'];
+const USAGE = [
+  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>]',
+  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>]',
+  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
+].join('\n');
+const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
+const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--role'];
+
+class Stop extends Error {
+  constructor(message, code = 2) { super(message); this.code = code; }
+}
+const usage = () => { throw new Stop(USAGE); };
+
+function parse(args) {
+  const opts = {}, words = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('--')) { words.push(a); continue; }
+    const value = args[++i];
+    if (!value) usage();
+    if (a in MOVES) { if (opts.place) usage(); opts.place = MOVES[a]; words.push(value); }
+    else if (FLAGS.includes(a)) opts[a.slice(2)] = value;
+    else usage();
+  }
+  return { opts, words };
+}
+
+function run(command, args) {
+  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) throw new Stop((r.stderr || r.error?.message || 'the command failed').trim(), r.status ?? 1);
+  return r.stdout;
+}
+const rows = (op) => JSON.parse(run(process.execPath, [CLI, 'row', op, JSON.stringify({ type: 'line' })]));
+const write = (opts, body) => JSON.parse(run(process.execPath, [CLI, 'row', 'line', JSON.stringify({ actor: opts.by, role: opts.role ?? 'chief', ...body })]));
+
+const lineText = (l) => `${l.rank}. ${l.id} ${l.what}${l.tickets ? ` (${l.tickets})` : ''}${l.sentence ? `: ${l.sentence}` : ''}`;
+function orderText(lines) {
+  return PLACES.flatMap((place) => {
+    const here = lines.filter((l) => l.place === place).sort((a, b) => a.rank - b.rank);
+    return here.length ? [`${place}:`, ...here.map((l) => `  ${lineText(l)}`)] : [];
+  }).join('\n') || 'no lines';
+}
+const current = () => rows('list').map((r) => ({ id: r.id, place: r.state, ...r.body }));
+
+export function orderAt(log, time) {
+  const lines = new Map();
+  for (const w of log) {
+    if (Date.parse(w.ts) > time) break;
+    for (const c of w.changes) lines.set(c.id, { id: c.id, ...c.after });
+  }
+  return [...lines.values()];
+}
+
+function shift({ opts, words }) {
+  const [target] = words;
+  if (words.length !== 1 || !opts.place || !opts.by || !opts.why) usage();
+  const id = /^l-[0-9]+$/.test(target) ? target : undefined;
+  if (!id && !opts.owner) usage();
+  const data = { place: opts.place, why: opts.why, ...(id ? {} : { what: target }) };
+  for (const [flag, key] of [['tickets', 'tickets'], ['owner', 'owner'], ['state', 'sentence'], ['branch', 'branch']]) if (opts[flag]) data[key] = opts[flag];
+  if (opts.place === 'front' || opts.place === 'behind') data.rank = '1';
+  return write(opts, { ...(id ? { id } : {}), ...(opts.back ? { back: opts.back } : {}), data });
+}
+
+export function toImport(buckets, have) {
+  const titles = new Set(buckets.map((b) => b.title));
+  if (have.size && ([...have].some((w) => !titles.has(w)) || buckets.every((b) => have.has(b.title)))) return null;
+  let front = 0;
+  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : front++ < 5 ? 'front' : 'behind' })).filter((l) => !have.has(l.what));
+}
+
+function importLines({ opts }) {
+  if (!opts.by || !opts.owner) usage();
+  const record = JSON.parse(run('bash', [PRIORITY, 'export-json']));
+  const buckets = record.overlay?.buckets ?? [];
+  if (!buckets.length) throw new Stop('the fill order has no overlay to import', 1);
+  const todo = toImport(buckets, new Set(rows('list').map((r) => r.body.what)));
+  if (!todo) throw new Stop('there are lines already; import-lines runs once', 1);
+  for (const { tickets, ...line } of todo) write(opts, { data: { ...line, owner: opts.owner, why: 'imported from the fill order', ...(tickets ? { tickets } : {}) } });
+}
+
+export function main(argv) {
+  const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
+  if (verb === 'shift') shift(asked);
+  else if (verb === 'state') {
+    const [id, sentence] = words;
+    if (words.length !== 2 || !opts.by) usage();
+    write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...(opts.branch ? { branch: opts.branch } : {}) } });
+  } else if (verb === 'import-lines') importLines(asked);
+  else if (verb === 'log') {
+    if (rest.length) usage();
+    for (const w of rows('log')) console.log(`${w.ts} ${w.actor}: ${w.why} [${w.changes.map((c) => `${c.id} ${c.before ? `${c.before.place} ${c.before.rank}` : 'new'} -> ${c.after.place} ${c.after.rank}`).join(', ')}]`);
+    return;
+  } else if (verb === 'at') {
+    const time = words.length === 1 ? Date.parse(words[0]) : NaN;
+    if (Number.isNaN(time)) usage();
+    console.log(orderText(orderAt(rows('log'), time)));
+    return;
+  } else usage();
+  console.log(orderText(current()));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { main(process.argv.slice(2)); } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    console.error(e.message);
+    process.exit(e.code);
+  }
+}
