@@ -675,7 +675,7 @@ fi
 rm -rf "$t"
 
 echo "== C7: one lookup per 100 branches, a partial answer, the probe deadline =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c7.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C7: tmpdir failed"; exit 1; }
 make_wt_repo "$t/repo"
 for i in $(seq 1 101); do
     git -C "$t/repo" worktree add -q --no-checkout -b "feat/b$i" "$t/wt$i"
