@@ -1,58 +1,20 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/verdict-go.sh - one call from a
-# judge's verdict to the persisted verdict, the GO, the Results bullet and the
-# board. The chief used to spend 8 to 9 full-context turns on that
-# bookkeeping per verdict; this runs the same sanctioned
-# steps in order and prints the message to send the worker.
-#
-# Usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path>
-#                      [--trust] [--worker <label>] [--doc <chief doc>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>]
-#                      [--contract yes|no]
-#
-#   --contract is the brief's `Completes ticket:` answer, forwarded to go.sh. go.sh
-#   refuses a PR titled with a [KEY] when none is named (exit 4), so a GO for a
-#   keyed PR needs it. `--contract no` also leaves --jira-transition off the
-#   merge line in the worker message.
-#
-#   1. write-verdict.sh <qid> <answer> <head> --pr <n> --evidence-file <path> [--prior <GO|NO-GO>] [--residual-of <KEY>]
-#      [--model <id>] [--effort <level>]   (the judge's; write-verdict.sh refuses a verdict without both)
-#   2. GO only: go.sh [--trust-reviewed <qid>] [--doc <doc>] <n> <head>   (--trust adds the
-#      flag; go.sh's own ready-check is never bypassed; it also persists the chief GO as a
-#      record and delivers it to the PR's worker, printing SENT or NOT-SENT <reason>)
-#   3. with --doc: append-results.sh <doc> "<qid> answer: <answer> · GO <n> <head8>"
-#   4. GO with --doc: node board.mjs --doc <doc> --changed. A render failure only
-#      warns: the GO is already written.
-#   5. GO: when go.sh printed `SENT <n> <head8> to <label> bus=#<k>`, prints
-#      `worker message: delivered (bus #<k>)`: the worker has its GO. Otherwise (NOT-SENT,
-#      or a path alone after a deadline cut) prints the worker message without a token
-#      (go-deliver.sh's gd_message: GO <n> <head> and the merge command) for the chief to
-#      send with the worker's token.
-#
-# A NO-GO runs steps 1 and 3 only. Without --doc steps 3 and 4 are skipped.
-# An evidence line that leaves a residual unfiled (residual-lines.sh) is refused
-# before step 1, exit 2, exactly as write-verdict.sh refuses it.
-# Each step runs as a subprocess from this directory; none is modified here.
-# The script stops at the first failure, names the step on stderr and exits
-# with that step's own exit code (go.sh's 3, 4, 5 and write-verdict.sh's 2 to 5
-# pass through unchanged). Its own usage errors exit 2, before anything runs.
-#
-# Run it as the chief, from any directory: the steps run in the gated checkout
-# (HIMMEL_REPO, else this script's own primary checkout), where go.sh's ready-check
-# reads the CR ledger.
-#
-# Platform guard: POSIX bash 3.2+; the chief kit is Linux-only (needs node for the board).
+# scripts/handover/chief-kit/verdict-go.sh - one call from a judge's verdict to the persisted verdict, the GO, the Results bullet and the board.
+# Usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [options; see usage()]
+# Exits with the failing step's own exit code; its own usage errors exit 2.
+# A NO-GO runs steps 1 and 3 only. Step 1 is write-verdict.sh, step 3 the Results bullet.
 # git-env-ok: the one git call is a read-only rev-parse of this script's own tree for the printed merge path; the gating read runs in scripts/lib/gate-repo-resolver.sh with the GIT_* list cleared
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 usage() {
-    echo "usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--trust] [--worker <label>] [--doc <chief doc>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>] [--contract yes|no]" >&2
+    echo "usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--trust] [--worker <label>] [--doc <chief doc>] [--worker-doc <brief>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>] [--contract yes|no]" >&2
     exit 2
 }
 
 [ "$#" -ge 3 ] || usage
 QID="$1"; ANSWER="$2"; HEAD_SHA="$3"; shift 3
-PR=""; EVIDENCE=""; TRUST=0; WORKER=""; DOC=""; PRIOR=""; RESIDUAL_OF=""; MODEL=""; EFFORT=""; CONTRACT=""
+PR=""; EVIDENCE=""; TRUST=0; WORKER=""; DOC=""; WORKER_DOC=""; PRIOR=""; RESIDUAL_OF=""; MODEL=""; EFFORT=""; CONTRACT=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --contract)
@@ -66,6 +28,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE="$2"; shift 2 ;;
         --worker)        [ "$#" -ge 2 ] || usage; WORKER="$2"; shift 2 ;;
         --doc)           [ "$#" -ge 2 ] || usage; DOC="$2"; shift 2 ;;
+        --worker-doc)    [ "$#" -ge 2 ] || usage; WORKER_DOC="$2"; shift 2 ;;
         --prior)         [ "$#" -ge 2 ] || usage; PRIOR="$2"; shift 2 ;;
         --residual-of)   [ "$#" -ge 2 ] || usage; RESIDUAL_OF="$2"; shift 2 ;;
         --trust)        TRUST=1; shift ;;
@@ -92,6 +55,7 @@ fi
 GATE_DIR=$(gate_repo_dir verdict-go "; nothing ran" "; nothing ran") || exit 2
 case "$EVIDENCE" in /*) ;; *) EVIDENCE="$PWD/$EVIDENCE" ;; esac
 case "$DOC" in ''|/*) ;; *) DOC="$PWD/$DOC" ;; esac
+case "$WORKER_DOC" in ''|/*) ;; *) WORKER_DOC="$PWD/$WORKER_DOC" ;; esac
 cd "$GATE_DIR" || { echo "verdict-go: cannot enter the gated checkout $GATE_DIR; nothing ran" >&2; exit 2; }
 
 # shellcheck source=scripts/handover/chief-kit/residual-lines.sh
@@ -119,9 +83,9 @@ bash "$HERE/write-verdict.sh" "$QID" "$ANSWER" "$HEAD_SHA" --pr "$PR" --evidence
 GO_FILE=""
 if [ "$ANSWER" = "GO" ]; then
     if [ "$TRUST" -eq 1 ]; then
-        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} --trust-reviewed "$QID" "$PR" "$HEAD_SHA") || step_fail go.sh $?
+        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} ${WORKER_DOC:+--worker-doc "$WORKER_DOC"} --trust-reviewed "$QID" "$PR" "$HEAD_SHA") || step_fail go.sh $?
     else
-        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} "$PR" "$HEAD_SHA") || step_fail go.sh $?
+        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} ${WORKER_DOC:+--worker-doc "$WORKER_DOC"} "$PR" "$HEAD_SHA") || step_fail go.sh $?
     fi
     [ -z "$GO_OUT" ] || printf '%s\n' "$GO_OUT"
     GO_LAST=${GO_OUT##*$'\n'}

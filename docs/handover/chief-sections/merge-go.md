@@ -6,7 +6,7 @@ A worker reports `READY <pr> <head> GREEN`. Verify:
 `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>` (`run_in_background`; all check-runs success
 at that head, zero unresolved threads, trailers in a non-merge commit; the diff stays
 your judgement), then `bash scripts/handover/chief-kit/go.sh --contract yes|no <pr> <head>`: that write IS the GO
-(`gh pr merge` needs the file; a messaged `GO` only notifies). The worker merges and reports `MERGED #<n> → <sha>`; pull the primary.
+(`gh pr merge` needs the file; a messaged `GO` only notifies). For a T3 worker add `--worker-doc <its brief>`. A line `go: brief - ... says Completes ticket: no` is a note, not a stop: act on it before the worker merges. The worker merges and reports `MERGED #<n> → <sha>`; pull the primary.
 
 With the `auto_go` flag on (the default, `scripts/lib/flags.tsv`), the waiter hands each new READY of a manifest worker to `worker-event.sh`, which runs `auto-go.sh` live: it repeats these checks and, when all pass, signs the GO through `go.sh` (model `auto-go`) and sends it. A refusal prints `ESCALATE auto-go <check#> <reason>` and you act: first clear what the refused check names, lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed check and `go.sh` reads none of the holds check 4 reads, so before you sign with `go.sh` check those holds yourself (a held or operator label on a title key, a `merge-hold:` line naming the PR, a key or `all`) and hold the PR while one stands. A `> **Merge:** chief` brief is no hold: it only keeps the GO and the merge with you. A T3 thread worker's READY (`t3`) and an `ask` row are never auto-GOed; you read the READY, then sign and merge. With the flag off, every READY is yours by hand.
 

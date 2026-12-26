@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-batch.sh - the chief's one-step GO for every green judged PR.
-# It decides per open PR whether a GO can be written now, fast-forwards the primary checkout once,
-# runs go.sh --no-deliver for every GO-able PR in parallel and sends each worker its GO with that
+# Usage: go-batch.sh --doc <chief doc> --fleet <fleet manifest> [--dry-run] [--jobs <n>]
+# Exit 0 done, 1 nothing judged, 2 usage, 3 refused caller, 11 a GO written but not delivered.
 # git-env-ok: every git call goes through git_clean or cf_git (scripts/lib/git-clean.sh, loaded by close-facts.sh), which scrub GIT_* first
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -210,22 +210,22 @@ if ! PULL=$(cf_git "$ANCHOR" fetch origin +refs/heads/main:refs/remotes/origin/m
     exit 1
 fi
 run_one() {
-    local pr="$1" head="$2" c="$3" q="$4" out rc=0
-    out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+    local pr="$1" head="$2" c="$3" q="$4" wd="$5" out rc=0
+    out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --worker-doc "$wd" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
     if [ "$rc" -eq 8 ] && [ -z "$q" ]; then
         q=$(newest_qid "$pr" "$head")
         if [ -z "$q" ]; then
             rc=88; out="trust path: no judge verdict at head"
         else
             rc=0
-            out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+            out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --worker-doc "$wd" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
         fi
     fi
     { printf '%s\n%s\n' "$rc" "${q:-none}"; printf '%s\n' "$out"; } > "$WORK/res.$pr"
 }
 N=0
-while IFS=$'\t' read -r pr head _label _doc contract _tok _cwhy qid; do
-    run_one "$pr" "$head" "$contract" "$qid" &
+while IFS=$'\t' read -r pr head _label wdoc contract _tok _cwhy qid; do
+    run_one "$pr" "$head" "$contract" "$qid" "$wdoc" &
     N=$((N + 1))
     [ $((N % JOBS)) -ne 0 ] || wait
 done < "$WORK/golist"

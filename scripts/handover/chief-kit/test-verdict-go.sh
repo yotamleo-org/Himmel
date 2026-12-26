@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
-# scripts/handover/chief-kit/test-verdict-go.sh - suite for verdict-go.sh
-# the one call from a judge verdict to the persisted verdict,
-# GO, Results bullet and board. Every sub-script is a stub that logs its argv,
-# so the suite pins ORDER, ARGUMENTS and EXIT-CODE PROPAGATION:
-#   1. GO happy path: write-verdict -> go -> append-results -> board, in that
-#      order, worker message printed
-#   2. NO-GO: write-verdict + bullet only; go.sh and the worker message absent
-#   3. go.sh refusal: its exit code passes through, the step is named, no
-#      bullet, no board
-#   4. --trust adds `--trust-reviewed <qid>` to go.sh; without it, absent
-#   5. board render failure is non-fatal: exit 0, warning printed
-#   6. write-verdict refusal: exit code passes through, go.sh never runs
-#   7. usage: bad answer / missing --pr / short head -> exit 2, nothing runs
-#   8. a residual line with no HIMMEL key or no-ticket reason -> exit 2, nothing runs
-#   VG. --doc reaches go.sh; a SENT GO prints `delivered`, anything else the worker message
-#
-# Hermetic: temp dir only. Platform guard: POSIX bash 3.2+.
+# scripts/handover/chief-kit/test-verdict-go.sh - suite for verdict-go.sh; every sub-script is a stub that logs its argv.
 KP=HIMMEL
 set -uo pipefail
 
@@ -230,5 +214,12 @@ check    "10: a relative HIMMEL_REPO is refused rc 2" "$rc" 2
 check    "10: ...with the exact refusal" "$out" "verdict-go: HIMMEL_REPO (rel) is not an absolute path - refusing to let it pick the gated checkout; nothing ran"
 rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$tmp/gone" bash "$KIT/verdict-go.sh" q10g GO "$HEAD40" --pr 77 --evidence-file "$EV" 2>&1)" || rc=$?
 check    "10: a HIMMEL_REPO that is not a directory -> rc 2 and the exact refusal" "$rc|$out" "2|verdict-go: the gated checkout HIMMEL_REPO ($tmp/gone) is not a directory; nothing ran"
+
+: > "$LOG"
+rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$GATED" bash "$KIT/verdict-go.sh" v1 GO "$HEAD40" --pr 77 --evidence-file "$EV" --worker-doc rel/brief.md 2>&1)" || rc=$?
+check    "V1: a relative --worker-doc rc 0" "$rc" 0
+contains "V1: go.sh gets the full path" "$(grep '^go ' "$LOG")" "[--worker-doc] [$NOWHERE/rel/brief.md]"  # read-sink-ok: the test's own sandbox log
+run v1t GO "$HEAD40" --pr 77 --evidence-file "$EV" --worker-doc /abs/brief.md --trust
+contains "V1: the trust-reviewed call gets it too" "$(grep '^go ' <<< "$log")" "[--worker-doc] [/abs/brief.md]"
 
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails failure(s)"; exit 1; }
