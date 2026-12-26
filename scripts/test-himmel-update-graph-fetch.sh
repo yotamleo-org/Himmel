@@ -49,7 +49,7 @@ export CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-dedupe"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 export CADENCE_ALERT_SEND_CMD="$TMP/alert-send.sh"
 export GIT_CONFIG_NOSYSTEM=1
-unset HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHIND HIMMEL_UPDATE_GRAPH_REMOTE GRAPH_CHANNEL_REMOTE GRAPH_CHANNEL_GITLEAKS
+unset HIMMEL_UPDATE_GRAPH_MAX_BYTES GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHINDHIMMEL_UPDATE_GRAPH_REMOTE GRAPH_CHANNEL_REMOTE GRAPH_CHANNEL_GITLEAKS
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
 # shellcheck disable=SC2016  # the fake expands $1 when it runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/alert-sent.log"\n' "$TMP" > "$CADENCE_ALERT_SEND_CMD"
@@ -102,12 +102,12 @@ run_publish() {
 branch_tip() { git -C "$BARE" rev-parse --verify --quiet refs/heads/graph-data 2>/dev/null || echo none; }
 
 SRC="$TMP/src"
-echo "publish: the orphan branch carries exactly the four files"
+echo "publish: the orphan branch carries exactly the six files"
 make_src "$SRC" "$SEED_SHA"
 run_publish "$SRC"
 check_eq "publish rc 0" 0 "$PUB_RC"
-check_eq "graph-data holds exactly the four files" \
-    "$(printf 'GRAPH_REPORT.md\nbuilt_at_commit\ngraph.json\nmanifest.json')" \
+check_eq "graph-data holds exactly the six files" \
+    "$(printf 'GRAPH_REPORT.md\nbuilt_at_commit\ngraph.json\ngraph.json.gz\ngraph.json.sha256\nmanifest.json')" \
     "$(git -C "$BARE" ls-tree --name-only graph-data 2>&1)"
 check_eq "graph-data is one orphan commit" 1 "$(git -C "$BARE" rev-list --count graph-data 2>/dev/null || echo 0)"
 check_eq "built_at_commit is the graph's build commit" "$SEED_SHA" "$(git -C "$BARE" show graph-data:built_at_commit 2>/dev/null)"
@@ -334,6 +334,74 @@ run_update "$ADO" --only graph
 check_eq "no built_at_commit rc 0" 0 "$UP_RC"
 untouched "no built_at_commit" "$ADO"
 check_has "no built_at_commit says AST-only" "AST-only" "$UP_OUT"
+
+pack() {
+    printf '%s\n' "$1" | python3 -c 'import gzip,hashlib,sys
+raw = sys.stdin.buffer.read()
+body = gzip.compress(raw)
+if sys.argv[3] == "truncated":
+    body = body[:len(body) // 2]
+gz = "0" * 64 if sys.argv[3] == "bad-packed" else hashlib.sha256(body).hexdigest()
+js = "0" * 64 if sys.argv[3] == "bad-content" else hashlib.sha256(raw).hexdigest()
+open(sys.argv[1], "wb").write(body)
+open(sys.argv[2], "w").write("%s  graph.json.gz\n%s  graph.json\n" % (gz, js))' "$TMP/p.gz" "$TMP/p.sums" "${2:-good}"
+}
+plant_packed() {
+    local tree c
+    tree="$( { printf '100644 blob %s\tGRAPH_REPORT.md\n' "$(printf '# r\n' | git -C "$BARE" hash-object -w --stdin)"
+        printf '100644 blob %s\tbuilt_at_commit\n' "$(printf '%s\n' "$SEED_SHA" | git -C "$BARE" hash-object -w --stdin)"
+        printf '100644 blob %s\tgraph.json\n' "$(printf '{"nodes":[{"id":"from-plain"}],"built_at_commit":"%s"}\n' "$SEED_SHA" | git -C "$BARE" hash-object -w --stdin)"
+        printf '100644 blob %s\tgraph.json.gz\n' "$(git -C "$BARE" hash-object -w -- "$TMP/p.gz")"
+        [ "${1:-}" = no-sums ] || printf '100644 blob %s\tgraph.json.sha256\n' "$(git -C "$BARE" hash-object -w -- "$TMP/p.sums")"
+        printf '100644 blob %s\tmanifest.json\n' "$(printf '{}\n' | git -C "$BARE" hash-object -w --stdin)"
+    } | git -C "$BARE" mktree)"
+    c="$(gitq -C "$BARE" commit-tree "$tree" -m "chore: planted packed")"
+    git -C "$BARE" update-ref refs/heads/graph-data "$c"
+}
+PACKED_JSON="{\"nodes\":[{\"id\":\"from-packed\"}],\"built_at_commit\":\"$SEED_SHA\"}"
+
+echo "fetch: the packed graph is taken before the plain one"
+pack "$PACKED_JSON"; plant_packed
+make_adopter "$ADO" "$BARE" || exit 1
+run_update "$ADO" --only graph
+check_eq "the installed graph is the unpacked one" "$PACKED_JSON" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
+
+echo "fetch: with no packed graph the plain one is installed"
+plant_branch "{\"nodes\":[],\"built_at_commit\":\"$SEED_SHA\"}" "$SEED_SHA"
+make_adopter "$ADO" "$BARE" || exit 1
+run_update "$ADO" --only graph
+installed "the plain graph is installed" "$ADO"
+
+echo "fetch: a plain graph above the publish limit arrives packed"
+make_src "$SRC" "$SEED_SHA"
+printf '{"nodes":[{"id":"%s"}],"edges":[],"built_at_commit":"%s"}\n' "$(printf '%02000d' 0)" "$SEED_SHA" > "$SRC/graph.json"
+GRAPH_CHANNEL_SIZE_LIMIT=1000 run_publish "$SRC"
+check_eq "publish rc 0" 0 "$PUB_RC"
+check_eq "no plain graph on the branch" \
+    "$(printf 'GRAPH_REPORT.md\nbuilt_at_commit\ngraph.json.gz\ngraph.json.sha256\nmanifest.json')" \
+    "$(git -C "$BARE" ls-tree --name-only graph-data 2>&1)"
+make_adopter "$ADO" "$BARE" || exit 1
+run_update "$ADO" --only graph
+check_eq "the installed graph equals the source" "$(cat "$SRC/graph.json")" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
+
+refused_packed() {
+    make_adopter "$ADO" "$BARE" || exit 1
+    run_update "$ADO" --only graph
+    check_eq "$1: rc 0" 0 "$UP_RC"
+    untouched "$1" "$ADO"
+    check_has "$1: the message names the reason" "$2 — staying AST-only" "$UP_OUT"
+}
+echo "fetch: a damaged, too large or mismatching packed graph leaves the last map"
+pack "$PACKED_JSON" truncated; plant_packed
+refused_packed "damaged" "graph.json.gz is damaged"
+pack "$PACKED_JSON" bad-packed; plant_packed
+refused_packed "packed checksum" "graph.json.gz does not match its checksum"
+pack "$PACKED_JSON" bad-content; plant_packed
+refused_packed "content checksum" "the unpacked graph.json does not match its checksum"
+pack "$PACKED_JSON"; plant_packed no-sums
+refused_packed "no checksum file" "graph-data has no graph.json.sha256"
+pack "$PACKED_JSON"; plant_packed
+HIMMEL_UPDATE_GRAPH_MAX_BYTES=10 refused_packed "too large" "graph.json.gz unpacks to more than 10 bytes"
 
 git -C "$BARE" update-ref refs/heads/graph-data "$DATA_TIP"
 

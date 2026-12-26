@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: publish-graph-channel.sh publishes graph.json without the blanks after commas and colons with the same data, refuses a file above the size limit before any push with the file, its size and the limit, and publishes with a warning from the warning size on.
+# evidence: publish-graph-channel.sh publishes graph.json without the blanks after commas and colons with the same data, refuses a published graph above the size limit before any push with the file, its size and the limit, and publishes with a warning from the warning size on.
 # verify: fix
 # mutate: scripts/graphify/publish-graph-channel.sh::[ "$size" -le "$SIZE_LIMIT" ] ||
 set -uo pipefail
@@ -30,7 +30,7 @@ tip() { git -C "$w/origin.git" rev-parse --verify --quiet refs/heads/graph-data 
 out=$(GRAPH_CHANNEL_SIZE_LIMIT=10 publish)
 rc=$?
 printf 'above the limit: exit %s, branch %s\n' "$rc" "$(tip)"
-printf '%s\n' "$out" | grep -oE 'file=graph\.json rule=size-limit: [0-9]+ bytes is above the limit of 10 bytes' || bad=1
+printf '%s\n' "$out" | grep -oE 'file=graph\.json(\.gz)? rule=size-limit: [0-9]+ bytes is above the limit of 10 bytes' || bad=1
 [ "$rc" = 2 ] && [ "$(tip)" = none ] || bad=1
 
 out=$(GRAPH_CHANNEL_SIZE_WARN=10 publish)

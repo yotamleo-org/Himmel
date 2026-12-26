@@ -278,12 +278,26 @@ for free.
 **Size.** GitHub refuses a file above 100 MB (104857600 bytes). The published
 `graph.json` is written without the blanks after commas and colons; the data
 and its order are those of the source, which stays as it is. The host-path and
-secret scans read the published form. Before the push the publisher compares
-every file with the limit. Above it, nothing is pushed, the message and the
-alert name the file, its size and the limit, and the last published graph stays
-on the branch. From 90 MB (94371840 bytes) on it warns on stderr and still
-publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and `GRAPH_CHANNEL_SIZE_WARN` set other
-byte values for a test.
+secret scans read that plain form, before it is packed.
+
+The graph goes up twice: as `graph.json.gz` (gzip level 9, with no time and no
+file name inside, so an unchanged graph gives the same bytes) and, while it is
+below the limit, as plain `graph.json`. `graph.json.sha256` holds the SHA-256 of
+the packed file and of its unpacked content. Once the plain file is above the
+limit, only the packed one is published, and the publisher says so.
+
+Before the push the publisher compares every file with the limit. A file other
+than the plain `graph.json` that is above it stops the publication: nothing is
+pushed, the message and the alert name the file, its size and the limit, and the
+last published graph stays on the branch. From 90 MB (94371840 bytes) on it
+warns on stderr and still publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and
+`GRAPH_CHANNEL_SIZE_WARN` set other byte values for a test.
+
+**An installation with an older `himmel-update.sh`** reads only the plain
+`graph.json`. Once that file is no longer published, its run reports
+`graph-data has no graph.json`, stays AST-only and leaves the `graphify-out/` it
+has as it was. A run that is itself bringing the newer script can still report
+this, because it started as the old one; the next update takes the packed graph.
 
 **Fetching (every other station).** `himmel-update.sh` runs `sync_graph`
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
@@ -294,6 +308,13 @@ after `sync_graphify`, and its status table shows a `graph` row. It fetches
   (`HIMMEL_UPDATE_GRAPH_MAX_BEHIND` changes the limit);
 - the fetched bytes contain no host path;
 - the `built_at_commit` file matches the commit inside `graph.json`.
+
+It takes `graph.json.gz` first, and plain `graph.json` only when the branch has
+no packed one. The packed file and its unpacked content must both match
+`graph.json.sha256`, and unpacking stops above 512 MiB
+(`HIMMEL_UPDATE_GRAPH_MAX_BYTES`). A packed graph that is damaged, too large or
+does not match installs nothing: the run names the reason and the graph already
+in `graphify-out/` stays.
 
 The files are staged in a temp folder, then moved into `graphify-out/`
 with one rename per file. The fetch then stamps the semantic manifest

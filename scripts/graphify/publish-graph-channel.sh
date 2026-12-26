@@ -66,13 +66,6 @@ open(sys.argv[1], "wb").write(body + (b"\n" if raw.endswith(b"\n") else b""))' "
     || refuse 2 "graph.json could not be written without blanks"
 
 for f in $FILES built_at_commit; do
-    size="$(wc -c < "$STAGE/$f")" || refuse 5 "could not read the size of $f"
-    size="${size//[[:space:]]/}"
-    [ "$size" -le "$SIZE_LIMIT" ] || refuse 2 "file=$f rule=size-limit: $size bytes is above the limit of $SIZE_LIMIT bytes, nothing is pushed and the last published graph stays"
-    [ "$size" -lt "$SIZE_WARN" ] || echo "publish-graph-channel: WARNING $f is $size bytes, the limit is $SIZE_LIMIT bytes (warns from $SIZE_WARN)" >&2
-done
-
-for f in $FILES built_at_commit; do
     if grep -Eq -- "$HOST_PATH_RE" "$STAGE/$f"; then
         refuse 3 "file=$f rule=host-path"
     fi
@@ -98,9 +91,34 @@ print("; ".join(seen) or "file=? rule=?")' "$REPORT" 2>/dev/null || echo "file=?
     *) rm -f "$REPORT"; refuse 4 "file=all rule=gitleaks-error (gitleaks exited $gl_rc)" ;;
 esac
 
+python3 -c 'import gzip,hashlib,io,sys
+src, packed, sums = sys.argv[1:4]
+raw = open(src, "rb").read()
+out = io.BytesIO()
+with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=out, mtime=0) as z:
+    z.write(raw)
+body = out.getvalue()
+open(packed, "wb").write(body)
+lines = "%s  graph.json.gz\n%s  graph.json\n" % (hashlib.sha256(body).hexdigest(), hashlib.sha256(raw).hexdigest())
+open(sums, "wb").write(lines.encode("ascii"))' "$STAGE/graph.json" "$STAGE/graph.json.gz" "$STAGE/graph.json.sha256" \
+    || refuse 2 "graph.json could not be packed"
+
+PLAIN=graph.json
+for f in $FILES built_at_commit graph.json.gz graph.json.sha256; do
+    size="$(wc -c < "$STAGE/$f")" || refuse 5 "could not read the size of $f"
+    size="${size//[[:space:]]/}"
+    if [ "$f" = graph.json ] && [ "$size" -gt "$SIZE_LIMIT" ]; then
+        PLAIN=""
+        echo "publish-graph-channel: WARNING graph.json is $size bytes, above the limit of $SIZE_LIMIT bytes: only graph.json.gz is published, and a himmel-update.sh that cannot read it stays AST-only" >&2
+        continue
+    fi
+    [ "$size" -le "$SIZE_LIMIT" ] || refuse 2 "file=$f rule=size-limit: $size bytes is above the limit of $SIZE_LIMIT bytes, nothing is pushed and the last published graph stays"
+    [ "$size" -lt "$SIZE_WARN" ] || echo "publish-graph-channel: WARNING $f is $size bytes, the limit is $SIZE_LIMIT bytes (warns from $SIZE_WARN)" >&2
+done
+
 G=(git -C "$REPO")
 tree_in=""
-for f in GRAPH_REPORT.md built_at_commit graph.json manifest.json; do
+for f in GRAPH_REPORT.md built_at_commit $PLAIN graph.json.gz graph.json.sha256 manifest.json; do
     blob="$("${G[@]}" hash-object -w -- "$STAGE/$f")" || refuse 5 "git hash-object failed for $f"
     tree_in="$tree_in$(printf '100644 blob %s\t%s' "$blob" "$f")
 "

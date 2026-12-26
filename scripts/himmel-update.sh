@@ -2745,9 +2745,50 @@ sync_graph() {
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
+    local packed="" why
+    if git -C "$ROOT" cat-file -e "$fetched:graph.json.gz" 2>/dev/null; then
+        packed=1
+        for f in graph.json.gz graph.json.sha256; do
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        done
+        python3 -c 'import hashlib,sys,zlib
+packed, sums, out, cap = sys.argv[1:5]
+def stop(text):
+    print(text)
+    sys.exit(1)
+want = dict(reversed(l.split()) for l in open(sums, encoding="ascii", errors="replace") if len(l.split()) == 2)
+body = open(packed, "rb").read()
+if want.get("graph.json.gz") != hashlib.sha256(body).hexdigest():
+    stop("graph.json.gz does not match its checksum")
+unz = zlib.decompressobj(31)
+got = hashlib.sha256()
+size = 0
+with open(out, "wb") as fh:
+    while not unz.eof:
+        try:
+            part = unz.decompress(body, 1 << 20)
+        except zlib.error:
+            stop("graph.json.gz is damaged")
+        body = unz.unconsumed_tail
+        size += len(part)
+        if size > int(cap):
+            stop("graph.json.gz unpacks to more than %s bytes" % cap)
+        got.update(part)
+        fh.write(part)
+        if not part and not body:
+            break
+if not unz.eof:
+    stop("graph.json.gz is damaged")
+if want.get("graph.json") != got.hexdigest():
+    stop("the unpacked graph.json does not match its checksum")' "$stage/graph.json.gz" "$stage/graph.json.sha256" "$stage/graph.json" "${HIMMEL_UPDATE_GRAPH_MAX_BYTES:-536870912}" > "$stage/.unpack" 2>/dev/null \
+            || { why=$(head -n 1 "$stage/.unpack" 2>/dev/null); _graph_ast_only "${why:-could not unpack graph.json.gz}"; return 0; }
+    fi
     for f in graph.json GRAPH_REPORT.md manifest.json; do
-        git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
-            || { _graph_ast_only "graph-data has no $f"; return 0; }
+        if [ "$f" != graph.json ] || [ -z "$packed" ]; then
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        fi
         if grep -Eq -- "$host_re" "$stage/$f"; then
             _graph_ast_only "the fetched $f holds a host path (rule host-path)"; return 0
         fi

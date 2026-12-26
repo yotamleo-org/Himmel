@@ -130,25 +130,51 @@ else
 fi
 if cmp -s "$SRC/graph.json" "$TMP/spaced.json"; then ok "the source graph.json is left as it was"; else bad "the publisher rewrote the source graph.json"; fi
 
+echo "the graph is published packed and plain, with checksums"
+on_branch() { git -C "$BARE" ls-tree --name-only refs/heads/graph-data | tr '\n' ' '; }
+check_eq "the branch carries both forms" "GRAPH_REPORT.md built_at_commit graph.json graph.json.gz graph.json.sha256 manifest.json " "$(on_branch)"
+packed_ok() {
+    git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json.gz > "$TMP/packed.gz"
+    git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json.sha256 > "$TMP/sums"
+    python3 -c 'import gzip,hashlib,sys
+body = open(sys.argv[1], "rb").read()
+raw = gzip.decompress(body)
+want = "%s  graph.json.gz\n%s  graph.json\n" % (hashlib.sha256(body).hexdigest(), hashlib.sha256(raw).hexdigest())
+no_time_no_name = body[3:8] == bytes(5)
+sys.exit(0 if no_time_no_name and want == open(sys.argv[2]).read() else 1)' "$TMP/packed.gz" "$TMP/sums"
+}
+if packed_ok; then ok "the checksums match and the packing holds no time and no name"; else bad "packed file or checksums wrong"; fi
+if python3 -c 'import gzip,sys; sys.stdout.buffer.write(gzip.decompress(open(sys.argv[1], "rb").read()))' "$TMP/packed.gz" | cmp -s - <(published); then
+    ok "the packed file unpacks to the plain one"
+else
+    bad "the packed file differs from the plain one"
+fi
+
 echo "the size limit and the warning, set low"
-SIZE="$(published | wc -c | tr -d ' ')"
 SIZE_TIP="$(tip)"
 SIZE_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
-printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "pad": "%s"}\n' "$SEED_SHA" "$(printf '%0200d' 0)" > "$SRC/graph.json"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "pad": "%s"}\n' "$SEED_SHA" "$(head -c 3000 /dev/urandom | base64 | tr -d '\n')" > "$SRC/graph.json"
 : > "$TMP/alerts.log"
-GRAPH_CHANNEL_SIZE_LIMIT="$SIZE" run_publish
-check_eq "a graph above the limit is refused rc 2" 2 "$PUB_RC"
-check_has "the refusal names the file and the rule" "file=graph.json rule=size-limit" "$PUB_OUT"
-check_has "the refusal names the limit" "above the limit of $SIZE bytes" "$PUB_OUT"
+GRAPH_CHANNEL_SIZE_LIMIT=1000 run_publish
+check_eq "a packed graph above the limit is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal names the file and the rule" "file=graph.json.gz rule=size-limit" "$PUB_OUT"
+check_has "the refusal names the limit" "above the limit of 1000 bytes" "$PUB_OUT"
 check_has "the refusal raises an alert" "fail graph-channel-publish" "$(alerts)"
 check_eq "a refused graph leaves the published one" "$SIZE_TIP" "$(tip)"
 check_eq "a refused graph is not pushed" "$SIZE_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
-GRAPH_CHANNEL_SIZE_WARN="$SIZE" run_publish
+GRAPH_CHANNEL_SIZE_WARN=1000 run_publish
 check_eq "a graph above the warning size publishes rc 0" 0 "$PUB_RC"
 check_has "it publishes with a warning" "WARNING graph.json is $(published | wc -c | tr -d ' ') bytes" "$PUB_OUT"
 if [ "$(tip)" != "$SIZE_TIP" ]; then ok "the warned graph is on the branch"; else bad "the warned graph was not pushed: $PUB_OUT"; fi
 GRAPH_CHANNEL_SIZE_LIMIT="$(published | wc -c | tr -d ' ')" run_publish
 check_eq "a graph exactly at the limit is not refused" 0 "$PUB_RC"
+check_has "a graph exactly at the limit stays published plain" " graph.json " "$(on_branch)"
+PLAIN_LIMIT="$(($(published | wc -c) - 1))"
+GRAPH_CHANNEL_SIZE_LIMIT="$PLAIN_LIMIT" run_publish
+check_eq "a plain graph above the limit publishes rc 0" 0 "$PUB_RC"
+check_eq "only the packed graph goes up" "GRAPH_REPORT.md built_at_commit graph.json.gz graph.json.sha256 manifest.json " "$(on_branch)"
+check_has "the message says so" "above the limit of $PLAIN_LIMIT bytes: only graph.json.gz is published" "$PUB_OUT"
+run_publish
 
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
