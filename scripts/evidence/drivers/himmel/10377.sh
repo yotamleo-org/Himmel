@@ -16,12 +16,16 @@ catalog="docs/tooling-catalog.md"
 w="$(mktemp -d "${TMPDIR:?}/ev-owed.XXXXXX")" || fail "no scratch folder." # prim-ok: standalone driver in sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" || fail "cannot build scratch folder."
-printf '#!/usr/bin/env bash\necho call >> "%s"\n' "$w/calls" > "$w/bin/bun"
+printf '#!/usr/bin/env bash\n{ printf "%%s " "$@" | tr "\\n" " "; echo; } >> "%s"\n' "$w/calls" > "$w/bin/bun"
 chmod +x "$w/bin/bun"
+[ "$(PATH="$w/bin:$PATH" command -v bun)" = "$w/bin/bun" ] || fail "the stand-in for bun is not the one on PATH."
+PATH="$w/bin:$PATH" bun stand-in >/dev/null 2>&1
+grep -qx 'stand-in ' "$w/calls" || fail "the stand-in for bun cannot be run."
 
 : > "$w/empty.txt"
 printf '   \t\n\n  \n' > "$w/blank.txt"
 printf 'Ready for operator review.\n' > "$w/text.txt"
+[ -s "$w/blank.txt" ] && [ -s "$w/text.txt" ] || fail "the draft files were not written."
 
 # shellcheck disable=SC2016  # the backticks are page text
 cmd="$(grep -o '`[^`]*chief-route\.ts reply[^`]*`' "$page" | tr -d '`')"
@@ -43,9 +47,10 @@ run_case() {
 run_case empty.txt; empty="$count"
 run_case blank.txt; blank="$count"
 run_case text.txt; text="$count"
+sentence=no; grep -qF 'Ready for operator review.' "$w/calls" && sentence=yes
 echo "2. An empty file is sent $empty times."
 echo "3. A file with only blanks is sent $blank times."
-echo "4. A file with a sentence is sent $text times."
+echo "4. A file with a sentence is sent $text times, with the sentence in it: $sentence."
 
 plugin_ver="$(sed -n 's/^ *"version": "\([^"]*\)".*/\1/p' "$manifest")"
 # shellcheck disable=SC2016  # the backticks are page text
@@ -53,5 +58,6 @@ cat_ver="$(sed -n 's/^| `himmel-ops` |.*version `\([^`]*\)`.*/\1/p' "$catalog")"
 echo "5. The plugin has version ${plugin_ver:-none}, the catalog says ${cat_ver:-none}."
 
 [ "$empty" = 0 ] && [ "$blank" = 0 ] && [ "$text" = 1 ] || fail "expected 0, 0 and 1 sends, got $empty, $blank and $text."
+[ "$sentence" = yes ] || fail "the sentence of the draft is not in the command that sends it."
 [ -n "$plugin_ver" ] && [ "$plugin_ver" = "$cat_ver" ] || fail "the plugin version ${plugin_ver:-none} does not match the catalog ${cat_ver:-none}."
 echo "EVIDENCE-CLAIM holds"
