@@ -810,14 +810,17 @@ left_out_answers() {
     record_file cr-prepublish-google
     away_log=$cert
     for file in "$log" "$away_log"; do [ ! -e "$file" ] || logs+=("$file"); done
-    : > "$tmp/red" || return 1
-    awk -v tip="$tip" -v away="$away_log" -v red="$tmp/red" '
+    : > "$tmp/red" && : > "$tmp/red-here" || return 1
+    awk -v tip="$tip" -v away="$away_log" -v red="$tmp/red" -v red_here="$tmp/red-here" '
         FILENAME==ARGV[1] {left[$0]; next}
+        FILENAME==away && (NF!=4 || length($1)!=40 || $1 ~ /[^0-9a-f]/) {split("", code)}
         $1!=tip || !($2 in left) {next}
         $3!="0" {failed[$2]}
         FILENAME==away && NF==4 {code[$2]=$3; at[$2]=$4}
+        FILENAME!=away && NF==3 {here[$2]=$3}
         END {
             for (s in failed) print s > red
+            for (s in here) if (here[s]!="0") {print s > red_here; delete code[s]}
             for (s in code) if (code[s]=="0") print s "\t" at[s]
         }' "$tmp/left-out" ${logs[@]+"${logs[@]}"} > "$tmp/where" &&
         awk -F '\t' 'FILENAME==ARGV[1] {passed[$1]; next} !($0 in passed)' "$tmp/where" "$tmp/left-out" > "$tmp/unpassed" &&
@@ -854,13 +857,14 @@ suites_left_out() {
     else
         suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
         awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next} !($1 in skipped) {print $1}' \
-            "$tmp/reasons" "$tmp/open" > "$tmp/local" || return 1
+            "$tmp/reasons" "$tmp/open" | awk 'FILENAME==ARGV[1] {red[$0]; next} !($0 in red)' "$tmp/red-here" - > "$tmp/local" || return 1
         away || bad=1
         [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
         if ! left_out_answers || ! ruled_in_text; then suite_deferred=0; return 1; fi
     fi
     while IFS=$'\t' read -r suite why; do
         echo "left out by GitHub, no pass from a test machine: $suite (no ruled skip: $why)"
+        ! grep -Fxq -- "$suite" "$tmp/red-here" || echo "it failed on this computer at this version; a new version starts afresh: $suite"
         bad=1
         grep -Fxq -- "$suite" "$tmp/local" || { suite_deferred=0 suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"; }
     done < "$tmp/open"

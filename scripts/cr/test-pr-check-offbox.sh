@@ -227,7 +227,7 @@ code=$?
 case "$*" in "-C $HOME/.machine/kept-"*) folder=$2 && [ ! -f "$HOME/.machine/change-copy" ] || . "$HOME/.machine/change-copy" ;; esac
 exit "$code"'
     program "$login/find" 'spool="$HOME/.machine/spool" asked=" $* "
-case "$asked" in *" $spool "*" -uid "*)
+case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     jobs=$('"$(command -v find)"' "$spool" -type f)
     echo "${jobs:-none}" >>"$HOME/.machine/looks"
     if [ "${asked#* -delete }" != "$asked" ]; then

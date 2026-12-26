@@ -2523,6 +2523,28 @@ PLACE
         { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; [ "$rc" = 1 ] && [[ "$out" != *"FAIL suites: no free machine"* ]]; } && wb_refused suites "no pass from a test machine: $hop" &&
         [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && lp_no_google
     wb_row "LP4 Boat is only busy, and beside it a suite no machine runs without a judge's line: exit 1, not 75"
+    lp_here() { mkdir -p "${wcert%/*}" && printf '%s %s %s\n' "$1" "$far" "$2" >> "$wcert.suites"; }
+    lp_failed_here() { wb_refused suites "it failed on this computer at this version; a new version starts afresh: $far"; }
+    lp_change lp7 && lp_ok && lp_here "$head" 1 && pg_unverified "$far has no pass from boat"
+    wb_row "LP7 the suite passed at Boat and fails here after the certificate: verify refuses and names it"
+    wb_check
+    lp_failed_here && lp_sent "$far"
+    wb_row "LP7 a check after that: refused and named, and nothing more is sent"
+    lp_here "$head" 0 && wb_check && wb_certified && lp_sent "$far" && pg_verified
+    wb_row "LP7 control: a later pass here takes the failure back"
+    lp_change lp7b && lp_here "$head" 1 && { wb_check; [ "$rc" = 1 ] && lp_failed_here; } && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
+    wb_row "LP7 the suite failed here and Boat has not run it: refused and named, and Boat is not asked"
+    lp_change lp7c && mkdir -p "${wcert%/*}" && echo "echo '$head $far 1' >> '$PWD/$wcert.suites'" > "$HOME/stub/boat.edit" && { wb_check; lp_failed_here; } && lp_sent "$far"
+    wb_row "LP7 the suite fails here while Boat works, and Boat's answer is a pass: refused and named"
+    lp_change lp7d && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' > "$HOME/stub/boat.edit" && { wb_check; wb_refused suites "no pass from a test machine: $far"; } &&
+        grep -Eq "^$head $far [1-9][0-9]* boat\$" "$wcert.suites" && rm "$HOME/stub/boat.edit" && wb_check && wb_certified && pg_verified
+    wb_row "LP7 control: a failure at Boat and then a pass at Boat: certified"
+    lp_change lp7e && lp_here "$(git rev-parse HEAD^)" 1 && lp_ok && pg_verified
+    wb_row "LP7 control: a failure here at another version changes nothing"
+    lp_change lp7f && lp_ok && printf '%s %s 1\n' "${head:0:20}" "$far" >> .git/cr-prepublish-google/topic && pg_unverified "$far has no pass from boat"
+    wb_row "LP7 a line in Boat's record that is cut off: the pass before it does not count, and verify refuses"
+    wb_check && wb_certified && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 2 ] && pg_verified
+    wb_row "LP7 a check after that sends the suite again, and the new pass counts"
     lp_late() {
         local to
         lp_change "$1" && rs_yes "$1" "$head" "$hop" && to=$(sy_file "$1") && to=${to%/*} && [ -d "$to" ] && mv "$to" "$wb/late" || return 1
