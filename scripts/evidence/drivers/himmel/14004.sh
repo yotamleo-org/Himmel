@@ -11,14 +11,41 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 case_dir="$(mktemp -d "${HOME:?}/ev-14004.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 
-grep -q '^case_left_repository() {' scripts/cr/test-pr-check-offbox.sh || fail left-repository-not-there
-suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh left-repository 2>&1)"
-rc=$?
-echo "left-repository: exit $rc"
-grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
-[ "$rc" = 0 ] || fail "left-repository-exit-$rc"
+cat >"$case_dir/case" <<'CASE'
+case_left_behind() {
+    real_places
+    no_boat
+    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
+    jobs_are ok
+    write "$T/test-ok.sh" 'git init -q left.log && rm -rf left.log'
+    ask google
+    check "left-behind: control: a repository that the test removes changes nothing" says ok pass 0
+    write "$T/test-ok.sh" 'git init -q left.log'
+    ask google
+    check "left-behind: a repository that the test leaves makes it red" test "$rc $(cut -f 2 "$OUT/verdicts")" = "0 red"
+}
+CASE
+awk -v here="$PWD/scripts/cr" -v extra="$case_dir/case" '
+    /^HERE=/ {print "HERE=\"" here "\""; next}
+    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"left-behind ")}
+    {print}' scripts/cr/test-pr-check-offbox.sh >"$case_dir/suite.sh" || fail setup-suite
+
+run() {
+    local rc
+    suite="$(HIMMEL_TMP_ROOT="$case_dir" bash "$1" "$2" 2>&1)"
+    rc=$?
+    echo "$2: exit $rc"
+    grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+    [ "$rc" = 0 ] || fail "$2-exit-$rc"
+}
+shown() { grep -qxF "PASS $1" <<<"$suite" || fail "row-not-shown"; }
+
+run "$case_dir/suite.sh" left-behind
+shown "left-behind: control: a repository that the test removes changes nothing"
+shown "left-behind: a repository that the test leaves makes it red"
+run scripts/cr/test-pr-check-offbox.sh left-repository
 for row in "control: one that the test removes counts" "a folder: the test is red" "a file: the test is red" "a look that fails: the test is red" "a link for the checkout: the test is red" "a folder: the checkout is not measured"; do
-    grep -qxF "PASS left-repository: $row" <<<"$suite" || fail "row-not-shown"
+    shown "left-repository: $row"
 done
 
 echo "EVIDENCE-CLAIM holds"
