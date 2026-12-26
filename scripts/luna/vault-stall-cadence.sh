@@ -684,6 +684,11 @@ cmd_run() {
             bash "$ALERT" clear "$WORKER"
             return 0
         fi
+        if [ "$STUCK" -eq 0 ] && [ "$age" -lt "$((10#$thr))" ]; then
+            echo "vault-stall: ok ($STAGED staged, newest commit ${age}m old, 0 stuck)"
+            bash "$ALERT" clear "$WORKER"
+            return 0
+        fi
     fi
 
     [ "$dry" -eq 1 ] || (umask 077 && : > "$STATE_DIR/last-run.log")

@@ -1423,5 +1423,18 @@ assert_eq "T92 nor does any other read of the pass, each failed alone" "" "$wron
 echo "T92 tried $tried reads"
 assert_eq "T93 no failed read turns a copy onto the filesystem root" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
 
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+mkdir -p "$V/${stage_scratch%/*}"; echo '{}' >"$V/$stage_scratch"; git -C "$V" add -f "$stage_scratch"
+seed_seen "$(ago 180)" "$stage_scratch"
+standing_alert; : >"$TMP/sent.log"; : >"$TMP/inbox.log"
+out="$(run_sut)"
+assert_has "T94 control: the only stuck path is unstaged" "unstaged 1 focus-stage path" "$out"
+assert_has "T94 with no stuck path left the pass is ok" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$out"
+assert_eq "T94 and nothing is sent" "" "$(sent)$(inbox)"
+assert_eq "T94 and the earlier alert is cleared" "no" "$([ -f "$mark" ] && echo yes || echo no)"
+assert_eq "T94 the note stays staged" "notes.md " "$(staged)"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi
