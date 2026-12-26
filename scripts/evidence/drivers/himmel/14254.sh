@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: generating the tool profiles keeps a value the user wrote into a key file the generator had written, whether the server entry changed or stopped naming it, and says so without a value
 # verify: fix
-# mutate: scripts/mcp/build-mcp-profiles.mjs::mine.set(n, digest)
+# mutate: scripts/mcp/build-mcp-profiles.mjs::digests.set(n, digest)
 # not-shown: a list from before the change and a damaged list, which the suite of the generator covers
 set -u
 

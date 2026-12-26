@@ -45,10 +45,10 @@ function reportKept(id, line) {
   reportedKept.add(id);
 }
 
-function recordWritten(key, digests) {
-  const next = Object.fromEntries([...digests].sort());
+function recordWritten(key, mine, digests) {
+  const next = Object.fromEntries([...mine].sort().map((n) => [n, digests.get(n)]));
   if (JSON.stringify(writtenNames[key] || {}) === JSON.stringify(next)) return;
-  if (digests.size) writtenNames[key] = next; else delete writtenNames[key];
+  if (mine.size) writtenNames[key] = next; else delete writtenNames[key];
   const tmp = `${writtenList}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(writtenNames, null, 2) + "\n", { mode: 0o600 });
   fs.chmodSync(tmp, 0o600);
@@ -62,7 +62,7 @@ function externalizeSecrets(key, spec) {
   const dir = path.join(secretsRoot, key);
   const listed = writtenNames[key] || {};
   const namesOnly = Array.isArray(listed);
-  const mine = new Map();
+  const digests = new Map();
   const changed = new Set();
   for (const n of namesOnly ? listed : Object.keys(listed)) {
     const f = path.join(dir, n);
@@ -70,11 +70,12 @@ function externalizeSecrets(key, spec) {
     if (!found) continue;
     const entryDigest = secretNames.includes(n) ? sha256(String(env[n])) : null;
     const digest = namesOnly ? entryDigest : listed[n];
-    if (found.isFile() && holds(f, digest)) mine.set(n, digest); else changed.add(n);
+    if (found.isFile() && holds(f, digest)) digests.set(n, digest); else changed.add(n);
   }
-  const unneeded = [...mine.keys()].filter((n) => !secretNames.includes(n));
+  const mine = new Set(digests.keys());
+  const unneeded = [...mine].filter((n) => !secretNames.includes(n));
   for (const n of unneeded) mine.delete(n);
-  recordWritten(key, mine);
+  recordWritten(key, mine, digests);
   for (const n of unneeded) fs.rmSync(path.join(dir, n), { force: true });
   for (const n of changed) {
     if (!secretNames.includes(n)) reportKept(`${key}/${n}`, `  kept the existing key file for server "${key}", variable ${n} (the server entry no longer names it, and its content is not shown to be the generator's)`);
@@ -92,7 +93,7 @@ function externalizeSecrets(key, spec) {
     const kept = `  kept the existing key file for server "${key}", variable ${n}`;
     const unlisted = `${kept} (not on the generator's list; delete it and re-run to replace it)`;
     if (present && (!mine.has(n) || !present.isFile())) {
-      if (mine.delete(n)) recordWritten(key, mine);
+      if (mine.delete(n)) recordWritten(key, mine, digests);
       let target = null;
       try { target = fs.statSync(f); } catch { target = null; }
       const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
@@ -100,6 +101,8 @@ function externalizeSecrets(key, spec) {
       if (target?.isFile() && target.mode & 0o077) reportKept(`${key}/${n}/mode`, `${kept}, but its mode is open to group or others and the server will not start: chmod 600 it`);
       continue;
     }
+    mine.add(n);
+    digests.set(n, sha256(value));
     if (!present || readText(f) !== value) {
       if (present) fs.rmSync(f, { force: true });
       try {
@@ -107,14 +110,13 @@ function externalizeSecrets(key, spec) {
       } catch (e) {
         if (e.code !== "EEXIST") throw e;
         mine.delete(n);
-        recordWritten(key, mine);
+        recordWritten(key, mine, digests);
         reportKept(`${key}/${n}`, unlisted);
         continue;
       }
     }
     fs.chmodSync(f, 0o600);
-    mine.set(n, sha256(value));
-    recordWritten(key, mine);
+    recordWritten(key, mine, digests);
   }
   const out = { ...spec, command: "node", args: [launcher, key, spec.command, ...(spec.args || [])] };
   if (process.env.HIMMEL_MCP_SECRETS_DIR) rest.HIMMEL_MCP_SECRETS_DIR = process.env.HIMMEL_MCP_SECRETS_DIR;
