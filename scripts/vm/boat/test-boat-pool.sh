@@ -393,11 +393,18 @@ claim_with_pid_of() {
     "$@" >/dev/null 2>&1 &
     other=$!
     echo "$other" >"$CASE/pool/default/watcher.pid"
+    check "no lock, the number is taken: its program runs" kill -0 "$other"
     PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 }
 claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default
+check "no lock, a watcher runs: the run passes" rc_is 0
+check "no lock, a watcher runs: the run made its sandbox" test "$(state '.sandboxes[0].id')" = bx_fake1
 check "no lock, a watcher runs: no second one is started" not_said "the watcher stays in this session's scope"
 check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/default/watcher.pid"
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default2
+check "no lock, the number is another pool's watcher: a watcher deletes the idle sandbox" deleted_soon bx_fake1
 kill "$other" 2>/dev/null
 wait "$other" 2>/dev/null
 claim_with_pid_of reused sleep 30

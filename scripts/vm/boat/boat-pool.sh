@@ -717,7 +717,7 @@ watcher_runs() {
     pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || return 1
     case "$pid" in '' | *[!0-9]*) return 1 ;; esac
     args="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || return 1
-    case "$args " in *" reap --watch "*) return 0 ;; esac
+    case "$args " in *" reap --watch --pool $POOL_NAME "*) return 0 ;; esac
     return 1
 }
 ensure_watcher() {
