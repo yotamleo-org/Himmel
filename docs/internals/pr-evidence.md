@@ -64,6 +64,17 @@ record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
 
 `--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
 
+Recordings can also be made on a second kind of rented test machine, and the evidence names it. One script, run where `gh` works, does both sides and, when the driver has a `# mutate:` line, the planted fault:
+
+```bash
+record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]
+compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <dir>/boat.json [--mutant <dir>/mutant]
+```
+
+The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
+
+With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried.
+
 ## Verify mode
 
 `record.sh --mode verify` re-runs one side of a driver and records nothing for publishing. It makes no `gh` read, renders no media and always runs sandboxed.
