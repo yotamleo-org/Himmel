@@ -4643,7 +4643,7 @@ pair_merge_main
 printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"members-timeout"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
 pair_merge_has "CM4 a failed pair at the merged head is not replaced by the older one" "HOLD: k=2 pair not met"
 pair_clear 14 "CM4 the failed pair prevents marker clearance"
-pair_out_has "CM4 the refusal is the failed pair" "state=incomplete why=members-timeout"
+pair_out_has "CM4 the refusal is that the tip has its own round with no critic" "no critic responded at"
 if marker_exists "$tmp"; then pass; else fail "CM4 the marker must remain"; fi
 rm -rf "$tmp"
 
