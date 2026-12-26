@@ -137,6 +137,99 @@ import(process.env.RECONCILE_LIB).then(({ classifyTicket }) => {
 ' >"$TMP/outcome.out" 2>&1; rc=$?
 check "observable-outcome ticket with commit evidence alone is proposed as RESCOPE, never CLOSE" '[ "$rc" = 0 ]'
 
+REAL="$TMP/real"
+mkdir -p "$REAL/dist/commands" "$REAL/out"
+cat >"$REAL/dist/package.json" <<'EOF'
+{"type":"module"}
+EOF
+cat >"$REAL/dist/adf-render.js" <<'EOF'
+export function adfToPlainText(doc) {
+  if (!doc || !Array.isArray(doc.content)) return '';
+  return doc.content
+    .map((block) => (Array.isArray(block.content) ? block.content.map((n) => n.text ?? '').join('') : ''))
+    .join('\n')
+    .trim();
+}
+EOF
+cat >"$REAL/dist/client.js" <<'EOF'
+import { appendFileSync } from 'node:fs';
+const ISSUES = [
+  { key: 'PROJ-201', fields: { issuetype: { name: 'Task' }, status: { name: 'To Do' } } },
+  { key: 'PROJ-202', fields: { issuetype: { name: 'Task' }, status: { name: 'To Do' } } },
+  { key: 'PROJ-203', fields: { issuetype: { name: 'Task' }, status: { name: 'To Do' } } },
+];
+const DESCRIPTIONS = {
+  'PROJ-201': { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Wire the weekly report script.' }] }] },
+  'PROJ-202': { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Acceptance criterion: verify the repo setting is enabled in GitHub.' }] }] },
+  'PROJ-203': { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Open follow-up with no merged commits.' }] }] },
+};
+export async function request(method, path) {
+  if (process.env.JIRA_METHOD_LOG) appendFileSync(process.env.JIRA_METHOD_LOG, `${method}\t${path}\n`);
+  if (path.startsWith('/search/jql')) return { issues: ISSUES };
+  const cm = path.match(/^\/issue\/([^/?]+)\/comment/);
+  if (cm) return { comments: [], total: 0 };
+  const dm = path.match(/^\/issue\/([^/?]+)\?fields=description$/);
+  if (dm) return { fields: { description: DESCRIPTIONS[dm[1]] ?? null } };
+  throw new Error(`unexpected Jira request: ${method} ${path}`);
+}
+EOF
+cat >"$REAL/dist/commands/list.js" <<'EOF'
+export async function searchAllIssues(jql, limit, req) {
+  const res = await req('GET', `/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${limit}`);
+  const max = Number(limit);
+  return Number.isFinite(max) && max > 0 ? res.issues.slice(0, max) : res.issues;
+}
+EOF
+cat >"$REAL/dist/index.js" <<'EOF'
+import { appendFileSync } from 'node:fs';
+if (process.env.JIRA_METHOD_LOG) appendFileSync(process.env.JIRA_METHOD_LOG, `WRITE\t${process.argv.slice(2).join(' ')}\n`);
+process.exit(1);
+EOF
+printf '2026-10-02\tfeat: [PROJ-202] wire repo config\n2026-10-01\tfeat: [PROJ-201] ship weekly report\n' >"$REAL/commits.tsv"
+printf '#!/usr/bin/env bash\nexec node "$@" --jira-cli %q --commits-file %q\n' "$REAL/dist/index.js" "$REAL/commits.tsv" >"$REAL/node-wrap.sh"
+chmod +x "$REAL/node-wrap.sh"
+
+(
+  unset RECONCILE_MJS
+  RECONCILE_NODE_BIN="$REAL/node-wrap.sh" RECONCILE_OUT_DIR="$REAL/out" JIRA_METHOD_LOG="$REAL/methods.log" \
+    bash "$CAD" run --project HIMMEL
+) >"$REAL/run.out" 2>"$REAL/run.err"; rc=$?
+REAL_DATED=""
+REAL_DATED_COUNT=0
+for f in "$REAL/out"/reconcile-*.jsonl; do
+  [ -f "$f" ] || continue
+  REAL_DATED="$f"
+  REAL_DATED_COUNT=$((REAL_DATED_COUNT + 1))
+done
+check "real reconciler run exits 0 and publishes dated report identical to latest.jsonl" '[ "$rc" = 0 ] && [ "$REAL_DATED_COUNT" = 1 ] && [ -s "$REAL/out/latest.jsonl" ] && cmp -s "$REAL_DATED" "$REAL/out/latest.jsonl" && grep -q "reconcile-backlog-cadence OK:" "$REAL/run.out" && ! grep -q "WARN" "$REAL/run.err"'
+REAL_REPORT="$REAL/out/latest.jsonl" node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const rows = readFileSync(process.env.REAL_REPORT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+if (rows.length !== 4) { console.error("expected 4 lines, got " + rows.length); process.exit(1); }
+const byKey = Object.fromEntries(rows.slice(0, 3).map((r) => [r.key, r]));
+const want = [
+  ["PROJ-201", "CLOSE", "subject-match"],
+  ["PROJ-202", "RESCOPE", "outcome-acceptance"],
+  ["PROJ-203", "LEAVE", "no-evidence"],
+];
+for (const [key, disp, reason] of want) {
+  const row = byKey[key];
+  if (!row || row.disposition !== disp || row.reason !== reason) {
+    console.error(`mismatch for ${key}: ${JSON.stringify(row)}`);
+    process.exit(1);
+  }
+}
+const sum = rows[3];
+if (sum.summary !== true || sum.mode !== "dry-run" || sum.total !== 3 || sum.acted !== 2 || sum.failed !== 0 || sum.closed !== 0 ||
+    sum.counts?.CLOSE !== 1 || sum.counts?.RESCOPE !== 1 || sum.counts?.["STALE-PREMISE"] !== 0 || sum.counts?.LEAVE !== 1) {
+  console.error(`unexpected summary: ${JSON.stringify(sum)}`);
+  process.exit(1);
+}
+' >"$REAL/verify.out" 2>&1; rc=$?
+check "real reconciler classifies PROJ-201 CLOSE, observable-outcome PROJ-202 RESCOPE (never CLOSE), and PROJ-203 LEAVE" '[ "$rc" = 0 ]'
+awk -F "$(printf '\t')" '$1 != "GET" { bad = 1 } END { exit (bad || NR < 5) ? 1 : 0 }' "$REAL/methods.log" 2>/dev/null; methods_rc=$?
+check "real reconciler sends only GET requests to the Jira stand-in and writes nothing" '[ -s "$REAL/methods.log" ] && [ "$methods_rc" = 0 ]'
+
 mkdir -p "$TMP/runner"
 printf '[fired 2026-11-09 07:00:00]\nstub\n[exit rc=0]\n' >"$TMP/runner/reconcile-backlog-cadence.log"
 bash "$CAD" status >"$TMP/st2.out" 2>&1
