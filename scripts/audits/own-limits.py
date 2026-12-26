@@ -36,7 +36,8 @@ def rules():
 
 
 def git(*args, data=None, codes=(0,)):
-    r = sp.run(["git", "--no-optional-locks", *args], input=data, capture_output=True, timeout=600)
+    r = sp.run(["git", "--no-optional-locks", *args], input=data, capture_output=True, timeout=600,
+               env=dict(os.environ, LC_ALL="C"))
     if r.returncode not in codes:
         raise ValueError
     return r.stdout
@@ -61,20 +62,22 @@ class Scan:
         self.hits = set()
         self.missing = []
 
-    def check(self, where, body, selected=None):
+    def check(self, where, body, selected=None, start=1):
         if body is None:
             return
-        for line, text in enumerate(body.splitlines(), 1):
+        for line, text in enumerate(body.splitlines(), start):
             lowered = text.casefold()
             for number in self.terms if selected is None else selected:
                 if all(word in lowered for word in self.terms[number]):
-                    content = hashlib.sha256(text.encode(errors="replace")).hexdigest()
+                    seen = json.dumps(self.terms[number]) + text
+                    content = hashlib.sha256(seen.encode(errors="replace")).hexdigest()
                     self.hits.add((where, line, number, content))
 
     def tree(self, main):
         patterns = "\n".join(max(row, key=len) for row in self.terms.values()).encode() + b"\n"
-        records = git("grep", "--no-color", "-I", "-i", "-F", "-n", "-z", "-f", "-", main, "--",
-                      data=patterns, codes=(0, 1))
+        grep = ("grep", "--no-color", "-I", "-n", "-z")
+        records = git(*grep, "-i", "-F", "-f", "-", main, "--", data=patterns, codes=(0, 1))
+        records += git(*grep, "-e", "[^[:print:][:space:]]", main, "--", codes=(0, 1))
         start = 0
         while start < len(records):
             end = records.index(b"\n", records.index(b"\0", start))
@@ -82,8 +85,8 @@ class Scan:
             start = end + 1
             path = name.split(b":", 1)[1].decode(errors="replace")
             if any(word in path.casefold() for row in self.terms.values() for word in row):
-                path = "file name withheld"
-            self.check(f"main {path}:{int(number)}", line.decode(errors="replace"))
+                path = "file name withheld " + hashlib.sha256(path.encode()).hexdigest()[:12]
+            self.check(f"main {path}:{int(number)}", line.decode(errors="replace"), start=int(number))
 
     def pull(self, number, head):
         name = f"PR #{number}"
@@ -109,7 +112,8 @@ class Scan:
                         self.check(name + " commit " + object_id(row), row["commit"]["message"])
                     elif label == "file":
                         if row["status"] == "removed":
-                            self.check(name + " removal " + object_id(row), row["patch"])
+                            if "patch" in row or row.get("changes") != 0:
+                                self.check(name + " removal " + object_id(row), row["patch"])
                         else:
                             sha = object_id(row)
                             try:
@@ -203,11 +207,13 @@ def main():
         scan = Scan(rules())
     except ERRORS:
         print(json.dumps({"count": 0, "complete": False,
-                          "unread": ["missing or invalid private ~/.himmel/own-limits-rules.json"]}))
+                          "unread": ["missing or invalid private ~/.himmel/own-limits-rules.json"],
+                          "reported": sorted(reported())}))
         return 2
     scan.run()
     old = reported()
-    new = scan.hits - old
+    known = {(where, line, content) for where, line, _, content in old}
+    new = [hit for hit in scan.hits if (hit[0], hit[1], hit[3]) not in known]
     print(json.dumps({"count": len(new), "complete": not scan.missing, "unread": scan.missing,
                       "locations": sorted(scan.hits), "reported": sorted(old if scan.missing else scan.hits)}))
     return 2 if scan.missing else int(bool(new))

@@ -20,7 +20,7 @@ numbers and one-based rule indices. A changed file in a pull request is
 identified by its blob ID. Use the pull request's file list to look it up.
 A rule in a path causes the path to be withheld. No matching text is printed.
 Exit 0 means nothing new, 1 means review the candidates and 2 means incomplete.
-A match with the same place, rule and line content as in the last complete
+A match with the same place, rule terms and line content as in the last complete
 daily run stays in the report and raises no new warning. While a notice is
 undelivered, every match counts again.
 

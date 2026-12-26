@@ -2,7 +2,9 @@
 # Promise: public account details are found without sending or echoing private terms, and a short read is never clean.
 # git-env-ok: all git operations are inside a throwaway repository.
 set -uo pipefail
-trap 'echo "FAIL own-limits line $LINENO" >&2; exit 1' ERR
+red=0
+trap 'echo "FAIL own-limits line $LINENO" >&2; red=1' ERR
+export SHORT=no BINARY=no
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/himmel-tmp.sh
@@ -33,7 +35,7 @@ case "$2" in
     */pulls/9/comments\?*) echo '[[{"id":12,"body":"otter account"}]]' ;;
     */reviews\?*) echo '[[{"id":13,"body":"otter account"}]]' ;;
     */commits\?*) printf '[[{"sha":"%s","commit":{"message":"otter account"}}]]' "$BASE_SHA" ;;
-    */files\?*) if [ "$SHORT" = yes ]; then echo '[[]]'; else printf '[[{"sha":"%s","status":"added"}]]' "$BLOB_SHA"; fi ;;
+    */files\?*) if [ "$BINARY" = yes ]; then printf '[[{"sha":"%s","status":"removed","changes":0}]]' "$BLOB_SHA"; elif [ "$SHORT" = yes ]; then echo '[[]]'; else printf '[[{"sha":"%s","status":"added"}]]' "$BLOB_SHA"; fi ;;
     graphql) echo '[{"data":{"repository":{"pullRequests":{"nodes":[{"number":5,"title":"otter account","body":"general"}],"pageInfo":{"hasNextPage":false}}}}}]' ;;
     *) exit 1 ;;
 esac
@@ -43,8 +45,10 @@ rules="$HOME/.himmel/own-limits-rules.json"
 run_scan() {
     local rc=0
     python3 scripts/audits/own-limits.py >"$tmp/out" 2>"$tmp/err" || rc=$?
-    [ "$rc" = "$1" ] || { echo "unexpected exit $rc"; exit 1; }
-    if grep -Eiq 'otter|876543' "$tmp/out" "$tmp/err" "$HOME/calls"; then echo "private term escaped"; exit 1; fi
+    [ "$rc" = "$1" ] || { echo "unexpected exit $rc"; return 1; }
+    local found=0
+    grep -Eiq 'otter|876543' "$tmp/out" "$tmp/err" "$HOME/calls" || found=$?
+    [ "$found" = 1 ] || { echo "private term escaped or unread"; return 1; }
 }
 : >"$HOME/calls"
 run_scan 2
@@ -63,6 +67,15 @@ mkdir -p "${previous%/*}"
 jq '{report: .}' "$tmp/out" >"$previous"
 run_scan 0
 jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
+printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
+run_scan 0
+mv "$rules" "$rules.away"
+run_scan 2
+jq -e '.reported | length == 9' "$tmp/out"
+mv "$rules.away" "$rules"
+printf '%s\n' '[["otter account"],["our sample plan","876543"]]' >"$rules"
+run_scan 0
+jq -e '[.locations[] | select(.[0] | endswith("manual:2")) | .[1]] == [2]' "$tmp/out"
 jq '{report: (.reported[0][3] = "other content")}' "$tmp/out" >"$tmp/edit"
 mv "$tmp/edit" "$previous"
 run_scan 1
@@ -71,9 +84,23 @@ jq -e '.count == 1' "$tmp/out"
 run_scan 1
 jq -e '.count == 9' "$tmp/out"
 rm "$previous" "${previous%.json}.unsent"
+BINARY=yes run_scan 1
+jq -e '.complete' "$tmp/out"
 SHORT=yes run_scan 2
 jq -e '.complete == false and (.unread | tostring | contains("short file"))' "$tmp/out"
 printf '%s\n' '[["absent word","876543"]]' >"$rules"
 run_scan 0
 jq -e '.complete and .count == 0' "$tmp/out"
+printf 'the Gro\303\237mann account\n' >street
+echo 'one spare room' >'otter account.one'
+cp 'otter account.one' 'otter account.two'
+git add street 'otter account.one' 'otter account.two'
+git commit -qm more
+git update-ref refs/remotes/origin/main HEAD
+BASE_SHA="$(git rev-parse HEAD)"
+printf '%s\n' '[["grossmann account"],["otter account"],["spare room"]]' >"$rules"
+run_scan 1
+jq -e '.locations | tostring | contains("street:1")' "$tmp/out"
+jq -e '[.locations[] | select(.[2] == 3)] | length == 2' "$tmp/out"
+[ "$red" = 0 ] || exit 1
 echo "PASS main, pull request, discussion, history, incomplete reads and redaction"
