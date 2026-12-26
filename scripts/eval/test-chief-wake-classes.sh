@@ -49,6 +49,14 @@ check "a chief with no wakes prints zero rows, not a ZeroDivisionError" '[ "$rc"
 python3 "$CW" --dir "$TMP/nope" --date 2026-10-19 >"$TMP/d.out" 2>"$TMP/d.err"; rc=$?
 check "an unreadable dir exits 2" '[ "$rc" = 2 ]'
 
+echo "3. a row with no origin"
+sed 's/"origin":{"kind":"human"},//' "$TMP/fx/console-a.jsonl" >"$TMP/fx/console-a.noorigin"
+mv "$TMP/fx/console-a.noorigin" "$TMP/fx/console-a.jsonl"
+cw --date 2026-10-19 --exclude B >"$TMP/n.out" 2>"$TMP/n.err"
+check "the same text with no origin is an unreadable sender, a machine wake and no longer an operator wake" 'grep -qx "KIND unreadable-sender wakes=1 reqs=1 eq=250 escalate=0 relay_eq=250 mech_eq=0" "$TMP/n.out" && grep -q "^CLASS operator wakes=0 " "$TMP/n.out"'
+
+check "the output counts the unreadable-sender wakes on a line of its own" 'grep -qx "UNREADABLE-SENDER wakes=1" "$TMP/n.out"'
+
 echo
 echo "chief-wake-classes: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

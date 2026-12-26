@@ -492,6 +492,7 @@ scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
+scripts/evidence/test-record-on-boat.sh
 scripts/evidence/test-render.sh
 scripts/evidence/test-required.sh
 scripts/evidence/test-secret-scan.sh
@@ -2640,7 +2641,9 @@ if [ "$shard_total" -gt 0 ]; then
 fi
 
 live_root=""
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/ci/test-run-shell-tests*.sh}"
+live_hard_standalone=""
+live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -3401,8 +3404,17 @@ if [ "$list_only" -eq 0 ]; then
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
   sem_rc=0
-  HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count" \
-    suite_sem_acquire run-shell-tests "bash scripts/ci/run-shell-tests.sh <same arguments>" || sem_rc=$?
+  sem_rank=5
+  [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
+  unset SUITE_FINAL_CHECK
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
+  if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
+    suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?
+  else
+    suite_sem_acquire run-shell-tests "$sem_hint" || sem_rc=$?
+  fi
+  unset HIMMEL_SUITE_SLOT_DETAIL
   [ "$sem_rc" -eq 0 ] || exit "$sem_rc"
   scan_root_abort_if_vanished
 fi

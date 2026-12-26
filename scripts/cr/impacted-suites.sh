@@ -60,7 +60,7 @@
 #           SUITE <path> = SKIP <reason>          (reason required)
 #           SUITE <path> = BLOCKED <denial>       (denial required)
 #           SUITE <path> = CI                     (CI runs it)
-#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust, core and model lists name no changed file; main's coverage and tiers decide), never with
+#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's model list names no changed file, and its trust and core lists name none or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
 #       HIMMEL_SUITES_LOCAL=1 set: a test-*.sh that
 #       scripts/handover/suite-coverage.sh says runs in PR CI, or a JS/TS suite
 #       --runner maps, that is not on the CI-skips list and, for a vitest suite,
@@ -505,6 +505,7 @@ run_path=""
 run_uncut=0
 run_err=2
 from_file=""
+ci_rest_into=""
 selector_miss=0
 red_file=""
 paths_file=""
@@ -571,6 +572,9 @@ while [ "$#" -gt 0 ]; do
         --head)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --head requires a SHA" >&2; exit 2; }
             rec_head="$2"; shift 2 ;;
+        --ci-rest-into)
+            case "${2:-}" in /*) ;; *) echo "impacted-suites.sh: --ci-rest-into requires an absolute path" >&2; exit 2 ;; esac
+            ci_rest_into="$2"; shift 2 ;;
         --shell) shell_only=1; shift ;;
         --from-file)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --from-file requires a path" >&2; exit 2; }
@@ -670,6 +674,9 @@ if [ -n "$from_file" ] && [ "$check" -eq 0 ]; then
 fi
 if [ "$tests_github" -eq 1 ] && [ "$check" -eq 0 ]; then
     echo "impacted-suites.sh: --tests-github requires --check" >&2; exit 2
+fi
+if [ -n "$ci_rest_into" ] && [ "$tests_github" -eq 0 ]; then
+    echo "impacted-suites.sh: --ci-rest-into requires --tests-github" >&2; exit 2
 fi
 if [ "$selector_miss" -eq 1 ] && [ "$check" -eq 1 ]; then
     echo "impacted-suites.sh: --selector-miss and --check are separate modes" >&2; exit 2
@@ -868,7 +875,7 @@ if [ "$tests_github" -eq 1 ]; then
     # shellcheck source=scripts/lib/tests-github.sh
     # shellcheck disable=SC1091
     . "$is_dir/../lib/tests-github.sh" || exit 2
-    if ! gh_why=$(tests_github_match "$rec_ref" "$mb" "$head_sha" "$work/gh-lists"); then
+    if ! gh_why=$(tests_github_match "$rec_ref" "$mb" "$head_sha" "$work/gh-lists" "$rec_branch"); then
         echo "impacted-suites.sh: --tests-github does not fit this change: $gh_why" >&2; exit 2
     fi
     if ! git archive "$rec_ref" -- scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$gh_main" || [ ! -r "$gh_main/scripts/ci/suite-tiers.tsv" ]; then
@@ -3427,6 +3434,7 @@ if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
     exit 0
 fi
+[ -z "$ci_rest_into" ] || cat "$impacted" > "$ci_rest_into" || io_fail "writing the judged list"
 
 have="$work/have"
 blocked_raw="$work/blocked.raw"
@@ -3466,6 +3474,7 @@ awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$
         }
     }
 ' | sort -u > "$have.local" || io_fail "reading the verdicts"
+[ -z "$ci_rest_into" ] || comm -23 "$impacted" "$have.local" >> "$ci_raw" || io_fail "ruling the other suites CI"
 ci_list="$work/ci"
 ci_ok="$work/ci.ok"
 ci_cand="$work/ci.cand"
