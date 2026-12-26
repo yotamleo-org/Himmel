@@ -259,7 +259,7 @@ step_usage() {
         last="$(_sh_num "$HEALTH_DIR/usage.json" last_ok_ts)"
         previous="$(_sh_num "$HEALTH_DIR/usage.json" last_rc)"
     fi
-    if [ "${last:-0}" -le $((now - 3600)) ] || [ "${last:-0}" -gt "$now" ]; then
+    if [ "${last:-0}" -le $((now - 3000)) ] || [ "${last:-0}" -gt "$now" ]; then
         if [ -d "$store/.lock" ]; then
             printf 'SKIP usage_compute store-locked\n' >> "$LOG"
             state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"

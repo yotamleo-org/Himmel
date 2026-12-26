@@ -130,6 +130,13 @@ echo '{"last_rc":0,"last_ok_ts":1}' > "$H/usage.json"
 run_pulse
 check "an old success permits the next count" "$(grep -c '^usage ' "$PULSE_CALLS")" 2
 contains "an old window still alerts after a count" "$out" "ALERT usage_store stale=last_window=2000-01-01"
+counts="$(grep -c '^usage ' "$PULSE_CALLS")"
+printf '{"last_rc":0,"last_ok_ts":%s}\n' "$(($(date +%s) - 2700))" > "$H/usage.json"
+run_pulse
+check "the third pulse of an hour starts no count" "$(grep -c '^usage ' "$PULSE_CALLS")" "$counts"
+printf '{"last_rc":0,"last_ok_ts":%s}\n' "$(($(date +%s) - 3420))" > "$H/usage.json"
+run_pulse
+check "the pulse of the full hour counts, although the last count ended three minutes into its own pulse" "$(grep -c '^usage ' "$PULSE_CALLS")" "$((counts + 1))"
 rm -f "$HIMMEL_USAGE_STORE/build-checkpoint.json"
 echo '{}' > "$HIMMEL_USAGE_STORE/records.jsonl"
 touch -t 200001010000 "$HIMMEL_USAGE_STORE/records.jsonl"
