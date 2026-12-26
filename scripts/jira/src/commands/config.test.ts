@@ -71,6 +71,7 @@ describe('jira config', () => {
     expect(r.out).toContain('severity field: customfield_10042');
     expect(r.out).toContain('board id: 77');
     expect(r.out).toContain('sector field: customfield_10099');
+    expect(r.out).toContain('sector areas: Fleet orchestration');
     expect(r.out).toContain(`source: ${envFile}`);
     expect(r.out).toContain(`source: ${join(home, '.himmel', 'config.json')}`);
   });

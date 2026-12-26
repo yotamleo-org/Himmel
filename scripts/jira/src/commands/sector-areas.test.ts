@@ -154,12 +154,13 @@ describe('sector areas', () => {
     expect(readFileSync(cfg, 'utf8')).toBe(before);
   });
 
-  it('renames and removes a name typed the way it was added', () => {
-    addArea('Build  Tools');
-    renameArea('Build  Tools', 'Release  Tools');
-    expect(effectiveAreas()).toContain('Release Tools');
-    removeArea('Release  Tools');
-    expect(effectiveAreas()).toEqual([...SECTORS]);
+  it.each([
+    ['renames', () => renameArea('Build  Tools', 'Release  Tools'), [...SECTORS, 'Release Tools']],
+    ['removes', () => removeArea('Build  Tools'), [...SECTORS]],
+  ])('%s a name typed with doubled spaces', (_, change, after) => {
+    writeFileSync(cfg, JSON.stringify({ jira: { sectorAreas: [...SECTORS, 'Build Tools'] } }));
+    change();
+    expect(effectiveAreas()).toEqual(after);
   });
 
   it('reads a doubled or padded stored name once, so the list can be repaired', () => {
@@ -182,13 +183,14 @@ describe('sector areas', () => {
     expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
   });
 
-  it('lets a person edit the list through the settings tool', () => {
+  it.each([
+    ['add', () => addArea('Payments'), 'Payments', true],
+    ['rename', () => renameArea('Visibility', 'Insight'), 'Insight', true],
+    ['remove', () => removeArea('Visibility'), 'Visibility', false],
+  ])('lets a person %s an area through the settings tool', (_, change, name, there) => {
     writeFileSync(cfg, '{"other":1}');
-    addArea('Billing');
-    renameArea('Billing', 'Payments');
-    removeArea('Visibility');
-    expect(effectiveAreas()).toContain('Payments');
-    expect(effectiveAreas()).not.toContain('Visibility');
+    change();
+    expect(effectiveAreas().includes(name)).toBe(there);
     expect(read().other).toBe(1);
   });
 
@@ -205,22 +207,23 @@ describe('sector areas', () => {
     expect(readFileSync(cfg, 'utf8')).toBe(before);
   });
 
-  it('CLI: areas add / list / remove / rename', async () => {
+  it.each([
+    ['add', ['Billing'], 'Billing', true],
+    ['rename', ['Deployment', 'Payments'], 'Payments', true],
+    ['remove', ['Visibility'], 'Visibility', false],
+  ])('CLI: areas %s is what areas list then shows', async (verb, args, name, there) => {
     const out: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')));
-    const run = async (...args: string[]): Promise<void> => {
+    const run = async (...words: string[]): Promise<void> => {
       const p = new Command().exitOverride();
       registerSector(p);
-      await p.parseAsync(['sector', 'areas', ...args], { from: 'user' });
+      await p.parseAsync(['sector', 'areas', ...words], { from: 'user' });
     };
-    await run('add', 'Billing');
-    await run('rename', 'Billing', 'Payments');
-    await run('remove', 'Visibility');
+    await run(verb, ...args);
     out.length = 0;
     await run('list');
     const text = out.join('\n');
-    expect(text).toContain('Payments');
-    expect(text).not.toContain('Visibility');
+    expect(text.includes(name)).toBe(there);
     expect(text).toMatch(/customi[sz]ed/);
   });
 });
