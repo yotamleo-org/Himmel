@@ -3514,10 +3514,10 @@ so the operator can make an instance that carries a himmel off switch and pick
 it in the T3 UI. The T3 tools also let an agent pick the instance of a new or
 existing thread, and a T3 thread title ending in `-chief` or `-console` is the
 name `scripts/lib/session-name.sh` trusts as a chief. T3 also gives every
-session its own pull-request tools, which skip himmel's shell-route gates. Five
+session its own pull-request tools, which skip himmel's shell-route gates. Six
 rules, each a deny (exit 2): instances (with its own-settings, harness-registry
-and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
-and `bad-tool-call`:
+and narrowing parts), messages to old threads, chief titles,
+`non-fresh-bound-interval`, `t3-pr-route` and `bad-tool-call`:
 
 - **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
@@ -3588,6 +3588,22 @@ and `bad-tool-call`:
   `block-himmel-config-writes.sh` refuses agent writes to that file.
   `scripts/t3/provider-instances.sh` prints the profile ids an operator who
   narrows would add (`docs/internals/t3-provider-instances.md`).
+- **Messages to old threads (`old-thread-*`).** `t3_thread_send` and
+  `t3_thread_send_attachments`, with any `mode` or none, are denied when the thread
+  is archived or deleted (`old-thread-archived`); when it has more than 20 waiting
+  messages and `mode` is not `steer` (`old-thread-queue-full`); when it belongs to an
+  earlier epoch and is not working (`old-thread-epoch`); or when it is not working,
+  its last turn ended more than 60 minutes ago and it holds no role
+  (`old-thread-dormant`). The epoch and the chief come from `chief-target.json`. A
+  role is held by the chief and by a top-level thread whose title begins with the
+  present epoch, such as `E18 Docs`; of two with the same words before the colon the
+  later one holds it. The sender's own helpers and the threads above it are never old.
+  The deny names the thread to write to instead. A line `REASON: <why>` with at least
+  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  and each message let through by a reason is one line of kind `old-thread` in
+  `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
+  be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
+  schedules are not judged.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3620,6 +3636,10 @@ directly on the file stays refused. Claude Code's session registry,
 onto the directory itself, is refused too. Only the registry under the Claude
 home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
 under `~/.t3/worktrees/` stay ordinary worktrees.
+
+Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
+a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
+`HIMMEL_GUARD_REFUSALS_LOG` names. A line that cannot be written changes no answer.
 
 A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
@@ -5916,8 +5936,9 @@ or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
-it, and an empty one older than 2 minutes (a hook killed mid-send) is
-reclaimed. Fail-open, always exits 0; the
+it. While sending, the sentinel holds the sender's process id; a claim whose
+sender is gone is taken over by the next call; an unconfirmed one, or a take-over
+that was itself cut off, waits 2 minutes. Fail-open, always exits 0; the
 clean path is a bash regex on stdin and forks nothing.
 
 Spec: `scripts/hooks/test-detect-token-in-output.sh` (fixture tokens are built

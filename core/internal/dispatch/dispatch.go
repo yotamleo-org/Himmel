@@ -55,11 +55,30 @@ var mustRunMembers = map[string]bool{
 var neverSkip = map[string]bool{chain.ReadinessGuard: true, "guard-chief-kill.sh": true}
 
 var blockingEvents = map[string]bool{
-	"PreToolUse": true, "PermissionRequest": true, "UserPromptSubmit": true,
+	"PreToolUse": true, "PermissionRequest": true, "UserPromptSubmit": true, "PreCompact": true,
 	"pre-commit": true, "commit-msg": true, "pre-push": true,
 }
 
 func IsBlocking(event string) bool { return blockingEvents[event] }
+
+// timedEvents is the wrapper's pinned_events. An index on one of them runs only
+// when the program is told its time left, so that a program too old to compare
+// the pin file can't answer there. It is not the list of blocking events.
+const timedEvents = "PreToolUse PermissionRequest UserPromptSubmit"
+
+func NeedsTimeLeft(event string) bool {
+	return slices.Contains(strings.Fields(timedEvents), event)
+}
+
+// EndsBefore is how long before the caller's time is over the checks are gone.
+const EndsBefore = 500 * time.Millisecond
+
+func (o Options) withinLeft(deadline time.Time) time.Time {
+	if o.Left == 0 {
+		return deadline
+	}
+	return minTime(deadline, o.Start.Add(o.Left-EndsBefore))
+}
 
 type Options struct {
 	Harness       string
@@ -68,7 +87,9 @@ type Options struct {
 	Chain         []string
 	Lifecycle     bool
 	IndexPath     string
+	ReportPath    string
 	EntryTimeoutS int
+	Left          time.Duration // what the caller has left; 0 when it did not say
 	Config        config.LoadOptions
 	StateDir      string
 	CorePath      string
@@ -97,6 +118,7 @@ type member struct {
 	mustRun   bool
 	mode      string
 	window    time.Duration
+	lone      bool
 	index     IndexMember
 }
 
@@ -110,6 +132,7 @@ type run struct {
 	envNames  map[string]bool
 	bash      string
 	checker   *integrity.Checker
+	record    *integrity.SessionRecord
 	checkerMu sync.Mutex
 	resolver  *config.Resolver
 	scope     scope
@@ -158,6 +181,7 @@ func envValue(env []string, name string) string {
 func entryDeadlines(o Options) (fast, declared time.Time) {
 	fast = o.Start.Add(envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS", defaultEntryTimeout) -
 		envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS", defaultEntryMargin))
+	fast = o.withinLeft(fast)
 	if o.EntryTimeoutS <= 0 {
 		return fast, time.Time{}
 	}
@@ -252,16 +276,13 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 		return Decision{}, fmt.Errorf("conflicting event identity %s", o.Event)
 	}
 	r.event = canonical
+	if payload, err = h.translate(payload); err != nil {
+		return r.failClosed("himmel: " + err.Error()), nil
+	}
 	if r.call, err = h.Normalize(payload, o.Event, canonical); err != nil {
 		return r.failClosed("himmel: refusing a malformed " + event + " payload (" + err.Error() + "); no guard can evaluate it"), nil
 	}
-	if event == "PreToolUse" && r.call.Tool == "Bash" && r.call.Command != "" {
-		if unrolled, ok := chain.Unroll(r.call.Command, r.envNames); ok {
-			if c, err := r.call.withCommand(unrolled); err == nil {
-				r.call = c
-			}
-		}
-	}
+	r.unroll()
 	if r.call.Cwd != "" && !filepath.IsAbs(r.call.Cwd) {
 		return r.failClosed("himmel: cwd must be absolute"), nil
 	}
@@ -292,6 +313,17 @@ func Dispatch(o Options, payload []byte) (Decision, error) {
 		d.Event.Interrupted, _ = r.call.Input["is_interrupt"].(bool)
 	}
 	return d, nil
+}
+
+func (r *run) unroll() {
+	if r.opts.Event != "PreToolUse" || r.call.Tool != "Bash" || r.call.Command == "" {
+		return
+	}
+	if unrolled, ok := chain.Unroll(r.call.Command, r.envNames); ok {
+		if c, err := r.call.withCommand(unrolled); err == nil {
+			r.call = c
+		}
+	}
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -550,9 +582,7 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 	}
 	base := filepath.Base(script)
 	out := member{script: script, base: base, tier: config.TierHard, mustRun: mustRunMembers[base], mode: config.ModeEnforce, index: im}
-	if im.TimeoutS > 0 {
-		out.window = time.Duration(im.TimeoutS) * time.Second
-	}
+	out.window = im.window()
 	g, ok := r.resolver.GuardByScript(base)
 	if indexed {
 		if g, ok = r.resolver.GuardByID(im.Guard); !ok {
@@ -571,7 +601,7 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 		}
 	}
 	if ok {
-		if g.TimeoutS > 0 && im.TimeoutS == 0 {
+		if g.TimeoutS > 0 && im.window() == 0 {
 			out.window = time.Duration(g.TimeoutS) * time.Second
 		}
 		if indexed {
@@ -590,7 +620,9 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 		}
 		out.guard, out.legacyKey, out.tier, out.role = g.ID, g.LegacyKey, g.Tier, g.Role
 		out.mustRun = out.mustRun || g.MustRun
-		out.mode = r.resolver.Guard(g.ID).Value
+		if config.ReadsOwnMode(g.Script) {
+			out.mode = r.resolver.Guard(g.ID).Value
+		}
 	}
 	if out.guard == "" {
 		out.guard = strings.TrimSuffix(base, filepath.Ext(base))
@@ -612,9 +644,10 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 			}
 			// The registry's timeoutS is the hook entry's budget. A chain
 			// member without its own timeout keeps the per-member window.
-			if im.TimeoutS == 0 && (!indexed || len(g.Members) > 1) {
+			if im.window() == 0 && (!indexed || len(g.Members) > 1) {
 				m.window = 0
 			}
+			m.lone = indexed && len(g.Members) == 1 && m.base != chain.ReadinessGuard
 			if indexed {
 				row, _ := r.resolver.GuardByID(im.Guard)
 				if !row.Wired(g.ID) {
@@ -630,7 +663,7 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 			if r.scope.state == unbound && m.tier != config.TierHard {
 				continue
 			}
-			if m.mode == config.ModeOff || !r.resolver.ModuleOn(m.index.Module) || (r.inertOnly && !neverSkip[m.base]) {
+			if m.mode == config.ModeOff || (m.tier == config.TierWorkflow && !r.resolver.ModuleOn(m.index.Module)) || (r.inertOnly && !neverSkip[m.base]) {
 				continue
 			}
 			st, err := os.Stat(m.script)
@@ -661,8 +694,8 @@ func (m member) cannotRun(why string, crashOrStarve bool) (deny bool, text strin
 	if m.tier != config.TierWorkflow {
 		return true, text + "; a hard guard that cannot run denies"
 	}
-	if m.mustRun && m.mode == config.ModeEnforce && crashOrStarve {
-		return true, text + "; a must-run guard in enforce denies"
+	if m.mustRun && crashOrStarve {
+		return true, text + "; a must-run guard that cannot run denies"
 	}
 	return false, text + "; a workflow guard that cannot run warns"
 }
@@ -682,6 +715,9 @@ func (r *run) runGroup(g Group, members []member) (res groupResult) {
 		budget = time.Duration(g.BudgetMS) * time.Millisecond
 	}
 	groupDeadline := time.Now().Add(budget)
+	if len(members) == 1 && members[0].lone && g.BudgetMS == 0 {
+		groupDeadline = r.entryDeadline()
+	}
 	for i := range members {
 		m := members[i]
 		res.logs = append(res.logs, telemetry.Member{Name: m.base, Outcome: "s", Reason: "trigger"})
@@ -768,10 +804,16 @@ func (r *run) hostSlow(res *groupResult) bool {
 
 func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Duration {
 	window := m.window
-	if window == 0 {
+	now := time.Now()
+	if m.index.TimeoutMS > 0 {
+		return min(window, r.entryDeadline().Sub(now))
+	}
+	switch {
+	case window == 0 && m.lone:
+		window = r.entryDeadline().Sub(now)
+	case window == 0:
 		window = memberWindow(r.opts.Env, len(r.call.Member))
 	}
-	now := time.Now()
 	if m.mustRun && r.declared && r.hostSlow(res) {
 		r.deadlineMu.Lock()
 		r.deadline = r.declaredDeadline
@@ -782,7 +824,7 @@ func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Du
 	if m.mustRun {
 		return min(max(window, minMemberTimeout), entry)
 	}
-	return min(max(minMemberTimeout, window), groupDeadline.Sub(now), entry)
+	return min(max(minMemberTimeout, min(window, groupDeadline.Sub(now))), entry)
 }
 
 func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (stop bool) {
@@ -791,7 +833,7 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		return r.memberIntegrityFailure(m, v, res)
 	}
 	bound := r.bound(m, groupDeadline, res)
-	if bound < minMemberTimeout {
+	if bound <= 0 || bound < minMemberTimeout && m.index.TimeoutMS == 0 {
 		return res.fail(m.cannotRun("was left no safe window before the entry deadline", true))
 	}
 	res.logs[len(res.logs)-1].Budget = bound.Milliseconds()
@@ -845,11 +887,11 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		}
 		return res.fail(m.cannotRun(why, m.mustRun || m.tier != config.TierWorkflow))
 	case chain.Crash:
-		return res.fail(m.cannotRun("crashed ("+out.Reason+") instead of deciding", true))
+		return res.fail(true, "himmel: "+m.base+" crashed ("+out.Reason+") instead of deciding; denied")
 	case chain.Timeout:
 		return res.fail(m.cannotRun(fmt.Sprintf("did not evaluate this call within its %dms window (%s)", bound.Milliseconds(), out.Reason), true))
 	default:
-		return res.fail(m.cannotRun("could not be started under "+r.bash+" ("+out.Reason+")", true))
+		return res.fail(true, "himmel: "+m.base+" could not be started under "+r.bash+" ("+out.Reason+"); denied")
 	}
 }
 

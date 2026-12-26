@@ -75,7 +75,7 @@ function redact(text) {
     .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
     .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, "$1***")
     .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, "$1***")
-    .replace(/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}/g, "***");
+    .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|gh[pos]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|github_pat_(?=[A-Za-z0-9]{20})|xox[abp]-|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]))[-_A-Za-z0-9]{12,}/g, "***");
 }
 
 function scan(settings, repoRoot, opts) {

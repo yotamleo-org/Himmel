@@ -22,7 +22,8 @@ t3m_id_wellformed() {
 }
 
 _t3m_py_src='
-import json, re, sqlite3, sys
+import json, os, re, sqlite3, sys
+from datetime import datetime, timezone
 from urllib.parse import quote
 mode, db, key = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4] if len(sys.argv) > 4 else ""
@@ -32,6 +33,107 @@ def emit(v):
         sys.exit(4)
     sys.stdout.write(str(v))
     sys.exit(0)
+THREADS = "orchestration_v2_projection_threads"
+RUNS = "orchestration_v2_projection_runs"
+NO_ROLE = {"lead", "builder", "the", "for", "of", "and"}
+def role_words(title):
+    head = re.sub(r"[^\w\s]", "", title.split(":")[0].lower())
+    return frozenset(w for w in head.split() if w not in NO_ROLE and not re.fullmatch(r"e[0-9]+", w))
+def title_epoch(title):
+    m = re.match(r"E([0-9]{1,3})[ :]", title)
+    return int(m.group(1)) if m else None
+def send_rule(con, key):
+    call = json.load(sys.stdin)
+    args = call["tool_input"]
+    if args.get("threadId") != key:
+        return None
+    def thread(tid):
+        row = con.execute(
+            "SELECT thread_id, project_id, title, created_at, archived_at, deleted_at, json_extract(payload_json, ?), json_extract(payload_json, ?) FROM " + THREADS + " WHERE thread_id = ?",
+            ("$.lineage.parentThreadId", "$.lineage.rootThreadId", tid)).fetchone()
+        return row and dict(zip(("id", "project", "title", "created", "archived", "deleted", "parent", "root"), row))
+    def above(tid):
+        out = []
+        while tid and tid not in out and len(out) < 21:
+            out.append(tid)
+            tid = (thread(tid) or {}).get("parent")
+        return out[1:]
+    me = thread(key)
+    def count(*states):
+        marks = ", ".join("?" * len(states))
+        return con.execute("SELECT count(*) FROM " + RUNS + " WHERE thread_id = ? AND status IN (" + marks + ")", (key, *states)).fetchone()[0]
+    waiting = count("queued")
+    working = count("preparing", "starting", "running", "waiting")
+    last = con.execute(
+        "SELECT coalesce(completed_at, requested_at) FROM " + RUNS + " WHERE thread_id = ? AND status <> ? AND NOT (status = ? AND json_extract(payload_json, ?) IS NULL) ORDER BY ordinal DESC LIMIT 1",
+        (key, "queued", "cancelled", "$.startedAt")).fetchone()
+    then = datetime.fromisoformat((last[0] if last else me["created"]).replace("Z", "+00:00"))
+    silent = int((datetime.now(timezone.utc) - then).total_seconds() // 60)
+    now, chief = None, None
+    try:
+        with open(os.environ["HOME"] + "/.himmel/state/cp/chief-target.json") as fh:
+            entries = json.load(fh)["chiefs"]
+        for name, e in entries.items():
+            m = re.fullmatch(r"chief-epoch([0-9]+)", name)
+            if m and e.get("state") == "active" and e.get("mode") == "t3" and (now is None or int(m.group(1)) > now):
+                held = thread(e.get("threadId"))
+                if held and held["project"] == me["project"]:
+                    now, chief = int(m.group(1)), held
+    except Exception:
+        now, chief = None, None
+    root = thread(me["root"]) or me
+    epoch = title_epoch(root["title"])
+    leads = {}
+    def read_leads():
+        rows = con.execute(
+            "SELECT thread_id, title, created_at FROM " + THREADS + " WHERE project_id = ? AND archived_at IS NULL AND deleted_at IS NULL AND json_extract(payload_json, ?) IS NULL ORDER BY created_at",
+            (me["project"], "$.lineage.parentThreadId"))
+        for tid, title, created in rows:
+            if title_epoch(title) == now and role_words(title):
+                leads[role_words(title)] = {"id": tid, "title": title}
+    rule = None
+    if me["archived"] or me["deleted"]:
+        rule = "archived"
+    elif waiting > 20 and args.get("mode") != "steer":
+        rule = "queue-full"
+    elif working or now is None or key == chief["id"]:
+        return None
+    found = con.execute(
+        "SELECT t.thread_id FROM orchestration_v2_projection_provider_threads p JOIN " + THREADS + " t ON t.active_provider_thread_id = p.provider_thread_id WHERE json_extract(p.payload_json, ?) = ?",
+        ("$.nativeThreadRef.nativeId", call.get("session_id"))).fetchone()
+    sender = found and found[0]
+    if rule is None and (not sender or key == sender or sender in above(key) or key in above(sender)):
+        return None
+    if rule is None and epoch is not None and epoch < now:
+        rule = "epoch"
+    elif rule is None:
+        read_leads()
+        dormant = silent > 60
+        if not dormant or key in [h["id"] for h in leads.values()]:
+            return None
+        rule = "dormant"
+    to = None
+    if now is not None:
+        if not leads:
+            read_leads()
+        own = role_words(root["title"])
+        holders = {h["id"]: h for h in leads.values()}
+        holders[chief["id"]] = {"id": chief["id"], "title": chief["title"]}
+        fits = sorted((-len(own & words), len(words), h["id"]) for words, h in leads.items() if own & words)
+        to = holders[chief["id"]]
+        if fits and (len(fits) == 1 or fits[0][:2] != fits[1][:2]):
+            to = holders[fits[0][2]]
+        to = next((holders[tid] for tid in above(key) if tid in holders), to)
+        if to["id"] == sender:
+            to = None
+    reason, fenced = None, False
+    for line in (args.get("message") or "").split("\n"):
+        if re.match(r" {0,3}(```|~~~)", line):
+            fenced = not fenced
+        elif not fenced and line.startswith("REASON:") and len(line[7:].strip()) >= 10:
+            reason = line[7:].strip()
+            break
+    return {"rule": rule, "title": me["title"], "epoch": epoch, "now": now, "silent_minutes": silent, "waiting": waiting, "to": to, "reason": reason}
 try:
     con = sqlite3.connect("file:" + quote(db) + "?mode=ro", uri=True, timeout=2.0)
     try:
@@ -40,6 +142,21 @@ try:
             if row is None:
                 sys.exit(3)
             emit(row[0])
+        elif mode == "send":
+            row = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (key,)).fetchone()
+            if row is None:
+                sys.exit(3)
+            if row[0] is None or str(row[0]) == "":
+                sys.exit(4)
+            sys.stdout.write(str(row[0]))
+            sys.stdout.flush()
+            try:
+                found = None if "\n" in str(row[0]) else send_rule(con, key)
+            except Exception:
+                found = None
+            if found:
+                sys.stdout.write("\n" + json.dumps(found))
+            sys.exit(0)
         elif mode == "field":
             row = con.execute("SELECT json_extract(payload_json, ?) FROM orchestration_v2_projection_threads WHERE thread_id = ?", (extra, key)).fetchone()
             if row is None:
@@ -100,6 +217,7 @@ _t3m_query() {
 }
 
 t3m_thread_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query thread "$1"; }
+t3m_send_lookup() { t3m_id_wellformed "$1" || return 1; _t3m_query send "$1"; }
 t3m_schedule_instance() {
     local out rc id first="" vr
     t3m_id_wellformed "$1" || return 1

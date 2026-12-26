@@ -135,6 +135,8 @@ No machine check proves that behaviour is unchanged. So a change whose driver sa
 
 The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py` and `mutate-resolve.awk`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
 
+One run uses one `main` commit, fixed by the Before side. Give the After side that commit with `--main-commit <sha>` (the 40 hex after `main@` in the Before side's `side.json`). The commit must be on `origin/main`, and the recorder files must be the same there, at the `main` tip and on disk. `compose.mjs` then builds although `main` has moved on. Halves that name different commits are refused, and so is a `--boat-record` whose command ran at another commit than the halves name.
+
 ## Leak layers
 
 No API key, token, credential or private identity may reach the evidence host, a PR comment or a terminal. Seven layers enforce this, and each fails closed:
