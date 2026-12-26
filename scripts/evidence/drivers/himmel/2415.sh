@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # evidence: an install without our vault is asked for the private folder and plans its phi-roots entry (https://docs.python.org/3/library/pty.html)
+# verify: fix
 # mutate: scripts/himmelctl/bin.js::if (disarmCadence || phi.phiVaultPath) luna =
 # not-shown: a wet run writing phi-roots; the run here is a dry run in a made-up home (https://docs.python.org/3/library/pty.html)
 set -u
-export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$PWD"
-w="$(mktemp -d "${HOME:?}/ev-2415.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+w="$(mktemp -d "${TMPDIR:?}/ev-2415.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/proj" "$w/fx/scripts" "$w/private" || fail "fixture folders"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/fx/scripts/adopt.sh"
 printf '[["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "%s"],["salus marker", "no"]]' "$w/private" > "$w/rules.json"
 
-(cd "$w/proj" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" USERPROFILE="$w/home" \
+(cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
     HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" HIMMELCTL_CACHE_DIR="$w/cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$w/luna.json" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
     CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
-    python3 "$repo/scripts/himmelctl/test/pty-drive.py" "$w/transcript" "$w/rules.json" -- \
+    bash -c '
+export HIMMEL_SECRETS_KEYRING=off
+exec "$@"
+' _ python3 "$repo/scripts/himmelctl/test/pty-drive.py" "$w/transcript" "$w/rules.json" -- \
     node "$repo/scripts/himmelctl/bin.js" install --dry-run >/dev/null 2>&1)
 rc=$?
 echo "dry run without our vault: exit $rc"

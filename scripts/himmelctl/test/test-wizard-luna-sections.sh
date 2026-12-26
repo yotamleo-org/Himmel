@@ -2666,10 +2666,16 @@ echo "ok: case2436d an interactive install --dry-run leaves the profile cache ab
 
 glmPV30="$work/glm-pv30"; mkdir -p "$glmPV30"
 vaultPV30="$(winpath "$work/personal-vault-pv30")"; mkdir -p "$work/personal-vault-pv30"
+mkdir -p "$work/home-pv30-31"
+pv_fixture_env=(env -i PATH="$pathPV1" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}}"
+  HOME="$(winpath "$work/home-pv30-31")" USERPROFILE="$(winpath "$work/home-pv30-31")"
+  TMPDIR="$(winpath "$work")" TEMP="$(winpath "$work")" TMP="$(winpath "$work")"
+  HIMMELCTL_BASH=bash HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")"
+  HIMMEL_CONFIG_AUDIT_ENV_FILE="$(winpath "$work/no-dotenv-pv30-31")"
+  HIMMEL_PROVENANCE_DIR="$(winpath "$work/provenance-pv30-31")" HIMMEL_SECRETS_KEYRING=off)
 printf '%s' '[["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$vaultPV30"'"],["\\.salus marker", "no"]]' > "$work/rules-pv30.json"
 set +e
-PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV30")" HIMMELCTL_INTERACTIVE=1 \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
+"${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV30")" HIMMELCTL_INTERACTIVE=1 \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv30")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-pv30.json")" \
   python3 "$repo_root/scripts/himmelctl/test/pty-drive.py" "$work/transcript-pv30" "$work/rules-pv30.json" -- "$node_bin" "$wizard" install --dry-run >/dev/null 2>&1; rcPV30=$?
 set -e
@@ -2680,8 +2686,7 @@ echo "ok: PV30 an install without our vault is asked about the private folder"
 
 glmPV31="$work/glm-pv31"; mkdir -p "$glmPV31"
 configPV31="$(winpath "$work/config-pv31.json")"
-"$node_bin" -e "
-process.env.HIMMEL_LUNA_CONFIG_PATH = '$configPV31';
+"${pv_fixture_env[@]}" HIMMEL_LUNA_CONFIG_PATH="$configPV31" "$node_bin" -e "
 const lc = require('$luna_config_lib_w');
 const d = lc.defaultConfig();
 d.luna.phi.declared = true;
@@ -2698,8 +2703,7 @@ cat > "$profilePV31" <<JSON
 }
 JSON
 set +e
-outPV31=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV31")" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
+outPV31=$("${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV31")" HIMMELCTL_INTERACTIVE=0 \
   HIMMEL_LUNA_CONFIG_PATH="$configPV31" \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv31")" \
   HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" \

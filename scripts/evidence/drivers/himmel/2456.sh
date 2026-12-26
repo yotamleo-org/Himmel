@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # evidence: an install whose adopt step fails leaves no install record, and a successful one writes it (https://nodejs.org/api/fs.html)
+# verify: fix
 # mutate: scripts/himmelctl/bin.js::if (rc === 0 && !args.dryRun) writeCache(answers);
 # not-shown: the real adopt.sh and a real machine; adopt is a stand-in in a made-up home (https://nodejs.org/api/fs.html)
 set -u
-export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$PWD"
-w="$(mktemp -d "${HOME:?}/ev-2456.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+w="$(mktemp -d "${TMPDIR:?}/ev-2456.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/proj" "$w/fx/scripts" || fail "fixture folders"
 cat > "$w/profile.json" <<'JSON'
@@ -20,11 +20,15 @@ JSON
 
 install() {
     printf '#!/usr/bin/env bash\nexit %s\n' "$1" > "$w/fx/scripts/adopt.sh"
-    (cd "$w/proj" && env -u CLAUDE_CONFIG_DIR HOME="$w/home" USERPROFILE="$w/home" \
+    (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" \
         HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" \
+        HIMMEL_LUNA_CONFIG_PATH="$w/luna.json" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
         CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
-        node "$repo/scripts/himmelctl/bin.js" install --from-profile "$w/profile.json" </dev/null >"$w/out-$1" 2>&1)
+        bash -c '
+export HIMMEL_SECRETS_KEYRING=off
+exec "$@"
+' _ node "$repo/scripts/himmelctl/bin.js" install --from-profile "$w/profile.json" </dev/null >"$w/out-$1" 2>&1)
 }
 
 install 1
