@@ -4,6 +4,7 @@
 # Three suites run it: this file alone has every row but the paid100 groups; its -paid100-a and -paid100-b files ask for those.
 # shellcheck disable=SC2012,SC2015,SC2016
 set -uo pipefail
+umask 022
 case "${1:-}" in
     "") groups="" ;;
     paid100-a) groups="yeses answers" ;;
@@ -1287,7 +1288,7 @@ ROWS
     check "b8: set C, one below that: it starts" rc_is 0
 
     local bad
-    for bad in missing '{"plan_C":{"share":2,"active":25}}' '{"plan_C":{"share":0.75}}' 'not json'; do
+    for bad in missing '{"plan_A":{"share":1,"active":25}}'; do
         i=$((i + 1))
         paid100_case "b8-default-$i" C
         if [ "$bad" = missing ]; then rm "$CASE/boat-limits.json"; else echo "$bad" >"$CASE/boat-limits.json"; fi
@@ -1302,6 +1303,32 @@ ROWS
         own_pool own
         check "b8: own limits $bad: below both, it starts" rc_is 0
     done
+
+    paid100_case b8-bad C
+    while IFS='|' read -r row bad; do
+        echo "$bad" >"$CASE/boat-limits.json"
+        own_pool own
+        check "b8: own limits, $row: exit 2" rc_is 2
+        check "b8: own limits, $row: the file is named" said "own-limits: $CASE/boat-limits.json cannot be used for plan_C"
+    done <<'ROWS'
+not JSON|not json
+an empty file|
+not an object|[]
+a share above one|{"plan_C":{"share":2,"active":25}}
+a share of zero|{"plan_C":{"share":0,"active":25}}
+a share as a word|{"plan_C":{"share":"0.5","active":25}}
+a window share below zero|{"plan_C":{"share":0.75,"day_share":-1,"active":25}}
+an empty window share|{"plan_C":{"share":0.75,"hour_share":null,"active":25}}
+no machine count|{"plan_C":{"share":0.75}}
+half a machine|{"plan_C":{"share":0.75,"active":2.5}}
+no machines|{"plan_C":{"share":0.75,"active":0}}
+ROWS
+    own_limits
+    chmod g+w "$CASE/boat-limits.json"
+    own_pool own
+    check "b8: own limits others may write: exit 2" rc_is 2
+    check "b8: own limits others may write: the file is named" said "own-limits: $CASE/boat-limits.json or its folder is not yours alone"
+    check "b8: unusable own limits: no start" not_called new
 
     paid100_case b8-other
     fake '.activeSandboxes = 6'

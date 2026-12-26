@@ -3,6 +3,9 @@
 # Callers set BOAT_GATES_DIR, BOAT_ACCOUNT and BOAT_NOW (epoch seconds).
 # Return codes: 0 yes, 1 no or no record, 2 refused (equal dates, malformed input).
 
+# shellcheck source=../../../lib/lane-grants.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/lane-grants.sh" || return 1
+
 BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY BOAT_API_KEY_SUCCESSOR"
 BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
 
@@ -62,18 +65,27 @@ boat_plan_fits() {
 }
 
 boat_plan_limits() {
-    local key file
+    local key file entry=""
     case "$1:${2:-}" in
         trial:) key="$1" ;;
         paid20:?* | paid100:?*) key="$2" ;;
-        *) return 1 ;;
+        *) echo "own-limits: no plan key"; return 1 ;;
     esac
     file="$(dirname "$BOAT_STATE")/boat-limits.json"
-    jq -ces --arg k "$key" 'def part: type == "number" and . > 0 and . <= 1;
-        select(length == 1) | .[0][$k]
-        | select((.share | part) and (.active | type == "number" and . >= 1 and . == floor)
-            and all(.minute_share, .hour_share, .day_share; . == null or part))' "$file" 2>/dev/null ||
-        { echo "boat: no usable own limits for $key in $file; using the careful default" >&2; echo '{"share":0.5,"active":1}'; }
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        lane_config_trusted "$file" || { echo "own-limits: $file or its folder is not yours alone, is a link or cannot be read"; return 1; }
+        entry="$(jq -cs --arg k "$key" 'def part: type == "number" and . > 0 and . <= 1;
+            if length == 1 and (.[0] | type) == "object" then .[0] else error("not one object") end
+            | if has($k) then .[$k]
+                | if (.share | part) and (.active | type == "number" and . >= 1 and . == floor)
+                      and all(("minute_share", "hour_share", "day_share") as $f | select(has($f)) | .[$f]; part)
+                  then . else error("bad entry") end
+              else empty end' "$file" 2>/dev/null)" || { echo "own-limits: $file cannot be used for $key"; return 1; }
+    fi
+    [ -z "$entry" ] || { printf '%s\n' "$entry"; return 0; }
+    [ "$1" = paid100 ] || { echo "own-limits: $file has no entry for $key"; return 1; }
+    echo "boat: no own limits for $key in $file; using the careful default" >&2
+    echo '{"share":0.5,"active":1}'
 }
 
 boat_gate_records() {

@@ -3,6 +3,7 @@
 # Usage (inside netns.sh): driver-cases.sh <case-dir> <case-name>
 # shellcheck disable=SC2329,SC1091
 set -u
+umask 022
 CASE="$1" NAME="$2"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BOAT="$HERE/.."
@@ -533,7 +534,13 @@ admission)
     export BOAT_NOW=$((T0 + 120)); adm "." "$BOAT_NOW"; ok "window-minute-boundary-trial" rc_is 0
     export BOAT_NOW=$T0
     boat_start_record a6 60
-    refuses '.starts.minute.used = 3' remote-window-minute ;;
+    refuses '.starts.minute.used = 3' remote-window-minute
+    echo '{}' >"$CASE/boat-limits.json"
+    adm; ok "a trial with no entry is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial"
+    boat_admission paid20 "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?
+    ok "a smaller paid plan with no entry is refused"test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for plan_mid"
+    rm "$CASE/boat-limits.json"
+    adm; ok "a trial with no settings file is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial" ;;
 admission-budgets)
     boat enroll
     lib

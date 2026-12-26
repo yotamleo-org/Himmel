@@ -5,6 +5,7 @@
 # not-shown: a real boat.dev account on a paid plan; nothing was started or bought there (https://docs.boat.dev/billing.md)
 # not-shown: the single run, the limits, the lock and cleaning up, which the two boat suites cover (https://github.com/yotamleo-org/Himmel)
 set -u
+umask 022
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -3,6 +3,7 @@
 # Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
 # shellcheck disable=SC2016
 set -uo pipefail
+umask 022
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"

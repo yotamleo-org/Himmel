@@ -828,6 +828,7 @@ inventory_of() {
 
 golden() {
     local url reason id stop deadline rc
+    [ "$PLAN" != paid100 ] || boat_plan_limits paid100 "$(boat_limits_key paid100)" >/dev/null
     new_entry create golden "" 3600
     G="$NEW"
     dispatch "$G" || return
@@ -1015,7 +1016,7 @@ blocked_by_earlier_runs() {
 }
 
 cmd_run() {
-    local plan="" waves="" billed=0 guard=0 model=0 missing cap rc k n opt="" fd first=1 jobs
+    local plan="" waves="" billed=0 guard=0 model=0 missing cap rc k n opt="" fd first=1 jobs most
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --plan) plan="${2:-}"; shift 2 || die 2 "missing option value" ;;
@@ -1068,7 +1069,7 @@ cmd_run() {
     log_event start "$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" '{run_id: $r, plan: $p}')"
     golden || die $? "the golden sandbox failed"
     for n in ${waves//,/ }; do
-        [ "$first" = 1 ] || wait_minute $(($(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" | jq --argjson l "$LIMITS" '$l.starts.minute.limit * (.minute_share // .share) | floor' || echo 0) - n)) || die 4 "no room in the minute window"
+        [ "$first" = 1 ] || { most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" 2>/dev/null)" || die 4 "$most"; wait_minute $(($(jq --argjson l "$LIMITS" '$l.starts.minute.limit * (.minute_share // .share) | floor' <<<"$most" || echo 0) - n)) || die 4 "no room in the minute window"; }
         jobs=()
         for ((k = 1; k <= n; k++)); do
             fork_job "w$n-$k" || die $? "fork failed"

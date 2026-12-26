@@ -224,7 +224,7 @@ boat_grant() {
     [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
     if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
     reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
-    caps="$(boat_plan_limits paid100 "$(jq -r .plan_key <<<"$money")")" || { echo missing-counter; return 4; }
+    caps="$(boat_plan_limits paid100 "$(jq -r .plan_key <<<"$money")" 2>/dev/null)" || { echo "$caps"; return 4; }
     wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }
     open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
     for field in planIncluded.periodEnd subscriptionCurrentPeriodEnd; do
@@ -271,7 +271,7 @@ boat_reservation() {
 
 boat_admission() {
     local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow
-    allow="$(boat_plan_limits "$plan" "$(boat_limits_key "$plan")")" || return 2
+    allow="$(boat_plan_limits "$plan" "$(boat_limits_key "$plan")" 2>/dev/null)" || { printf '%s\n' "$allow"; return 4; }
     reason="$(jq -rn --arg plan "$plan" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
         --argjson o "$override" --argjson b "$budgets" --slurpfile s "$BOAT_STATE/starts.jsonl" \
         --slurpfile e0 <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]') \
