@@ -33,6 +33,10 @@ known totals produce an incomplete result. A concurrent edit can require
 a second pass. Binary files, ticket trackers, deleted discussions and
 older merged conversations are outside this check.
 
+A detail that one commit of an open pull request adds to a file and a later
+commit removes is not found, although the commit stays public: only the
+net changed files and the commit messages are read.
+
 The staged leak check already has a station denylist for exact strings.
 It skips a missing list and runs before commit. No push check sees all
 of these sources. Running the network scan there would delay every push.

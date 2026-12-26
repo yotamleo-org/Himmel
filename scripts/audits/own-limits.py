@@ -197,9 +197,13 @@ def reported():
     try:
         if PREVIOUS.with_suffix(".unsent").exists():
             return set()
-        return {tuple(hit) for hit in json.loads(PREVIOUS.read_text())["report"]["reported"]}
+        return set(json.loads(PREVIOUS.read_text())["report"]["reported"])
     except ERRORS:
         return set()
+
+
+def key(hit):
+    return hashlib.sha256(json.dumps([hit[0], hit[1], hit[3]]).encode()).hexdigest()
 
 
 def main():
@@ -212,10 +216,10 @@ def main():
         return 2
     scan.run()
     old = reported()
-    known = {(where, line, content) for where, line, _, content in old}
-    new = [hit for hit in scan.hits if (hit[0], hit[1], hit[3]) not in known]
+    new = [hit for hit in scan.hits if key(hit) not in old]
     print(json.dumps({"count": len(new), "complete": not scan.missing, "unread": scan.missing,
-                      "locations": sorted(scan.hits), "reported": sorted(old if scan.missing else scan.hits)}))
+                      "locations": sorted(scan.hits),
+                      "reported": sorted(old if scan.missing else {key(hit) for hit in scan.hits})}))
     return 2 if scan.missing else int(bool(new))
 
 

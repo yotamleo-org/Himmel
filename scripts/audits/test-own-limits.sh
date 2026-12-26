@@ -8,8 +8,8 @@ export SHORT=no BINARY=no
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/himmel-tmp.sh
-. "$here/../lib/himmel-tmp.sh"
-tmp="$(himmel_tmp_mkdir audit-limits)"
+. "$here/../lib/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir audit-limits)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 mkdir -p "$HOME/.himmel" "$tmp/repo/scripts/audits" "$tmp/repo/scripts/lib"
@@ -71,12 +71,12 @@ printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
 run_scan 0
 mv "$rules" "$rules.away"
 run_scan 2
-jq -e '.reported | length == 9' "$tmp/out"
+jq -e '.reported | length == 9 and (tostring | contains("manual") | not)' "$tmp/out"
 mv "$rules.away" "$rules"
 printf '%s\n' '[["otter account"],["our sample plan","876543"]]' >"$rules"
 run_scan 0
 jq -e '[.locations[] | select(.[0] | endswith("manual:2")) | .[1]] == [2]' "$tmp/out"
-jq '{report: (.reported[0][3] = "other content")}' "$tmp/out" >"$tmp/edit"
+jq '{report: (.reported[0] = "other content")}' "$tmp/out" >"$tmp/edit"
 mv "$tmp/edit" "$previous"
 run_scan 1
 jq -e '.count == 1' "$tmp/out"
