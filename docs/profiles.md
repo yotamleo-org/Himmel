@@ -136,7 +136,8 @@ nothing was missing. `waiting` means that a changed profile has a working sessio
 T3 Code can't be read; the table gives the reason. The next update tries again, or run step 3 again when the
 session has ended. The command printed there applies the rest at once and closes those sessions.
 
-After that, each Codex profile needs its own sign-in, in T3 Code's provider settings.
+The Codex profiles use the sign-in of plain Codex: sign in there once, and signing out of one signs out all.
+If all Codex threads ask for a sign-in at once, sign in to plain Codex once.
 If step 1 printed `NOLOGIN`, sign in to the plain Antigravity entry and run step 1 again.
 
 If you have limited which entries agents may start (`t3.instance_narrow` in `~/.himmel/config.json`), add

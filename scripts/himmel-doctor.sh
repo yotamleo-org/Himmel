@@ -5301,21 +5301,46 @@ check_c104_agy_profiles() {
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
-    local names rc p out first
+    local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+    local names entries rc p out first shared=no
     [ -f "$prog" ] || return 0
-    [ -d "$root" ] || return 0
+    if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
+        { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
+            grep -qF '# BEGIN HIMMEL CODEX ROLE SKILLS' "$base/config.toml" 2>/dev/null; }; then
+        shared=yes
+    fi
+    entries='{}'
+    if [ -e "$settings" ] || [ -L "$settings" ]; then
+        if [ ! -f "$settings" ] || ! entries="$(jq -ces 'select(length == 1) | .[0] | objects | [.providerInstances // {} | to_entries[] |
+            select(.value.driver == "codex" and (.key | startswith("codex_"))) |
+            {key, value: ([.value.config.homePath, .value.config.shadowHomePath] |
+                any(type == "string" and length > 0))}] | from_entries' "$settings" 2>/dev/null)"; then
+            emit WARN C107-codex-profiles "cannot read or parse T3 settings: $settings"
+            return 0
+        fi
+    fi
+    [ "$shared" = yes ] || [ "$entries" != '{}' ] || [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        [ -d "$root/$p" ] || continue
+        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
+            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            false) ;;
+            *)
+                if [ -d "$root/$p" ]; then
+                    emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
+                fi
+                [ "$shared" = yes ] || continue ;;
+        esac
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="${out%%$'\n'*}"
+        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
+        first="${first:-${out%%$'\n'*}}"
         case "$rc" in
-            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
+            0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done

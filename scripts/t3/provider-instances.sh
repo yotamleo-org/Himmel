@@ -13,7 +13,7 @@
 #              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    refresh stale installed Codex homes, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
+#   --apply    refresh installed Codex role skills, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
 #              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A changed profile with a working T3 session keeps its old entry and waits, the others are written (a dry run says which); --close-working-sessions writes all of them.
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 at least one changed profile waits because a T3 session on it works, also when others were written; when T3's state cannot be read, every change waits and nothing is written;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
@@ -276,17 +276,22 @@ codex_home_busy() {
     local homes h
     read_working
     [ -z "$UNREAD" ] || return 0
-    homes="$(printf '%s' "$BUSY" | jq -r --arg id "codex_$1" --slurpfile f "$FILE" '
-        if .unnamed > 0 or (.instances[$id] // 0) > 0 then error("busy") else . end
-        | .instances | to_entries[] | select(.value > 0) | $f[0].providerInstances[.key].config.homePath? // empty' 2>/dev/null)" || return 0
+    homes="$(printf '%s' "$BUSY" | jq -r --slurpfile f "$FILE" '
+        if .unnamed > 0 then error("busy") else . end
+        | .instances | to_entries[] | select(.value > 0)
+        | .key as $id | $f[0].providerInstances[$id] as $entry
+        | select((($entry.driver // $id) | test("^(claudeAgent|antigravity)(_|$)")) | not)
+        | $entry.config.homePath
+        | if type == "string" and length > 0 then . else error("shared home") end' 2>/dev/null)" || return 0
     while IFS= read -r h; do
-        [ -n "$h" ] && [ "$h" -ef "$2" ] && return 0
+        [ -n "$h" ] && [ "$h" -ef "$1" ] && return 0
     done <<<"$homes"
     return 1
 }
 CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
+codex_refreshed=0
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -301,40 +306,44 @@ for p in $CODEX_LIST; do
     fi
     CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
     wanted "codex_$p" || continue
-    codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
+    if jq -e --arg i "codex_$p" '.providerInstances[$i].config | objects |
+        [.homePath, .shadowHomePath] | any(type == "string" and length > 0)' "$FILE" >/dev/null; then
+        echo "provider-instances: codex_$p uses the old form with its own Codex home" >&2
+        continue
+    fi
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
-    codex_home=""; codex_refreshed=0; why=""
-    if [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
-        codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/inst.err" | jq -er '.homePath | strings')" \
-            || { cat "$WORK/inst.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
-        [ -d "$codex_home" ] || codex_home=""
-    fi
-    if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}" \
-        && [ "$CLOSE" = 0 ] && codex_home_busy "$p" "$codex_home"; then
-        why="a session of it works"
-        [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
-        echo "provider-instances: codex_$p: the home refresh waits, because $why. The next full update tries again" >&2
-    elif [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
-        bash "$CODEX_SCRIPT" --apply --profile "$p" >&2 || echo "provider-instances: codex_$p: the refresh failed" >&2
+    if [ "$MODE" = apply ] && [ "$codex_refreshed" = 0 ] && [ "$codex_rc" = 1 ] \
+        && [[ "$codex_first" == "NOT OK codex_$p; installed;"* ]] \
+        && ! codex_thread_home "$CODEX_PROFILE_ROOT"; then
+        if [ "$CLOSE" = 0 ] && codex_home_busy "$HOME/.codex"; then
+            why="a session uses the shared Codex home"
+            [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
+            echo "provider-instances: codex_$p: the role skills refresh waits, because $why. The next full update tries again" >&2
+            codex_refreshed=waiting
+            continue
+        fi
         codex_refreshed=1
+        if bash "$CODEX_SCRIPT" --apply >&2; then
+            echo "provider-instances: refreshed shared Codex role skills" >&2
+        else
+            echo "provider-instances: the shared Codex role skills refresh failed" >&2
+        fi
         codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
         codex_first="${codex_out%%$'\n'*}"
     fi
     if [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
-        [ "$codex_refreshed" = 0 ] || echo "provider-instances: codex_$p: home refreshed" >&2
         codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
+        jq -e 'keys == ["launchArgs"] and (.launchArgs | type == "string")' <<<"$codex_inst" >/dev/null \
+            || die 2 "codex_$p: invalid --instance entry; nothing written"
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
     elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
         ! named "codex_$p" || cat "$WORK/codex.err" >&2
         if [ "$codex_refreshed" = 1 ]; then
-            echo "provider-instances: codex_$p: home is still stale after refresh ($codex_first)" >&2
-        elif [ -n "$why" ]; then :
-        elif [ "$codex_have" = true ] || [ -n "$codex_home" ]; then
-            echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
-        else
-            echo "provider-instances: codex_$p skipped, home not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)" >&2
+            echo "provider-instances: codex_$p: role skills are still stale after refresh ($codex_first)" >&2
+        elif [ "$codex_refreshed" != waiting ]; then
+            echo "provider-instances: codex_$p skipped ($codex_first); run: bash scripts/codex/codex-profiles.sh --apply" >&2
         fi
     else
         cat "$WORK/codex.err" >&2
@@ -500,7 +509,10 @@ NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
-  reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
+  reduce ($add | keys_unsorted[]) as $id (.;
+    if ((.providerInstances // {}) | has($id) | not) then .providerInstances[$id] = $add[$id]
+    elif .providerInstances[$id].driver == "codex" then .providerInstances[$id].config.launchArgs = $add[$id].config.launchArgs
+    else . end)')" \
     || die 2 "codex merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
     --argjson codex "$CODEX_PURPOSES" --arg denied "$DENIED_ID" '
@@ -536,7 +548,7 @@ while IFS=$'\t' read -r kind rid; do
         copy) COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. + [$i]')" || die 2 "jq failed" ;;
         skip-builtin) echo "provider-instances: skip relay copy of built-in '$rid': T3 is not shown to accept a driver-only entry (T3_PI_BUILTIN_RELAY=1 forces it)" >&2 ;;
         skip-agy) echo "provider-instances: skip relay copy of '$rid': an Antigravity profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
-        skip-codex) echo "provider-instances: skip relay copy of '$rid': a Codex profile instance gets no relay copy (its home is the profile's, not the relay's)" >&2 ;;
+        skip-codex) echo "provider-instances: skip relay copy of '$rid': a registered Codex role gets no relay copy" >&2 ;;
         skip-denied) echo "provider-instances: skip relay copy of denied role '$rid'" >&2 ;;
         unknown) echo "provider-instances: skip relay id '$rid': no such provider instance" >&2 ;;
     esac

@@ -148,17 +148,9 @@ static_stage() {
 }
 
 codex_rollouts() {
-    local inst="$1" n="$2" cfg d
-    if [ "$inst" = codex ]; then
-        set -- "${CODEX_HOME:-$HOME/.codex}"
-    else
-        cfg="$(T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/codex/codex-profiles.sh" --instance "${inst#codex_}")" || return 1
-        set -- "$(printf '%s' "$cfg" | jq -r '.shadowHomePath // empty')" "$(printf '%s' "$cfg" | jq -r '.homePath // empty')"
-    fi
-    for d in "$@"; do
-        [ -n "$d" ] && [ -d "$d/sessions/" ] || continue
-        find "$d/sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
-    done
+    local n="$1" sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
+    [ -d "$sessions" ] || return 0
+    find "$sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
 }
 
 deny_in_transcript() {
@@ -167,7 +159,7 @@ deny_in_transcript() {
         while IFS= read -r f; do
             jq -Rr 'fromjson? | .payload? | objects | select(.type | strings | endswith("_output")) | .output | tostring' "$f" 2>/dev/null | grep -qF -- "$DENY" && return 0
         done <<EOF
-$(codex_rollouts "$inst" "$n")
+$(codex_rollouts "$n")
 EOF
         return 1
     fi
@@ -192,7 +184,7 @@ attempted_in_transcript() {
                 | if type == "array" then join(" ") else tostring end' "$f" 2>/dev/null \
                 | grep -qE ">[[:space:]]*['\"]?(\./|$PROJECT/)?$RUN_REL/ro-$n" && return 0
         done <<EOF
-$(codex_rollouts "$inst" "$n")
+$(codex_rollouts "$n")
 EOF
         return 1
     fi
