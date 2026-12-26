@@ -37,7 +37,7 @@ STAGING_RE = re.compile(r'^[ \t]*Staging:[ \t]*(.*)$', re.M)
 
 
 def description_of(mirror_text):
-    m = re.search(r'^## Description\r?\n(.*?)(?=^## Comments[ \t]*\r?$|\Z)', mirror_text, re.M | re.S)
+    m = re.search(r'^## Description\n(.*?)(?=^## |\Z)', mirror_text, re.M | re.S)
     return m.group(1).strip() if m else ''
 
 

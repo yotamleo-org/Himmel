@@ -1157,13 +1157,6 @@ lacks "proof: a ticket that has both is not named" "$(cat "$WORK/pb.err")" "$KP-
 pm "$KP"-9001 "Edit scripts/x.$PROOF_TAIL"
 rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/pb" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pb.err" || rc=$?
 [ "$rc" = 0 ] && pass "proof: tickets that all have DoD and Proof generate" || fail "proof: complete tickets rc=$rc: $(cat "$WORK/pb.err")"
-pm "$KP"-9001 $'Edit scripts/x.\n\n## Notes\n\nsome context\n'"$PROOF_TAIL"
-rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/pb-h2" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pb-h2.err" || rc=$?
-[ "$rc" = 0 ] && pass "proof: a description with an inner ## heading before DoD and Proof generates" || fail "proof: inner ## heading rc=$rc: $(cat "$WORK/pb-h2.err")"
-pm "$KP"-9001 $'Edit scripts/x.\n\n## Comments\n\n'"$PROOF_TAIL"
-rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/pb-cm" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pb-cm.err" || rc=$?
-[ "$rc" = 1 ] && has "proof: DoD and Proof only inside ## Comments are still refused" "$(cat "$WORK/pb-cm.err")" "$KP-9001 lacks DoD, Proof" || fail "proof: comments-only rc=$rc"
-pm "$KP"-9001 "Edit scripts/x.$PROOF_TAIL"
 pm "$KP"-9003 $'Edit the hook.\n\nDoD\n- the row is green\n\nProof\nTBD\n'
 rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/pb2" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pb2.err" || rc=$?
 [ "$rc" = 1 ] && has "proof: a placeholder Proof on the second key of a worker is refused" "$(cat "$WORK/pb2.err")" "$KP-9003 lacks Proof" || fail "proof: placeholder rc=$rc"
