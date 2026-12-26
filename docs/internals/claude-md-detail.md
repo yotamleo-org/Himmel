@@ -34,9 +34,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
-  belong in the **first commit**, written after genuinely testing and reviewing
-  (the pre-push gate fires too late to teach this). Never recover with a
-  reactive `git commit --amend`; recovery:
+  belong in a commit of the branch, best the first, written after genuinely
+  testing and reviewing. Any commit that isn't a merge counts. A missing one gets
+  a new commit, never a rewritten one (`git commit --amend`); recovery:
   [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
