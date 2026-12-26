@@ -121,7 +121,7 @@ test('a confirmed replay fails the report', (t) => {
 
 test('a model id starts nothing where the tests of this computer go to a test machine', (t) => {
   const h = harness(t, [GOOD, { 'thing.sh': 'echo bad\n' }]);
-  for (const [PLACE, status, said] of [['google', 3, /not run; .*PREPUBLISH_OFFBOX is google.*Item 19/], ['boat-google', 3, /not run; .*PREPUBLISH_OFFBOX is boat-google.*Item 19/], ['unknown', 2, /cannot read where/]]) {
+  for (const [PLACE, status, said] of [['google', 3, /not run; .*PREPUBLISH_OFFBOX is google.*Item 19/], ['boat-google', 3, /not run; .*PREPUBLISH_OFFBOX is boat-google.*Item 19/], ['boat-only', 3, /not run; .*PREPUBLISH_OFFBOX is boat-only.*Item 19/], ['unknown', 2, /cannot read where/]]) {
     const r = h.run('thing', { PLACE });
     assert.equal(r.status, status, r.stderr);
     assert.match(r.stderr, said);

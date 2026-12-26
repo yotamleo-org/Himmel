@@ -1261,6 +1261,8 @@ ox_case_replay_owed() {
     ox_says 'SKIP model-replay owed: m'
     gx_ran "$line" 'boat scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
+    sed -i.kept '/ model-replay /d' "$W/.git/cr-prepublish/topic" && rm "$W/.git/cr-prepublish/topic.kept"
+    gx_verify "REFUSED model-replay: the certificate and main's model registry differ on what is owed"
     ox_write scripts/t/one.pem x
     ox_check 0
     gx_here scripts/t/test-ok.sh
