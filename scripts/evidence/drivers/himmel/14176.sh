@@ -15,11 +15,10 @@ w="$(mktemp -d "${TMPDIR:?}/ev-14176.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 
 search_leftovers() {
-  local root="$1"
-  python3 -I - "$root" <<'PY'
+  python3 -I - "$1" "$2" <<'PY'
 import os, re, sys
 
-root = sys.argv[1]
+root, missing_ok = sys.argv[1], sys.argv[2] == "missing-ok"
 checks = [
     (".claude/agents/brief-drafter.md", r"(?i)\bwave\b", r"(?i)parallel waves?"), # old-term-ok: hygiene search target
     ("docs/guide/dev-graph/graph.json", r"clear-cr-marker\.sh|worker session|\bwaves, chains\b", None), # old-term-ok: hygiene search target
@@ -39,7 +38,10 @@ hits = []
 for rel, pat, mask in checks:
     p = os.path.join(root, rel)
     if not os.path.isfile(p):
-        continue
+        if missing_ok:
+            continue
+        print(f"{rel} is missing, so it was not searched.")
+        sys.exit(2)
     rx = re.compile(pat)
     mrx = re.compile(mask) if mask else None
     with open(p, encoding="utf-8", errors="replace") as f:
@@ -53,7 +55,13 @@ sys.exit(1 if hits else 0)
 PY
 }
 
-out="$(search_leftovers "$tree")" || fail "$(printf '%s\n' "$out" | wc -l | tr -d ' ') old names are left in files that should be repaired."
+out="$(search_leftovers "$tree" all-present)"
+case $? in
+  0) ;;
+  1) printf '%s\n' "$out" | cut -d: -f1 | sort | uniq -c | awk '{ print "Old names in " $2 " on " $1 " lines." }'
+     fail "$(printf '%s\n' "$out" | wc -l | tr -d ' ') old names are left in files that should be repaired." ;;
+  *) fail "the search for old names did not finish. $out" ;;
+esac
 
 for gone in \
   scripts/docs/check-old-terms.sh \
@@ -62,29 +70,75 @@ for gone in \
   [ ! -e "$tree/$gone" ] || fail "removed file still exists: $gone"
 done
 
-grep -Fq 'check-old-terms' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions check-old-terms"
-grep -Fq 'old-terms-baseline' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions old-terms-baseline"
-grep -Fq 'scripts/ci/check-rename-diff.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-rename-diff.sh"
-grep -Fq 'scripts/ci/check-doc-literals.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-doc-literals.sh"
-grep -Fq 'check-old-terms' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references check-old-terms"
-grep -Fq 'old-terms-baseline' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references old-terms-baseline"
+named="$(python3 -I - "$tree" <<'PY'
+import os, sys
+
+root = sys.argv[1]
+allowed = {
+    "scripts/ci/suite-durations.tsv",
+    "scripts/docs/test-docs-dropped-terms.sh",
+    "scripts/evidence/drivers/himmel/14176.sh",
+}
+searched, found = 0, []
+for folder, dirs, files in os.walk(root):
+    dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+    for name in files:
+        path = os.path.join(folder, name)
+        rel = os.path.relpath(path, root)
+        if rel in allowed or not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        searched += 1
+        if b"check-old-terms" in data or b"old-terms-baseline" in data:
+            found.append(rel)
+for rel in ("docs/internals/rename-procedure.md", "scripts/eval/prose-ablation/marks/D2-internals.tsv"):
+    if not os.path.isfile(os.path.join(root, rel)):
+        sys.exit(f"{rel} is missing.")
+if searched < 1000:
+    sys.exit("fewer than 1000 files were searched.")
+print("\n".join(sorted(found)))
+PY
+)" || fail "the search of the whole tree did not finish"
+[ -z "$named" ] || { printf '%s\n' "$named"; fail "the files above still name the removed check"; }
+
+for kept in check-rename-diff.sh check-doc-literals.sh; do
+  grep -Fq "scripts/ci/$kept" "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost $kept"
+done
 
 grep -Fq 'prove is chief-only - a chief-spawned worker or relay' "$tree/scripts/handover/chief-kit/current-base-interaction.sh" \
   || fail "current-base-interaction.sh missing repaired chief-only refusal"
 
 mkdir -p "$w/plant/docs/guide/dev-graph"
 printf '{"condition":"marker cleared via %s"}\n' "clear-cr-marker.sh" > "$w/plant/docs/guide/dev-graph/graph.json" # old-term-ok: planted old name control
-planted="$(search_leftovers "$w/plant")" && fail "control failed: hygiene search missed planted old name"
-printf '%s\n' "$planted" | grep -Fq 'clear-cr-marker.sh' || fail "control failed: planted output did not name clear-cr-marker.sh" # old-term-ok: planted old name control
+planted="$(search_leftovers "$w/plant" missing-ok)"
+[ $? -eq 1 ] || fail "control failed: hygiene search missed planted old name"
+grep -Fq 'clear-cr-marker.sh' <<<"$planted" || fail "control failed: planted output did not name clear-cr-marker.sh" # old-term-ok: planted old name control
 
-[ -r "$tree/scripts/ci/check-rename-diff.sh" ] || fail "scripts/ci/check-rename-diff.sh missing"
-[ -r "$tree/scripts/ci/check-doc-literals.sh" ] || fail "scripts/ci/check-doc-literals.sh missing"
+repo="$w/repo"
+g() { git -C "$repo" -c user.name=proof -c user.email=proof -c commit.gpgsign=false "$@"; }
+page() { printf '%s\n' "$1" > "$repo/docs/page.md" && g add docs/page.md && g commit -q -m page; }
+rename_diff() { (cd "$repo" && env -u PRE_COMMIT_TO_REF bash "$tree/scripts/ci/check-rename-diff.sh" start) > "$w/out" 2>&1; }
+doc_literals() { bash "$tree/scripts/ci/check-doc-literals.sh" --root "$repo" > "$w/out" 2>&1; }
 
-bash "$tree/scripts/ci/check-doc-literals.sh" --list-accept >/dev/null || fail "check-doc-literals.sh --list-accept failed"
+{ mkdir -p "$repo/docs" && git init -q "$repo" && page "Start." && g branch start; } || fail "no scratch repository"
 
-echo "1. check-old-terms removed (3 files gone, rename-procedure.md and D2-internals.tsv clean)"
-echo "2. 12 unprotected files scanned: 0 unrepaired old-term leftovers"
-echo "3. planted old name caught: $planted"
-echo "4. check-rename-diff.sh and check-doc-literals.sh --list-accept intact"
+# shellcheck disable=SC2016  # the backticks are page text
+page 'A worker starts. Run `tick.sh --verbose` now.' || fail "no good page"
+rename_diff || fail "check-rename-diff.sh refuses a page without old names"
+doc_literals || fail "check-doc-literals.sh refuses an option that tick.sh has"
+
+# shellcheck disable=SC2016  # the backticks are page text
+page 'A wave starts. Run `tick.sh --no-such-option` now.' || fail "no bad page" # old-term-ok: planted old name control
+rename_diff; rc=$?
+{ [ "$rc" -eq 1 ] && grep -Fq 'docs/page.md:1' "$w/out"; } || fail "check-rename-diff.sh does not refuse a planted old name"
+doc_literals; rc=$?
+{ [ "$rc" -eq 1 ] && grep -Fq 'no-such-option' "$w/out"; } || fail "check-doc-literals.sh does not refuse an option that tick.sh lacks"
+
+echo "1. The three files of the removed check are gone, and no other file in the tree names it, apart from the protected duration list and the test of the removal."
+echo "2. All 12 repaired files were found and searched, with 0 old names left."
+echo "3. The same search finds a planted old name: $planted"
+echo "4. check-rename-diff.sh passes a clean page and refuses a planted old name."
+echo "5. check-doc-literals.sh passes a real option and refuses an invented one."
 echo "EVIDENCE-CLAIM holds"
 exit 0
