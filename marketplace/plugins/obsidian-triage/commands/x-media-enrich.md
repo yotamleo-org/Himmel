@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Read, Write
-description: X/Twitter media enrichment — download tweet video/GIF/images, transcribe locally, apply a slide digest.
+description: X/Twitter media enrichment — download tweet video/GIF/images, transcribe locally, apply a slide digest. Use when X clips are parked for media.
 argument-hint: "[vault-path] [--limit N] [--dry-run] [--include-evidence] [--include-done] [--whisper-model M]"
 ---
 
