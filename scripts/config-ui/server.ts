@@ -67,7 +67,7 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 30_000;
+const FEED_CACHE_MS = 30_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
@@ -102,6 +102,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
+  "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
@@ -600,6 +601,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   function feedStart(force = false): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
+    if (!force && feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
     if (!force && feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
     const run: FeedRun = { startedAt: now(), done: false, at: 0, promise: Promise.resolve(), epoch: feedEpoch, progress: null, waiters: [] };
     active++;
@@ -786,6 +788,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return statusEnvHeld.env;
   };
   const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  const changed = new Map<string, { content: string; at: string }>();
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
@@ -804,7 +807,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
       const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
-      const res = cached(req, weakEtag(url, steady + base), () => JSON.stringify({ ...JSON.parse(steady), generatedAt, sources: model.sources, jiraBase: base }));
+      const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
+      let last = changed.get(shown);
+      if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
+      const etag = weakEtag(url, steady + base + last.at);
+      const res = cached(req, etag, () => JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base }));
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;
     } catch (e) {
@@ -814,6 +821,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
+    if (req.headers.get("host") === `localhost:${server.port}` && req.method === "GET" && !new URL(req.url).pathname.startsWith("/api/")) {
+      const { pathname, search } = new URL(req.url);
+      return new Response(null, { status: 307, headers: { location: origin + pathname + search, "cache-control": "no-store" } });
+    }
     if (req.headers.get("host") !== `${LOOPBACK}:${server.port}`) return new Response("bad host", { status: 403 });
     if (opts.readOnly && req.method !== "GET" && req.method !== "HEAD") return new Response("read-only: this config UI was started with --read-only and refuses every write", { status: 403 });
     const path = new URL(req.url).pathname;

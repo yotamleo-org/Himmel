@@ -1057,6 +1057,9 @@ else
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences-b.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-b.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-b.sh" "1200"
+  check_os_timeout_2267 Linux "scripts/test-adopt-sequences-c.sh" "600"
+  check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-c.sh" "1200"
+  check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-c.sh" "1200"
   check_os_timeout_2267 Linux "scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Linux "/repo/scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Darwin "scripts/test-adopt-features.sh" "2400"
@@ -3329,16 +3332,88 @@ if pj_new 50; then
   rm -rf "$pj"
 fi
 
-echo "== Case 51: a stopped run leaves no suite behind =="
+echo "== Cases 51-52: SUITE_TIER_MODE=flow =="
+if pj_new 51; then
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/flow-ran" > "$pj/tree/scripts/t/test-flow.sh"
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/pr-ran" > "$pj/tree/scripts/t/test-pr.sh"
+  printf 'scripts/t/test-flow.sh\tflow\tflow:x\n' > "$pj/tiers.tsv"
+  out51=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" scripts/t 2>&1); rc51=$?
+  if [ "$rc51" -eq 0 ] && [ -e "$pj/flow-ran" ] && [ ! -e "$pj/pr-ran" ]; then
+    pass "51: flow mode runs the flow suite and skips the pr suite"
+  else
+    fail "51: rc=$rc51 out: $out51"
+  fi
+  out51b=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/no-such-tiers" bash "$pj_runner" scripts/t 2>&1); rc51b=$?
+  if [ "$rc51b" -eq 2 ] && grepq "$out51b" 'could not read'; then
+    pass "51b: flow mode with an unreadable tier file is refused, not green on nothing"
+  else
+    fail "51b: rc=$rc51b out: $out51b"
+  fi
+  for m51 in all pr impacted daily; do
+    out52=$(pj_run SUITE_TIER_MODE="$m51" SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" --list scripts/t 2>&1); rc52=$?
+    n52=$(grep -c '^\[RUN \] scripts/t/test-' <<< "$out52")
+    want52=2; [ "$m51" != daily ] || want52=0
+    if [ "$rc52" -eq 0 ] && [ "$n52" -eq "$want52" ]; then
+      pass "52: mode $m51 treats a flow suite like a pr suite ($n52 of 2 listed to run)"
+    else
+      fail "52: mode $m51: rc=$rc52, $n52 listed to run, want $want52; out: $out52"
+    fi
+  done
+  rm -rf "$pj"
+fi
+
+path_without() {
+  local farm="$1" dir
+  mkdir -p "$farm" || return 1
+  local IFS=:
+  for dir in $PATH; do
+    case "$dir" in /*) ln -s "$dir"/* "$farm/" 2>/dev/null ;; esac
+  done
+  rm -f "${farm:?}/$2"
+}
+
+echo "== Cases 53-54: the flow suites never pass without their tools, and the flow suite is always listed =="
+if pj_new 53; then
+  src53=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
+  for t53 in pre-commit git; do
+    path_without "$pj/no-$t53" "$t53" || fail "53: could not build the PATH without $t53"
+    for s53 in scripts/testing/test-flow-commit-push.sh scripts/hooks/test-check-commit-msg-precommit.sh scripts/hooks/test-fork-precommit-core.sh; do
+      out53=$(cd "$src53" && env HOME="$pj/home" PATH="$pj/no-$t53" bash "$s53" 2>&1); rc53=$?
+      if [ "$rc53" -ne 0 ] && grep -qE "(missing tool: $t53|FAIL: $t53 not installed)" <<< "$out53"; then
+        pass "53: $s53 without $t53 exits $rc53 and names it"
+      else
+        fail "53: $s53 without $t53: rc=$rc53 out: $out53"
+      fi
+    done
+  done
+
+  mkdir -p "$pj/tree/scripts/cr" "$pj/tree/scripts/testing" "$pj/tree/docs"
+  cp "$src53/scripts/cr/impacted-suites.sh" "$src53/scripts/cr/anchor-handoff.sh" "$pj/tree/scripts/cr/"
+  cp "$src53/scripts/testing/test-flow-commit-push.sh" "$pj/tree/scripts/testing/"
+  printf '# doc\n' > "$pj/tree/docs/note.md"
+  { git -C "$pj/tree" init -q && git -C "$pj/tree" config user.email t@e && git -C "$pj/tree" config user.name t &&
+    git -C "$pj/tree" add -A && git -C "$pj/tree" commit -q -m "chore: base"; } || fail "54: fixture repository"
+  printf 'more\n' >> "$pj/tree/docs/note.md"
+  git -C "$pj/tree" commit -q -am "docs: note" || fail "54: fixture docs commit"
+  out54=$(pj_run env PATH="$pj/no-pre-commit" bash "$pj_runner" --list --impacted HEAD~1..HEAD scripts 2>&1); rc54=$?
+  if [ "$rc54" -eq 0 ] && grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
+    pass "54: a docs-only selection on a host without pre-commit still lists the flow suite to run"
+  else
+    fail "54: rc=$rc54 out: $out54"
+  fi
+  rm -rf "$pj"
+fi
+
+echo "== Case 55: a stopped run leaves no suite behind =="
 if [ -r "/proc/$$/winpid" ]; then
-  echo "  SKIP  51: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
+  echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
 else
 st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
 st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
 st_case() {
   local _jobs="$1" _sig="$2" _want="$3" _child="$4" _rc=not-ready _pid _run _f _foreign _live=""
-  pj_new "51 $_jobs/$_sig" || return
+  pj_new "55 $_jobs/$_sig" || return
   cat > "$pj/tree/scripts/t/test-long.sh" <<SHEOF
 #!/usr/bin/env bash
 echo \$\$ > "$pj/pid.test"
@@ -3379,9 +3454,9 @@ SHEOF
   ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
     && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
-    pass "51: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
+    pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
   else
-    fail "51: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
+    fail "55: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
   fi
   for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
   kill -KILL "$_foreign" 2>/dev/null
@@ -3428,9 +3503,9 @@ st_reuse=$(
   rm -f "$_f"
 )
 if [ "$st_reuse" = 'kept stopped orphan' ]; then
-  pass "51: a reused number is left alone, the recorded process and an exited suite's child are stopped"
+  pass "55: a reused number is left alone, the recorded process and an exited suite's child are stopped"
 else
-  fail "51: reused number: got '$st_reuse' (want 'kept stopped orphan')"
+  fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
 fi
 fi
 
