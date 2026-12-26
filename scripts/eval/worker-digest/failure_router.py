@@ -657,6 +657,8 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         if reopen:
             c.pop("done_since", None)
             c["open_at"] = iso(a.clock)
+        elif c.get("done_since"):
+            c["done_since"] = iso(a.clock)
         return "reopened" if reopen else "commented", key
     if cls.startswith("denied/"):
         counted = [r for r in counted if r.get("stopped")]

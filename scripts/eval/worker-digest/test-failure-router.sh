@@ -856,6 +856,23 @@ check "today's comment is remembered: no second one" '[ "$(calls comment)" = "$c
 check "the inbox line is not written again" '[ "$(lines "$F49/inbox")" = 0 ]'
 rm -f "$STUB/list.failure-loop"
 
+echo "after a comment on a closed guard ticket the same stopped sessions do not count again"
+F50="$TMP/f50"; mkdir -p "$F50"
+SAVE="$LED"; LED="$F50/l.jsonl"
+for _ in 1 2 3; do row null denied/guard-held 0 false worker 2026-10-06T10:00:00Z; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F50/l.jsonl" >"$F50/l.tmp" && mv "$F50/l.tmp" "$F50/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-held":{ticket:"ACME-9982", done_since:"2026-10-05T00:00:00Z"}}}' >"$F50/s.json"
+printf 'ACME-9982\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-held"
+f50() { python3 "$REAL" route --ledger "$F50/l.jsonl" --state "$F50/s.json" --log "$F50/log" --inbox "$F50/inbox" --now "$1" --jira-bin "$STUB/jira" >"$F50/out" 2>&1; }
+c50="$(calls comment)"
+f50 "$NOW"
+SAVE="$LED"; LED="$F50/new.jsonl"; row null denied/guard-held 0 true worker 2026-10-08T10:00:00Z; LED="$SAVE"
+jq -c '.stopped = false | .last_ts = ((.ts | fromdate) * 1000)' "$F50/new.jsonl" >>"$F50/l.jsonl"
+f50 2026-10-08T12:00:00Z
+check "one comment, and none the next day for a session that got past" '[ "$(calls comment)" = "$((c50 + 1))" ] && grep -q "denied/guard-held workers=4 recurred-after-done ACME-9982" "$F50/out"'
+rm -f "$STUB/list.fl-denied-guard-held"
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"
