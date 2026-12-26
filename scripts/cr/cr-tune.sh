@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # Single quotes in node -e intentional (shell vars set via env)
+# scripts/cr/cr-tune.sh — CR self-evolution ledger miner (read-only). Usage: cr-tune.sh [--window N] [--min-cite N] [--json]; reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl) and sibling <stem>.*.jsonl.zst archives.
+# Output: per-model verdict stats, severity calibration flags, disproved clusters with citations, and re-litigation signals (--json prints {models, calibration, clusters, relitigation}). Exit: 0 success (incl. empty ledger), 2 usage error or unreadable archive/directory.
 set -uo pipefail
 
 WINDOW=0
@@ -23,16 +25,35 @@ if [ -n "$ledger" ]; then
   LEDGER="$ledger" MERGED="$merged_ledger" node -e '
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const lp = process.env.LEDGER, out = process.env.MERGED;
-let target = lp;
-try {
-  if (fs.lstatSync(lp).isSymbolicLink()) target = path.resolve(path.dirname(lp), fs.readlinkSync(lp));
-} catch (_) {}
-const dir0 = path.dirname(target), base = path.basename(target);
-let dir = dir0, name = base;
-try {
-  if (fs.existsSync(target)) { const r = fs.realpathSync(target); dir = path.dirname(r); name = path.basename(r); }
-  else if (fs.existsSync(dir0)) { dir = fs.realpathSync(dir0); }
-} catch (_) {}
+const resolveParent = (p) => {
+  const d = path.dirname(p);
+  try { return fs.realpathSync(d); } catch (err) {
+    if (err && err.code === "ENOENT") return d;
+    console.error("cr-tune.sh: cannot resolve ledger directory: " + (err && err.message || err));
+    process.exit(2);
+  }
+};
+let cur = lp;
+for (let hop = 0; hop < 40; hop++) {
+  let st;
+  try { st = fs.lstatSync(cur); } catch (err) {
+    if (err && err.code === "ENOENT") break;
+    console.error("cr-tune.sh: cannot stat ledger path: " + (err && err.message || err));
+    process.exit(2);
+  }
+  if (!st.isSymbolicLink()) break;
+  let link;
+  try { link = fs.readlinkSync(cur); } catch (err) {
+    console.error("cr-tune.sh: cannot read ledger symlink: " + (err && err.message || err));
+    process.exit(2);
+  }
+  cur = path.resolve(resolveParent(cur), link);
+  if (hop === 39) {
+    console.error("cr-tune.sh: too many symbolic links resolving ledger path");
+    process.exit(2);
+  }
+}
+const dir = resolveParent(cur), name = path.basename(cur);
 const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
 let archives = [];
 try {
@@ -51,13 +72,21 @@ const push = (text) => {
 };
 for (const a of archives) {
   const r = cp.spawnSync("zstd", ["-dcq", "--", a], { encoding: "utf8", maxBuffer: 1 << 29 });
+  if (r.error && r.error.code === "ENOENT") {
+    console.error("cr-tune.sh: zstd is not installed");
+    process.exit(2);
+  }
   if (r.error || r.status !== 0) {
     console.error("cr-tune.sh: cannot read ledger archive " + path.basename(a));
     process.exit(2);
   }
-  push(r.stdout || "");
+  if (!(r.stdout || "").trim()) {
+    console.error("cr-tune.sh: ledger archive is empty " + path.basename(a));
+    process.exit(2);
+  }
+  push(r.stdout);
 }
-if (fs.existsSync(lp)) push(fs.readFileSync(lp, "utf8"));
+if (fs.existsSync(cur)) push(fs.readFileSync(cur, "utf8"));
 fs.writeFileSync(out, lines.length ? lines.join("\n") + "\n" : "", "utf8");
 '
   merge_rc=$?

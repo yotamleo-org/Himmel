@@ -123,6 +123,24 @@ if command -v zstd >/dev/null 2>&1; then
   rm -f "$arch_l"
   out_arch_only="$(CR_LEDGER="$arch_l" bash "$SCRIPT" 2>&1)"
   contains "archive-only: archTune still mined when live file is absent" "$out_arch_only" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  mkdir -p "$tmp/sym-real/sub/dir" "$tmp/sym-real/sub/store"
+  cp "$arch_dir/cr-critic-scores.2026-12-10.jsonl.zst" "$tmp/sym-real/sub/store/"
+  ln -s "$tmp/sym-real/sub/dir" "$tmp/sym-dir-link"
+  ln -s "../store/cr-critic-scores.jsonl" "$tmp/sym-real/sub/dir/hop2.jsonl"
+  ln -s "$tmp/sym-dir-link/hop2.jsonl" "$tmp/hop1.jsonl"
+  out_sym="$(CR_LEDGER="$tmp/hop1.jsonl" bash "$SCRIPT" 2>&1)"
+  contains "archive: multi-hop dangling symlink through symlinked dir with .. resolves sibling archives" "$out_sym" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$tmp/no-list-dir"
+    chmod 000 "$tmp/no-list-dir"
+    CR_LEDGER="$tmp/no-list-dir/cr-critic-scores.jsonl" bash "$SCRIPT" >/dev/null 2>&1; perm_rc=$?
+    chmod 755 "$tmp/no-list-dir"
+    check "archive: unreadable ledger directory fails closed with exit 2" "$perm_rc" "2"
+  fi
+  mkdir -p "$tmp/empty-arch"
+  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"
+  CR_LEDGER="$tmp/empty-arch/cr-critic-scores.jsonl" bash "$SCRIPT" >/dev/null 2>&1
+  check "archive: empty .jsonl.zst fails closed with exit 2" "$?" "2"
   printf 'bad-zstd' > "$arch_dir/cr-critic-scores.2026-12-11.jsonl.zst"
   CR_LEDGER="$arch_l" bash "$SCRIPT" >/dev/null 2>&1
   check "archive: corrupt .jsonl.zst fails closed with exit 2" "$?" "2"
