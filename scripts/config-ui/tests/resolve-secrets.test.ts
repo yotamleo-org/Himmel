@@ -15,9 +15,9 @@ afterEach(() => { while (stops.length) stops.pop()!(); if (dir) rmSync(dir, { re
 function hangable(k: ReturnType<typeof stubKeyring>) {
   const bin = join(dir, "kbin");
   renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
-  writeFileSync(join(bin, "secret-tool"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi\nexec "$(dirname "$0")/secret-tool.real" "$@"\n');
+  writeFileSync(join(bin, "secret-tool"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then s="$(cat "$KSTUB_STORE.slow")"; rm -f "$KSTUB_STORE.slow"; sleep "${s:-2}"; fi\nexec "$(dirname "$0")/secret-tool.real" "$@"\n');
   chmodSync(join(bin, "secret-tool"), 0o755);
-  return { hang: () => writeFileSync(`${k.store}.hang`, ""), release: () => rmSync(`${k.store}.hang`, { force: true }), slow: () => writeFileSync(`${k.store}.slow`, "") };
+  return { hang: () => writeFileSync(`${k.store}.hang`, ""), release: () => rmSync(`${k.store}.hang`, { force: true }), slow: (seconds = "") => writeFileSync(`${k.store}.slow`, seconds) };
 }
 
 function boot(now?: () => number, extra: Record<string, string> = {}, setup?: (d: string) => Record<string, string>, serverOpts: Record<string, unknown> = {}) {
@@ -55,9 +55,32 @@ test("a keyring that hangs does not stall another request: the second answers wh
   const t0 = Date.now();
   const first = b.get("/api/projects");
   const second = await b.get("/api/projects");
-  expect(second.status).toBe(200);
+  expect(second.status).toBe(503);
   expect(Date.now() - t0).toBeLessThan(5_000);
-  expect((await first).status).toBe(200);
+  expect((await first).status).toBe(503);
+});
+
+test("the first answer after the start, store answering after 3 s", async () => {
+  const b = boot();
+  b.k.put("FIRECRAWL_API_KEY", SECRET);
+  b.h.slow("3");
+  expect(await (await b.preview()).text()).not.toContain(SECRET);
+});
+
+test("the first answer after the start, store read timing out", async () => {
+  let t = Date.now();
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "1000" });
+  b.k.put("FIRECRAWL_API_KEY", SECRET);
+  b.h.hang();
+  const refused = await b.preview();
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get("retry-after")).toBe("2");
+  const why = await refused.text();
+  expect(why).toContain("the secrets read failed");
+  expect(why).not.toContain(SECRET);
+  b.h.release();
+  t += 6_000;
+  await masked(await b.preview());
 });
 
 test("a timed-out read does not shrink the list: a value masked once stays masked", async () => {
@@ -88,9 +111,12 @@ test("a value stored while the list is reused is masked from the next response a
 });
 
 test("a value stored while a slow read is in flight is masked from the next response", async () => {
-  const b = boot(undefined, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
-  b.h.hang();
+  let t = Date.now();
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
   const { previewId } = await (await b.preview()).json() as { previewId: string };
+  b.h.hang();
+  t += 6_000;
+  expect((await b.preview()).status).toBe(200);
   writeFileSync(join(dir, "root", ".env"), `FIRECRAWL_API_KEY=${SECRET}\n`);
   const ran = await b.run(previewId);
   expect(ran.status).toBe(200);

@@ -71,10 +71,12 @@ export function resolveSecrets(root, names, env) {
   return parseServed(run(getArgs(root, names), undefined, env).stdout, names);
 }
 
-/** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far. */
-export async function resolveSecretsAsync(root, names, env) {
+/** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held). */
+export async function resolveSecretsAsync(root, names, env, onFail) {
   if (names.length === 0) return {};
-  return parseServed((await runAsync(getArgs(root, names), env)).stdout, names);
+  const { status, stdout } = await runAsync(getArgs(root, names), env);
+  if (status !== 0 && status !== 1) onFail?.(status);
+  return parseServed(stdout, names);
 }
 
 /** True when `himmel-secrets status` reports `keyring: unlocked`. */
