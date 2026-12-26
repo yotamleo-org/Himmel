@@ -1,5 +1,5 @@
 ---
-description: Find prose to turn into script calls.
+description: Find prose to turn into script calls. Use when a rule keeps drifting and may need a hook.
 argument-hint: "[--flagged-only] [--json]"
 ---
 

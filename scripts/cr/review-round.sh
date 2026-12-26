@@ -75,8 +75,8 @@
 # of the branch may start at or after rp_p. --apply writes .round, then .head, then
 # the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
 # or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
-# defer also exits 6, writing nothing, when --defer-to names the PR's own ticket (the
-# first key of the one open PR's title), which ready-check item 7 refuses.
+# defer also exits 6, writing nothing, when --defer-to or CR_DEFER_TO names the PR's own
+# ticket: a key of that project in the branch name, or the first in the one open PR's title.
 # defer exits 6 when automatic residual filing cannot resolve the parent from
 # the open PR title (or, before round four, the branch's commit subjects) or
 # cannot create a ticket; supply --defer-to to recover
@@ -846,11 +846,12 @@ ledger_query() {
             _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
             case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
     esac
-    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
-const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: e.MATCH_ANY_BRANCH === "1" ? null : [e.BRANCH], cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+const at = (h) =>{ h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
 let reviewed = false, rowed = false, seen = false, floorLive = false;
@@ -895,10 +896,11 @@ repeat_keys() {
     _rk_floor=""
     _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
     case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
-    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: [e.BRANCH], branchless: true, cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
@@ -1752,7 +1754,7 @@ EOF_GRANT
 )
 
 nogo_superseded_by_go() {
-    local dir="$1" want="$2" scope="$3" nf="$4" sel="$5" rel nq nn npr gd gq nr gf gn sset out
+    local dir="$1" want="$2" scope="$3" nf="$4" sel="$5" only="${6:-}" rel nq nn npr gd gq nr gf gn gsha sset out
     NSG_SET="" NSG_GO=""
     rel="${nf#"$dir"/}"; nq="${rel%%/*}"; nn="${rel#*/}"; nn="${nn%.md}"
     go_verdict_snapshot "$nf" || return 1
@@ -1770,10 +1772,12 @@ nogo_superseded_by_go() {
         sset="$(go_supersede_from_snap "$GO_VERDICT_SNAP" "$gf")" || continue
         [ -n "$sset" ] || continue
         gn="${gf##*/}"; gn="${gn%.md}"
+        gsha="$(printf '%s' "$GO_VERDICT_SNAP" | _go_sha256)" || continue
+        case $'\n'"$only" in $'\n'|*$'\n'"$gq/$gn:$gsha"$'\n'*) ;; *) continue ;; esac
         out="$(go_nogo_after "$dir" "$npr" "$PWD" "$want" "$sset" "$scope")" || continue
         case $'\n'"$out" in
             *$'\n'"superseded $nq $nn $want "*)
-                NSG_SET="$sset" NSG_GO="$gq/$gn"
+                NSG_SET="$sset" NSG_GO="$gq/$gn:$gsha"
                 return 0 ;;
         esac
     done
@@ -1955,7 +1959,7 @@ judge_go_record() (
         exit 8
     fi
     pr_want="" pr_none=""
-    hit="" gos="" sup_hit="" sup_set=""
+    hit="" gos="" sup_hit="" sup_set="" sup_nogos="" sup_unruled=""
     for f in "$dir"/*/*.md; do
         if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
         qid="${f#"$dir"/}"; qid="${qid%%/*}"
@@ -1980,7 +1984,7 @@ EOF_SNAP
                     echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
                     exit 8
                 fi
-                sup_hit="$NSG_GO" sup_set="$NSG_SET" ;;
+                sup_nogos="$sup_nogos$NSG_GO $f"$'\n' ;;
         esac
         if [ -L "$dir/$qid" ]; then continue; fi
         if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
@@ -1993,18 +1997,30 @@ EOF_SNAP
             [ "$pr_want" != "-" ] || [ -n "$pr_none" ] || exit 8
             continue
         fi
-        gos="$gos$qid/$name"$'\n'
+        rec="$qid/$name:$(printf '%s' "$snap" | _go_sha256)" || continue
+        gos="$gos$rec"$'\n'
         if [ -n "$need_ruling" ]; then
             printf '%s\n' "$snap" | tr -d '\r' | sed -n '9,$p' \
                 | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null || continue
-            ruled="$ruled$qid/$name"$'\n'
+            ruled="$ruled$rec"$'\n'
         fi
-        [ -n "$hit" ] || hit="$qid/$name"
+        [ -n "$hit" ] || hit="$rec"
     done
-    if [ -n "$sup_hit" ]; then
-        case $'\n'"$gos" in *$'\n'"$sup_hit"$'\n'*) hit="$sup_hit" ;; *) echo "review-round: the GO $sup_hit superseding a NO-GO for $want is not a judge GO bound to $branch - the judge GO is refused" >&2; exit 8 ;; esac
-    fi
-    [ -n "$hit" ] || exit 1
+    usable="$gos"
+    [ -z "$need_ruling" ] || usable="$ruled"
+    while read -r sup_hit sup_nogo; do
+        [ -n "$sup_hit" ] || continue
+        sup_set=""
+        if [ -n "$usable" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$sup_nogo" "$sel" "$usable" </dev/null; then
+            sup_hit="$NSG_GO" sup_set="$NSG_SET"
+        else
+            sup_unruled="$need_ruling"
+        fi
+        case $'\n'"$gos" in *$'\n'"$sup_hit"$'\n'*) hit="$sup_hit" ;; *) echo "review-round: the GO ${sup_hit%:*} superseding a NO-GO for $want is not a judge GO bound to $branch - the judge GO is refused" >&2; exit 8 ;; esac
+    done <<EOF_SUP
+$sup_nogos
+EOF_SUP
+    [ -n "$hit" ] && [ -z "$sup_unruled" ] || exit 1
     if [ -n "$need_ruling" ]; then
         case $'\n'"$ruled" in *$'\n'"$hit"$'\n'*) ;; *) exit 1 ;; esac
     fi
@@ -2014,7 +2030,7 @@ EOF_SNAP
             exit 8
         fi ;;
     esac
-    printf '%s\n' "$hit"
+    printf '%s\n' "${hit%:*}"
 )
 
 judge_go_threads() {
@@ -2252,14 +2268,6 @@ delta_refuse() {
     rethink_prompt
 }
 
-# Legacy judge-go replaces the capped panel's delta review; --cross-family
-# admits an independently routed signed GO for an exact live PR.
-# Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
-# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
-# row also binds the open PR, branch, head and independent signed verdict.
-# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
-# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
-# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
@@ -2774,8 +2782,9 @@ if (lines !== null) {
 const kinds = new Set(["avail", "finding", "round-scope", "judge-go", "attempt"]);
 for (let s = P; s < L0; ) {
   const n = buf.indexOf(0x0a, s), end = n < 0 ? L0 : n + 1;
+  const line = buf.subarray(s, n < 0 ? L0 : n);
   let o = null;
-  try { o = JSON.parse(buf.subarray(s, n < 0 ? L0 : n).toString("utf8")); } catch (err) {}
+  if ([JSON.stringify(e.BRANCH), "\\u", "\\/"].some((t) => line.includes(t))) try { o = JSON.parse(line.toString("utf8")); } catch (err) {}
   if (o && o.branch === e.BRANCH && kinds.has(o.kind)) out(["mismatch a newer round-bearing row of the branch (" + o.kind + ") at byte " + s]);
   s = end;
 }
@@ -3773,9 +3782,12 @@ if [ "$explicit_defer" -eq 1 ]; then
     . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
     own_title="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr list --head "$branch" --state open \
         --json title -q 'if length == 1 then .[0].title else "" end' 2>/dev/null)" || own_title=""
-    own_ticket="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sed -n '1p')" || own_ticket=""
-    if [ -n "$own_ticket" ] && [ "$own_ticket" = "$defer_to" ]; then
-        echo "review-round: --defer-to $defer_to is the PR's own ticket; ready-check item 7 refuses a coverage line that defers to the PR's own ticket. Name a separate follow-up ticket; marker remains pending, nothing amended" >&2
+    own_proj="${defer_to%-*}" own_num="${defer_to##*-}"
+    own_num="${own_num#"${own_num%%[!0]*}"}"
+    own_keys="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep "^$own_proj-" | sed -n '1p')" || own_keys=""
+    own_keys="$own_keys"$'\n'"$(printf '%s\n' "$branch" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]')"
+    if printf '%s\n' "$own_keys" | grep -E "^$own_proj-0*$own_num\$" >/dev/null; then
+        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); ready-check item 7 refuses a coverage line that defers to it. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
         exit 6
     fi
 fi

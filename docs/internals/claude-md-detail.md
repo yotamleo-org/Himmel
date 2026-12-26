@@ -20,9 +20,8 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
     - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
       `codeowner-review-gate` check.
     - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set (exported
-      by `headed-arm-worker.sh`)
-      or `--go` is passed. A T3 thread worker whose instance does not set `HIMMEL_CONSOLE_LEG` has
-      neither, so the chief merges its PR itself.
+      by `headed-arm-worker.sh`, and set on every T3 worker instance)
+      or `--go` is passed. The chief merges a T3 worker's PR itself.
     - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
       GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
       every caller.
@@ -35,9 +34,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
-  belong in the **first commit**, written after genuinely testing and reviewing
-  (the pre-push gate fires too late to teach this). Never recover with a
-  reactive `git commit --amend`; recovery:
+  belong in a commit of the branch, best the first, written after genuinely
+  testing and reviewing. Any commit that isn't a merge counts. A missing one gets
+  a new commit, never a rewritten one (`git commit --amend`); recovery:
   [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
@@ -123,7 +122,8 @@ the main conversation's model, so a Haiku spawn can raise cost. A Haiku helper
 that should not spawn uses `haiku-worker` (`.claude/agents/haiku-worker.md`,
 Agent disallowed). Decision 2074 lifted the old guard deny. [prose]
 **Single-writer** — many readers,
-one writer, never fan parallel writes at one shared artifact. **salus dev/impl
+one writer per working tree and per state document. The same repo file in two
+worktrees is dealt with at the merge. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI

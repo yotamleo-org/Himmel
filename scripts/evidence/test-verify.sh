@@ -133,7 +133,7 @@ prepublish_evidence() {
         git diff --name-only --no-renames "$BASE" "$HEAD" > "$tmp/changed"
         git diff --name-status -M -z "$BASE" "$HEAD" > "$tmp/names"
         printf '%s\n' "$TITLE" > "$tmp/title"
-        mutate=""
+        mutate="" tests_github=0 way=""
         fail() { printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; }
         skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
         die() { echo "die: $*"; exit 2; }
@@ -493,7 +493,7 @@ WORDS="$(
         grep -o "c: '[a-z][a-z-]*'" "$ROOT/scripts/evidence/secret-scan.mjs" | sed "s/^c: '//; s/'\$//"
     } | sort -u
 )"
-NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant "
+NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant machine-not-rented "
 MISSING=""
 for w in $WORDS; do
     case "$NOT_VERIFY" in *" $w "*) continue ;; esac

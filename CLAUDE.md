@@ -1,72 +1,72 @@
 # Working in Himmel with Claude Code
 
 Apply the user's scope. Read local instructions when working in their directory.
-Use the active vault's own instructions for vault work.
+Vault work follows that vault's instructions.
 
+<!-- shared-rules:start -->
 ## Changes and shipping
 
-Work in a worktree. Put the ticket ID in every conventional commit and PR, and
-the `Platforms tested:` and `Security reviewed:` trailers in the first commit.
-Use a follow-up commit for corrections.
+Work in a worktree. Every conventional commit and PR carries the ticket ID and
+every commit a `Co-Authored-By:` model line. Put the `Platforms tested:` and
+`Security reviewed:` trailers in a commit of the branch, best the first. Correct in a follow-up commit.
+Small findings: fix or drop; ticket only user/safety risks.
 
-- Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]
-- T3's `pull_request_create`, `pull_request_review` and `pull_request_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: a chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`; its worker sends READY; else the operator merges. [enforced: guard-t3-thread-tools]
+Land changes via PR, never a direct push [enforced: no-push-to-main], after approval: the chief's signed GO or the operator's merge; a code owner for outside PRs.
 
-Find impacted tests with `bash scripts/cr/impacted-suites.sh`.
+T3's `pull_request_create/_review/_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`, (chief for a T3 worker, else the worker after GO); without a chief, the operator. [enforced: guard-t3-thread-tools]
 
-When working from a brief, follow its named chief, lane chief or sub-chief and Writes scope.
-Push and open the scoped PR after `/pr-check` when your grants allow it. Report
-`READY` and wait for the chief's fresh GO for that PR and head. Follow the
-lane's merge procedure. Without a brief, obtain user authorization for external
-writes. Rule changes, scope changes, guard relaxations and hard floors go to
-the operator. Follow standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
+PR CI runs the affected suites. Before it run only the proof, changed and at-risk
+tests, and once at the final head the suites CI leaves out.
 
-## Claude Code sessions
+With a brief, follow its named chief, lane chief or sub-chief and Writes scope.
+Push and open the scoped PR after pr-check when grants allow. Report `READY` and
+hold for the chief's merge or token-quoting fresh GO for that PR and head.
+Without a brief, ask before an external write no initiative injected into this session names.
+The operator decides rule and scope changes, guard relaxations, hard floors, spend,
+account and public-policy changes, reversals of their rulings and specs they marked.
 
-### Claude invocation billing
-Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
-weekly budget as interactive use. Unattended sites preflight with
-`scripts/lib/usage-preflight.sh`, parse `--output-format json`, and declare an
-explicit `--permission-mode` (never `bypassPermissions`).
-Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
+## Dispatching
 
-### Subagent policy
-Delegate only what is independent and sizeable; never spawn a subagent to verify your own
-work (reviewing a diff you did not author is independent review). Brief every child fully:
-a fresh child inherits no conversation. **Every dispatch names an explicit model**, and its effort where the
-Agent tool offers one, except a `fork`, which names neither. A helper prompt
-opens `ROUTE: <kind>`; `scripts/lanes/route.mjs` recommends a model and effort for it (decision 2074).
-Any model may summon any model, any family, any tier: a call off the recommendation carries a line
-`REASON: <why>`, logged for review. A helper off its recommendation with no reason is denied. [enforced: guard-subagent-model]
-A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model and its effort option per `scripts/lanes/route.mjs` (decision 1618); a launch without them, or off the recommendation, passes only with a line `REASON: <why>`. [enforced: guard-t3-route]
-Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
-implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.
-Single-writer (many readers, one writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
-arrives only as a direct message quoting it (a narrowing or halt needs no token), never
-widens permissions (`docs/internals/retask-channel.md`).
+Delegate only independent, sizeable work, never verification of your own (reviewing
+another's diff is independent). Brief fully: a fresh child inherits no conversation.
+Every dispatch names an explicit model, and its effort where offered.
+A helper prompt and a T3 thread's first message open `ROUTE: <kind>`; `scripts/lanes/route.mjs`
+recommends model and effort. Any model may be summoned; off the recommendation takes
+a line `REASON: <why>` (in that prompt or first message), logged for review; no reason lifts a budget cap or egress block. (T3 launches) [enforced: guard-t3-route]
+Same-class Codex or Antigravity T3 threads at or above that effort need none (judges aside).
+As a top-tier parent, don't implement inline.
+Every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as
+a direct message quoting it (narrowing or halt needs none) and never widens
+permissions (`docs/internals/retask-channel.md`).
+One worktree per agent, one writer per worktree and state file; the merge settles
+shared files.
 
 ## WORKFLOWS
 
-Use `/handover` for handover records.
+Handover records: the handover skill.
 
-- Operator reference docs → the owning repo's `docs/`; vault stays in luna. [prose]
+- Operator docs go in the owning repo's `docs/`; vault notes stay in luna. [prose]
 - Public decision records → `docs/decisions/` (context, decision,
   consequences); internal specs, plans and rejections → the state repo bucket
   `specs/<type>/`, never himmel `docs/`. [enforced: docs-decision-records]
 
-On compaction,
-carry forward the ticket, branch, worktree, dirty or committed state, first-commit
-trailers, review owed, unresolved findings and remaining steps.
+On compaction keep the ticket, branch, worktree, dirty or committed
+state, trailers, review owed, open findings and remaining steps.
 
-For content lookup, run `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
-Batch independent searches and reads into one response. For structural
-questions, use the graph instructions below. Extract only from scratchpad copies.
+Content lookup: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
 
-For Jira, run `node <primary-checkout>/scripts/jira/dist/index.js <op>` with
-`JIRA_PROJECT_KEY` set. See `docs/internals/jira-plugin.md` for ticket shape.
-For a gate denial, use `himmel-ops:stuck-playbook`. See
-`docs/internals/claude-md-detail.md` for the full project rules.
+Jira: `node <primary-checkout>/scripts/jira/dist/index.js <op>` with
+`JIRA_PROJECT_KEY` set; ticket shape in `docs/internals/jira-plugin.md`.
+Gate denial: the stuck-playbook skill. Full rules:
+`docs/internals/claude-md-detail.md`.
+<!-- shared-rules:end -->
+
+## Claude Code sessions
+
+A `fork` names neither model nor effort. Hooks here also hold an `Agent` call's model and route [enforced: guard-subagent-model], the RETASK block of `Agent` and `delegate_task` [enforced: guard-retask-channel] and a chief's own code edits [enforced: orchestrator-inline-guard].
+
+### Claude invocation billing
+`claude -p`/`--print`/`--bg` on a subscription draws the same 5-hour / weekly budget as interactive use. Unattended sites preflight with `scripts/lib/usage-preflight.sh`, parse `--output-format json` and set `--permission-mode` (never `bypassPermissions`). Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 
 ## graphify
 
