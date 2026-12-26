@@ -83,9 +83,9 @@ reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP
 echo "== 0. a session record with no session id (made-up process table, any host) =="
 BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
 mkdir -p "$BR/bin" "$BR/home"
-unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE LATE_DIR NEW_RECORD
-printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$BR/bin/ps"
-printf '#!/bin/sh\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
+unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE NEW_RECORD STUB_ETIME STUB_CWD
+printf '#!/bin/sh\ncase "$*" in *etime=*) echo "${STUB_ETIME:-20000-00:00:00}" ;; *) echo "sleep 120 HOME=/x" ;; esac\n' > "$BR/bin/ps"
+printf '#!/bin/sh\ncase "$*" in *"-d cwd"*) printf "p1\\nn%%s\\n" "$STUB_CWD"; exit 0 ;; esac\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
 cat > "$BR/bin/find" <<'STUB'
 #!/bin/sh
 if [ "$2" = -newer ] && [ -n "$FIND_REWRITE" ]; then
@@ -94,27 +94,19 @@ elif [ "$2" = '(' ] && [ -n "$PRESERVE_REWRITE" ]; then
     touch "$PRESERVE_REWRITE" || exit 1
 fi
 [ "$2" != '(' ] || [ -z "$NEW_RECORD" ] || printf '{' > "$NEW_RECORD" || exit 1
-case "$LATE_DIR:$1" in
-    :*) ;;
-    "$LATE_DIR:$LATE_DIR"*)
-        [ "$2" != '(' ] || : > "$LATE_DIR.seen"
-        if [ "$2" = -newer ] && [ -e "$LATE_DIR.seen" ]; then
-            "$REAL_FIND" "$@"; rc=$?
-            mkdir -p "$LATE_DIR" && echo late > "$LATE_DIR/late" || exit 1
-            exit "$rc"
-        fi ;;
-esac
 exec "$REAL_FIND" "$@"
 STUB
 chmod +x "$BR/bin/ps" "$BR/bin/lsof" "$BR/bin/find"
 REAL_FIND="$(command -v find)"
 bsid() { printf '%08d-0000-0000-0000-000000000000' "$1"; }
 BRUN="$(bsid 100)"; BNAMED="$(bsid 101)"; BNEWER="$(bsid 200)"
+OWN="$BR/tmp/claude-$(id -u)/-own-proj/$(bsid 300)"
 broken_tree() {
     local n
     rm -rf "$BR/tmp" "$BS" "$BR/archive"; mkdir -p "$BCL" "$BS"
     for n in 0 1 2 3 4 5 6 7 8 9 100 101 200; do mkd "$BCL/$(bsid "$n")"; done
-    find "$BCL" -exec touch -t "$OLD" {} +
+    mkd "$OWN"
+    find "$BR/tmp" -exec touch -t "$OLD" {} +
     printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$BRUN" > "$BS/$$.json"
     printf '{"sessionId":"%s"}\n' "$BNAMED" > "$BS/named.json"
 }
@@ -139,14 +131,25 @@ broken_keeps_listed "0a. control"
 contains "0a. control: ... the record is named" "$out" "session record $BS/$BP.json cannot be read"
 
 broken_tree; broken_rec "$BP" 200006010000
-touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
-out="$(breap)"; rc=$?
+out="$(STUB_CWD=/own/proj breap)"; rc=$?
 check "0b. old record of a living process, rc 0" "$rc" 0
-check "0b. old record: ten finished sessions beside it are removed" "$(finished_left)" 0
+exists "0b. the idle folder of the session with the broken record stays" "$OWN"
+check "0b. ten finished sessions of another project are removed" "$(finished_left)" 0
 broken_keeps_listed "0b. control"
-exists "0b. control: a folder changed since the record was written stays" "$BCL/$BNEWER"
-contains "0b. control: ... and its row gives the reason" "$out" "$BCL/$BNEWER (session record cannot be read)"
-contains "0b. the old record is named with what it still keeps" "$out" "session record $BS/$BP.json cannot be read and is over 24h old, only session folders changed since it was written are kept"
+contains "0b. ... and its row gives the reason" "$out" "$OWN (session record cannot be read)"
+contains "0b. the old record is named with what it keeps" "$out" "session record $BS/$BP.json cannot be read and its process runs"
+
+broken_tree; broken_rec "$BP" 200006010000
+out="$(STUB_CWD=/own/proj STUB_ETIME=00:05 breap)"; rc=$?
+check "0n. a process started after the record was written, rc 0" "$rc" 0
+check "0n. control: ... ten finished sessions are removed" "$(finished_left)" 0
+absent "0n. ... and the record holds no folder" "$OWN"
+
+broken_tree; broken_rec "$BP" 200006010000
+out="$(breap)"; rc=$?
+check "0o. the project of the process cannot be read, rc 0" "$rc" 0
+check "0o. ... every finished folder stays" "$(finished_left)" 10
+exists "0o. ... also those of another project" "$OWN"
 
 broken_tree; broken_rec 999999999
 out="$(breap)"; rc=$?
@@ -162,13 +165,16 @@ broken_keeps_listed "0d. control"
 contains "0d. control: ... the record is named" "$out" "session record $BS/broken.json cannot be read"
 
 broken_tree; broken_rec broken 200006010000
+touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
 out="$(breap)"; rc=$?
 check "0e. old record whose name is no number, rc 0" "$rc" 0
 check "0e. ... does not hold the ten finished sessions for good" "$(finished_left)" 0
 broken_keeps_listed "0e. control"
+exists "0e. control: a folder changed since the record was written stays" "$BCL/$BNEWER"
+contains "0e. control: ... and its row gives the reason" "$out" "$BCL/$BNEWER (session record cannot be read)"
 contains "0e. ... and is named with what it still keeps" "$out" "session record $BS/broken.json cannot be read and is over 24h old, only session folders changed since it was written are kept"
 
-broken_tree; broken_rec broken 200006010000; broken_rec "$BP" 200106010000
+broken_tree; broken_rec broken 200006010000; broken_rec second 200106010000
 touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
 out="$(breap)"; rc=$?
 check "0f. control: two old records, rc 0" "$rc" 0
@@ -196,10 +202,10 @@ check "0i. find advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && 
 exists "0i. the active folder stays" "$BCL/$(bsid 0)"
 check "0i. every finished folder stays" "$(finished_left)" 10
 
-broken_tree; broken_rec broken 200006010000; broken_rec "$BP" 200106010000
-out="$(BROKEN_REWRITE="$BS/$BP.json" breap)"; rc=$?
+broken_tree; broken_rec broken 200006010000; broken_rec second 200106010000
+out="$(BROKEN_REWRITE="$BS/second.json" breap)"; rc=$?
 check "0j. rewrite of the newer of two old records, rc 0" "$rc" 0
-check "0j. the newer record advanced" "$([ "$BS/$BP.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0j. the newer record advanced" "$([ "$BS/second.json" -nt "$BR/mark" ] && echo yes)" yes
 check "0j. every finished folder stays" "$(finished_left)" 10
 
 broken_tree; broken_rec broken 200006010000
@@ -207,11 +213,6 @@ out="$(PRESERVE_REWRITE="$BS/broken.json" breap)"; rc=$?
 check "0k. rewrite during archival, rc 0" "$rc" 0
 check "0k. archival advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
 check "0k. every finished folder stays" "$(finished_left)" 10
-
-broken_tree; broken_rec broken 200006010000
-out="$(LATE_DIR="$BCL/$(bsid 0)" breap)"; rc=$?
-check "0l. a write after the last look, rc 0" "$rc" 0
-check "0l. the late file survives" "$(cat "$BCL/$(bsid 0)/late" 2>/dev/null)" late
 
 broken_tree
 out="$(NEW_RECORD="$BS/late.json" breap)"; rc=$?

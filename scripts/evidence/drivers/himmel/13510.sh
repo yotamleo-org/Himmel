@@ -16,8 +16,8 @@ ended=11111111-1111-1111-1111-111111111111
 touched=22222222-2222-2222-2222-222222222222
 scratch="$tmp/root/claude-$(id -u)/-project"
 mkdir -p "$scratch/$ended" "$scratch/$touched" "$tmp/sessions" "$tmp/bin" "$tmp/home"
-printf '{' > "$tmp/sessions/$$.json"
-touch -t 200101010000 "$tmp/sessions/$$.json"
+printf '{' > "$tmp/sessions/broken.json"
+touch -t 200101010000 "$tmp/sessions/broken.json"
 touch -t 200001010000 "$scratch/$ended"
 touch -t 200201010000 "$scratch/$touched"
 printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$tmp/bin/ps"
@@ -30,11 +30,11 @@ out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$tmp/none" TMP_RE
 shown="$(printf '%s\n' "$out" | grep -F -e "$scratch" -e "session record")"
 shown="${shown//"$tmp"/<tmp>}"
 shown="${shown//"claude-$(id -u)"/claude-<uid>}"
-printf '%s\n' "${shown//"sessions/$$.json"/sessions/<pid>.json}"
+printf "%s\n" "$shown"
 
 verdict() { awk -v word="$1" -v folder="$scratch/$2" '$1 == word && index($0, folder) {found = 1} END {exit !found}' <<< "$out"; }
 verdict REAP "$ended" || fail "the finished session's folder is not listed for removal"
 verdict KEEP "$touched" || fail "the folder changed since the record was written is not listed as kept"
-grep -qF "$tmp/sessions/$$.json cannot be read" <<< "$out" || fail "the broken record is not named"
+grep -qF "$tmp/sessions/broken.json cannot be read" <<< "$out" || fail "the broken record is not named"
 
 echo "EVIDENCE-CLAIM holds"

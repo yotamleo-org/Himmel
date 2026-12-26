@@ -84,13 +84,25 @@ proc_start() {
     echo "$1"
 }
 
-LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""
+LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""; UNREAD_PROJECTS=""
 unread_files=(); unread_times=(); SEEN_RECORDS=""
 record_time() {
     local t
     t="$(mtime "$1")" || return 1
     case "$t" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s\n' "$t"
+}
+started_after() {
+    local e
+    e="$(ps -o etime= -p "$1" 2>/dev/null | awk -F'[-:]' 'NF > 1 && NF < 5 { s = $NF + 60 * $(NF-1); if (NF > 2) s += 3600 * $(NF-2); if (NF > 3) s += 86400 * $1; print s }')"
+    [ -n "$e" ] && [ "$((NOW - e))" -gt "$(($2 + 2))" ]
+}
+project_of() {
+    local c d
+    if [ "$DARWIN" = 1 ]; then c="$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    else c="$(readlink "/proc/$1/cwd" 2>/dev/null)"; fi
+    d="$CLAUDE_ROOT/${c//[^a-zA-Z0-9]/-}"
+    [ -n "$c" ] && [ -d "$d" ] && printf '%s\n' "$d"
 }
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
@@ -109,9 +121,22 @@ $f $(record_time "$f")"
                 UNREAD_ALL=1
                 echo "tmp-reap: session record $f cannot be read, every session folder is kept while it is under $((BROKEN_AGE / 3600))h old"
             else
-                unread_files+=("$f"); unread_times+=("$stamp")
-                { [ -n "$UNREAD_REF" ] && [ ! "$UNREAD_REF" -nt "$f" ]; } || UNREAD_REF="$f"
-                echo "tmp-reap: session record $f cannot be read and is over $((BROKEN_AGE / 3600))h old, only session folders changed since it was written are kept"
+                case "$fpid" in
+                    *[!0-9]*)
+                        unread_files+=("$f"); unread_times+=("$stamp")
+                        { [ -n "$UNREAD_REF" ] && [ ! "$UNREAD_REF" -nt "$f" ]; } || UNREAD_REF="$f"
+                        echo "tmp-reap: session record $f cannot be read and is over $((BROKEN_AGE / 3600))h old, only session folders changed since it was written are kept" ;;
+                    *)
+                        started_after "$fpid" "$stamp" && continue
+                        if d="$(project_of "$fpid")"; then
+                            UNREAD_PROJECTS="$UNREAD_PROJECTS
+$d"
+                            echo "tmp-reap: session record $f cannot be read and its process runs, every session folder in $d is kept"
+                        else
+                            UNREAD_ALL=1
+                            echo "tmp-reap: session record $f cannot be read and its process runs in an unknown project, every session folder is kept"
+                        fi ;;
+                esac
             fi
             continue
         fi
@@ -133,7 +158,10 @@ session_live() { case "$LIVE_IDS
 " in *"
 $1
 "*) return 0 ;; esac; return 1; }
-session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
+session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_PROJECTS
+" in *"
+${2%/*}
+"*) return 0 ;; esac; case "$UNREAD_IDS
 " in *"
 $1
 "*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
@@ -702,26 +730,17 @@ while read -r tier kb kind id path; do
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
         failed=$((failed+1)); STUCK=$((STUCK+1)); continue
     fi
-    gone="$path"
-    if [ "$kind" = session ] && [ -n "$UNREAD_REF" ]; then
-        gone="$path.reap-$$"
-        if ! mv -- "$path" "$gone"; then
-            note_keep "$kind" "$path" "could not be set aside"
-            continue
-        fi
-    fi
     why=""
     if [ "$kind" = session ]; then
-        if session_unread "$id" "$gone"; then why="session record cannot be read"
+        if session_unread "$id" "$path"; then why="session record cannot be read"
         elif late_record "$id"; then why="session record written during this run"
         fi
     fi
     if [ -n "$why" ]; then
-        [ "$gone" = "$path" ] || mv -- "$gone" "$path"
         note_keep "$kind" "$path" "$why"
         continue
     fi
-    if rm -rf -- "$gone"; then
+    if rm -rf -- "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
         printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1)); STUCK=$((STUCK+1))
