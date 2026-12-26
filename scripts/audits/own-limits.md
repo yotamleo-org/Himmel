@@ -1,0 +1,35 @@
+# Public account details
+
+The daily station audit looks for account names, plan terms, allowances,
+credit, dates, spending and machine limits that could identify the operator.
+It reads only the rules you supply. Put a JSON array in
+`~/.himmel/own-limits-rules.json`. Make it a regular file owned by you
+with mode 600. Never check this file in.
+
+Each rule is a nonempty array of literal terms that must all occur on
+one line, ignoring case. Use distinguishing words alongside a number.
+A number alone is refused. A made-up example is
+`[["fictional account name"],["our example allocation","example amount"]]`.
+Use a phrase specific to your own account so that an adjustable default,
+a price list or a test number alone does not match. Review candidates
+before deciding a match needs editing. The scan cannot infer ownership.
+
+Run `python3 scripts/audits/own-limits.py` from the primary checkout.
+Refresh origin/main before scanning. The output contains locations, line
+numbers and one-based rule indices. A changed file in a pull request is
+identified by its blob ID. Use the pull request's file list to look it up.
+A rule in a path causes the path to be withheld. No matching text is printed.
+Exit 0 means no matches, 1 means review the candidates and 2 means incomplete.
+
+Coverage includes text on origin/main, main commit messages, open pull
+requests including their changed files, commits, discussion, reviews and
+inline comments, plus merged titles and descriptions for rules found in
+the current tree or open changes. Remote queries never contain the private
+terms. Missing rules, a stale main tip, failed pages and short lists with
+known totals produce an incomplete result. A concurrent edit can require
+a second pass. Binary files, ticket trackers, deleted discussions and
+older merged conversations are outside this check.
+
+The staged leak check already has a station denylist for exact strings.
+It skips a missing list and runs before commit. No push check sees all
+of these sources. Running the network scan there would delay every push.
