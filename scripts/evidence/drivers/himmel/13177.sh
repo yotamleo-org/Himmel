@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With more untried clips than the limit, one nightly X media run takes both the newest and the oldest; a thread sweep takes only clips waiting for a thread and sends a deleted post to a terminal state.
 # not-shown: the live queue falling over three nights, which needs the merge and a re-armed station
+# verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::cands = _reserve_oldest(cands, args.limit)
 set -u
 
