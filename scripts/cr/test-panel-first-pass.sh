@@ -14,9 +14,6 @@
 # test always resolves critic-panel.sh from its own HIMMEL_ROOT, so pointing
 # HIMMEL_ROOT at the fixture tree is enough to intercept the call.
 #
-# No network: the panel is stubbed and the real `rtk` binary (if installed
-# on this operator's machine) is excluded from PATH below, so the rc=1
-# fail-open case never nondeterministically takes the rtk-retry branch.
 # No writes outside the fixture: asserted at the end by checking the script's
 # own mktemp scratch files (cr-panel-avail.*) never survive in the shared
 # system temp dir. (A whole-repo `git status --porcelain` diff was tried
@@ -59,19 +56,10 @@ _list_panel_avail_tmp() {
     ) | sort
 }
 
-_rtk_bin="$(command -v rtk 2>/dev/null || true)"
-if [ -n "$_rtk_bin" ]; then
-    _rtk_dir="$(dirname "$_rtk_bin")"
-    _newpath=""
-    _old_ifs="$IFS"; IFS=':'
-    for _p in $PATH; do
-        if [ "$_p" != "$_rtk_dir" ]; then
-            _newpath="${_newpath:+$_newpath:}$_p"
-        fi
-    done
-    IFS="$_old_ifs"
-    PATH="$_newpath"; export PATH
-fi
+mkdir -p "$tmp/nortk"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/nortk/rtk"
+chmod +x "$tmp/nortk/rtk"
+PATH="$tmp/nortk:$PATH"; export PATH
 
 unset HIMMEL_SESSION_LANE
 
@@ -142,6 +130,7 @@ if [ -n "${STUB_ROWS:-}" ]; then
 fi
 [ -n "${FAKE_OUT:-}" ] && printf '%s\n' "$FAKE_OUT"
 [ -n "${FAKE_ERR:-}" ] && printf '%s\n' "$FAKE_ERR" >&2
+[ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"
 if [ -n "${FAKE_RC_RETRY:-}" ] && [ "$(wc -l < "$CALL_LOG")" -gt 1 ]; then exit "$FAKE_RC_RETRY"; fi
 exit "${FAKE_RC:-0}"
 STUBEOF
@@ -263,7 +252,7 @@ assert_has "$err" "panel-availability: codex unavailable (rc=1)" "T6 availabilit
 assert_lacks "$out" "PHANTOM-FINDING-MUST-NOT-SURVIVE" "T6 findings reset to empty on fail-open"
 assert_has "$err" "panel-elapsed:" "T6 elapsed tell printed for an invoked panel with an empty findings block"
 if [ -f "$CALL_LOG" ] && [ "$(wc -l < "$CALL_LOG" | tr -d ' ')" = "1" ]; then
-    ok "T6 panel called exactly once (rtk excluded from PATH)"
+    ok "T6 panel called exactly once (a failing rtk yields no retry)"
 else
     bad "T6 unexpected panel call count"
 fi
@@ -357,7 +346,7 @@ if [ -f "$CALL_LOG" ]; then bad "T8 panel invoked on an unresolvable pin"; else 
 
 mutant="$fx/scripts/cr/panel-first-pass.mutant.sh"
 awk '
-    index($0, "git rev-parse --verify --quiet") && index($0, "HEAD_SHA") { drop = 1 }
+    index($0, "if ! git rev-parse --verify --quiet") == 1 && index($0, "HEAD_SHA") { drop = 1 }
     drop && $0 == "fi" { drop = 0; next }
     !drop { print }
 ' "$SCRIPT" > "$mutant"
@@ -1481,7 +1470,11 @@ printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$fx/scripts/cr/critic-
 pr_run --pr 7 --head "$pr_oid" --branch feat/outside-thing
 pr_probe_refused "T2.17 a panel that accepts any --pin-ref"
 cp "$tmp/critic-panel.stub" "$fx/scripts/cr/critic-panel.sh"
+printf '%s\n' "import { writeFileSync } from 'node:fs';" "writeFileSync(process.env.CR_PR_MARK, 'start');" > "$fx/scripts/cr/coderabbit-local.mjs"
+export CR_PR_MARK="$tmp/cr-pr.mark"
 pr_run --pr 7 --head "$pr_oid" --branch feat/outside-thing
+if [ -f "$CR_PR_MARK" ]; then bad "CR started on a --pr review"; else ok "CR not started on a --pr review"; fi
+rm -f "$fx/scripts/cr/coderabbit-local.mjs"
 if [ "$pr_rc" -eq 0 ]; then ok "T2.17 --pr from a checkout on another branch exits 0"; else bad "T2.17 --pr exit (got $pr_rc; err: $pr_err)"; fi
 assert_has "$pr_out" "captured diff base: main ($pr_base)" "T2.17 the base is the merge base with the PR's base branch"
 args="$(cat "$ARGS_LOG" 2>/dev/null)"
@@ -2045,6 +2038,134 @@ rm -f "$sf_home/.himmel/config.json"
 sf_run
 if [ "$sf_rc" -eq 0 ]; then ok "SF no config file exits 0"; else bad "SF no config file exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
+
+cat > "$fx/scripts/cr/coderabbit-local.mjs" <<'CRSTUB'
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, writeFileSync } from 'node:fs';
+const base = process.argv[3];
+appendFileSync(process.env.CR_STUB_LOG, `start ${base}\n`);
+const mode = process.env.CR_STUB_MODE;
+if (mode === 'hang') {
+  process.on('SIGTERM', () => {});
+  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: 'ignore' });
+  writeFileSync(process.env.CR_STUB_PIDS, `${process.pid} ${child.pid}\n`);
+  setInterval(() => {}, 1000);
+} else if (mode === 'killed') {
+  process.kill(process.pid, 'SIGKILL');
+} else if (mode === 'nojson') {
+  process.stdout.write('nothing\n');
+} else {
+  const head = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
+  const out = { outcome: 'completed', reason: 'reviewed', head, base, findings: [{ severity: 'major', fileName: 'f.txt', startLine: 2, title: 'planted' }] };
+  if (mode === 'busy' || mode === 'timeout') Object.assign(out, { outcome: 'unavailable', reason: mode, findings: [] });
+  if (mode === 'partial') Object.assign(out, { outcome: 'incomplete', reason: mode });
+  if (mode === 'otherhead') out.head = '0'.repeat(40);
+  if (mode === 'otherbase') out.base = '0'.repeat(40);
+  if (mode === 'slow') await new Promise((done) => setTimeout(done, 3000));
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+}
+CRSTUB
+CR_STUB_LOG="$tmp/cr-stub.log"
+CR_STUB_PIDS="$tmp/cr-stub.pids"
+export CR_STUB_LOG CR_STUB_PIDS
+unset FAKE_SLEEP HIMMEL_CR_CODERABBIT_DEADLINE_SECS
+cr_run() {
+    rm -rf "$repo/.git/cr-review-rounds"
+    rm -f "$CALL_LOG" "$CR_STUB_LOG" "$CR_STUB_PIDS"
+    cr_out="$( (cd "$repo" && env FAKE_OUT="panel report line" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; cr_rc=$?
+}
+cr_gone() {
+    local p _
+    read -r cr_a cr_b < "$CR_STUB_PIDS" || return 1
+    for p in "$cr_a" "$cr_b"; do
+        for _ in $(seq 1 20); do
+            kill -0 "$p" 2>/dev/null || continue 2
+            case "$(ps -o stat= -p "$p")" in Z*) continue 2 ;; esac
+            sleep 0.1
+        done
+        ! kill -0 "$p" 2>/dev/null || return 1
+    done
+}
+
+cr_run CR_STUB_MODE=ok
+if [ "$cr_rc" -eq 0 ]; then ok "CR completed keeps the round's exit"; else bad "CR completed exit (got $cr_rc)"; fi
+assert_has "$cr_out" "coderabbit-local: reviewed at $feature_sha: 1 findings" "CR reviewed line"
+assert_has "$cr_out" "- major f.txt:2 planted" "CR advice list"
+assert_has "${cr_out%%coderabbit-local:*}" "panel report line" "CR panel report stands before the tool's lines"
+if [ "$(cat "$CR_STUB_LOG")" = "start $main_sha" ]; then ok "CR started once with the round's base"; else bad "CR starts: $(cat "$CR_STUB_LOG")"; fi
+if grep -qi coderabbit "$repo/.git/cr-critic-scores.jsonl"; then bad "CR wrote a ledger row"; else ok "CR writes no ledger row"; fi
+
+for cr_case in busy:busy timeout:timeout otherhead:"other head" otherbase:"other base" killed:crash nojson:crash; do
+    cr_run CR_STUB_MODE="${cr_case%%:*}"
+    if [ "$cr_rc" -eq 0 ]; then ok "CR ${cr_case%%:*} keeps the round's exit"; else bad "CR ${cr_case%%:*} exit (got $cr_rc)"; fi
+    assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: ${cr_case#*:}" "CR ${cr_case%%:*} line"
+    assert_lacks "$cr_out" "CodeRabbit (advice)" "CR ${cr_case%%:*} lists nothing"
+done
+
+cr_run CR_STUB_MODE=ok CR_PROFILE=none
+if [ -f "$CR_STUB_LOG" ]; then bad "CR started under CR_PROFILE=none"; else ok "CR not started under CR_PROFILE=none"; fi
+
+cr_run CR_STUB_MODE=partial
+assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: partial" "CR unfinished review line"
+assert_has "$cr_out" "- major f.txt:2 planted" "CR unfinished review still lists its serious point"
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}\n' > "$sf_home/.himmel/config.json"
+cr_run CR_STUB_MODE=ok HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home"
+assert_has "$(cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" bash "$fx/scripts/cr/single-family.sh")" "mode=declared family=gemini" "CR declared family row reached declared mode"
+if [ -f "$CALL_LOG" ] && [ ! -f "$CR_STUB_LOG" ]; then ok "CR not started for a declared gemini family"; else bad "CR started for a declared gemini family, or the round did not reach the panel"; fi
+rm -f "$sf_home/.himmel/config.json"
+
+cr_run CR_STUB_MODE=hang FAKE_SLEEP=3 FAKE_RC=7
+if [ "$cr_rc" -eq 7 ]; then ok "CR an aborted round keeps exit 7"; else bad "CR aborted round exit (got $cr_rc)"; fi
+if cr_gone; then ok "CR an aborted round leaves neither process"; else bad "CR an aborted round left a process"; fi
+
+crk="$tmp/repo-cr-carried"; r5_new "$crk"
+crk_h="$(git -C "$crk" rev-parse HEAD)"
+r5_round "$crk" "$crk_h"; r5_avail "$crk" "$crk_h"
+crk_h="$(r5_commit "$crk" g.txt second)"
+r5_round "$crk" "$crk_h"; r5_avail "$crk" "$crk_h"
+(cd "$crk" && git checkout -q main && echo upstream > u.txt && git add u.txt && git commit -q -m upstream && git checkout -q feature && git merge -q --no-edit main) \
+    || { echo "FAIL: CR carried fixture failed" >&2; exit 1; }
+rm -f "$CR_STUB_LOG"
+r5_round "$crk" "$(git -C "$crk" rev-parse HEAD)"
+assert_has "$r5_out" "round 2 carried on feature" "CR carried row reached a carried head"
+if [ -f "$CR_STUB_LOG" ]; then bad "CR started on a carried head"; else ok "CR not started on a carried head"; fi
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+(cd "$repo" && CR_STUB_MODE=hang FAKE_SLEEP=20 HIMMEL_CR_CODERABBIT_DEADLINE_SECS=1 exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+cr_done=0
+for _ in $(seq 1 150); do [ -s "$CR_STUB_PIDS" ] && cr_gone && { cr_done=1; break; }; sleep 0.1; done
+if [ "$cr_done" -eq 1 ] && kill -0 "$cr_runner" 2>/dev/null; then ok "CR the deadline ends both processes while the panel still runs"; else bad "CR the deadline did not end the processes before the panel did"; fi
+wait "$cr_runner"
+assert_has "$(cat "$tmp/cr.out")" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR deadline line"
+
+cr_run CR_STUB_MODE=slow HIMMEL_CR_CODERABBIT_DEADLINE_SECS=1 FAKE_SLEEP=6
+assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR a late answer behind a long panel is a timeout"
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+(cd "$repo" && CR_STUB_MODE=hang FAKE_OUT="panel report line" exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+for _ in $(seq 1 300); do [ -s "$CR_STUB_PIDS" ] && grep -q "panel report line" "$tmp/cr.out" && break; sleep 0.1; done
+assert_has "$(cat "$tmp/cr.out")" "panel report line" "CR panel report is out while the tool still runs"
+kill -TERM "$cr_runner"
+wait "$cr_runner"
+if cr_gone; then ok "CR an ended runner leaves neither process"; else bad "CR an ended runner left a process"; fi
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+set -m
+(cd "$repo" && CR_STUB_MODE=hang FAKE_OUT="panel report line" exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+set +m
+for _ in $(seq 1 300); do [ -s "$CR_STUB_PIDS" ] && grep -q "panel report line" "$tmp/cr.out" && break; sleep 0.1; done
+assert_has "$(cat "$tmp/cr.out")" "panel report line" "CR hang-up row reached the wait for the tool"
+kill -HUP -- "-$cr_runner"
+wait "$cr_runner"
+if cr_gone; then ok "CR a hang-up of the whole group leaves neither process"; else bad "CR a hang-up left a process"; fi
+rm -f "$fx/scripts/cr/coderabbit-local.mjs"
 
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"

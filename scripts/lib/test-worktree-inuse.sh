@@ -576,6 +576,41 @@ else
     fail "RO: read-only mode touched the directory (parent '$ro_parent_before' -> '$ro_parent_after'; dir '$ro_dir_before' -> '$ro_dir_after')"
 fi
 
+ko_dir="$TMPDIR_ROOT/ko-wt"
+mkdir -p "$ko_dir/.scratch" "$TMPDIR_ROOT/ko-home"
+git init -q "$ko_dir" || { echo "FAIL: KO setup: git init" >&2; exit 1; }
+mkdir -p "$ko_dir/.git/info"
+printf '.scratch/\n' >> "$ko_dir/.git/info/exclude"
+printf 'n\n' > "$ko_dir/.scratch/n"
+ko_run() (
+    unset T3_USERDATA T3CODE_HOME
+    export HOME="$TMPDIR_ROOT/ko-home" WORKER_SESSION_SCRATCH_OK=1
+    # shellcheck source=scripts/lib/worktree-inuse.sh
+    # shellcheck disable=SC1091
+    . "$WT_INUSE_LIB" || exit 1
+    "$@" 2>&1
+    rc=$?
+    echo "rc=$rc reason=$WORKTREE_KEEP_REASON"
+)
+ko_out=$(ko_run worktree_keep_reason "$ko_dir")
+if [ "$ko_out" = "rc=0 reason=ignored files that may be user data, first: .scratch/" ]; then
+    pass "KO: WORKER_SESSION_SCRATCH_OK=1 from outside does not loosen worktree_keep_reason"
+else
+    fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed worktree_keep_reason: $ko_out"
+fi
+ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n)
+if [ "$ko_out" = "rc=1 reason=" ]; then
+    pass "KO: WORKER_SESSION_SCRATCH_OK=1 from outside does not make a scratch file ignorable"
+else
+    fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed is_ignorable_ignored_stray: $ko_out"
+fi
+ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n 1)
+if [ "$ko_out" = "rc=0 reason=" ]; then
+    pass "KO: a caller that passes 1 still gets a scratch file as ignorable"
+else
+    fail "KO: a caller that passes 1 does not get a scratch file as ignorable: $ko_out"
+fi
+
 echo ""
 echo "Results: $_pass passed, $_fail failed"
 [ "$_fail" -eq 0 ]
