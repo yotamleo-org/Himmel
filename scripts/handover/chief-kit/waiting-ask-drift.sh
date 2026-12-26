@@ -70,11 +70,15 @@ for n, line in enumerate(raw.split("\n"), 1):
         row = json.loads(line)
         if not isinstance(row, dict) or row.get("op") not in ("add", "close", "correct"):
             raise ValueError("not an add, close or correct row")
+        if row["op"] == "add" and not isinstance(row.get("id"), str):
+            raise ValueError("an add row without a text id")
+        if row["op"] == "close" and not isinstance(row.get("ref"), str):
+            raise ValueError("a close row without a text ref")
     except ValueError as e:
         print(f"waiting-ask-drift: {ledger} line {n} is unreadable: {e}", file=sys.stderr); sys.exit(2)
-    if row["op"] == "add" and isinstance(row.get("id"), str):
+    if row["op"] == "add":
         adds[row["id"]] = row
-    elif row["op"] == "close" and isinstance(row.get("ref"), str):
+    elif row["op"] == "close":
         closed.setdefault(row["ref"], row)
 
 def keys_of(row):

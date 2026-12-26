@@ -1,7 +1,7 @@
 // shift.ts — the shift helper: the cut rule, shifts.jsonl under one writer, the span-and-attribution function.
 import { test, expect, afterEach, setSystemTime } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as shiftMod from "../shift";
@@ -1143,4 +1143,129 @@ test("13210 H3: a board row with no PR URL takes it from the T3 agent of the sam
 test("13210 H8: asks folded into one ticket row keep the earliest known age", () => {
   const ask = (title: string, since?: number) => ({ actor: "operator" as const, source: "owed ledger" as const, key: `${KP}-6`, title, ctx: "", act: "", since });
   expect(rowsOf([], [ask("a"), ask("b", 2000), ask("c", 1000)]).waiting[0].since).toBe(new Date(1_000_000).toISOString());
+});
+
+const CUT_ID = "2026-10-27T08:00+01:00";
+const closedPage = (rows: Row[], id = CUT_ID) => renderShift(viewOf({ now: T("2026-10-29T00:00+01:00"), rows, snap: snap(null), id, merged: [], boards: [] }), {});
+function cutPoll(over: { now?: string; boards?: shiftMod.Board[]; t3?: () => Promise<Parameters<typeof rowsOf>[2] | undefined> }) {
+  const d = tmp(), file = join(d, "shifts.jsonl"), now = T(over.now ?? "2026-10-27T20:05+01:00");
+  const lock = join(d, ".locks", "queue", `acme__himmel__${KP}-9-w.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(d, "acme", "himmel", `${KP}-9-w.md`), heartbeat: new Date(now).toISOString() }));
+  const state = () => writeFileSync(`${file}.state.json`, JSON.stringify({ open: { opened: T(CUT_ID), lastHeld: now, buckets: ["himmel"], offsetMin: OFF }, closedAt: null }));
+  const poll = (merged: () => Promise<never[] | null> = async () => []) => tick({ root: d, file, now, merged, boards: async () => ({ boards: over.boards ?? [], missing: [], error: [] }), t3: over.t3 });
+  return { file, state, poll };
+}
+
+test("13225: a cut carries the board row and the running agents with their pull request, once per ticket, and no chief or stopped agent", async () => {
+  const chiefBoard = { workers: [{ worker: "L4", ticket: `${KP}-4`, goal: "four", state: "working", stage: "live" }] };
+  const t3 = { chief: null, nodes: [
+    tnode("root", { parent: null, role: "chief", ticket: `${KP}-1` }),
+    tnode("b4", { title: `${KP}-4 four`, ticket: `${KP}-4` }),
+    tnode("b5", { title: `${KP}-5 five`, ticket: `${KP}-5`, prs: [{ number: 15, url: `${PR_URL}15`, open: true }] }),
+    tnode("w6", { title: `${KP}-6 idle`, ticket: `${KP}-6`, state: "waiting" }),
+    tnode("x7", { title: `${KP}-7 failed`, ticket: `${KP}-7`, state: "blocked" }),
+  ] };
+  const c = cutPoll({ boards: [chiefBoard], t3: async () => t3 });
+  c.state();
+  await c.poll();
+  const [closed] = readShifts(c.file);
+  expect(closed.carried?.map((r) => [r.ticket, r.title, r.stage, r.pr, r.url ?? null]).sort()).toEqual([
+    [`${KP}-4`, "four", "building", null, null], [`${KP}-5`, "five", "in review", 15, `${PR_URL}15`],
+  ]);
+  expect("carriedUnread" in closed).toBe(false);
+  const carried = sectionOf(closedPage([closed]), "sh-carried");
+  for (const s of [`${KP}-4`, `${KP}-5`, "five", "in review", `href="${PR_URL}15"`]) expect(carried).toContain(s);
+  expect(carried).not.toContain("could not be read");
+});
+
+test("13225: a cut with an unreadable T3 store is recorded as unread, and the page never says nothing was carried", async () => {
+  const c = cutPoll({ t3: async () => null });
+  c.state();
+  await c.poll();
+  const [closed] = readShifts(c.file);
+  const html = closedPage([closed]);
+  expect(html).not.toContain("Nothing carried over");
+  expect(html).toContain("The running agents could not be read at the cut");
+  expect(html).toContain('<h2 id="h-sh-carried">Carried to the next shift</h2>');
+  expect(html).toMatch(/Carried<\/span><span class="num">\?<\/span>/);
+  const short = sectionOf(closedPage([{ ...closed, carried: [{ ticket: `${KP}-4`, title: "four", stage: "building", pr: null }] }]), "sh-carried");
+  expect(short).toContain("could not be read at the cut");
+  expect(short).toContain(`${KP}-4`);
+});
+
+test("13225: a closed shift recorded without the unread flag still opens", () => {
+  expect(closedPage([row(CUT_ID)])).toContain("Nothing carried over.");
+  expect(closedPage([row(CUT_ID, { carried: [{ ticket: `${KP}-7`, title: "left over", stage: "building", pr: null }] })])).toContain("left over");
+});
+
+test("13225: the agent tree is read only by a poll that closes a shift at the cut", async () => {
+  let reads = 0;
+  const t3 = async () => { reads++; return { chief: null, nodes: [] }; };
+  const early = cutPoll({ now: "2026-10-27T12:00+01:00", t3 });
+  early.state();
+  await early.poll();
+  expect(reads).toBe(0);
+  const due = cutPoll({ t3 });
+  due.state();
+  await due.poll();
+  expect(reads).toBe(1);
+  const blind = cutPoll({ t3 });
+  blind.state();
+  await blind.poll(async () => null);
+  expect(reads).toBe(1);
+});
+
+test("13225: a cut that only falls due while the poll runs is left to the next poll, which reads the agents", async () => {
+  const c = cutPoll({ t3: async () => ({ chief: null, nodes: [tnode("b5", { title: `${KP}-5 five`, ticket: `${KP}-5` })] }) });
+  await c.poll(async () => { c.state(); return []; });
+  expect(readShifts(c.file)).toEqual([]);
+  await c.poll();
+  expect(readShifts(c.file)[0].carried?.map((r) => r.ticket)).toEqual([`${KP}-5`]);
+});
+
+async function cutStore(store: "damaged" | "absent" | "shut", how: "route" | "cli") {
+  const d = tmp(), root = join(d, "root"), home = join(d, "home"), file = join(d, "shifts.jsonl"), gh = join(d, "gh.sh");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(join(home, ".t3", "userdata"), { recursive: true });
+  if (store !== "absent") writeFileSync(join(home, ".t3", "userdata", "statev2.sqlite"), "not a database");
+  if (store === "shut") {
+    chmodSync(join(home, ".t3", "userdata"), 0o000);
+    cleanups.push(() => chmodSync(join(home, ".t3", "userdata"), 0o700));
+  }
+  writeFileSync(gh, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+  const lock = join(root, ".locks", "queue", `acme__himmel__${KP}-9-w.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(root, "acme", "himmel", `${KP}-9-w.md`), heartbeat: new Date().toISOString() }));
+  writeFileSync(`${file}.state.json`, JSON.stringify({ open: { opened: Date.now() - 30 * 3_600_000, lastHeld: Date.now(), buckets: ["himmel"], offsetMin: 0 }, closedAt: null }));
+  const env = { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh };
+  if (how === "cli") {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "shift-cli.ts")], { env, stdout: "pipe", stderr: "pipe" });
+    expect(await p.exited).toBe(0);
+  } else {
+    const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { ...env, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
+    cleanups.push(() => s.stop());
+    expect((await getShift(s.port)).status).toBe(200);
+  }
+  const cut = readShifts(file).filter((r) => r.why === "cut");
+  expect(cut.length).toBeGreaterThan(0);
+  return cut.at(-1)!;
+}
+
+test("13225: a cut from GET /api/shift over a damaged T3 store records the agents as unread", async () => {
+  expect((await cutStore("damaged", "route")).carriedUnread).toBe(true);
+});
+
+test("13225: a cut from the CLI poll over a damaged T3 store records the agents as unread", async () => {
+  expect((await cutStore("damaged", "cli")).carriedUnread).toBe(true);
+});
+
+for (const how of ["route", "cli"] as const) {
+  test(`13225: a cut (${how}) over a shut T3 folder records the agents as unread`, async () => {
+    expect((await cutStore("shut", how)).carriedUnread).toBe(true);
+  });
+}
+
+test("13225: a cut from the CLI poll with no T3 store records nothing as unread", async () => {
+  expect("carriedUnread" in (await cutStore("absent", "cli"))).toBe(false);
 });

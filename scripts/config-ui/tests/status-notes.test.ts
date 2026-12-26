@@ -26,6 +26,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute() {}
+  focus() { (page.document as { activeElement: unknown }).activeElement = this; }
   set textContent(v: string) { this.children = [v]; }
   get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
   all(tag: string): El[] { return this.children.flatMap((c) => (typeof c === "string" ? [] : [...(c.tag === tag ? [c] : []), ...c.all(tag)])); }
@@ -45,7 +46,7 @@ const realDocument = page.document;
 beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
 afterEach(() => { page.document = realDocument; });
 const lines = (el: El) => el.all("li").map((l) => l.textContent);
-const bell = (n: ReturnType<typeof needs> | null, storage: object | null = kept(), onChange = () => {}) => bellPanel(n, storage, onChange, NOW) as unknown as El;
+const bell = (n: ReturnType<typeof needs> | null, storage: object | null = kept(), onChange = () => {}) => bellPanel(n, storage, onChange, () => NOW) as unknown as El;
 
 test("13230: a seen item leaves the bell, and comes back after a new title, step or date", () => {
   const storage = kept(), one = ask("o1"), two = ask("o2");
@@ -67,7 +68,7 @@ test("13230: a seen item comes back once when it becomes late", () => {
   expect(newAsks([one], storage, NOW)).toEqual([]);
   const later = NOW + 86_400_000;
   expect(ids(newAsks([one], storage, later))).toEqual(["o1"]);
-  (bellPanel(needs({ asks: [one] }), storage, () => {}, later) as unknown as El).press("Mark as seen");
+  (bellPanel(needs({ asks: [one] }), storage, () => {}, () => later) as unknown as El).press("Mark as seen");
   expect(newAsks([one], storage, later + 5 * 86_400_000)).toEqual([]);
 });
 
@@ -129,8 +130,9 @@ test("13230: the bar shows a question mark for a failed read, and no number when
 function mountBar(storage: ReturnType<typeof kept>) {
   const listen = { addEventListener() {}, removeEventListener() {} };
   let click = (_: object) => {};
-  const tools = { addEventListener: (_: string, fn: (e: object) => void) => { click = fn; }, removeEventListener() {}, innerHTML: "", contains: () => false }, pop = { children: [] as El[], replaceChildren(...kids: El[]) { this.children = kids; } };
-  page.document = { createElement: (tag: string) => new El(tag), activeElement: null, visibilityState: "hidden", getElementById: () => null, ...listen };
+  const tools = { addEventListener: (_: string, fn: (e: object) => void) => { click = fn; }, removeEventListener() {}, innerHTML: "", contains: () => false }, pop = { children: [] as El[], replaceChildren(...kids: El[]) { this.children = kids; }, querySelectorAll() { return this.children.flatMap((c) => c.all("button")).filter((b) => b.dataset.seen); } };
+  const bell = new El("button");
+  page.document = { createElement: (tag: string) => new El(tag), activeElement: null, visibilityState: "hidden", getElementById: (id: string) => (id === "w21-bell" ? bell : null), ...listen };
   const real = { add: globalThis.addEventListener, remove: globalThis.removeEventListener };
   Object.assign(globalThis, { addEventListener() {}, removeEventListener() {} });
   const bar = barControls({ icons: { innerHTML: "" }, tools, pop, storage, token: () => "t", notes: { newAsks, loadNeeds, bellPanel, settingsPanel } });
@@ -138,7 +140,7 @@ function mountBar(storage: ReturnType<typeof kept>) {
     bar.stop();
     Object.assign(globalThis, { addEventListener: real.add, removeEventListener: real.remove });
   };
-  return { bar, tools, pop, stop, press: (id: string) => click({ target: { closest: () => ({ id }) } }) };
+  return { bar, tools, pop, bell, stop, press: (id: string) => click({ target: { closest: () => ({ id }) } }) };
 }
 
 test("13230: an open bell panel shows a seen item again when it becomes late, although the answer is the same", () => {
@@ -158,6 +160,67 @@ test("13230: an open bell panel shows a seen item again when it becomes late, al
     Date.now = realNow;
     stop();
   }
+});
+
+const DUE = Date.parse("2026-01-15T23:59:00Z"), LATE = Date.parse("2026-01-16T00:00:00Z");
+const focused = () => (page.document as { activeElement: unknown }).activeElement;
+
+test("13271: an item that becomes late while the panel is open is drawn again, and one click takes it off the bell", () => {
+  for (const redrawn of [true, false]) {
+    const realNow = Date.now, given = needs({ asks: [ask("o1", { due: "2026-01-15" })] }), { bar, tools, pop, stop, press } = mountBar(kept());
+    try {
+      Date.now = () => DUE;
+      bar.set(given);
+      press("w21-bell");
+      expect(lines(pop.children[0])).toEqual(["Check o1Due 15 Jan, today · PROJ-7Mark as seen"]);
+      Date.now = () => LATE;
+      if (redrawn) {
+        bar.set(given);
+        expect(lines(pop.children[0])).toEqual(["Check o1Due 15 Jan, 1 day late · PROJ-7Mark as seen"]);
+      }
+      pop.children[0].press("Mark as seen");
+      expect([numbers(tools.innerHTML), lines(pop.children[0])]).toEqual([[null, "1"], []]);
+      bar.set(given);
+      expect([numbers(tools.innerHTML), lines(pop.children[0])]).toEqual([[null, "1"], []]);
+    } finally {
+      Date.now = realNow;
+      stop();
+    }
+  }
+});
+
+test("13271: the focus stays on the button of its item after a redraw, and goes to the bell when that item is gone", () => {
+  const { bar, pop, bell, stop, press } = mountBar(kept()), one = ask("o1"), two = ask("o2"), three = ask("o3");
+  const button = (id: string) => pop.children[0].all("li").find((li) => li.dataset.ask === id)!.all("button")[0];
+  try {
+    bar.set(needs({ asks: [one, two] }));
+    press("w21-bell");
+    const drawn = pop.children[0], held = button("o2");
+    held.focus();
+    bar.set(needs({ asks: [one, two] }));
+    expect(pop.children[0] === drawn && focused() === held).toBe(true);
+    bar.set(needs({ asks: [three, one, two] }));
+    expect(focused() === button("o2")).toBe(true);
+    bar.set(needs({ asks: [three, one] }));
+    expect(focused() === bell).toBe(true);
+    button("o1").focus();
+    button("o1").onclick!();
+    expect(focused() === bell).toBe(true);
+  } finally {
+    stop();
+  }
+});
+
+test("13271: the panel says when the browser cannot keep that an item was seen", () => {
+  const items = needs({ asks: [ask("o1")] }), words = "This browser could not save that, so the item stays here.";
+  const panel = bell(items, blocked);
+  expect(panel.textContent).not.toContain(words);
+  panel.press("Mark as seen");
+  expect(lines(panel)).toHaveLength(1);
+  expect(panel.textContent).toContain(words);
+  const works = bell(items);
+  works.press("Mark as seen");
+  expect(works.textContent).not.toContain(words);
 });
 
 test("13230: the bar counts from what it was given, and keeps the last good list over a failed read", () => {

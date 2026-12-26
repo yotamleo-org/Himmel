@@ -84,7 +84,7 @@ export async function runBounded(cmd, { cwd, env, timeoutS, log, logLimit = LOG_
   let logLimitHit = false;
   let written = 0;
   let broken = null;
-  const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
+  const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && !(e.code === 'EPERM' && process.platform === 'darwin')) throw e; } };
   const drained = new Promise((ok) => (child.stdout ? child.stdout.once('close', ok) : ok()));
   child.stdout?.on('data', (chunk) => {
     const part = chunk.subarray(0, logLimit - written);

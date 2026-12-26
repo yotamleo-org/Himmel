@@ -215,6 +215,47 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
   });
 });
 
+test("13271: a Needs you page left open past midnight says how late an item is, and is not drawn again before that", async () => {
+  const due = { id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-15", todo: "Open it", why: "It is yours.", covers: [], also: [] };
+  const realNow = Date.now;
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, asks: [due], notReady: [], owed: { state: "ok" } }), async (host, serve) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    let unmount = () => {};
+    try {
+      Date.now = () => Date.parse("2026-01-15T23:58:00Z");
+      unmount = status.mount();
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, today");
+      serve(async () => new Response(null, { status: 304 }));
+      const drawn = host.children[0];
+      Date.now = () => Date.parse("2026-01-15T23:59:00Z");
+      await status.load();
+      expect(host.children[0] === drawn).toBe(true);
+      Date.now = () => Date.parse("2026-01-16T00:00:10Z");
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, 1 day late");
+    } finally {
+      Date.now = realNow;
+      unmount();
+    }
+  });
+});
+
+test("13271: an address with an unknown version still feeds the bar", async () => {
+  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: [], owed: { state: "ok" } };
+  const replies = [new Response("no", { status: 400 }), Response.json(good)], fed: object[] = [];
+  await onPage("#/status?v=v9.9.9", async () => replies.shift()!, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: (n: object) => fed.push(n) }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).toContain("There is no version v9.9.9.");
+      expect(fed).toEqual([good]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("the browser test drives every view the page offers", () => {
   const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
   for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));

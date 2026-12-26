@@ -140,7 +140,7 @@ test('the audit names a model file that no entry registers', (t) => {
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered.map((f) => f.split('/').at(-1)), ['Extra.tla']);
 });
 
-const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
+const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
   const suite = (body) => ({ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ "$(bash thing.sh)" = good ] && exit 0\n${body}` });

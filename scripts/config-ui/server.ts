@@ -28,7 +28,7 @@ import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, splitFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -890,7 +890,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
         let t3At: number | undefined;
-        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
         const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);

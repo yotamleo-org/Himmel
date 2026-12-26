@@ -1,0 +1,21 @@
+{
+  "damaged": [
+    {"name": "an add row without an id", "line": "{\"op\":\"add\",\"kind\":\"step\",\"actor\":\"operator\",\"text\":\"t\"}"},
+    {"name": "an add row whose id is a number", "line": "{\"op\":\"add\",\"id\":2,\"kind\":\"step\",\"actor\":\"operator\",\"text\":\"t\"}"},
+    {"name": "an add row whose id is null", "line": "{\"op\":\"add\",\"id\":null,\"kind\":\"step\",\"actor\":\"operator\",\"text\":\"t\"}"},
+    {"name": "a close row without a ref", "line": "{\"op\":\"close\",\"key\":\"PROJ-2\"}"},
+    {"name": "a close row whose ref is a number", "line": "{\"op\":\"close\",\"ref\":1,\"key\":\"PROJ-2\"}"},
+    {"name": "another op", "line": "{\"op\":\"edit\",\"id\":\"o2\"}"},
+    {"name": "no op", "line": "{}"},
+    {"name": "a list", "line": "[1]"},
+    {"name": "a text", "line": "\"o1\""},
+    {"name": "null", "line": "null"},
+    {"name": "half a row", "line": "{\"op\":\"add\",\"id\":\"o2\""}
+  ],
+  "sound": [
+    {"name": "an add row", "line": "{\"op\":\"add\",\"id\":\"o2\",\"kind\":\"step\",\"actor\":\"chief\",\"text\":\"t\"}"},
+    {"name": "a close row", "line": "{\"op\":\"close\",\"ref\":\"o9\",\"key\":\"PROJ-2\"}"},
+    {"name": "a correct row", "line": "{\"op\":\"correct\",\"ref\":\"o9\",\"field\":\"key\",\"value\":\"PROJ-3\"}"},
+    {"name": "a blank line", "line": "  "}
+  ]
+}

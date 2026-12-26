@@ -5,7 +5,7 @@
 // <HANDOVER_DIR>/<slug>/himmel/. A test therefore reaches only the paths it sets: with none of these nothing is spawned and
 // the page shows both as absent, with the reason, never as a count.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runChild } from "./lock";
@@ -189,7 +189,9 @@ function specItems(bucket: string, version: string, open: Map<string, string>, u
   const status = roundStatusAll(bucket, env), items: OwedItem[] = [];
   if (!status) {
     unread.push(ROUND_LEDGER);
-    if (existsSync(join(bucket, "specs", "ledgers", "spec-rounds"))) failed.push(ROUND_LEDGER);
+    let none = false;
+    try { statSync(join(bucket, "specs", "ledgers", "spec-rounds")); } catch (e) { none = (e as NodeJS.ErrnoException).code === "ENOENT"; }
+    if (!none) failed.push(ROUND_LEDGER);
   }
   const skip = (f: string) => { skipped.push(f); if (status) failed.push(f); };
   const critical = status ? new RegExp(`^OPERATOR-CRITICAL:[ \\t]*(${status.classes.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "m") : undefined;
@@ -377,9 +379,9 @@ export function readLedger(bucket: string): { rows: LedgerRow[]; damaged: number
     if (!l.trim()) continue;
     let r: any = null;
     try { r = JSON.parse(l); } catch { }
-    if (!["add", "close", "correct"].includes(r?.op)) damaged++;
-    else if (r.op === "add" && typeof r.id === "string") adds.set(r.id, { ...r, was: [] });
-    else if (r.op === "close" && typeof r.ref === "string" && !closed.has(r.ref)) closed.set(r.ref, r);
+    if (r?.op === "add" && typeof r.id === "string") adds.set(r.id, { ...r, was: [] });
+    else if (r?.op === "close" && typeof r.ref === "string") { if (!closed.has(r.ref)) closed.set(r.ref, r); }
+    else if (r?.op !== "correct") damaged++;
   }
   const newest = (id: string): string | null => {
     const passed = new Set<string>();
@@ -453,14 +455,10 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
       const category = head.match(/^statusCategory: (.*)$/m)?.[1];
       if (category !== undefined) {
         let parsed: unknown;
-        try { parsed = JSON.parse(category); } catch {
-          parsed = category.trim();
-          if (!terminal.test(String(parsed)) && !/^(to do|in progress)$/i.test(String(parsed))) {
-            unknownKeys.add(key); unsure(`${key} category`, "unrecognized raw category");
-          }
-        }
+        try { parsed = JSON.parse(category); } catch { parsed = category; }
         if (typeof parsed !== "string") { unknownKeys.add(key); unsure(`${key} category`, "category is not text"); }
         else if (terminal.test(parsed.trim())) { terminalKeys.add(key); continue; }
+        else if (!/^(to do|in progress)$/i.test(parsed.trim())) { unknownKeys.add(key); unsure(`${key} category`, "unrecognized raw category"); }
       }
       allOpen.set(key, t.t);
       if (t.v === r.cur) open.set(key, t.t);

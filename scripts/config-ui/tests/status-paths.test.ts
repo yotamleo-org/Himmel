@@ -7,6 +7,61 @@ test("a path on an external Mac disk is shown as (file), and a route stays", () 
 
 test("a disk name with a space is hidden with its path, and a route after a bare disk stays", () => {
   expect(noPaths("Read /Volumes/Backup SSD/Finance/payroll.pdf now")).toBe("Read (file) now");
+  expect(noPaths("Read /Volumes/This is Mine/Finance/payroll.pdf now")).toBe("Read (file) now");
   expect(noPaths("Open /Volumes/Disk then /api/status")).toBe("Open (file) then /api/status");
   expect(noPaths("Open /Volumes/Disk (/api/status) and /Volumes/Disk [/api/status]")).toBe("Open (file) (/api/status) and (file) [/api/status]");
+});
+
+const each = (rows: [string, string][]) => { for (const [text, shown] of rows) expect([text, noPaths(text)]).toEqual([text, shown]); };
+
+test("13420: a path is hidden whole when a folder or file name in it has a space", () => {
+  each([
+    ["Read /home/me/My Docs/a.pdf now", "Read (file) now"],
+    ["Read ~/My Docs/Tax 2025/a b/c.pdf, then /api/status", "Read (file), then /api/status"],
+    ["Read /Users/me/My Old Docs/plan.md and /opt/x y/z.txt", "Read (file) and (file)"],
+    ["Read /Volumes/Anna's SSD/Finance/payroll.pdf", "Read (file)"],
+    ["Read /home/me/Zoé's files/a.pdf", "Read (file)"],
+    ["Read /Volumes/Backup (2)/Finance/payroll.pdf", "Read (file)"],
+    ["Read /Volumes/Backup [old]/Finance/payroll.pdf", "Read (file)"],
+    ["Read /Volumes/Backup, old/Finance/payroll.pdf", "Read (file)"],
+  ]);
+  for (const end of ["(", "[", "{", "<", "=", "|"]) each([[`Read /Volumes/Backup SSD${end}/Finance/payroll.pdf now`, "Read (file) now"]]);
+});
+
+test("13420: a route, a quoted path and the words after a file stay (control)", () => {
+  each([
+    ["Open /api/status and read it", "Open /api/status and read it"],
+    ["Open /home/me/notes then /api/status", "Open (file) then /api/status"],
+    ["Open /home/me/notes (/api/status) and /home/me/notes [/api/status]", "Open (file) (/api/status) and (file) [/api/status]"],
+    ["Open '/home/me/notes' and CPU/RAM", "Open '(file)' and CPU/RAM"],
+    ["See (/home/me/notes) and CPU/RAM", "See ((file)) and CPU/RAM"],
+    ["Read /home/me/a.txt and CPU/RAM", "Read (file) and CPU/RAM"],
+    ["Read /home/me/a.txt. Then open the page and/or the log", "Read (file) Then open the page and/or the log"],
+    ["Read /home/me/notes; then CPU/RAM\nand/or", "Read (file); then CPU/RAM\nand/or"],
+  ]);
+});
+
+test("13420: a sentence about a disk keeps its words", () => {
+  each([["/Volumes/Disk is 95% full and CPU/RAM is high", "(file) is 95% full and CPU/RAM is high"]]);
+});
+
+test("13420: one form is left to a follow-up", () => {
+  each([
+    ["Open /Volumes/Backup SSD", "Open (file) SSD"],
+    ["Open /home/me/My Docs", "Open (file) Docs"],
+    ["Open /Volumes/Backup (/Finance", "Open (file) (/Finance"],
+  ]);
+});
+
+test("13420: another form is left to a follow-up", () => {
+  each([
+    ["Open /home/me/a.txt old/b.pdf", "Open (file) old/b.pdf"],
+    ["Open /home/me/This is Mine/Old", "Open (file) is Mine/Old"],
+    ["Open /Volumes/This is Mine/Finance", "Open (file) is Mine/Finance"],
+    ["Open /Volumes/Backup.zip SSD/Finance/payroll.pdf", "Open (file) SSD/Finance/payroll.pdf"],
+  ]);
+});
+
+test("13420: hidden too by design: the words between a bare folder and the next name with a slash", () => {
+  each([["Open /home/me/notes and check CPU/RAM", "Open (file)"]]);
 });

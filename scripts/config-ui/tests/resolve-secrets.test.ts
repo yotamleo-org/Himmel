@@ -14,9 +14,13 @@ afterEach(() => { while (stops.length) stops.pop()!(); if (dir) rmSync(dir, { re
 
 function hangable(k: ReturnType<typeof stubKeyring>) {
   const bin = join(dir, "kbin");
-  renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
-  writeFileSync(join(bin, "secret-tool"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi\nexec "$(dirname "$0")/secret-tool.real" "$@"\n');
-  chmodSync(join(bin, "secret-tool"), 0o755);
+  const delayed = (tool: string, first = "") => {
+    renameSync(join(bin, tool), join(bin, `${tool}.real`));
+    writeFileSync(join(bin, tool), `#!/usr/bin/env bash\n${first}[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi\nexec "$(dirname "$0")/${tool}.real" "$@"\n`);
+    chmodSync(join(bin, tool), 0o755);
+  };
+  delayed("secret-tool");
+  if (process.platform === "darwin") delayed("security", '[ "$1" = find-generic-password ] || exec "$(dirname "$0")/security.real" "$@"\n');
   return { hang: () => writeFileSync(`${k.store}.hang`, ""), release: () => rmSync(`${k.store}.hang`, { force: true }), slow: () => writeFileSync(`${k.store}.slow`, "") };
 }
 
