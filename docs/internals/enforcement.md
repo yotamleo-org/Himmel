@@ -5916,8 +5916,9 @@ or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
-it, and an empty one older than 2 minutes (a hook killed mid-send) is
-reclaimed. Fail-open, always exits 0; the
+it. While sending, the sentinel holds the sender's process id; a claim whose
+sender is gone is taken over by the next call; an unconfirmed one, or a take-over
+that was itself cut off, waits 2 minutes. Fail-open, always exits 0; the
 clean path is a bash regex on stdin and forks nothing.
 
 Spec: `scripts/hooks/test-detect-token-in-output.sh` (fixture tokens are built
