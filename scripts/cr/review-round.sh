@@ -1960,10 +1960,14 @@ for (const head of heads) {
   if (!paper.some((l) => l.startsWith("same-work: " + head + " ") && l.slice(52).trim())) refuse(head + " lies outside the final head, and no line same-work: <full head> <how the paper shows it> names it");
 }
 const names = [...new Set([e.BRANCH, ...pairs.map((p) => p[2])])];
-let rows;
+const rows = [];
+let pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
 try {
-  const lines = require(e.LINES)(e.LEDGER, { values: [...names, ...heads, e.TIP], branchless: true, cutover: true });
-  rows = require(e.AMEND_AUTH).filterLines(lines).map((l) => JSON.parse(l));
+  const lines = pick(e.LEDGER, { values: [...names, ...heads, e.TIP], branchless: true, cutover: true });
+  for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
+    rows.push(JSON.parse(line));
+  }
 } catch (err) { refuse("the ledger cannot be read: " + err.message); }
 const text = (v) => String(v || "").trim();
 const inside = ["", "claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv", "coderabbit"];

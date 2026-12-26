@@ -33,8 +33,9 @@ for n in one two three four five; do
     heads+=("$(git rev-parse HEAD)")
 done
 tip="${heads[4]}"
+row() { HOME="$w" HIMMEL_CONFIG_DIR="$w/config" HIMMEL_SECRETS_KEYRING=off CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$ROOT/scripts/cr/ledger-append.sh" "$1" --branch demo-old --head "$2" --model codex "${@:3}" >/dev/null || fail "no ledger row"; }
 for h in "${heads[@]:0:3}"; do
-    printf '{"kind":"avail","branch":"demo-old","head":"%s","model":"codex","status":"ok"}\n' "$h" >> "$git_dir/cr-critic-scores.jsonl" || fail "no ledger"
+    row avail "$h" --status ok
 done
 
 n=0
@@ -57,7 +58,7 @@ check 1 "${heads[0]}" "${heads[1]}"
 check 1 "${heads[0]}" "${heads[1]}" "${heads[1]}"
 check 1 "${heads[0]}" "${heads[1]}" "${heads[3]}"
 check 0 "${heads[0]}" "${heads[1]}" "${heads[2]}"
-printf '{"kind":"finding","branch":"demo-old","head":"%s","model":"codex","finding_id":"c-1","severity":"crit","verdict":"","file":"code.txt"}\n' "${heads[1]}" >> "$git_dir/cr-critic-scores.jsonl" || fail "no ledger"
+row finding "${heads[1]}" --id c-1 --severity crit --file code.txt
 check 1 "${heads[0]}" "${heads[1]}" "${heads[2]}"
 
 [ -z "$bad" ] || fail "cases$bad"
