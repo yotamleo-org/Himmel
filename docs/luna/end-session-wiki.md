@@ -239,13 +239,7 @@ A `<project-slug>.degraded` marker left in that directory by an older version of
 
 Notes live under `<luna-vault>/sessions/YYYY/MM/`. Default vault root: `$HOME/Documents/luna`, overridable per-repo with `vault_path` or `vault` in `.claude/end-session-wiki.json`, or globally with `LUNA_VAULT_PATH` (see [Choosing the target vault](#choosing-the-target-vault)).
 
-Search across captured sessions via the Obsidian MCP (on demand: launch with the `vault` mcp-profile, see `.claude/mcp-profiles/README.md`; the capture hook does not use this MCP):
-
-```
-mcp__obsidian-vault__obsidian_simple_search query:"end-session-wiki"
-```
-
-Or filter by branch in the file path: `sessions/2026/05/2026-05-18-*-feat-end-session-wiki-*.md`.
+Search across captured sessions with `qmd` over the vault's collection, or with `grep` in that folder. Filter by branch in the file path: `sessions/2026/05/2026-05-18-*-feat-end-session-wiki-*.md`.
 
 ## Connecting notes into the graph
 
