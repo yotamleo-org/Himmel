@@ -315,13 +315,20 @@ def ruled(bucket, number, key):
     if live[number].get("kind") == "disposition" and set(tickets) <= closed:
         return False
     return key in tickets
+def when(r):
+    return r["ts"] if "." in r["ts"] else r["ts"][:-1] + ".000Z"
 def operator_only(ticket, at, marks):
     own = [m for m in marks if ticket in m.get("keys", [])]
-    station = [m for m in marks if "keys" not in m and m["ts"] <= at]
+    station = [m for m in marks if "keys" not in m and when(m) <= at]
     return any(m.get("signer") != "chief" for m in own[-1:] + station[-1:])
+def is_declared(folder):
+    try:
+        return "release.json" in os.listdir(folder)
+    except NotADirectoryError:
+        return False
 def signed(bucket, work, key):
     root = bucket + "/release/"
-    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if os.path.exists(root + d + "/release.json")}
+    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if is_declared(root + d)}
     named = [r for r in declared[work[2:work.rindex("-")]] if r["id"] == work]
     every = [r for d in declared.values() for r in d]
     if len(named) != 1 or any(r.get("supersedes") == work for r in every):
@@ -333,12 +340,12 @@ def signed(bucket, work, key):
         return False
     if r["plan_path"] is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
         return False
-    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=lambda m: m["ts"])
+    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=when)
     by_operator = r.get("operator_keys", []) if r.get("signer") == "operator" else []
     tickets = set(r["keys"]) - set(by_operator)
     if r.get("signer") != "operator":
         tickets |= {k for m in marks for k in m.get("keys", [])}
-    held = sorted(k for k in tickets if operator_only(k, r["ts"], marks))
+    held = sorted(k for k in tickets if operator_only(k, when(r), marks))
     print("".join(held[:1]))
     return not held
 def work(bucket, name, key):

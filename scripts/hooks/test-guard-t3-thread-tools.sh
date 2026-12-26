@@ -1294,7 +1294,43 @@ EOF
     run_as chief "W2: a paper signed under a station-wide mark is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
     { cat "$LEDGER.keep"; signer O-v1-0020 02 operator; } > "$LEDGER"
     run_as chief "W2 control: a paper signed before a station-wide mark is allowed ($p)" 0 - "${!p}"
+    half=$(jq -c 'if .id == "O-v1-0002" then .ts = "2026-12-24T01:00:00.500Z" else . end' "$LEDGER.keep")
+    for at in 00:59:59Z 01:00:00.000Z 01:00:00Z; do
+        { printf '%s\n' "$half"; signer O-v1-0020 01 operator "{\"ts\":\"2026-12-24T$at\"}"; } > "$LEDGER"
+        run_as chief "W2: a paper signed at 01:00:00.500Z under a station-wide mark of $at is refused ($p)" 2 "only the operator signs for WIDGET-1" "${!p}"
+    done
+    { printf '%s\n' "$half"; signer O-v1-0020 01 operator '{"ts":"2026-12-24T01:00:01Z"}'; } > "$LEDGER"
+    run_as chief "W2 control: a paper signed at 01:00:00.500Z before a station-wide mark of 01:00:01Z is allowed ($p)" 0 - "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 02 chief '{"keys":["WIDGET-1"]}'; signer O-v1-0021 02 operator '{"keys":["WIDGET-1"],"ts":"2026-12-24T02:00:00.500Z"}'; } > "$LEDGER"
+    run_as chief "W2: a ticket marked again half a second after the mark was lifted is refused ($p)" 2 "only the operator signs for WIDGET-1" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 02 chief '{"keys":["WIDGET-2"]}'; signer O-v1-0021 02 operator '{"keys":["WIDGET-2"],"ts":"2026-12-24T02:00:00.500Z"}'; } > "$LEDGER"
+    run_as chief "W2: another ticket marked again half a second after the mark was lifted is refused ($p)" 2 "only the operator signs for WIDGET-2" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 00 chief; signer O-v1-0021 00 operator '{"ts":"2026-12-24T00:00:00.500Z"}'; } > "$LEDGER"
+    run_as chief "W2: a station-wide mark set again half a second after it was lifted is refused ($p)" 2 "only the operator signs for WIDGET-1" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 00 operator; signer O-v1-0021 00 chief '{"ts":"2026-12-24T00:00:00.500Z"}'; } > "$LEDGER"
+    run_as chief "W2 control: a station-wide mark lifted half a second later is allowed ($p)" 0 - "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 01 operator '{"ts":"2026-12-24T01:00:00.500Z"}'; } > "$LEDGER"
+    run_as chief "W2 control: a paper signed at 01:00:00Z before a station-wide mark of 01:00:00.500Z is allowed ($p)" 0 - "${!p}"
     rm -f "$LEDGER"; mv "$LEDGER.keep" "$LEDGER"
+    v3="$HANDOVER_DIR/u/widget/release/v3"
+    run_as chief "W2 control: a later release folder without release.json is left out ($p)" 0 - "${!p}"
+    echo 'a note' > "${v3%/*}/notes.txt"
+    run_as chief "W2 control: a plain file beside the release folders is left out ($p)" 0 - "${!p}"
+    rm -f "${v3%/*}/notes.txt"
+    echo '{}' > "$v3/release.json"
+    run_as chief "W2: a paper superseded in a later declared release is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    if [ "$(id -u)" != 0 ]; then
+        chmod 000 "$v3"
+        run_as chief "W2: a paper superseded in a later release whose folder has no access is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+        chmod 700 "$v3"
+    else
+        echo "skip W2: a release folder without access ($p): root opens every folder"
+    fi
+    rm -f "$v3/release.json"
+    ln -s "$v3/nowhere" "$v3/release.json"
+    run_as chief "W2: a paper superseded in a later release whose release.json is a link to nowhere is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    rm -f "$v3/release.json"
+    run_as chief "W2 control: the release folders put back are allowed ($p)" 0 - "${!p}"
     for rec in LEDGER RULINGS; do
         rec_file="${!rec}"
         case "$rec" in LEDGER) pay="${!p}" ;; *) pay=$(work "${!p}" "$SW decision 77 WIDGET-1") ;; esac

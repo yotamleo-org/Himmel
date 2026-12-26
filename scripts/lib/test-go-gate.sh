@@ -646,7 +646,7 @@ cp "$HERE/../ci/ci-trust-paths.txt" "$TL/scripts/ci/ci-trust-paths.txt"
 lg -C "$TL" add -A && lg -C "$TL" commit -q -m list
 TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
-for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh \
+for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh scripts/hooks/t3-maintainer-lib.sh \
     scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
     .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
     marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js; do
@@ -664,7 +664,8 @@ lg -C "$TL" add -A && lg -C "$TL" commit -q -m miss
 got=$(tpc "$TLID" br-feat-tpmiss "$(lg -C "$TL" rev-parse HEAD)" "$TL")
 [ "$got" = "0:none" ] || fail "11: unlisted files are not none: $got"
 m=0
-for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketplace/plugins/himmel-ops/hooks/hook-integrity.js.bak; do
+for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketplace/plugins/himmel-ops/hooks/hook-integrity.js.bak \
+    scripts/hooks/t3-maintainer-lib.sh.bak; do
     m=$((m + 1))
     lg -C "$TL" checkout -q -b "feat/tpmiss-$m" main
     mkdir -p "$TL/$(dirname "$mp")"; printf 'x\n' > "$TL/$mp"
