@@ -199,3 +199,54 @@ test('a line that cannot be read or has an unknown state is counted, and the res
   assert.equal(s.rows('list')[0].body.lost, '3');
   assert.match(s.run().stderr, /not read in full, no row is closed: ledger/);
 });
+
+const AUDIT = '2030-01-01-made-up';
+const HEADER = ['ticket or key', 'what it is', 'ticket status', 'word', 'worth 1-5'];
+const tsv = (...lines) => [HEADER, ...lines].map((l) => l.join('\t')).join('\n');
+function audited(ledger, ...lines) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl', audits: [`${AUDIT}/all.tsv`] }), 'ledger.jsonl': ledger });
+  fs.mkdirSync(path.join(s.lists, AUDIT));
+  s.put(`${AUDIT}/all.tsv`, tsv(...lines));
+  s.cli('enable');
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  return s;
+}
+const LINES = [['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5'], ['PROJ-32', 'Old idea', 'To Do', 'LET GO: nobody needs it', '1'], ['made-up branch', 'Print labels', '', 'OPEN', '2'], ['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5']];
+const workData = (s) => s.rows('work').map((r) => [r.body.src, r.state, r.body.pieces, r.body.main, r.body.end, r.body.proof, r.body.why]);
+
+test('the pieces of an audit become rows once each, without the ones let go, and a line that leaves the audit stays', () => {
+  const s = audited([piece('L1')], ...LINES);
+  assert.deepEqual(s.rows('piece').map((r) => [r.body.audit, r.body.key, r.body.text, r.body.worth]), [[AUDIT, 'PROJ-31', 'Show a year', '5'], [AUDIT, 'made-up branch', 'Print labels', '2']]);
+  assert.equal(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.count, '2');
+  assert.match(s.run().stdout, /, 0 written/);
+  s.put(`${AUDIT}/all.tsv`, tsv(LINES[0]));
+  s.run();
+  assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
+});
+
+test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {
+  const named = `${AUDIT}#PROJ-31 + ${AUDIT}#made-up branch`;
+  const s = audited([
+    piece('L1', { piece: named, main: 'part' }), piece('L2', { state: 'done', piece: `${AUDIT}#A`, next: 'merged as PR 12' }), piece('L3', { state: 'done', piece: `${AUDIT}#B`, where: 'commit 1234567' }),
+    piece('L4', { state: 'done', piece: `${AUDIT}#C`, next: 'looks fine' }), piece('L5', { state: 'letgo', piece: `${AUDIT}#D`, next: 'the phone does it' }), piece('L6', { state: 'done' }),
+    piece('L7', { state: 'done', piece: `${AUDIT}#E`, where: 'feat/made-up@1a2b3c4d5e6f', next: 'overtaken' }),
+  ], ...LINES);
+  assert.deepEqual(workData(s), [
+    ['ledger:L1', 'running', [`${AUDIT}#PROJ-31`, `${AUDIT}#made-up branch`], 'part', undefined, undefined, undefined],
+    ['ledger:L2', 'done', [`${AUDIT}#A`], undefined, 'done', 'PR #12', 'merged as PR 12'],
+    ['ledger:L3', 'done', [`${AUDIT}#B`], undefined, 'done', 'commit 1234567', 'build it'],
+    ['ledger:L4', 'done', [`${AUDIT}#C`], undefined, 'done', '', 'looks fine'],
+    ['ledger:L5', 'done', [`${AUDIT}#D`], undefined, 'letgo', '', 'the phone does it'],
+    ['ledger:L7', 'done', [`${AUDIT}#E`], undefined, 'done', '', 'overtaken'],
+  ]);
+  assert.match(s.run().stdout, /, 0 written/);
+});
+
+test('a row that is opened again, or names no piece any more, keeps nothing of its end', () => {
+  const s = audited([piece('L1', { state: 'done', piece: `${AUDIT}#A`, next: 'PR 12', main: 'part' }), piece('L2', { state: 'done', piece: `${AUDIT}#B`, next: 'PR 13' })], ...LINES);
+  s.put('ledger.jsonl', [piece('L1', { piece: `${AUDIT}#A` }), piece('L2', { state: 'done' })]);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(workData(s), [['ledger:L1', 'running', [`${AUDIT}#A`], '', '', '', ''], ['ledger:L2', 'done', [], undefined, '', '', '']]);
+  assert.match(s.run().stdout, /, 0 written/);
+});

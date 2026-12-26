@@ -41,7 +41,7 @@ export function nowWords(m, now = Date.now()) {
   const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length, unowned = faster.filter((r) => !r.who).length;
-  const first = faster.find((r) => r.state === "running");
+  const first = faster.find((r) => r.state === "running"), adrift = work.audit?.pieces.some((p) => p.state === "nobody");
   return {
     now: sentences([
       noList || lost,
@@ -65,13 +65,13 @@ export function nowWords(m, now = Date.now()) {
       unowned ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
       unowned && `The order of work names nobody for ${pieces(unowned)}.`,
       left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
-    ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
+    ]) : adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   };
 }
 
 /** The rows whose "More" is open, so that a redraw does not close them. */
 const opened = new Set();
-function more(r) {
+export function more(r) {
   const said = [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean);
   if (!said.length && !r.key) return [];
   const box = make("details"), p = make("p", "", said.join(" · "));
@@ -96,7 +96,7 @@ function rowOf(r, now) {
   return li;
 }
 
-function block({ id, title, count, lead, written, rows, all, go }) {
+export function block({ id, title, count, lead, written, rows, all, go }) {
   const box = make("section", "w21-block"), head = make("h2", "", title), ul = make("ul");
   box.dataset.block = id;
   head.append(" ", make("span", "w21-count", count === null ? "–" : fmt(count)));

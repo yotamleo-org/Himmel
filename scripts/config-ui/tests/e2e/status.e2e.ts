@@ -76,7 +76,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -142,6 +142,31 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(listed(page, "PROJ-2")).toContainText("Waiting for review");
   await expect(listed(page, "PROJ-2")).toContainText("PR #12");
   expect(await page.locator('.w21-sh[data-stage="todo"] i').evaluate((e) => (e as HTMLElement).style.width)).toBe("43%");
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Dropped work shows every piece of the audit in one state, counts that add up, a search and filters", async ({ page }) => {
+  await open(page, "pieces");
+  const block = page.locator('[data-block="pieces"]'), rows = block.locator("li"), chip = (name: string) => block.getByRole("button", { name, exact: true });
+  await expect(block.locator("h2")).toHaveText("Dropped work 8");
+  const counts = ["Nobody on it · 3", "Being worked on · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1", "Let go · 1"];
+  for (const name of ["All · 8", ...counts]) await expect(chip(name)).toBeVisible();
+  expect(counts.reduce((n, c) => n + Number(c.split("· ")[1]), 0)).toBe(8);
+  await expect(rows).toHaveCount(8);
+  await chip("Nobody on it · 3").click();
+  await expect(rows.locator("b")).toHaveText(["Show a year at once", "Print address labels", "Export to a phone"]);
+  await expect(rows.filter({ hasText: "Print address labels" })).toContainText("nobody on it");
+  await chip("Has an owner and waits · 1").click();
+  await expect(rows).toContainText("Waits for: the palette");
+  await chip("Let go · 1").click();
+  await expect(rows).toContainText("the phone does it by itself");
+  await chip("All · 8").click();
+  await block.getByRole("searchbox", { name: "Find a piece of work" }).pressSequentially("event");
+  await expect(rows.locator("b")).toHaveText(["Search the events", "Repeat an event each week", "Read an event file"]);
+  await expect(block).toContainText("3 pieces match.");
+  await expect(block.getByRole("searchbox", { name: "Find a piece of work" })).toBeFocused();
+  await block.getByRole("combobox", { name: "Worth" }).selectOption("2");
+  await expect(rows.locator("b")).toHaveText(["Read an event file"]);
   expect(problems).toEqual([]);
 });
 

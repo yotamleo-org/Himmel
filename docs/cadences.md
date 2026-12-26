@@ -65,6 +65,8 @@ and no chief tick. The same run copies the work lists into the database's rows, 
 the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
 handover bucket has `specs/status/work-import.json`, which names the files:
 `{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
+An `audits` list adds the pieces of an audit, each a tab-separated file whose folder names the audit:
+`"audits": ["../audits/<audit folder>/all.tsv"]`. A later audit is one more entry.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
