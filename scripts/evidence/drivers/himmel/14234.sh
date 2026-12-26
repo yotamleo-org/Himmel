@@ -26,9 +26,9 @@ printf 'echo 999\n' > "$repo/scripts/vm/google/google-pool.sh" || setup "no stan
 { git -C "$repo" init -q -b main && git -C "$repo" add -A && git -C "$repo" commit -qm base && git -C "$repo" update-ref refs/remotes/origin/main HEAD; } || setup "no fixture repository"
 BASE="$(git -C "$repo" rev-parse HEAD)" || setup "no base"
 HEAD101="$(git -C "$repo" commit-tree 'HEAD^{tree}' -p HEAD -m head)" || setup "no head"
-kind=HIMMEL branch_kind=himmel
-BRANCH="feat/$branch_kind-100-fixture" TITLE="feat: [$kind-100] fixture"
-export BASE HEAD101 BRANCH TITLE
+kind=HIMMEL
+TITLE="feat: [$kind-100] fixture"
+export BASE HEAD101 TITLE
 
 printf '#!/bin/sh\nexit 1\n' > "$work/bin/boat" || setup "no stand-in boat"
 cat > "$work/bin/gh" <<'SH' || setup "no stand-in gh"
@@ -39,8 +39,8 @@ list() {
 }
 case "$*" in
     "pr view "*)
-        list 1 100 | jq -c --arg b "$BASE" --arg h "$HEAD101" --arg n "$BRANCH" --arg t "$TITLE" '{number: 7, url: "https://github.com/o/r/pull/7", state: "OPEN", isCrossRepository: false,
-            baseRefOid: $b, headRefOid: $h, mergeCommit: null, headRefName: $n, title: $t, commits: map({oid: .sha, messageHeadline: .commit.message})}' ;;
+        list 1 100 | jq -c --arg b "$BASE" --arg h "$HEAD101" --arg t "$TITLE" '{number: 7, url: "https://github.com/o/r/pull/7", state: "OPEN", isCrossRepository: false,
+            baseRefOid: $b, headRefOid: $h, mergeCommit: null, headRefName: "feat/fixture", title: $t, commits: map({oid: .sha, messageHeadline: .commit.message})}' ;;
     "api repos/"*"/pulls/7") echo '{"commits":101}' ;;
     "api --paginate repos/"*"/pulls/7/commits?per_page=100") list 1 100; list 101 101 ;;
     *) exit 1 ;;
