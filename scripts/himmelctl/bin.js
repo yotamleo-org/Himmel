@@ -977,7 +977,7 @@ const SCOPE_HELP = {
 };
 
 const VAULT_HELP = {
-  none: 'no second brain on this machine; every vault question below is skipped',
+  none: 'skip companion vault setup and the Telegram bridge',
   'default-template': 'scaffold a fresh vault from templates/luna-second-brain',
   existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)',
 };
@@ -1588,8 +1588,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
 
   const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
+  const hasVault = vaultMode !== 'none';
   let vaultPath = '';
-  if (vaultMode !== 'none') {
+  if (hasVault) {
     vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
@@ -1650,12 +1651,16 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let luna;
   let secretsWalk;
   let bridge;
-  if (vaultMode !== 'none') {
+  let phiDeclared;
+  if (hasVault) {
     for (const line of adopterProfileLib.phiChecklistLines()) console.log(line);
     const phiAns = await askEnum(ask, '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)\n> ', ['yes', 'no'], 'no');
+    phiDeclared = phiAns === 'yes';
+  }
 
-    const { phiVaultPath, createSalusMarker } = await askPhiVault(ask);
-    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared: phiAns === 'yes', disarmCadence: disarmCadence, phiVaultPath: phiVaultPath, createSalusMarker: createSalusMarker };
+  const phi = await askPhiVault(ask);
+  if (hasVault) {
+    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared, disarmCadence, ...phi };
 
     const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
@@ -1679,7 +1684,6 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
       bridge = defaultBridgeSectionAnswer();
     }
   } else {
-    const phi = await askPhiVault(ask);
     if (disarmCadence || phi.phiVaultPath) luna = Object.assign({ disarmCadence: disarmCadence }, phi);
   }
 
