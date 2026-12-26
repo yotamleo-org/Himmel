@@ -53,7 +53,7 @@ function release(name: string, versions: string[], ts: string) {
     { project: "HIMMEL", versions, decision: "106", verbatim: "declared", mode: "observe" },
   );
   appendChain(join(dir, "operator.jsonl"), loadKey(keyPath), { id: "O-R1-0002", kind: "allowance", ts, decision: "1", version: "v1.1.3", usd: "60.000000", proofs: ["ACME-1"] });
-  return { env, dir };
+  return { vars: env, dir };
 }
 
 const results: boolean[] = [];
@@ -69,14 +69,14 @@ const check = (name: string, env: object, want: string) => {
 };
 
 const at = "2026-11-26T10:00:00.000Z";
-check("a declared, dated row is valid", release("good", ["v1.1.3"], at).env, "valid");
+check("a declared, dated row is valid", release("good", ["v1.1.3"], at).vars, "valid");
 
 const unverified = release("unverified", ["v1.1.3"], at);
 writeFileSync(join(unverified.dir, "release.json"), "{}\n");
-check("a release.json that does not verify is unreadable", unverified.env, "unreadable");
+check("a release.json that does not verify is unreadable", unverified.vars, "unreadable");
 
-check("a version the release does not declare is unreadable", release("undeclared", ["v1.1.4"], at).env, "unreadable");
-check("a row with no date is unreadable", release("undated", ["v1.1.3"], "unknown").env, "unreadable");
+check("a version the release does not declare is unreadable", release("undeclared", ["v1.1.4"], at).vars, "unreadable");
+check("a row with no date is unreadable", release("undated", ["v1.1.3"], "unknown").vars, "unreadable");
 
 process.exit(results.every(Boolean) ? 0 : 1);
 TS
