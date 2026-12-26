@@ -62,6 +62,15 @@ template_version: 3
 > not native, a suite that must be run a particular way — goes here, in this
 > paragraph, and nowhere else.>
 
+> **Log every fault:** when you decline a task, are stopped by a guard, or hit
+> a broken tool or a missing credential, run this once before you go on or end
+> your turn:
+> `bash /absolute/repo/scripts/handover/chief-kit/report-fault.sh --kind <kind> --surface <name> --summary "<one line>" --ticket <TICKET>`
+> (`<kind>`: `safety-refusal` you decline, `guard-fp` a guard stopped you,
+> `tool-silent` a tool failed silently, `env` another broken tool or
+> environment, `credential` a missing credential; `<name>` is a short plain
+> name, never a path). Never put a secret or a private path into it.
+
 > **Tier:** <opus|fable> — <category>: <free text>, where `<category>` is
 > exactly one of `design` (multi-step design), `unverified-finding` (a
 > FINDING the chief could not verify at Sonnet), `tier-return` (a
