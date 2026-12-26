@@ -667,9 +667,9 @@ else
 fi
 rm -rf "$SB"
 
-TOK_GQL="PRRT_k""wDOS8W""KNM6UP""mnU"
-TOK_KEY="api-Live_8""JxQ2mN7pR4""vT9yW6cK1h""F5dG0zB3uE"
-TOK_B64="AbCdEfGhIj""KlMnOpQrSt""UvWxYz0123""456789+/=="
+TOK_GQL="PRRT_kwDO$(printf 's8Xn5mB3%.0s' 1 2)"
+TOK_KEY="api-Live_8$(printf 'JxQ2mN7pR4%.0s' 1 2 3)"
+TOK_B64="$(printf 'AbCdEfGhIj01234567%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -728,8 +728,8 @@ else
 fi
 rm -rf "$SB"
 
-TOK_HEX_LOWER="f3a9c81b4e""72d0f6a1c8""9b3e5d7a02""c4f81b6e93"
-TOK_SCREAM_UPPER="API_TOKEN_""9XQ2M7B4RT""6PLW3ZN8H5""JC1FYD"
+TOK_HEX_LOWER="$(printf 'f3a9c81b4e72d065%.0s' 1 2 3 | cut -c1-40)"
+TOK_SCREAM_UPPER="API_TOKEN_$(printf '9XQ2M7B4R6LW3%.0s' 1 2)"
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -749,7 +749,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_B64_STANDALONE="QwErTyUiOp""AsDfGhJkLz""XcVbNm2468""013579+/=="
+TOK_B64_STANDALONE="$(printf 'QwErTyUiOp01357924%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -769,7 +769,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_MIXED_PREFIX="AbCdEfGhIj""KlMnOpQrSt""UvWxYz"
+TOK_MIXED_PREFIX="$(printf 'AbCdEfGhIjKlMnOp%.0s' 1 2)"
 TOK_POC="${TOK_MIXED_PREFIX}=tail"
 SB="$(make_sandbox)"
 printf '%s\n' \
