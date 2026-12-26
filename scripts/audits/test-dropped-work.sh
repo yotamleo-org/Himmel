@@ -24,6 +24,7 @@ cp "$here/../lib/git-clean.sh" scripts/lib/
 cp "$here/../luna/cadence-alert.sh" scripts/luna/
 git add scripts
 git commit -qm base
+mkdir -p .git/info
 echo scripts/ >>.git/info/exclude
 git switch -qc squashed
 echo landed >landed

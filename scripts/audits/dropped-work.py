@@ -172,6 +172,9 @@ def main():
         result["steps"], result["unowned_rows"] = work(settings, prs, left, findings)
     except errors:
         missing.append("dropped-work.json, role census or work lists")
+    if missing:
+        old = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
+        result["steps"] = {**old, **result.get("steps", {})}
     result.update(count=len(findings), complete=not missing, unread=missing, worst=sorted(findings)[:20])
     print(json.dumps(result, sort_keys=True))
     return 2 if missing else int(bool(findings))

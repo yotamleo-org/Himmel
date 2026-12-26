@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 STATE = Path.home() / ".himmel/state/station-checks/nightly"
 DAY = 86400
-CHECKS = ("dropped-work", "own-limits", "fleet-report")
+WORKERS = ("dropped-work.py", "own-limits.py", "fleet-report.py")
 
 
 def read(path):
@@ -36,6 +36,8 @@ def save(path, row):
 def scan(worker, old, now):
     row = {"complete": old["complete"], "attempt": now, "state": "incomplete",
            "last_count": old.get("last_count")}
+    if "report" in old:
+        row["report"] = old["report"]
     try:
         proc = sp.run([sys.executable, worker], cwd=REPO, stdin=sp.DEVNULL,
                       capture_output=True, timeout=3600)
@@ -76,8 +78,9 @@ def main(run):
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     failed = False
-    for name in CHECKS:
-        worker = HERE / (name + ".py")
+    for filename in WORKERS:
+        worker = HERE / filename
+        name = worker.stem
         path = STATE / (name + ".json")
         if not worker.exists() and not path.exists():
             continue
