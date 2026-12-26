@@ -78,7 +78,7 @@ Bash(rm -Fr *)
 Bash(rm --recursive *)
 ```
 
-`permissions.allow` has 185 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 176 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -418,8 +418,6 @@ README's fork-delta section).
 | `claude-obsidian:canvas` | "create canvas", "visualize as canvas" | Build Obsidian canvas files |
 | `claude-obsidian:autoresearch` | "research and save", "research into vault" | Research + auto-save to vault |
 | `claude-obsidian:wiki-query` | "query the wiki", "search vault" | Search across vault |
-
-**MCP server:** `obsidian-vault` (uvx mcp-obsidian) — tools: `list_files_in_vault`, `get_file_contents`, `append_content`, `patch_content`, `simple_search`, `complex_search`, `delete_file`, `get_recent_changes`. The plugin tier IS the MCP tier: disabling `claude-obsidian@himmel` disables this server.
 
 ---
 
@@ -1130,7 +1128,7 @@ profile→server map.
 | Tier | Meaning | Members |
 |---|---|---|
 | T1 shared HTTP | remote/daemon singleton, 0–1 local procs total | context7 (remote), atlassian, huggingface, vercel |
-| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, obsidian-vault, graphify, onepassword |
+| T2 profile-scoped | in a `--mcp-config` profile, launched per lane | playwright, chrome-devtools, graphify, onepassword |
 | T3 env-gated | default-OFF `mcp-gate.sh`, activated by launch env var | telegram-himmel, luna-correlate |
 | TX CLI-first | no server; a CLI + skill (enforced by `block-backend-tier`) | jira (over atlassian), gh (over github), firecrawl |
 

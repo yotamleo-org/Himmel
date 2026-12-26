@@ -16,8 +16,8 @@ case "$tn" in
     case "$sk" in
       research|research-deep|x-read|x-pulse|notebooklm|youtube|deep-research|autoresearch) deny "Skill:$sk" ;;
     esac ;;
-  mcp__obsidian-vault__*|mcp__plugin_qmd_qmd__*) ;;
-  mcp__*) deny "$tn (cloud MCP disabled in the medical-PHI session; only localhost obsidian-vault + local qmd are allowed)" ;;
+  mcp__plugin_qmd_qmd__*) ;;
+  mcp__*) deny "$tn (cloud MCP disabled in the medical-PHI session; only local qmd is allowed)" ;;
   Bash)
     cmd="$(printf '%s' "$payload" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 || true)"
     case "$cmd" in
