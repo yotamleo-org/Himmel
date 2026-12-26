@@ -589,7 +589,7 @@ test("with a picked step whose stage is still being read, Show more counts nothi
   unread.stages = unread.stages.map((s) => (s.id === "review" ? { ...s, unread: true as const } : s));
   const said = (ui: Patch) => draw(ui, unread).el.find((e) => e.className === "w21-more").map((b) => b.textContent);
   expect(said({ by: "prio", step: "todo/design,review/open" })).toEqual(["Show more", "Show more"]);
-  expect(said({ step: "todo/design,review/open" })).toEqual(["Show more"]);
+  expect(said({ by: "prio", prio: "Low", promise: String(model.tickets[1].promise), step: "todo/design,review/open" })).toEqual(["Show more"]);
 });
 
 test("what every group shares stands once in the list's head, and its column is gone", () => {
