@@ -1344,6 +1344,7 @@ KEEP = {
     "a bare minified script": IIFE + "\n",
     "a script element with a blank line": "<script>\nvar a = 1;\n\nboot(a);\n</script>\n",
     "a fence left open above a blank line": "```\n\n" + STATE + "\n",
+    "a fence left open below a closed block": "```\nrun\n```\n\n```\n\n" + STATE + "\n",
     "a tag quoted in a sentence": "<script>alert(1)</script> is the classic test.\n",
     "prose that names the state variable": "window.__STATE__ is a global (see below); it holds {}.\n\nself.__next_f = the queue.\n",
     "a short assignment": "window.__STATE__ = {};\n",
