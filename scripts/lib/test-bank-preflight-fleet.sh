@@ -540,7 +540,8 @@ check "(r) lock dir absent after real release" absent "$([ -e "$r_lockdir" ] && 
 sleep 120 & s_holder=$!
 slots_s="$(mktemp -d "$W/slots-s.XXXXXX")" || { echo "FAIL - could not create slots-s scratch dir" >&2; exit 1; }
 mkdir -p "$slots_s/.admit"
-printf '%s\n' "$((NOW - 150))" > "$slots_s/.admit/acquired"
+s_now="$(date +%s)"
+printf '%s\n' "$((${s_now:-NOW} - 150))" > "$slots_s/.admit/acquired"
 printf '%s\n' "$s_holder" > "$slots_s/.admit/pid"
 : > "$W/err.log"
 s_out="$(run_pf "$slots_s" "$p0" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER=HIMMEL-t9020-below HIMMEL_FLEET_CAP=4 FLEET_ADMIT_LAUNCH_WAIT_SECS=0 FLEET_ADMIT_MAX_HOLD_SECS=600 FLEET_ADMIT_RETRY_ITERS=3 FLEET_ADMIT_RETRY_SLEEP=0.01)"

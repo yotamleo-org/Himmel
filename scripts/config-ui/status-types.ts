@@ -1,5 +1,5 @@
 // The answer of GET /api/status: what the server joins and the four views draw.
-export type SrcState = "ok" | "absent" | "disabled" | "error";
+export type SrcState = "ok" | "absent" | "disabled" | "error" | "reading";
 export type Src = { state: SrcState; reason?: string; at?: string; stale: boolean };
 export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owed" | "github";
 /** "review/open" */
@@ -19,16 +19,28 @@ export type Outside = { title: string; type: string; version: string | null; jir
 export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
-export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[] };
+export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[];
+  /** Only on a point of the operator's own list: its heading there, its number, and whether it can be done now. */
+  part?: string; no?: string; now?: boolean };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
+/** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. */
+export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
+/** lists: each source of the rows and when it was last written. */
+export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
+/** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
+export type OrderState = "waits" | "being built" | "in review" | "merged";
+export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
 export type StatusModel = {
+  order: Order | null;
+  /** null = the state database holds no work rows here. */
+  work: Work | null;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
-  stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[] }[];
+  stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   promises: { n: number; part: string; text: string; shown: boolean }[];
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
-  /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete. */
-  owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true };
+  /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */
+  owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true; reading?: ("github" | "questions")[] };
 };

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:9",
+      "event": "PreToolUse",
+      "matcher": "Agent",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/record-subagent-state.sh",
+          "guard": "record-subagent-state",
+          "order": 0,
+          "timeout_ms": 500
+        }
+      ]
+    }
+  ]
+}
