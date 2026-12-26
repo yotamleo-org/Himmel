@@ -30,7 +30,7 @@
 #   4. no hold: no key in the PR title carries held, operator-gated, operator-decision, operator or
 #      operator-present (read live from Jira); the chief doc's `## Live state` has no `merge-hold:`
 #      line naming the PR, a title key or `all`; the worker's brief has no `> **Merge:** chief`
-#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), for
+#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), a refactoring proof (no GO carries), for
 #      a brief that asks for one (the gen-briefs judge line, "the chief runs an opus judge before
 #      GO") and for a docs PR (every changed file under docs/ or a *.md file; decision 286).
 #      Then one verdict qid under verdicts/ must rule `**GO** for head <head>` for this PR
@@ -401,6 +401,10 @@ if [ -z "$NEED" ]; then
         *) fail 5 "cannot classify PR $PR's changed files (grep exit $NONDOCS_RC)" ;;
     esac
 fi
+RPROOF=$(printf '%s\n' "$RG" | grep '^REFACTOR-PROOF:') || RPROOF=""
+RP_NO=0
+[ "$RPROOF" != "REFACTOR-PROOF: no" ] || RP_NO=1
+[ "$RP_NO" -eq 1 ] || [ -n "$NEED" ] || NEED="a refactoring proof, or none could be ruled out (ready-check did not say REFACTOR-PROOF: no)"
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
@@ -534,7 +538,7 @@ else
         if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "" "$ANCHOR"); then
             if real_go "$q" "$SHA"; then
                 REALQ="$REALQ$q"$'\n'
-            elif may_carry "$q" "$SHA"; then
+            elif [ "$RP_NO" -eq 1 ] && may_carry "$q" "$SHA"; then
                 NOOPQ="$NOOPQ$q"$'\n'
             else
                 LAST_WHY="$NOGO_WHY"
@@ -551,7 +555,7 @@ else
         GO_QID=$(printf '%s' "$NOOPQ" | head -n 1)
         [ -z "$GO_QID" ] || A_DELTA=none
     fi
-    if [ -z "$GO_QID" ]; then
+    if [ -z "$GO_QID" ] && [ "$RP_NO" -eq 1 ]; then
         while IFS= read -r q; do
             [ -n "$q" ] || continue
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text

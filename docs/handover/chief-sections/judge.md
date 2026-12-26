@@ -42,6 +42,22 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 
   In doubt the judge leaves it out: the change then runs its whole list first, as before.
   The option needs `--route-id`; a new head needs a new GO.
+- **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
+  for each test that no machine runs signs `suite-skip: <test>` into the header. The last
+  check then takes the test as a skip, never as a pass, and the pull request's text says
+  `Ruled skip: <test>`. Only the tests in the table of `scripts/lib/tests-github.sh` can be
+  signed. The judge signs a line only when all of these hold:
+  - the decision named in the table is in force for this change, with its own terms;
+  - no run of the test at this version is known to be red; a red one goes to the chief;
+  - where the decision asks for it, the change doesn't touch what the test tests; in doubt
+    it does;
+  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
+    rented machine.
+
+  The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
+  <machine>, <result>, log <sum>` or `note: suite-skip <test>: not run at this version, owed
+  before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
+  before the merge.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the

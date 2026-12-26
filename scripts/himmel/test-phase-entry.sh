@@ -1,0 +1,724 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-phase-entry.sh - a fault of the runtime runs today's command once with the same call; only a clean allow or refusal does not.
+# Promise: a missing, crashing, hanging or garbled runtime would refuse a call, or let it pass without today's checks.
+# Platform guard: Linux/macOS bash 3.2+ and jq. Uses a fake runtime under a temporary HOME.
+set -uo pipefail
+unset HIMMEL_HOOK_INTEGRITY_DIR
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" CLAUDE_PROJECT_DIR="$tmp/proj"; mkdir -p "$HOME" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+printf 'a.sh\nb.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks"
+export CALLS="$tmp/calls" SEEN="$tmp/seen" ARGS="$tmp/args"
+export MARK=$$
+fails=0; passes=0
+pass()  { echo "ok - $1"; passes=$((passes+1)); }
+flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
+
+WRAP="$HERE/phase-entry.sh"
+BIN="$HOME/.himmel/phase/himmel"
+LOG="$HOME/.himmel/log/fallback.log"
+PAYLOAD='{"session_id":"s-1","tool_name":"Bash"}'
+# shellcheck disable=SC2016  # expanded by the shell that runs today's command
+TODAY='echo run >> "$CALLS"; cat > "$SEEN"; echo today-out; echo today-err >&2; exit 2'
+
+install_fake() {
+    mkdir -p "$HOME/.himmel/phase"
+    cat > "$BIN" <<'FAKE'
+#!/bin/sh
+echo "$*" > "$ARGS"
+cat > /dev/null
+while [ $# -gt 1 ]; do [ "$1" != --report ] || report=$2; shift; done
+ran() { printf '%s\n' "$@" > "$report"; }
+all() { ran 'ran a.sh' 'ran b.sh' "$1"; }
+case "${FAKE:-allow}" in
+    allow) all allow; exit 0 ;;
+    path) all allow; bash "$PROBE" > "$PROBED.new"; exit 0 ;;
+    allow_json) all allow; echo '{"hookSpecificOutput":{"additionalContext":"hi"}}'; echo note >&2; exit 0 ;;
+    refuse) ran 'ran a.sh' 'deny a.sh'; echo '{"decision":"block","reason":"nope"}'; echo 'refused: nope' >&2; exit 42 ;;
+    refuse_quiet) all 'deny b.sh'; echo '{"hookSpecificOutput":{"permissionDecisionReason":"quiet nope"}}'; exit 42 ;;
+    status) all allow; echo '{}'; exit 1 ;;
+    usage) exit 2 ;;
+    killed) all allow; kill -9 $$ ;;
+    hang) exec sleep 30 ;;
+    half) all allow; printf '{"decision":"al'; exit 0 ;;
+    two) all allow; echo '{}'; echo '{}'; exit 0 ;;
+    bare42) all 'deny b.sh'; exit 42 ;;
+    no_report) echo 'himmel: the checks were not run' >&2; exit 0 ;;
+    empty_report) : > "$report"; exit 0 ;;
+    one_check_short) ran 'ran a.sh' allow; exit 0 ;;
+    allow_says_deny) all 'deny b.sh'; exit 0 ;;
+    refusal_unreported) echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
+    refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
+    refuse_text) ran 'ran a.sh' 'deny a.sh'; echo 'refused: nope' >&2; exit 42 ;;
+    refuse_long) ran 'ran a.sh' 'deny a.sh'; { printf '%0300000d' 0; echo ' the way out'; } >&2; exit 42 ;;
+    refuse_blank) all 'deny b.sh'; echo ' ' >&2; exit 42 ;;
+    refuse_no_reason) all 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
+    refuse_plain) all 'deny b.sh'; echo plain; echo no >&2; exit 42 ;;
+    text_unreported) echo no >&2; exit 42 ;;
+    text_unnamed) all deny; echo no >&2; exit 42 ;;
+    child) sleep 287.$MARK & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
+    stubborn) trap '' TERM; exec sleep 287.$MARK ;;
+    slow_end) exec bash -c 'set -m; command -p sleep 287.$MARK & kid=$!; set +m; trap "until [ -e \"$POLLED\" ]; do sleep 0.02; done; kill -9 -- -\$kid; exit 44" TERM; wait "$kid"' ;;
+    worker) sh -c 'trap "" TERM; exec sleep 287.$MARK' & wait ;;
+    crash_before) ran 'fault a.sh' 'ran b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo 'refused: b' >&2; exit 42 ;;
+    one_end) ran 'ran one.sh' 'end 7'; echo said; exit 7 ;;
+    one_refuse) ran 'ran one.sh' 'deny one.sh'; exit 42 ;;
+    one_allow) ran 'ran one.sh' allow; echo plain; exit 0 ;;
+    one_silent) ran 'ran one.sh' allow; exit 0 ;;
+    fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
+    fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
+    gone) rm -f "${report%/*}/in"; exit 44 ;;
+esac
+FAKE
+    chmod 755 "$BIN"
+    record_placing
+    pin_program
+}
+RECORDS="$HOME/.claude/himmel/hook-integrity"
+PIN="$CLAUDE_PROJECT_DIR/scripts/hooks/lib/phase-pin.sh"
+NOTE="$RECORDS/s-1.phase-pin"
+sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
+record_session() { printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$RECORDS/s-1.json"; }
+pin_program() {
+    mkdir -p "${PIN%/*}" "$RECORDS"
+    write_pin "$(entry_line shell-chain)"
+}
+ZEROS=0000000000000000000000000000000000000000000000000000000000000000
+entry_line() { printf "PHASE_PIN_ENTRY='%s %s %s'" "$1" "$ZEROS" "$ZEROS"; }
+write_pin() {
+    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" "$@" > "$PIN"
+    record_session
+    rm -f "$NOTE"
+}
+LIVE="$HOME/.himmel/phase/live"
+live() {
+    local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+    mkdir -p "$CLAUDE_PROJECT_DIR/scripts/hooks"
+    [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh" ] || echo one > "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+    echo '{}' > "$d/$3.json"; echo one.sh > "$d/$3.checks"
+    printf '%s %s %s %s %s\n' "$1" "$2" "$(sha_of "$BIN")" "$(sha_of "$d/$3.json")" "$(git hash-object --no-filters "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh")" > "$LIVE"
+    chmod 600 "$LIVE"
+}
+record_placing() {
+    printf 'sha256=%s\nsize=%s\nmtime=%s\n' "$(sha_of "$BIN")" "$(wc -c < "$BIN" | tr -d ' ')" "$(stat -c %Y "$BIN" 2>/dev/null || stat -f %m "$BIN")" > "$HOME/.himmel/phase/placed"
+}
+answered() { if [ -f "$HOME/.himmel/log/answered.log" ]; then grep -cx 'entry=shell-chain' "$HOME/.himmel/log/answered.log"; else echo 0; fi; }
+
+run() {
+    local mode=$1 event=$2 limit=${3:-30}
+    rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
+    out=$(printf '%s' "$PAYLOAD" | FAKE=$mode bash -p "$WRAP" "$event" shell-chain "$limit" "$TODAY" 2>"$tmp/err"); rc=$?
+    err=$(cat "$tmp/err")
+}
+times_run() { if [ -f "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0; fi; }
+today_ran() {
+    check "$1: today's command ran once" "$(times_run)" "1"
+    check "$1: with the same call" "$(cat "$SEEN" 2>/dev/null)" "$PAYLOAD"
+    check "$1: its exit code is unchanged" "$rc" "2"
+    check "$1: its stdout is unchanged" "$out" "today-out"
+    check "$1: its stderr is unchanged" "$err" "today-err"
+}
+today_not_run() { check "$1: today's command did not run" "$(times_run)" "0"; }
+
+run allow PostToolUse
+today_ran "no program file"
+check "no program file: no log line" "$([ -e "$LOG" ] && echo yes || echo no)" "no"
+
+mkdir -p "$tmp/no-sh"
+ln -s "$(command -v bash)" "$tmp/no-sh/bash"
+printf '%s' "$PAYLOAD" | PATH="$tmp/no-sh" "$tmp/no-sh/bash" -p "$WRAP" PreToolUse shell-chain 30 'exit 2' > /dev/null 2>&1; rc=$?
+check "a PATH without sh: today's command still runs and refuses" "$rc" "2"
+
+install_fake
+
+run allow PostToolUse
+today_not_run "clean allow, no output"
+check "clean allow, no output: exit 0" "$rc" "0"
+check "clean allow, no output: nothing printed" "$out$err" ""
+check "the program gets this entry's checks only, and a report file" "$(sed 's/ --report .*/ --report/' "$ARGS")" "hook --harness claude --event PostToolUse --index $CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.json --report"
+
+run allow_json PostToolUse
+today_not_run "clean allow with an answer"
+check "clean allow with an answer: exit 0" "$rc" "0"
+check "clean allow with an answer: stdout passes" "$out" '{"hookSpecificOutput":{"additionalContext":"hi"}}'
+check "clean allow with an answer: stderr passes" "$err" "note"
+
+for ev in PreToolUse PostToolUse Stop PreCompact; do
+    run refuse "$ev"
+    today_not_run "$ev clean refusal"
+    check "$ev clean refusal: exit 2" "$rc" "2"
+    check "$ev clean refusal: the reason is on stderr" "$err" "refused: nope"
+    check "$ev clean refusal: the check's own answer passes" "$out" '{"decision":"block","reason":"nope"}'
+    run refuse_text "$ev"
+    today_not_run "$ev refusal without an answer object"
+    check "$ev refusal without an answer object: the words, and nothing on stdout" "$rc [$out] $err" "2 [] refused: nope"
+done
+run refuse_long PostToolUse
+today_not_run "a very long refusal"
+check "a very long refusal: every byte arrives" "$rc [$out] $(wc -c < "$tmp/err" | tr -d ' ') $(tail -c 12 "$tmp/err")" "2 [] 300013 the way out"
+run refuse_quiet PreToolUse
+check "refusal with the reason only in the answer: exit 2" "$rc" "2"
+check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
+
+for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name fault_in_allow fault_refuser refuse_blank refuse_no_reason refuse_plain text_unreported text_unnamed; do
+    run "$mode" PreToolUse 15
+    today_ran "fault $mode"
+    check "fault $mode: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
+    check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
+    check "fault $mode: the line names entry, event and session" "$(grep -c ' entry=shell-chain event=PreToolUse .* session=s-1$' "$LOG" 2>/dev/null)" "1"
+done
+run crash_before PreToolUse
+today_not_run "a check that crashed before the refusing one"
+check "a check that crashed before the refusing one: the refusal counts" "$rc" "2"
+run hang PostToolUse 15
+check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "1"
+check "time over: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
+run status PostToolUse
+check "status fault: the log has cause and status" "$(grep -c ' cause=status status=1 ' "$LOG" 2>/dev/null)" "1"
+
+mv "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks" "$tmp/checks"
+run allow PostToolUse
+today_ran "no list of the entry's checks"
+mv "$tmp/checks" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks"
+
+rm -f "$HOME/.himmel/log/answered.log"
+run allow PostToolUse
+run refuse PostToolUse
+check "a call the program answered is counted" "$(answered)" "2"
+run status PostToolUse
+check "a fallback is not counted as answered" "$(answered)" "2"
+
+rm -f "$HOME/.himmel/phase/placed"
+run allow PostToolUse
+today_ran "program with no record of its placing"
+record_placing
+printf '# changed\n' >> "$BIN"
+run allow PostToolUse
+today_ran "program changed after its placing"
+check "changed program: the log says so" "$(grep -c ' cause=changed ' "$LOG" 2>/dev/null)" "1"
+check "changed program: it is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+install_fake
+
+pinned_out() {
+    today_ran "$1"
+    check "$1: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+    check "$1: the log says so" "$(grep -c " cause=${2:-pin} " "$LOG" 2>/dev/null)" "1"
+}
+install_fake
+rm -f "$RECORDS/s-1.json"
+run allow PreToolUse
+pinned_out "before a call, no session record"
+run allow PostToolUse
+today_not_run "after a call the pin is not asked"
+for ev in Stop SubagentStop PreCompact; do
+    run allow "$ev"
+    today_not_run "$ev is wrapped by no phase yet: add it to pinned_events on the day it is"
+done
+printf '{"pins":{}}' > "$RECORDS/s-1.json"
+run allow PreToolUse
+pinned_out "no entry for the pin file in the session record"
+record_session
+printf 'PHASE_PIN_INDEX=0\n' >> "$PIN"
+run allow PreToolUse
+pinned_out "pin file changed after the session record"
+pin_program
+printf '# other\n' >> "$BIN"
+run allow PreToolUse
+pinned_out "program that is not the pinned one" pin-changed
+install_fake
+form_fault() {
+    local what=$1
+    shift
+    install_fake
+    write_pin "$@"
+    run allow PreToolUse
+    pinned_out "$what"
+}
+form_fault "no line for this entry" "$(entry_line group-b)"
+form_fault "a comment line" "$(entry_line shell-chain)" '# note'
+form_fault "a blank line" "$(entry_line shell-chain)" ''
+form_fault "the old lines without a name" "PHASE_PIN_INDEX=$ZEROS" "PHASE_PIN_CHECKS=$ZEROS"
+form_fault "a name twice" "$(entry_line shell-chain)" "$(entry_line shell-chain)"
+form_fault "names out of order" "$(entry_line shell-chain)" "$(entry_line group-b)"
+form_fault "a name with two dots" "$(entry_line a.b.c)" "$(entry_line shell-chain)"
+form_fault "a short digest" "PHASE_PIN_ENTRY='shell-chain 0 $ZEROS'"
+install_fake
+printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry_line shell-chain)" > "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "no wrapper line"
+install_fake
+write_pin "$(entry_line group-0)" "$(entry_line group-b)" "$(entry_line shell-chain)"
+run allow PreToolUse
+today_not_run "a pin file with more entries"
+install_fake
+run allow PreToolUse
+ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-b 30 'echo today' 2>/dev/null)
+check "another entry of the session without its line: today's command" "$ran" "today"
+install_fake
+mkdir -p "$tmp/swap"
+# shellcheck disable=SC2016  # expanded by the stand-in when it runs
+printf '#!/bin/sh\nsleep 0.1\nchmod 700 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
+chmod 755 "$tmp/swap/sha256sum"
+PATH="$tmp/swap:$PATH" run allow PreToolUse
+pinned_out "program touched while its digest is taken" pin-changed
+check "program touched while its digest is taken: no note of it" "$([ -e "$NOTE" ] && echo yes || echo no)" "no"
+install_fake
+mkdir -p "$tmp/elsewhere"
+mv "$RECORDS/s-1.json" "$tmp/elsewhere/"
+HIMMEL_HOOK_INTEGRITY_DIR="$tmp/elsewhere" run allow PreToolUse
+today_not_run "session record in the recorder's own folder"
+
+install_fake
+run allow PreToolUse
+today_not_run "first call of the pinned program"
+run allow PreToolUse
+today_not_run "a later call of the same program"
+sleep 0.1
+chmod 700 "$BIN"
+run allow PreToolUse
+pinned_out "program touched after the session's first call" pin-changed
+ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 30 'echo today' 2>/dev/null)
+sleep 0.5
+check "a changed program: today's command runs on every such call" "$ran" "today"
+check "a changed program: one log line per session" "$(grep -c ' cause=pin-changed ' "$LOG" 2>/dev/null)" "1"
+
+install_fake
+rm -f "$RECORDS/s-1.json" "$LOG"
+for _ in 1 2; do printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 9 'true' > /dev/null 2>&1; done
+check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
+install_fake
+
+left_over() { pgrep -f "^sleep 2[789]7[.]$MARK\$" | wc -l | tr -d ' '; }
+late=10; [ -n "${EPOCHREALTIME:-}" ] || late=11
+for mode in child stubborn worker; do
+    install_fake
+    started=$SECONDS
+    run "$mode" PreToolUse 180
+    today_ran "program past its time, $mode"
+    by=$late; [ "$mode" != stubborn ] || by=12
+    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le "$by" ] && echo yes || echo no)" "yes"
+    check "program past its time, $mode: no process is left" "$(left_over)" "0"
+    pkill -f "^sleep 287[.]$MARK\$"
+done
+mkdir -p "$tmp/polled"
+cat > "$tmp/polled/sleep" <<SHIM
+#!/bin/sh
+[ "\$1" != 0.1 ] || { echo >> "$tmp/polls"; [ "\$(wc -l < "$tmp/polls")" -lt 4 ] || : > "$tmp/polled-enough"; }
+exec "$(command -v sleep)" "\$@"
+SHIM
+chmod 755 "$tmp/polled/sleep"
+install_fake
+POLLED="$tmp/polled-enough" MARK="$MARK" PATH="$tmp/polled:$PATH" run slow_end PreToolUse 180
+today_ran "a program that takes longer than a moment to end its checks"
+check "a program that takes longer than a moment to end its checks: no process is left" "$(left_over)" "0"
+pkill -f "^sleep 287[.]$MARK\$"
+
+mkdir -p "$tmp/after-jq"
+printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
+install_fake
+started=$SECONDS
+out=$(printf '%s' "$PAYLOAD" | FAKE=allow_json PATH="$tmp/after-jq:$PATH" bash -p "$WRAP" PostToolUse shell-chain 180 'echo today' 2>/dev/null)
+check "a hanging jq after the program: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
+check "a hanging jq after the program: no process is left" "$(left_over)" "0"
+for tool in git jq sha256sum; do
+    mkdir -p "$tmp/hang-$tool"
+    printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/hang-$tool/$tool"
+    chmod 755 "$tmp/hang-$tool/$tool"
+    install_fake
+    started=$SECONDS
+    PATH="$tmp/hang-$tool:$PATH" run allow PreToolUse 180
+    took=$((SECONDS - started))
+    today_ran "a hanging $tool before the program"
+    check "a hanging $tool: today's command starts by second ten" "$([ "$took" -le 10 ] && echo yes || echo "no, $took")" "yes"
+    check "a hanging $tool: the log says the pin check ran out of time" "$(grep -c ' cause=pin-time ' "$LOG" 2>/dev/null)" "1"
+    check "a hanging $tool: no process is left" "$(left_over)" "0"
+done
+mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277.%s\n' "$MARK" > "$tmp/hang-wc/wc"; chmod 755 "$tmp/hang-wc/wc"
+install_fake
+started=$SECONDS
+out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToolUse shell-chain 180 'echo today' 2>/dev/null)
+check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
+check "a hanging step after a call: no process is left" "$(left_over)" "0"
+
+mkdir -p "$tmp/at-limit"
+real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
+cat > "$tmp/at-limit/sleep" <<SHIM
+#!/bin/sh
+case "\$1" in
+    *.[0-9][0-9][0-9]) until [ -e "$tmp/check-begun" ]; do "$real_sleep" 0.02; done ;;
+    0.3) : > "$tmp/limit-decided"; exec "$real_sleep" 5 ;;
+    *) exec "$real_sleep" "\$@" ;;
+esac
+SHIM
+cat > "$tmp/at-limit/cmp" <<SHIM
+#!/bin/sh
+: > "$tmp/check-begun"
+until [ -e "$tmp/limit-decided" ]; do "$real_sleep" 0.02; done
+exec "$real_cmp" "\$@"
+SHIM
+chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/cmp"
+for mode in allow:0 refuse:2; do
+    install_fake
+    rm -f "$tmp/check-begun" "$tmp/limit-decided"
+    PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 15
+    today_not_run "answered, the report checked just past the limit, ${mode%:*}"
+    check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
+done
+
+started=$SECONDS
+run hang PostToolUse 180
+check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
+
+live PostToolUse record-subagent-state record-subagent-state
+mkdir -p "$tmp/held"
+cat > "$tmp/held/sleep" <<SHIM
+#!/bin/sh
+case "\$1" in
+    *.[0-9][0-9][0-9]) n=0; until [ -e "$HOME/.himmel/log/answered.log" ] || [ "\$n" -ge 500 ]; do "$real_sleep" 0.02; n=\$((n + 1)); done ;;
+    *) exec "$real_sleep" "\$@" ;;
+esac
+SHIM
+chmod 755 "$tmp/held/sleep"
+one_second() {
+    local path=$PATH
+    [ "$1" != one_silent ] || path="$tmp/held:$PATH"
+    rm -f "$CALLS" "$ARGS" "$LOG" "$HOME/.himmel/log/answered.log"
+    printf '%s' "$PAYLOAD" | FAKE=$1 PATH=$path bash -p -c 'unset EPOCHREALTIME; EPOCHREALTIME=1000000000.000000; . "$0" "$@"' "$WRAP" PostToolUse record-subagent-state 60 "$TODAY" > /dev/null 2>&1
+}
+program_started() { if [ -f "$ARGS" ]; then echo yes; else echo no; fi; }
+started=$SECONDS
+one_second hang
+check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
+# shellcheck disable=SC2016
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
+    check "record-subagent-state, a hanging program: it was started, today's command ran once" "$(program_started) $(times_run)" "yes 1"
+    one_second one_silent
+    check "record-subagent-state: the program was started and answered" "$(program_started) $(times_run) $(grep -cx 'entry=record-subagent-state' "$HOME/.himmel/log/answered.log" 2>/dev/null)" "yes 0 1"
+else
+    check "record-subagent-state on bash below 5: not started, cause time, today's command ran once" "$(program_started) $(grep -c ' entry=record-subagent-state .* cause=time ' "$LOG" 2>/dev/null) $(times_run)" "no 1 1"
+fi
+
+clocked() {
+    rm -f "$CALLS" "$ARGS" "$LOG"
+    from=${EPOCHREALTIME/[.,]/}
+    out=$(printf '%s' "$PAYLOAD" | FAKE=hang bash -p -c "$1"' . "$0" "$@"' "$WRAP" PostToolUse shell-chain 180 "$TODAY" 2>/dev/null)
+    took=$(((${EPOCHREALTIME/[.,]/} - from) / 1000))
+}
+install_fake
+if [ -n "${EPOCHREALTIME:-}" ]; then
+    # shellcheck disable=SC2016
+    clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
+    check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    mkdir -p "$tmp/slow-wc"; printf '#!/bin/sh\nsleep 3\nexec "%s" "$@"\n' "$(command -v wc)" > "$tmp/slow-wc/wc"; chmod 755 "$tmp/slow-wc/wc"
+    # shellcheck disable=SC2016
+    PATH="$tmp/slow-wc:$PATH" clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || { jumps=$((${jumps:-0} + 1)); [ "$jumps" -lt 2 ] || EPOCHREALTIME=1000000000.000000; }'\'' DEBUG;'
+    check "the clock steps back after a slow first wait: the two waits stay within one share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    clocked 'unset EPOCHREALTIME;'
+    check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+else
+    echo "SKIP the clock rows: this bash has no EPOCHREALTIME to time them"
+fi
+
+chmod 644 "$BIN"
+run allow PostToolUse
+today_ran "program that cannot be run"
+check "program that cannot be run: the log names the fault and its code" "$(grep -c ' cause=status status=126 ' "$LOG" 2>/dev/null)" "1"
+chmod 755 "$BIN"
+
+run hang PostToolUse 2
+today_ran "limit too short for the program"
+check "limit too short for the program: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+
+if [ "$(id -u)" != 0 ]; then
+    chmod 500 "$HOME/.himmel/phase"
+    run allow PostToolUse
+    today_ran "wrapper that cannot keep the call"
+    chmod 700 "$HOME/.himmel/phase"
+fi
+
+out=$(trap '' XFSZ; ulimit -f 0; printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse shell-chain 9 'cat; exit 7' 2>/dev/null); rc=$?
+check "no file can be written: today's command gets the same call" "$out" "$PAYLOAD"
+check "no file can be written: its exit code is unchanged" "$rc" "7"
+
+head -c 300000 /dev/zero | tr '\0' a > "$tmp/long"
+cksum_today=': > '"$tmp"'/ran; cksum'
+refused() {
+    check "$1: refused" "$rc $out" "2 "
+    check "$1: today's command is not run" "$([ -e "$tmp/ran" ] && echo ran || echo not)" "not"
+}
+rm -f "$tmp/ran" "$LOG"
+out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a write that fails mid-call"
+sleep 0.3
+check "a write that fails mid-call: the log has its own cause" "$(grep -c ' cause=not-kept ' "$LOG" 2>/dev/null)" "1"
+rm -f "$tmp/ran"
+out=$(ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a write that fails mid-call, the signal as it came"
+out=$(trap '' XFSZ; ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "a limit above the call, the signal ignored: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
+out=$(ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "a limit above the call, the signal as it came: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
+{ printf 'a\0\2b'; command cat "$tmp/long"; } > "$tmp/nul"
+out=$(FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' < "$tmp/nul" 2>/dev/null)
+check "a raw NUL byte, the copy written: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
+out=$(ulimit -f 200; command cat "$tmp/nul" | bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/nul-ran; cksum' 2>/dev/null); rc=$?
+check "a raw NUL byte, the copy not written: refused" "$rc $out" "2 "
+check "a raw NUL byte, the copy not written: today's command is not run" "$([ -e "$tmp/nul-ran" ] && echo ran || echo not)" "not"
+faulty() {
+    mkdir -p "$tmp/$1"
+    printf '#!/bin/sh\n%s\n' "$2" > "$tmp/$1/tee"
+    printf '#!/bin/sh\n%s\n' "$3" > "$tmp/$1/cat"
+    chmod 755 "$tmp/$1/tee" "$tmp/$1/cat"
+    rm -f "$tmp/ran"
+}
+real_tee=$(command -v tee)
+faulty cut 'head -c 10; kill -9 $$' 'head -c 10; kill -9 $$'
+out=$(command cat "$tmp/long" | PATH="$tmp/cut:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "the write step is ended midway"
+faulty read-error "head -c 100 | \"$real_tee\" \"\$@\"; exit 1" 'head -c 100; exit 1'
+out=$(command cat "$tmp/long" | PATH="$tmp/read-error:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "the write step ends with 1 after a read error"
+faulty both "head -c 250000 | \"$real_tee\" \"\$@\"; exit 1" 'head -c 250000; exit 1'
+out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | PATH="$tmp/both:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a failed write together with a read error"
+mkdir -p "$tmp/no-cat"
+for tool in bash sh mkdir rm cksum date stat awk sleep tee tr; do ln -s "$(command -v "$tool")" "$tmp/no-cat/$tool"; done
+out=$(command cat "$tmp/nul" | PATH="$tmp/no-cat" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "no cat on the search path: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
+install_fake
+run gone PreToolUse
+check "the kept call removed before today's command, before a call: refused" "$rc $(times_run) $(grep -c 'could not be read' "$tmp/err")" "2 0 1"
+run gone PostToolUse
+check "the kept call removed before today's command, after a call: ends with 0" "$rc $(times_run)" "0 0"
+
+ends() { out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" "$1" shell-chain 30 "$2" 2>"$tmp/err"); rc=$?; }
+TODAY_LOG="$HOME/.himmel/log/today.log"
+for program in present absent; do
+    install_fake
+    rm -f "$RECORDS/s-1.json" "$TODAY_LOG"
+    [ "$program" = present ] || rm -f "$BIN"
+    ends PreToolUse 'echo allow-answer; exit 1'
+    check "program $program, today's chain ends with 1 before a command: the command is not stopped" "$rc" "0"
+    check "program $program: nothing it printed is an answer" "$out" ""
+    check "program $program: what it printed is on stderr" "$(grep -c '^allow-answer$' "$tmp/err")" "1"
+    check "program $program: one line names the code" "$(grep -c 'ended with code 1' "$tmp/err")" "1"
+    check "program $program: the code is recorded" "$(grep -c ' entry=shell-chain event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
+    ends PreToolUse 'kill -9 $$'
+    check "program $program, today's command ended by a signal: refused, and the line names it" "$rc $(grep -c 'signal 9 (KILL)' "$tmp/err")" "2 1"
+    ends PreToolUse 'echo allow-answer; no-such-program-13011'
+    check "program $program, today's command ends with 127: not refused, line and record, no answer" "$rc [$out] $(grep -c 'ended with code 127' "$tmp/err") $(grep -c ' status=127$' "$TODAY_LOG" 2>/dev/null)" "0 [] 1 1"
+    ends PreToolUse 'cat; exit 2'
+    check "program $program, today's chain ends with 2: its stdout and its call pass" "$out $rc" "$PAYLOAD 2"
+    ends PreToolUse 'exit 0'
+    check "program $program, today's chain ends with 0: unchanged" "$rc" "0"
+    FAKE=status ends PostToolUse 'echo after; exit 1'
+    check "program $program, after a call the code and stdout are unchanged" "$out $rc" "after 1"
+done
+install_fake
+for code in 1 127; do
+    rm -f "$ARGS" "$TODAY_LOG"
+    FAKE=refuse_plain ends PreToolUse "echo allow-answer; exit $code"
+    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'had reported a refusal' "$tmp/err")" "2 [] asked 1"
+    check "a refusal the launcher can't take, then an end with $code: the code is recorded" "$(grep -c " entry=shell-chain event=PreToolUse status=$code\$" "$TODAY_LOG" 2>/dev/null)" "1"
+    FAKE=status ends PreToolUse "exit $code"
+    check "a fault that is no refusal, then today's command ends with $code: not refused" "$rc" "0"
+done
+FAKE=refuse_plain ends UserPromptSubmit 'exit 1'
+check "a refusal the launcher can't take, then an odd end, on a prompt: refused" "$rc" "2"
+FAKE=refuse_plain ends PreToolUse 'exit 0'
+check "a refusal the launcher can't take: today's command decides" "$rc" "0"
+
+ONE=PreToolUse.one
+one_pin() {
+    local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+    live PreToolUse one "$ONE"
+    write_pin "PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
+    rm -f "$NOTE"
+}
+one() {
+    rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
+    out=$(printf '%s' "$PAYLOAD" | FAKE=$1 bash -p "$WRAP" PreToolUse "$ONE" "${2:-30}" "${3:-$TODAY}" 2>"$tmp/err"); rc=$?
+    sleep 0.3
+}
+install_fake
+one_pin
+one one_allow
+check "a live single check: its allow passes byte for byte" "$rc [$out] $(times_run)" "0 [plain] 0"
+check "a live single check: the program is told its time left" "$(grep -cE -- '--left-ms [0-9]+$' "$ARGS")" "1"
+check "a live single check before a call: the program receives that event" "$(grep -c -- ' --event PreToolUse ' "$ARGS")" "1"
+echo changed >> "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+one one_allow
+check "a listed check changed after the session's first call: today's command runs once, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+check "a listed check changed after the session's first call: the log says so" "$(grep -c ' cause=list-behind ' "$LOG" 2>/dev/null)" "1"
+rm -f "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+one_pin
+one one_refuse
+check "a live single check: a refusal adds no word" "$rc [$out$(cat "$tmp/err")]" "2 []"
+one one_end
+check "a live single check that ended with 7: not refused, nothing on stdout, the text on stderr" "$rc [$out] $(grep -c '^said$' "$tmp/err") $(times_run)" "0 [] 1 0"
+
+not_live() {
+    local code
+    for code in 0 1 2 126; do
+        one one_allow 30 "echo run >> \"\$CALLS\"; echo today-out; exit $code"
+        case "$code" in
+            0|2) check "$1, today ends $code: as today, the program not started" "$rc [$out] $(times_run) $([ -e "$ARGS" ] && echo started)" "$code [today-out] 1 " ;;
+            *) check "$1, today ends $code: not refused, stdout empty" "$rc [$out] $(times_run) $([ -e "$ARGS" ] && echo started)" "0 [] 1 " ;;
+        esac
+    done
+    one one_allow 30 'kill -9 $$'
+    check "$1, today ended by a signal: refused" "$rc" "2"
+    check "$1: log lines for the list" "$(grep -c ' cause=list' "$LOG" 2>/dev/null || echo 0)" "${2:-0}"
+}
+rm -f "$LIVE"; not_live "no list"
+one_pin; sed 's/ one / other /' "$LIVE" > "$tmp/l"; cat "$tmp/l" > "$LIVE"; not_live "not in the list"
+one_pin; sed 's/^PreToolUse/PermissionRequest/' "$LIVE" > "$tmp/l"; cat "$tmp/l" > "$LIVE"; not_live "the name on another event"
+one_pin; chmod 620 "$LIVE"; not_live "a list others can write" 1
+one_pin; mv "$LIVE" "$tmp/real"; ln -s "$tmp/real" "$LIVE"; not_live "a list that is a link" 1
+rm -f "$LIVE"; one_pin; printf 'PreToolUse half' >> "$LIVE"; not_live "a list with half a line" 1
+one_pin; echo changed >> "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"; not_live "a check file changed since its comparison" 1
+rm -f "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+one_pin; sed "s/ $(sha_of "$BIN") / $ZEROS /" "$LIVE" > "$tmp/l"; cat "$tmp/l" > "$LIVE"; not_live "a line of another program" 1
+
+install_fake; one_pin
+one child 180
+check "the program ended while its check sleeps: today's command ran once, nothing left" "$(times_run) $(left_over)" "1 0"
+mkdir -p "$tmp/slow-in"
+printf '#!/bin/sh\nsleep 0.3\nexec /bin/cat "$@"\n' > "$tmp/slow-in/cat"; chmod 755 "$tmp/slow-in/cat"
+big=$(head -c 2000000 /dev/zero | tr '\0' a)
+for hung in jq awk date; do
+    install_fake; one_pin
+    mkdir -p "$tmp/one-$hung"; printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/one-$hung/$hung"; chmod 755 "$tmp/one-$hung/$hung"
+    started=$SECONDS
+    out=$(printf '{"session_id":"s-1","x":"%s"}' "$big" | PATH="$tmp/one-$hung:$tmp/slow-in:$PATH" FAKE=hang bash -p "$WRAP" PreToolUse "$ONE" 30 'wc -c; exit 2' 2>/dev/null); rc=$?
+    check "a single check, a 2 MB call and a hanging $hung: today's command gets all of it, on time" "$rc ${out//[!0-9]/} $([ $((SECONDS - started)) -le 6 ] && echo yes || echo "no, $((SECONDS - started))")" "2 $((${#big} + 27)) yes"
+    pkill -f "^sleep 297[.]$MARK\$"
+done
+rm -f "$LIVE"
+install_fake
+
+stopped() {
+    printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" "$1" shell-chain 30 'true' > /dev/null 2>&1 &
+    local wrapper=$!
+    sleep 2
+    kill -TERM "$wrapper"
+    wait "$wrapper"
+    rc=$?
+}
+stopped PreToolUse
+check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
+stopped PostToolUse
+check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
+
+out=$(bash -p "$WRAP" PreToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
+out=$(bash -p "$WRAP" PostToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
+
+install_fake
+run allow PreToolUse
+check "the chain before a call is told its time" "$(grep -cE -- '--left-ms [0-9]+$' "$ARGS")" "1"
+run allow PostToolUse
+check "an entry after a call is told no time" "$(grep -c -- '--report ' "$ARGS") $(grep -c -- '--left-ms' "$ARGS")" "1 0"
+
+install_fake
+mkdir -p "$tmp/swap-git"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@"; rc=$?\ncase "$*" in *hash-object*pin*) echo other > "%s" ;; esac\nexit $rc\n' "$(command -v git)" "$PIN" > "$tmp/swap-git/git"
+chmod 755 "$tmp/swap-git/git"
+PATH="$tmp/swap-git:$PATH" run allow PreToolUse
+today_not_run "a pin file changed after it was hashed: the digests are those of the hashed bytes"
+
+install_fake
+export PROBE="$tmp/probe.sh" PROBED="$tmp/probed"
+# shellcheck disable=SC2016
+printf '%s\n' 'echo "$PATH"; command -v bash; echo "$BASH_VERSION"' > "$PROBE"
+printf '%s\n' 'require("child_process").execFileSync("bash", [process.env.PROBE], { stdio: "inherit" })' > "$tmp/probe.js"
+install_fake
+live PostToolUse one PostToolUse.one
+idx="$CLAUDE_PROJECT_DIR/scripts/himmel/phase/PostToolUse.one.json"
+one_after() { rm -f "$CALLS" "$ARGS" "$LOG"; printf '%s' "$PAYLOAD" | FAKE=one_allow bash -p "$WRAP" PostToolUse PostToolUse.one 30 "$TODAY" > /dev/null 2>&1; sleep 0.3; }
+mv "$idx" "$tmp/idx"
+one_after
+check "no index at the first call after: today's command, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+mv "$tmp/idx" "$idx"
+one_after
+check "the index back: the program is started again" "$([ -e "$ARGS" ] && echo started)" "started"
+cp "$idx" "$tmp/idx"
+echo '{"changed":1}' > "$idx"
+one_after
+check "an index changed after the session's first call: today's command, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+mv "$tmp/idx" "$idx"
+
+for shell in sh dash; do
+    command -v "$shell" > /dev/null 2>&1 || continue
+    # shellcheck disable=SC2016
+    today_sees=$("$shell" -c 'command -p sh "$0" "$1" < /dev/null' "$HERE/../lib/run-node.sh" "$tmp/probe.js" 2>&1)
+    # shellcheck disable=SC2016
+    printf '%s' "$PAYLOAD" | FAKE=path "$shell" -c 'command -p sh -c '\''exec bash -p "$0" "$@"'\'' "$0" "$@"' "$WRAP" PreToolUse shell-chain 30 true > /dev/null 2>&1
+    check "under $shell: a check sees today's PATH, bash and version through the program" "$(cat "$PROBED.new" 2>/dev/null)" "$today_sees"
+    rm -f "$PROBED.new"
+done
+
+head=''
+on_git() { GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid git -C "$CLAUDE_PROJECT_DIR" "$@"; }
+to_main() {
+    on_git add -A scripts
+    head=$(on_git commit-tree "$(on_git write-tree)" ${head:+-p "$head"} -m t)
+    on_git update-ref refs/heads/main "$head"
+}
+pin_blob() { git hash-object --no-filters "$PIN"; }
+anchored() {
+    rm -f "$RECORDS/s-1.json"
+    printf '{"anchor_ref":"refs/heads/main","anchor":"%s","git_dir":"%s","pins":{%s}}' "$head" "$CLAUDE_PROJECT_DIR/.git" "$1" > "$RECORDS/s-1.json"
+}
+new_pin() {
+    local name
+    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" > "$PIN"
+    for name in "$@"; do printf '%s\n' "$(entry_line "$name")" >> "$PIN"; done
+}
+rm -f "$RECORDS/s-1.json"
+install_fake
+on_git init -q
+on_git symbolic-ref HEAD refs/heads/main
+to_main
+anchored "\"scripts/hooks/lib/phase-pin.sh\":\"$(pin_blob)\""
+run allow PreToolUse
+today_not_run "the session's first call, on the pin file it began with"
+new_pin group-b shell-chain
+to_main
+run allow PreToolUse
+today_not_run "a new pin file that main has"
+check "a new pin file that main has: the program is started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
+check "a new pin file that main has: the session record holds its sum" "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"]' < "$RECORDS/s-1.json")" "$(pin_blob)"
+run allow PreToolUse
+today_not_run "a later call on the new pin file"
+new_pin group-0 group-b shell-chain
+run allow PreToolUse
+pinned_out "a pin file that main does not have"
+on_git worktree add -q --detach "$tmp/linked" main
+cp "$PIN" "$tmp/linked/scripts/hooks/lib/phase-pin.sh"
+rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
+out=$(cd "$tmp/linked" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$tmp/linked" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 FAKE=allow bash -p "$WRAP" PreToolUse shell-chain 30 "$TODAY" 2>"$tmp/err"); rc=$?
+err=$(cat "$tmp/err")
+pinned_out "a pin file that main does not have, with the maintainer bypass set"
+new_pin group-b shell-chain
+printf '# other\n' >> "$BIN"
+run allow PreToolUse
+pinned_out "other program bytes under an unchanged pin file" pin-changed
+anchored ''
+new_pin group-b shell-chain
+run allow PreToolUse
+pinned_out "a session record without a sum of the pin file"
+rm -f "$RECORDS/s-1.json"
+
+for script in "$WRAP" "$HERE/phase-program.sh"; do
+    check "/bin/bash reads ${script##*/} whole" "$(/bin/bash -n "$script" 2>&1; echo $?)" "0"
+done
+
+echo "passes=$passes fails=$fails"
+[ "$fails" -eq 0 ]
