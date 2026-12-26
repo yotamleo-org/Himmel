@@ -217,6 +217,7 @@ def never_set_up():
 
 def main():
     if not os.path.lexists(RULES) and never_set_up():
+        print("not set up", file=sys.stderr)
         print(json.dumps({"count": 0, "complete": True, "setup": False, "reported": sorted(reported())}))
         return 0
     try:

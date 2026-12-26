@@ -53,7 +53,14 @@ run_scan() {
 : >"$HOME/calls"
 run_scan 0
 jq -e '.setup == false and .complete and .count == 0' "$tmp/out"
+grep -qx 'not set up' "$tmp/err"
 [ ! -s "$HOME/calls" ]
+previous="$HOME/.himmel/state/station-checks/nightly/own-limits.json"
+mkdir -p "${previous%/*}"
+jq '{report: .}' "$tmp/out" >"$previous"
+run_scan 0
+grep -qx 'not set up' "$tmp/err"
+rm "$previous"
 printf '%s\n' '[]' >"$rules"
 chmod 600 "$rules"
 run_scan 2
@@ -63,8 +70,6 @@ run_scan 1
 jq -e '.complete and .count == 9 and (.locations | tostring |
     contains("manual:2") and contains("PR #9 review 13") and contains("main commit") and
     contains("merged PR #5") and contains("PR #9 inline 12") and (contains("manual:1") | not))' "$tmp/out"
-previous="$HOME/.himmel/state/station-checks/nightly/own-limits.json"
-mkdir -p "${previous%/*}"
 jq '{report: .}' "$tmp/out" >"$previous"
 run_scan 0
 jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
@@ -73,6 +78,9 @@ run_scan 0
 mv "$rules" "$rules.away"
 run_scan 2
 jq -e '.complete == false and (.unread[0] | contains("missing or invalid"))' "$tmp/out"
+found=0
+grep -q 'not set up' "$tmp/out" "$tmp/err" || found=$?
+[ "$found" = 1 ]
 jq -e '.reported | length == 9 and (tostring | contains("manual") | not)' "$tmp/out"
 jq '{report: .}' "$tmp/out" >"$previous"
 run_scan 2

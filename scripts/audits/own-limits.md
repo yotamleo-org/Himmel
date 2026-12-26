@@ -29,9 +29,10 @@ Coverage includes text on origin/main, main commit messages, open pull
 requests including their changed files, commits, discussion, reviews and
 inline comments, plus merged titles and descriptions for rules found in
 the current tree or open changes. Remote queries never contain the private
-terms. If the rules file is missing, the check skips the scan and reports
-`setup: false` only if there is no previous daily report or that report
-also says `setup: false`. Otherwise the missing file makes each run incomplete
+terms. If the rules file is missing, the check skips the scan, prints
+`not set up`, ends with 0 and reports `setup: false`, only if there is no previous daily report or that report
+also says `setup: false`. Status then shows "not set up".
+Otherwise the missing file makes each run incomplete (exit 2)
 until the rules return. An invalid rules file, a stale main tip, failed pages
 and short lists with known totals also make the scan incomplete.
 A concurrent edit can require a second pass.
