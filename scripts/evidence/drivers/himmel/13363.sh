@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a change that moves the line a numbered mutation target selects fails the target check, which names the driver and the line's new place, while lines added below it pass.
 # verify: fix
-# mutate: scripts/evidence/test-mutate-targets.sh::[[ -z $base || $header == *$'\n'* ]] || drift_check
+# mutate: scripts/evidence/test-mutate-targets.sh::[[ -z $base ]] || while IFS= read -r value; do drift_check
 # not-shown: the CI checkout itself (https://github.com/actions/checkout) and the drivers rewritten to the text form, whose lines are compared in the pull request body
 set -uo pipefail
 
