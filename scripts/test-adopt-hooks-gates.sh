@@ -19,6 +19,7 @@ set -euo pipefail
 failurebin="$work/plugin-failure-bin"; mkdir -p "$failurebin"
 cat > "$failurebin/claude" <<'STUB'
 #!/usr/bin/env bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "$1" = plugin ] && [ "$2" = install ]; then
   echo 'PLUGIN_INSTALL_FAILURE_STUB' >&2
   exit 1
