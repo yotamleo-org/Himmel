@@ -60,7 +60,7 @@
 #           SUITE <path> = SKIP <reason>          (reason required)
 #           SUITE <path> = BLOCKED <denial>       (denial required)
 #           SUITE <path> = CI                     (CI runs it)
-#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust, core and model lists name no changed file; main's coverage and tiers decide), never with
+#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's model list names no changed file, and its trust and core lists name none or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
 #       HIMMEL_SUITES_LOCAL=1 set: a test-*.sh that
 #       scripts/handover/suite-coverage.sh says runs in PR CI, or a JS/TS suite
 #       --runner maps, that is not on the CI-skips list and, for a vitest suite,
@@ -886,7 +886,7 @@ if [ "$tests_github" -eq 1 ]; then
     # shellcheck source=scripts/lib/tests-github.sh
     # shellcheck disable=SC1091
     . "$is_dir/../lib/tests-github.sh" || exit 2
-    if ! gh_why=$(tests_github_match "$rec_ref" "$mb" "$head_sha" "$work/gh-lists"); then
+    if ! gh_why=$(tests_github_match "$rec_ref" "$mb" "$head_sha" "$work/gh-lists" "$rec_branch"); then
         echo "impacted-suites.sh: --tests-github does not fit this change: $gh_why" >&2; exit 2
     fi
     if ! git archive "$rec_ref" -- scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$gh_main" || [ ! -r "$gh_main/scripts/ci/suite-tiers.tsv" ]; then

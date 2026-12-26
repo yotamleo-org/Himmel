@@ -49,7 +49,7 @@ write_stub() {
 # `marketplace remove` of a marketplace the scope's settings do not declare
 # fails ("not declared in <scope> settings"), as the real CLI does.
 set -u
-[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
+[ "${1:-}" != --version ] || { echo "${STUB_VERSION-2.1.357} (Claude Code)"; exit 0; }
 st="$STUB_STATE"
 n=$(( $(cat "$st/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$st/calls"
 printf '%s\n' "$*" >> "$st/log"
@@ -183,7 +183,7 @@ fixture_env() {
   export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" STUB_STATE="$X/state" STUB_TEMPLATE="$R/docs/setup/settings-template.json" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel"
   export HIMMEL_LUNA_CONFIG_PATH="$X/home/.himmel/config.json"
   export PATH="$X/bin"
-  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED
+  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION
 }
 
 status_unexpected_red() {
@@ -257,6 +257,37 @@ v_adopt() {
   else row bad "$label: adopt rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
+v_refused() {
+  local scope="$1" label="$2" ver="$3" rc
+  : > "$X/state/log"
+  snapshot "$X" "$X/snap.floor"
+  ( cd "$X/home/proj" && STUB_VERSION="$ver" bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  snapshot "$X" "$X/snap.now"
+  if [ "$rc" -ne 0 ]; then row ok "$label: refused (rc=$rc)"; else row bad "$label: rc 0 with Claude Code '$ver'"; fi
+  if [ -s "$X/snap.floor" ] && diff "$X/snap.floor" "$X/snap.now" > "$X/floor.diff"; then row ok "$label: no file changed"
+  else row bad "$label: files changed: $(grep -E '^[<>]' "$X/floor.diff" | awk '{print $NF}' | head -5 | tr '\n' ' ')"; fi
+  if grep -qE '^plugin (install|marketplace add)' "$X/state/log"; then row bad "$label: a plugin call was made"; else row ok "$label: no plugin call"; fi
+  if grep -q "${ver:-cannot be read}.*2\.1\.295.*run the same install command again" "$X/adopt.out" \
+      && ! grep -q 'retry: claude plugin install himmel-ops@himmel' "$X/adopt.out"; then row ok "$label: the text fits an install"
+  else row bad "$label: text: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
+}
+
+v_commit_offered() {
+  local label="$1"
+  if grep -q 'Commit it once with:' "$X/adopt.out" && ! grep -q 'already had uncommitted edits' "$X/adopt.out"; then row ok "$label: the one allowed commit is offered"
+  else row bad "$label: no commit offer: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
+}
+
+v_no_claude() {
+  local scope="$1" label="$2" rc
+  rm -f "$X/bin/claude"
+  ( cd "$X/home/proj" && bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ] && grep -q "'claude' not found" "$X/adopt.out"; then row ok "$label: without Claude Code the install goes through"
+  else row bad "$label: rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
+}
+
 v_uninstall() {
   local label="$1" rc left n; shift
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
@@ -311,6 +342,13 @@ run_seq() {
       D)  export STUB_UNDECLARED=1 ;;
       W)  MUST_PASS=1; v_uninstall "$id#$i W" ;;
       B)  printf 'stray\n' > "$X/home/.claude/stray-from-broken-restore" ;;
+      RA*) v_refused user "$id#$i $verb" "${verb#RA}" ;;
+      RP*) v_refused project "$id#$i $verb" "${verb#RP}" ;;
+      C)  v_commit_offered "$id#$i C" ;;
+      G)  if ! { git -C "$X/home/proj" add .claude/settings.json && git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q -m settings; }; then row bad "$id#$i G: fixture commit failed"; fi ;;
+      M)  export STUB_VERSION=2.1.295 ;;
+      ZA) v_no_claude user "$id#$i ZA" ;;
+      ZP) v_no_claude project "$id#$i ZP" ;;
     esac
   done
   : > "$X/done"

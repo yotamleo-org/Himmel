@@ -367,52 +367,43 @@ assert_contains "autologin goes through the chain" "result=pending" "$(oreq 0 S1
 echo "== chief-restart: an operator-user op =="
 new_root cr
 cdoc="$R/chief-doc.md"; echo "# doc" > "$cdoc"
+mkdir -p "$R/scripts/t3" "$R/cp"
+cp "$REPO_ROOT/scripts/t3/chief-thread.sh" "$R/scripts/t3/chief-thread.sh"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "$1 $2" >> "$HIMMEL_OPS_ROOT/rearm.calls"\n' > "$R/bin/rearm"; chmod +x "$R/bin/rearm"
-export HIMMEL_OPS_REARM_CMD="$R/bin/rearm"
-printf '#!/bin/bash\ntrap "exit 0" TERM; while :; do sleep 0.2; done\n' > "$R/bin/claude"; chmod +x "$R/bin/claude"
-stub() { "$R/bin/claude" -n "$1" & STUBPID=$!; STUBS="${STUBS:-} $STUBPID"; sleep 0.4; }
-decoy() { bash -c 'trap "exit 0" TERM; while :; do sleep 0.2; done' decoy -n "$1" & DECOYPID=$!; STUBS="${STUBS:-} $DECOYPID"; sleep 0.4; }
-running() { local st; st=$(sed -n 's/^[0-9]* (.*) \(.\) .*/\1/p' "/proc/$1/stat" 2>/dev/null); [ -n "$st" ] && [ "$st" != Z ]; }
-gone() { local _; for _ in 1 2 3 4 5 6 7 8 9 10; do running "$1" || return 0; sleep 0.2; done; return 1; }
-out=$(op chief-restart --session chief-x1 --chief chief-x1 --doc "$cdoc" --repo "$R")
+printf '#!/bin/sh\necho "$1 $2" >> "$HIMMEL_OPS_ROOT/send.log"\necho "sent $2 (chief)"\n' > "$R/scripts/t3/t3-send.sh"
+printf '{"v":1,"chiefs":{"chief-x2":{"mode":"t3","state":"active","threadId":"thr-2","doc":"%s"},"chief-x6":{"mode":"t3","state":"active","threadId":"thr-6","doc":"%s"}}}\n' "$cdoc" "$cdoc" > "$R/cp/chief-target.json"
+export HIMMEL_OPS_CP_STATE_DIR="$R/cp"
+sends() { cat "$R/send.log" 2>/dev/null; }
+out=$(op chief-restart --session chief-x2 --chief chief-x2 --doc "$cdoc" --repo "$R")
 assert_contains "RED: a chief restarting itself reads self-restart" "self-restart" "$out"
 assert_contains "the self-restart is a failure" "result=failed" "$out"
-assert_eq "a self-restart re-armed nothing" "no" "$([ -e "$R/rearm.calls" ] && echo yes || echo no)"
-stub chief-x2
+assert_eq "a self-restart sent nothing" "" "$(sends)"
 out=$(op chief-restart --check --session other --chief chief-x2 --doc "$cdoc" --repo "$R")
-assert_contains "--check counts the running chief" "stop 1 running" "$out"
-assert_eq "--check left the chief running" "yes" "$(running $STUBPID && echo yes || echo no)"
+assert_contains "--check names the registered thread" "thread thr-2 of chief-x2" "$out"
+assert_eq "--check sent nothing" "" "$(sends)"
 out=$(op chief-restart --session other --chief chief-x2 --doc "$cdoc" --repo "$R")
 assert_contains "RED: a restart from another session changes" "result=changed" "$out"
-assert_contains "the restart stopped one session" "stopped 1 session" "$out"
-assert_eq "the running stub chief is gone" "yes" "$(gone $STUBPID && echo yes || echo no)"
-assert_contains "the chief was re-armed from its doc" "$cdoc $R" "$(cat "$R/rearm.calls" 2>/dev/null)"
-out=$(op chief-restart --session other --chief chief-x3 --doc "$cdoc" --repo "$R")
-assert_contains "a chief that is not running is just re-armed" "stopped 0 session" "$out"
+assert_eq "one message went to the registered thread" "--refuse-settled thr-2" "$(sends)"
+assert_contains "an unregistered chief fails" "nothing sent: no active T3 chief" "$(op chief-restart --session other --chief chief-x3 --doc "$cdoc" --repo "$R")"
 assert_contains "a bad chief name is bad-param" "result=bad-param name=chief" "$(op chief-restart --session other --chief 'a b' --doc "$cdoc" --repo "$R")"
 assert_contains "a doc that is not a .md is bad-param" "result=bad-param name=doc" "$(op chief-restart --session other --chief chief-x4 --doc /etc/passwd --repo "$R")"
 assert_contains "a missing doc fails" "no handover doc" "$(op chief-restart --session other --chief chief-x4 --doc "$R/none.md" --repo "$R")"
-decoy chief-x9
-out=$(op chief-restart --session other --chief chief-x9 --doc "$cdoc" --repo "$R")
-assert_contains "RED: a process that is not named claude is not a chief" "stopped 0 session" "$out"
-assert_eq "the decoy with -n NAME is left running" "yes" "$(running $DECOYPID && echo yes || echo no)"
 
 echo "== chief-restart through the helper: operator-user ops, the session, self-restart =="
+rm -f "$R/send.log"
 out=$(oreq 0 chief-x5 chief-restart chief=chief-x5 "doc=$cdoc" "repo=$R")
 assert_contains "RED: the helper refuses a chief's own session before any notice" "result=self-restart" "$out"
 assert_absent "the self-restart files no request" "id=" "$out"
 assert_contains "the self-restart is in the ledger" '"result": "self-restart"' "$(ledger)"
-stub chief-x6
 out=$(oreq 10 other chief-restart chief=chief-x6 "doc=$cdoc" "repo=$R"); id=$(rid "$out")
 assert_contains "RED: an operator-user op from another session is pending" "result=pending" "$out"
 notice=$(cat "$TG"/*.txt)
 assert_contains "the notice names the op" "chief-restart" "$notice"
 assert_absent "the notice does not say ROOT for an operator-user op" "ROOT" "$notice"
-assert_eq "nothing ran before the code" "yes" "$(running $STUBPID && echo yes || echo no)"
+assert_eq "nothing was sent before the code" "" "$(sends)"
 out=$(approve 13 "$id" "$(code 13)")
 assert_contains "the code runs the operator-user op" "result=ran" "$out"
-assert_eq "the stub chief was stopped by the approved op" "yes" "$(gone $STUBPID && echo yes || echo no)"
+assert_eq "the approved op sent one message" "--refuse-settled thr-6" "$(sends)"
 assert_contains "the run row holds the op result" '"op_result": "changed"' "$(ledger)"
 echo "== operator-user ops: a root op still runs as root, an unknown run_as is refused =="
 cp "$R/usr/local/libexec/himmel/ops/chief-restart.sh" "$R/usr/local/libexec/himmel/ops/weird.sh"
@@ -422,17 +413,30 @@ json.dump(d, open(sys.argv[1] + "/weird.json", "w"))' "$R/usr/local/libexec/himm
 python3 -I "$OPS/build-manifest.py" "$R/usr/local/libexec/himmel/ops" >/dev/null 2>&1
 assert_contains "RED: an unknown run_as is unknown-op" "result=unknown-op" "$(oreq 50 other weird chief=chief-x8 "doc=$cdoc" "repo=$R")"
 assert_contains "a root op (cron-entry) is still accepted" "result=pending" "$(oreq 51 other cron-entry action=remove tag=ping)"
-unset HIMMEL_OPS_REARM_CMD
+unset HIMMEL_OPS_CP_STATE_DIR
 out=$(AFK_SUDO_ROOT="$R" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a; r = a.run_op(["/bin/true"], {"run_as": "operator-user"}, None); print(len(r), r[0], r[1])' "$LIB" 2>&1)
 assert_eq "RED: an operator-user op with no user to drop to returns the same four values, not a crash" "4 127 None" "$out"
 
 echo "== reboot-recover: arm and disarm the root marker and the user unit =="
 new_root rr
-mkdir -p "$R/repo/scripts/station-ops" "$R/repo/scripts/telegram" "$R/repo/scripts/handover" "$R/state"
+mkdir -p "$R/repo/scripts/station-ops" "$R/repo/scripts/telegram" "$R/repo/scripts/t3" "$R/state" "$R/cp"
+cp "$REPO_ROOT/scripts/t3/chief-thread.sh" "$R/repo/scripts/t3/chief-thread.sh"
 cp "$OPS/recover.sh" "$R/repo/scripts/station-ops/recover.sh"
 printf '#!/bin/sh\nexit 0\n' > "$R/repo/scripts/telegram/restart-bridge.sh"
-printf '#!/bin/sh\necho "$*" >> "%s/arm.log"\n' "$R" > "$R/repo/scripts/handover/arm-resume.sh"
+cat > "$R/repo/scripts/t3/t3-send.sh" <<FAKESEND
+#!/bin/sh
+echo "\$1 \$2 \$(cat "\$3")" >> "$R/send.log"
+case "\$(cat "$R/send.mode" 2>/dev/null)" in
+    settled) echo "t3-send: thread \$2 (chief) is settled; nothing sent" >&2; exit 6 ;;
+    unknown) echo "WRITE_STATE: unknown" >&2; exit 1 ;;
+    long) printf 't3-send: %0300d\\n' 0 >&2; exit 1 ;;
+    *) echo "sent \$2 (chief)" ;;
+esac
+FAKESEND
 rdoc="$R/doc.md"; echo "# doc" > "$rdoc"
+registry() { printf '{"v":1,"chiefs":{%s}}\n' "$1" > "$R/cp/chief-target.json"; }
+entry() { printf '"%s":{"mode":"t3","state":"active","threadId":"%s","doc":"%s"%s}' "$1" "$2" "$3" "${4:-}"; }
+registry "$(entry chief-a thr-a "$rdoc"),$(entry chief-b thr-b "$R/other.md")"
 M="$R/var/lib/himmel/reboot-recover.json"
 arm() { op reboot-recover --action arm --doc "$rdoc" --repo "$R/repo"; }
 out=$(op reboot-recover --check --action arm --doc "$rdoc" --repo "$R/repo")
@@ -482,14 +486,18 @@ chmod +x "$R/ubin/bun"
 printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$R/tg.env"
 rec() { PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_STATE="$R/state" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" \
     TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?"; }
+printf '#!/bin/sh\nexit 0\n' > "$R/ubin/t3probe"; chmod +x "$R/ubin/t3probe"
+export CP_STATE_DIR="$R/cp" HIMMEL_RECOVER_T3_PROBE="$R/ubin/t3probe" HIMMEL_RECOVER_T3_WAIT=2
+nsent() { if [ -f "$R/send.log" ]; then wc -l < "$R/send.log" | tr -d ' '; else echo 0; fi; }
 out=$(rec)
 assert_contains "RED: a reboot with no marker makes recover do nothing" "no marker, nothing to do" "$out"
-assert_eq "no marker: nothing was re-armed" "no" "$([ -e "$R/arm.log" ] && echo yes || echo no)"
+assert_eq "no marker: nothing was sent" "0" "$(nsent)"
 assert_eq "no marker: no Telegram status" "0" "$(find "$TG" -type f | wc -l | tr -d ' ')"
 arm >/dev/null
 out=$(rec)
-assert_contains "an armed marker re-arms the chief from its doc" "re-armed from doc.md" "$out"
-assert_contains "arm-resume got the handover doc" "--handover $rdoc --force --time" "$(cat "$R/arm.log" 2>/dev/null)"
+assert_contains "an armed marker messages the chief of its doc" "sent the T3 chief thread a message to reload doc.md" "$out"
+assert_contains "the message goes to that thread, settled refused" "--refuse-settled thr-a" "$(cat "$R/send.log" 2>/dev/null)"
+assert_contains "the message carries the arming stamp" "arming $(cat "$R/state/recover-done")" "$(cat "$R/send.log" 2>/dev/null)"
 assert_contains "the status reports the services" "telegram-bridge.service=up" "$out"
 assert_contains "the status reports the bridge" "bridge up" "$out"
 assert_contains "recover exits 0 when all is well" "rc=0" "$out"
@@ -498,12 +506,12 @@ assert_contains "RED: a clean recovery sends the recover-ok kind" "chief-route.t
 assert_eq "with the bridge up no direct send goes out" "0" "$(find "$TG" -type f | wc -l | tr -d ' ')"
 out=$(rec)
 assert_contains "RED: the same arming is not recovered twice" "already recovered" "$out"
-assert_eq "no second re-arm" "1" "$(wc -l < "$R/arm.log" | tr -d ' ')"
+assert_eq "I6: two runs of one arming send once" "1" "$(nsent)"
 sleep 1
 op reboot-recover --action arm --doc "$R/other.md" --repo "$R/repo" >/dev/null
 : >"$R/down.telegram-bridge.service"
 out=$(rec)
-assert_contains "a new arming recovers again" "re-armed from other.md" "$out"
+assert_contains "a new arming recovers again" "a message to reload other.md" "$out"
 assert_contains "a service that stays down is reported DOWN" "telegram-bridge.service=DOWN" "$out"
 assert_contains "a down service makes recover exit 1" "rc=1" "$out"
 assert_contains "RED: a failed recovery sends the recover-failed kind" "chief-route.ts reply --kind recover-failed $OPERATOR reboot recovery on" "$(tail -n 1 "$R/bun.log" 2>/dev/null)"
@@ -516,23 +524,27 @@ python3 -I -c 'import json, sys
 p = sys.argv[1]
 m = json.load(open(p)); m["user"] = sys.argv[2]; m["armed_at"] += 5; json.dump(m, open(p, "w"))' "$M" "$(id -un)"
 mkdir -p "$R/state"
-before=$(wc -l < "$R/arm.log" | tr -d ' ')
+before=$(nsent)
 ( flock 9; sleep 4 ) 9> "$R/state/recover.lock" &
 LOCKPID=$!; STUBS="${STUBS:-} $LOCKPID"; sleep 0.5
 assert_contains "RED: a second recover run while one holds the lock does nothing" "already running" "$(rec)"
-assert_eq "the locked-out run re-armed nothing" "$before" "$(wc -l < "$R/arm.log" | tr -d ' ')"
+assert_eq "the locked-out run sent nothing" "$before" "$(nsent)"
 wait $LOCKPID 2>/dev/null
 mkdir -p "$R/ro"; chmod 0555 "$R/ro"
 out=$(HIMMEL_RECOVER_STATE="$R/ro/state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?")
 assert_contains "RED: a completion stamp that cannot be written is a failure" "cannot record" "$out"
 assert_contains "the failed stamp makes recover exit 1" "rc=1" "$out"
 chmod 0755 "$R/ro"
+rec_in() { HIMMEL_RECOVER_STATE="$1" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?"; }
 mkdir -p "$R/stamp-state/recover-done"
+before=$(nsent)
 out=$(HIMMEL_RECOVER_STATE="$R/stamp-state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?")
-assert_contains "RED: a stamp write that fails after the recovery steps names the stamp path" "cannot record completion in $R/stamp-state/recover-done" "$out"
+assert_contains "RED: a stamp that cannot be written names the stamp path" "cannot record completion in $R/stamp-state/recover-done" "$out"
 assert_contains "the failed stamp write makes recover exit 1" "rc=1" "$out"
 assert_contains "RED: a failed stamp write still sends the status report" "recover: reboot recovery on" "$out"
-rec_in() { HIMMEL_RECOVER_STATE="$1" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?"; }
+assert_absent "I6: an arming that could not be recorded is not called used" "this arming is used" "$out"
+rec_in "$R/stamp-state" >/dev/null 2>&1
+assert_eq "I6: with an unwritable stamp two runs send nothing" "$before" "$(nsent)"
 tg_before=$(find "$TG" -type f | wc -l | tr -d ' ')
 bun_before=$(wc -l < "$R/bun.log" | tr -d ' ')
 printf '#!/bin/sh\nexit 1\n' > "$R/repo/scripts/telegram/restart-bridge.sh"
@@ -574,13 +586,54 @@ for tv in 99 18446744073709551621; do
     assert_eq "RED: a bridge timeout of $tv is clamped to 30 seconds" "30" "$(tail -n 1 "$R/timeout.log" 2>/dev/null)"
 done
 mkdir -p "$R/barebin" "$R/fakehome/.bun/bin"
-for t in bash sh python3 sed tr grep date hostname flock id cat mkdir basename sleep timeout; do ln -sf "$(command -v "$t")" "$R/barebin/$t"; done
+for t in bash sh python3 sed tr grep date hostname flock id cat mkdir basename sleep timeout jq tail; do ln -sf "$(command -v "$t")" "$R/barebin/$t"; done
 cp "$R/ubin/systemctl" "$R/ubin/curl" "$R/barebin/"
 cp "$R/ubin/bun" "$R/fakehome/.bun/bin/bun"
 bun_before=$(wc -l < "$R/bun.log" | tr -d ' ')
 out=$(HOME="$R/fakehome" HIMMEL_RECOVER_STATE="$R/bare-state" PATH="$R/barebin" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" "$R/barebin/bash" "$OPS/recover.sh" 2>&1; echo "rc=$?")
 assert_eq "RED: a bare unit PATH with bun only under HOME/.bun/bin still sends through the bridge route" "$((bun_before + 1))" "$(wc -l < "$R/bun.log" | tr -d ' ')"
 assert_contains "RED: the bare-PATH run names its kind" "reply --kind recover-ok" "$(tail -n 1 "$R/bun.log")"
+
+echo "== recover.sh: who is woken, and what the status says when nobody is =="
+mdoc=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["doc"])' "$M")
+used="this arming is used; to arm the same doc again, disarm first, then arm"
+register="register the chief thread, then give /op chief-restart"
+reopen="unsettle it in T3 Code, or open a new thread and register it as chief"
+none_sent() {
+    before=$(nsent); out=$(rec_in "$R/$1")
+    assert_contains "$2: NOT woken" "NOT woken from other.md: " "$out"
+    assert_contains "$2: the cause" "$3" "$out"
+    assert_contains "$2: the advice" "$4; $used" "$out"
+    assert_contains "$2: exit 1" "rc=1" "$out"
+}
+registry "$(entry chief-a thr-a "$rdoc" ',"primary":true')"
+none_sent i1-none "I1: no entry has the doc" "no chief is registered with this doc" "$register"
+assert_eq "I1: the primary chief is not a fallback" "$before" "$(nsent)"
+registry "$(entry chief-b thr-b "$mdoc"),$(entry chief-c thr-c "$mdoc")"
+none_sent i1-two "I1: two entries have the doc" "two or more chiefs are registered" "$register"
+assert_eq "I1: two entries send nothing" "$before" "$(nsent)"
+registry "$(entry chief-b thr-b "$mdoc")"
+printf '#!/bin/sh\nexec sleep 300\n' > "$R/ubin/t3probe"
+started=$SECONDS
+none_sent i6-hang "I6: a hanging probe" "T3 not reachable after 2s" "open T3 Code, then give /op chief-restart again"
+assert_eq "I6: a hanging probe is cut off by the clock" "yes" "$([ $((SECONDS - started)) -lt 60 ] && echo yes || echo no)"
+assert_eq "I6: a hanging probe sends nothing" "$before" "$(nsent)"
+printf '#!/bin/sh\necho "thread is no longer available" >&2\nexit 1\n' > "$R/ubin/t3probe"
+none_sent gone "a gone thread" "the thread is gone" "$reopen"
+assert_eq "a gone thread gets nothing" "$before" "$(nsent)"
+printf '#!/bin/sh\nexit 0\n' > "$R/ubin/t3probe"
+echo settled > "$R/send.mode"
+none_sent settled "I1: a settled thread" "the thread is settled" "$reopen"
+echo long > "$R/send.mode"
+none_sent long "a long send error leaves the advice" "t3-send: 000" "give /op chief-restart"
+echo unknown > "$R/send.mode"
+out=$(rec_in "$R/unknown-state")
+assert_contains "I6: an unknown outcome is named" "may have been sent, look at the thread before you repeat" "$out"
+assert_absent "I6: an unknown outcome is not NOT woken" "NOT woken" "$out"
+assert_contains "an unknown outcome exits 1" "rc=1" "$out"
+assert_contains "an unknown outcome goes out as recover-failed" "reply --kind recover-failed" "$(tail -n 1 "$R/bun.log")"
+rm -f "$R/send.mode"
+unset CP_STATE_DIR HIMMEL_RECOVER_T3_PROBE HIMMEL_RECOVER_T3_WAIT
 
 echo "== size-approval (R5): --check writes nothing, a run writes the approval, a re-run renews it =="
 new_root sa

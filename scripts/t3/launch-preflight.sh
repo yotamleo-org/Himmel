@@ -212,9 +212,21 @@ check_antigravity_bank() {
     esac
 }
 
+check_claude_bank() {
+    local brief="$1" model="$2" ticket verdict
+    ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
+    verdict="$(env -u CADENCE_USAGE_LAUNCH CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE=native ${model:+CADENCE_USAGE_MODEL="$model"} bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
+    case "$verdict" in
+        PROCEED|SKIPPED-FLEET) return 0 ;;
+        SKIPPED-BANK) refuse B "BANK defer lane=native model=${model:--} Claude bank spent or unreadable" ;;
+        *) echo "PREFLIGHT WARN BANK unknown reason=\"claude bank verdict ${verdict:-empty}\"" >&2 ;;
+    esac
+}
+
 check_bank() {
     local brief="$1" instance="$2" kind="$3" model="${4:-}" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
+    case "$instance" in claudeAgent_*) check_claude_bank "$brief" "$model"; return 0 ;; esac
     lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { echo "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" >&2; return 0; }
     case "$lane" in antigravity-t3*) check_antigravity_bank "$brief" "$lane" "$model" "$kind"; return 0 ;; esac
     [ "$lane" = codex-t3 ] || return 0

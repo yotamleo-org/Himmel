@@ -126,7 +126,7 @@ user-scope rules remain preserved by `sanitize_settings`.
 
 `worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
 `--strict-mcp-config` onto the same profile, stripping USER-level MCP servers
-(`graphify`, `obsidian-vault`, `context7`) a worker never calls. `qmd` is kept
+(`graphify`, `context7`) a worker never calls. `qmd` is kept
 (not `[]`) because `--strict-mcp-config` drops *any* server absent from the
 allowlist, plugin-provided ones included — measured by dropping the connector
 tools entirely rather than degrading. This is lever 1 of the first-turn reduction work,

@@ -271,7 +271,10 @@ def profile_of(title):
 
 
 def model_of(turns):
-    return next((t["model"] for t in turns if t.get("model")), None)
+    return next((t["model"] for t in turns
+                 if t.get("model")
+                 and t["model"] != "<synthetic>"
+                 ), None)
 
 
 def simulate(turns, bounds, ceiling, resume_tokens, post_median, priced=None):
