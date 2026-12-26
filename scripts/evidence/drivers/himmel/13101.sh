@@ -153,7 +153,7 @@ const { createMirror } = await import(`${process.env.EV_UI}/status-jira.ts`);
 const { proofLine } = await import(`${process.env.EV_UI}/public/status-ticket.js`);
 const dir = `${process.env.EV_DIR}/mirror`;
 mkdirSync(dir);
-writeFileSync(`${dir}/PROJ-1.md`, ['---', 'key: "PROJ-1"', 'status: "To Do"', 'statusCategory: "To Do"', 'labels: []', 'fixVersions: []', '---', '', '# PROJ-1: a title', '',
+writeFileSync(`${dir}/PROJ-1.md`, ['---', 'key: "PROJ-1"', 'status: "To Do"', 'statusCategory: "To Do"', 'labels: []', '---', '', '# PROJ-1: a title', '',
   '## Description', '', 'needs_model_call: yes', '', 'proof_target: microvm', '', '## Comments', ''].join('\n'));
 const { issues } = await createMirror(dir, 'PROJ').read();
 const line = proofLine(issues.get('PROJ-1'));
