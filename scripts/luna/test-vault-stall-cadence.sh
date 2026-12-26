@@ -30,6 +30,15 @@ done
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vault-stall-cadence.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
+mkdir -p "$TMP/safebin"
+cat >"$TMP/safebin/cp" <<SHIM
+#!/usr/bin/env bash
+for a; do [ "\$a" != /. ] || exit 1; done
+exec "$(command -v cp)" "\$@"
+SHIM
+chmod +x "$TMP/safebin/cp"
+PATH="$TMP/safebin:$PATH"
+
 LOCK_TOKEN="cachyos-x8664""-pid801122"
 AWS_KEY="AKIA""IOSFODNN7""EXAMPLQ"
 
@@ -111,6 +120,7 @@ chmod +x "$TMP/fake-pre-commit"
 
 N=0
 mkvault() {
+    case "${V:-}" in '' | "$TMP/v1" | "${VA:-}") ;; *) rm -rf "$V" ;; esac
     N=$((N + 1))
     V="$TMP/v$N"
     mkdir -p "$V/handovers" "$V/scripts"
