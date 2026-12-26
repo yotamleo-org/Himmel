@@ -89,8 +89,8 @@ exit "$changed"'
 odd=$(find "$programs/anchor" "$programs/bin" "$programs/node" ! -type l ! -perm 755 ! -perm 555 ! -perm 644 ! -perm 444) && echo "$odd" && [ -z "$odd" ]'
     suite timed 'spool="${HOME%/users/*}/spool"
 mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"" | tee "$spool/crontabs/job" >"$spool/atjobs/job"'
-    js_file timed.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
-        "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status, 0); });"
+    js_file timed-bun.test.ts "import { spawnSync } from 'node:child_process';" "import { expect, test } from 'bun:test';" \
+        "test('one', () => { expect(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status).toBe(0); });"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
@@ -1780,10 +1780,10 @@ case_timed_jobs() {
     real_places
     publish "$CASE_NAME"
     no_boat
-    jobs_are timed.test.mjs good.test.mjs commands
+    jobs_are timed-bun.test.ts good.test.mjs commands
     ask google
     check "timed-jobs: a run that leaves jobs counts" ran_at google
-    check "timed-jobs: the file that set them passes" says timed.test.mjs pass 0
+    check "timed-jobs: the file that set them passes" says timed-bun.test.ts pass 0
     check "timed-jobs: control: the jobs were there" test -e "$M1/job-found"
     jobs_are commands
     rm -f "$M1/job-found" && : >"$M1/late-job"
@@ -1799,7 +1799,7 @@ case_timed_jobs() {
     ask google
     check "timed-jobs: a machine without the folder counts" ran_at google
     mkdir "$M1/spool" && : >"$M1/job-stays"
-    jobs_are timed.test.mjs
+    jobs_are timed-bun.test.ts
     ask google
     check "timed-jobs: a job that stays: no result" rc_is 75
     check "timed-jobs: a job that stays: the machine is marked" test -e "${M1%/*}/.offbox-unclean"

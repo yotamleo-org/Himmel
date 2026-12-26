@@ -31,11 +31,12 @@ shift 3
 exec "$@"
 RUN
 # shellcheck disable=SC2016
-printf '%s\n' '#!/usr/bin/env bash' 'set -- ${!#}' "exec git \"\${1#git-}\" '$case_dir/origin'" > "$case_dir/bin/ssh"
-chmod +x "$case_dir/bin/ssh" || fail setup-stand-ins
+printf '%s\n' '#!/usr/bin/env bash' "origin='$case_dir/origin' git='$(command -v git)'" \
+    'case " $* " in *" fetch "* | *" push "*) set -- -c "url.$origin.insteadOf=https://github.com/acme/himmel.git" "$@" ;; esac' 'exec "$git" "$@"' > "$case_dir/bin/git"
+chmod +x "$case_dir/bin/git" || fail setup-stand-ins
 export PATH="$case_dir/bin:$PATH"
 
-{ git init -q --bare -b main "$case_dir/origin" && git init -q -b main "$repo" && git -C "$repo" remote add origin git@github.com:acme/himmel.git &&
+{ git init -q --bare -b main "$case_dir/origin" && git init -q -b main "$repo" && git -C "$repo" remote add origin https://github.com/acme/himmel.git &&
     git init -q "$home" && git -C "$home" remote add origin https://github.com/acme/himmel.git; } || fail setup-repo
 for f in ci/check-{pr-body-local,test-ratchet,host-file-read-sinks,commit-range,hooks-on-pr-range,hardcoded-env-values}.sh ci/{shellcheck-pr-range.sh,hardcoded-env-values-allow.txt} \
     hooks/check-unchecked-mktemp.sh docs/check-version-timing-words.sh lint/check-{history-comments,new-ticket-ids,new-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh \
