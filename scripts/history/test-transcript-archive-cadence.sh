@@ -102,6 +102,10 @@ bash "$CAD" disarm --dry-run >/dev/null 2>&1
 grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && pass "disarm --dry-run keeps the entry" || fail "dry-run disarm removed it"
 bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && pass "disarm with a mistyped --dry-run exits 1 and keeps the entry" || fail "mistyped dry-run rc=$rc"
+out="$(HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-absent" bash "$CAD" disarm 2>&1)"; rc=$?
+[ "$rc" -eq 4 ] && [ -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && ! grep -q 'nothing armed' <<< "$out" && pass "disarm without a crontab program exits 4 and keeps the record" || fail "disarm without crontab rc=$rc: $out"
+out="$(HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-absent" bash "$CAD" status 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && ! grep -q 'not armed' <<< "$out" && pass "status without a crontab program does not say not armed" || fail "status without crontab rc=$rc: $out"
 COPY="$WORK/copy"; mkdir -p "$COPY/scripts/history" "$COPY/scripts/lib"
 cp "$CAD" "$COPY/scripts/history/"; cp "$HERE/../lib/"*.sh "$COPY/scripts/lib/"
 printf '#!/usr/bin/env bash\nexit 126\n' > "$COPY/scripts/lib/test-run-guard"
@@ -425,6 +429,17 @@ retention 30
 settings_sum="$(cksum < "$CLAUDE_CONFIG_DIR/settings.json")"
 doctor >/dev/null
 [ "$(cksum < "$CLAUDE_CONFIG_DIR/settings.json")" = "$settings_sum" ] && pass "the doctor never writes the harness settings" || fail "settings changed"
+
+echo "== what the schedule writes is for its owner only"
+UM="$WORK/umask"
+(
+    umask 022
+    CLAUDE_CONFIG_DIR="$UM/claude" HIMMEL_STATE_DIR="$UM/state" HIMMEL_JOBS_DIR="$UM/jobs" HISTORY_ARCHIVE_RUNNER_DIR="$UM/runner" bash "$CAD" arm --force --dest "$UM/dest" >/dev/null 2>&1
+    "$(sed -n 's/^[^"]*"\([^"]*\)" # HIMMEL-HistoryArchive$/\1/p' "$WORK/tab")" >/dev/null 2>&1
+)
+owner_only() { [ -n "$(find "$1" -maxdepth 0 -perm 600 2>/dev/null)" ]; }
+owner_only "$UM/state/history-archive/armed" && pass "the record of the schedule is owner only" || fail "the record of the schedule is missing or open to others"
+owner_only "$UM/runner/transcript-archive-cadence.log" && pass "the runner's log is owner only" || fail "the runner's log is missing or open to others"
 
 echo
 [ "$failures" -eq 0 ] && { echo "transcript-archive-cadence: all passed"; exit 0; }
