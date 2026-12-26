@@ -13,6 +13,7 @@ const TOKENS: RGB[] = [...readFileSync(join(__dirname, "../../public/tokens.css"
   .map((m) => [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) as RGB);
 const PAGES = ["shift", "health", "toolhealth", "config", "board", "workflow"];
 const HEAD = "#main h1, #h-configure";
+const shot = async (page: Page, name: string) => { const d = process.env.E2E_SHOTS; if (d) { mkdirSync(d, { recursive: true }); await page.screenshot({ path: join(d, `${name}.png`), fullPage: true, animations: "disabled" }); } };
 const plant = (page: Page) => page.evaluate(() => document.body.style.setProperty("background-color", "#ff00aa"));
 async function show(page: Page, id: string) {
   await page.evaluate((r) => { location.hash = r; }, `#/${id}`);
@@ -100,6 +101,8 @@ for (const scheme of ["light", "dark"] as const) {
     }
     for (const id of PAGES) {
       await show(page, id);
+      if (id === "health") await page.locator("#trends .nodata a").waitFor();
+      await shot(page, `tokens-${id}-${scheme}`);
       if (process.env.E2E_BREAK === "colour") await plant(page);
       for (const o of await offTokens(page)) bad.push(`${id}: ${o}`);
     }
