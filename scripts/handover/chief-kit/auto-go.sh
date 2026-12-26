@@ -530,7 +530,7 @@ if [ -z "$NEED" ]; then
     NO_JUDGE=1
     add_check 5 pass "no judge required"
 else
-    REALQ=""; NOOPQ=""; LAST_WHY=""
+    REALQ=""; NOOPQ=""; LAST_WHY=""; NOGO_WHY=""
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         case "$q" in [A-Za-z0-9]*) ;; *) fail 5 "the verdict directory '$q' is not a usable judge qid" ;; esac

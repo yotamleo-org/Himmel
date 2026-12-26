@@ -848,6 +848,13 @@ rm -rf "$HANDOVER_DIR/.locks"
 verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2"
 contains "A1b retry over a left no-op record: ESCALATE auto-go 5" "$OUT" "ESCALATE auto-go 5 "
+rgit push -qf origin "$M13:refs/heads/main"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$M13"
+gofresh; verdict qj "**GO** for head \`$U13\`."; noop "$V13" "$U13"
+run13 "$V13";  esc "13383 a refactoring with only a carry record at its head" 5
+contains "13383 ...and says that no judge ruled on this head" "$OUT" "no judge verdict rules GO for head $V13"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$AMAIN"
+rgit push -qf origin "$MAINTIP:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 fi
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
 sent() {
