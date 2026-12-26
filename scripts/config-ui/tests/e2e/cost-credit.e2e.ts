@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
 import { openPage } from "./nav-helper";
 
-const KEYS = ["HIMMEL_USAGE_STORE", "HIMMEL_API_CREDIT_CONFIG", "HIMMEL_API_CREDIT_SNAPSHOT"];
+const KEYS = ["HIMMEL_USAGE_STORE", "HIMMEL_API_CREDIT_CONFIG", "HIMMEL_API_CREDIT_SNAPSHOT", "T3CODE_HOME"];
+const before = KEYS.map((k) => process.env[k]);
 let h: Harness | undefined;
 let dir = "";
 test.afterEach(async () => {
   await h?.stop();
-  for (const k of KEYS) delete process.env[k];
+  KEYS.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; });
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -21,6 +22,7 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
   dir = mkdtempSync(join(tmpdir(), "cost-credit-e2e-"));
   const store = join(dir, "usage"), config = join(dir, "config.json"), snapshot = join(dir, "snapshot.json");
   mkdirSync(store);
+  writeFileSync(join(store, "records.jsonl"), "");
   const now = Math.floor(Date.now() / 1000), day = 86400;
   const left: Record<string, string> = { A: "0", C: "80.00" };
   const identity = (a: string) => ({ organization_id: `org-${a}`, cycle_id: "c" });
@@ -28,7 +30,7 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
     Object.keys(left).map((a) => [a, { ...identity(a), cap_usd: "200.00", reset_at: "2099-01-01T00:00:00Z" }])) }));
   writeFileSync(snapshot, JSON.stringify({ version: 1, accounts: Object.fromEntries(Object.keys(left).map((a) => [a, { ...identity(a),
     grant_usd: "200.00", remaining_usd: left[a], starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now }])) }));
-  [store, config, snapshot].forEach((value, i) => { process.env[KEYS[i]] = value; });
+  [store, config, snapshot, join(dir, "no-t3")].forEach((value, i) => { process.env[KEYS[i]] = value; });
 
   await page.setViewportSize({ width: 390, height: 844 });
   h = await boot();
