@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# evidence: the cleaned test files carry no cygpath conversion, and the Hermes parity guard suite passes without its path wrapper.
-# not-shown: macOS, product code, and the test files left for a later slice
+# evidence: the cleaned test files carry no cygpath conversion and the Hermes parity guard suite passes; Telegram accepts a slash-rooted working directory and rejects drive, UNC and relative paths.
+# verify: fix
+# mutate: scripts/telegram/gate.ts::if (typeof cwd !== "string" || !ABSOLUTE_CWD.test(cwd)) return null;
 set -u
+# not-shown: macOS, chat delivery, the filesystem, the other product code and tools, and the test files left for a later slice; bun loads the TypeScript source as it is (https://bun.sh/docs/runtime/typescript)
 
-files="scripts/afk/test-build-plan.sh
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
+cd "$ROOT" || fail "no checkout"
+bad=""
+
+tests_part() {
+    local files f total=0 left=0 out rc
+    files="scripts/afk/test-build-plan.sh
 scripts/afk/test-morning-report.sh
 scripts/afk/test-self-heal.sh
 scripts/afk/test-stop-marker.sh
@@ -43,33 +53,49 @@ scripts/test-sweep-health.sh
 scripts/test-user-slug-resolve.sh
 scripts/tests/testlib-himmel-doctor.sh"
 
-echo "1. cleaned test files that still name cygpath"
-total=0
-left=0
-for f in $files; do
-    [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this ref"; exit 1; }
-    total=$((total + 1))
-    grep -q 'cygpath' "$f"
-    case $? in
-        0) left=$((left + 1)); echo "   $f" ;;
-        1) ;;
-        *) echo "EVIDENCE-CLAIM fails: cannot read $f"; exit 1 ;;
-    esac
-done
-echo "   $left of $total files"
+    echo "tests: cleaned test files that still name cygpath"
+    for f in $files; do
+        [ -f "$f" ] || fail "$f is absent at this ref"
+        total=$((total + 1))
+        grep -q 'cygpath' "$f"
+        case $? in
+            0) left=$((left + 1)); echo "   $f" ;;
+            1) ;;
+            *) fail "cannot read $f" ;;
+        esac
+    done
+    echo "   $left of $total files"
 
-echo "2. bash scripts/hermes/test-parity-guard.sh"
-out="$(bash scripts/hermes/test-parity-guard.sh 2>&1)"
-rc=$?
-printf '%s\n' "$out" | tail -n 4 | sed 's/^/   /'
-echo "   exit $rc"
+    echo "tests: bash scripts/hermes/test-parity-guard.sh"
+    out="$(bash scripts/hermes/test-parity-guard.sh 2>&1)"
+    rc=$?
+    printf '%s\n' "$out" | tail -n 4 | sed 's/^/   /'
+    echo "   exit $rc"
 
-bad=""
-[ "$left" -eq 0 ] || bad="$bad cygpath-left"
-{ [ "$rc" -eq 0 ] && grep -qx 'ALL PASS' <<<"$out"; } || bad="$bad parity-guard-suite"
-if [ -z "$bad" ]; then
-    echo "EVIDENCE-CLAIM holds"
-    exit 0
-fi
-echo "EVIDENCE-CLAIM fails:$bad"
-exit 1
+    [ "$left" -eq 0 ] || bad="$bad cygpath-left"
+    { [ "$rc" -eq 0 ] && grep -qx 'ALL PASS' <<<"$out"; } || bad="$bad parity-guard-suite"
+}
+
+linux_part() {
+    local rc
+    command -v bun >/dev/null 2>&1 || fail "no bun"
+    echo "linux: the working directory Telegram takes from a group"
+    bun -e '
+import { cwdForChat } from "./scripts/telegram/gate.ts";
+let wrong = 0;
+for (const [cwd, expected] of [["/work/a b", "/work/a b"], ["C:/work", null], ["\\\\server\\share", null], ["work", null]]) {
+  const actual = cwdForChat({ groups: { "1": { cwd } } }, "1");
+  console.log("   " + JSON.stringify({ cwd, actual }));
+  if (actual !== expected) wrong = 1;
+}
+process.exit(wrong);
+'
+    rc=$?
+    [ "$rc" -eq 0 ] || bad="$bad working-directory"
+}
+
+tests_part
+linux_part
+
+[ -z "$bad" ] || fail "$bad"
+echo "EVIDENCE-CLAIM holds"
