@@ -29,7 +29,7 @@ done
 
 eval "$(sed -n '/^runner_for() {$/,/^}$/p' scripts/cr/impacted-suites.sh)"
 declare -F runner_for >/dev/null || broken "runner_for not found"
-git ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$w/tests" || broken "ls-files"
+find . -name node_modules -prune -o -type f -print | sed 's|^\./||' | grep -E '\.(test|spec)\.[cm]?[jt]sx?$' | sort > "$w/tests" || broken "listing the test files"
 [ -s "$w/tests" ] || broken "no test files listed"
 n=0
 while IFS= read -r f; do
