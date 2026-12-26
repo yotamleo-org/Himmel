@@ -2,13 +2,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const HEX32 = /^[0-9a-f]{32}$/;
+const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 const FRAME = /^[0-9]{5}\.txt$/;
@@ -20,12 +22,17 @@ const TOOLCHAIN_SET = [
     'scripts/handover/chief-kit/redact.mjs', 'scripts/handover/chief-kit/bucket-gitleaks.sh', 'scripts/guardrails/leak-classes.sh',
     'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml',
 ];
+const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk'];
+const DARWIN_ONLY_SET = ['scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
 const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
 const HELP = `usage:
-  compose.mjs build  --ticket <KEY> --pr <N> --slug <owner/name> --base <40 hex> --head <40 hex> --before <dir> --after <dir> [--out <bundle>] [--allow-unsandboxed] [--pin-ref <ref>]
+  compose.mjs build  --ticket <KEY> --pr <N> --slug <owner/name> --base <40 hex> --head <40 hex> --before <dir> --after <dir> [--out <bundle>] [--allow-unsandboxed] [--pin-ref <ref>] [--mutant <dir>] [--boat-record <boat.json>]
   compose.mjs verify <bundle> [--test-mode] [--pin-ref <ref>]
+  compose.mjs boat-command <record> [--pin] [--script]
+  compose.mjs boat-check   <record> [--pin] --boat-record <boat.json> --dir <folder of the sides>
+      <record> is --ticket, --pr, --slug, --base, --head, --main <40 hex>, --number <32 hex>, --data-sha <64 hex>
 
 verify options:
   --test-mode        accept test-stamped bundles; required for --pin-ref
@@ -85,6 +92,12 @@ function pinCheck(pinRef) {
     return { root, pinCommit, toolchain: pinRef && pinRef !== DEFAULT_PIN ? 'test' : `main@${pinCommit}` };
 }
 
+function sameRecorder(root, commit, tip, darwin) {
+    const blobAt = (c, p) => { try { return git(root, ['rev-parse', '-q', '--verify', `${c}:${p}`]); } catch { return ''; } };
+    try { git(root, ['merge-base', '--is-ancestor', commit, tip]); } catch { return false; }
+    return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET, ...(darwin ? DARWIN_ONLY_SET : [])].every((p) => blobAt(commit, p) === blobAt(tip, p));
+}
+
 function stampRefusal(m, testMode) {
     const { before, after } = m.sides;
     for (const k of ['sandbox', 'toolchain', 'test']) {
@@ -113,8 +126,97 @@ function sideJsonShape(s) {
 }
 
 function rentShape(s) {
-    if (s.recorded_on === undefined && s.pr_data_sha256 === undefined) return true;
-    return s.recorded_on === 'google' && typeof s.pr_data_sha256 === 'string' && HEX64.test(s.pr_data_sha256);
+    if (s.recorded_on === undefined && s.pr_data_sha256 === undefined && s.boat_number === undefined) return true;
+    if (typeof s.pr_data_sha256 !== 'string' || !HEX64.test(s.pr_data_sha256)) return false;
+    if (s.recorded_on === 'boat') return typeof s.boat_number === 'string' && HEX32.test(s.boat_number);
+    return s.recorded_on === 'google' && s.boat_number === undefined;
+}
+
+const RENTED = { google: 'on a rented Google machine, ', boat: 'on a rented Boat machine, ' };
+
+const driverPath = (ticket) => {
+    const [project, number] = ticket.split('-');
+    return `scripts/evidence/drivers/${project.toLowerCase()}/${number}.sh`;
+};
+
+function mutateLine(driver) {
+    for (const line of driver.split('\n')) {
+        if (!line.startsWith('#')) break;
+        const m = /^# mutate:(.*)$/.exec(line);
+        if (m) return m[1].replace(/^[ \t]+|[ \t\r]+$/g, '');
+    }
+    return '';
+}
+
+function boatCommand(r) {
+    const pin = r.pin ? ` --pin-ref ${r.main}` : '';
+    const side = (name, ref) => `run ${name} --mode pr --side ${name} --ref ${ref} --pr ${r.pr} --slug ${r.slug} --pr-data ../in/pr.json --boat-number ${r.number}${pin}`;
+    return [
+        `: himmel-record ${r.number} ${r.base} ${r.head} ${r.main} ${r.dataSha}`,
+        `cd himmel-rec/repo || exit 1`,
+        `[ "$(git rev-parse HEAD)" = ${r.main} ] && [ "$(git rev-parse refs/remotes/origin/main)" = ${r.main} ] || exit 1`,
+        `[ "$(sha256sum < ../in/pr.json | cut -c1-64)" = ${r.dataSha} ] || exit 1`,
+        `run() { n=$1; shift; bash scripts/evidence/record.sh --ticket ${r.ticket} --driver-ref ${r.head} --out ../out/$n "$@" >&2 </dev/null; rc=$?; echo "$n $rc $(sha256sum < ../out/$n/side.json | cut -c1-64)"; [ $rc = 0 ] || exit 1; }`,
+        side('before', r.base),
+        side('after', r.head),
+        `git show ${r.head}:${driverPath(r.ticket)} > ../driver.sh || exit 1`,
+        `h=$(bash scripts/evidence/record.sh --print-header ../driver.sh) || exit 1`,
+        `m=$(printf '%s\\n' "$h" | sed -n 's/^mutate\\t//p' | head -n 1)`,
+        `[ -z "$m" ] || run mutant --mode verify --side mutant --ref ${r.head} --base ${r.base} --mutate "$m" --expect fails${pin}`,
+    ].join('\n');
+}
+
+function boatStored(script) {
+    return `bash -c '${script.replaceAll("'", "'\\''")}'`;
+}
+
+function boatArgs(opt) {
+    const forms = { '--ticket': TICKET, '--pr': /^[1-9][0-9]*$/, '--slug': SLUG, '--base': HEX40, '--head': HEX40, '--main': HEX40, '--number': HEX32, '--data-sha': HEX64 };
+    for (const [k, re] of Object.entries(forms)) if (!re.test(opt[k] ?? '')) usage(`${k} is missing or malformed`);
+    return { ticket: opt['--ticket'], pr: opt['--pr'], slug: opt['--slug'], base: opt['--base'], head: opt['--head'], main: opt['--main'], number: opt['--number'], dataSha: opt['--data-sha'], pin: opt['--pin'] === true };
+}
+
+function boatProof(file, command, sidecars) {
+    const unproven = () => refuse('boat-unproven');
+    const r = readJson(file);
+    const box = r?.sandbox?.sandbox?.id;
+    const entry =Array.isArray(r?.history?.commands) ? r.history.commands.find((c) => c?.command === command) : undefined;
+    if (typeof box !== 'string' || !entry || entry.sandboxId !== box) unproven();
+    if (entry.status !== 'exited' || entry.exitCode !== 0 || entry.outputTruncated !== false) unproven();
+    if (![entry.commandId, entry.startedAt, entry.finishedAt].every((v) => typeof v === 'string' && v !== '')) unproven();
+    const o = r.output;
+    if (o?.commandId !== entry.commandId || o.done !== true || typeof o.data !== 'string') unproven();
+    if (o.offset !== 0 || o.size !== Buffer.byteLength(o.data) || o.nextOffset !== o.size) unproven();
+    const lines = o.data.split('\n');
+    if (lines.some((l) => l.startsWith('mutant ')) && !sidecars.some(([name]) => name === 'mutant')) unproven();
+    for (const [name, dir] of sidecars) {
+        let bytes;
+        try { bytes = readFileSync(join(dir, 'side.json')); } catch { unproven(); }
+        if (!lines.includes(`${name} 0 ${sha256(bytes)}`)) unproven();
+    }
+    return { sandbox: box, command: entry.commandId, started_at: entry.startedAt, finished_at: entry.finishedAt };
+}
+
+function printBoatCommand(argv) {
+    const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin', '--script'] });
+    const script = boatCommand(boatArgs(opt));
+    process.stdout.write(opt['--script'] ? script : boatStored(script));
+    return 0;
+}
+
+function boatCheck(argv) {
+    const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--boat-record', '--dir'], bool: ['--pin'] });
+    if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
+    const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
+    boatProof(opt['--boat-record'], boatStored(boatCommand(boatArgs(opt))), names.map((n) => [n, join(opt['--dir'], n)]));
+    for (const name of names) {
+        const dir = join(opt['--dir'], name);
+        const s = readJson(join(dir, 'side.json'));
+        if (!isObj(s?.files) || !isObj(s.text_hashes?.frames)) refuse('boat-unproven');
+        if (name !== 'mutant' && SIDE_FILES.some((f) => s.files[f] === null)) refuse('boat-unproven');
+        readSideBytes(dir, s, name);
+    }
+    return 0;
 }
 
 function readSide(dir, name) {
@@ -146,7 +248,7 @@ function readSideBytes(dir, side, name) {
     try { have = readdirSync(join(dir, 'frames')).sort(); } catch { refuse(`hash-mismatch ${name}/frames`); }
     if (!sameSet(have, wantFrames)) refuse(`hash-mismatch ${name}/frames`);
     for (const f of wantFrames) check(`frames/${f}`, side.text_hashes.frames[f]);
-    for (const f of SIDE_FILES) check(f, side.files[f]);
+    for (const f of SIDE_FILES) if (side.files[f] !== null) check(f, side.files[f]);
     return files;
 }
 
@@ -243,6 +345,29 @@ function hostFor(slug) {
     return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
 }
 
+function driverClass(root, driver) {
+    const dir = mkdtempSync(join(tmpdir(), 'compose-header-'));
+    try {
+        const p = join(dir, 'driver.sh');
+        writeFileSync(p, driver);
+        const r = spawnSync('bash', [join(root, 'scripts', 'evidence', 'record.sh'), '--print-header', p], { encoding: 'utf8' });
+        if (r.status !== 0) {
+            const word = /^EVIDENCE-REFUSED (.+)$/m.exec(r.stderr ?? '');
+            refuse(word ? word[1] : 'header-invalid');
+        }
+        return (r.stdout ?? '').split('\n').find((l) => l.startsWith('verify\t'))?.slice('verify\t'.length) ?? '';
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+function sidesOk(root, driver, before, after) {
+    const refactor = driverClass(root, driver) === 'refactor';
+    const beforeOk = refactor ? before.exit === 0 && before.claim === 'holds' : before.exit === 1 && before.claim.startsWith('fails: ');
+    if (!beforeOk || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
+    if (refactor && before.files['transcript.txt'] !== after.files['transcript.txt']) refuse('transcript-mismatch');
+}
+
 function evidenceBody(m, claim, size, digest) {
     const [cols, rows] = size.split('x');
     const cl = (s) => s.replaceAll('|', '\\|');
@@ -251,22 +376,26 @@ function evidenceBody(m, claim, size, digest) {
     const b12 = m.base.slice(0, 12);
     const h12 = m.head.slice(0, 12);
     const a = (n) => `{{asset:${n}}}`;
+    const same = before.claim === 'holds';
+    const outcome = same ? `The driver held on both commits with the same output (exit ${after.exit}).`
+        : `Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`;
     return [
         '## Evidence', '',
-        `${c}. One driver ran on both commits ${m.recorded_on === 'google' ? 'on a rented Google machine, ' : ''}in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        `${c}. One driver ran on both commits ${RENTED[m.recorded_on] ?? ''}in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). ${outcome}`, '',
         'Before (left) and After (right), side by side:', '', a('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
-        `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
+        `| ![Before: ${c} ${same ? 'holds' : 'does not hold'}](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
         `| [Before recording (MP4)](${a('before-recording.mp4')}) · [Transcript](${a('before-transcript.txt')}) | [After recording (MP4)](${a('after-recording.mp4')}) · [Transcript](${a('after-transcript.txt')}) |`,
         `| exit ${before.exit}: ${cl(before.claim)} | exit ${after.exit}: ${cl(after.claim)} |`, '',
+        m.mutant ? `With one line of the change taken out (\`${m.mutant.mutate}\`), the claim fails.` : 'No planted fault was tried.', '',
         `Driver: [driver.sh](${a('driver.sh')}) · [manifest.json](${a('manifest.json')}) sha256 \`${digest}\`. Each still is rendered from the final terminal frame; two renders 500 ms apart were byte-identical.`, '',
         '**Not shown:**', ...m.not_shown.map((x) => `- ${x}`), '', m.marker, '',
     ].join('\n');
 }
 
 function build(argv) {
-    const { opt, pos } = parseArgs(argv, { val: ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after', '--out', '--pin-ref'], bool: ['--allow-unsandboxed'] });
+    const { opt, pos } = parseArgs(argv, { val: ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after', '--out', '--pin-ref', '--mutant', '--boat-record'], bool: ['--allow-unsandboxed'] });
     if (pos.length > 0) usage('build takes no positional arguments');
     const need = ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after'];
     for (const k of need) if (!opt[k]) usage(`${k} is required`);
@@ -281,7 +410,7 @@ function build(argv) {
     const head = opt['--head'];
     const pinRef = opt['--pin-ref'] || '';
     const allow = opt['--allow-unsandboxed'] === true;
-    const { root, toolchain: pinToolchain } = pinCheck(pinRef);
+    const { root, pinCommit, toolchain: pinToolchain } = pinCheck(pinRef);
 
     let realBefore;
     let realAfter;
@@ -291,17 +420,16 @@ function build(argv) {
     const before = readSide(realBefore, 'before');
     const after = readSide(realAfter, 'after');
     if (before.not_shown.length === 0 || after.not_shown.length === 0 || !sameSet(before.not_shown, after.not_shown)) refuse('not-shown');
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     if (before.driver_path !== after.driver_path) refuse('driver-mismatch');
     if (before.driver_blob !== after.driver_blob) refuse('driver-mismatch');
     if (before.ref !== base || after.ref !== head) refuse('ref-mismatch');
 
-    for (const k of ['sandbox', 'toolchain', 'test', 'recorded_on', 'pr_data_sha256']) if (before[k] !== after[k]) refuse('stamp-mismatch');
+    for (const k of ['sandbox', 'toolchain', 'test', 'recorded_on', 'pr_data_sha256', 'boat_number']) if (before[k] !== after[k]) refuse('stamp-mismatch');
     if (pinRef) {
         if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
     } else if (before.toolchain === 'test') {
         refuse('toolchain-test');
-    } else if (before.toolchain !== pinToolchain) {
+    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit, ![before, after].every((s) => s.platform === 'linux'))) {
         refuse('stamp-mismatch');
     }
     if (before.sandbox === 'none') {
@@ -313,8 +441,28 @@ function build(argv) {
     let driver;
     try { driver = execFileSync('git', ['-C', root, 'show', `${head}:${before.driver_path}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 }); } catch { refuse(`driver-missing ${before.driver_path}`); }
     if (blobId(driver) !== before.driver_blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, driver, before, after);
     const claimLine = driver.toString('utf8').split('\n').map((l) => /^# evidence:\s*(.*)$/.exec(l)).find(Boolean);
     if (!claimLine || !claimLine[1].trim()) refuse('driver-header');
+
+    let mutant = null;
+    if (opt['--mutant']) {
+        const s = readJson(join(opt['--mutant'], 'side.json'));
+        const line = mutateLine(driver.toString('utf8'));
+        const same = isObj(s) && ['driver_path', 'driver_blob', 'toolchain', 'test'].every((k) => s[k] === before[k]);
+        if (!same || s.side !== 'mutant' || s.mode !== 'verify' || s.ref !== head || s.exit !== 1 || !String(s.claim).startsWith('fails: ') || !line || s.mutate !== line) refuse('mutant-mismatch');
+        mutant = { mutate: line, exit: s.exit, claim: s.claim };
+    }
+
+    let boat = null;
+    if (before.recorded_on === 'boat') {
+        if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
+        const main = before.toolchain === 'test' ? pinCommit : before.toolchain.slice('main@'.length);
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
+        boat = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+    } else if (opt['--boat-record']) {
+        refuse('boat-unproven');
+    }
 
     const bundle = resolveBundle(opt['--out'], `${ticket}/${head.slice(0, 12)}`, realBefore, realAfter, root, { ticket, slug, pr, base, head });
     const bytes = { before: readSideBytes(realBefore, before, 'before'), after: readSideBytes(realAfter, after, 'after') };
@@ -355,6 +503,8 @@ function build(argv) {
         schema: 1, kind: 'himmel-pr-evidence', ticket, slug, pr, base, head, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${head.slice(0, 12)}`,
         sandbox: before.sandbox, toolchain: before.toolchain, test: effectiveTest,
         ...(before.recorded_on ? { recorded_on: before.recorded_on } : {}),
+        ...(boat ? { boat } : {}),
+        ...(mutant ? { mutant } : {}),
         driver: { path: before.driver_path, blob: before.driver_blob, claim: claimLine[1].trim() },
         not_shown: before.not_shown, sides: { before: sideEntry(before), after: sideEntry(after) }, assets,
         marker: `<!-- himmel:evidence-${head} -->`,
@@ -383,7 +533,9 @@ function manifestShape(m) {
         && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
-        && (m.recorded_on === undefined || m.recorded_on === 'google')
+        && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
+        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '') : m.boat === undefined)
+        && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
 
@@ -393,7 +545,7 @@ function verify(argv) {
     const testMode = opt['--test-mode'] === true;
     const pinRef = opt['--pin-ref'] || '';
     if (pinRef && !testMode) usage('--pin-ref needs --test-mode');
-    pinCheck(testMode ? pinRef : '');
+    const { root } = pinCheck(testMode ? pinRef : '');
     let bundle;
     try { bundle = realpathSync(pos[0]); } catch { usage('bundle is not a directory'); }
     if (!lstatSync(bundle).isDirectory()) usage('bundle is not a directory');
@@ -410,7 +562,6 @@ function verify(argv) {
     if (!manifestShape(m)) refuse('manifest-shape');
 
     const { before, after } = m.sides;
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     for (const s of [before, after]) if (s.stable.byte_identical !== true || s.stable.captures !== 2 || s.stable.gap_ms !== 500) refuse('unstable-still');
     if (before.ref !== m.base || after.ref !== m.head) refuse('ref-mismatch');
     if (m.driver.blob !== before.driver_blob || m.driver.blob !== after.driver_blob) refuse('hash-mismatch manifest.json');
@@ -442,6 +593,7 @@ function verify(argv) {
     if ((ba === null ? null : sha256(ba)) !== (m.assets['before-after.mp4'] ?? null)) refuse('hash-mismatch before-after.mp4');
     const drv = fileSha('driver.sh');
     if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, drv, before, after);
 
     const want = sha256(mraw);
     for (const name of ['EVIDENCE.md', 'EVIDENCE.final.md']) {
@@ -468,6 +620,8 @@ function main() {
         if (cmd === '--help' || cmd === '-h') { process.stdout.write(HELP); return 0; }
         if (cmd === 'build') return build(rest);
         if (cmd === 'verify') return verify(rest);
+        if (cmd === 'boat-command') return printBoatCommand(rest);
+        if (cmd === 'boat-check') return boatCheck(rest);
         usage(cmd ? `unknown command ${cmd}` : '');
     } catch (e) {
         if (e instanceof Refusal) {
