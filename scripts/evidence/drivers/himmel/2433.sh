@@ -73,6 +73,7 @@ out=$(UPSTREAM_WATCH_GH="$w/bin/gh" UPSTREAM_WATCH_STATE_DIR="$w/state" UPSTREAM
   HANDOVER_DIR="$w/handover" HANDOVER_REGISTRY="$w/registry.json" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/cfg" \
   HIMMEL_QUOTA_DIR="$w/quota" UPSTREAM_WATCH_SLEEP="$w/bin/sleep" \
   PATH="$w/bin" "$real_bash" "$w/upstreams/upstream-watch.sh" 2>&1) || rc=$?
+out=${out//"$w"/scratch}
 echo "rc=$rc"
 [ -z "$out" ] || printf '%s\n' "$out"
 [ "$rc" -eq 10 ] || fail "expected exit 10 on node-free PATH, got $rc"
