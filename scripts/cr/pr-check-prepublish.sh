@@ -485,10 +485,10 @@ away_jobs() {
     [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs"
 }
 away_red() {
-    local suite=$1 reason=$2
+    local suite=$1 reason=$2 log
     echo "suite failed at $place: $suite${reason:+ ($reason)}"
     case "$suite" in
-        *.sh) awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/away/logs/batch.log" ;;
+        *.sh) for log in "$tmp"/away/logs/batch.log "$tmp"/away/logs/daily.log; do [ ! -f "$log" ] || awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
         *) cat "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
     esac
 }
@@ -823,33 +823,41 @@ left_out_answers() {
         awk -F '\t' 'FILENAME==ARGV[1] {passed[$1]; next} !($0 in passed)' "$tmp/where" "$tmp/left-out" > "$tmp/unpassed" &&
         tests_github_skips "$base" "$mb" "$tip" "$branch" "$tmp/unpassed" "$tmp/red" "$tmp"
 }
+ruled_in_text() {
+    local suite bad=0
+    while IFS=$'\t' read -r suite _; do
+        grep -Fxq -- "Ruled skip: $suite" "$tmp/body" || { echo "the text of the pull request lacks this line: Ruled skip: $suite"; bad=1; }
+    done < "$tmp/ruled"
+    [ "$bad" = 1 ] || return 0
+    suites_why="the text of the pull request does not name a ruled skip" suites_fix="add the lines named above and rerun check"
+    return 1
+}
 suites_left_out() {
     local order suite why bad=0 rc=0
     suites_why="what counts for the suites GitHub leaves out cannot be read" suites_fix="read the error above and rerun check"
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" || return 1
-    left_out_answers || return 1
-    while IFS=$'\t' read -r suite _; do
-        grep -Fxq -- "Ruled skip: $suite" "$tmp/body" || { echo "the text of the pull request lacks this line: Ruled skip: $suite"; bad=1; }
-    done < "$tmp/ruled"
-    if [ "$bad" = 1 ]; then
-        suites_why="the text of the pull request does not name a ruled skip" suites_fix="add the lines named above and rerun check"
-        return 1
-    fi
+    left_out_answers && ruled_in_text || return 1
     [ -s "$tmp/open" ] || return 0
     cut -f 1 "$tmp/open" > "$tmp/local" || return 1
     awk 'FILENAME==ARGV[1] {left[$0]; next} $1=="LOCAL-FAST" && $2 in left {hit=1} END {exit !hit}' "$tmp/local" "$tmp/plan" || rc=$?
     case "$rc" in 0 | 1) ;; *) suites_why="the fast class cannot be read"; return 1 ;; esac
-    order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
+    order=$(bash "$anchor/cr/pr-check-offbox.sh" left-out)
+    if [ "$order" != boat ]; then
+        order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
+        case "$order" in google | boat-google) ;; *) order="" ;; esac
+    fi
     if [ "$rc" = 0 ]; then
         suites_why="GitHub leaves out a suite of the fast class" suites_fix="run check without --tests"
-    elif [ "$order" != google ] && [ "$order" != boat-google ]; then
+    elif [ -z "$order" ]; then
         suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="run check without --tests"
     else
         suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
+        awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next} !($1 in skipped) {print $1}' \
+            "$tmp/reasons" "$tmp/open" > "$tmp/local" || return 1
         away || bad=1
         [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
-        left_out_answers || return 1
+        left_out_answers && ruled_in_text || return 1
     fi
     while IFS=$'\t' read -r suite why; do
         echo "left out by GitHub, no pass from a test machine: $suite (no ruled skip: $why)"
@@ -874,7 +882,12 @@ check_github() {
     scan_range
     [ "$failed" = 0 ] || finish
     for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
-    suites_github || fail suites "$suites_why" "$suites_fix"
+    if suites_github; then return; fi
+    if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
+        defer suites "$suites_why" "$suites_fix"
+    else
+        fail suites "$suites_why" "$suites_fix"
+    fi
 }
 check() {
     local title="" body=""

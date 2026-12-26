@@ -127,6 +127,7 @@ printf '%s\n' '# accepts --touched' 'echo gate >> "$LOG"' 'echo "sc-args $* cach
 mkdir -p scripts/sample
 for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
+if [ "$1" = --print-jobs ]; then echo 2; exit; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
@@ -1950,7 +1951,7 @@ fi
         if [ "$st" = 0 ]; then
             echo "ok - $1"
         else
-            echo "FAIL - $1: rc=$rc $(tail -n 4 <<< "$out")"
+            echo "FAIL - $1: rc=$rc $(grep '^OFFBOX\|^pr-check-offbox: ' <<< "$out"; tail -n 4 <<< "$out")"
             wbad=1
         fi
     }
@@ -2451,6 +2452,86 @@ PLACE
     rm -f "$tmp/bin/awk"
     rs_change rn1 && export NO_ANSWER=1 && body=$plain_body wb_check && wb_certified && body=$plain_body pg_verified
     wb_row "RN1 GitHub leaves out nothing: certified as before, and no GO is looked for"
+
+    unset GH_LEAVES NO_ANSWER PG_PLACE
+    lp_setup() {
+        local stand_ins=$root/scripts/cr/test-pr-check-offbox.sh f pool WORK=$wb/pools
+        mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
+        eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
+        eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
+        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
+            mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
+        done
+        build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
+            cp "$root/scripts/vm/google/google-pool.sh" "$pg/scripts/vm/google/google-pool.sh.real" || return 1
+        for pool in google/google boat/boat; do cp "$WORK/pool" "$pg/scripts/vm/$pool-pool.sh" && cp "$WORK/answer" "$pg/scripts/vm/$pool-pool.sh.answer" || return 1; done
+        swap "$pg/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
+        swap "$pg/scripts/cr/pr-check-offbox.sh" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$HOME/.himmel/config.json'
+        echo '70002 70003' > "$HOME/.himmel/state/never-boat"
+        printf 'skip\t%s\t%s\n' "$hop" fixture "$far" 'skipped off-Linux only (fixture)' >> "$pg/scripts/ci/suite-reasons.tsv"
+        git -C "$pg" add -A && git -C "$pg" -c user.name=t -c user.email=t@localhost commit -qm in-use && git -C "$pg" update-ref refs/remotes/origin/in-use HEAD
+    }
+    lp_change() {
+        local made_up=70001
+        rs_change "$@" && git commit -q --amend -m "fix: [HIMMEL-$made_up] $1" && head=$(git rev-parse HEAD) && : > "$HOME/stub/google.calls" && : > "$HOME/stub/boat.calls" && rm -f "$HOME/stub/"boat.{does,edit} "$HOME/stub/"*.status
+        rm -rf "$HOME/stub/sent"
+        lp_set '"PREPUBLISH_LEFT_OUT":"boat"'
+    }
+    lp_set() { echo "{\"policy\":{$1}}" > "$HOME/.himmel/config.json"; }
+    lp_sent() { [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && [ "$(cat "$HOME/stub/sent/jobs")" = "shell"$'\t'"$1" ] && lp_no_google; }
+    lp_no_google() { [ ! -s "$HOME/stub/google.calls" ] && [ ! -e "$HOME/stub/google.status" ]; }
+    lp_ok() { wb_check; wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && grep -Fxq "SUITE $far = PASS" "$LOG.verdicts" && rs_still; }
+    lp_no() { wb_check; wb_refused suites "no pass from a test machine: $far" && [[ "$out" == *"$1"* ]] && rs_still && lp_no_google; }
+    lp_setup
+    wb_row "LP the real client is set up beside stand-ins for the two pools"
+    export GH_LEAVES=$far
+    lp_change lp1 && grep -q "^skip"$'\t'"$far"$'\t'"skipped off-Linux only" "$pg/scripts/ci/suite-reasons.tsv" && lp_ok && pg_verified
+    wb_row "LP1 the setting on, no protected file: only the suite GitHub leaves out goes to Boat, and verify accepts the certificate"
+    wb_check && wb_certified && lp_sent "$far" && pg_verified
+    wb_row "LP5 a second check at the same version sends nothing"
+    lp_change lp1b "$listed" && sy_yes lp1b "$head" topic - && lp_ok && pg_verified
+    wb_row "LP1 the same with a protected file and a judge's yes"
+    lp_change lp1c && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' && lp_ok
+    wb_row "LP1 with the setting for the whole last check beside it, the left-out suite still goes only to Boat"
+    lp_change lp2 && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; echo "expected 3 got 4"; }' > "$HOME/stub/boat.edit" && lp_no "expected 3 got 4"
+    wb_row "LP2 the suite is red at Boat: refused, named, and its lines are shown"
+    lp_change lp2s && printf '%s\n' 'line_of() { echo "[SKIP] $1 — no tool"; }' 'manifest() { suites | sed "s/^/skip /"; }' > "$HOME/stub/boat.edit" && lp_no "it was skipped there: no tool"
+    wb_row "LP2 the suite is skipped at Boat: refused and named"
+    lp_change lp2r && printf '%s\n' 'line_of() { echo "[SKIP] $1 — skipped off-Linux only (fixture)"; }' 'manifest() { suites | sed "s/^/skip /"; }' > "$HOME/stub/boat.edit" && lp_no "SUITE $far = SKIP skipped off-Linux only (fixture)"
+    wb_row "LP2 the suite is skipped at Boat for the reason on main's skip list: no pass either, refused and named"
+    lp_change lp2c && printf '%s\n' cut=true 'line_of() { :; }' 'manifest() { suites | sed "s/^/unrun /"; }' > "$HOME/stub/boat.edit" && lp_no "not finished at boat: $far"
+    wb_row "LP2 the suite is cut off at Boat: refused and named"
+    lp_change lp2n && echo '0 125 no machine is left' > "$HOME/stub/boat.does" && lp_no "no result from a test machine (boat: no machine is left)"
+    wb_row "LP2 no answer from Boat: refused and named, and Google is not asked"
+    lp_change lp2b && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" && { wb_check; [ "$rc" = 75 ] && [ ! -e "$wcert" ] && [[ "$out" == *"no free machine"* ]] && rs_still && lp_no_google; }
+    wb_row "LP2 Boat is only busy: exit 75, no certificate"
+    lp_change lp2o && lp_set '' && lp_no "no test machine is set" && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "LP2 the setting is off: refused and named, and Boat is not asked"
+    lp_change lp2h && { GH_LEAVES=$hop PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
+    wb_row "LP2 the suite is on main's skip list, so no machine runs it: refused and named, and Boat is not asked"
+    lp_change lp4 && rs_yes lp4 "$head" "$hop" && GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check && wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" &&
+        grep -Fxq "ran skip $hop ruled skip, decision 2595, lp4/judge" "$wcert"
+    wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
+    lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
+    wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
+    lp_late() {
+        local to
+        lp_change "$1" && rs_yes "$1" "$head" "$hop" && to=$(sy_file "$1") && to=${to%/*} && [ -d "$to" ] && mv "$to" "$wb/late" || return 1
+        printf '%s\n' "mv '$wb/late' '$to'" > "$HOME/stub/boat.edit"
+    }
+    export GH_LEAVES="$hop $far" PAR_LIST=$hop
+    lp_late lp6 && { body=$plain_body wb_check; [ ! -e "$wb/late" ] && wb_refused suites "lacks this line: Ruled skip: $hop"; } && rs_still
+    wb_row "LP6 a judge signs a ruled skip while Boat works, and the text does not name it: refused, and the missing line is printed"
+    lp_late lp6b && wb_check && [ ! -e "$wb/late" ] && wb_certified && grep -Fxq "ran skip $hop ruled skip, decision 2595, lp6b/judge" "$wcert"
+    wb_row "LP6 the same with the line in the text: certified as a ruled skip"
+    unset REMOTE GH_LEAVES PAR_LIST
+    lp_plain() {
+        rm -f "$wcert" "$wcert.suites" && : > "$LOG"
+        wb_run check --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && grep -Fxq "ran $near" "$LOG" && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
+    }
+    lp_change lp3 && lp_plain && cp "$wcert" "$wb/with" && lp_set '' && lp_plain && cmp -s "$wb/with" "$wcert"
+    wb_row "LP3 a check without the option runs the suites here, with the setting as without it"
     exit "$wbad"
 ) || fail "WB rows"
 [ "$part" = a ] || exit 0

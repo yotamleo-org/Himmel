@@ -272,15 +272,15 @@ cp "'"$WORK"'/tools/$f" "$to"'
 build_answer() {
     program "$WORK/answer" 'set -uo pipefail
 cd "$1" || exit 9
-nonce="" head="" tree="" cut=false filter=.
+nonce="" head="" tree="" cut=false filter=. batch=shell
 while IFS="=" read -r key value; do case "$key" in nonce | head | tree) printf -v "$key" "%s" "$value" ;; esac; done <meta
 pack() { gzip -c | base64 | tr -d "\n"; }
-suites() { awk -F "\t" '"'"'$1 == "shell" { print $2 }'"'"' jobs; }
+suites() { awk -F "\t" -v kind="$batch" '"'"'$1 == kind { print $2 }'"'"' jobs; }
 line_of() { echo "[PASS] $1 (1s)"; }
 code() { echo 0; }
 body() {
     case "$1:${3:-}" in
-        shell:) suites | while read -r suite; do line_of "$suite"; done >"$2.lines"; cat "$2.lines"; printf "== Summary ==\n PASS: %s\n skipped=0 deferred=0\n" "$(grep -c "^\[PASS\]" "$2.lines")"; rm "$2.lines" ;;
+        shell: | daily:) suites | while read -r suite; do line_of "$suite"; done >"$2.lines"; cat "$2.lines"; printf "== Summary ==\n PASS: %s\n skipped=0 deferred=0\n" "$(grep -c "^\[PASS\]" "$2.lines")"; rm "$2.lines" ;;
         js:node) printf "# pass 1\n# fail 0\nOFFBOX-NODE ended /there/%s\n" "$2" ;;
         js:bun) printf " 1 pass\n 0 fail\nRan 1 test across 1 file. [1.00ms]\n" ;;
         js:vitest) printf "      Tests  1 passed (1)\n" ;;
@@ -296,11 +296,13 @@ skips() { :; }
 [ ! -f "$2.edit" ] || . "$2.edit"
 {
     [ -z "$(suites)" ] || printf "shell\tbatch\t%s\n" "$(whole shell batch | pack)"
+    batch=daily
+    [ -z "$(suites)" ] || printf "daily\tdaily\t%s\n" "$(whole daily daily | pack)"
     while IFS="	" read -r kind name sign; do
-        [ "$kind" = shell ] || printf "%s\t%s\t%s\n" "$kind" "$name" "$(whole "$kind" "$name" ${sign:+"$sign"} | pack)"
+        [ "$kind" = shell ] || [ "$kind" = daily ] || printf "%s\t%s\t%s\n" "$kind" "$name" "$(whole "$kind" "$name" ${sign:+"$sign"} | pack)"
     done <jobs
-} | jq -Rnc --arg nonce "$nonce" --arg tree "$tree" --argjson cut "$cut" --arg manifest "$(manifest | pack)" --arg skips "$(skips | pack)" '"'"'
-    {nonce: $nonce, cut: $cut, before: $tree, after: $tree, changed: [], files: {manifest: $manifest, skips: $skips},
+} | jq -Rnc --arg nonce "$nonce" --arg tree "$tree" --argjson cut "$cut" --arg manifest "$(manifest | pack)" --arg skips "$(skips | pack)" --arg daily "$(batch=daily; manifest | pack)" --arg daily_skips "$(batch=daily; skips | pack)" '"'"'
+    {nonce: $nonce, cut: $cut, before: $tree, after: $tree, changed: [], files: {manifest: $manifest, skips: $skips, "daily-manifest": $daily, "daily-skips": $daily_skips},
      jobs: [inputs | split("\t") | {kind: .[0], name: .[1], log: .[2]}]}'"'"' | jq -c "$filter"'
     program "$WORK/pool" 'set -uo pipefail
 if [ "$1" = never-boat ]; then
@@ -1385,6 +1387,106 @@ case_boat_hours() {
         fi
     done
 }
+left_out_says() { (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" left-out) >"$CASE/stdout" 2>"$CASE/err" && [ "$(cat "$CASE/stdout")" = "$1" ] && [ ! -s "$CASE/err" ]; }
+case_left_out_setting() {
+    local on='{"policy":{"PREPUBLISH_LEFT_OUT":"boat"}}' value
+    local account="$CASE/home/.himmel/config.json" used="$CASE/moved/.himmel/config.json"
+    mkdir -p "$CASE/moved/.himmel"
+    echo "$on" >"$account" && echo "$on" >"$used"
+    check "left-out-setting: boat in both files is on" left_out_says boat
+    (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" place) >"$CASE/stdout" 2>"$CASE/err"
+    check "left-out-setting: it says nothing about where the whole last check runs" test ! -s "$CASE/stdout"
+    echo '{"policy":{}}' >"$account"
+    check "left-out-setting: only in the file in use: off" left_out_says ""
+    echo "$on" >"$account" && echo '{"policy":{}}' >"$used"
+    check "left-out-setting: only in the account's own file: off" left_out_says ""
+    for value in '{"policy":{"PREPUBLISH_LEFT_OUT":"google"}}' '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' '{"PREPUBLISH_LEFT_OUT":"boat"}' '{"policy"'; do
+        echo "$value" | tee "$account" >"$used"
+        check "left-out-setting: $value in both: off" left_out_says ""
+    done
+    echo "$on" >"$CASE/real.json" && echo "$on" >"$account" && rm "$used" && ln -s "$CASE/real.json" "$used"
+    check "left-out-setting: a linked file in use: off" left_out_says ""
+    rm "$used" && echo "$on" >"$used" && rm "$account" && ln -s "$CASE/real.json" "$account"
+    check "left-out-setting: a linked file of the account: off" left_out_says ""
+    rm "$account" "$used"
+    check "left-out-setting: no file: off" left_out_says ""
+}
+case_left_out_boat_only() {
+    stand_in_pools
+    jobs_are ok
+    ask boat-google
+    check "left-out-boat-only: boat-google stays closed" nothing 75 "boat-google can't be used yet: Boat's time isn't measured"
+    check "left-out-boat-only: then nothing is sent" asked 0 0
+    ask boat --boat-secs 3100
+    check "left-out-boat-only: with a time given by hand it runs" ran_at boat
+    check "left-out-boat-only: with that time" grep -q -- '--timeout 3100 ' "$STUB/boat.calls"
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat's result counts" ran_at boat
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
+    echo "0 125 every sandbox is busy and the pool is full" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat only busy" nothing 76 "no result from a test machine (boat: only busy)"
+    check "left-out-boat-only: no machine and no price is asked of Google" test ! -s "$STUB/google.calls" -a ! -e "$STUB/google.status"
+}
+case_left_out_no_start() {
+    local reason state="$CASE/home/.himmel/vm/boat-pool/prepublish-google"
+    local -a boat_rest=(--timeout 100 --wait-secs 0 --payload "$CASE/boat-payload" -- true)
+    mkdir -p "$state" "$CASE/boat-payload" && cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$state/" && echo x >"$CASE/boat-payload/x" && cp "$F/limits.json" "$CASE/limits"
+    for reason in 'extra-starts-not-fail .keepGoing.mode="continue"' 'next-start-paid .nextStartDollars=1' 'remote-window-day .starts.day.used=200'; do
+        jq "${reason#* }" "$CASE/limits" >"$F/limits.json"
+        check "left-out-no-start: Boat's pool itself says ${reason%% *}" test "$(boat_prints run)" = "125 admission refused: ${reason%% *}"
+    done
+    cp "$CASE/limits" "$F/limits.json"
+    boat_rest=(--max-starts-per-day 0 "${boat_rest[@]}")
+    check "left-out-no-start: Boat's pool itself says local-day-budget" test "$(boat_prints run)" = "125 admission refused: local-day-budget"
+    stand_in_pools
+    jobs_are ok
+    for reason in extra-starts-not-fail next-start-paid remote-window-day local-day-budget; do
+        echo "0 125 admission refused: $reason" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+        ask boat
+        check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
+        check "left-out-no-start: $reason: Boat is asked once" asked 0 1
+    done
+    rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
+    ask boat
+    check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    rm "$STUB/hours"
+    git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
+    ask boat
+    check "left-out-no-start: a ticket on the never-to-Boat list" nothing 75 "no result from a test machine (boat: this change may not go to Boat)"
+    git -C "$WT" checkout -q -B "fix/himmel-$OPEN-again"
+    ask boat
+    check "left-out-no-start: control: without all this Boat is asked" ran_at boat
+    : >"$STUB/boat.calls"
+    write "$PEM" x
+    ask boat
+    check "left-out-no-start: a fenced path has a code of its own" test "$rc" = 4
+    check "left-out-no-start: nothing started" asked 0 0
+}
+case_left_out_answers() {
+    stand_in_pools
+    jobs_are ok ok2
+    ask boat
+    check "left-out-answers: control: a whole answer passes" test "$rc $(cut -f 2 "$OUT/verdicts" | sort | uniq -c | tr -s ' ')" = "0  2 pass"
+    echo 'nonce=9999' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run)"
+    echo 'filter=".after = \"0\" | .changed = [\"helper.txt\"]"' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: another tree makes every test red" test "$rc $(cut -f 2,5 "$OUT/verdicts" | sort -u)" = "0 red	the checkout there was not the head's tree: helper.txt"
+    printf '%s\n' 'line_of() { case "$1" in *ok2.sh) ;; *) echo "[PASS] $1 (1s)" ;; esac; }' 'manifest() { echo "ran 0 scripts/t/test-ok.sh"; }' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: a test the answer leaves out is red" says ok2 red 125 "no line of the log names it"
+    check "left-out-answers: its neighbour passes" says ok pass 0
+    rm "$STUB/boat.edit"
+    swap "$ANCHOR/scripts/vm/boat/boat-pool.sh" '"OFFBOX1 %s "' '"OFFBOX1 0%s "' && publish "$CASE_NAME"
+    ask boat
+    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256)"
+}
 case_nothing_leaves() {
     stand_in_pools
     jobs_are ok
@@ -1700,6 +1802,31 @@ case_timed_jobs() {
     check "timed-jobs: a job that stays: no result" rc_is 75
     check "timed-jobs: a job that stays: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
 }
+case_daily_batch() {
+    local fields=scripts/handover/chief-kit/test-tick-fields.sh remote=scripts/remote-setup/test-remote-setup.sh
+    verdict_of() { awk -F '\t' -v name="$1" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    mkdir -p "$WT/${fields%/*}" "$WT/${remote%/*}"
+    write "$fields" $'#!/usr/bin/env bash\necho "SKIP x"'
+    write "$remote" $'#!/usr/bin/env bash\nexit 7'
+    check "daily-batch: main's own list calls both daily" test "$(awk -F '\t' -v a="$fields" -v b="$remote" '$1 == a || $1 == b { print $2 }' "$REPO/scripts/ci/suite-tiers.tsv" | tr '\n' ' ')" = "daily daily "
+    jobs_are ok red skip
+    printf 'shell\t%s\n' "$fields" "$remote" >>"$CASE/jobs"
+    ask google
+    check "daily-batch: the run counts" ran_at google
+    check "daily-batch: a daily test ran and passes" test "$(verdict_of "$fields")" = "pass 0"
+    check "daily-batch: a daily test that is red is red" test "$(verdict_of "$remote")" = "red 7"
+    check "daily-batch: a test beside them passes" says ok pass 0
+    check "daily-batch: a red one beside them is red" says red red 7
+    check "daily-batch: each batch has its own log" test "$(grep -c "^\[PASS\] " "$OUT/logs/batch.log") $(grep -c "^\[PASS\] $fields " "$OUT/logs/daily.log")" = "2 1"
+    check "daily-batch: each batch has its own list of finished tests" test "$(grep -c '^ran ' "$OUT/manifest") $(grep -c '^ran ' "$OUT/daily-manifest")" = "3 2"
+    check "daily-batch: the machine is clean" clean_machine "$M1"
+    printf 'shell\t%s\n' "$fields" >"$CASE/jobs"
+    ask boat
+    check "daily-batch: only a daily test, at Boat" ran_at boat
+    check "daily-batch: it passes there" test "$(verdict_of "$fields")" = "pass 0"
+    check "daily-batch: nothing is left at Boat" clean_machine "$MB"
+}
 case_all_skipped() {
     local suite reason
     own_anchor
@@ -1991,12 +2118,12 @@ case_real_boat_program() {
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours nothing-leaves foreign-code deny-list real-account-setting"
+boat-not-measured boat-hours left-out-setting left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c

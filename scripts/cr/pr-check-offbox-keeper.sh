@@ -136,11 +136,11 @@ as_test() {
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
-names shell >"$own/list" && awk -F '\t' '$1 == "js"' "$own/jobs" >"$own/js" || die "cannot read the jobs"
+names shell >"$own/list" && names daily >"$own/daily" && awk -F '\t' '$1 == "js"' "$own/jobs" >"$own/js" || die "cannot read the jobs"
 cpus=$(nproc)
 [ "$suite_jobs" -le "$cpus" ] || suite_jobs=$cpus
 [ "$js_jobs" -le "$cpus" ] || js_jobs=$cpus
-handed=(setup pins tree.pack guest.sh list)
+handed=(setup pins tree.pack guest.sh list daily)
 if [ -f "$own/deny" ]; then
     handed+=(deny)
     caps+=("SUITE_PARALLEL_DENY=$test_home/payload/deny")
@@ -335,14 +335,18 @@ job() {
     printf '%s\t%s\n' "$kind" "$name" >"$own/logs/$n.job"
 }
 
-if [ -s "$own/list" ]; then
+batch() {
+    local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
+    [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" shell batch env SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs" SUITE_ROTATE=0 \
+    job "$jobs" "$kind" "$name" env SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
-        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/list" .
+        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
     end_all
-fi
+}
+batch shell batch list all ""
+batch daily daily daily daily daily-
 
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"
 while IFS=$'\t' read -r _ suite sign; do
@@ -417,7 +421,8 @@ file_row() {
     plain head -c 10000000 "$2" </dev/null | pack && jq -cn --arg key "$1" --rawfile data "$own/frame/data" '{($key): $data}' >>"$own/frame/files"
 }
 : >"$own/frame/files" && : >"$own/frame/jobs" || die "cannot write the result"
-file_row manifest "$result/manifest" && file_row skips "$result/fail-logs/skip-passes.txt" || die "cannot collect the result"
+file_row manifest "$result/manifest" && file_row skips "$result/fail-logs/skip-passes.txt" &&
+    file_row daily-manifest "$result/daily-manifest" && file_row daily-skips "$result/daily-fail-logs/skip-passes.txt" || die "cannot collect the result"
 for ((i = 1; i <= jobs; i++)); do
     [ -f "$own/logs/$i.job" ] || continue
     IFS=$'\t' read -r kind name <"$own/logs/$i.job" && pack <"$own/logs/$i.log" &&
