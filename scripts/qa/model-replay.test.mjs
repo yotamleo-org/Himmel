@@ -196,6 +196,9 @@ test('a run for a change runs main\'s version of this repository\'s model files 
   const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--anchor', base, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
   const first = run(altered);
   assert.deepEqual([first.verdict, first.started, first.changed], ['CLEAR-BOUNDED', true, ['scripts/m/M.cfg']], first.reason);
+  const sent = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'inputs', '--base', base, '--head', altered, '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'sent')], { encoding: 'utf8', env: s.env });
+  assert.equal(sent.status, 0, sent.stderr);
+  assert.deepEqual(readdirSync(join(dir, 'sent')), []);
   rmSync(join(repo, 'scripts/m/C.cfg'));
   const [deleted] = repoWith(repo, [{}]);
   const second = run(deleted);

@@ -1261,6 +1261,15 @@ ox_case_replay_owed() {
     ox_says 'SKIP model-replay owed: m'
     gx_ran "$line" 'boat scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
+    local offbox=$oxa/scripts/cr/pr-check-offbox.sh
+    cp "$offbox" "$C/offbox.saved" && { printf 'case "$*" in left-out) echo boat; exit 0 ;; *replay-jobs*) echo "$*" >> %q; echo "OFFBOX none: stand-in" >&2; exit 1 ;; esac\n' "$C/replay-asked" && cat "$C/offbox.saved"; } > "$offbox" &&
+        gx_publish "$CASE_NAME" || ox_fail set-up
+    ox_check 0
+    gx_replay no
+    ox_says 'SKIP model-replay owed: m: stand-in'
+    [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
+    if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
+    cat "$C/offbox.saved" > "$offbox" && gx_publish "$CASE_NAME" || ox_fail set-up
     sed -i.kept '/ model-replay /d' "$W/.git/cr-prepublish/topic" && rm "$W/.git/cr-prepublish/topic.kept"
     gx_verify "REFUSED model-replay: the certificate and main's model registry differ on what is owed"
     ox_write scripts/t/one.pem x
