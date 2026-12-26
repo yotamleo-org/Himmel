@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034,SC2154  # SEQS is read and SEED set by the sourced testlib
-# test-adopt-sequences-c.sh — seeded install/uninstall SEQUENCE driver, one part; test-adopt-sequences.sh documents the verbs.
+# shellcheck disable=SC2034,SC2154  # SEQS is read and the run state set by the sourced testlib
+# test-adopt-sequences-c.sh — seeded install/uninstall SEQUENCE driver, the version-floor rows; part 1 documents the verbs.
 # Usage: bash scripts/test-adopt-sequences-c.sh [--seed N] [--only ID] [--seq "A U ..."] [--keep DIR]
 # selector: names adopt.sh uninstall.sh himmel-doctor.sh bin.js settings-template.json
 set -u
@@ -8,7 +8,14 @@ set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
 SEQS=(
-  "install-uninstall-project||P U"
+  "floor-old-user||RA2.1.294 A"
+  "floor-old-project||G RP2.1.294 P C"
+  "floor-unreadable-user||RA A"
+  "floor-unreadable-project||G RP P C"
+  "floor-exact-user||M A"
+  "floor-exact-project||G M P C"
+  "floor-no-claude-user||ZA"
+  "floor-no-claude-project||ZP"
 )
 
 run_sequences
