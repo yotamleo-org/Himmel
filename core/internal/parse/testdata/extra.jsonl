@@ -1,0 +1,36 @@
+{"id":"x-redir-dup","src":"echo hi > out.txt 2>&1"}
+{"id":"x-hdoc-quoted","src":"cat <<'EOF' | grep x\n$HOME is literal; rm -rf /\nEOF"}
+{"id":"x-hdoc-subst","src":"cat <<EOF\n$(whoami) runs\nEOF"}
+{"id":"x-hdoc-escaped","src":"cat <<EOF\nprice \\$5 and \\`tick\\`\nEOF"}
+{"id":"x-assigns","src":"a=1 b=\"two\" env | sort >> log 2>/dev/null"}
+{"id":"x-quotes","src":"\"ec\"'ho' \\e\\s\\c \"a\\$b\\\"c\" 'q\\x' $'ansi' \"\\n\\\\\""}
+{"id":"x-compound","src":"cd /tmp && { ls; pwd; } || (echo fail; exit 1)"}
+{"id":"x-for","src":"for f in a b c; do cat \"$f\"; done"}
+{"id":"x-if","src":"if [ -f x ]; then rm x; elif true; then :; else echo no; fi"}
+{"id":"x-case","src":"case $x in a) echo a;; *) echo other;; esac"}
+{"id":"x-while","src":"while read -r l; do echo \"$l\"; done < input.txt"}
+{"id":"x-git-log","src":"git log --format='%H %s' -- \"path with space\" | head -n 5"}
+{"id":"x-cmdsubst","src":"x=$(cat secrets.txt) && echo \"$x\""}
+{"id":"x-procsubst","src":"diff <(sort a) <(sort b)"}
+{"id":"x-fds","src":"exec 3>&1 4<input; echo hi >&3"}
+{"id":"x-hdoc-tab","src":"cat <<-TAB\n\tindented\n\tTAB"}
+{"id":"x-continuation","src":"echo \"line\ncontinued\" \\\n  next"}
+{"id":"x-func","src":"f() { echo body; }; f"}
+{"id":"x-test","src":"[[ -n $x && $y == z* ]] && echo yes"}
+{"id":"x-time","src":"time ls -la"}
+{"id":"x-negate","src":"! grep -q foo bar"}
+{"id":"x-glob-brace","src":"echo {a,b,c}.txt ~/x ~user/y *.go"}
+{"id":"x-decl","src":"declare -x FOO=bar; export A=1 B"}
+{"id":"x-arith","src":"echo $((1 + 2)) ${var:-default} ${#arr[@]}"}
+{"id":"x-backtick","src":"echo `date` \"in $(pwd)\""}
+{"id":"x-herestring","src":"grep x <<< \"$var\" > /dev/null"}
+{"id":"x-two-hdocs","src":"cat <<A <<'B'\none\nA\ntwo $x\nB"}
+{"id":"x-varfd","src":"exec {fd}>out; echo hi >&$fd"}
+{"id":"x-bg","src":"sleep 5 & wait"}
+{"id":"x-pipe-all","src":"make 2>&1 |& tee log"}
+{"id":"x-env-prefix","src":"FOO=bar BAZ= bash -c 'echo $FOO'"}
+{"id":"x-utf8","src":"echo 'héllo wörld' → ok > ñ.txt"}
+{"id":"x-err-unterminated","src":"echo \"unterminated"}
+{"id":"x-err-bad-if","src":"if then fi"}
+{"id":"x-empty","src":""}
+{"id": "eof-heredoc", "src": "cat <<EOF\nbody\nEOF"}
