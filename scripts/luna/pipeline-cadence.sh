@@ -126,6 +126,18 @@ Flags (arm only, except --dry-run):
   --force                Replace existing HIMMEL-Pipeline-* tasks
   --dry-run              Print what would happen, touch nothing
                          (honored by arm AND disarm)
+
+Environment:
+  PIPELINE_CRONTAB           command invoked instead of crontab
+  PIPELINE_BAT_DIR           where the persistent runners (.sh) live
+  PIPELINE_TRIAGE_TOOLS_DIR  obsidian-triage tools dir the nightly steps call
+
+Exit codes:
+  0  done (armed / status printed / disarmed / dry-run)
+  1  usage / input error
+  2  env unusable (no crontab; unsupported platform; query tool errored)
+  3  dedup block — HIMMEL-Pipeline-* task(s) already armed; use --force
+  4  scheduler invocation failed (crontab rewrite)
 EOF
 }
 
