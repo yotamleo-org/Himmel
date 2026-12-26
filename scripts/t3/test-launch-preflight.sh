@@ -13,6 +13,7 @@ T="$(tmpdir)" || { echo "FAIL: tmpdir failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -271,11 +272,11 @@ has "an open bank prints only OK" "PREFLIGHT OK" "$out"
 check "an open bank prints no BANK line" "$(bank_lines)" 0
 case "$out" in *"PREFLIGHT ROUTE"*) echo "FAIL - an open bank run has no ROUTE line"; fails=$((fails+1)) ;; *) echo "ok - an open bank run has no ROUTE line" ;; esac
 
-bank_cache 95
+bank_cache 99
 BANK_STUB=reroute bank_run "${CODEX_FLAGS[@]}"
 check "a low bank with a launchable other lane refuses" "$rc" 1
 has "a low bank reroutes to the table's lane and model" "PREFLIGHT BANK reroute lane=opus model=claude-opus-5-5" "$out"
-has "the reroute line carries used_percent and threshold" "used_percent=95 threshold=90" "$out"
+has "the reroute line carries used_percent and threshold" "used_percent=99 threshold=99" "$out"
 check "a reroute prints one BANK line" "$(bank_lines)" 1
 case "$out" in *"PREFLIGHT ROUTE"*) echo "FAIL - the exit 1 comes from the bank stage"; fails=$((fails+1)) ;; *) echo "ok - the exit 1 comes from the bank stage" ;; esac
 case "$out" in *"BANK defer"*) echo "FAIL - a reroute is not a defer"; fails=$((fails+1)) ;; *) echo "ok - a reroute is not a defer" ;; esac
@@ -285,21 +286,21 @@ has "a route whose bank is unknown is still a reroute target" "PREFLIGHT BANK re
 for mode in spent refusal codex junk rc1 okfalse nomodel; do
     BANK_STUB=$mode bank_run "${CODEX_FLAGS[@]}"
     check "a low bank defers on $mode" "$rc" 1
-    has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=95 threshold=90" "$out"
+    has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=99 threshold=99" "$out"
     check "defer on $mode prints one BANK line" "$(bank_lines)" 1
     case "$out" in *"PREFLIGHT ROUTE"*|*"BANK reroute"*) echo "FAIL - defer on $mode only defers"; fails=$((fails+1)) ;; *) echo "ok - defer on $mode only defers" ;; esac
 done
 
-bank_cache 90
+bank_cache 99
 bank_run "${CODEX_FLAGS[@]}"
 check "a bank exactly at the threshold is low" "$rc" 1
 has "the boundary refusal is a BANK line" "PREFLIGHT BANK" "$out"
-bank_cache 89
+bank_cache 98
 bank_run "${CODEX_FLAGS[@]}"
 check "a bank just under the threshold is open" "$rc" 0
 
-bank_cache 95
-LANE_FUNDED_MAX_PCT=96 bank_run "${CODEX_FLAGS[@]}"
+bank_cache 99
+LANE_FUNDED_MAX_PCT=100 bank_run "${CODEX_FLAGS[@]}"
 check "LANE_FUNDED_MAX_PCT raises the threshold" "$rc" 0
 check "a raised threshold prints no BANK line" "$(bank_lines)" 0
 
