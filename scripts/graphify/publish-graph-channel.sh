@@ -13,6 +13,8 @@ WORKER="graph-channel-publish"
 ALERT="${GRAPH_CHANNEL_ALERT:-$REPO_ROOT/scripts/luna/cadence-alert.sh}"
 GITLEAKS="${GRAPH_CHANNEL_GITLEAKS:-gitleaks}"
 FILES="graph.json GRAPH_REPORT.md manifest.json"
+SIZE_LIMIT="${GRAPH_CHANNEL_SIZE_LIMIT:-104857600}"
+SIZE_WARN="${GRAPH_CHANNEL_SIZE_WARN:-94371840}"
 HOST_PATH_RE='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
 
 SRC="" REPO="" REMOTE="${GRAPH_CHANNEL_REMOTE:-origin}" LOG="-"
@@ -57,6 +59,18 @@ done
 BAC="$(bash "$HERE/check-graph-freshness.sh" --out "$STAGE" --print-built-at 2>/dev/null)" \
     || refuse 2 "graph.json has no literal built_at_commit"
 printf '%s\n' "$BAC" > "$STAGE/built_at_commit" || refuse 5 "could not write built_at_commit"
+python3 -c 'import json,sys
+raw = open(sys.argv[1], "rb").read()
+body = json.dumps(json.loads(raw), ensure_ascii=raw.isascii(), separators=(",", ":")).encode("utf-8")
+open(sys.argv[1], "wb").write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
+    || refuse 2 "graph.json could not be written without blanks"
+
+for f in $FILES built_at_commit; do
+    size="$(wc -c < "$STAGE/$f")" || refuse 5 "could not read the size of $f"
+    size="${size//[[:space:]]/}"
+    [ "$size" -le "$SIZE_LIMIT" ] || refuse 2 "file=$f rule=size-limit: $size bytes is above the limit of $SIZE_LIMIT bytes, nothing is pushed and the last published graph stays"
+    [ "$size" -lt "$SIZE_WARN" ] || echo "publish-graph-channel: WARNING $f is $size bytes, the limit is $SIZE_LIMIT bytes (warns from $SIZE_WARN)" >&2
+done
 
 for f in $FILES built_at_commit; do
     if grep -Eq -- "$HOST_PATH_RE" "$STAGE/$f"; then
