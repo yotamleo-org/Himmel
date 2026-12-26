@@ -146,7 +146,7 @@ cat > "$TMP/shim/codex" <<'EOF'
 echo "codex-cli ${STUB_CODEX_INSTALLED:-0.163.0}"
 EOF
 chmod +x "$TMP/shim/npm" "$TMP/shim/codex" || exit 1
-export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex" CLAUDE_BIN="$TMP/no-such-claude"
+export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex" CLAUDE_BIN="$TMP/not-installed"
 
 echo "Test 1: --help / -h print usage, exit 0, run nothing"
 make_mock_clone; commit_scaffold

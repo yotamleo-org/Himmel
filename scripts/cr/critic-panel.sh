@@ -1,50 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# scripts/cr/critic-panel.sh — run the free-cloud critic panel over a diff.
-# Reads a unified diff on stdin, or computes main...HEAD itself with
-# --worktree <path>, then runs each registry critic in the CRITIC_PANEL_TIERS set
-# (default free) via critic-first-pass.sh and merges findings (global renumber,
-# per-model slug IDs). The panel appends its own availability + raw-finding rows
-# to the CR ledger before it exits.
-# Stdout = merged findings block. Stderr = panel-availability lines.
-# Exit 0 = >=1 responded; 1 = all failed (caller -> claude-only); 2 = usage error or
-# mktemp temp-file failure (stderr says which);
-# 3 = invalid --worktree; 4 = --worktree diff is empty; 5 = git/ledger failure;
-# 6 = citation-guard id not computable (SHA-256 unavailable/failed) — run
-#     REFUSED, fail-closed: no review emitted, no ledger rows appended.
-# (exit 4 also covers stdin mode: an empty piped/null diff.)
-# 7 = --head / --base-sha / --pin-ref pin mismatch: the checkout
-#     moved since the caller captured its review inputs, the --base-sha pin is not
-#     on the base's history (with --pin-ref: is not the base's merge base with
-#     the ref), or the --pin-ref ref is missing or is not at --head — run
-#     REFUSED, no review emitted, no ledger rows appended, so a stamp can never
-#     certify a SHA nobody reviewed, nor a diff nobody computed.
-# 9 = review-family mode (CR_IMPL_FAMILY_SINCE set): no cross-family critic was
-#     accepted and the Claude floor did not answer, or the mode or the author
-#     lineage is not ready (nothing dispatched, the reason on stderr).
-# Bash 3.2-safe.
-# Env: CR_PROFILE — the operator's opt-in critic profile (from repo-root .env,
-#      exported by /pr-check). AUTHORITATIVE when set: the panel
-#      derives its tier filter from it directly, so an agent running /pr-check
-#      can no longer scope the panel to free-only by hand-setting a tier. Mapping:
-#      `thorough`→`free,thorough`; any other value (`paid`, `free,paid`, `free`)
-#      passes through verbatim. `none` (claude-only) is handled UPSTREAM by the
-#      /pr-check runbook, which skips the panel entirely — if it ever reaches here
-#      it falls through to the CRITIC_PANEL_TIERS/default path (visible free run).
-#      CRITIC_PANEL_TIERS — comma-separated tier names to include (default: free).
-#      The low-level override, honored ONLY when CR_PROFILE is unset (direct/
-#      advanced use + tests). CR_PROFILE wins when both are set.
-#      CRITIC_TIMEOUT_SECS — per-member wall-clock timeout in seconds (default 240;
-#          raised from 150 after both the paid codex critic AND the free
-#          qwenor anchor were observed timing out at exactly 150s and contributing
-#          nothing — 150 clipped their occasional slow reasoning. 240 gives headroom
-#          while still bounding a genuinely hung provider. Lower it for a faster gate.
-#          Requires GNU coreutils 'timeout'; gracefully degrades without it.
-#          A registry row's OPTIONAL "timeout_secs" overrides this
-#          shared default for that ONE member only — e.g. the glm row needs more
-#          headroom than codex on a large diff. Invalid/absent -> this default.
-#      CRITIC_PARALLEL — set to 1 to run critics concurrently (default 0 = sequential).
-#          Output is byte-identical to sequential: results merged in registry order.
+# scripts/cr/critic-panel.sh — runs the critic panel over a unified diff (stdin or --worktree <path>) and adds its rows to the CR ledger.
+# Stdout = merged findings block. Stderr = panel-availability lines. Exit 0 = >=1 responded; 1 = all failed (caller -> claude-only);
+# 2 = usage error or mktemp temp-file failure (stderr says which); 3 to 9 and all options: usage() below.
 set -uo pipefail
 
 printf 'critic-panel.sh: START pid=%s (liveness beacon)\n' "$$" >&2
@@ -1469,13 +1427,14 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         _fm_default="$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$REVIEW_ROOT")" || _fm_default=""
         _fm_state="$(cd "$REVIEW_ROOT" && FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_KEY="$_fm_key" FM_DEFAULT="$_fm_default" \
             FM_TIP="$REVIEW_HEAD" FM_BRANCH="$REVIEW_BRANCH" FM_LEDGER="$PANEL_LEDGER" \
-            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" node -e '
+            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
           const fs = require("fs"), e = process.env;
           try {
             const mf = require(e.FM_LIB);
-            let txt = "";
-            try { txt = fs.readFileSync(e.FM_LEDGER, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
-            const rows = txt.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+            let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+            try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+            try { lines = pick(e.FM_LEDGER, { values: [e.FM_BRANCH] }); } catch (err) { if (err.code !== "ENOENT") throw err; }
+            const rows = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } });
             const cut = mf.mode({ key: e.FM_KEY.slice(0, -1), defaultBranch: e.FM_DEFAULT, tip: e.FM_TIP, branch: e.FM_BRANCH, rows });
             if (cut.mode === "legacy") { console.log("legacy"); process.exit(0); }
             if (cut.mode !== "family") { console.log("refuse\t" + cut.reason); process.exit(0); }
@@ -1496,7 +1455,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                 fi
                 _pair_resolve_anchor
                 _fm_plan="$(FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_REG="$REG" FM_SLOT="$_fm_slot" FM_LEDGER="$PANEL_LEDGER" \
-                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
+                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
                   const fs = require("fs"), e = process.env, mf = require(e.FM_LIB);
                   const pairOnly = new Set();
                   try {
@@ -1512,7 +1471,9 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                   const slugs = slot.map((s) => s[0]);
                   let sticky = "";
                   try {
-                    for (const l of fs.readFileSync(e.FM_LEDGER, "utf8").split("\n")) {
+                    let pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+                    try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+                    for (const l of pick(e.FM_LEDGER, { values: [e.FM_BRANCH] })) {
                       let r; try { r = JSON.parse(l); } catch { continue; }
                       if (r && r.branch === e.FM_BRANCH && mf.accepted(r, fams, slugs)) sticky = r.model;
                     }

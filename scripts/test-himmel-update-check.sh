@@ -38,7 +38,7 @@ export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
-export CLAUDE_BIN="$TMP/suite-no-claude" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/suite-no-claude"
+export CLAUDE_BIN="$TMP/not-installed" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
 REAL_NPM="$(command -v npm 2>/dev/null || true)"
 if [ -n "$REAL_NPM" ]; then
