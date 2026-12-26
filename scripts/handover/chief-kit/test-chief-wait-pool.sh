@@ -107,7 +107,7 @@ arm() { looks "$3" bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null; rc=$?
 ticks() { if [ -f "$STUB/ticks" ]; then wc -l < "$STUB/ticks" | tr -d ' '; else echo 0; fi; }
 count_looks() {
     begun=0
-    [ ! -f "$1" ] || while read -r _; do begun=$((begun + 1)); done < "$1"
+    [ ! -f "$log" ] || while read -r _; do begun=$((begun + 1)); done < "$log"
 }
 descendants() { local p; for p in $(pgrep -P "$1"); do printf '%s ' "$p"; descendants "$p"; done; }
 looks() {
@@ -117,16 +117,16 @@ looks() {
         [ "$prev" != "$WAIT" ] || log="$word.wait.ticklog"
         prev="$word"
     done
-    count_looks "$log"; before=$begun
+    count_looks; before=$begun
     "$@" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
-        count_looks "$log"
+        count_looks
         if [ "$i" -ge "$least" ] && [ "$((begun - before))" -gt 3 ]; then end=124; break; fi
         if [ "$((SECONDS - t0))" -ge 120 ]; then end=98; break; fi
         sleep 0.1; i=$((i + 1))
     done
-    count_looks "$log"
+    count_looks
     waited_s=$((SECONDS - t0))
     printf ' [the last wait took %s s, the waiter began %s looks]' "$waited_s" "$((begun - before))" > "$WORK/waited"
     if [ "$end" -eq 0 ]; then wait "$pid"; return "$?"; fi
@@ -143,7 +143,7 @@ looks() {
         kill -KILL "$pid" $tree 2>/dev/null; end=99
     fi
     wait "$pid" 2>/dev/null; got=$?
-    [ "$got" -ge 128 ] || end=$got
+    [ "$end" -ne 124 ] || [ "$got" -ge 128 ] || end=$got
     return "$end"
 }
 arm_quiet() { arm "$1" "$2" 0; }
@@ -371,9 +371,10 @@ EOF
 
     I="$(new_inbox poolreturn)"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret1.out" 2>/dev/null; setup_rc=$?
+    setup_sig="$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
     : > "$STUB/dispositions"
     looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret2.out" 2>/dev/null; digest_rc=$?
-    check '(8197) a resolved pool clears the digest signature' '124:124:no' "$setup_rc:$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
+    check '(8197) a resolved pool clears the digest signature' '124:yes:124:no' "$setup_rc:$setup_sig:$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a returning unresolved set at capacity=ok is queued again, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolret3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
