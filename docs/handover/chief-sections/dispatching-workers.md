@@ -18,6 +18,16 @@ operator confirmation in-window, even with a valid RETASK token. Do not use
 repeated inbox revisions as a workaround; see
 [`../internals/retask-channel.md`](../../internals/retask-channel.md).
 
+**Addresses.** Take a thread's address from the current list of threads
+(T3's tool `t3_thread_list`), never from an older brief. A message to an
+archived or dormant thread, or to one of an earlier epoch, is refused and the
+refusal names the thread to write to; add a line `REASON: <why>` only if you
+really mean the old one
+([rules](../../internals/enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices)).
+A quiet thread is not given up: whoever finds one reads why it stopped, and its
+unfinished work is recovered. A short one is woken with a reason; a long one, or
+one of another account, is replaced by a fresh thread with a state file.
+
 When drafting the brief's **Ship:** item, spell the attestation trailers'
 grammar rather than paraphrasing it: the token is the FIRST word after the
 colon: `Platforms tested: <os>`, `Security reviewed: manual — <what you

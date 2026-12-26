@@ -82,6 +82,52 @@ record_refusal() {
     ) >/dev/null 2>&1 || true
 }
 
+record_old_send() {
+    (
+        umask 077
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
+        { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0
+        cap() { printf '%s' "$(redact "$1")" | tr '\n\r' '  ' | cut -c1-200; }
+        mkdir -p "$(dirname "$REFUSALS")" || exit 0
+        [ ! -e "$REFUSALS" ] || [ -f "$REFUSALS" ] || exit 0
+        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown) # swallow-ok: the host is a label, unknown stands in
+        jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$host" \
+            --arg rule "$1" --arg answer "$2" --arg title "$(cap "$3")" --arg reason "$(cap "$4")" \
+            '{v:1, ts:$ts, host:$host, source:"guard-t3-thread-tools", kind:"old-thread", guard:"guard-t3-thread-tools", rule:$rule, answer:$answer, title:$title, reason:$reason}' >>"$REFUSALS"
+    ) >/dev/null 2>&1 || true
+}
+
+old_send=""
+judge_old_send() {
+    local rule title reason say
+    case "$old_send" in '{"rule": "'*) ;; *) return 0 ;; esac
+    rule="${old_send#*: \"}"
+    rule="old-thread-${rule%%\"*}"
+    title=$(jq -r '.title' <<<"$old_send" 2>/dev/null) || title="" # swallow-ok: a title that cannot be read is an empty field
+    reason=$(jq -r '.reason // ""' <<<"$old_send" 2>/dev/null) || reason="" # swallow-ok: no readable reason counts as none
+    if [ -n "$reason" ]; then
+        record_old_send "$rule" passed "$title" "$reason"
+        return 0
+    fi
+    if [ "${T3_THREAD_TOOLS_OK:-0}" = "1" ]; then
+        echo "guard-t3-thread-tools: override: allowed $tool (rule $rule) (T3_THREAD_TOOLS_OK=1)" >&2
+        return 0
+    fi
+    say=$(jq -er '
+        def span: if . < 120 then "\(.) minutes" elif . < 2880 then "\(. / 60 | floor) hours" else "\(. / 1440 | floor) days" end;
+        (.title[0:120] | tojson) as $t
+        | (if .to then "Write to \(.to.title[0:120] | tojson), \(.to.id). " else "" end) as $to
+        | "Not sent: "
+          + if .rule == "queue-full" then "\($t) has \(.waiting) waiting messages already. Send it with mode \"steer\", then it is read in the turn that runs now. "
+            elif .rule == "archived" then "\($t) is archived. " + (if .now == null then "Who holds the role can\u0027t be told. " else $to end)
+            elif .rule == "epoch" then "\($t) belongs to epoch \(.epoch), and it is epoch \(.now) now. " + $to
+            else "\($t) has been silent for \(.silent_minutes | span) and holds no role. " + $to end
+          + "If you mean this thread, add a line \"REASON: <why>\" to the message."' <<<"$old_send" 2>/dev/null) || return 0
+    record_old_send "$rule" refused "$title" ""
+    printf 'BLOCKED: guard-t3-thread-tools refused %s (rule %s).\n%s\n' "$tool" "$rule" "$say" >&2
+    exit 2
+}
+
 refuse() {
     if [ "${T3_THREAD_TOOLS_OK:-0}" = "1" ]; then
         echo "guard-t3-thread-tools: override: allowed $1 (T3_THREAD_TOOLS_OK=1)" >&2
@@ -401,10 +447,18 @@ if [ "$needs_lib" = 1 ]; then
     if [ -n "$thread_ids" ]; then
         while IFS=$'\t' read -r tkind tval; do
             [ -n "$tkind" ] || continue
-            verdict=uncertain tinst=""
+            verdict=uncertain tinst="" found=""
             if [ "$tkind" = s ]; then
                 tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
-                if t3m_id_wellformed "$tid" && tinst=$(t3m_thread_instance "$tid"); then
+                case "$t3_tool" in
+                    t3_thread_send | t3_thread_send_attachments)
+                        if found=$(t3m_send_lookup "$tid" <<<"$input"); then
+                            tinst="${found%%$'\n'*}"
+                            case "$found" in *$'\n'*) old_send="${found#*$'\n'}" ;; esac
+                        fi ;;
+                    *) tinst=$(t3m_thread_instance "$tid") || tinst="" ;;
+                esac
+                if [ -n "$tinst" ]; then
                     t3m_instance_is_maintainer "$tinst"; vr=$?
                     case "$vr" in 0) verdict=maintainer ;; 1) verdict=pass ;; esac
                 fi
@@ -447,7 +501,7 @@ if [ "$needs_lib" = 1 ]; then
     fi
 fi
 
-[ -n "$findings" ] || exit 0
+[ -n "$findings" ] || { judge_old_send; exit 0; }
 
 narrow="" narrow_err="" bypass='{}' settings_err="" drivers='{}' harnesses='[]' harness_err=""
 case "$findings" in
@@ -658,4 +712,5 @@ if [ -n "$bad_titles" ]; then
 ${bad_titles}A T3 thread is named as a chief (a -chief or -console suffix) only by the operator in the T3 UI,
 because the chief guards trust that name as the session's identity. Pick a title without that suffix." chief-title "" "$bad_title_vals"
 fi
+judge_old_send
 exit 0
