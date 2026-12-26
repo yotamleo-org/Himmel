@@ -39,7 +39,7 @@ step() {
     bash scripts/handover/chief-kit/chief-duty-sweep.sh --doc "$chief" --workers-from "$w/fleet.json" --bucket "$w/bucket" > "$w/out" 2> "$w/err"
     line="$(grep '^DUTY go-owed 101@' "$w/out" | sed "s#[^ ]*/scripts/handover/chief-kit/##g; s#$w#W#g")"
     echo "document says [$1]"
-    echo "  $line"
+    printf '  %s\n' "$line" | sed "s#W/bucket/$KP-9100-N1\.md#DOC#g; s#[^ ]*/scripts/handover/chief-kit#KIT#g"
     shift
     for want in "$@"; do
         case "$line" in *"$want"*) ;; *) echo "  missing: $want"; bad="$bad missing" ;; esac
