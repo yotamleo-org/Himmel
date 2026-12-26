@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# scripts/cr/critic-panel.sh — run the free-cloud critic panel over a diff.
-# Reads a unified diff on stdin, or computes main...HEAD itself with
-# --worktree <path>, then runs each registry critic in the CRITIC_PANEL_TIERS set
+# scripts/cr/critic-panel.sh — runs the critic panel over a unified diff (stdin or --worktree <path>) and adds its rows to the CR ledger.
+# Stdout = merged findings block. Stderr = panel-availability lines. Exit 0 = >=1 responded; 1 = all failed (caller -> claude-only);
+# 2 = usage error or mktemp temp-file failure (stderr says which); 3 to 9 and all options: usage() below.
 set -uo pipefail
 
 printf 'critic-panel.sh: START pid=%s (liveness beacon)\n' "$$" >&2
