@@ -75,14 +75,18 @@ import importlib.util, pathlib, sys
 spec = importlib.util.spec_from_file_location('pe', sys.argv[1])
 pe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pe)
-orig = pe.read_lines
+orig_open = pe.os.open
 r0 = pathlib.Path(sys.argv[3] + '.wait.r0')
-def hooked(doc, bound):
-    with open(r0, 'a') as f:
-        f.write('LATE MERGED 888\n')
-    return orig(doc, bound)
-pe.read_lines = hooked
+injected = [False]
+def hooked_open(p, flags, *a, **kw):
+    if pathlib.Path(p) == r0 and not injected[0]:
+        injected[0] = True
+        with open(r0, 'a') as f:
+            f.write('LATE MERGED 888\n')
+    return orig_open(p, flags, *a, **kw)
+pe.os.open = hooked_open
 pe.candidates(sys.argv[2], sys.argv[3], '')
+assert injected[0], 'hook did not run'
 PY
 check 'concurrent .wait.r0 append: exits 0' 0 "$conc_rc"
 check 'concurrent .wait.r0 append: post-snapshot relay ack survives' '1' "$(grep -cx 'LATE MERGED 888' "$tmp/concurrent.wait.r0")"

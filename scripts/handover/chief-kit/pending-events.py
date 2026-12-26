@@ -171,7 +171,9 @@ def merge_handled(path, entries):
             payload = ''.join(f'{line}\n' for line in added).encode()
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
             try:
-                os.write(fd, payload)
+                written = os.write(fd, payload)
+                if written != len(payload):
+                    raise OSError(f'short write to {path}: {written} of {len(payload)} bytes')
             finally:
                 os.close(fd)
         finally:
