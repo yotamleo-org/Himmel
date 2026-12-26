@@ -137,13 +137,20 @@ function stopRows(root) {
   const dir = path.join(home(), '.himmel', 'state', 'cp');
   let stops = [];
   try {
-    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.')).sort();
+    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.') && name !== 'off.line-pass').sort();
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
+  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'chief-kit', 'stop.sh'))}`;
   for (const name of stops) {
     const file = path.join(dir, name);
-    rows.push(listed(`merge-stop:${name.slice(4)}`, 'off', file, `rm ${quote(file)}`, fileState(file)?.since));
+    const stop = fileState(file);
+    const scope = /^off\.(?:(merge)|pr-(\d+))$/.exec(name);
+    const tracked = scope && stop?.text.startsWith('stop.sh v1\n');
+    const back = tracked ? `${tool} off ${scope[1] || `pr ${scope[2]}`}` : `rm ${quote(file)}`;
+    const row = listed(`merge-stop:${name.slice(4)}`, 'off', file, back, stop?.since);
+    if (tracked) row.reason = 'set with stop.sh; its status verb says by whom and why';
+    rows.push(row);
   }
   if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.merge'))}`));
   return rows;

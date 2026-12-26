@@ -183,6 +183,16 @@ done
 check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
+STOP="$HERE/../../handover/chief-kit/stop.sh"
+T3_THREAD_ID=other-chief bash "$STOP" pr 8 "made-up reason" >/dev/null
+check "a stop set with stop.sh is listed" is merge-stop:pr-8 state off
+BACK="$(json_get merge-stop:pr-8 back)"
+check "its way back is stop.sh, not rm" has "$BACK" "stop.sh' off pr 8"
+T3_THREAD_ID='' bash -c "$BACK" >/dev/null 2>&1
+check "pasted by somebody else it lifts nothing" [ -e "$HOME/.himmel/state/cp/off.pr-8" ]
+: > "$HOME/.himmel/state/cp/off.line-pass"
+check "the line pass switch is no merge stop" is merge-stop:line-pass state '<none>'
+check "the line pass switch has its own row" is line-pass state off
 
 export HOME="$W/home with space"
 mkdir -p "$HOME/.himmel/state/cp"

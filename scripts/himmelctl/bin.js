@@ -213,7 +213,7 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
-  switches [--json]       every on/off switch: state, since, reason, owner, where it
+  switches [--json]       the on/off switches: state, since, reason, owner, where it
                           lives and the way back. 'switches off <id> --reason
                           <text>' and 'switches on <id> [--yes]' flip existing
                           cron jobs and the code map pause markers only;
