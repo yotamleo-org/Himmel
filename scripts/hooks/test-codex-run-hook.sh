@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Unit test for .codex/run-hook.sh + .codex/codex-hook-adapter.sh — the Codex
-# hook wrapper + decision adapter. Tests the UNIX (bash) branch of
-# the Unix wrapper.
-#
-# Sets up an ISOLATED temp tree (<T>/.codex/{run-hook.sh,codex-hook-adapter.sh}
-# + <T>/scripts/hooks/...) so the test proves the wrapper derives the repo root
-# from its OWN location, independent of the real repo.
+# Promise: Codex checks receive the project and input for this call and return the right decision.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -201,7 +195,7 @@ mk_member() {
   local f="$T/scripts/hooks/$1"; shift
   {
     printf 'cat >/dev/null\n'
-    # shellcheck disable=SC2016  # $CHAIN_LOG is expanded when the FIXTURE runs,
+    # shellcheck disable=SC2016
     printf 'printf %%s%%s "%s" " " >> "$CHAIN_LOG"\n' "${f##*/}"
     printf '%s\n' "$@"
   } > "$f"
