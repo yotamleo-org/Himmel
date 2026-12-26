@@ -82,11 +82,21 @@ for f in .claude/settings.json .codex/hooks.json .agents/hooks.json scripts/lib/
   marketplace/plugins/himmel-ops/hooks/hooks.json marketplace/plugins/himmel-guard/hooks/hooks.json; do
   cp "$ROOT/$f" "$TMP/hand/$f" || exit 1
 done
-out=$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")
-case "$out" in
-  *FAIL*) echo "FAIL the copied hand tables do not reproduce parity"; fails=$((fails + 1)) ;;
-  *) echo "ok   the copied hand tables reproduce parity" ;;
-esac
+accepted() {
+  local name=$1 out
+  out=$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")
+  case "$out" in
+    *FAIL*) ;;
+    *"ok   registry positions equal"*) echo "ok   $name"; return ;;
+  esac
+  echo "FAIL $name: $out"
+  fails=$((fails + 1))
+}
+accepted "the copied hand tables reproduce parity"
+node "$ROOT/scripts/himmel/go-phase.mjs" --list "$ROOT/scripts/himmel/phase/live" --index-dir "$TMP/index" \
+  --hooks-out "$TMP/hooks.json" --table-out "$TMP/hand/.claude/settings.json" || exit 1
+grep -q 'phase-entry\.sh' "$TMP/hand/.claude/settings.json" || exit 1
+accepted "a table with entries behind the phase launcher reproduces parity"
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 
