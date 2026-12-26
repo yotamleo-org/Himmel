@@ -61,6 +61,8 @@ LOAD_DEFER_MAX_SECS=1800
 LOCK_ALERT_SECS=1800
 SKIP_ALERT_COUNT=12
 FLOW_TASK="HIMMEL-PostMergeRefresh"
+STALE_SECS=7200
+FETCH_SECS=1800
 
 PMR_STATE="${PMR_STATE:-$HOME/.himmel/state/post-merge-refresh}"
 PMR_ALERT="${PMR_ALERT:-$HERE/cadence-alert.sh}"
@@ -69,6 +71,9 @@ PMR_LAG="${PMR_LAG:-$HERE/keyword-lag.py}"
 PMR_REINDEX_LOCK="${PMR_REINDEX_LOCK:-$HOME/.claude/qmd-cadence/qmd-reindex.log.lock}"
 PMR_REINDEX="${PMR_REINDEX:-$HERE/qmd-reindex.sh}"
 PMR_LOG="${PMR_LOG:-$HOME/.claude/graphmap-cadence/post-merge-refresh.log}"
+PMR_GRAPH_CADENCE="${PMR_GRAPH_CADENCE:-$HERE/../graphify/graph-cadence.sh}"
+PMR_GRAPH_STATUS="${PMR_GRAPH_STATUS:-$HERE/../graphify/graph-data-status.sh}"
+PMR_PEER_HOOK="${PMR_PEER_HOOK:-$HOME/.himmel/graph-published}"
 if [ -z "${PMR_PRIMARY:-}" ]; then
     _common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _common=""
     PMR_PRIMARY="${_common%/.git}"
@@ -270,13 +275,15 @@ pmr_cap_init() {
     CAP=(systemd-run --user --scope --quiet -p MemoryMax=4G -p CPUQuota=150%)
 }
 
-run_keyword() {
-    local args=(--update-collection himmel)
+run_reindex() {
+    local args=("$@")
     [ -z "${PMR_QMD:-}" ] || args=(--qmd-bin "$PMR_QMD" "${args[@]}")
     pmr_bounded "$REFRESH_DEADLINE_SECS" env QMD_SQLITE_BUSY_TIMEOUT=30000 \
         QMD_REINDEX_EMBED_MAX_SECS=$((REFRESH_DEADLINE_SECS - 60)) \
         "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_REINDEX" "${args[@]}"
 }
+
+run_keyword() { run_reindex --update-collection himmel; }
 
 run_graph() {
     "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_AST" "$PMR_PRIMARY"
@@ -301,6 +308,14 @@ wait_gate_holds() {
         if [ -n "$floor" ] && [ "$now" -lt $((floor + 1800)) ]; then log "$half hold=slow-floor since=$floor"; return 0; fi
     fi
     return 1
+}
+
+pmr_backoff() {
+    PMR_FAILS=$(st_get "$1.fails"); PMR_FAILS=$(( ${PMR_FAILS:-0} + 1 ))
+    st_put "$1.fails" "$PMR_FAILS"
+    PMR_DELAY=3600
+    if [ "$PMR_FAILS" -le 4 ]; then PMR_DELAY=$((300 << (PMR_FAILS - 1))); fi
+    st_put "$1.retry" $(($2 + PMR_DELAY))
 }
 
 pmr_half() {
@@ -428,19 +443,191 @@ pmr_half_step() {
     if { [ "$half" = keyword ] && qmd_output_is_busy "$out"; }; then pmr_skip "$half" db-busy; return 0; fi
     if [ "$half" = graph ] && [ "$rc" = 4 ]; then pmr_skip "$half" promote-lock; return 0; fi
 
-    local fails delay
-    fails=$(st_get "$half.fails"); fails=$(( ${fails:-0} + 1 ))
-    st_put "$half.fails" "$fails"
     st_rm "$half.skips"
-    delay=3600
-    if [ "$fails" -le 4 ]; then delay=$((300 << (fails - 1))); fi
-    st_put "$half.retry" $((end + delay))
+    pmr_backoff "$half" "$end"
     flow_rows "$flow" "$start" "$end" "$rc" "$w" "$main"
-    log "$half fail rc=$rc from=$w to=$main failures=$fails retry_in=${delay}s"
-    if [ "$fails" -ge 3 ]; then
-        alert_fail "$half" "repeated failed refreshes" "$fails failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
+    log "$half fail rc=$rc from=$w to=$main failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
+    if [ "$PMR_FAILS" -ge 3 ]; then
+        alert_fail "$half" "repeated failed refreshes" "$PMR_FAILS failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
     fi
     return 0
+}
+
+pmr_armed() {
+    if [ -z "${PMR_CRON_ROWS+x}" ]; then PMR_CRON_ROWS=$(${PMR_CRONTAB:-crontab -l} 2>/dev/null || true); fi
+    grep -qE "^[[:space:]]*[^#[:space:]].*# $1([[:space:]]|\$)" <<<"$PMR_CRON_ROWS"
+}
+
+pmr_step_begin() {
+    local retry
+    retry=$(st_get "$1.retry")
+    if [ -n "$retry" ] && [ "$(pmr_now)" -lt "$retry" ]; then log "$1 hold=backoff until=$retry"; return 1; fi
+    command -v flock >/dev/null 2>&1 || return 0
+    exec 8>"$PMR_STATE/$1.flock"
+    flock -n 8 && return 0 # prim-ok: held on fd 8 for the whole step; with_lock cannot hold it across the caller
+    exec 8>&-
+    log "$1 skip=live-lock"
+    return 1
+}
+
+pmr_step_end() {
+    local step="$1" rc="$2" cause="$3"
+    exec 8>&-
+    if [ "$rc" = 0 ]; then
+        st_rm "$step.fails"; st_rm "$step.retry"
+        alert_clear "post-merge-$step"
+        log "$step ok"
+        return 0
+    fi
+    pmr_backoff "$step" "$(pmr_now)"
+    log "$step fail rc=$rc failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
+    [ "$PMR_FAILS" -lt 3 ] || alert_fail "$step" "repeated failures" "$cause" "read $PMR_LOG"
+}
+
+pmr_tip() { git -C "$PMR_PRIMARY" rev-parse --verify -q refs/remotes/origin/graph-data || true; }
+
+pmr_publish() {
+    local g out rc status
+    pmr_armed HIMMEL-GraphPublish-Himmel || return 0
+    g=$(st_get graphify_head_sha)
+    [ -n "$g" ] || return 0
+    [ "$(st_get publish.done)" != "$g $(pmr_tip)" ] || return 0
+    pmr_step_begin publish || return 0
+    out=$(pmr_bounded "$REFRESH_DEADLINE_SECS" env GRAPH_CADENCE_LEDGER_ROOT="$PMR_STATE" \
+        "${LOWPRIO[@]}" bash "$PMR_GRAPH_CADENCE" --flow-name post-merge-publish 2>&1 8>&-)
+    rc=$?
+    printf '%s\n' "$out" | sed 's/^/post-merge-refresh: publish | /'
+    if [ "$rc" = 0 ]; then
+        case "$out" in
+            *'publish-graph-channel: published graph-data '* | *'publish-graph-channel: graph-data unchanged at '*) ;;
+            *'was NOT published'*)
+                exec 8>&-
+                log "publish skip=promote-lock"
+                return 0 ;;
+            *)
+                status=$(bash "$PMR_GRAPH_STATUS" --repo "$PMR_PRIMARY" --out "$PMR_PRIMARY/graphify-out" 2>&1) || rc=$?
+                log "publish nothing sent: $status" ;;
+        esac
+    fi
+    [ "$rc" != 0 ] || st_put publish.done "$g $(pmr_tip)"
+    pmr_step_end publish "$rc" "the graph of $g could not be published to graph-data"
+}
+
+pmr_peer() {
+    local pub tip bac out rc
+    [ -x "$PMR_PEER_HOOK" ] || return 0
+    pub=$(st_get publish.done)
+    tip="${pub##* }"
+    [ -n "$tip" ] || return 0
+    [ "$(st_get peer.done)" != "$pub" ] || return 0
+    pmr_step_begin peer || return 0
+    bac=$(git -C "$PMR_PRIMARY" show "$tip:built_at_commit" 2>/dev/null | head -n 1)
+    out=$(pmr_bounded "$REFRESH_DEADLINE_SECS" "$PMR_PEER_HOOK" "$bac" 2>&1 8>&-)
+    rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/post-merge-refresh: peer | /'
+    [ "$rc" != 0 ] || st_put peer.done "$pub"
+    pmr_step_end peer "$rc" "$PMR_PEER_HOOK could not give the other computer the graph built at $bac"
+}
+
+pmr_page_dirs() {
+    awk '/^  [^ #].*:[ \t]*$/ { n = $1; sub(/:$/, "", n) }
+        /^    path:/ && (n == "luna" || n ~ /^jira-/) { sub(/^    path:[ \t]*/, ""); gsub(/["\047]/, ""); print }' \
+        "${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml" 2>/dev/null
+}
+
+pmr_pages_newer() {
+    local d
+    while IFS= read -r d; do
+        [ -z "$(find "$d" -name '.?*' -prune -o \( -type d -o -name '*.md' \) -newer "$1" -print 2>/dev/null | head -n 1)" ] || return 0
+    done < <(pmr_page_dirs)
+    return 1
+}
+
+pmr_pages() {
+    local marker="$PMR_STATE/pages.ok" stamp out rc
+    [ "$HALVES" = both ] || return 0
+    pmr_armed HIMMEL-Qmd-Reindex || return 0
+    stamp="$(dirname "$(pmr_index)")/refresh-stamp"
+    if [ -e "$stamp" ] && { [ ! -e "$marker" ] || [ "$stamp" -nt "$marker" ]; }; then touch -r "$stamp" "$marker"; fi
+    if [ -e "$marker" ]; then pmr_pages_newer "$marker" || return 0; fi
+    if reindex_lock_is_live; then log "pages skip=reindex-lock"; return 0; fi
+    if [ -n "$(index_writer_pid)" ]; then log "pages skip=writer-lock"; return 0; fi
+    if load_is_high; then log "pages skip=load"; return 0; fi
+    pmr_step_begin pages || return 0
+    mkdir -p "$(dirname "$PMR_REINDEX_LOCK")"
+    if ! lock_acquire "$PMR_REINDEX_LOCK" "$(pmr_now)"; then exec 8>&-; log "pages skip=reindex-lock"; return 0; fi
+    : > "$marker.new"
+    pmr_cap_init
+    out=$(run_reindex --no-cleanup 2>&1 8>&-)
+    rc=$?
+    lock_release
+    [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/post-merge-refresh: pages | /'
+    case "$rc" in
+        9 | 75) exec 8>&-; rm -f "$marker.new"; log "pages skip=busy"; return 0 ;;
+        0)
+            [ ! -e "$stamp" ] || touch -r "$marker.new" "$stamp"
+            mv -f "$marker.new" "$marker" ;;
+        *)
+            if [ -e "$marker" ]; then rm -f "$marker.new"; else mv -f "$marker.new" "$marker"; fi ;;
+    esac
+    pmr_step_end pages "$rc" "changed Luna or Jira pages could not be taken into the search index"
+}
+
+pmr_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; } # gnu-ok: the BSD form follows
+
+pmr_behind() {
+    local first
+    [ -n "$1" ] || return 1
+    first=$(git -C "$PMR_PRIMARY" log --first-parent --format=%ct "$1..$PMR_UPSTREAM" 2>/dev/null | tail -n 1)
+    [ -n "$first" ] && [ $(($(pmr_now) - first)) -gt "$STALE_SECS" ]
+}
+
+pmr_aged() { [ -e "$1" ] && [ $(($(pmr_now) - $(pmr_mtime "$1"))) -gt "$STALE_SECS" ]; }
+
+pmr_stale() {
+    local what="$1" stale="$2" cause="$3"
+    if [ "$stale" = 1 ]; then
+        log "stale $what: $cause"
+        alert_fail "stale-$what" "older than 2 hours" "$cause" "read $PMR_LOG"
+    else
+        alert_clear "post-merge-stale-$what"
+    fi
+}
+
+pmr_watch() {
+    local now last stale w d
+    now=$(pmr_now)
+    last=$(st_get watch.fetch)
+    if [ $((now - ${last:-0})) -ge "$FETCH_SECS" ]; then
+        st_put watch.fetch "$now"
+        pmr_bounded 60 env GIT_TERMINAL_PROMPT=0 git -C "$PMR_PRIMARY" fetch --quiet origin main >/dev/null 2>&1 || true
+    fi
+    PMR_UPSTREAM=refs/remotes/origin/main
+    git -C "$PMR_PRIMARY" rev-parse --verify -q "$PMR_UPSTREAM" >/dev/null || PMR_UPSTREAM=refs/heads/main
+
+    stale=0; if pmr_behind "$(st_get graphify_head_sha)"; then stale=1; fi
+    pmr_stale graph "$stale" "a merge is more than 2 hours old and this computer's code graph does not have it"
+    if pmr_armed HIMMEL-GraphPublish-Himmel; then
+        w=$(st_get publish.done)
+        stale=0; if pmr_behind "${w%% *}"; then stale=1; fi
+        pmr_stale published "$stale" "a merge is more than 2 hours old and the published graph does not have it"
+    fi
+    if [ -x "$PMR_PEER_HOOK" ]; then
+        w=$(st_get peer.done)
+        stale=0; if pmr_behind "${w%% *}"; then stale=1; fi
+        pmr_stale peer "$stale" "a merge is more than 2 hours old and the other computer's graph does not have it"
+    fi
+    if pmr_armed HIMMEL-Qmd-Reindex; then
+        stale=0; if pmr_aged "$PMR_STATE/pages.ok" && pmr_pages_newer "$PMR_STATE/pages.ok"; then stale=1; fi
+        pmr_stale search "$stale" "Luna or Jira pages changed and the search index is more than 2 hours old"
+    fi
+    if pmr_armed HIMMEL-JiraMirror; then
+        stale=0
+        while IFS= read -r d; do
+            if pmr_aged "$d/.cursor.json"; then stale=1; fi
+        done < <(pmr_page_dirs)
+        pmr_stale jira "$stale" "the Jira copy has not been synced for more than 2 hours"
+    fi
 }
 
 pmr_sample() {
@@ -461,6 +648,10 @@ mkdir -p "$PMR_STATE" || die "cannot create $PMR_STATE"
 pmr_sample
 SAMPLE_RC=$?
 pmr_half graph
+pmr_publish
+pmr_peer
+pmr_pages
+pmr_watch
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
 alert_clear post-merge-tick
 exit 0

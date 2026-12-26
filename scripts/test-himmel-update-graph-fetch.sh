@@ -286,6 +286,19 @@ check_eq "non-ancestor rc 0" 0 "$UP_RC"
 untouched "non-ancestor" "$ADO"
 check_has "non-ancestor says AST-only" "AST-only" "$UP_OUT"
 
+echo "fetch: a graph built on main ahead of a checkout that was not pulled installs"
+BARE3="$TMP/origin3.git"
+git clone --quiet --bare "$BARE" "$BARE3"
+make_adopter "$ADO" "$BARE3" || exit 1
+AHEAD_SHA="$(gitq -C "$BARE3" commit-tree "$(git -C "$BARE3" rev-parse 'main^{tree}')" -p "$(git -C "$BARE3" rev-parse main)" -m "chore: merged after the last pull")"
+git -C "$BARE3" update-ref refs/heads/main "$AHEAD_SHA"
+make_src "$SRC" "$AHEAD_SHA"
+BARE="$BARE3" run_publish "$SRC"
+check_eq "ahead fixture published" 0 "$PUB_RC"
+run_update "$ADO" --only graph
+check_eq "a graph one merge ahead of HEAD installs" "$AHEAD_SHA" "$(cat "$ADO/graphify-out/.graphify_published" 2>/dev/null)"
+check_has "the status row says it is ahead" "1 ahead of HEAD" "$(grep -E '^    graph ' <<< "$UP_OUT")"
+
 echo "fetch: a missing graph-data branch falls back"
 BARE2="$TMP/origin2.git"
 git clone --quiet --bare "$BARE" "$BARE2"

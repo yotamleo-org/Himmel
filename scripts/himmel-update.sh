@@ -2689,7 +2689,7 @@ sync_graph() {
     local max="${HIMMEL_UPDATE_GRAPH_MAX_BEHIND:-$GRAPH_MAX_BEHIND}"
     local out="$ROOT/graphify-out" cfg="$HOME/.himmel/config.json"
     local host_re='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
-    local ls_out ls_rc=0 fetched bac gbac behind short stage="" lock f snap seeded
+    local ls_out ls_rc=0 fetched bac gbac short stage="" lock f snap seeded
     local -a snap_paths
     echo "==> graph-data fetch (the published himmel graph)"
     case "$max" in ''|*[!0-9]*) max=$GRAPH_MAX_BEHIND ;; esac
@@ -2737,11 +2737,17 @@ sync_graph() {
     bac=$(git -C "$ROOT" show "$fetched:built_at_commit" 2>/dev/null | head -n 1) || bac=""
     [[ "$bac" =~ ^[0-9a-fA-F]{7,40}$ ]] || { _graph_ast_only "graph-data has no valid built_at_commit"; return 0; }
     short="${bac:0:12}"
-    git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null \
-        || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD"; return 0; }
-    behind=$(git -C "$ROOT" rev-list --count "$bac..HEAD" 2>/dev/null) || behind=""
-    case "$behind" in ''|*[!0-9]*) _graph_ast_only "could not count the commits since $short"; return 0 ;; esac
-    [ "$behind" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $behind commits behind HEAD (limit $max)"; return 0; }
+    local apart rel="behind HEAD" range="$bac..HEAD"
+    if ! git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null; then
+        rel="ahead of HEAD"; range="HEAD..$bac"
+        { git -C "$ROOT" fetch --quiet --no-tags "$remote" refs/heads/main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor "$bac" FETCH_HEAD 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor HEAD "$bac" 2>/dev/null; } \
+            || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD nor a newer commit of $remote main"; return 0; }
+    fi
+    apart=$(git -C "$ROOT" rev-list --count "$range" 2>/dev/null) || apart=""
+    case "$apart" in ''|*[!0-9]*) _graph_ast_only "could not count the commits between HEAD and $short"; return 0 ;; esac
+    [ "$apart" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $apart commits $rel (limit $max)"; return 0; }
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
@@ -2787,8 +2793,8 @@ sync_graph() {
         rm -rf "$snap"
     fi
     if [ "$seeded" -eq 1 ]; then
-        echo "    installed the graph built at $short ($behind commits behind HEAD); the local semantic pass is skipped"
-        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $behind behind; semantic pass skipped"
+        echo "    installed the graph built at $short ($apart commits $rel); the local semantic pass is skipped"
+        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $apart $rel; semantic pass skipped"
     else
         echo "    installed the graph built at $short, but could not mark the semantic pass skipped (semantic-update.sh --seed-manifest failed)" >&2
         STATUS_graph="updated"; DETAIL_graph="installed graph built at $short; semantic pass NOT marked skipped"
