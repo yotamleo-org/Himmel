@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Focused TDD acceptance tests for stable finding fingerprints and durable
-# branch-scoped re-raise dispositions. No critic/API calls.
-# Platform guard: requires Bash (Git Bash on Windows), Git and Node; invoke
-# with bash rather than PowerShell. Verified locally on Linux.
+# Promise: Each panel point keeps its own answer when a commit is reviewed again.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +11,8 @@ ROUND="$HERE/review-round.sh"
 . "$HERE/../lib/fixture-tempdir.sh"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/user" CR_TARGET_PR=1
+mkdir -p "$HOME" || exit 1
 fails=0
 
 pass() { printf 'ok - %s\n' "$1"; }
@@ -853,6 +852,128 @@ assert_has "$(cat "$tmp/ccp.out")" "RE-RAISE (r3 disproved)" \
 assert_eq "$(finding_count_at reraised "$head_r5")" "1" "disproved re-raise remains a durable current-head row"
 assert_eq "$(finding_count_at deferred "$head_d8")" "1" "deferred r8 re-raise remains a durable current-head row"
 assert_eq "$(finding_count_at deferred "$head_d9")" "1" "deferred r9 re-raise remains a durable current-head row"
+
+same_head_round() (
+    local label="$1"
+    shift
+    cd "$repo" || exit 1
+    bash "$ROUND" "$@" --branch "$label" --head "$shared_head"
+)
+
+read_again() {
+    local label="$1" claim="$2" tag="$3"
+    reading="$(same_head_round "$label" start --full)" || { fail "start $tag"; return 1; }
+    run_panel "$reading" "$claim" imp "$tmp/$tag.out" "$tmp/$tag.err"
+    assert_eq "$?" 0 "$tag records the Important point"
+    same_head_round "$label" settle || { fail "settle $tag"; return 1; }
+    read_id="$(finding_id_at "$label" "$shared_head")"
+    assert_has "$(cat "$tmp/$tag.out")" "- [$read_id]: $claim" "$tag prints the stored ID"
+    assert_eq "$(ledger_value "$label" "$shared_head" text)" "- [$read_id]: $claim" "$tag stores the printed point"
+}
+
+checkout_branch reading-a || exit 1
+shared_head="$(advance_head reading)" || exit 1
+set_registry reader || exit 1
+read_again reading-a 'First location [src.txt:1]' reading-first || exit 1
+first_id="$read_id"
+assert_eq "$first_id" reader-1 "the first reading keeps its ordinal"
+git -C "$repo" checkout -q -b reading-b "$shared_head" || exit 1
+second_claim='Second location [src.txt:2]'
+read_again reading-b "$second_claim" reading-second || exit 1
+second_id="$read_id"
+if [ -n "$second_id" ] && [ "$second_id" != "$first_id" ]; then pass "the second branch gets a distinct ID"; else fail "the second branch needs a distinct ID"; fi
+assert_eq "$(finding_count_at reading-b "$shared_head")" 1 "the second branch has one entry"
+run_panel "$reading" "$second_claim" imp "$tmp/replay.out" "$tmp/replay.err"
+assert_eq "$?" 0 "the second reading can be recorded again"
+assert_has "$(cat "$tmp/replay.out")" "- [$second_id]: $second_claim" "the replay prints the same ID"
+assert_eq "$(finding_count_at reading-b "$shared_head")" 1 "the replay adds no finding"
+checkout_branch reading-a || exit 1
+seen="$(same_head_round reading-a promote --check)"
+assert_eq "$?" 3 "the first point still needs an answer"
+assert_has "$seen" "still-open $first_id@" "the first point is shown as open"
+(
+    cd "$repo" || exit 1
+    CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --head "$shared_head" --branch reading-a \
+        --id "$first_id" --set verdict=disproved --set reason_code=wrong --reason 'First location is a heading.'
+) 2>"$tmp/first-answer.err"
+assert_eq "$?" 0 "an answer applies to the first reading"
+seen="$(same_head_round reading-a promote --check)"
+assert_eq "$?" 0 "the first point is answered"
+assert_has "$seen" "skip-terminal $first_id@" "the first answer can be read back"
+run_panel "$reading" 'First location [src.txt:1]' imp "$tmp/answered.out" "$tmp/answered.err"
+assert_eq "$?" 0 "the original reading can be replayed after its answer"
+assert_eq "$(finding_count_at reading-a "$shared_head")" 1 "an answered replay keeps a single entry"
+read_again reading-a 'First location [src.txt:2]' reading-next-line || exit 1
+seen="$(same_head_round reading-a promote --check)"
+assert_eq "$?" 3 "the same wording about another line needs a separate answer"
+assert_has "$seen" "skip-terminal $first_id@" "the answer remains on the original line"
+assert_has "$seen" "still-open $read_id@" "the new line stays open"
+checkout_branch reading-b || exit 1
+seen="$(same_head_round reading-b promote --check)"
+assert_eq "$?" 3 "answering the first point leaves the second open"
+assert_has "$seen" "still-open $second_id@" "the second point is shown as open"
+read_again reading-b 'Another location [src.txt:1]' reading-third || exit 1
+third_id="$read_id"
+assert_eq "$(finding_count_at reading-b "$shared_head")" 2 "a fresh claim also fits on a reused counter"
+seen="$(same_head_round reading-b promote --check)"
+assert_eq "$?" 3 "both points need answers"
+assert_has "$seen" "still-open $second_id@" "the earlier point stays open beside its successor"
+assert_has "$seen" "still-open $third_id@" "the latest point is open too"
+run_panel "$reading" "$second_claim" imp "$tmp/earlier.out" "$tmp/earlier.err"
+assert_eq "$?" 0 "the earlier reading can be replayed out of order"
+assert_has "$(cat "$tmp/earlier.out")" "- [$second_id]: $second_claim" "the earlier ID stays stable"
+assert_eq "$(finding_count_at reading-b "$shared_head")" 2 "the earlier replay adds no finding"
+
+(
+    cd "$repo" || exit 1
+    CR_LEDGER="$ledger" bash "$LEDGER_APPEND" amend --head "$shared_head" --branch reading-b \
+        --id "$second_id" --set verdict=agreed --reason 'Second location is confirmed.'
+) 2>"$tmp/second-answer.err"
+assert_eq "$?" 0 "the second answer uses the ID from the report"
+run_panel "$reading" "$second_claim" imp "$tmp/confirmed.out" "$tmp/confirmed.err"
+assert_eq "$?" 0 "the same point can be recorded again after agreement"
+assert_eq "$(finding_count_at reading-b "$shared_head")" 2 "agreement and replay keep both original entries"
+seen="$(same_head_round reading-b promote --check)"
+assert_eq "$?" 3 "the confirmed point still awaits a change"
+assert_has "$seen" "still-open $third_id@" "the other point is unaffected by confirmation"
+assert_lacks "$seen" "still-open $second_id@${shared_head:0:8} (unadjudicated)" "the replay preserves the answer"
+
+checkout_branch reading-old || exit 1
+shared_head="$(advance_head reading-old)" || exit 1
+printf '{"kind":"finding","head":"%s","branch":"reading-old","finding_id":"reader-1","model":"reader","file":"src.txt","line":1,"severity":"imp","verdict":""}\n' "${shared_head:0:10}" >> "$ledger" || exit 1
+read_again reading-old 'Current location [src.txt:2]' reading-current || exit 1
+assert_eq "$(finding_count_at reading-old "$shared_head")" 1 "the new entry lives beside the abbreviated head"
+seen="$(same_head_round reading-old promote --check)"
+assert_eq "$?" 3 "old and current entries both need answers"
+assert_has "$seen" "still-open reader-1@" "an older row without round or arm stays readable"
+assert_has "$seen" "still-open $read_id@" "the newer row stays readable"
+assert_has "$seen" "2 still-open" "both entries count"
+
+repair="$tmp/repair.jsonl"
+printf '{"kind":"finding","head":"%s","branch":"reading-a","finding_id":"reader-1","model":"reader","file":"src.txt","line":1,"severity":"imp","verdict":""}\n' "$shared_head" > "$repair" || exit 1
+moved="$(git -C "$repo" rev-parse HEAD^)" || exit 1
+(
+    cd "$repo" || exit 1
+    CR_LEDGER="$repair" bash "$LEDGER_APPEND" amend --branch reading-a --head "$shared_head" \
+        --id reader-1 --set "head=$moved" --reason 'First line belongs to the base.'
+) 2>"$tmp/move.err" || exit 1
+cp "$repair" "$tmp/unchanged" || exit 1
+printf '{"branch":"reading-b","id":"reader-1","head":"%s","model":"reader","file":"src.txt","line":2,"severity":"imp","verdict":""}\n' "$shared_head" > "$tmp/new.jsonl" || exit 1
+for shape in single batch; do
+    if [ "$shape" = single ]; then
+        args=(--branch reading-b --id reader-1 --head "$shared_head" --model reader --severity imp --file src.txt --line 2 --verdict '')
+    else
+        args=(--batch-file "$tmp/new.jsonl")
+    fi
+    (
+        cd "$repo" || exit 1
+        CR_LEDGER="$repair" bash "$LEDGER_APPEND" finding "${args[@]}"
+    ) 2>"$tmp/$shape.err"
+    assert_eq "$?" 3 "$shape refuses a different point under an explicit ID"
+    assert_has "$(cat "$tmp/$shape.err")" "amend --head $moved --id reader-1 --branch reading-a" "$shape names the current head and original owner"
+    assert_has "$(cat "$tmp/$shape.err")" "new ID" "$shape explains how to keep a separate point"
+    cmp -s "$repair" "$tmp/unchanged" || fail "$shape changed the existing entry"
+done
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-finding-reraise (%s failures)\n' "$fails" >&2
