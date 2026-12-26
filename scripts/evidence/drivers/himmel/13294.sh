@@ -19,6 +19,8 @@ ln -s "$disk" "$link"
 
 git init -q "$main" || fail "the fixture repository could not be made"
 git -C "$main" -c user.email=fixture -c user.name=fixture -c commit.gpgsign=false commit -q --allow-empty -m x || fail "the fixture commit failed"
+git -C "$main" remote add origin "$main" || fail "the fixture origin could not be added"
+mkdir "$tmp/bin"; printf '#!/bin/sh\necho "[]"\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
 for n in 9001 9002; do
     mkdir "$disk/$project-$n"
     git -C "$main" worktree add -q --detach "$disk/$project-$n/wt" || fail "the fixture worktree could not be added"
@@ -28,7 +30,7 @@ printf '%s/wt/.git\n' "$link/$project-9001" > "$(git -C "$disk/$project-9001/wt"
 git -C "$main" worktree list --porcelain | grep -qxF "worktree $link/$project-9001/wt" || fail "git does not list the fixture worktree through the link"
 find "$disk" -mindepth 1 -exec touch -t 200001010000 {} +
 
-out="$(HOME="$tmp/home" HIMMEL_TMP_ROOT="$link" TMP_REAP_REPO="$main" TMP_REAP_TMP_ROOT="$tmp/empty" TMP_REAP_ARCHIVE_ROOT="$tmp/archive" \
+out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$link" TMP_REAP_REPO="$main" TMP_REAP_TMP_ROOT="$tmp/empty" TMP_REAP_ARCHIVE_ROOT="$tmp/archive" \
     TMP_REAP_STATUS_FILE="$tmp/status.json" TMP_REAP_T3_BIN="$tmp/none" TMP_REAP_CRONTAB="$tmp/none" TMP_REAP_ATQ="$tmp/none" TMP_REAP_AT="$tmp/none" \
     bash "$repo/scripts/tmp-reap.sh" --dry-run 2>&1)" || fail "the dry run did not finish"
 printf '%s\n' "$out" | grep -F "$disk/$project-" | sed "s|$tmp|<tmp>|g"

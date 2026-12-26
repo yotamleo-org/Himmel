@@ -462,5 +462,195 @@ ARM_VAULT="$TMP/gone-vault" arm_old_layout 03:20
 rmdir "$TMP/gone-vault"
 cron_failed_case 'an arm that fails (vault gone)'
 
+HSTAND="$TMP/hermes stand-in"
+HBARE="$TMP/hbare/NousResearch/hermes-agent.git"
+HSRC="$HSTAND/hermes-agent"
+HLOG="$TMP/hermes-program.log"
+ENVLOG="$TMP/env-migrator.log"
+mkdir -p "$HBARE" "$HSTAND" "$TMP/stubs"
+git init -q --bare "$HBARE"
+git clone -q "$HBARE" "$TMP/hseed" 2>/dev/null
+git -C "$TMP/hseed" config user.email "test@test.test"
+git -C "$TMP/hseed" config user.name "Test"
+hseed_commit() {
+    printf '%s\n' "$1" > "$TMP/hseed/f.txt"
+    git -C "$TMP/hseed" add f.txt
+    git -C "$TMP/hseed" commit -q -m "$1"
+    git -C "$TMP/hseed" push -q origin HEAD:main
+}
+hseed_commit v1
+git -C "$HBARE" symbolic-ref HEAD refs/heads/main
+git clone -q "$HBARE" "$HSRC"
+git -C "$HSRC" config user.email "test@test.test"
+git -C "$HSRC" config user.name "Test"
+mkdir -p "$HSRC/.hermes/bin"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' "$HLOG" > "$HSRC/.hermes/bin/hermes"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/stubs/systemctl"
+chmod +x "$HSRC/.hermes/bin/hermes" "$TMP/stubs/systemctl"
+hseed_commit v2
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "nothing to move"\n' "$ENVLOG" > "$ROOT/scripts/setup/migrate-env.sh"
+
+hermes_tree() { find "$HSTAND" -type f -exec cksum {} + | sort; }
+run_update() {
+    rm -f "$ENVLOG" "$HLOG"
+    rc=0
+    out="$(PATH="$TMP/stubs:$PATH" HERMES_HOME="$HSTAND" bash "$ROOT/scripts/himmel-update.sh" -v "$@" 2>&1)" || rc=$?
+}
+assert_left_out() {
+    if grep -Eq "^ +$1 +left out +asked for with --skip" <<< "$out"; then
+        assert_pass "skip: the table shows $1 as left out"
+    else
+        assert_fail "skip: no left out row for $1 (output: $out)"
+    fi
+}
+assert_not_started() {
+    if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started, $2 exists"; fi
+}
+hbefore="$(hermes_tree)"
+if [ -n "$hbefore" ]; then assert_pass 'skip: the stand-in hermes tree was read'; else assert_fail 'skip: the stand-in hermes tree read is empty'; fi
+
+run_update --skip hermes,nosuch
+assert_eq 'skip: an unknown name is a usage error' 2 "$rc"
+assert_contains 'skip: an unknown name lists the known names' "unknown item 'nosuch'.*env_migration" "$out"
+assert_eq 'skip: an unknown name leaves hermes unchanged' "$hbefore" "$(hermes_tree)"
+assert_not_started 'skip: an unknown name starts no env migration' "$ENVLOG"
+
+run_update --only hermes --skip hermes
+assert_eq 'skip: refused together with --only' 2 "$rc"
+assert_eq 'skip: refused with --only, hermes unchanged' "$hbefore" "$(hermes_tree)"
+
+run_update --check --skip env_migration
+assert_eq 'skip: preview succeeds' 0 "$rc"
+assert_not_started 'skip: the preview starts no env migration' "$ENVLOG"
+assert_left_out env_migration
+if grep -Fq '==> .env migration' <<< "$out"; then assert_fail 'skip: the preview still shows the env migration'; else assert_pass 'skip: the preview does not show the env migration'; fi
+
+run_update --check --skip plugins,plugin-refresh
+assert_contains 'skip: the plugins row says plugins are still installed and updated' 'plugins  *left out  *report left out with --skip; plugins are still installed and updated' "$out"
+assert_contains 'skip: the plugin-refresh row says installed plugins are still updated' 'plugin-refresh  *left out  *refresh left out with --skip; installed plugins are still updated' "$out"
+
+run_update --skip hermes,env_migration
+assert_eq 'skip: full update succeeds' 0 "$rc"
+assert_contains 'skip: the marketplace step is attempted' 'claude plugin marketplace update himmel' "$out"
+assert_eq 'skip: hermes is byte-identical' "$hbefore" "$(hermes_tree)"
+assert_not_started 'skip: no hermes program is started' "$HLOG"
+assert_not_started 'skip: the full update starts no env migration' "$ENVLOG"
+assert_left_out hermes
+assert_left_out env_migration
+if grep -Fq 'was pulled + reinstalled' <<< "$out"; then assert_fail 'skip: the end text still says hermes was pulled'; else assert_pass 'skip: the end text does not say hermes was pulled'; fi
+
+printf '#!/bin/sh\necho "0.0.1 (Claude Code)"\n' > "$TMP/old-claude"
+chmod +x "$TMP/old-claude"
+HIMMEL_UPDATE_CLAUDE_BIN="$TMP/old-claude" run_update --skip pull
+assert_eq 'skip pull below the floor: the update ends with an error' 1 "$rc"
+assert_contains 'skip pull below the floor: the version is named' 'nothing was pulled. Claude Code 0.0.1 is too old' "$out"
+assert_contains 'skip pull below the floor: the pull row says failed' 'pull  *failed' "$out"
+if grep -Fq 'claude plugin marketplace update himmel' <<< "$out"; then assert_fail 'skip pull below the floor: the marketplace step was attempted'; else assert_pass 'skip pull below the floor: the marketplace step is not attempted'; fi
+
+hhead="$(git -C "$HSRC" rev-parse HEAD)"
+run_update
+assert_eq 'no skip: update succeeds' 0 "$rc"
+assert_eq 'no skip: the same stand-in hermes is updated' "$(git -C "$TMP/hseed" rev-parse HEAD)" "$(git -C "$HSRC" rev-parse HEAD)"
+if [ "$hhead" != "$(git -C "$HSRC" rev-parse HEAD)" ] && [ -s "$ENVLOG" ]; then
+    assert_pass 'no skip: hermes moved and the env migration ran'
+else
+    assert_fail "no skip: hermes did not move or the env migration did not run (output: $out)"
+fi
+
+git -C "$HSRC" commit -q --allow-empty -m 'local unpushed'
+hseed_commit v3
+run_update
+assert_eq 'failed hermes: the update ends with an error' 1 "$rc"
+assert_contains 'failed hermes: the error names hermes' 'update: the hermes step failed' "$out"
+if grep -Eq '^ +luna_template +not-attempted' <<< "$out" || ! grep -Eq '^ +luna_template ' <<< "$out"; then
+    assert_fail "failed hermes: the luna template step did not run (output: $out)"
+else
+    assert_pass 'failed hermes: the luna template step still runs'
+fi
+if [ -s "$ENVLOG" ]; then assert_pass 'failed hermes: the env migration still runs'; else assert_fail 'failed hermes: the env migration did not run'; fi
+
+CTL="$TMP/stubs/himmelctl"
+REPAIRED="$TMP/drift-repaired"
+cat > "$CTL" <<EOF
+#!/usr/bin/env bash
+export STAND_CALL="\$1"
+. "$ROOT/scripts/lib/resolve-hermes-py.sh"
+resolve_hermes_py >/dev/null 2>&1 || true
+case "\$1" in
+    status)
+        if [ -e "$REPAIRED" ]; then echo '{"items":[{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'; else
+            echo '{"items":[{"id":"pre-commit-hooks","severity":"red","desired":true,"actual":"absent","detail":"x"},{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'
+        fi ;;
+    ensure) : > "$REPAIRED" ;;
+esac
+EOF
+cat > "$HSRC/.hermes/bin/hermes" <<EOF
+#!/bin/sh
+echo "\$STAND_CALL \$*" >> "$HLOG"
+exit 1
+EOF
+chmod +x "$CTL"
+export HIMMEL_DRIFT_CTL="$CTL"
+
+rm -f "$REPAIRED"
+run_update --skip hermes
+assert_eq 'skip drift: full update succeeds' 0 "$rc"
+assert_not_started 'skip drift: neither the drift read nor the repair starts hermes' "$HLOG"
+assert_contains 'skip drift: the item is repaired' 'converged pre-commit-hooks' "$out"
+assert_contains 'skip drift: the drift step says hermes is left out' 'hermes is left out of this drift read because of --skip hermes' "$out"
+if grep -Fq 'hermes-lanes' <<< "$out"; then assert_fail 'skip drift: a hermes row is still listed'; else assert_pass 'skip drift: no hermes row'; fi
+
+rm -f "$REPAIRED"
+run_update --skip hermes,drift-check
+assert_eq 'skip drift-check: full update succeeds' 0 "$rc"
+assert_contains 'skip drift-check: the drift repair still runs' 'converged pre-commit-hooks' "$out"
+assert_contains 'skip drift-check: the row says the repair ran' 'drift-check  *left out  *read-only pass of --check left out with --skip; the drift repair still ran' "$out"
+
+printf '#!/bin/sh\nexit 1\n' > "$TMP/stubs/ctl-unreadable"
+chmod +x "$TMP/stubs/ctl-unreadable"
+HIMMEL_DRIFT_CTL="$TMP/stubs/ctl-unreadable" run_update --skip drift-check
+assert_contains 'skip drift-check, status unreadable: the drift step skips itself' 'himmelctl status --json unavailable' "$out"
+assert_contains 'skip drift-check, status unreadable: the row does not say the repair ran' 'drift-check  *left out  *asked for with --skip' "$out"
+
+mkdir -p "$TMP/no-node"
+(
+    IFS=:
+    for d in $PATH; do ln -s "$d"/* "$TMP/no-node/" 2>/dev/null; done
+)
+rm -f "$TMP/no-node/node"
+PATH="$TMP/no-node" run_update --skip drift-check
+assert_contains 'skip drift-check, no node: the drift step skips itself' 'skip: node not on PATH' "$out"
+assert_contains 'skip drift-check, no node: the row does not say the repair ran' 'drift-check  *left out  *asked for with --skip' "$out"
+
+rm -f "$REPAIRED"
+run_update --check --skip hermes
+assert_eq 'skip drift: preview succeeds' 0 "$rc"
+assert_not_started 'skip drift: the preview starts no hermes program' "$HLOG"
+
+run_update --check
+assert_contains 'no skip: the preview shows the env migration' '==> .env migration' "$out"
+assert_contains 'no skip drift: the preview read starts hermes' '^status ' "$(cat "$HLOG" 2>/dev/null)"
+run_update --only drift
+assert_contains 'no skip drift: the repair starts hermes' '^ensure ' "$(cat "$HLOG" 2>/dev/null)"
+
+cp "$SOURCE_ROOT/scripts/lib/gap-audit.sh" "$ROOT/scripts/lib/"
+DOCTOR="$TMP/stubs/doctor"
+cat > "$DOCTOR" <<EOF
+#!/usr/bin/env bash
+export STAND_CALL=doctor
+. "$ROOT/scripts/lib/resolve-hermes-py.sh"
+resolve_hermes_py >/dev/null 2>&1 || true
+EOF
+chmod +x "$DOCTOR"
+export GAP_AUDIT_DOCTOR_CMD="$DOCTOR"
+
+run_update --skip hermes
+assert_contains 'skip gap audit: the audit runs' '==> gap audit' "$out"
+assert_not_started 'skip gap audit: the doctor run starts no hermes program' "$HLOG"
+
+run_update
+assert_contains 'no skip gap audit: the doctor run starts hermes' '^doctor ' "$(cat "$HLOG" 2>/dev/null)"
+unset GAP_AUDIT_DOCTOR_CMD HIMMEL_DRIFT_CTL
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
