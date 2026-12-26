@@ -6,9 +6,13 @@ if [ "$(uname -s)" != Linux ]; then
   echo "SKIP - the state DB CLI needs flock and /proc (Linux)"
   exit 0
 fi
-running="$(mktemp "${TMPDIR:-/tmp}/state-shadow-running.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$REPO/scripts/lib/himmel-tmp.sh"
+scratch="$(himmel_tmp_mkdir state-shadow)" || exit 1
+running="$scratch/running"
 pid=""
-trap '[ -z "$pid" ] || kill -KILL -- "-$pid" 2>/dev/null; rm -f "$running"' EXIT
+trap '[ -z "$pid" ] || kill -KILL -- "-$pid" 2>/dev/null; rm -rf "$scratch"' EXIT
+: > "$running" || exit 1
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
