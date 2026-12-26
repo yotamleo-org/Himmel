@@ -1,8 +1,8 @@
 """One hooks-on run of one (task, arm, rep). Billed unless --dry-run.
 
 usage: run_one.py <task> <arm> <rep> <trees dir> <runs dir> --arm-paths <tsv> --himmel <checkout>
-                  [--prereg <json>] [--dry-run]
-needs HIMMEL_BILLED_OK=1 for a real run. Steps: bank preflight (PROCEED only), the registration for
+                  [--prereg <json>] [--dry-run] [--billed]
+needs --billed or HIMMEL_BILLED_OK=1 for a real run. Steps: bank preflight (PROCEED only), the registration for
 any arm but the pilot's C (it must name the arm-paths file and the task prompt), the arm tree as a
 one-commit repo, the launch plan and its isolation checks, the run, the leak audit. A plan that fails an
 isolation check is never launched. A real run exits 0 only when it finished with no leak; one that
@@ -10,7 +10,7 @@ failed or leaked exits 1 and is not marked done. Starting the same (task, arm, r
 unfinished run to <run>.discarded first; a kernel lock on <run>.lock refuses a second launcher while one is alive.
 --dry-run builds and checks the plan, bills nothing and exits 0.
 """
-# billed-opt-in: HIMMEL_BILLED_OK
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
 import fcntl
 import json
 import os
@@ -49,14 +49,16 @@ def take_lock(path):
 
 
 def main(argv):
+    billed = "--billed" in argv
+    argv = [a for a in argv if a != "--billed"]
     task, arm, rep = argv[:3]
     trees, runs = os.path.abspath(argv[3]), os.path.abspath(argv[4])
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     dry = "--dry-run" in argv
     himmel, tsv, reg = opt("--himmel"), os.path.abspath(opt("--arm-paths")), opt("--prereg")
     prompt_file = os.path.join(trees, f"prompt-{task}.md")
-    if not dry and os.environ.get("HIMMEL_BILLED_OK") != "1":
-        sys.exit("run_one.py makes billed claude calls: set HIMMEL_BILLED_OK=1 (or --dry-run)")
+    if not dry and not billed and os.environ.get("HIMMEL_BILLED_OK") != "1":
+        sys.exit("run_one.py makes billed claude calls: pass --billed or set HIMMEL_BILLED_OK=1 (or --dry-run)")
     if arm != "C":
         bad = prereg.check(reg, scoring.RULE) + prereg.not_frozen(reg, [tsv, prompt_file]) if reg else ["no registration: freeze one after the pilot"]
         if bad:
@@ -85,7 +87,7 @@ def main(argv):
     with open(prompt_file) as f:
         prompt = f.read()
     plan = isolation.plan_run(run_dir, plugins, list(settings.get("enabledPlugins") or {}), prompt,
-                              model=os.environ.get("ABL_MODEL", "claude-sonnet-5-5"), effort=os.environ.get("ABL_EFFORT", "medium"),
+                              model=os.environ.get("ABL_MODEL", "claude-sonnet-5-6"), effort=os.environ.get("ABL_EFFORT", "medium"),
                               max_usd=os.environ.get("ABL_MAX_USD", "12"), base_env=os.environ,
                               real_config_dir=os.path.join(os.environ["HOME"], ".claude"))
     bad = isolation.violations(plan, plugins, os.environ["HOME"])

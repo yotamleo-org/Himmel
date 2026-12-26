@@ -887,6 +887,7 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
     mut() { outd "$1"; vrec mutant fails --base "$BASE_SHA" --mutate "$2"; }
     mut_ok() { if [ "$RC" -eq 0 ] && grep -q '"side": "mutant"' "$OUTD/side.json"; then pass "$1"; else bad "$1 (rc=$RC; got: $ROUT)"; fi; }
     mut m1 mod.sh:2; mut_ok "(R-v4) a line in a new-side hunk is blanked and the mutant fails"
+    if grep -qF '"mutate": "mod.sh:2"' "$SUITE/out/m1/side.json"; then pass "14032 the planted fault's side.json names the line taken out"; else bad "14032 side.json of the mutant has no mutate"; fi
     mut m2 added.sh:3; mut_ok "(R-v13) an added file is one whole-file hunk"
     mut m3 new-name.sh:1; mut_ok "(R-v13) a pure rename's new path is accepted"
     if command -v bun >/dev/null 2>&1; then mut m4 typed.ts:1; mut_ok "(R-v13) a .ts target passes its syntax check"; else skip "(R-v13) .ts target: no bun"; fi
@@ -1102,7 +1103,7 @@ reason() {
     if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qx "EVIDENCE-REFUSED $2" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted $2; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 usage_row() {
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -qi '^usage' && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -qi '^usage' <<<"$ROUT" && no_out; then pass "$1"; else bad "$1 (rc=$RC, wanted a usage error; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 dfix
 printf 'Google Compute Engine\n' > "$SUITE/machine"
@@ -1151,6 +1152,37 @@ if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
     [ "$okn" -eq 2 ] && pass "14011 no gh to be found, data file given: both halves are recorded and name the machine" || bad "14011 no gh, data file given (rc=$RC, halves=$okn; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
 else
     skip "14011 no gh to be found, data file given: both halves are recorded and name the machine (no real sandbox)"
+fi
+BN=0123456789abcdef0123456789abcdef
+if [ "$(uname -s)" = Linux ]; then
+    mkdata
+    boat=(--pr-data "$SUITE/data.json" --boat-number "$BN" --pin-ref HEAD --no-media)
+    for m in machine machine-other; do
+        outd b1; drec after "${boat[@]}" --test-machine "$SUITE/$m"
+        reason "14032 R1 a number on a machine that has a description file is refused ($m)" machine-not-rented
+    done
+    mkdata 7 https://github.com/fixture-org/fixture-repo/pull/7 true
+    outd b2; drec after "${boat[@]}" --test-machine "$SUITE/machine-missing"
+    reason "14032 R2 a number and no description file: the machine is accepted, the data is read next (fork)" fork-pr
+    mkdata
+    if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+        okn=0
+        for s in before after; do
+            outd "b-$s"; drec "$s" "${boat[@]}" --test-machine "$SUITE/machine-missing"
+            if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "boat"' "$OUTD/side.json" && grep -q "\"boat_number\": \"$BN\"" "$OUTD/side.json"; then okn=$((okn + 1)); fi
+        done
+        [ "$okn" -eq 2 ] && pass "14032 R2 both halves name Boat and the number" || bad "14032 R2 halves on Boat (rc=$RC, halves=$okn; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
+    else
+        skip "14032 R2 both halves name Boat and the number (no real sandbox)"
+    fi
+    outd b3; drec after --boat-number "$BN" --pin-ref HEAD --no-media
+    usage_row "14032 R3 a number without the data file is a usage error"
+    for v in 0123 "${BN}0" 0123456789ABCDEF0123456789ABCDEF; do
+        outd b3; drec after --pr-data "$SUITE/data.json" --boat-number "$v" --pin-ref HEAD --test-machine "$SUITE/machine-missing" --no-media
+        usage_row "14032 R3 a number in another form is a usage error ($v)"
+    done
+    outd b3; drec after "${boat[@]}" --test-machine "$SUITE/machine-missing" --no-sandbox
+    usage_row "14032 R3 a number with --no-sandbox is a usage error"
 fi
 build_fixture
 set_driver "$BOTH"

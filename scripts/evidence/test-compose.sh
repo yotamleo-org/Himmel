@@ -55,7 +55,7 @@ fg add -A && fg commit -q -m base
 BASE40="$(fg rev-parse HEAD)"
 DRV=scripts/evidence/drivers/test/1.sh
 mkdir -p "$FX/scripts/evidence/drivers/test"
-printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\necho fixture\n' > "$FX/$DRV"
+printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n# mutate: app.txt::v1\necho fixture\n' > "$FX/$DRV"
 fg add -A && fg commit -q -m driver
 HEAD40="$(fg rev-parse HEAD)"
 HEAD12="${HEAD40:0:12}"
@@ -137,6 +137,15 @@ if (cmd === 'side') {
     for (const n of ['EVIDENCE.md', 'EVIDENCE.final.md']) {
         if (existsSync(`${d}/${n}`)) writeFileSync(`${d}/${n}`, readFileSync(`${d}/${n}`, 'utf8').replace(/(manifest\.json\]\([^)]*\) sha256 `)[0-9a-f]{64}`/, `$1${dg}\``));
     }
+} else if (cmd === 'boat') {
+    const [out, command, bdir, adir, mdir] = a;
+    const data = [['before', bdir], ['after', adir], ['mutant', mdir]].filter(([, d]) => d).map(([n, d]) => `${n} 0 ${sha(readFileSync(`${d}/side.json`))}\n`).join('');
+    const entry = { commandId: 'cmd_t1', sandboxId: 'bx_t1', mode: 'sync', status: 'exited', exitCode: 0, startedAt: '2026-12-25T10:00:00Z', finishedAt: '2026-12-25T10:01:00Z', outputTruncated: false, command };
+    wj(out, {
+        sandbox: { sandbox: { id: 'bx_t1', state: 'idle', createdAt: '2026-12-25T09:59:00Z' } },
+        history: { commands: [entry] },
+        output: { commandId: 'cmd_t1', data, done: true, encoding: 'utf8', nextOffset: data.length, offset: 0, size: data.length, stream: 'stdout' },
+    });
 } else if (cmd === 'final') {
     const [d] = a;
     const m = rj(`${d}/manifest.json`);
@@ -268,6 +277,9 @@ OLDTREE="$(export GIT_INDEX_FILE="$SUITE/old.index"; fg read-tree "$HEAD40" && f
 OLD40="$(fg commit-tree "$OLDTREE" -p "$HEAD40" -m 'another recorder')"
 BACK40="$(fg commit-tree "$HEAD40^{tree}" -p "$OLD40" -m 'recorder back')"
 stamp() { printf '{"toolchain":"main@%s","test":false}' "$1"; }
+pair d13 "$(stamp "$MOVED40")" "$(stamp "$MOVED40")"
+cb
+refused "(d) a main@ stamp newer than origin/main refuses stamp-mismatch" 1 stamp-mismatch
 main_to "$MOVED40"
 pair d8 "$(stamp "$HEAD40")" "$(stamp "$MOVED40")"
 cb
@@ -290,6 +302,19 @@ refused "(d) darwin halves refuse stamp-mismatch when a macOS recorder file diff
 pair d12 "$(stamp "$HEAD40")" "$(stamp "$HEAD40")"
 cb
 refused "(d) halves that name no platform refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
+ti() { GIT_INDEX_FILE="$SUITE/tool.index" git -C "$FX" "$@"; }
+TOOLTREE="$(ti read-tree "$HEAD40" && ti update-index --add --cacheinfo "100644,$OLDBLOB,scripts/evidence/opened-trace.py" && ti write-tree)"
+TOOL40="$(fg commit-tree "$TOOLTREE" -p "$HEAD40" -m 'one more recorder file')"
+GONE40="$(fg commit-tree "$HEAD40^{tree}" -p "$TOOL40" -m 'that file is gone')"
+lstamp() { printf '{"toolchain":"main@%s","test":false,"platform":"linux"}' "$1"; }
+main_to "$TOOL40"
+pair d14 "$(lstamp "$HEAD40")" "$(lstamp "$HEAD40")"
+cb
+refused "(d) a main@ stamp whose commit lacks a recorder file of main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$GONE40"
+pair d15 "$(lstamp "$TOOL40")" "$(lstamp "$TOOL40")"
+cb
+refused "(d) a main@ stamp whose commit has a recorder file that main lacks refuses stamp-mismatch" 1 stamp-mismatch
 main_to "$HEAD40"
 
 pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
@@ -645,6 +670,102 @@ if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "google"' "$OD/manifest.json" && [
 pair r9 "{$MJ}" "{$MJ}"
 cb "${PIN[@]}"
 if [ "$RC" -eq 0 ] && ! grep -q recorded_on "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'in ')" ]; then pass "14011 without the field it is the old sentence, byte for byte"; else bad "14011 old sentence (rc=$RC; got: $(sentence))"; fi
+BNUM=0123456789abcdef0123456789abcdef
+ONBOAT="{$MJ,\"extra\":{\"recorded_on\":\"boat\",\"boat_number\":\"$BNUM\",\"pr_data_sha256\":\"$RSHA\"}}"
+MF="$SUITE/planted"
+mkfault() {
+    rm -rf "$MF"
+    mkside "$MF" after '{"mode":"verify","exit":1,"claim":"fails: the line is gone","extra":{"mutate":"app.txt::v1"}}'
+    fxj patch "$MF/side.json" "j.side = \"mutant\"; ${1-}"
+}
+bcmd() {
+    node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "${1:-$BNUM}" --base "${2:-$BASE40}" --head "${3:-$HEAD40}" --main "${4:-$HEAD40}" --data-sha "${5:-$RSHA}" --pin 2>/dev/null
+}
+BJ="$SUITE/boat.json"
+mkboat() { rm -f "$BJ"; fxj boat "$BJ" "$(bcmd)" "$BF" "$AF" "${1-}"; }
+
+pair c1 "$ONBOAT" "$ONBOAT"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "boat"' "$OD/manifest.json" && grep -q '"cmd_t1"' "$OD/manifest.json" && grep -q '"bx_t1"' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented Boat machine, in ')" ]; then pass "14032 C1 a matching record: bundle and comment name Boat"; else bad "14032 C1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode --pin-ref HEAD
+vok "14032 C1 the Boat bundle verifies"
+fxj patch "$OD/manifest.json" 'delete j.boat'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14032 C1 a Boat bundle without Boat's record does not verify" 1 manifest-shape
+fxj patch "$OD/manifest.json" 'j.recorded_on = ["boat"]'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14032 C1 a machine name that is not a text does not verify" 1 manifest-shape
+
+unproven() {
+    cb "${PIN[@]}" --boat-record "$BJ" "${@:2}"
+    refused "14032 C2 $1: boat-unproven" 1 boat-unproven
+}
+for v in number base head main data; do
+    pair c2 "$ONBOAT" "$ONBOAT"
+    case "$v" in
+        number) c="$(bcmd ffffffffffffffffffffffffffffffff)" ;;
+        base) c="$(bcmd "$BNUM" "$OTHER40")" ;;
+        head) c="$(bcmd "$BNUM" "$BASE40" "$OTHER40")" ;;
+        main) c="$(bcmd "$BNUM" "$BASE40" "$HEAD40" "$OTHER40")" ;;
+        data) c="$(bcmd "$BNUM" "$BASE40" "$HEAD40" "$HEAD40" "$OSHA")" ;;
+    esac
+    rm -f "$BJ"; fxj boat "$BJ" "$c" "$BF" "$AF"
+    unproven "another $v"
+done
+pair c2 "$ONBOAT" "$ONBOAT"; mkboat; fxj patch "$BJ" 'j.history.commands[0].exitCode = 1'; unproven "exit code 1"
+pair c2 "$ONBOAT" "$ONBOAT"; mkboat; fxj patch "$BJ" 'j.history.commands[0].outputTruncated = true'; unproven "cut output"
+pair c2 "$ONBOAT" "$ONBOAT"; mkboat; fxj patch "$BJ" 'j.output.data = j.output.data.replace(/^(after 0 )(.)/m, (m, p, c) => p + (c === "0" ? "1" : "0"))'; unproven "one sum"
+pair c2 "$ONBOAT" "$ONBOAT"; mkboat; fxj patch "$BJ" 'j.history.commands[0].command = j.history.commands[0].command.split("\n")[0] + "\necho anything"'; unproven "the right first line and another body"
+pair c2 "$ONBOAT" "$ONBOAT"; mkfault; mkboat; unproven "the planted fault's sum missing from the output" --mutant "$MF"
+
+pair c3 "$ONBOAT" "$ONBOAT"
+cb "${PIN[@]}"
+refused "14032 C3 Boat without a record is refused" 1 boat-unproven
+pair c3 "$WITH" "$WITH"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+refused "14032 C3 a record with a Google half is refused" 1 boat-unproven
+pair c3 "$ONBOAT" "$WITH"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+refused "14032 C3 one half Boat, one Google is refused" 1 stamp-mismatch
+
+fault_line='With one line of the change taken out (`app.txt::v1`), the claim fails.'
+pair c4 "$ONBOAT" "$ONBOAT"; mkfault; mkboat "$MF"
+cb "${PIN[@]}" --boat-record "$BJ" --mutant "$MF"
+if [ "$RC" -eq 0 ] && grep -qxF "$fault_line" "$OD/EVIDENCE.md" && grep -q '"mutate": "app.txt::v1"' "$OD/manifest.json"; then pass "14032 C4 a planted fault gets its line (Boat)"; else bad "14032 C4 Boat (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+fxj patch "$OD/manifest.json" 'j.mutant.claim = "holds"'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14032 C4 a bundle whose planted fault holds does not verify" 1 manifest-shape
+pair c4 "$ONBOAT" "$ONBOAT"; mkfault; mkboat "$MF"
+unproven "a planted fault in Boat's record and none given"
+pair c4 "$WITH" "$WITH"; mkfault
+cb "${PIN[@]}" --mutant "$MF"
+if [ "$RC" -eq 0 ] && grep -qxF "$fault_line" "$OD/EVIDENCE.md"; then pass "14032 C4 a planted fault gets its line (Google)"; else bad "14032 C4 Google (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+for v in script holds line; do
+    pair c4 "$WITH" "$WITH"
+    case "$v" in
+        script) mkfault "j.driver_blob = \"$OTHER40\"" ;;
+        holds) mkfault 'j.exit = 0; j.claim = "holds"' ;;
+        line) mkfault 'j.mutate = "app.txt::v2"' ;;
+    esac
+    cb "${PIN[@]}" --mutant "$MF"
+    refused "14032 C4 a planted fault with another $v is refused" 1 mutant-mismatch
+done
+pair c4 "$WITH" "$WITH"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && grep -qxF 'No planted fault was tried.' "$OD/EVIDENCE.md"; then pass "14032 C4 no folder: the comment says none was tried"; else bad "14032 C4 none (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+boat_at() { fxj boat "$BJ" "$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "$BNUM" --base "$BASE40" --head "$HEAD40" --main "$1" --data-sha "$RSHA")" "$BF" "$AF"; }
+REALBOAT="{\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\",${ONBOAT#?}"
+main_to "$MOVED40"
+pair m1 "$REALBOAT" "$REALBOAT"; boat_at "$HEAD40"
+cb --boat-record "$BJ"
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.json" && grep -q '"cmd_t1"' "$OD/manifest.json"; then pass "13789 a Boat command run at the halves' main builds after main moved"; else bad "13789 Boat after main moved (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD"
+vok "13789 that Boat bundle passes the default verify"
+pair m2 "$REALBOAT" "$REALBOAT"; boat_at "$MOVED40"
+cb --boat-record "$BJ"
+refused "13789 a Boat command run at another main than the halves name is refused" 1 boat-unproven
+main_to "$HEAD40"
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
 else

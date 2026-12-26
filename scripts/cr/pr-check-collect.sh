@@ -100,7 +100,11 @@ if [ "$overlap" = 1 ]; then
 fi
 
 pan_rc=0
-bash "$cr/panel-first-pass.sh" --branch "$branch" > "$panf" 2> "$errf" &
+echo "--- panel (live) ---"
+{
+    { bash "$cr/panel-first-pass.sh" --branch "$branch" 2>&1 1>&3 | tee "$errf" >&2; exit "${PIPESTATUS[0]}"; } 3>&1 | tee "$panf"
+    exit "${PIPESTATUS[0]}"
+} &
 pan_pid=$!
 wait "$pan_pid" || pan_rc=$?
 pan_pid=""
@@ -158,7 +162,7 @@ echo "pr-collect: impacted_rc=$imp_rc"
 echo "pr-collect: pr=${pr_num:-none} state=$pr_state"
 echo "pr-collect: threads_rc=$threads_rc"
 echo "--- panel (stdout) ---"
-printf '%s\n' "$panel"
+echo "(printed above, under --- panel (live) ---)"
 echo "--- panel (stderr) ---"
 printf '%s\n' "$panel_err"
 echo "--- impacted suites ---"
@@ -178,6 +182,7 @@ if [ "$auto_finish" = 1 ]; then
         grep -q "^## $h (0 found)\$" <<<"$panel" || skip="${skip:+$skip }open-findings"
     done
     ! grep -Eq '^## (REVIEW NOT PERFORMED|Note:|Already Dispositioned|Dropped Citations)' <<<"$panel" || skip="${skip:+$skip }panel-not-clean"
+    ! grep -qx '## CodeRabbit (advice)' <<<"$panel" || skip="${skip:+$skip }coderabbit-advice"
     if [ -n "$skip" ]; then
         echo "pr-collect: auto_finish=skipped ($skip)"
         exit "$first_rc"
