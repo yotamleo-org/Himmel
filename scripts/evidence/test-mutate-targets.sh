@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: every declared mutation selects exactly one non-structural line, named by number or by text, and leaves parseable source.
+# Promise: a driver declares one mutation, or several for class refactor, and every declared mutation selects exactly one non-structural line, named by number or by text, and leaves parseable source.
 # Layer: static replay over the current tree, or over the tree named by MUTATE_TARGETS_ROOT. PR eligibility and driver outcomes require record.sh.
 # Nearest test: test-record.sh checks apply_mutant on synthetic base/head pairs.
 # shellcheck disable=SC2015,SC2016
@@ -146,19 +146,45 @@ self_tests() {
     done < "$HERE/fixtures/mutate-grammar.tsv"
     [[ $rows -ge 20 ]] && pass "grammar table: rows read" || bad "grammar table: only $rows rows"
 
+    T=$(tree two 'src.sh::echo one' 'echo one' 'echo two')
+    printf '#!/usr/bin/env bash\n# mutate: src.sh::echo one\n# verify: refactor\n# mutate: src.sh::echo two\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "M1 two targets are accepted for class refactor" "$rc" 0
+    printf '# verify: refactor\n# mutate: src.sh::echo one\n# mutate: src.sh::echo gone\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "M2 a second target that is not there fails for class refactor" "$rc" 1
+    has "M2 the second target is named" "$out" "1.sh -> src.sh::echo gone (no-match)"
+    printf '# verify: fix\n# mutate: src.sh::echo one\n# mutate: src.sh::echo two\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "M3 two targets stay refused for class fix" "$rc" 1
+    printf '# verify: refactor\n# mutate: src.sh::echo one\necho x\n# mutate: src.sh::echo two\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "M4 a target below the header stays refused for class refactor" "$rc" 1
 }
 [[ -n ${MUTATE_TARGETS_ROOT:-} ]] || self_tests
 
 total=0
 failed=0
 for driver in scripts/evidence/drivers/*/*.sh; do
-    header=$(awk '!/^#/ { past = 1 } /^# mutate:/ { if (past || seen++) print "header-invalid"; sub(/^# mutate:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print }' "$driver") || exit 1
+    header=$(awk '
+        !/^#/ { past = 1 }
+        /^# verify:/ && !past { classes++; if ($0 ~ /^# verify:[ \t]*refactor[ \t\r]*$/) several = 1 }
+        /^# mutate:/ { if (past) late = 1; sub(/^# mutate:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); value[++n] = $0 }
+        END { if (late || (n > 1 && !(several && classes == 1))) print "header-invalid"; for (i = 1; i <= n; i++) print value[i] }' "$driver") || exit 1
     [[ -n $header ]] || continue
     total=$((total + 1))
-    if [[ $header == *$'\n'* ]] || ! check_target "$header"; then
-        echo "FAIL $driver -> $header${WORD:+ ($WORD)}" >&2
-        failed=$((failed + 1))
+    good=1
+    if [[ $header == header-invalid$'\n'* ]]; then
+        echo "FAIL $driver -> $header" >&2
+        good=0
+    else
+        while IFS= read -r value; do
+            check_target "$value" && continue
+            echo "FAIL $driver -> $value${WORD:+ ($WORD)}" >&2
+            good=0
+        done <<<"$header"
     fi
+    [[ $good -eq 1 ]] || failed=$((failed + 1))
 done
 echo "Mutation targets: $((total - failed))/$total passed, $failed failed"
 [[ $total -gt 0 && $failed -eq 0 && $FAILN -eq 0 ]]

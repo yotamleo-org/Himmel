@@ -120,7 +120,7 @@
 #      or is not CLEAN (checks green) with every review thread resolved
 #   8  refused: ready-check computed `TRUST-PATH: yes` (the PR diff touches a path in
 #      the default branch's scripts/ci/ci-trust-paths.txt) and this is a plain GO;
-#      only --trust-reviewed <judge qid> may write it. The worker's READY text is never read.
+#      only --trust-reviewed <judge qid> may write it, as also without one `REFACTOR-PROOF: no` line. READY text is never read.
 #   9  refused: cr-disposition.sh check found a deferred Critical or Important
 #      finding on the PR's branch with no valid disposition at <head> (it exited 1)
 #  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO (any qid
@@ -128,7 +128,7 @@
 #      `delta: no-op` verdict (write-verdict.sh --delta-noop) that go-gate.sh's
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
-#      every hop of its chain as `none` (a trust-path or judged-finding delta); or any
+#      every hop of its chain as `none` (a trust-path or judged-finding delta), or a no-op record without `REFACTOR-PROOF: no`; or any
 #      read error on that path, or an unresolvable verdict scope: a real judge must rule; also, with --repo, a --checkout <dir>
 #      that is not a readable git checkout (the NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
 #      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head> names in a supersedes: line
@@ -732,6 +732,19 @@ if [ "$FORK_SET" -eq 0 ] && [ "$TRUST_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ] \
    && printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes'; then
     echo "go: refusing the plain GO for PR #$PR at $SHA - ready-check computed TRUST-PATH: yes (the diff touches a CI trust path). Have an independent judge rule GO on this head, then run: go.sh --trust-reviewed <judge qid> $PR $SHA. No GO written." >&2
     exit 8
+fi
+
+if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
+    RPROOF=$(printf '%s\n' "$READY_OUT" | grep '^REFACTOR-PROOF:') || RPROOF=""
+    if [ "$RPROOF" != "REFACTOR-PROOF: no" ]; then
+        if [ "$TRUST_SET" -eq 0 ]; then
+            echo "go: refusing the plain GO for PR #$PR at $SHA - ready-check did not print exactly one line 'REFACTOR-PROOF: no' (a refactoring proof always takes a judge, and so does one that could not be ruled out; see its NOTE lines). Have an independent judge rule GO on this head, then run: go.sh --trust-reviewed <judge qid> $PR $SHA. No GO written." >&2
+            exit 8
+        elif [ "$REAL" -ne 1 ]; then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - ready-check did not say 'REFACTOR-PROOF: no' and the only verdict of $TRUST at this head is a delta no-op record: a judge must rule on this very version. No GO written." >&2
+            exit 10
+        fi
+    fi
 fi
 
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then

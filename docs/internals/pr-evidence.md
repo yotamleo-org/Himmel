@@ -40,7 +40,7 @@ A driver is one bash file at `scripts/evidence/drivers/<project>/<number>.sh`, c
 
 A driver must not ask the station's key store when somebody runs it directly. One that starts the config page puts `NODE_ENV: "test"` in the server's environment. Any other driver that needs it writes the line `export HIMMEL_SECRETS_KEYRING=off`, the only line that names a key store and passes the driver scan. `scripts/evidence/test-driver-key-store.sh` counts the calls of every driver that uses the config page's code.
 
-The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold. In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
+The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 
@@ -58,7 +58,7 @@ Mode `pr` records Before and After. Mode `proof` records the After side only, at
 Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
 
 ```bash
-gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit > pr.json
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title > pr.json
 record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
 ```
 
@@ -73,7 +73,7 @@ compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <d
 
 The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
 
-With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried.
+With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried. Of a refactoring's several `# mutate:` lines the machine tries the first, and `build` takes only that one; the final check tries each.
 
 ## Verify mode
 
@@ -90,14 +90,30 @@ record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --
 | 1 | `claim-mismatch`: the last line is a claim that differs from `--expect`. |
 | 2 | Everything else, with one `EVIDENCE-REFUSED <word>` line: `no-claim`, `timeout`, `output-cap`, `trace-unavailable`, `mutate-invalid`, a secret finding or a setup refusal. A claim that matches `--expect` with the wrong exit code is `exit-mismatch`. |
 
-- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.cjs`, `.ts`, `.tsx`, `.jsx` and `.json` are syntax-checked; `.css` and `.html` take no check, because their parsers skip a bad line; `.tsv` takes none either (a `#` comment line in a `.tsv` is refused); any other type cannot be mutated. The driver sees `EVIDENCE_SIDE=after`.
+- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.cjs`, `.ts`, `.tsx`, `.jsx` and `.json` are syntax-checked; `.css` and `.html` take no check, because their parsers skip a bad line; `.tsv` takes none either (a `#` comment line in a `.tsv` is refused); any other type cannot be mutated. The driver sees `EVIDENCE_SIDE=after`, and for class `refactor` it does so on every side.
 - **Mutate target.** `# mutate:` names the line in one of two forms. The text form `<path>::<text>` is the one line of `<path>` that contains `<text>` as a plain substring (never a pattern); `<text>` may hold `,`, `:` and `::`, and no tab. `<path>::<text>::+k` is the `k`th line after that line, `k` from 1 to 30; a trailing `::+<digits>` is always an offset, so `<path>::+5` (empty text) and `::+0`, `::+07`, `::+31` are refused. The line form `<path>:<n>` is a line number. The text must be on exactly one line: no match, more than one, or an offset past the end of the file refuses as `mutate-invalid`, and nothing falls back to a number or to the first match. A text target survives any edit that leaves its text and the lines up to its offset alone; an offset target still moves when a line is added or removed between its anchor and its target, so pick another target line whose own text is unique. `scripts/evidence/mutate-resolve.awk` is the one resolver of a value to a line number (`parse_mutate` in `verify.py` must stay in step with it through the shared fixture table), `scripts/evidence/fixtures/mutate-grammar.tsv` holds the shared test table, and `scripts/evidence/test-mutate-targets.sh` checks every driver's target against the tree. Until the cutoff commit lands, a line-form value on a driver the PR adds or edits passes with a `WARN mutate-line-form-deprecated` line on stderr; a PR whose base already holds the cutoff commit gets `mutate-invalid` for it. `/pr-check` runs the target check for any PR that edits a driver or a file a driver targets.
 - **Trace.** `<out>/opened.txt` lists the tree files the driver opened, one path per line. `opened-trace.py` records them with inotify; an overflow, a failed watch, or a driver that renames a directory holding tree files, or puts anything (a directory, a symlink or a file) at its path, refuses `trace-unavailable` and writes no list.
 - **`side.json`** carries `"mode": "verify"` and `opened_sha256`, so `compose.mjs build` refuses it.
 
-Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
+Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one; a driver of class `refactor` may repeat `# mutate:`. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
 
 A driver that needs `bun` names it on a `# tools: bun` header line. The recorder then binds the host binary read-only at `/run/tools/bin`. Any other name, `playwright` included for now, refuses `tool-missing`.
+
+## Refactorings
+
+A refactoring changes the code and nothing that anyone can see. A driver with `# verify: refactor` holds on the base and on the head with the same output, and fails with each of its mutants. The builder declares the class in the driver; no option or variable sets it. The recording and the publishing refuse the class with `title-mismatch` under a `fix` or `feat` PR title. Main's floors stay: an added code file is opened by After, a change that only deletes opens deleted code on Before, and After opens at least one changed runtime file.
+
+The driver's duties:
+
+- **It cannot ask which side it is on.** `EVIDENCE_SIDE` is `after` on both sides, the checkout holds the same driver file on both sides, and every file has one fixed modification time, also on the mutant side.
+- **It opens every changed runtime file**, on Before each one that exists on the base, on After each one that exists on the head. A settings or data file (`.json`, `.jsonc`, `.yml`, `.yaml`, `.toml`, `.tsv`, `.csv`, `.ini`, `.cfg`, `.conf`) may stay unopened when its full path is the first word after `# not-shown: `, on a line of printable ASCII characters, and no `# evidence:` or `# not-shown:` line of the driver holds a `<`. So the PR comment shows the name. Code is never exempt.
+- **It has a `# mutate:` line for every changed code file with new code lines** (`.sh`, `.py`, `.mjs`, `.cjs`, `.js`, `.ts`, `.tsx`, `.jsx`; blank lines, comments, bare block keywords and `.d.ts` files do not count; in JavaScript and TypeScript a `/* */` comment below the file's first backtick counts as code), and fails with each. An empty `# mutate:` line is refused as `header-invalid`. Several `# mutate:` lines are allowed for this class only. A deletions-only change takes none. The target must be a line that can be blanked without a syntax error: if there is no other, set the changed condition into a variable on a line of its own and test the variable. An `if` with only the condition moved to its own line does not work in shell and JavaScript.
+
+No machine check proves that behaviour is unchanged. So a change whose driver says `# verify: refactor` always gets a judge, also off the trust list, and `go.sh` and `auto-go.sh` give no GO for a refactoring without a judge's GO at that head. **The judge's duty**, for a driver of class `refactor`, is to read three things. Each point that fails is a NO-GO.
+
+- **The diff:** no visible change of behaviour, no changed or dropped expectation in an existing test, and no file on `# not-shown:` that does change something. Read each removed line of a code file that has no mutant: the machine asks nothing about it.
+- **The driver:** it runs each changed code file that needs a mutant and does not only read it, and it does not branch on the text or the times of the files in the checkout. The machine stops neither.
+- **The title:** at the head that merges it is still not `fix` or `feat`. After the publishing the machine only warns.
 
 ## The unified verifier
 
@@ -107,9 +123,9 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 |---|---|---|
 | `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
-| `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
+| `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 for `refactor`, with both outputs compared; After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 
-- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`, named by text (see Mutate target; the line form warns). A deletions-only refactor takes no mutate line. A driver the PR does not touch is grandfathered as a `fix` and runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
+- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`, named by text (see Mutate target; the line form warns). A deletions-only refactor takes no mutate line. A driver the PR does not touch keeps its class, only a missing class counts as `fix`, and it runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
 - **Receipts.** `<git-common-dir>/evidence/receipts/<sha256>.json`, keyed by head, driver blob and merge-base tree, signed with the `go-gate.sh` message MAC. A missing key or a bad MAC means no reuse.
 - **Refusal words.** One table maps every `EVIDENCE-REFUSED` word to fail or unread. An unlisted word is `fail unknown-<word>`.
 - **Platforms.** Linux runs the sides in bwrap. Darwin runs them under `sandbox-exec` only when `scripts/evidence/macos-sandbox.sb` exists, otherwise the key is `skip no-sandbox`. A side with `platform: darwin` and `trace: deferred-linux` may omit `opened.txt`; such a receipt is never spot-checked.

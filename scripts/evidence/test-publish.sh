@@ -458,6 +458,23 @@ for variant in run norun; do
     [ "$(opcount release_create)" -eq 0 ] && [ "$(opcount release_upload)" -eq 0 ] && [ "$(opcount comment_post)" -eq 0 ] && [ "$(opcount comment_patch)" -eq 0 ] && pass "(a) $variant: no release call and no comment call" || bad "(a) $variant made a write call"
     clean "(a) $variant"
 done
+printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n# verify: refactor\necho fixture\n' > "$SUITE/refactor.sh"
+RBLOB="$(git hash-object --no-filters "$SUITE/refactor.sh")"
+HOLD='"exit":0,"claim":"holds","transcript":"step one done\nEVIDENCE-CLAIM holds\n"'
+for row in "fix(x): a|1" "chore: a|0"; do
+    reset; mkgh b1
+    B="$STATE/b1"; rm -rf "$SUITE/b.b1" "$B"
+    for s in before after; do FX_BLOB="$RBLOB" fxj side "$SUITE/b.b1/$s" "$s" "{$MJ,$HOLD}"; done
+    FX_BLOB="$RBLOB" fxj bundle "$B" "$SUITE/b.b1/before" "$SUITE/b.b1/after" "$SLUG" "$HOST" "$SUITE/refactor.sh"
+    printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"title":"%s"}\n' "$BASE40" "$HEAD40" "${row%|*}" > "$GH/pr.json"
+    tgh
+    if [ "${row#*|}" = 1 ]; then
+        refused "B1 a refactor bundle for a PR with a fix title is title-mismatch" 1 title-mismatch
+    elif [ "$RC" -eq 0 ]; then pass "B1 control: the same bundle publishes under a chore title"
+    else bad "B1 control (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    clean "B1 ${row%|*}"
+done
+
 reset; mkgh a
 KEY="shpat_$(printf '0a1b2c3d%.0s' 1 2 3 4)" # gitleaks:allow
 mbuild areal yotamleo-org/Himmel "$RKEY" "$RV" "\"transcript\":\"step one done\\n$KEY\\nEVIDENCE-CLAIM holds\\n\"" # gitleaks:allow

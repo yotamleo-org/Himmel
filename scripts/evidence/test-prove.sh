@@ -55,7 +55,7 @@ done
 cp "$FX/scripts/evidence/record.sh" "$FX/scripts/evidence/record-real.sh"
 cat > "$FX/scripts/evidence/record.sh" <<SH
 #!/usr/bin/env bash
-printf 'TMPDIR=%s\nEVIDENCE_RUN_DIR=%s\nARGV=%s\n' "\${TMPDIR:-}" "\${EVIDENCE_RUN_DIR:-}" "\$*" >> "$FX/record-spy.log"
+[ "\${1:-}" = --print-header ] || printf 'TMPDIR=%s\nEVIDENCE_RUN_DIR=%s\nARGV=%s\n' "\${TMPDIR:-}" "\${EVIDENCE_RUN_DIR:-}" "\$*" >> "$FX/record-spy.log"
 exec bash "\${BASH_SOURCE[0]%/*}/record-real.sh" "\$@"
 SH
 cp "$FX/scripts/evidence/compose.mjs" "$FX/scripts/evidence/compose-real.mjs"
@@ -132,13 +132,13 @@ if (cmd === 'side') {
     }
     const fin = 'fixture label | fixture claim\nrow two text final\n';
     writeFileSync(`${d}/final.txt`, fin);
-    writeFileSync(`${d}/transcript.txt`, before ? 'step one done\nEVIDENCE-CLAIM fails: the thing is missing\n' : 'step one done\nEVIDENCE-CLAIM holds\n');
+    writeFileSync(`${d}/transcript.txt`, s.transcript ?? (before ? 'step one done\nEVIDENCE-CLAIM fails: the thing is missing\n' : 'step one done\nEVIDENCE-CLAIM holds\n'));
     writeFileSync(`${d}/screenshot.png`, `placeholder-shot-${side}\n`);
     writeFileSync(`${d}/recording.mp4`, `placeholder-rec-${side}\n`);
     const h = (f) => sha(readFileSync(`${d}/${f}`));
     wj(`${d}/side.json`, {
         schema: 1, mode: s.mode, side, recorded_at: '2026-12-07T03:00:00Z', ref: s.ref, driver_path: s.driverPath, driver_blob: s.blob, not_shown: s.notShown,
-        exit: before ? 1 : 0, claim: before ? 'fails: the thing is missing' : 'holds', duration_ms: 1000, size: '160x45',
+        exit: s.exit ?? (before ? 1 : 0), claim: s.claim ?? (before ? 'fails: the thing is missing' : 'holds'), duration_ms: 1000, size: '160x45',
         sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: { captures: 2, gap_ms: 500, byte_identical: true },
         text_hashes: { 'final.txt': sha(fin), frames }, files: { 'transcript.txt': h('transcript.txt'), 'screenshot.png': h('screenshot.png'), 'recording.mp4': h('recording.mp4') },
     });
@@ -526,6 +526,17 @@ command -v gitleaks >/dev/null 2>&1 || cap_ok=0
 [ "$cap_ok" -eq 0 ] || [ "$sb_ok" -eq 1 ] || skip "no-sandbox-available (sandbox rows c, d, h)"
 
 if [ "$cap_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
+reset; mkgh p1; rm -rf "$STATE/TEST-1"
+printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n# verify: refactor\necho fixture\n' > "$SUITE/refactor.sh"
+RBLOB="$(git hash-object --no-filters "$SUITE/refactor.sh")"
+HOLD='{"exit":0,"claim":"holds","transcript":"step one done\nEVIDENCE-CLAIM holds\n"}'
+B="$SUITE/bundles/p1"; rm -rf "$SUITE/b.p1" "$B"
+for s in before after; do FX_BLOB="$RBLOB" fxj side "$SUITE/b.p1/$s" "$s" "$HOLD"; done
+FX_BLOB="$RBLOB" fxj bundle "$B" "$SUITE/b.p1/before" "$SUITE/b.p1/after" "$SLUG" "$HOST" "$SUITE/refactor.sh" published
+tgh
+art="$STATE/TEST-1/proof-TEST-1-${MERGE40:0:12}.md"
+if [ "$RC" -eq 0 ] && grep -qF "| 1 | Before driver at base $BASE40 ends EVIDENCE-CLAIM holds, exit 0, with the same output as After (recorded 2026-12-07, copied from the manifest) | MET |" "$art"; then pass "P1 the proof of a refactoring says in row 1 that Before holds with the same output"; else bad "P1 (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+rm -rf "$STATE/TEST-1"
     reset; mkgh sc "$REVERT40"; mkpub sc
     tgh_nr
     art="$STATE/TEST-1/proof-TEST-1-${REVERT40:0:12}.md"

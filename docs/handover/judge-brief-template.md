@@ -355,6 +355,9 @@ gathering, per the rule below.>
 > 4. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
 >    or shell script: name the tree-scan suites you ran in full (not only the impacted
 >    ones), with counts.
+> 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
+>    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
+>    any finding it names is a NO-GO.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if
