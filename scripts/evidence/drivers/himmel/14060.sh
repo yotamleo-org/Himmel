@@ -10,7 +10,7 @@ tmp="${TMPDIR:?}/ev14060.$$"
 mkdir "$tmp" || { echo "EVIDENCE-CLAIM fails: the scratch folder could not be made"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 
-B62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+B62=$(printf '%s' {0..9} {A..Z} {a..z})
 body=$(printf 'A%.0s' {1..30})
 read -r b0 b1 b2 b3 < <(printf '%s' "$body" | gzip -c | tail -c 8 | head -c 4 | od -An -v -tu1)
 c=$((b0 + b1 * 256 + b2 * 65536 + b3 * 16777216)) sum=""
