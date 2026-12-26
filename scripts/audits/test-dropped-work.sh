@@ -7,8 +7,8 @@ trap 'echo "FAIL dropped-work line $LINENO" >&2; red=1' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_DEFAULT_HASH
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/himmel-tmp.sh
-. "$here/../lib/himmel-tmp.sh"
-tmp="$(himmel_tmp_mkdir audit-work)"
+. "$here/../lib/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir audit-work)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" STATION_CHECK_SEND="$tmp/send" BRANCH_OWNERS_GH="$tmp/forge" BRANCH_OWNERS_THREADS="$tmp/threads"
 unset CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_STREAK_DIR
@@ -93,6 +93,19 @@ python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
 [ "$rc" = 1 ]
 jq -e '.steps | has("ledger:e")' "$tmp/result"
 jq -e --arg head "$lost" '.steps | has($head)' "$tmp/result"
+git switch -q --detach squashed
+echo top >top
+git add top
+git commit -qm top
+git update-ref refs/heads/onsquash HEAD
+git switch -q held
+cp "$tmp/status/state/finished-branches.tsv" "$tmp/finished"
+printf 'S\t%s\tyes\treview\n' "$(git rev-parse squashed)" >>"$tmp/status/state/finished-branches.tsv"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 1 ]
+jq -e --arg head "$(git rev-parse squashed)" '.steps | has($head) | not' "$tmp/result"
+mv "$tmp/finished" "$tmp/status/state/finished-branches.tsv"
 git worktree add -q --detach "$tmp/gone"
 rm -rf "$tmp/gone"
 rc=0
@@ -111,12 +124,17 @@ jq -e '.attempt > 1' "$report"
 jq '.attempt=1' "$report" >"$tmp/edit"
 mv "$tmp/edit" "$report"
 python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(3)' "${report%.json}.lock" "$tmp/locked" &
-while [ ! -e "$tmp/locked" ]; do sleep 0.1; done
+tries=0
+while [ ! -e "$tmp/locked" ] && [ "$tries" -lt 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+done
+[ -e "$tmp/locked" ] || exit 1
 python3 "$runner" --run
 jq -e '.attempt > 1' "$report"
 wait
 printf '%s\n' 'print("{\"count\": 0, \"complete\": true}")' >scripts/audits/dropped-work.py
-jq -n --argjson t "$(($(date +%s) - 90000))" '{complete:$t,attempt:1,state:"found",count:4}' >"$report"
+jq -n --argjson t "$(($(date +%s) - 90000))" '{complete:$t,attempt:1,state:"found",count:4,report:{}}' >"$report"
 mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
 rm -rf "$HOME/.himmel/state/cadence-alert-sent"
 : >"$tmp/sends"
@@ -125,7 +143,31 @@ python3 "$runner" --run || rc=$?
 [ "$rc" = 1 ]
 mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
 python3 "$runner" --watch
-grep -q '4 findings' "$tmp/sends"
+grep -q 'nobody received from 1 daily checks' "$tmp/sends"
+jq -es 'length == 1 and .[0].count == 4' "${report%.json}".missed-*.json
+rm "${report%.json}".missed-*.json
+rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
+for day in 1 2 3 4; do
+    jq --argjson t "$(($(date +%s) - 90000))" --argjson d "$day" \
+        '.complete=$t | .attempt=($d*86400) | .state="found" | .count=$d' "$report" >"$tmp/edit"
+    mv "$tmp/edit" "$report"
+    python3 "$runner" --run || :
+done
+jq -es 'map(.count) == [2,3,4]' "${report%.json}".missed-*.json
+mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
+: >"$tmp/sends"
+python3 "$runner" --watch
+grep -q 'nobody received from 4 daily checks' "$tmp/sends"
+rm "$report" "${report%.json}".missed-*.json
+rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
+python3 "$runner" --watch || :
+python3 "$runner" --run || :
+mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
+: >"$tmp/sends"
+python3 "$runner" --watch
+grep -q 'nobody received' "$tmp/sends"
 mkdir "$tmp/bin"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/cksum"
 chmod +x "$tmp/bin/cksum"

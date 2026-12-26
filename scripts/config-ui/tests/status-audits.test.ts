@@ -15,7 +15,8 @@ test("station audit results expire independently of the clock that wrote them", 
     mkdirSync(workers);
     writeFileSync(join(workers, "dropped-work.py"), "");
     expect(auditNotes(dir, now * 1000, workers)[0].text).toContain("could not be read");
-    expect(auditNotes(join(dir, "never"), now * 1000, workers)).toEqual([]);
+    expect(auditNotes(join(dir, "gone", "nightly"), now * 1000, workers)).toEqual([]);
+    expect(auditNotes(join(dir, "nightly"), now * 1000, workers)[0]?.text).toContain("could not be read");
     set("ok", 0);
     expect(auditNotes(dir, now * 1000, workers)).toEqual([]);
     expect(auditNotes(dir, (now + 172800) * 1000, workers)[0].text).toContain("two days");

@@ -110,6 +110,11 @@ def work(settings, prs, unshipped, findings):
     previous = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
     steps = {}
 
+    def shipped(head):
+        main = git(".", "rev-parse", "--verify", "origin/main^{commit}").strip()
+        with tempfile.TemporaryDirectory() as scratch:
+            return head in owners.landed(".", main, {head}, str(Path(scratch) / "merge.json"))
+
     def track(key, action, since, where):
         digest = hashlib.sha256(action.encode()).hexdigest()
         old = previous.get(key)
@@ -149,9 +154,9 @@ def work(settings, prs, unshipped, findings):
         head = r["head"]
         if not SHA.fullmatch(head):
             raise ValueError
-        if head in unshipped or head in prs.values():
+        if head in prs.values() or head in unshipped and not shipped(head):
             track(head, r["next"], now, r["rows"] + " @" + head)
-        elif not owners.succeeds(".", "cat-file", "-e", head + "^{commit}"):
+        elif head not in unshipped and not owners.succeeds(".", "cat-file", "-e", head + "^{commit}"):
             findings.append((1, r["rows"] + " @" + head, "locate the missing finished commit"))
     return steps, unowned
 

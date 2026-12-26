@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
@@ -88,7 +88,7 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
     const file = join(dir, name + ".json");
     let text = "the last check was incomplete";
     try {
-      if (!existsSync(file) && !(existsSync(dir) && existsSync(join(workers, name + ".py")))) continue;
+      if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
       const { state, count, complete } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";

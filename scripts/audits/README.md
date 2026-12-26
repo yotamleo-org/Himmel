@@ -12,9 +12,11 @@ The daily pass stores the private result and the last complete count under
 `~/.himmel/state/station-checks/nightly/`. A missing or failed read and
 two days without a complete check raise a warning. The cadence sender uses
 the registered primary T3 chief for this origin. If none is available, the
-notice stays pending, also past the next daily pass. Status shows only counts
-and health, and warns when an installed check's report is gone. No phone
-fallback.
+notice stays pending. After a later daily pass it says how many checks had a
+warning nobody received, and the last three such reports are kept beside the
+current one as `<name>.missed-<date>.json`. Status shows only counts and health,
+and warns when an installed check's report or the whole `nightly` folder is
+gone. No phone fallback.
 
 ## Dropped work
 

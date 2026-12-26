@@ -20,7 +20,7 @@ def read(path):
     try:
         row = json.loads(path.read_text())
         if (isinstance(row, dict) and type(row.get("complete")) is int
-                and type(row.get("attempt", 0)) is int
+                and type(row.get("attempt", 0)) is int and type(row.get("missed", 0)) is int
                 and (row.get("state") != "found" or type(row.get("count")) is int)):
             return row
     except (OSError, ValueError):
@@ -54,6 +54,15 @@ def scan(worker, old, now):
     except (OSError, sp.TimeoutExpired, ValueError, TypeError, KeyError):
         pass
     return row
+
+
+def keep(name, row):
+    if "report" not in row:
+        return
+    day = time.strftime("%F", time.gmtime(row.get("attempt", 0)))
+    save(STATE / f"{name}.missed-{day}.json", row)
+    for old in sorted(STATE.glob(name + ".missed-*.json"))[:-3]:
+        old.unlink()
 
 
 def notice(name, path, row, now):
@@ -98,21 +107,24 @@ def main(run):
             row = read(path)
             now = int(time.time())
             if run and row.get("attempt", 0) // DAY != now // DAY:
-                owed = row.get("owed")
-                if "state" in row or row["complete"]:
+                missed = row.get("missed", 0)
+                if path.exists():
                     before = notice(name, path, row, now)
                     if before[0] == "fail" and not deliver(name, before):
-                        owed = owed or before
+                        missed += 1
+                        keep(name, row)
                 row = scan(worker, row, now)
-                if owed:
-                    row["owed"] = owed
+                if missed:
+                    row["missed"] = missed
                 save(path, row)
             elif not path.exists():
                 save(path, row)
-            if "owed" in row and deliver(name, row["owed"]):
-                del row["owed"]
+            if row.get("missed") and deliver(name, [
+                    "fail", "audit-" + name, f'warnings nobody received from {row["missed"]} daily checks',
+                    str(STATE / (name + ".missed-*.json")), "daily station audit", "review the kept reports"]):
+                del row["missed"]
                 save(path, row)
-            if not deliver(name, notice(name, path, row, now)) or "owed" in row:
+            if not deliver(name, notice(name, path, row, now)) or "missed" in row:
                 print(name + ": chief delivery pending", file=sys.stderr)
                 failed = True
     return int(failed)
