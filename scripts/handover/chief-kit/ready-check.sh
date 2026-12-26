@@ -3069,7 +3069,7 @@ for rp_f in $rp_paths; do
     [ -n "$rp_tmp" ] || rp_tmp=$(mktemp "${TMPDIR:?}/ready-check-rp.XXXXXX") || rp_tmp=""  # prim-ok: ready-check sources no prim.sh
     if [ -z "$rp_tmp" ] || ! git cat-file blob "$SHA:$rp_f" > "$rp_tmp"; then
         rp_yes "cannot read $rp_f at $SHA"
-    elif ! rp_hdr=$(bash "$(anchor_primary)/scripts/evidence/record.sh" --print-header "$rp_tmp"); then
+    elif ! rp_hdr=$(bash "$SELF_DIR/../../evidence/record.sh" --print-header "$rp_tmp"); then
         rp_yes "record.sh gives no header for $rp_f"
     else
         rp_found=0
