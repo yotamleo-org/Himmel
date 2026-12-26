@@ -15,7 +15,7 @@ export GIT_CONFIG_NOSYSTEM="1" GIT_CONFIG_GLOBAL="$w/gitconfig"
 unset HOLD
 
 anchor="$w/anchor"
-export HIMMEL_REPO="$anchor" LOG="$w/log"
+export HIMMEL_REPO="$anchor" LOG="$w/log" WRITER="$repo/scripts/cr/ledger-append.sh"
 git config --global user.name t || setup "no git config"
 git config --global user.email t || setup "no git config"
 
@@ -29,7 +29,7 @@ cp "$repo/scripts/evidence/verify.py" "$anchor/scripts/evidence/" || setup "no v
 printf '## Proof\nRun the test.\n' > "$mirror/TEST-1.md"
 echo 'echo "evidence: not required (exempt: fixture)"' > "$anchor/scripts/evidence/required.sh"
 cat > "$anchor/scripts/cr/impacted-suites.sh" <<'LISTER'
-[ "$1" != --check ] || printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl
+[ "$1" != --check ] || bash "$WRITER" impacted --branch topic --head "$(git rev-parse HEAD)" --impacted 0 --unverdicted 0 --skip 0 --rc 0
 exit 0
 LISTER
 cp -R "$repo/scripts/lib" "$anchor/scripts/" || setup "no anchor lib"
