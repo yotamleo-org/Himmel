@@ -42,7 +42,7 @@ task silently vanishes.
 | `pipeline` | `scripts/luna/pipeline-cadence.sh` | a vault exists | Daily fetch-health, harvest and synthesize, plus weekly health runs against the vault. The one wizard-recommended cadence. `arm --vault <path>` |
 | `qmd` | `scripts/luna/qmd-cadence.sh` | a vault exists | Daily qmd update, embed and completeness assert over every configured collection, so the index never goes silently stale |
 | `graphmap` | `scripts/luna/graphmap-cadence.sh` | a vault exists | Hourly free structural (AST) refresh and daily semantic refresh of himmel's graphify graph, plus an opt-in 6-hourly refresh, publish and auto-merge PR for himmel's own graph. The vault's graph tasks are off by default; `arm --luna-only` opts them in. Scheduling it commits to the hourly job. `arm --vault <path>` |
-| `vault-stall` | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 minutes: detect a stalled vault auto-commit, remediate only the known-benign pre-commit refusals (and tell the live chief what it repaired), alert on everything else without echoing the secret. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
+| `vault-stall` | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 minutes: detect a stalled vault auto-commit (paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes, default 25, or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait), remediate only the known-benign pre-commit refusals (and tell the live chief what it repaired), alert on everything else without echoing the secret. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
 | `drift-fix` | `scripts/upstreams/drift-fix-cadence.sh` | always | Nightly `/drift-fix` (bump auto-bumpable pins, open an ordinary PR) and `/fork-resync` (rebase carried forks, audit only). Stops at the PR or audit; never merges. Extra flag `--resync-time` |
 | `upstream-watch` | `scripts/upstreams/upstream-watch-cadence.sh` | always | Daily scan of himmel's open upstream PRs and issues for a delta. No Claude session; Telegram-notified only when something changed |
 | `security-audit` | `scripts/security/security-audit-cadence.sh` | always | Weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings; optional sources skip. No new scan, paid call or LLM call. `arm --day 0-6 --time HH:MM` (default Monday 07:00). See [setup and sources](#weekly-security-findings-audit) |
@@ -61,7 +61,12 @@ over 36 hours old.
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. It passes no chief document unless you name one
+and no chief tick. The same run copies the work lists into the database's rows, which
+the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
+handover bucket has `specs/status/work-import.json`, which names the files:
+`{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
+Remove that file to stop the copying. A list that is missing or cannot be read keeps the
+rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
 entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the

@@ -263,9 +263,9 @@ widens the permissions a session was launched with.
 
 **Single writer, enforced.** Many sessions may read; one writes. A worker holds a
 queue lock on its own handover document, the lock is a directory created
-atomically and released only with the token printed when it was taken, and the
-chief collision-checks the files of every queued worker before a parallel wave launches.
-Two workers editing one file is the conflict a merge queue cannot untangle.
+atomically and released only with the token printed when it was taken. Workers
+in separate worktrees may write the same file; the later pull request takes main
+in and names the conflicts it solved.
 
 **The merge is a sanctioned script.** Merging goes through one script that
 verifies the GO file, CI and review state, and a list of trust paths (CI

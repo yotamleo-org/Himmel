@@ -55,9 +55,11 @@ for p in $TFILES; do
 done
 mkdir -p "$FX/scripts/handover/chief-kit"
 cp "$ROOT/scripts/evidence/gate.sh" "$FX/scripts/evidence/gate-real.sh"
-cp "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" "$FX/scripts/handover/chief-kit/bucket-gitleaks-real.sh"
+cp "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh"
 cat > "$FX/scripts/evidence/gate.sh" <<SH
 #!/usr/bin/env bash
+gitleaks() { printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"; command gitleaks "\$@"; }
+export -f gitleaks
 printf 'gate\n' >> "$SUITE/gate-calls.log"
 [ ! -f "$SUITE/gate-hook.sh" ] || . "$SUITE/gate-hook.sh"
 if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
@@ -81,11 +83,6 @@ if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
     exit "\$(cat "\$c/rc")"
 fi
 exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
-SH
-cat > "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh" <<SH
-#!/usr/bin/env bash
-printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"
-exec bash "\${BASH_SOURCE[0]%/*}/bucket-gitleaks-real.sh" "\$@"
 SH
 printf 'v1\n' > "$FX/app.txt"
 fg add -A && fg commit -q -m base
@@ -544,6 +541,21 @@ refused "(h) isCrossRepository=true refuses with fork-pr" 1 fork-pr
 printf '{"state":"OPEN","baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
 tgh
 refused "(h) a PR answer without isCrossRepository fails closed with fork-pr" 1 fork-pr
+prjson() { printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$1" "$2" > "$GH/pr.json"; }
+rented='j.recorded_on="google"'
+reset; mkgh r1; mt_ok r1; stamp "$rented"
+prjson "$HEAD40" "$HEAD40"
+tgh
+refused "14011 GitHub names another base: stale-base" 1 stale-base
+[ "$(opcount release_create)" -eq 0 ] && [ "$(opcount release_upload)" -eq 0 ] && [ "$(opcount comment_post)" -eq 0 ] && pass "14011 stale-base: nothing uploaded" || bad "14011 stale-base wrote"
+reset; mkgh r2; mt_ok r2; stamp "$rented"
+prjson "$BASE40" "$BASE40"
+tgh
+refused "14011 GitHub names another head: stale-head, as before" 1 stale-head
+reset; mkgh r3; mt_ok r3; stamp "$rented"
+tgh
+[ "$RC" -eq 0 ] && [ "$(opcount release_upload)" -eq 1 ] && pass "14011 a rented recording with GitHub's base unchanged is published" || bad "14011 rented publish (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+
 reset; mkgh h2; mt_ok h2
 mkdir "$B/published.json"
 tgh
