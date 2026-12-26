@@ -238,7 +238,7 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
+echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
 bare5="$TMP/bare5/NousResearch/hermes-agent.git"
@@ -265,8 +265,8 @@ out=$(USERPROFILE='' HOME="$fake_home_5" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_5"
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "hermes fail: rc non-zero" "1" "$rc"
 assert_contains "hermes fail: hermes reported failed" "hermes  *failed" "$out"
-assert_contains "hermes fail: luna_template not-attempted" "luna_template  *not-attempted" "$out"
-assert_not_contains "hermes fail: never reached step [6/6]" "\\[6/6\\]" "$out"
+assert_contains "hermes fail: the luna_template step still ran" "luna_template  *skipped" "$out"
+assert_contains "hermes fail: the error names hermes" "update: the hermes step failed" "$out"
 assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"

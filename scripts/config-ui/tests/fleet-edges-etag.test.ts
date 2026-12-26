@@ -1,6 +1,6 @@
 // Promise: an idle fleet tab re-downloads the whole fleet body whenever a bus edge changes, because the edges share the rows' ETag
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -15,7 +15,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 async function stationWithNoSessions() {
-  const dir = mkdtempSync(join(tmpdir(), "cfgui-edges-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "cfgui-edges-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home"), handovers = join(dir, "handovers"), state = join(dir, "state");
   for (const d of [join(home, ".claude", "sessions"), handovers]) mkdirSync(d, { recursive: true });
