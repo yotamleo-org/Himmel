@@ -709,15 +709,17 @@ launch_watcher() {
 claim_watcher() {
     local pid
     pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
-    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 1 ;; esac
+    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 3 ;; esac
     printf '%s\n' "$$" >"$POOL/watcher.pid"
 }
 ensure_watcher() {
-    local pid
+    local pid claim=0
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
-    with_lock "$POOL/watcher.lock" claim_watcher || return 0
-    if command -v systemd-run >/dev/null 2>&1; then
+    with_lock "$POOL/watcher.lock" claim_watcher || claim=$?
+    [ "$claim" != 3 ] || return 0
+    [ "$claim" = 0 ] || log "cannot claim the pool's watcher (status $claim)"
+    if [ "$claim" = 0 ] && command -v systemd-run >/dev/null 2>&1; then
         rm -f "$POOL/watcher.up"
         launch_watcher systemd-run --user --scope --quiet --collect --
         pid=$!
