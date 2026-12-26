@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: when a test leaves a .git entry of its own below the top folder of the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; all over stand-ins for the machine and its user.
+# evidence: when a test leaves a .git entry of its own below the top folder of the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; a test that failed on this computer gets no certificate from a pass on a test machine at that version, and verify refuses one made before the failure; a line that cannot be read in the machine's record makes the passes before it not count; a busy Boat does not hide another refusal; a run typed for Boat asks for the setting first; a judge's note for a ruled skip takes only a green run or says that the run is owed; a timed job that comes after an empty look is gone before the first test starts; all over stand-ins for the machines and their users.
 # verify: fix
-# mutate: scripts/cr/pr-check-offbox-keeper.sh::left=$(sudo -n test ! -L "$co" && sudo -n find "$co"
+# mutate: scripts/cr/pr-check-prepublish.sh::for (s in here) if (here[s]!="0")
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -24,31 +24,76 @@ case_left_behind() {
     ask google
     check "left-behind: a repository that the test leaves makes it red" test "$rc $(cut -f 2 "$OUT/verdicts")" = "0 red"
 }
+case_typed_run() {
+    stand_in_pools
+    jobs_are ok
+    ask boat
+    check "typed-run: without the setting nothing is sent to Boat" asked 0 0
+}
 CASE
 awk -v here="$PWD/scripts/cr" -v extra="$case_dir/case" '
     /^HERE=/ {print "HERE=\"" here "\""; next}
-    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"left-behind ")}
+    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"left-behind typed-run ")}
     {print}' scripts/cr/test-pr-check-offbox.sh >"$case_dir/suite.sh" || fail setup-suite
 
-run() {
-    local rc
-    suite="$(HIMMEL_TMP_ROOT="$case_dir" bash "$1" "$2" 2>&1)"
-    rc=$?
-    echo "$2: exit $rc"
-    grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
-    [ "$rc" = 0 ] || fail "$2-exit-$rc"
+names=() pids=() codes=()
+start() {
+    local name=$1
+    shift
+    HIMMEL_TMP_ROOT="$case_dir" bash "$@" >"$case_dir/$name.log" 2>&1 &
+    names+=("$name") pids+=("$!")
 }
-shown() { grep -qxF "PASS $1" <<<"$suite" || fail "row-not-shown"; }
+run() {
+    local rc=0 i
+    for i in "${!names[@]}"; do
+        [ "${names[$i]}" != "$1" ] || rc=${codes[$i]}
+    done
+    suite="$(cat "$case_dir/$1.log")"
+    echo "$1: exit $rc"
+    grep -E "$2" <<<"$suite" | cut -c 1-160
+    [ "$rc" = 0 ] || fail "$1-exit-$rc"
+}
+shown() { grep -qxF "$1" <<<"$suite" || fail "row-not-shown"; }
 
-run "$case_dir/suite.sh" left-behind
-shown "left-behind: control: a repository that the test removes changes nothing"
-shown "left-behind: a repository that the test leaves makes it red"
-run scripts/cr/test-pr-check-offbox.sh left-repository
-shown "left-repository: control: one that the test removes counts"
-shown "left-repository: control: the checkout was measured"
-for left in "a folder" "a file" "a look that fails" "a link for the checkout"; do
-    shown "left-repository: $left: the test is red"
-    shown "left-repository: $left: the checkout is not measured"
+start left-behind "$case_dir/suite.sh" left-behind
+start typed-run "$case_dir/suite.sh" typed-run
+start left-repository scripts/cr/test-pr-check-offbox.sh left-repository
+start boat-and-jobs scripts/cr/test-pr-check-offbox.sh left-out-boat-only timed-jobs
+start last-check scripts/cr/test-pr-check-prepublish.sh --part left-out
+start judges-note scripts/handover/chief-kit/test-write-verdict.sh
+for pid in "${pids[@]}"; do
+    wait "$pid"
+    codes+=("$?")
 done
+
+run left-behind '^(PASS|FAIL|SKIP) '
+shown "PASS left-behind: control: a repository that the test removes changes nothing"
+shown "PASS left-behind: a repository that the test leaves makes it red"
+run left-repository '^(PASS|FAIL|SKIP) '
+shown "PASS left-repository: control: one that the test removes counts"
+shown "PASS left-repository: control: the checkout was measured"
+for left in "a folder" "a file" "a look that fails" "a link for the checkout"; do
+    shown "PASS left-repository: $left: the test is red"
+    shown "PASS left-repository: $left: the checkout is not measured"
+done
+run typed-run '^(PASS|FAIL|SKIP) '
+shown "PASS typed-run: without the setting nothing is sent to Boat"
+run last-check '^(ok|FAIL) - LP'
+for row in \
+    "LP7 the suite passed at Boat and fails here after the certificate: verify refuses and names it" \
+    "LP7 a check after that: refused and named, and nothing more is sent" \
+    "LP7 the suite failed here and Boat has not run it: refused and named, and Boat is not asked" \
+    "LP7 the suite fails here while Boat works, and Boat's answer is a pass: refused and named" \
+    "LP7 control: a failure at Boat and then a pass at Boat: certified" \
+    "LP7 a line in Boat's record that is cut off: the pass before it does not count, and verify refuses" \
+    "LP4 Boat is only busy, and beside it a suite no machine runs without a judge's line: exit 1, not 75" \
+    "LP6 the line is missing in the text and Boat is only busy: exit 1, not 75"; do
+    shown "ok - $row"
+done
+run boat-and-jobs '^(PASS|FAIL|SKIP) '
+shown "PASS left-out-boat-only: a typed run without the setting is refused"
+shown "PASS timed-jobs: it is gone before the first test"
+run judges-note 'RW1'
+grep -qE "^ok - RW1: a line that says only 'ran at [0-9a-f]+ on boat, red, log 0123abcd' is refused\$" <<<"$suite" || fail "row-not-shown"
 
 echo "EVIDENCE-CLAIM holds"
