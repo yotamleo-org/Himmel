@@ -139,13 +139,9 @@ echo "Test 4: patch filter against the real template leaves no <himmel-path>"
 HP='/opt/himmel'
 patched=$(jq \
     --arg sl 'bash "/opt/claude-statusline/bin/statusline.sh"' \
-    --arg lv '/home/u/Documents/luna' \
     --arg hp "$HP" \
     '. + {
       statusLine: { type: "command", command: $sl },
-      mcpServers: {
-        "obsidian-vault": { command: "uvx", args: ["mcp-obsidian", $lv] }
-      },
       extraKnownMarketplaces: (.extraKnownMarketplaces + {
         "himmel": { source: { source: "directory", path: ($hp + "/marketplace") } }
       }),

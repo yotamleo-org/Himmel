@@ -57,11 +57,14 @@ KEEP=0
 WORKER_SESSION_TIMEOUT=180
 RUN_CODEX=1
 RUN_CLAUDE=1
+BILLED=0
+OPENROUTER=0
 
 usage() {
     cat <<'USAGE'
 Usage: hook-smoke-demo.sh [--from <repo-or-worktree>] [--keep] [--timeout <sec>]
-                          [--codex-only | --claude-only]
+                          [--codex-only | --claude-only] [--billed]
+                          [--openrouter-key]
 
   --from PATH     Clone this checkout instead of the primary (smoke a branch
                   before it merges). Default: the repo this script lives in.
@@ -74,6 +77,15 @@ Usage: hook-smoke-demo.sh [--from <repo-or-worktree>] [--keep] [--timeout <sec>]
   --timeout SEC   Per-agent-worker timeout (default 180).
   --codex-only    Skip the two Claude workers.
   --claude-only   Skip the Codex worker.
+  --billed        Allow the billed model calls for this one run, like
+                  HIMMEL_BILLED_OK=1. Without either, the demo refuses to run.
+  --openrouter-key
+                  Keep OPENROUTER_API_KEY for the codex exec call; needs
+                  --codex-only and a non-empty variable, and does not replace
+                  --billed. Provider and model come from your own Codex settings.
+                  Warning: hooks of the checkout run unsandboxed and may be able
+                  to read the key, so use a capped key, on a test machine, and
+                  only a checkout you would open yourself.
 
 Env:
   HOOK_SMOKE_REPLAY_TIMEOUT   per-hook bound for the claude-replay worker
@@ -99,6 +111,8 @@ while [ $# -gt 0 ]; do
         --timeout) WORKER_SESSION_TIMEOUT="${2:-}"; shift 2 || { usage >&2; exit 2; } ;;
         --codex-only) RUN_CLAUDE=0; shift ;;
         --claude-only) RUN_CODEX=0; shift ;;
+        --billed) BILLED=1; shift ;;
+        --openrouter-key) OPENROUTER=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "hook-smoke-demo: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
     esac
@@ -112,8 +126,13 @@ case "$REPLAY_TIMEOUT" in ''|*[!0-9]*) REPLAY_TIMEOUT=0 ;; esac
 [ "$RUN_CODEX$RUN_CLAUDE" = "00" ] && { echo "hook-smoke-demo: --codex-only and --claude-only are mutually exclusive" >&2; exit 2; }
 [ -n "$FROM" ] || { echo "hook-smoke-demo: --from needs a path" >&2; exit 2; }
 [ -d "$FROM" ] || { echo "hook-smoke-demo: --from '$FROM' is not a directory" >&2; exit 2; }
-# billed-opt-in: HIMMEL_BILLED_OK
-[ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "hook-smoke-demo: runs real, billed codex exec and headless claude workers; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
+if [ "$OPENROUTER" = 1 ]; then
+    [ "$RUN_CLAUDE" = 0 ] || { echo "hook-smoke-demo: --openrouter-key needs --codex-only" >&2; exit 2; }
+    [ -n "${OPENROUTER_API_KEY:+x}" ] || { echo "hook-smoke-demo: --openrouter-key: OPENROUTER_API_KEY is unset or empty" >&2; exit 2; }
+    export -n OPENROUTER_API_KEY
+fi
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
+[ "$BILLED" = 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "hook-smoke-demo: runs real, billed codex exec and headless claude workers; pass --billed or set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 [ -e "$FROM/.git" ] || { echo "hook-smoke-demo: --from '$FROM' is not a git checkout" >&2; exit 2; }
 
 SCRATCH="${TMPDIR:-}"
@@ -258,12 +277,14 @@ elif [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     CX_REPLY="$DEMO/.smoke-codex-reply.txt"
     : > "$CX_REPLY"
     CX_START=$(date +%s)
+    [ "$OPENROUTER" = 1 ] && export OPENROUTER_API_KEY
     env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$WORKER_SESSION_TIMEOUT"} \
         codex exec --skip-git-repo-check -C "$DEMO" -s read-only \
         -c "projects={\"$DEMO\"={trust_level=\"trusted\"}}" \
         --dangerously-bypass-hook-trust -o "$CX_REPLY" "$PROMPT" \
         > "$CX_LOG" 2>&1
     CX_RC=$?
+    [ "$OPENROUTER" = 1 ] && export -n OPENROUTER_API_KEY
     CX_SECS=$(( $(date +%s) - CX_START ))
     CX_TAG="${DEMO##*/}"
     CX_ROLLS="$DEMO/.smoke-codex-rollouts.txt"

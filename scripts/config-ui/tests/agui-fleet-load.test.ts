@@ -2,7 +2,7 @@
 // each; about 600 docs on the station), and concurrent polls share one run.
 // The fake tree here is a stub census plus a slow queue-lock.sh that logs when each call starts and ends.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFleet } from "../agui/fleet.ts";
@@ -17,7 +17,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 function tree(docs: number, censusSleep = "0.3", sessions: unknown[] = []) {
-  const dir = mkdtempSync(join(tmpdir(), "agui-fleet-load-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "agui-fleet-load-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const ui = join(dir, "ui"), handover = join(dir, "handover"), bucket = join(dir, "bucket");
   for (const d of [ui, handover, bucket]) mkdirSync(d, { recursive: true });
