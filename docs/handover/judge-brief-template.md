@@ -395,10 +395,10 @@ gathering, per the rule below.>
 > `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <your evidence file> --judge <your session name> --model <your model id> --effort <your effort level>`
 > (`--pr` is required), which emits the exact line `go.sh --trust-reviewed` parses
 > and refuses an evidence file outside the judge scratch root `claude-<uid>/`.
-> For a PR on the harness repo run `write-verdict.sh` WITHOUT `--repo` (with it
-> the record lands in a bucket the own-repo gates do not read), and put no
-> `delta-from:` or `delta-scope:` line in your evidence (`go.sh --trust-reviewed`
-> refuses it). Then release your own-doc lock, append a
+> For a PR on the harness repo, omit `--repo` from `write-verdict.sh`. With it
+> the record lands in a bucket the own-repo gates do not read.
+> In every repo, leave `delta-from:` and `delta-scope:` out of hand-written
+> evidence. `go.sh --trust-reviewed` refuses those lines. Then release your own-doc lock, append a
 > closing bullet to your own doc with
 > `bash <primary checkout>/scripts/handover/chief-kit/append-results.sh <your doc> "WRAPPED verdict written, lock released"`
 > (the chief's sweep closes only a window whose doc tail says `WRAPPED`), and **end

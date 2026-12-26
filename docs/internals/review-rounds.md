@@ -7,7 +7,8 @@ more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 
 ## When to spend a round
 
-**Rounds are for priority findings only.** A review round and a fix commit happen
+**The priority rule applies to follow-up rounds.** Run the initial panel as
+directed by `/pr-check` step 3.0. A follow-up round and a fix commit happen
 only for a finding in the current priority: Critical or Important as you re-derive
 it from likelihood and user impact (never the reviewer's label), or one in the
 version's priority pool. Every other finding is deferred in the ledger with
