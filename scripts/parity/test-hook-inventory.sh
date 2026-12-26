@@ -260,6 +260,8 @@ swap scripts/parity/fixtures/hook-inventory.tsv "$(printf 'SessionStart\tcompact
 swap state/parity/hook-mapping.tsv "$(printf 'SessionStart\tcompact')" "$(printf 'SessionStart\t^compact$')"
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "an anchored start-up matcher is covered like the plain one"; else bad "an anchored start-up matcher is covered like the plain one"; fi
+swap .chain/hooks.json '"matcher": "startup|compact"' '"matcher": "startup"'
+private_red "a start-up hook does not cover anchored compaction" 'marked wired, but not wired: demo-f SessionStart ^compact$ [chain]'
 
 fresh
 printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
@@ -283,6 +285,28 @@ esac
 EOF
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "a single-quoted call after a case label counts"; else bad "a single-quoted call after a case label counts"; fi
+
+fresh || exit 1
+cat >> "$copy/scripts/hooks/antigravity-hook-adapter.sh" <<'EOF' || exit 1
+run_mcp_gate() {
+    chain=(demo-a.sh)
+}
+if run_mcp_gate "$srv" "$tool"; then
+    :
+fi
+EOF
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "a gate call in an if condition counts"; else bad "a gate call in an if condition counts"; fi
+
+fresh || exit 1
+cat >> "$copy/scripts/hooks/antigravity-hook-adapter.sh" <<'EOF' || exit 1
+run_mcp_gate() {
+    chain=(demo-a.sh)
+}
+echo "1) run_mcp_gate 'srv' 'tool'"
+EOF
+run "${LIST[@]}"
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "a numbered message about the gate is not a call"; else bad "a numbered message about the gate is not a call"; fi
 
 fresh
 run

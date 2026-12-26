@@ -129,7 +129,7 @@ function chainWiring(root, harness) {
 function adapterWiring(root, harness) {
   const text = readFileSync(join(root, harness.adapter), 'utf8').replace(/(^|[\s;])#.*$/gm, '$1').replace(/\\\n\s*/g, '');
   const stems = (part) => [...part.matchAll(/\b([a-z][a-z0-9-]*)\.sh\b/g)].map((m) => m[1]).filter((name) => !ADAPTER_PARTS.has(name));
-  if (/^run_mcp_gate\(\) \{/m.test(text) && !/(?:^|[;&|)]|\b(?:then|else|do)\s)\s*run_mcp_gate ["']/m.test(text)) fail(`${harness.adapter} defines run_mcp_gate and never calls it`);
+  if (/^run_mcp_gate\(\) \{/m.test(text) && !/^[^"'\r\n]*\brun_mcp_gate[ \t]+["']/m.test(text)) fail(`${harness.adapter} defines run_mcp_gate and never calls it`);
   const placed = new Map();
   let inside = null;
   let arm = null;
