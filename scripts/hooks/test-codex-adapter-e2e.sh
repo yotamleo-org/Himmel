@@ -257,5 +257,49 @@ rm -f "$GRANT_CFG"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'
 
+echo "== (h) the language a check sees =="
+LANGPROJ="$TMP/langproj"
+mkdir -p "$LANGPROJ/scripts/hooks"
+cat > "$LANGPROJ/scripts/hooks/lang-probe.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "LANG=[${LANG-}] LC_ALL=[${LC_ALL-}]" >&2
+exit 2
+EOF
+seen() {
+    local ev="$1"
+    shift
+    printf '{"hook_event_name":"%s","tool_name":"Bash","tool_input":{"command":"ls"}}' "$ev" |
+        env -u LC_ALL -u LANG "$@" CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" lang-probe.sh 2>&1
+}
+sees() {
+    local label="$1" want="$2" ev
+    shift 2
+    for ev in PreToolUse SessionStart Stop; do
+        out="$(seen "$ev" "$@")"
+        case "$out" in
+          *"$want"*) ok "$label ($ev)";;
+          *) bad "$label ($ev: $out)";;
+        esac
+    done
+}
+sees "13979 no language: the check sees C" 'LANG=[C] LC_ALL=[]'
+sees "13979 LANG empty: the check sees C" 'LANG=[C] LC_ALL=[]' LANG=
+sees "13979 LANG set stays" 'LANG=[C.UTF-8] LC_ALL=[]' LANG=C.UTF-8
+sees "13979 LC_ALL alone stays" 'LANG=[] LC_ALL=[C.UTF-8]' LC_ALL=C.UTF-8
+
+words() {
+    jq -cn --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' |
+        env -u LC_ALL -u LANG -u LC_CTYPE -u LC_COLLATE ${2:+"$2"} CLAUDE_PROJECT_DIR="$REPO" bash "$ADAPTER" block-destructive-commands.sh 2>/dev/null
+}
+for l in "" LANG=C LANG=C.UTF-8; do
+    out="$(words 'rm -rf "/srv/ümläut x"' "$l")"
+    case "$out" in
+      *'"permissionDecision":"deny"'*) ok "13979 umlaut control: still denied (${l:-no language})";;
+      *) bad "13979 umlaut control: still denied (${l:-no language}: $out)";;
+    esac
+    out="$(words 'ls "/srv/ümläut x"' "$l")"; rc=$?
+    allowed "13979 umlaut control: still allowed (${l:-no language})" "$out" "$rc"
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
