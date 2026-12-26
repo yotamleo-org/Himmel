@@ -248,8 +248,8 @@ if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
 fi
 
-if ! { unshare -rnm true && { [ -x /usr/bin/sshd ] || [ -x /usr/sbin/sshd ]; } && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, sshd, python3 or ssh-keygen here"
+if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
+    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
@@ -265,11 +265,9 @@ check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")"
 echo "== driver cases =="
 JOBS="$(nproc)"
 [ "$JOBS" -le 8 ] || JOBS=8
-other=-v
-[ "${1:-}" != paid ] || other=--
-names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n' | grep $other paid)"
+names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
 check "driver cases: the list is not empty" test -n "$names"
-for name in ${BOAT_CASES:-$names}; do
+for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
     (
         dir="$WORK/c-$name"

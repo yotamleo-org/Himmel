@@ -29,9 +29,7 @@ PermitListen 127.0.0.1:$GUEST
 PermitTTY no
 AllowUsers user
 EOF
-SSHD=/usr/bin/sshd
-[ -x "$SSHD" ] || SSHD=/usr/sbin/sshd
-unshare --user --map-user=1000 --map-group=1000 "$SSHD" -D -e -f "$DIR/sshd_config" >"$DIR/sshd.log" 2>&1 &
+unshare --user --map-user=1000 --map-group=1000 /usr/bin/sshd -D -e -f "$DIR/sshd_config" >"$DIR/sshd.log" 2>&1 &
 echo $! >"$DIR/launcher.pid"
 for _ in $(seq 100); do
     (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && exit 0
