@@ -2348,7 +2348,7 @@ leg_cachettl() {
 
 leg_effort_mismatch() {
     local doc="$1" label="$2" launch asked live
-    launch="${doc%/*}/launch-$label.sh"
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
     [ -r "$launch" ] || return 1
     asked="$(sed -nE 's/^export (WORKER_SESSION|LEG)_EFFORT=(low|medium|high|xhigh|max)$/\2/p' "$launch" | tail -n 1)"  # pipefail-ok: tail reads sed to EOF
     live="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' "$doc" 2>/dev/null | tail -n 1 \

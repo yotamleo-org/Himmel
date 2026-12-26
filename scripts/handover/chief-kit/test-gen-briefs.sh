@@ -257,7 +257,7 @@ lacks "the Writes line carries no backtick prose" "$(grep '^> \*\*Writes:\*\* ' 
 has "a flagged worker's brief requires a fixture copied from the real environment" "$b2" "copied from the real environment"
 lacks "an unflagged worker's brief does not" "$b1" "copied from the real environment"
 
-l1="$(cat "$BUCKET/launch-N901.sh" 2>/dev/null)"; l2="$(cat "$BUCKET/launch-N902.sh" 2>/dev/null)"
+l1="$(cat "$BUCKET/launch/launch-N901.sh" 2>/dev/null)"; l2="$(cat "$BUCKET/launch/launch-N902.sh" 2>/dev/null)"
 lacks "a plain worker's launcher has NO bypass export" "$l1" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
 lacks "a hook worker's launcher exports no bypass (the profile carries it)" "$l2" "HIMMEL_HOOK_INTEGRITY_BYPASS_OK"
 has "a hook worker's launcher picks the maintainer-hooks profile" "$l2" "--profile maintainer-hooks"
@@ -273,14 +273,14 @@ rm -rf "$WORK/hl-out"; rc=0; python3 "$SUT" "$WORK/hl.json" --base 4ccb59d --chi
 { [ "$rc" = 1 ] && grep -q "native" "$WORK/hl.err"; } && pass "a hook worker on a non-native lane is refused, naming the native lane" || fail "hook worker + openrouter rc=$rc: $(cat "$WORK/hl.err")"
 has "the launcher passes the real manifest to headed-arm-worker.sh" "$l1" "$REPO/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $BUCKET/fleet.json --profile worker-impl --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief"
 has "the launcher passes the deadline and model" "$l1" "1791475000"
-has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.sh" 2>&1 && echo ok)" "ok"
-[ -x "$BUCKET/launch-N901.sh" ] && pass "launchers are executable" || fail "launcher not executable"
+has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch/launch-N901.sh" 2>&1 && echo ok)" "ok"
+[ -x "$BUCKET/launch/launch-N901.sh" ] && pass "launchers are executable" || fail "launcher not executable"
 has "it prints one manifest add per worker" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2"
-{ printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N901.sh" && printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N902.sh"; } \
+{ printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch/launch-N901.sh" && printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch/launch-N902.sh"; } \
     && pass "H1: it prints one launcher per line" || fail "H1: the launch lines are not one per line: $(printf '%s\n' "$out" | grep 'launch with')"
-{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" <<< "$out"; } \
+{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch/launch-N901.sh $BUCKET/launch/launch-N902.sh" <<< "$out"; } \
     && pass "S1: it prints one 'launch all with:' line naming every launcher in workers order" || fail "S1: the launch-all line is wrong: $(printf '%s\n' "$out" | grep 'launch all with')"
-[ "$(printf '%s\n' "$out" | tail -n 1)" = "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" ] \
+[ "$(printf '%s\n' "$out" | tail -n 1)" = "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch/launch-N901.sh $BUCKET/launch/launch-N902.sh" ] \
     && pass "S1: the launch-all line follows the per-worker launch lines" || fail "S1: the launch-all line is not last: $(printf '%s\n' "$out" | tail -n 2)"
 has "the add line for a default worker carries --lane native" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D1 --lane native"
 has "and so does the second worker's" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2 --lane native"
@@ -304,8 +304,8 @@ else
 fi
 side="$(cat "$BUCKET/fleet.launchers.sha256" 2>/dev/null)"
 sha_of() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
-has "the sha256 sidecar records launcher 1 at write time" "$side" "$(sha_of "$BUCKET/launch-N901.sh")  $BUCKET/launch-N901.sh"
-has "and launcher 2" "$side" "$(sha_of "$BUCKET/launch-N902.sh")  $BUCKET/launch-N902.sh"
+has "the sha256 sidecar records launcher 1 at write time" "$side" "$(sha_of "$BUCKET/launch/launch-N901.sh")  $BUCKET/launch/launch-N901.sh"
+has "and launcher 2" "$side" "$(sha_of "$BUCKET/launch/launch-N902.sh")  $BUCKET/launch/launch-N902.sh"
 has "it created both worktrees via the seam" "$(paste -sd, "$WORK/wt.log")" "fix/acme-9001-plain-fix,fix/acme-9002-hook-fix"
 [ -f "$WORK/workers.json.out" ] && pass "the .out file records the nonces" || fail "no .out file"
 has "nothing was launched (no signal files)" "$(ls "$WORK/w" 2>&1)" "No such file"
@@ -317,14 +317,14 @@ cp "$HERE/fleet-manifest.sh" "$R7811/scripts/handover/chief-kit/fleet-manifest.s
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$WORK/arm7811.log" > "$R7811/scripts/handover/chief-kit/headed-arm-worker.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/bin7811/sleep"; chmod +x "$WORK/bin7811/sleep"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b7811/f7811.fleet.json")" >/dev/null 2>&1
-PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
+PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
 [ "$rc7811" -eq 0 ] && pass "the generated launcher exits 0" || fail "the generated launcher exited $rc7811"
 d7811="$(find "$WORK/b7811" -maxdepth 1 -name "$KP-9001-N901-plain-fix-*.md" 2>/dev/null | head -n1)"
 [ -n "$d7811" ] && bash "$HERE/fleet-manifest.sh" list "$WORK/b7811/f7811.fleet.json" 2>&1 | grep -Fxq -- "$d7811" && pass "the generated launcher leaves its exact worker doc in the fleet manifest" || fail "the fleet manifest does not list the exact worker doc [$d7811]"
-l7811="$(cat "$WORK/b7811/launch-N901.sh" 2>/dev/null)"
+l7811="$(cat "$WORK/b7811/launch/launch-N901.sh" 2>/dev/null)"
 add_pos="${l7811%%fleet-manifest.sh add*}"; arm_pos="${l7811%%headed-arm-worker.sh*}"
 [ "${#add_pos}" -lt "${#arm_pos}" ] && pass "the launcher adds the worker to the manifest before it arms" || fail "manifest add does not precede the arm in the launcher"
-PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
+PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
 [ "$rc7811" -eq 0 ] && pass "the re-run launcher exits 0" || fail "the re-run launcher exited $rc7811"
 [ "$(bash "$HERE/fleet-manifest.sh" list "$WORK/b7811/f7811.fleet.json" 2>&1 | grep -c N901)" = 1 ] && pass "running the launcher twice adds the worker once" || fail "launcher re-run duplicated the manifest row"
 R7811f="$WORK/repo7811f"; mkdir -p "$R7811f/scripts/handover/chief-kit"
@@ -332,16 +332,64 @@ cp -R "$REPO_ROOT/scripts/lib" "$R7811f/scripts/lib"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$R7811f/scripts/handover/chief-kit/fleet-manifest.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$WORK/arm7811f.log" > "$R7811f/scripts/handover/chief-kit/headed-arm-worker.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811f" --repo "$R7811f" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b7811f/f7811f.fleet.json")" >/dev/null 2>&1
-has "the launcher for the failed-add check carries the manifest add" "$(cat "$WORK/b7811f/launch-N901.sh" 2>/dev/null)" "fleet-manifest.sh"
-PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811f/launch-N901.sh" >/dev/null 2>&1; rc7811f=$?
+has "the launcher for the failed-add check carries the manifest add" "$(cat "$WORK/b7811f/launch/launch-N901.sh" 2>/dev/null)" "fleet-manifest.sh"
+PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811f/launch/launch-N901.sh" >/dev/null 2>&1; rc7811f=$?
 [ "$rc7811f" -ne 0 ] && pass "a failed manifest add makes the launcher exit non-zero" || fail "launcher exited 0 after a failed manifest add"
 [ ! -s "$WORK/arm7811f.log" ] && pass "a failed manifest add stops the launch before the arm" || fail "the arm ran after a failed manifest add"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811n" --repo "$R7811" --handover-root "$WORK/h" --no-worktree >/dev/null 2>&1; rc7811n=$?
 [ "$rc7811n" -eq 0 ] && pass "generation without --manifest succeeds" || fail "generation without --manifest exited $rc7811n"
-has "the launcher generated without --manifest still arms" "$(cat "$WORK/b7811n/launch-N901.sh" 2>/dev/null)" "headed-arm-worker.sh"
-lacks "a launcher generated without --manifest adds nothing" "$(cat "$WORK/b7811n/launch-N901.sh" 2>/dev/null)" "fleet-manifest.sh"
+has "the launcher generated without --manifest still arms" "$(cat "$WORK/b7811n/launch/launch-N901.sh" 2>/dev/null)" "headed-arm-worker.sh"
+lacks "a launcher generated without --manifest adds nothing" "$(cat "$WORK/b7811n/launch/launch-N901.sh" 2>/dev/null)" "fleet-manifest.sh"
 else
   echo "SKIP launcher manifest rows (no flock on this host)"
+fi
+
+printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$WORK/remap.tsv"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); json.dump(l[:1],open(sys.argv[2],"w")); json.dump(l[1:],open(sys.argv[3],"w"))' "$WORK/workers.json" "$WORK/one.json" "$WORK/two.json"
+s2chief=HIMMEL-nextleg-2026-10-08BZ-roadmap-chief
+s2gen() { python3 "$SUT" "$1" --base 4ccb59d --chief "$s2chief" --bucket "$2" --date 2026-10-08 --repo "$REPO" --handover-root "$HANDOVER_DIR" --work-dir "$WORK/s2w" --deadline 1791475000 --no-worktree "${@:3}" 2>&1; }
+s2ls() { ( cd "$1" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | LC_ALL=C sort ); }
+s2new() { LC_ALL=C comm -13 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | paste -sd' ' -; }
+s2rows() {
+    local tag="$1" lf="$2" af="$3" root="$WORK/s2-$1" b m before after o rc side
+    export HANDOVER_DIR="$root"
+    b="$root/u/b"; mkdir -p "$b"
+    : > "$b/core-gate.jsonl"; : > "$b/worker-tokens.jsonl"; : > "$b/worker-tokens.jsonl.lock"
+    m="$(mf "$b/$s2chief.fleet.json")"
+    before="$(s2ls "$b")"
+    o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/one.json" "$b" --manifest "$m")"; rc=$?
+    after="$(s2ls "$b")"
+    [ "$rc" = 0 ] || fail "$tag: the first wave generates (rc=$rc: $o)"
+    [ "$(s2new "$before" "$after")" = "$KP-9001-N901-plain-fix-2026-10-08.md $s2chief.fleet.launchers.sha256 $lf" ] \
+        && pass "$tag: a fresh chief's wave adds only the worker doc, its sha256 sidecar and the launcher folder" || fail "$tag: a fresh chief's wave added: $(s2new "$before" "$after")"
+    [ -x "$b/$lf/launch-N901.sh" ] && pass "$tag: the launcher is written into $lf/" || fail "$tag: no launcher at $lf/launch-N901.sh"
+    side="$(cat "$b/$s2chief.fleet.launchers.sha256" 2>/dev/null)"
+    has "$tag: the sidecar line names the launcher in $lf/" "$side" "$(sha_of "$b/$lf/launch-N901.sh" 2>/dev/null)  $b/$lf/launch-N901.sh"
+    has "$tag: the launch line names the launcher in $lf/" "$o" "launch with: bash $b/$lf/launch-N901.sh"
+    has "$tag: the launch-all line names the launcher in $lf/" "$o" "launches-parallel.sh $b/$lf/launch-N901.sh"
+    before="$after"
+    o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/two.json" "$b" --manifest "$m")"; rc=$?
+    after="$(s2ls "$b")"
+    [ "$rc" = 0 ] && [ "$(s2new "$before" "$after")" = "$KP-9002-N902-hook-fix-2026-10-08.md" ] \
+        && pass "$tag: a generated wave adds only the worker doc to the bucket top level" || fail "$tag: the second wave rc=$rc added: $(s2new "$before" "$after") $o"
+    b="$root/u/legacy"; mkdir -p "$b"; : > "$b/launch-N901.sh"
+    o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/one.json" "$b")"; rc=$?
+    { [ "$rc" = 1 ] && [ ! -e "$b/$lf/launch-N901.sh" ] && ! ls "$b"/*.md >/dev/null 2>&1; } && case "$o" in *"launch-N901.sh already exists"*) true ;; *) false ;; esac \
+        && pass "$tag: a label used by a legacy top-level launcher is refused" || fail "$tag: legacy label rc=$rc: $o"
+    b="$root/u/archived"; mkdir -p "$b/$af/2026-09"; : > "$b/$af/2026-09/launch-N901.sh"
+    o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/one.json" "$b")"; rc=$?
+    { [ "$rc" = 1 ] && [ ! -e "$b/$lf/launch-N901.sh" ] && ! ls "$b"/*.md >/dev/null 2>&1; } && case "$o" in *"launch-N901.sh already exists"*) true ;; *) false ;; esac \
+        && pass "$tag: a label used by an archived launcher is refused" || fail "$tag: archived label rc=$rc: $o"
+}
+s2saved="${HANDOVER_DIR-}"
+s2rows default launch archive
+export HANDOVER_LAYOUT_TABLE="$WORK/remap.tsv"
+s2rows remapped launch-x archive-x
+unset HANDOVER_LAYOUT_TABLE
+if [ -n "$s2saved" ]; then export HANDOVER_DIR="$s2saved"; else unset HANDOVER_DIR; fi
+if [ "${1:-}" = --launcher-folder-only ]; then
+    printf '\n%d failure(s)\n' "$fails"
+    [ "$fails" -eq 0 ]; exit $?
 fi
 
 run >/dev/null 2>"$WORK/again.err"; rc=$?
@@ -351,22 +399,64 @@ rm -rf "$BUCKET"
 sed 's/"prior":"'"$KP"'-9000[^"]*"/"prior":"none"/' "$WORK/workers.json" > "$WORK/bare.json"
 python3 "$SUT" "$WORK/bare.json" --base 4ccb59d --chief BZ --bucket "$BUCKET" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/bare.err"; rc=$?
 [ "$rc" = 1 ] && pass "a bare 'none' prior art is refused (rc 1)" || fail "bare none rc=$rc"
-[ ! -e "$BUCKET/launch-N901.sh" ] && pass "and nothing is written for it" || fail "wrote files for an invalid worker"
+[ ! -e "$BUCKET/launch/launch-N901.sh" ] && pass "and nothing is written for it" || fail "wrote files for an invalid worker"
 
 printf '[{"label":"N903","keys":["'"$KP"'-1"]}]\n' > "$WORK/short.json"
 python3 "$SUT" "$WORK/short.json" --base 4ccb59d --chief BZ --bucket "$BUCKET" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/short.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'missing' "$WORK/short.err" && pass "a worker missing required keys is refused" || fail "missing keys rc=$rc"
 
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --console BZ --bucket "$WORK/b-oldflag" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/oldflag.err"; rc=$?
-[ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/oldflag.err" && [ ! -e "$WORK/b-oldflag/launch-N901.sh" ] && pass "the retired --console flag is refused (rc 2, nothing written)" || fail "--console rc=$rc"
+[ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/oldflag.err" && [ ! -e "$WORK/b-oldflag/launch/launch-N901.sh" ] && pass "the retired --console flag is refused (rc 2, nothing written)" || fail "--console rc=$rc"
 
 sed 's#fix/acme-9001-plain-fix#fix/fail-me#' "$WORK/workers.json" > "$WORK/wtfail.json"
 python3 "$SUT" "$WORK/wtfail.json" --base 4ccb59d --chief BZ --bucket "$WORK/b2" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/wtfail.err"; rc=$?
-[ "$rc" = 1 ] && [ ! -e "$WORK/b2/launch-N901.sh" ] && pass "a failed worktree writes no brief for that worker" || fail "worktree failure rc=$rc"
+[ "$rc" = 1 ] && [ ! -e "$WORK/b2/launch/launch-N901.sh" ] && pass "a failed worktree writes no brief for that worker" || fail "worktree failure rc=$rc"
 
 mkdir -p "$WORK/b3"; : > "$WORK/b3/launch-N901.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/coll.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'launch-N901.sh already exists' "$WORK/coll.err" && [ ! -s "$WORK/b3/launch-N901.sh" ] && ! ls "$WORK/b3"/*.md >/dev/null 2>&1 && pass "an existing launcher is refused before anything is written" || fail "launcher collision rc=$rc"
+grep -qF "$WORK/b3/launch-N901.sh already exists" "$WORK/coll.err" && pass "the refusal names the top-level launcher it found" || fail "top-level collision message: $(cat "$WORK/coll.err")"
+mkdir -p "$WORK/b3a/archive/2026-11"; : > "$WORK/b3a/archive/2026-11/launch-N901.sh"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3a" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/arch.err"; rc=$?
+[ "$rc" = 1 ] && grep -qF "$WORK/b3a/archive/2026-11/launch-N901.sh already exists" "$WORK/arch.err" && pass "the refusal names the archived launcher it found" || fail "archived collision rc=$rc: $(cat "$WORK/arch.err")"
+
+if [ "$(id -u)" = 0 ]; then
+    echo "SKIP unwritable launch folder row (root writes anywhere)"
+else
+    mkdir -p "$WORK/b3w/launch"; chmod 555 "$WORK/b3w/launch"
+    python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3w" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ro.err"; rc=$?
+    chmod 755 "$WORK/b3w/launch"
+    [ "$rc" = 1 ] && grep -q 'cannot be written' "$WORK/ro.err" && ! ls "$WORK/b3w"/*.md >/dev/null 2>&1 && pass "an unwritable launch folder is refused before any brief is written" || fail "unwritable launch folder rc=$rc"
+fi
+mkdir -p "$WORK/b3s" "$WORK/b3s-elsewhere"; ln -s "$WORK/b3s-elsewhere" "$WORK/b3s/launch"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3s" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ln.err"; rc=$?
+[ "$rc" = 1 ] && grep -q 'is a symlink' "$WORK/ln.err" && left="$(ls "$WORK/b3s-elsewhere")" && [ -z "$left" ] && ! ls "$WORK/b3s"/*.md >/dev/null 2>&1 && pass "a symlinked launch folder is refused and nothing is written through it" || fail "symlinked launch folder rc=$rc: $(cat "$WORK/ln.err")"
+mkdir -p "$WORK/b3r" "$WORK/b3r-elsewhere"; echo keep > "$WORK/b3r-elsewhere/launch-N901.sh"
+printf '#!/usr/bin/env bash\nrmdir "%s" && ln -s "%s" "%s"\n' "$WORK/b3r/launch" "$WORK/b3r-elsewhere" "$WORK/b3r/launch" > "$WORK/wt-swap.sh"; chmod +x "$WORK/wt-swap.sh"
+GEN_BRIEFS_WORKTREE_CMD="$WORK/wt-swap.sh" python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3r" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/swap.err"; rc=$?
+kept="$(cat "$WORK/b3r-elsewhere/launch-N901.sh")"
+[ "$rc" = 1 ] && [ -L "$WORK/b3r/launch" ] && [ "$kept" = keep ] && grep -q 'cannot be written' "$WORK/swap.err" && pass "a launch folder swapped for a link after the check is not written through" || fail "swapped launch folder rc=$rc kept=$kept: $(cat "$WORK/swap.err")"
+mkdir -p "$WORK/b3n" "$WORK/b3n-elsewhere"
+printf '#!/usr/bin/env bash\nrmdir "%s" && ln -s "%s" "%s"\n' "$WORK/b3n/launch" "$WORK/b3n-elsewhere" "$WORK/b3n/launch" > "$WORK/wt-swap-new.sh"; chmod +x "$WORK/wt-swap-new.sh"
+GEN_BRIEFS_WORKTREE_CMD="$WORK/wt-swap-new.sh" python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3n" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/swapn.err"; rc=$?
+[ "$rc" = 1 ] && [ -L "$WORK/b3n/launch" ] && left="$(ls "$WORK/b3n-elsewhere")" && [ -z "$left" ] && grep -q 'cannot be written' "$WORK/swapn.err" && pass "a swapped launch folder gets no new launcher" || fail "swapped empty launch folder rc=$rc: $(cat "$WORK/swapn.err")"
+mkdir -p "$WORK/b3f/launch"
+wf="$(python3 - "$SUT" "$WORK/b3f" <<'PY'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('gen_briefs', sys.argv[1])
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+def full(fd, mode):
+    raise OSError(28, 'No space left on device')
+os.fchmod = full
+path = os.path.join(sys.argv[2], 'launch', 'launch-N901.sh')
+try:
+    gb.write_launcher(sys.argv[2], path, b'x')
+except OSError:
+    print('left' if os.path.lexists(path) else 'gone')
+PY
+)"
+[ "$wf" = gone ] && pass "a launcher whose write fails is removed" || fail "failed launcher write: $wf"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); d=dict(l[0]); d["label"]="N999"; d["keys"]=["'"$KP"'-9999"]; l.append(d); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/dupbr.json"
 python3 "$SUT" "$WORK/dupbr.json" --base 4ccb59d --chief BZ --bucket "$WORK/b4" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/dupbr.err"; rc=$?
@@ -390,7 +480,7 @@ t="$(gbrgo "$WORK/gbr.json" "$GB1D" "$WORK/handovers")"; rc=$?
 g1="$(brief_tok "$GB1D/$GBRS")"
 { [ "$rc" = 0 ] && [ -n "$g1" ] && [ "$(rec_of "$WORK/handovers" current "$GB1D/$GBRS")" = "$g1" ]; } && pass "GBR1: the brief's token is the record's current token" || fail "GBR1: rc=$rc brief='$g1': $t"
 [ "$(rec_of "$WORK/handovers" tokens "$GB1D/$GBRS")" = "1 $g1" ] && pass "GBR1: the record holds one generation" || fail "GBR1: tokens: $(rec_of "$WORK/handovers" tokens "$GB1D/$GBRS")"
-rm -f "$GB1D/$GBRS" "$GB1D/launch-N901.sh"
+rm -f "$GB1D/$GBRS" "$GB1D/launch/launch-N901.sh"
 t="$(gbrgo "$WORK/gbr.json" "$GB1D" "$WORK/handovers")"; rc=$?
 { [ "$rc" = 0 ] && [ "$(brief_tok "$GB1D/$GBRS")" = "$g1" ] && [ "$(rec_of "$WORK/handovers" tokens "$GB1D/$GBRS")" = "1 $g1" ]; } && pass "GBR1c: a re-run mints the same token and no second generation" || fail "GBR1c: rc=$rc: $t"
 mkdir -p "$WORK/handovers-ambient" "$WORK/handovers-x"
@@ -425,28 +515,28 @@ python3 "$SUT" "$WORK/lbl6.json" --base 4ccb59d --chief BZ --bucket "$WORK/bt-lb
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
 lout="$(python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5/f5.json")" 2>&1)"
 has "a worker's lane key is printed as --lane" "$lout" "--lane openrouter"
-has "an openrouter worker's launcher passes --lane openrouter" "$(cat "$WORK/b5/launch-N901.sh")" "--lane openrouter "
-has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5/f5.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5/launch-N901.sh")  $WORK/b5/launch-N901.sh"
+has "an openrouter worker's launcher passes --lane openrouter" "$(cat "$WORK/b5/launch/launch-N901.sh")" "--lane openrouter "
+has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5/f5.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5/launch/launch-N901.sh")  $WORK/b5/launch/launch-N901.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5n" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5n/f5n.json")" >/dev/null 2>&1; rc5n=$?
 [ "$rc5n" -eq 0 ] && pass "a native worker's generation succeeds" || fail "native worker generation exited $rc5n"
-has "a native worker's launcher has an arm line to check" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch-N901.sh" 2>/dev/null)" "headed-arm-worker.sh"
-lacks "a native worker's arm line has no --lane (its manifest add line carries --lane native)" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch-N901.sh")" "--lane"
-has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5n/f5n.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5n/launch-N901.sh")  $WORK/b5n/launch-N901.sh"
+has "a native worker's launcher has an arm line to check" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch/launch-N901.sh" 2>/dev/null)" "headed-arm-worker.sh"
+lacks "a native worker's arm line has no --lane (its manifest add line carries --lane native)" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch/launch-N901.sh")" "--lane"
+has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5n/f5n.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5n/launch/launch-N901.sh")  $WORK/b5n/launch/launch-N901.sh"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="Bad Lane"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-bad.json"
 python3 "$SUT" "$WORK/lane-bad.json" --base 4ccb59d --chief BZ --bucket "$WORK/b6" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/lane-bad.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-bad.err" && [ ! -e "$WORK/b6/launch-N901.sh" ] && pass "an invalid lane is refused before anything is written" || fail "bad lane rc=$rc"
+[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-bad.err" && [ ! -e "$WORK/b6/launch/launch-N901.sh" ] && pass "an invalid lane is refused before anything is written" || fail "bad lane rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]=123; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-num.json"
 python3 "$SUT" "$WORK/lane-num.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/lane-num.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-num.err" && [ ! -e "$WORK/b7/launch-N901.sh" ] && pass "a numeric lane is refused before anything is written" || fail "numeric lane rc=$rc"
+[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-num.err" && [ ! -e "$WORK/b7/launch/launch-N901.sh" ] && pass "a numeric lane is refused before anything is written" || fail "numeric lane rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="native\n"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-nl.json"
 python3 "$SUT" "$WORK/lane-nl.json" --base 4ccb59d --chief BZ --bucket "$WORK/b8" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/lane-nl.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-nl.err" && [ ! -e "$WORK/b8/launch-N901.sh" ] && pass "a lane with a trailing newline is refused" || fail "newline lane rc=$rc"
+[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-nl.err" && [ ! -e "$WORK/b8/launch/launch-N901.sh" ] && pass "a lane with a trailing newline is refused" || fail "newline lane rc=$rc"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="400k"; l[0]["profile"]="worker-docs"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ab-ok.json"
 about="$(python3 "$SUT" "$WORK/ab-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b9" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b9/f9.json")" 2>&1)"
 abdoc="$(cat "$WORK/b9/$KP-9001-N901-plain-fix-"*.md 2>/dev/null)"
 has "ab_arm 400k: the brief carries the ruling line" "$abdoc" "> **Context:** ab-400k — operator-ruling: the operator sanctioned this A/B arm"
-has "ab_arm 400k: the launcher exports WORKER_SESSION_AUTOCOMPACT_AB=400000" "$(cat "$WORK/b9/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_AUTOCOMPACT_AB=400000"
+has "ab_arm 400k: the launcher exports WORKER_SESSION_AUTOCOMPACT_AB=400000" "$(cat "$WORK/b9/launch/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_AUTOCOMPACT_AB=400000"
 has "ab_arm 400k: the manifest add line passes --arm 400k" "$about" "--arm 400k"
 bash "$HERE/brief-lint.sh" "$WORK/b9/$KP-9001-N901-plain-fix-"*.md 2>"$WORK/lint-ab.err"; rc=$?
 [ "$rc" = 0 ] && pass "ab_arm brief passes brief-lint.sh" || fail "ab_arm brief-lint rc=$rc: $(cat "$WORK/lint-ab.err")"
@@ -454,17 +544,17 @@ lacks "no ab_arm: the plain brief has no Context line" "$b1" "> **Context:** ab-
 lacks "no ab_arm: the plain launcher exports no arm" "$l1" "WORKER_SESSION_AUTOCOMPACT_AB"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="500k"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ab-bad.json"
 python3 "$SUT" "$WORK/ab-bad.json" --base 4ccb59d --chief BZ --bucket "$WORK/b10" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ab-bad.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'ab_arm' "$WORK/ab-bad.err" && [ ! -e "$WORK/b10/launch-N901.sh" ] && pass "an invalid ab_arm is refused before anything is written" || fail "bad ab_arm rc=$rc"
+[ "$rc" = 1 ] && grep -q 'ab_arm' "$WORK/ab-bad.err" && [ ! -e "$WORK/b10/launch/launch-N901.sh" ] && pass "an invalid ab_arm is refused before anything is written" || fail "bad ab_arm rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="200k"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ab-impl.json"
 python3 "$SUT" "$WORK/ab-impl.json" --base 4ccb59d --chief BZ --bucket "$WORK/b10b" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ab-impl.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'Sonnet ceiling' "$WORK/ab-impl.err" && [ ! -e "$WORK/b10b/launch-N901.sh" ] && pass "an ab_arm on worker-impl with a Sonnet model is refused naming the Sonnet ceiling" || fail "ab_arm on worker-impl rc=$rc: $(cat "$WORK/ab-impl.err")"
+[ "$rc" = 1 ] && grep -q 'Sonnet ceiling' "$WORK/ab-impl.err" && [ ! -e "$WORK/b10b/launch/launch-N901.sh" ] && pass "an ab_arm on worker-impl with a Sonnet model is refused naming the Sonnet ceiling" || fail "ab_arm on worker-impl rc=$rc: $(cat "$WORK/ab-impl.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="200k"; l[0]["profile"]="worker-eval"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ab-eval.json"
 python3 "$SUT" "$WORK/ab-eval.json" --base 4ccb59d --chief BZ --bucket "$WORK/b10c" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ab-eval.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'Sonnet ceiling' "$WORK/ab-eval.err" && pass "an ab_arm on worker-eval with a Sonnet model is refused" || fail "ab_arm on worker-eval rc=$rc"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-opus-5-5"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/opus-no.json"
 python3 "$SUT" "$WORK/opus-no.json" --base 4ccb59d --chief BZ --bucket "$WORK/b11" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-no.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'tier' "$WORK/opus-no.err" && [ ! -e "$WORK/b11/launch-N901.sh" ] && ! ls "$WORK/b11"/*.md >/dev/null 2>&1 && pass "an opus worker without a tier is refused and nothing is written" || fail "opus without tier rc=$rc"
+[ "$rc" = 1 ] && grep -q 'tier' "$WORK/opus-no.err" && [ ! -e "$WORK/b11/launch/launch-N901.sh" ] && ! ls "$WORK/b11"/*.md >/dev/null 2>&1 && pass "an opus worker without a tier is refused and nothing is written" || fail "opus without tier rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"design","reason":"multi-step design: the gate shape is open"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/opus-ok.json"
 python3 "$SUT" "$WORK/opus-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b12" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-ok.err"; rc=$?
 [ "$rc" = 0 ] && pass "an opus worker with a tier generates (rc 0)" || fail "opus with tier rc=$rc: $(cat "$WORK/opus-ok.err")"
@@ -475,7 +565,7 @@ rc=0; tier_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSIO
 [ "$rc" = 0 ] && pass "headed-arm-worker.sh's Tier gate accepts the generated opus brief" || fail "opus brief refused by headed-arm-worker.sh rc=$rc: $tier_out"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-opus-5-5"; l[0]["effort"]="high"; l[0]["tier"]={"category":"design","reason":"multi-step design: the gate shape is open"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/opus-high-no.json"
 python3 "$SUT" "$WORK/opus-high-no.json" --base 4ccb59d --chief BZ --bucket "$WORK/b11h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-high-no.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'effort_reason' "$WORK/opus-high-no.err" && [ ! -e "$WORK/b11h/launch-N901.sh" ] && pass "an opus worker at effort high with no effort_reason is refused and nothing is written" || fail "opus high without effort_reason rc=$rc: $(cat "$WORK/opus-high-no.err")"
+[ "$rc" = 1 ] && grep -q 'effort_reason' "$WORK/opus-high-no.err" && [ ! -e "$WORK/b11h/launch/launch-N901.sh" ] && pass "an opus worker at effort high with no effort_reason is refused and nothing is written" || fail "opus high without effort_reason rc=$rc: $(cat "$WORK/opus-high-no.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["effort"]="xhigh"; l[0]["effort_reason"]="the guard fix needs a deep read of three hooks"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-high-ok.json"
 python3 "$SUT" "$WORK/opus-high-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b12h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-high-ok.err"; rc=$?
 [ "$rc" = 0 ] && pass "an opus worker at effort xhigh with an effort_reason generates (rc 0)" || fail "opus xhigh with effort_reason rc=$rc: $(cat "$WORK/opus-high-ok.err")"
@@ -501,7 +591,7 @@ has "a worker with no model key runs claude-sonnet-5-6" "$b1" "claude-sonnet-5-6
 SPEC="$WORK/handovers/yotamleo/himmel/specs/plan/2026-08-10-plan.md"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["why"]="Read this first - it is the spec: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-spec.json" "$SPEC"
 python3 "$SUT" "$WORK/lane-spec.json" --base 4ccb59d --chief BZ --bucket "$WORK/b15" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-spec.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'handover root' "$WORK/lane-spec.err" && [ ! -e "$WORK/b15/launch-N901.sh" ] && ! ls "$WORK/b15"/*.md >/dev/null 2>&1 && pass "a lane worker pointing at a handover-root path is refused and nothing is written" || fail "lane worker spec path rc=$rc"
+[ "$rc" = 1 ] && grep -q 'handover root' "$WORK/lane-spec.err" && [ ! -e "$WORK/b15/launch/launch-N901.sh" ] && ! ls "$WORK/b15"/*.md >/dev/null 2>&1 && pass "a lane worker pointing at a handover-root path is refused and nothing is written" || fail "lane worker spec path rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["tier"]={"category":"design","reason":"spec at "+sys.argv[3]}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-tier.json" "$SPEC"
 python3 "$SUT" "$WORK/lane-tier.json" --base 4ccb59d --chief BZ --bucket "$WORK/b18" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-tier.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'tier.reason' "$WORK/lane-tier.err" && pass "a lane-worker tier.reason naming a handover-root path is refused" || fail "lane worker tier reason rc=$rc"
@@ -513,23 +603,23 @@ python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b1
 [ "$rc" = 0 ] && pass "a lane worker with no handover-root path generates (rc 0)" || fail "lane worker clean rc=$rc: $(cat "$WORK/lane-ok.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["writes"]=sys.argv[3]; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-writes.json" "$SPEC"
 python3 "$SUT" "$WORK/lane-writes.json" --base 4ccb59d --chief BZ --bucket "$WORK/lane-writes" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-writes.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'handover root' "$WORK/lane-writes.err" && [ ! -e "$WORK/lane-writes/launch-N901.sh" ] && pass "the new writes field preserves the lane handover-root restriction" || fail "lane writes restriction rc=$rc"
+[ "$rc" = 1 ] && grep -q 'handover root' "$WORK/lane-writes.err" && [ ! -e "$WORK/lane-writes/launch/launch-N901.sh" ] && pass "the new writes field preserves the lane handover-root restriction" || fail "lane writes restriction rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-nomodel.json"
 python3 "$SUT" "$WORK/lane-nomodel.json" --base 4ccb59d --chief BZ --bucket "$WORK/b20" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-nomodel.err"; rc=$?
-[ "$rc" = 1 ] && grep -q "has no default model" "$WORK/lane-nomodel.err" && [ ! -e "$WORK/b20/launch-N901.sh" ] && pass "a non-native worker with no model key is refused (no lane default model remains)" || fail "non-native no-model rc=$rc: $(cat "$WORK/lane-nomodel.err")"
+[ "$rc" = 1 ] && grep -q "has no default model" "$WORK/lane-nomodel.err" && [ ! -e "$WORK/b20/launch/launch-N901.sh" ] && pass "a non-native worker with no model key is refused (no lane default model remains)" || fail "non-native no-model rc=$rc: $(cat "$WORK/lane-nomodel.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["effort"]="high"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-effort.json"
 python3 "$SUT" "$WORK/lane-effort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b21" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
-has "an effort key exports WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
+has "an effort key exports WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b21/launch/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"design","reason":"multi-step design"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-opus.json"
 python3 "$SUT" "$WORK/lane-opus.json" --base 4ccb59d --chief BZ --bucket "$WORK/b22" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>"$WORK/lane-opus.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on a non-native lane rc=$rc"
+[ "$rc" = 1 ] && grep -q 'lane' "$WORK/lane-opus.err" && [ ! -e "$WORK/b22/launch/launch-N901.sh" ] && pass "an opus model on a non-native lane is refused before anything is written" || fail "opus on a non-native lane rc=$rc"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("effort", None); json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-noeffort.json"
 python3 "$SUT" "$WORK/opus-noeffort.json" --base 4ccb59d --chief BZ --bucket "$WORK/b23" --repo "$REPO" --handover-root "$WORK/handovers" --no-worktree >/dev/null 2>&1
-has "a worker with no effort key clears WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b23/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
-lacks "and exports no effort" "$(cat "$WORK/b23/launch-N901.sh")" "export WORKER_SESSION_EFFORT"
-has "an explicit effort key still exports that effort (control)" "$(cat "$WORK/b21/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
-lacks "and does not clear it (control)" "$(cat "$WORK/b21/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+has "a worker with no effort key clears WORKER_SESSION_EFFORT in the launcher" "$(cat "$WORK/b23/launch/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
+lacks "and exports no effort" "$(cat "$WORK/b23/launch/launch-N901.sh")" "export WORKER_SESSION_EFFORT"
+has "an explicit effort key still exports that effort (control)" "$(cat "$WORK/b21/launch/launch-N901.sh")" "export WORKER_SESSION_EFFORT=high"
+lacks "and does not clear it (control)" "$(cat "$WORK/b21/launch/launch-N901.sh")" "unset WORKER_SESSION_EFFORT"
 R23="$WORK/repo23"; mkdir -p "$R23/scripts/handover/chief-kit"
 cat > "$R23/scripts/handover/chief-kit/headed-arm-worker.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -545,7 +635,7 @@ d23="$(find "$WORK/b23r" -name "$KP-9001-N901-*.md" | head -n 1)"
 sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$d23" > "$d23.new" && mv "$d23.new" "$d23"
 mkdir -p "$WORK/bin23"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$WORK/bin23/setsid"; chmod +x "$WORK/bin23/setsid"
-rc=0; PATH="$WORK/bin23:$PATH" STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch-N901.sh" >/dev/null 2>&1 || rc=$?
+rc=0; PATH="$WORK/bin23:$PATH" STUB23_OUT="$WORK/effort23.env" STUB23_PREFLIGHT="$WORK/preflight.sh" STUB23_REPO="$WORK" STUB23_REAL="$HERE/headed-arm-worker.sh" WORKER_SESSION_EFFORT=high bash "$WORK/b23r/launch/launch-N901.sh" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && pass "the launcher exits 0 with an inherited effort" || fail "the launcher exited $rc"
 [ "$(cat "$WORK/effort23.env" 2>/dev/null)" = UNSET ] && pass "an inherited WORKER_SESSION_EFFORT=high does not reach the arm script" || fail "inherited effort reached the arm script: $(cat "$WORK/effort23.env" 2>/dev/null) rc=$rc"
 out23="$(cat "$WORK"/w23/*N901*.launch.out 2>/dev/null)"
@@ -754,7 +844,7 @@ for bad in partial maybe yess '"no"' '`yes`'; do
     python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0].pop("completes", None); l[0]["scope"]="one PR. completes-ticket: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ctb.json" "$bad"
     python3 "$SUT" "$WORK/ctb.json" --base 4ccb59d --chief BZ --bucket "$WORK/ctb-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ctb.err"; rc=$?
     [ "$rc" = 1 ] && grep -q "N901" "$WORK/ctb.err" && grep -qF -- "$bad" "$WORK/ctb.err" && pass "completes-ticket: $bad is refused naming the worker and the value" || fail "completes-ticket: $bad rc=$rc: $(cat "$WORK/ctb.err")"
-    [ ! -e "$WORK/ctb-out/launch-N901.sh" ] && ! ls "$WORK/ctb-out"/*.md >/dev/null 2>&1 && pass "and nothing is written for $bad" || fail "files written for completes-ticket: $bad"
+    [ ! -e "$WORK/ctb-out/launch/launch-N901.sh" ] && ! ls "$WORK/ctb-out"/*.md >/dev/null 2>&1 && pass "and nothing is written for $bad" || fail "files written for completes-ticket: $bad"
 done
 ct_mixed="$(ct_brief 'one PR. completes-ticket: YES' "$WORK/ct5")"
 has "an upper-case YES still writes the yes line" "$ct_mixed" "> **Completes ticket:** yes"
@@ -818,7 +908,7 @@ json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/pl.json" "$@"
     python3 "$SUT" "$WORK/pl.json" --base 4ccb59d --chief BZ --bucket "$WORK/pl-out" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pl.err"
 }
 pl_written() { [ -n "$(find "$WORK/pl-out" -type f -print -quit 2>/dev/null)" ]; }
-pl_complete() { ls "$WORK/pl-out"/*.md >/dev/null 2>&1 && ls "$WORK/pl-out"/launch-*.sh >/dev/null 2>&1; }
+pl_complete() { ls "$WORK/pl-out"/*.md >/dev/null 2>&1 && ls "$WORK/pl-out"/launch/launch-*.sh >/dev/null 2>&1; }
 pl_gen title 'AG-UI session name handles Windows cwd separators'; rc=$?
 [ "$rc" = 1 ] && grep -q "N901" "$WORK/pl.err" && grep -qi "windows" "$WORK/pl.err" && ! pl_written && pass "a worker titled with Windows is refused, naming the worker, nothing written" || fail "windows title rc=$rc: $(cat "$WORK/pl.err")"
 pl_gen desc 'run the WSL codex lane'; rc=$?
@@ -887,9 +977,9 @@ launch_preface="$(sed -n 's#.*PREFACE:-\$HERE/../../../\(docs/handover/[a-z-]*\.
 mkdir -p "$WORK/hr/tester" "$WORK/gitcwd"
 git -C "$WORK/gitcwd" init -q 2>/dev/null
 rc=0; (cd "$WORK/gitcwd" && USER_SLUG=tester python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket himmel --repo "$REPO" --handover-root "$WORK/hr" --no-worktree --manifest "$(mf "$WORK/hr/tester/himmel/fb.json")" >"$WORK/bb.out" 2>"$WORK/bb.err") || rc=$?
-[ "$rc" = 0 ] && [ -f "$WORK/hr/tester/himmel/launch-N901.sh" ] && pass "a bare --bucket resolves to <handover-root>/<user>/<bucket>" || fail "bare bucket rc=$rc: $(cat "$WORK/bb.err")"
+[ "$rc" = 0 ] && [ -f "$WORK/hr/tester/himmel/launch/launch-N901.sh" ] && pass "a bare --bucket resolves to <handover-root>/<user>/<bucket>" || fail "bare bucket rc=$rc: $(cat "$WORK/bb.err")"
 [ ! -e "$WORK/gitcwd/himmel" ] && pass "and writes no stray dir under the cwd" || fail "stray himmel/ dir under the cwd"
-grep -q -- "$WORK/hr/tester/himmel/$KP-9001-N901" "$WORK/hr/tester/himmel/launch-N901.sh" 2>/dev/null && pass "the launcher passes an absolute doc path" || fail "launcher doc path not absolute"
+grep -q -- "$WORK/hr/tester/himmel/$KP-9001-N901" "$WORK/hr/tester/himmel/launch/launch-N901.sh" 2>/dev/null && pass "the launcher passes an absolute doc path" || fail "launcher doc path not absolute"
 rc=0; (cd "$WORK" && python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket ./gitcwd/rel --repo "$REPO" --handover-root "$WORK/hr" --no-worktree >"$WORK/rel.out" 2>"$WORK/rel.err") || rc=$?
 [ "$rc" = 1 ] && grep -q 'inside a git checkout' "$WORK/rel.err" && [ ! -e "$WORK/gitcwd/rel" ] && pass "a path --bucket inside a git checkout (outside the handover root) is refused" || fail "git-checkout bucket rc=$rc: $(cat "$WORK/rel.err")"
 ln -s "$WORK/gitcwd" "$WORK/hr/tester/link"
@@ -898,7 +988,7 @@ rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$W
 rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/hr/tester/abs" --repo "$REPO" --handover-root "$WORK/hr" --no-worktree >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && pass "RED control: an absolute --bucket works unchanged" || fail "absolute bucket rc=$rc"
 rc=0; (unset GEN_BRIEFS_NO_WT_CHECK; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/nw" --repo "$REPO" --handover-root "$WORK/hr" --no-worktree >"$WORK/nw.out" 2>"$WORK/nw.err") || rc=$?
-[ "$rc" = 1 ] && [ ! -e "$WORK/nw/launch-N901.sh" ] && pass "--no-worktree with a missing worktree exits 1 and writes nothing" || fail "no-worktree rc=$rc"
+[ "$rc" = 1 ] && [ ! -e "$WORK/nw/launch/launch-N901.sh" ] && pass "--no-worktree with a missing worktree exits 1 and writes nothing" || fail "no-worktree rc=$rc"
 has "and prints the exact worktree.sh line" "$(cat "$WORK/nw.err")" "bash scripts/worktree.sh new fix/acme-9001-plain-fix --no-prune"
 NWREPO="$WORK/nwrepo"; git init -q "$NWREPO" && git -C "$NWREPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$NWREPO" worktree add -q "$NWREPO/.claude/worktrees/fix+acme-9001-plain-fix" -b fix/acme-9001-plain-fix 2>/dev/null
@@ -936,7 +1026,7 @@ rc=0; env -u GEN_BRIEFS_WORKTREE_CMD python3 "$KIT/scripts/handover/chief-kit/ge
 [ "$rc" = 0 ] && pass "an adopted repo generates (rc 0)" || fail "adopted repo rc=$rc: $(cat "$WORK/adp.err") $(cat "$WORK/adp.out")"
 has "the adopter worktree is made by himmel's _new-worktree.sh run inside the adopter, without the install step" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/acme-9001-plain-fix|--no-install"
 has "and so is the second worker's" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/acme-9002-hook-fix|--no-install"
-al="$(cat "$WORK/hr/tester/adp/launch-N901.sh" 2>/dev/null)"
+al="$(cat "$WORK/hr/tester/adp/launch/launch-N901.sh" 2>/dev/null)"
 has "the adopter launcher names himmel's headed-arm-worker.sh and manifest" "$al" "$KIT/scripts/handover/chief-kit/headed-arm-worker.sh --fleet $WORK/hr/tester/adp/adp.fleet.json --profile worker-impl"
 lacks "and not a copy under the adopter" "$al" "$ADP/scripts/handover/chief-kit/"
 has "the adopter launcher exports the adopter worktree as WORKER_SESSION_REPO" "$al" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
@@ -1008,9 +1098,9 @@ HOME="$WORK/home3" bash "$HERE/brief-lint.sh" "$WORK"/hr/tester/hlr/"$KP"-9001-N
 ADP2="$WORK/adapter2"; git init -q "$ADP2"
 rc=0; (unset GEN_BRIEFS_NO_WT_CHECK; python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp2" --repo "$ADP2" --handover-root "$WORK/hr" --no-worktree >/dev/null 2>"$WORK/adp2.err") || rc=$?
 has "an adopter --no-worktree refusal prints himmel's _new-worktree.sh line, not a worktree.sh the adopter lacks" "$(cat "$WORK/adp2.err")" "$KIT/scripts/_new-worktree.sh fix/acme-9001-plain-fix --no-install"
-[ "$rc" = 1 ] && [ ! -e "$WORK/hr/tester/adp2/launch-N901.sh" ] && pass "and exits 1 writing no launcher" || fail "adopter no-worktree refusal rc=$rc"
+[ "$rc" = 1 ] && [ ! -e "$WORK/hr/tester/adp2/launch/launch-N901.sh" ] && pass "and exits 1 writing no launcher" || fail "adopter no-worktree refusal rc=$rc"
 rc=0; (cd "$WORK" && unset GEN_BRIEFS_NO_WT_CHECK; python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp3" --repo adapter --handover-root "$WORK/hr" --no-worktree >/dev/null 2>"$WORK/adp3.err") || rc=$?
-has "a relative --repo still exports an absolute worktree path" "$(cat "$WORK/hr/tester/adp3/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
+has "a relative --repo still exports an absolute worktree path" "$(cat "$WORK/hr/tester/adp3/launch/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_REPO=$ADP/.claude/worktrees/fix+acme-9001-plain-fix"
 
 cat > "$WORK/rm.json" <<EOF
 [
@@ -1020,14 +1110,14 @@ EOF
 : > "$WT_LOG"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="400k"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/rm.json" "$WORK/rm-ab.json"
 rc=0; python3 "$SUT" "$WORK/rm-ab.json" --base 4ccb59d --chief BZ --bucket "$WORK/rmb-ab" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >/dev/null 2>"$WORK/rm-ab.err" || rc=$?
-[ "$rc" = 1 ] && grep -q 'ab_arm' "$WORK/rm-ab.err" && [ ! -e "$WORK/rmb-ab/launch-N910.sh" ] && pass "an rm worker with an ab_arm is refused before anything is written" || fail "rm ab_arm rc=$rc"
+[ "$rc" = 1 ] && grep -q 'ab_arm' "$WORK/rm-ab.err" && [ ! -e "$WORK/rmb-ab/launch/launch-N910.sh" ] && pass "an rm worker with an ab_arm is refused before anything is written" || fail "rm ab_arm rc=$rc"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["release"]="r"*120; l[0]["state_dir"]=sys.argv[3]+"/"+"r"*120; json.dump(l,open(sys.argv[2],"w"))' "$WORK/rm.json" "$WORK/rm-long.json" "$WORK/hr/tester/himmel/release"
 rc=0; python3 "$SUT" "$WORK/rm-long.json" --base 4ccb59d --chief BZ --bucket "$WORK/rmb-long" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >/dev/null 2>"$WORK/rm-long.err" || rc=$?
-[ "$rc" = 1 ] && grep -q '128' "$WORK/rm-long.err" && [ ! -e "$WORK/rmb-long/launch-N910.sh" ] && pass "9537 e: an rm worker whose name is over the bus limit is refused naming 128, nothing written" || fail "9537 e: rm over-limit rc=$rc: $(cat "$WORK/rm-long.err")"
+[ "$rc" = 1 ] && grep -q '128' "$WORK/rm-long.err" && [ ! -e "$WORK/rmb-long/launch/launch-N910.sh" ] && pass "9537 e: an rm worker whose name is over the bus limit is refused naming 128, nothing written" || fail "9537 e: rm over-limit rc=$rc: $(cat "$WORK/rm-long.err")"
 rmout="$(python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/rmb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$(mf "$WORK/rmb/rmf.json")" 2>&1)"; rc=$?
 [ "$rc" = 0 ] && pass "an rm worker generates (rc 0)" || fail "rm rc=$rc: $rmout"
 RMD="$WORK/rmb/$KP-9010-N910-rm-R1-2026-10-08.md"
-[ -f "$RMD" ] && [ -f "$WORK/rmb/launch-N910.sh" ] && pass "an rm worker writes <KEY>-<label>-rm-<R>-<date>.md and its launcher" || fail "rm files missing in $WORK/rmb"
+[ -f "$RMD" ] && [ -f "$WORK/rmb/launch/launch-N910.sh" ] && pass "an rm worker writes <KEY>-<label>-rm-<R>-<date>.md and its launcher" || fail "rm files missing in $WORK/rmb"
 [ ! -s "$WT_LOG" ] && pass "an rm worker creates no worktree" || fail "worktree stub called: $(cat "$WT_LOG")"
 RMB="$(sed 's/^> *//' "$RMD" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
 has "the rm brief carries the release and its versions" "$RMB" 'Release manager for R1 (v1 + v2, current v1)'
@@ -1037,7 +1127,7 @@ has "the rm brief carries a minted token in the RM shape" "$RMB" 'BZ-RM-R1-'
 has "the rm brief carries the opus tier line" "$RMB" '**Tier:** opus'
 has "the rm brief resumes in the release scratch dir" "$(head -3 "$RMD" 2>/dev/null)" "/.cache/himmel/rm/R1/scratch"
 if sed 's/REQ <id>/REQ/' "$RMD" 2>/dev/null | grep -Eq '<[A-Za-z$]'; then fail "the rm brief keeps an unfilled placeholder: $(sed 's/REQ <id>/REQ/' "$RMD" | grep -E '<[A-Za-z$]' | head -2)"; else pass "the rm brief keeps no unfilled placeholder"; fi
-RML="$(cat "$WORK/rmb/launch-N910.sh" 2>/dev/null)"
+RML="$(cat "$WORK/rmb/launch/launch-N910.sh" 2>/dev/null)"
 has "the rm launcher arms the release-manager profile for its release" "$RML" '--profile release-manager --rm-release R1'
 has "the rm launcher clears an unnamed effort" "$RML" "unset WORKER_SESSION_EFFORT"
 has "the rm launcher skips the prior-art lint an rm brief has no field for" "$RML" '--no-prior-art-check'
@@ -1153,7 +1243,7 @@ rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$W
 has "proof: the refusal names the ticket and the missing section" "$(cat "$WORK/pb.err")" "$KP-9001 lacks Proof"
 has "proof: the refusal prints the ticket body for the chief to fix" "$(cat "$WORK/pb.err")" "Edit scripts/x."
 lacks "proof: a ticket that has both is not named" "$(cat "$WORK/pb.err")" "$KP-9002 lacks"
-[ ! -e "$WORK/pb/launch-N901.sh" ] && pass "proof: nothing is written for a refused ticket" || fail "proof: wrote files for a refused ticket"
+[ ! -e "$WORK/pb/launch/launch-N901.sh" ] && pass "proof: nothing is written for a refused ticket" || fail "proof: wrote files for a refused ticket"
 pm "$KP"-9001 "Edit scripts/x.$PROOF_TAIL"
 rc=0; python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/pb" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/pb.err" || rc=$?
 [ "$rc" = 0 ] && pass "proof: tickets that all have DoD and Proof generate" || fail "proof: complete tickets rc=$rc: $(cat "$WORK/pb.err")"
@@ -1201,7 +1291,7 @@ if sys.argv[3] != "-": l[0]["writes"]=sys.argv[3]
 if sys.argv[4] != "-": l[0]["profile"]=sys.argv[4]
 json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ui.json" "$1" "$2" || return 1
     python3 "$SUT" "$WORK/ui.json" --base 4ccb59d --chief BZ --bucket "$WORK/ui" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ui.err"; ui_rc=$?
-    ui_launch="$(cat "$WORK/ui"/launch-N901.sh 2>/dev/null)"; ui_brief="$(cat "$WORK/ui"/"$KP"-9001-N901-plain-fix-*.md 2>/dev/null)"
+    ui_launch="$(cat "$WORK/ui"/launch/launch-N901.sh 2>/dev/null)"; ui_brief="$(cat "$WORK/ui"/"$KP"-9001-N901-plain-fix-*.md 2>/dev/null)"
 }
 ui_mcp() {
     mkdir -p "$WORK/uiarm"; sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$WORK/ui"/"$KP"-9001-N901-plain-fix-*.md > "$WORK/uiarm/$KP-9001-N901-copy.md"
@@ -1252,7 +1342,7 @@ ui_mcp_impl="$(ui_mcp "${ui_launch_profile#--profile }")"
 has "the dry-run launch of a non-UI worker reports its MCP servers" "$ui_mcp_impl" 'mcp=["qmd","himmel-bus"]'
 lacks "the dry-run launch of a non-UI worker lists no playwright" "$ui_mcp_impl" "playwright"
 ui_gen - 'Bad;x'
-[ "$ui_rc" = 1 ] && grep -q 'profile' "$WORK/ui.err" && [ ! -e "$WORK/ui/launch-N901.sh" ] && pass "an invalid worker profile is refused before anything is written" || fail "bad profile rc=$ui_rc"
+[ "$ui_rc" = 1 ] && grep -q 'profile' "$WORK/ui.err" && [ ! -e "$WORK/ui/launch/launch-N901.sh" ] && pass "an invalid worker profile is refused before anything is written" || fail "bad profile rc=$ui_rc"
 
 mkdir -p "$WORK/pm-state"
 cat > "$WORK/pm-state/status-events.jsonl" <<EOF
@@ -1553,8 +1643,8 @@ sro="$(srrun ok)"; rc=$?
 [ "$rc" = 0 ] && pass "S2a: a series writer with stacked_series on generates (rc 0)" || fail "S2a ok rc=$rc: $sro"
 SRB="$WORK/sr-b-ok"; SRD="$SRB/$KP-9301-N931-sr-a-2026-10-08.md"; SRL="$SRB/series/$KP-9301-N931.json"
 [ -f "$SRD" ] && pass "S2a: the writer's brief is written" || fail "S2a: no brief $SRD"
-[ ! -e "$SRB/launch-N932.sh" ] && [ ! -e "$SRB/launch-N933.sh" ] && [ -z "$(find "$SRB" -name "$KP-9302-*" -o -name "$KP-9303-*")" ] && pass "S2a: the named workers get no brief and no launcher" || fail "S2a: a named worker got a file: $(ls "$SRB")"
-[ -f "$SRB/launch-N931.sh" ] && pass "S2a: the writer gets its launcher" || fail "S2a: no writer launcher"
+[ ! -e "$SRB/launch/launch-N932.sh" ] && [ ! -e "$SRB/launch/launch-N933.sh" ] && [ -z "$(find "$SRB" -name "$KP-9302-*" -o -name "$KP-9303-*")" ] && pass "S2a: the named workers get no brief and no launcher" || fail "S2a: a named worker got a file: $(ls "$SRB")"
+[ -f "$SRB/launch/launch-N931.sh" ] && pass "S2a: the writer gets its launcher" || fail "S2a: no writer launcher"
 srbrief="$(cat "$SRD" 2>/dev/null)"  # read-sink-ok: SRD is a fixture path under this test's own mktemp dir
 has "S2a: the Series line carries the sid, the ledger path and the series.md path" "$srbrief" "> **Series:** $KP-9301-N931 $SRL — read docs/handover/worker-sections/series.md"
 has "S2a: the grant line names the family and the operator decision" "$srbrief" "> **Series grant:** scripts/sa/ (operator decision 388)"
@@ -1658,7 +1748,7 @@ cgo="$(cgrun nospec)"; rc=$?
 has "the refusal names the spec-check line (NO-SPEC <KEY>)" "$cgo" "NO-SPEC $KP-9411"
 has "the refusal names the matched path" "$cgo" "$CORE_WRITES"
 has "the refusal says how to sign: minerva, then jira release operator spec" "$cgo" "run minerva, then jira release operator spec"
-[ -z "$(cg_brief nospec)" ] && [ ! -e "$CG/b-nospec/launch-N941.sh" ] && pass "a refused core worker gets no brief and no launcher" || fail "a refused core worker was written"
+[ -z "$(cg_brief nospec)" ] && [ ! -e "$CG/b-nospec/launch/launch-N941.sh" ] && pass "a refused core worker gets no brief and no launcher" || fail "a refused core worker was written"
 [ "$(cg_rows nospec "$KP"-9411)" = 1 ] && [ "$(cg_field nospec "$KP"-9411 outcome)" = refused ] && pass "the refusal appends one refused row" || fail "refused row: $(cat "$(cg_log nospec)" 2>/dev/null)"
 cgo="$(cgrun nospec)"; rc=$?
 [ "$rc" = 1 ] && [ "$(cg_rows nospec "$KP"-9411)" = 1 ] && pass "a re-run reaching the same outcome for the same key and brief appends no second row" || fail "re-run rows=$(cg_rows nospec "$KP"-9411) rc=$rc"
@@ -1688,7 +1778,7 @@ cgo="$(cgrun needs)"; rc=$?
 [ "$rc" = 1 ] && has "a BYPASS-NEEDS-SPEC key is refused naming the missing record" "$cgo" "no spec-review record for $KP-9640" || fail "a BYPASS-NEEDS-SPEC key is refused naming the missing record (rc=$rc): $cgo"
 has "the BYPASS-NEEDS-SPEC refusal says the bypass waives the signature, never the spec" "$cgo" "waives the signature, never the spec"
 lacks "the BYPASS-NEEDS-SPEC refusal is not a CORE-CHECK-FAILED" "$cgo" "CORE-CHECK-FAILED"
-[ -z "$(cg_brief needs)" ] && [ ! -e "$CG/b-needs/launch-N941.sh" ] && pass "a BYPASS-NEEDS-SPEC worker gets no brief and no launcher" || fail "a BYPASS-NEEDS-SPEC worker was written"
+[ -z "$(cg_brief needs)" ] && [ ! -e "$CG/b-needs/launch/launch-N941.sh" ] && pass "a BYPASS-NEEDS-SPEC worker gets no brief and no launcher" || fail "a BYPASS-NEEDS-SPEC worker was written"
 [ "$(cg_rows needs "$NK")" = 1 ] && [ "$(cg_field needs "$NK" outcome)" = refused ] && [ "$(cg_field needs "$NK" bypass)" = operator ] && pass "the refusal appends one refused row with bypass set" || fail "needs row: $(cat "$(cg_log needs)" 2>/dev/null)"
 [ "$(python3 -I -c 'import json, sys; print(*[len(json.loads(l)) for l in open(sys.argv[1])])' "$(cg_log needs)" 2>/dev/null)" = 9 ] && pass "the refused row has exactly the nine keys" || fail "needs row keys: $(cat "$(cg_log needs)" 2>/dev/null)"
 cgo="$(cgrun needs)"; rc=$?
@@ -1907,7 +1997,7 @@ cg_workers r14 "$KP"-9434 "$WS/designs/$KP-9434-x.md" ''
 for hint in 'normal signing' '--spec' 'canonical spec' '--plan' 'distinct canonical plan' 'both actual latest paired' '--verdict' 'verified carry' 'frozen bytes unchanged'; do
     has "exhausted writer verified carry hint: $hint" "$cgo" "$hint"
 done
-[ -z "$(cg_brief r14)" ] && [ ! -e "$CG/b-r14/launch-N941.sh" ] && pass "R14: the refused writer leg gets no brief and no launcher" || fail "R14: a brief was written for a key with no rounds left"
+[ -z "$(cg_brief r14)" ] && [ ! -e "$CG/b-r14/launch/launch-N941.sh" ] && pass "R14: the refused writer leg gets no brief and no launcher" || fail "R14: a brief was written for a key with no rounds left"
 has "R14: round-status is asked for the key over the path's specs root" "$(cat "$ROUTE_LOG")" "round-status $KP-9434 --specs $WS --json"
 printf '{"key":"'"$KP"'-9434","spec":6,"plan":6,"writer":6,"next":"none","why":"spec round 7: '"$KP"'-9434 writer round 7 needs a round-critical record with the operator'\''s words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)"}\n' > "$ROUTE_STUB/$KP-9434.json"
 cgo="$(cgrun r14)"; rc=$?
@@ -1927,7 +2017,7 @@ printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why
 cg_workers r14closuredesign "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
 cgo="$(cgrun r14closuredesign)"; rc=$?
 [ "$rc" = 1 ] && has "S4: a design row at next=closure is refused" "$cgo" "$KP-9437 is at next=closure, and a closure round is a runner check, never a worker session" || fail "S4 design closure rc=$rc: $cgo"
-[ -z "$(cg_brief r14closuredesign)" ] && [ ! -e "$CG/b-r14closuredesign/launch-N941.sh" ] && pass "S4: the refused design row gets no brief and no launcher" || fail "S4: a brief was written for a design row at next=closure"
+[ -z "$(cg_brief r14closuredesign)" ] && [ ! -e "$CG/b-r14closuredesign/launch/launch-N941.sh" ] && pass "S4: the refused design row gets no brief and no launcher" || fail "S4: a brief was written for a design row at next=closure"
 for st in signed edited; do
     printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"'"$st"'","why":"fixture"}\n' > "$ROUTE_STUB/$KP-9437.json"
     for kind in design build; do
@@ -2051,7 +2141,7 @@ has "9598 b: the refresh ran the incremental mirror for the ticket's project" "$
 pm "$KP"-9802 $'Edit scripts/x.\n\nDoD\n- the row is green\n'
 MIRROR_FRESH="" MIRROR_LOG="$WORK/mirror98.log" gen98 "$WORK/b98.json" "$WORK/bb98x"; rc=$?
 [ "$rc" = 1 ] && has "9598 b: a ticket still lacking Proof after the refresh is refused" "$(cat "$WORK/g98.err")" "$KP-9802 lacks Proof" || fail "9598 b: still-stale rc=$rc"
-[ ! -e "$WORK/bb98x/launch-N901.sh" ] && pass "9598 b: nothing is written for it" || fail "9598 b: wrote a launcher for a refused ticket"
+[ ! -e "$WORK/bb98x/launch/launch-N901.sh" ] && pass "9598 b: nothing is written for it" || fail "9598 b: wrote a launcher for a refused ticket"
 : > "$WORK/mirror98.log"
 mk98 'w["keys"]=["'"$KP"'-9801"]' "$WORK/b98ok.json"
 MIRROR_LOG="$WORK/mirror98.log" gen98 "$WORK/b98ok.json" "$WORK/bb98ok"; rc=$?
@@ -2065,7 +2155,7 @@ C101="$(find "$WORK/bc101" -name '*-N901-*.md' -print -quit 2>/dev/null)"; C101=
 case "$C101" in $KP-9801-N901-wordy-*wordy-2026-10-08) pass "9537 a: the key, label and date are intact and the slug ends on a whole word";; *) fail "9537 a: name [$C101] lost its key, label, date or cut a word";; esac
 has "9537 a: the trim is printed" "$(cat "$WORK/g98.out")" "trimmed"
 has "9537 a: the printed manifest add line names the trimmed doc" "$(cat "$WORK/g98.out")" "$C101.md"
-has "9537 a: the launcher names the trimmed doc" "$(cat "$WORK/bc101/launch-N901.sh" 2>/dev/null)" "$C101.md"
+has "9537 a: the launcher names the trimmed doc" "$(cat "$WORK/bc101/launch/launch-N901.sh" 2>/dev/null)" "$C101.md"
 has "9537 a: the branch is the one given" "$(cat "$WORK/bc101/$C101.md" 2>/dev/null)" "fix/acme-9001-plain-fix"
 mk98 'w["keys"]=["'"$KP"'-9801"]; w["slug"]="s"*200' "$WORK/c102.json"
 gen98 "$WORK/c102.json" "$WORK/bc102"; rc=$?
@@ -2079,7 +2169,7 @@ C104="$WORK/bc104/${KP}-9801-N901-plain-fix-2026-10-08.md"
 { [ "$rc" = 0 ] && [ -f "$C104" ]; } && pass "9537 c: a short slug keeps its name byte for byte" || fail "9537 c: rc=$rc"
 lacks "9537 c: a short slug prints no trim" "$(cat "$WORK/g98.out")" "trimmed"
 has "9537 c: the printed manifest add line matches the doc name" "$(cat "$WORK/g98.out")" "$C104"
-has "9537 c: the launcher names the same doc" "$(cat "$WORK/bc104/launch-N901.sh" 2>/dev/null)" "$C104"
+has "9537 c: the launcher names the same doc" "$(cat "$WORK/bc104/launch/launch-N901.sh" 2>/dev/null)" "$C104"
 
 OPUS98='w["keys"]=["'"$KP"'-9801"]; w["model"]="claude-opus-5-5"; w["tier"]={"category":"design","reason":"multi-step design: x"}'
 mk98 "$OPUS98; w[\"context_1m\"]=\"decision 844: the operator wants the 1M window on this ticket\"" "$WORK/d98.json"
@@ -2087,14 +2177,14 @@ gen98 "$WORK/d98.json" "$WORK/bd98"; rc=$?
 D98="$WORK/bd98/$KP-9801-N901-plain-fix-2026-10-08.md"
 [ "$rc" = 0 ] && pass "9598 d: an opus worker with context_1m generates" || fail "9598 d: rc=$rc: $(cat "$WORK/g98.err")"
 has "9598 d: the brief carries the Context line headed-arm-worker.sh greps" "$(cat "$D98" 2>/dev/null)" "> **Context:** 1m — operator-ruling: decision 844: the operator wants the 1M window on this ticket"
-has "9598 d: the launcher exports WORKER_SESSION_CONTEXT=1m" "$(cat "$WORK/bd98/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_CONTEXT=1m"
+has "9598 d: the launcher exports WORKER_SESSION_CONTEXT=1m" "$(cat "$WORK/bd98/launch/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_CONTEXT=1m"
 mkdir -p "$WORK/d98arm"; sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$D98" > "$WORK/d98arm/d98-copy.md"
 rc=0; d98_out="$(WORKER_SESSION_CONTEXT=1m HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" bash "$HERE/headed-arm-worker.sh" --dry-run --fleet "$(arm_manifest "$WORK/d98arm" "$WORK/d98arm/d98-copy.md")" --profile worker-impl d98-N901 "$WORK/d98arm/d98-copy.md" "$WORK/d98arm/signal" 9999999999 "$WORK/d98arm/log" claude-opus-5-5 2>&1)" || rc=$?
 [ "$rc" = 0 ] && pass "9598 d: headed-arm-worker.sh accepts the generated 1m brief under WORKER_SESSION_CONTEXT=1m" || fail "9598 d: launcher refused rc=$rc: $d98_out"
 mk98 "$OPUS98" "$WORK/d98n.json"
 gen98 "$WORK/d98n.json" "$WORK/bd98n"
 lacks "9598 d: an opus worker with no context_1m gets no Context line" "$(cat "$WORK/bd98n"/*-N901-plain-fix-2026-10-08.md 2>/dev/null)" "**Context:**"
-lacks "9598 d: and its launcher exports no context override" "$(cat "$WORK/bd98n/launch-N901.sh" 2>/dev/null)" "WORKER_SESSION_CONTEXT"
+lacks "9598 d: and its launcher exports no context override" "$(cat "$WORK/bd98n/launch/launch-N901.sh" 2>/dev/null)" "WORKER_SESSION_CONTEXT"
 d98bad() {
     mk98 "$1" "$WORK/d98b.json"
     gen98 "$WORK/d98b.json" "$WORK/bd98b"; rc=$?
@@ -2862,12 +2952,12 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$
     has "$id W1 the one call carries every new branch, no-prune" "$(cat "$WORK/par.log")" "--no-prune fix/wv-1 fix/wv-2 fix/wv-3 fix/wv-4"
     lacks "$id W1 the resume row is not in the batch" "$(cat "$WORK/par.log")" "fix/wv-5"
     [ "$(cat "$WT_LOG")" = "fix/wv-5|resume" ] && pass "$id W1 the resume row keeps its own resume call, new rows make none" || fail "$id W1 per-row log: $(cat "$WT_LOG")"
-    set -- "$wb"/launch-N98*.sh
+    set -- "$wb"/launch/launch-N98*.sh
     [ "$#" = 5 ] && [ -e "$1" ] && pass "$id W1 all five launchers written" || fail "$id W1 launchers: $(ls "$wb")"
     t="$(wvgo PAR_FAIL=fix/wv-2)"; rc=$?
     [ "$rc" = 0 ] && pass "$id W2 one FAIL row does not stop the wave" || fail "$id W2 rc=$rc: $t"
     has "$id W2 the FAIL row is HELD, naming label and reason" "$t" "HELD N982 fix/wv-2 worktree: worktree add failed"
-    [ ! -e "$wb/launch-N982.sh" ] && [ -e "$wb/launch-N981.sh" ] && [ -e "$wb/launch-N983.sh" ] && [ -e "$wb/launch-N984.sh" ] && [ -e "$wb/launch-N985.sh" ] && pass "$id W2 the HELD row has no launcher, the other four do" || fail "$id W2 launchers: $(ls "$wb")"
+    [ ! -e "$wb/launch/launch-N982.sh" ] && [ -e "$wb/launch/launch-N981.sh" ] && [ -e "$wb/launch/launch-N983.sh" ] && [ -e "$wb/launch/launch-N984.sh" ] && [ -e "$wb/launch/launch-N985.sh" ] && pass "$id W2 the HELD row has no launcher, the other four do" || fail "$id W2 launchers: $(ls "$wb")"
     [ "$(wc -l < "$WORK/par.log")" = 1 ] && pass "$id W2 still one call" || fail "$id W2 calls: $(cat "$WORK/par.log")"
 }
 test_generator_wave_one_worktree_call
@@ -2894,7 +2984,7 @@ gout="$(gb1_run N905 "$KP-9005" false 1)"; grc=$?
 { [ "$grc" = 1 ] && case "$gout" in *'brief-lint refuses the brief'*) true ;; *) false ;; esac && [ ! -e "$WORK/gb1-bucket-N905/$KP-9005-N905-gb1-n905-2026-10-08.md" ]; } \
     && pass "GB1 a hook:false worker writing a guard-run lib is refused under an inherited bypass, no brief kept" || fail "GB1 hook:false rc=$grc: $gout"
 gout="$(gb1_run N906 "$KP-9006" true '')"; grc=$?
-{ [ "$grc" = 0 ] && grep -Fq -- '--profile maintainer-hooks' "$WORK/gb1-bucket-N906/launch-N906.sh" 2>/dev/null && ! grep -Fq 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$WORK/gb1-bucket-N906/launch-N906.sh" 2>/dev/null; } \
+{ [ "$grc" = 0 ] && grep -Fq -- '--profile maintainer-hooks' "$WORK/gb1-bucket-N906/launch/launch-N906.sh" 2>/dev/null && ! grep -Fq 'HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$WORK/gb1-bucket-N906/launch/launch-N906.sh" 2>/dev/null; } \
     && pass "GB1 the same worker with hook:true generates under a blank bypass and its launcher arms the profile that carries it" || fail "GB1 hook:true rc=$grc: $gout"
 
 G="$WORK/g10356"; mkdir -p "$G"
@@ -2922,11 +3012,11 @@ has "G1: the refusal says the manifest is not in the bucket" "$(cat "$G/g1.err")
 has "G1: the refusal names the fleet runtime" "$(cat "$G/g1.err")" "fleet runtime"
 lacks "G1: the refusal does not call it a symlink" "$(cat "$G/g1.err")" "is a symlink"
 g_run g1c "$WORK/gbr.json" "$G/b1c" "$(mf "$G/b1c/x.fleet.json")" --no-worktree; g1crc=$?
-{ [ "$g1crc" = 0 ] && grep -Fq -- "--fleet $G/b1c/x.fleet.json" "$G/b1c/launch-N901.sh" 2>/dev/null; } && pass "G1c: a manifest in the bucket generates and the launcher passes it" || fail "G1c: rc=$g1crc: $(cat "$G/g1c.err")"
+{ [ "$g1crc" = 0 ] && grep -Fq -- "--fleet $G/b1c/x.fleet.json" "$G/b1c/launch/launch-N901.sh" 2>/dev/null; } && pass "G1c: a manifest in the bucket generates and the launcher passes it" || fail "G1c: rc=$g1crc: $(cat "$G/g1c.err")"
 g_run g2 "$WORK/rm.json" "$G/b2" "$G/x2.fleet.json"; rc=$?
 { [ "$rc" = 1 ] && g_none g2 "$G/b2" "$G/x2.fleet.json" && grep -q 'not in the bucket' "$G/g2.err"; } && pass "G2: a release-manager worker's manifest outside the bucket is refused (rc 1), nothing written" || fail "G2: rc=$rc: $(cat "$G/g2.err")"
 g_run g2c "$WORK/rm.json" "$G/b2c" "$(mf "$G/b2c/x.fleet.json")"; rc=$?
-{ [ "$rc" = 0 ] && [ -f "$G/b2c/launch-N910.sh" ]; } && pass "G2c: a release-manager worker with its manifest in the bucket generates" || fail "G2c: rc=$rc: $(cat "$G/g2c.err")"
+{ [ "$rc" = 0 ] && [ -f "$G/b2c/launch/launch-N910.sh" ]; } && pass "G2c: a release-manager worker with its manifest in the bucket generates" || fail "G2c: rc=$rc: $(cat "$G/g2c.err")"
 mkdir -p "$G/b3" "$G/b3c"; printf '{"schema":1,"workers":[]}\n' > "$G/real3.fleet.json"
 ln -s "$G/real3.fleet.json" "$G/b3/x.fleet.json"; cp "$G/real3.fleet.json" "$G/b3c/x.fleet.json"
 g_run g3 "$WORK/gbr.json" "$G/b3" "$G/b3/x.fleet.json" --no-worktree; g3rc=$?
@@ -2982,7 +3072,7 @@ l_gen() {
     python3 "$SUT" "$2" --base 4ccb59d --chief BZ --bucket "$r/b" --date 2026-10-08 --repo "$r/repo" --handover-root "$WORK/hr" --work-dir "$r/w" --deadline 1791475000 ${4:+"$4"} >"$r/gen.out" 2>"$r/gen.err" || fail "$1: generation failed: $(cat "$r/gen.err")"
 }
 l_run() {
-    lo="$(PATH="$1:$PATH" bash "$WORK/l-$2/b/launch-$3.sh" 2>&1)"; lrc=$?
+    lo="$(PATH="$1:$PATH" bash "$WORK/l-$2/b/launch/launch-$3.sh" 2>&1)"; lrc=$?
 }
 l_refused() {
     [ "$lrc" = "$4" ] && pass "$1: the launcher exits $4" || fail "$1: the launcher exited $lrc: $lo"
@@ -3000,7 +3090,7 @@ l_alive() {
     : > "$WORK/l-$2/repo/scripts/handover/chief-kit/release"
 }
 l_gen l1 "$WORK/gbr.json" refuse.sh --no-worktree; l_run "$LB" l1 N901; l_refused L1 l1 "$LS" 10
-has "L: the L1 worker launcher is syntactically valid bash" "$(bash -n "$WORK/l-l1/b/launch-N901.sh" 2>&1 && echo ok)" "ok"
+has "L: the L1 worker launcher is syntactically valid bash" "$(bash -n "$WORK/l-l1/b/launch/launch-N901.sh" 2>&1 && echo ok)" "ok"
 l_gen l1d "$WORK/gbr.json" refuse-late.sh --no-worktree; l_run "$LB" l1d N901; l_refused L1d l1d "$LS" 10
 if command -v setsid >/dev/null 2>&1; then
     l_gen l1r "$WORK/gbr.json" refuse.sh --no-worktree; l_run "$LBR" l1r N901; l_refused L1r l1r "$LS" 10
@@ -3009,7 +3099,7 @@ else
 fi
 l_gen l1c "$WORK/gbr.json" stay.sh --no-worktree; l_run "$LB" l1c N901; l_alive L1c l1c; l_fired L1c l1c "$LS"
 l_gen l2 "$WORK/rm.json" refuse.sh; l_run "$LB" l2 N910; l_refused L2 l2 "$LSR" 10
-has "L: the L2 release-manager launcher is syntactically valid bash" "$(bash -n "$WORK/l-l2/b/launch-N910.sh" 2>&1 && echo ok)" "ok"
+has "L: the L2 release-manager launcher is syntactically valid bash" "$(bash -n "$WORK/l-l2/b/launch/launch-N910.sh" 2>&1 && echo ok)" "ok"
 l_gen l2c "$WORK/rm.json" stay.sh; l_run "$LB" l2c N910; l_alive L2c l2c; l_fired L2c l2c "$LSR"
 l_gen l2d "$WORK/rm.json" zero.sh; l_run "$LB" l2d N910; l_fired L2d l2d "$LSR"
 l_gen l3 "$WORK/gbr.json" hold.sh --no-worktree; l_run "$LB" l3 N901
@@ -3455,7 +3545,7 @@ has "9722 R3 (spec F10): SPEC-SIGNER-UNKNOWN in the same call gives DESIGN-UNKNO
 
 mkdir -p "$P9/r4/b/specs/plans"; plan9 r4 plan-files-block.md "${KP}"-99101; g9 r4 "$(w9 N7019 99101 scripts/config-ui/gamma.ts)"
 has "9722 R4: Writes on Task 2 of a Files-block plan with Task 1 half done give WRITES-MISS plan task 1" "$o9" "NO-BRIEF N7019 ${KP}-99101 WRITES-MISS plan task 1"
-[ -z "$(brief9 r4 N7019)" ] && [ ! -e "$P9/r4/b/launch-N7019.sh" ] && pass "9722 R4: N7019 gets no brief or launcher" || fail "9722 R4: N7019 was briefed"
+[ -z "$(brief9 r4 N7019)" ] && [ ! -e "$P9/r4/b/launch/launch-N7019.sh" ] && pass "9722 R4: N7019 gets no brief or launcher" || fail "9722 R4: N7019 was briefed"
 mkdir -p "$P9/r4p/b/specs/plans"; cp "$FX9/plans/${KP}-9597-ponytail-to-ledger.md" "$P9/r4p/b/specs/plans/"
 g9 r4p "$(w9 N7020 9597 'CLAUDE.md docs/internals/ponytail-convention.md')"
 has "9722 R4: 9597's prose plan is briefed with its Plan check line" "$(brief9 r4p N7020)" "> **Plan check:** next undone task 1"
@@ -3467,7 +3557,7 @@ has "9722 R4b: plan_task 2 is briefed with its Plan task line" "$(brief9 r4b N70
 mkdir -p "$P9/r4c/b/specs/plans"; plan9 r4c plan-files-block.md "${KP}"-99101
 g9 r4c "$(w9 N7022 99101 -)"
 has "9722 R4c: with no writes key the Writes are filled from Task 1" "$(brief9 r4c N7022)" "> **Writes:** scripts/config-ui/beta.ts scripts/config-ui/tests/alpha.test.ts"
-has "9722 R4c: the profile is the one UI_PATH_RE picks for the filled paths" "$(cat "$P9/r4c/b/launch-N7022.sh" 2>/dev/null)" "worker-e2e"
+has "9722 R4c: the profile is the one UI_PATH_RE picks for the filled paths" "$(cat "$P9/r4c/b/launch/launch-N7022.sh" 2>/dev/null)" "worker-e2e"
 mkdir -p "$P9/r4cp/b/specs/plans"; cp "$FX9/plans/${KP}-9597-ponytail-to-ledger.md" "$P9/r4cp/b/specs/plans/"
 g9 r4cp "$(w9 N7023 9597 -)"
 lacks "9722 R4c: a prose plan fills nothing" "$o9" "Writes filled"
@@ -3606,7 +3696,7 @@ lacks "9722 R7b: build_gate prints no NO-BRIEF for it" "$o9" "NO-BRIEF"
 [ "$(grep -c . "$P9/r7b/b/core-gate.jsonl" 2>/dev/null || echo 0)" -le 1 ] && pass "9722 R7b: build_gate adds no core-gate.jsonl row (only the core gate's own)" || fail "9722 R7b: $(cat "$P9/r7b/b/core-gate.jsonl")"
 STUB9_CORE=CORE STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-core" g9 r7b2 "$(w9 N7050 9559 "$CFG" "$(ba 9559 x)")"
 has "9722 R7b: with brief_anyway the core key still dies" "$o9" "${KP}-9559 is core"
-[ "$rc9" != 0 ] && [ -z "$(brief9 r7b2 N7050)" ] && [ ! -e "$P9/r7b2/b/launch-N7050.sh" ] && pass "9722 R7b: brief_anyway writes no brief or launcher for the core key" || fail "9722 R7b2: rc $rc9 or a brief was written"
+[ "$rc9" != 0 ] && [ -z "$(brief9 r7b2 N7050)" ] && [ ! -e "$P9/r7b2/b/launch/launch-N7050.sh" ] && pass "9722 R7b: brief_anyway writes no brief or launcher for the core key" || fail "9722 R7b2: rc $rc9 or a brief was written"
 STUB9_CORE=exit2 STUB9_CORE_ONLY=${KP}-9559 M9="$P9/m-9559" g9 r7c "$(w9 N7051 9559 "$CFG")" "$(w9 N7052 99103 "$CFG")"
 has "9722 R7c: a core-check that cannot run gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7051 ${KP}-9559 DESIGN-UNKNOWN"
 [ -n "$(brief9 r7c N7052)" ] && pass "9722 R7c: a second worker is briefed" || fail "9722 R7c: no second brief"
@@ -3721,7 +3811,7 @@ lacks "9722 R15 grep: gen-briefs.py holds no ANSWER_KINDS and no hold-release fo
 mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" "$(w9 N7076 99107 "$CFG")" > "$P9/r10b.json"
 : > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
     python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$(mf "$P9/r10b/b/chief.fleet.json")" 2>&1)"
-has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "launch-N7076.sh"
+has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b/launch")" "launch-N7076.sh"
 has "9722 R10b: the surviving worker reaches the worktree stub" "$(cat "$WORK/wt.log")" "feat/s-n7076"
 has "9722 R10b: its sha line is written" "$(cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null)" "launch-N7076.sh"
 has "9722 R10b: its manifest add is printed" "$(printf '%s' "$o9" | grep 'fleet-manifest.sh add')" "N7076"
@@ -3993,7 +4083,7 @@ l9both "12249 L6b: N804, the worker's own key, is absent while N800 is listed" "
 lacks "12249 L9 (control): the new brief's Writes parse to its own paths only" "$(printf '%s' "$L9B" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import holds; print(holds.parse_text(sys.stdin.read(), sys.argv[2]))' "$HERE" "$REPO")" "scripts/y/b.sh"
 
 l9run l2 "$(l9man "$L9/l2/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh)"
-[ "$rc" = 1 ] && [ -z "$L9B" ] && [ ! -s "$WT_LOG" ] && [ ! -e "$L9/l2/b/launch-N950.sh" ] && l9both "12249 L2: a Writes overlap with live N800 is refused naming it and the path, nothing written" "$L9E" "N800" "N804" || fail "12249 L2: rc=$rc brief=${L9B:+yes} wt=$(cat "$WT_LOG") err=$L9E"
+[ "$rc" = 1 ] && [ -z "$L9B" ] && [ ! -s "$WT_LOG" ] && [ ! -e "$L9/l2/b/launch/launch-N950.sh" ] && l9both "12249 L2: a Writes overlap with live N800 is refused naming it and the path, nothing written" "$L9E" "N800" "N804" || fail "12249 L2: rc=$rc brief=${L9B:+yes} wt=$(cat "$WT_LOG") err=$L9E"
 has "12249 L2: the refusal names the shared path" "$L9E" "scripts/y/b.sh"
 
 l9run l4 "$(l9man "$L9/l4/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ',"overlap_ok":{"N800":"r"}')"
@@ -4034,19 +4124,19 @@ if command -v flock >/dev/null 2>&1; then
 M66="$(mf "$WORK/b11766/$CH11766.fleet.json")"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" >"$WORK/o66.out" 2>"$WORK/o66.err"
 d66="$(find "$WORK/b11766" -maxdepth 1 -name "$KP-9001-N901-plain-fix-*.md" 2>/dev/null | head -n1)"
-l66="$(cat "$WORK/b11766/launch-N901.sh" 2>/dev/null)"
+l66="$(cat "$WORK/b11766/launch/launch-N901.sh" 2>/dev/null)"
 has "R11766-1: a launcher in a fleet bucket adds its worker to the chief manifest" "$l66" "fleet-manifest.sh add $M66 $d66 --lane native --pending || exit 1"
 has "R11766-1: and arms with --fleet on the chief manifest" "$l66" "headed-arm-worker.sh --fleet $M66 "
-PATH="$WORK/bin7811:$PATH" bash "$WORK/b11766/launch-N901.sh" >/dev/null 2>&1
+PATH="$WORK/bin7811:$PATH" bash "$WORK/b11766/launch/launch-N901.sh" >/dev/null 2>&1
 has "R11766-3: the fleet runtime resolves the worker after the launcher ran" "$(fr_resolve "$d66" '')" "ok"
 has "R11766-3: and resolves it with the manifest passed" "$(fr_resolve "$d66" "$M66")" "ok"
 
 M66p="$(mf "$WORK/b11766p/$CH11766.fleet.json")"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766p" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66p" >"$WORK/o66p.out" 2>"$WORK/o66p.err"
-lp66="$(cat "$WORK/b11766p/launch-N901.sh" 2>/dev/null)"
+lp66="$(cat "$WORK/b11766p/launch/launch-N901.sh" 2>/dev/null)"
 [ -n "$l66" ] && [ "$(printf '%s' "$l66" | sed "s#$WORK/b11766#$WORK/b11766p#g")" = "$lp66" ] && pass "R11766-6: the derived launcher equals the explicit --manifest launcher byte for byte" || fail "R11766-6: the derived launcher differs from the explicit one"
 sc66="$(cat "$WORK/b11766/$CH11766.fleet.launchers.sha256" 2>/dev/null)"
-has "R11766-6: the sidecar line for launch-N901.sh holds the launcher's sha256" "$sc66" "$(sha_of "$WORK/b11766/launch-N901.sh" 2>/dev/null)  $WORK/b11766/launch-N901.sh"
+has "R11766-6: the sidecar line for launch-N901.sh holds the launcher's sha256" "$sc66" "$(sha_of "$WORK/b11766/launch/launch-N901.sh" 2>/dev/null)  $WORK/b11766/launch/launch-N901.sh"
 so66="$(grep -v '^N90[12] ' "$WORK/o66.out" 2>/dev/null | sed "s#$WORK/b11766#$WORK/b11766p#g")"
 sp66="$(grep -v '^N90[12] ' "$WORK/o66p.out" 2>/dev/null)"
 [ -n "$so66" ] && [ "$so66" = "$sp66" ] && pass "R11766-6: stdout, without the nonce lines, equals the explicit run's" || fail "R11766-6: stdout differs from the explicit run's"
@@ -4062,19 +4152,19 @@ case "$o66n" in *"$WORK/b11766n/$CH11766.fleet.json"*"control init"*) pass "R117
 
 mf "$WORK/b11766c/$CH11766.fleet.json" >/dev/null; M66o="$(mf "$WORK/b11766c/other.fleet.json")"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766c" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66o" >/dev/null 2>&1
-lc66="$(cat "$WORK/b11766c/launch-N901.sh" 2>/dev/null)"
+lc66="$(cat "$WORK/b11766c/launch/launch-N901.sh" 2>/dev/null)"
 has "C11766-2: an explicit --manifest wins over the derived one" "$lc66" "--fleet $M66o "
 lacks "C11766-2: and the launcher never names the chief manifest" "$lc66" "$CH11766.fleet.json"
 
 M66d="$(mf "$WORK/b11766d/other.fleet.json")"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766d" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66d" >/dev/null 2>&1; rc66d=$?
 [ "$rc66d" = 0 ] && pass "C11766-3: an explicit --manifest generates with the derived file missing" || fail "C11766-3: rc=$rc66d"
-has "C11766-3: and the launcher passes it" "$(cat "$WORK/b11766d/launch-N901.sh" 2>/dev/null)" "--fleet $M66d "
+has "C11766-3: and the launcher passes it" "$(cat "$WORK/b11766d/launch/launch-N901.sh" 2>/dev/null)" "--fleet $M66d "
 
 M66pf="$(mf "$CG/b-pf11766/$CH11766.fleet.json")"
 pfmk pf11766 'pass'
 cgrun pf11766 >/dev/null
-lpf66="$(cat "$CG/b-pf11766/launch-N941.sh" 2>/dev/null)"
+lpf66="$(cat "$CG/b-pf11766/launch/launch-N941.sh" 2>/dev/null)"
 has "R11766-2: a proof launcher adds its worker to the chief manifest" "$lpf66" "fleet-manifest.sh add $M66pf "
 has "R11766-2: and arms with --fleet on it" "$lpf66" "--fleet $M66pf "
 
@@ -4088,12 +4178,12 @@ l66run() {
 l66run d; rc66d7=$rc66l; wt66d="$(cat "$WT_LOG")"
 l66run e explicit
 e66d="$(cat "$L9/l66d/b.err")"; e66e="$(cat "$L9/l66e/b.err")"
-[ "$rc66d7" = 1 ] && [ ! -e "$L9/l66d/b/launch-N950.sh" ] && [ -z "$wt66d" ] && case "$e66d" in *N800*) true ;; *) false ;; esac && pass "R11766-7: a derived-manifest run refuses a Writes overlap naming N800, nothing written" || fail "R11766-7: rc=$rc66d7 wt=$wt66d err=$e66d"
+[ "$rc66d7" = 1 ] && [ ! -e "$L9/l66d/b/launch/launch-N950.sh" ] && [ -z "$wt66d" ] && case "$e66d" in *N800*) true ;; *) false ;; esac && pass "R11766-7: a derived-manifest run refuses a Writes overlap naming N800, nothing written" || fail "R11766-7: rc=$rc66d7 wt=$wt66d err=$e66d"
 [ "$(printf '%s' "$e66d" | sed "s#$L9/l66d/#$L9/l66e/#g")" = "$e66e" ] && pass "R11766-7: the refusal equals the explicit run's" || fail "R11766-7: stderr differs from the explicit run's"
 
 M66r="$(mf "$WORK/rmb66/$CH11766.fleet.json")"
 python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/rmb66" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >/dev/null 2>&1
-lrm66="$(cat "$WORK/rmb66/launch-N910.sh" 2>/dev/null)"
+lrm66="$(cat "$WORK/rmb66/launch/launch-N910.sh" 2>/dev/null)"
 has "R11766-5: an rm launcher adds its worker to the chief manifest" "$lrm66" "fleet-manifest.sh add $M66r "
 has "R11766-5: and arms with --fleet on it" "$lrm66" "headed-arm-worker.sh --fleet $M66r"
 
@@ -4125,9 +4215,9 @@ gbc "$GBC/empty" "$WORK/gbc-b4"
 if [ "$gbc_rc" = 2 ] && grep -q 'is required' "$WORK/gbc.err"; then pass "GBC4: neither set, the 'required' exit 2 is unchanged"
 else fail "GBC4 rc=$gbc_rc err: $(cat "$WORK/gbc.err")"; fi
 GBC_MF="$WORK/gbc-root/confslug/himmel/fb.json" gbc "$GBC/both" himmel
-[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/confslug/himmel/launch-N901.sh" ] && pass "GBC5: a bare --bucket takes the conf USER_SLUG under the conf root" || fail "GBC5 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
+[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/confslug/himmel/launch/launch-N901.sh" ] && pass "GBC5: a bare --bucket takes the conf USER_SLUG under the conf root" || fail "GBC5 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
 GBC_ENV_SLUG=envslug GBC_MF="$WORK/gbc-root/envslug/himmel/fb.json" gbc "$GBC/both" himmel
-[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/envslug/himmel/launch-N901.sh" ] && pass "GBC6: an env USER_SLUG wins over the conf slug" || fail "GBC6 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
+[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/envslug/himmel/launch/launch-N901.sh" ] && pass "GBC6: an env USER_SLUG wins over the conf slug" || fail "GBC6 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
 
 has "13093: the brief ship step runs pr-check-prepublish.sh check before the push" "$gb" "pr-check-prepublish.sh\" check --title-file <title> --body-file <body>"
 has "13093: the brief ship step names the prepublish certificate" "$gb" "prepublish certificate"
