@@ -772,6 +772,16 @@ denominators either.
 A `since` cutoff uses day cohorts; a partial first UTC day has unknown
 call denominators because daily data cannot certify an intraday shift rate.
 
+A tool call copied into a forked session (its assistant journal line carries
+`forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
+fork counts it neither as a call nor as a failure. Limits: a copied call
+without that `forkedFrom` mark still counts again, and if the parent session
+was never digested its copied calls are counted nowhere. Rows recorded before
+this change stay as written until `worker_ledger.py backfill --refresh`
+re-digests those already-`ok`, non-live sessions whose journals are still on
+disk, appending a superseding eval-runs row and replacing that session's
+worker-failures rows with their original timestamps preserved.
+
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,
 plus per-lane comparisons and deltas relative to native. All rate math stays

@@ -324,6 +324,14 @@ async function main() {
   const mapper = createJournalMapper({ threadId: session });
   const events: AguiEvent[] = [];
   const merged = await mergeJournalFiles(paths);
+  const forkedCalls = new Set<string>();
+  for (const l of merged.lines) {
+    if (!l.includes('"forkedFrom"')) continue;
+    let r: any;
+    try { r = JSON.parse(l); } catch { continue; }
+    if (r?.type !== "assistant" || typeof r.forkedFrom?.sessionId !== "string" || !r.forkedFrom.sessionId || r.forkedFrom.sessionId === session || !Array.isArray(r.message?.content)) continue;
+    for (const b of r.message.content) if (b?.type === "tool_use" && typeof b.id === "string") forkedCalls.add(b.id);
+  }
   for (const l of merged.lines) events.push(...mapper.pushLine(l));
   events.push(...mapper.flush());
 
@@ -485,6 +493,7 @@ async function main() {
   };
 
   for (const e of events) {
+    if ("toolCallId" in e && forkedCalls.has(e.toolCallId)) continue;
     switch (e.type) {
       case "RUN_STARTED": m.turns++; break;
       case "RUN_FINISHED": {
@@ -637,7 +646,7 @@ async function main() {
 
   const divergence = [
     ...[...mapperDenied].filter((id) => !denials.has(id)).map((id) => ({ tool_call_id: id, only: "mapper" })),
-    ...[...denials.keys()].filter((id) => !mapperDenied.has(id)).map((id) => ({ tool_call_id: id, only: "trajectory" })),
+    ...[...denials.keys()].filter((id) => !forkedCalls.has(id) && !mapperDenied.has(id)).map((id) => ({ tool_call_id: id, only: "trajectory" })),
   ];
   const stats = { ...mapper.stats, files: paths.length, files_skipped: merged.skipped, subagent_cap_hit: capped,
     trajectory_failed: trajOut === null, lookups_failed: lookupsFailed, denial_divergence: divergence };

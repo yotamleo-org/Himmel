@@ -873,5 +873,55 @@ if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 
   check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
 fi
 
+echo "23. forked sessions skip copied calls marked with forkedFrom"
+FK="$TMP/forked"; mkdir -p "$FK/st" "$FK/home"
+P_SID=13555000-0000-4000-8000-000000000101
+F_SID=13555000-0000-4000-8000-000000000102
+cat >"$FK/$P_SID.jsonl" <<EOF
+{"type":"user","uuid":"u1","message":{"role":"user","content":"Check files."},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:01.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a1","message":{"model":"claude-opus-5-6","id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_shared1","name":"Read","input":{"file_path":"/repo/missing-a.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:02.000Z","isSidechain":false}
+{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_shared1","content":"File does not exist.","is_error":true}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:03.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a2","message":{"model":"claude-opus-5-6","id":"msg_2","role":"assistant","content":[{"type":"tool_use","id":"toolu_ok1","name":"Read","input":{"file_path":"/repo/ok.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:04.000Z","isSidechain":false}
+{"type":"user","uuid":"u3","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ok1","content":"ok","is_error":false}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:05.000Z","isSidechain":false}
+EOF
+{
+  jq -c --arg f "$F_SID" --arg p "$P_SID" '.sessionId = $f | .forkedFrom = {sessionId: $p, messageUuid: .uuid}' "$FK/$P_SID.jsonl" &&
+  printf '%s\n' "{\"type\":\"assistant\",\"uuid\":\"a3\",\"message\":{\"model\":\"claude-opus-5-6\",\"id\":\"msg_3\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_fork2\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/missing-b.txt\"}}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:06.000Z\",\"isSidechain\":false}" &&
+  printf '%s\n' "{\"type\":\"user\",\"uuid\":\"u4\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_fork2\",\"content\":\"File does not exist.\",\"is_error\":true}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:07.000Z\",\"isSidechain\":false}"
+} >"$FK/$F_SID.jsonl"
+: >"$FK/no-denials.jsonl"
+fk_a_marks="$(grep -c '"forkedFrom"' "$FK/$F_SID.jsonl" || true)"
+fk_a_rc=1
+if [ "$fk_a_marks" = 5 ]; then
+  bun "$DIG" --transcript "$FK/$P_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/p.json" 2>"$FK/p.err" &&
+  bun "$DIG" --transcript "$FK/$F_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/f.json" 2>"$FK/f.err" &&
+  python3 "$LL" record --digest "$FK/p.json" --failures-ledger "$FK/fail.jsonl" --eval-ledger "$FK/eval.jsonl" --state-dir "$FK/st" >/dev/null 2>"$FK/rp.err" &&
+  python3 "$LL" record --digest "$FK/f.json" --failures-ledger "$FK/fail.jsonl" --eval-ledger "$FK/eval.jsonl" --state-dir "$FK/st" >/dev/null 2>"$FK/rf.err" &&
+  HOME="$FK/home" HIMMEL_EVAL_RUNS_LEDGER="$FK/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$FK/fail.jsonl" TH_PATH="$TH" \
+    bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$FK/report.json" 2>"$FK/report.err" &&
+  fk_a_rc=0
+fi
+check "forked session skips copied calls end to end: ledger counts 2 with only toolu_fork2 on fork, report counts 2 of 3 Read calls" '[ "$fk_a_marks" = 5 ] && [ "$fk_a_rc" = 0 ] && [ "$(jq -s "[.[] | select(.class == \"error/Read\")] | map(.count) | add // 0" "$FK/fail.jsonl")" = 2 ] && [ "$(jq -rs "[.[] | select(.session == \"$F_SID\" and .class == \"error/Read\")] | .[0].tool_call_ids | join(\",\")" "$FK/fail.jsonl")" = "toolu_fork2" ] && jq -e "(.tools[] | select(.tool == \"Read\") | .failures == 2 and .errors == 2 and .calls == 3 and .outcomes.error == 2 and .outcomes.ok == 1 and .rate == 0.6666666666666666) and ([.tools[].classes[] | select(.class == \"error/Read\") | .count] | add == 2)" "$FK/report.json" >/dev/null && python3 "$LL" validate "$FK/fail.jsonl" >/dev/null'
+
+PB_SID=13555000-0000-4000-8000-000000000201
+FB_SID=13555000-0000-4000-8000-000000000202
+cat >"$FK/$PB_SID.jsonl" <<EOF
+{"type":"user","uuid":"bu1","message":{"role":"user","content":"Check file."},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:01.000Z","isSidechain":false}
+{"type":"assistant","uuid":"ba1","message":{"model":"claude-opus-5-6","id":"msg_b1","role":"assistant","content":[{"type":"tool_use","id":"toolu_denied1","name":"Read","input":{"file_path":"/repo/x.md"}}]},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:02.000Z","isSidechain":false}
+{"type":"user","uuid":"bu2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_denied1","content":"PreToolUse:Read hook error: \u26d4 read-clamp: already read","is_error":true}]},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:03.000Z","isSidechain":false}
+EOF
+{
+  jq -c --arg f "$FB_SID" --arg p "$PB_SID" '.sessionId = $f | .forkedFrom = {sessionId: $p, messageUuid: .uuid}' "$FK/$PB_SID.jsonl" &&
+  printf '%s\n' "{\"type\":\"assistant\",\"uuid\":\"ba2\",\"message\":{\"model\":\"claude-opus-5-6\",\"id\":\"msg_b2\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_own1\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/y.md\"}}]},\"sessionId\":\"$FB_SID\",\"timestamp\":\"2026-10-07T12:01:04.000Z\",\"isSidechain\":false}" &&
+  printf '%s\n' "{\"type\":\"user\",\"uuid\":\"bu3\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_own1\",\"content\":\"ok\",\"is_error\":false}]},\"sessionId\":\"$FB_SID\",\"timestamp\":\"2026-10-07T12:01:05.000Z\",\"isSidechain\":false}"
+} >"$FK/$FB_SID.jsonl"
+fk_b_marks="$(grep -c '"forkedFrom"' "$FK/$FB_SID.jsonl" || true)"
+fk_b_rc=1
+if [ "$fk_b_marks" = 3 ]; then
+  bun "$DIG" --transcript "$FK/$FB_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/fb.json" 2>"$FK/fb.err" &&
+  fk_b_rc=0
+fi
+check "forked session with copied guard refusal counts only its own call and reports no denial divergence" '[ "$fk_b_marks" = 3 ] && [ "$fk_b_rc" = 0 ] && jq -e ".status == \"ok\" and .metrics.tool_calls == 1 and .metrics.fail_denied == 0 and ([.failures[] | select(.failure == \"denied\")] | length) == 0 and .stats.denial_divergence == []" "$FK/fb.json" >/dev/null'
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
