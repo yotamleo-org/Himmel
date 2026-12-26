@@ -67,14 +67,24 @@ run_merge() {
             *) extra+=("$a") ;;
         esac
     done
+    local goargs=() mac
+    if [ "$nwo" = yotamleo-org/Himmel ]; then
+        mkdir -p "$HOME/.config/himmel" "$TMP/go-root/.locks/go"
+        printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+        mac=$(bash -c '. "$1"; go_mac 77 pubok01 yotamleo-org/Himmel "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh") || fail "cannot sign the himmel GO"
+        printf 'pr=77\nhead=pubok01\ncontract=yes\nmac=%s\n' "$mac" > "$TMP/go-root/.locks/go/77.pubok01"
+        goargs=(--go "$TMP/go-root/.locks/go/77.pubok01")
+        local -x USER_SLUG="${USER_SLUG:-u}"
+        [ -e "$TMP/.git" ] || git init -q "$TMP" || fail "cannot make the himmel GO anchor"
+    fi
     # shellcheck disable=SC2016
     GH_LOG="$TMP/gh.log" CLEAR_LOG="$TMP/clear.log" MERGE_ON_GREEN_LOG="$TMP/audit.log" PATH="$TMP/bin:$PATH" \
         MERGE_ON_GREEN_SLEEP_CMD=: MERGE_BLOCK_ALERT_DIR="$TMP/alerts" MERGE_BLOCK_ALERT_CMD="$TMP/bin/alert-sender" \
         TELEGRAM_ACCESS_PATH="$TMP/access.json" CR_APP="" TICKET_STATUS_STATE_DIR="$TMP/ts" \
         STUB_NWO="$nwo" STUB_CWD_NWO="$nwo" STUB_PRIVATE="$priv" STUB_SHA=pubok01 HIMMEL_REPO="$TMP" \
-        MOG_STATION="$seam" MOG_STATION_LOG="$SLOG" SDRUN_LOG="$SDLOG" ARMAUTOMERGE=1 \
+        MOG_STATION="$seam" MOG_STATION_LOG="$SLOG" SDRUN_LOG="$SDLOG" ARMAUTOMERGE=1 HANDOVER_DIR="$TMP/go-root" \
         env ${extra[@]+"${extra[@]}"} \
-        bash -c 'cd "$1" || exit 1; shift; exec bash "$@"' _ "$TMP" "$TMP/scripts/handover/merge-on-green.sh" >/dev/null 2>"$TMP/err"
+        bash -c 'cd "$1" || exit 1; shift; exec bash "$@"' _ "$TMP" "$TMP/scripts/handover/merge-on-green.sh" ${goargs[@]+"${goargs[@]}"} >/dev/null 2>"$TMP/err"
     rc=$?
     if [ "$rc" -eq "$expected" ]; then pass; else fail "merge exit $expected expected, got $rc (err: $(head -c 400 "$TMP/err"))"; fi
 }

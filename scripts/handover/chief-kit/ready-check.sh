@@ -241,13 +241,13 @@
 #      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
 #      <cache>/launch-logs/*.log that starts `headed-arm-worker: ` carries the tokens
 #      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
-#      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
+#      found with one `grep -rlF`) with `lane=claudex`, `lane=codex` or `lane=codex-t3*`
 #      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
 #      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <head> and every
 #      GO record for <head> there carries the signed header lines `lane-rubric: R1-R4` and
 #      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
-#      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes as
-#      Claude-built, saying so; an unreadable launch-logs dir, an unloadable classifier,
+#      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes and
+#      says that nothing names the builder; an unreadable launch-logs dir, an unloadable classifier,
 #      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
 #      library is loaded. Not part of `--only 7`.
 #
@@ -4581,7 +4581,7 @@ check_lane_gate() {
                         if [ -n "$c22_lin_fams" ]; then
                             echo "[PASS] 22. lane gate: not owed — signed lineage for branch $b names family $c22_lin_fams$rnote"
                         else
-                            echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
+                            echo "[PASS] 22. lane gate: not owed — no launch record of this repo and no signed lineage names who built branch $b$rnote"
                         fi
                         return 0 ;;
                 esac ;;
@@ -4598,8 +4598,8 @@ EOF
     lanes_txt=$(printf '%s, ' ${lanes[@]+"${lanes[@]}"})
     cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" ${lanes[@]+"${lanes[@]}"} ) || cls=""  # swallow-ok: an empty class FAILs just below
     case "$cls" in
-        claude)
-            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes_txt%, }$rnote"
+        claude|antigravity)
+            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes_txt%, }${c22_lin_fams:+; signed lineage names family $c22_lin_fams}$rnote"
             return 0 ;;
         cheap-codex) ;;
         *)
@@ -4608,9 +4608,10 @@ EOF
             return 0 ;;
     esac
     case "$b" in codex/*) marker="branch codex/*" ;; esac
-    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" || $1 == "codex-t3" { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
+    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" || $1 ~ /^codex-t3(-|$)/ { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
     [ -z "$codex" ] || marker="${marker:+$marker, }$codex"
     case ",$c22_lin_fams," in *,openai,*) [ -n "$marker" ] || marker="lineage=openai" ;; esac
+    marker="$marker$(printf '%s\n' "$c22_lin_fams" | awk -F ',' '{ for (i = 1; i <= NF; i++) if ($i != "openai") printf ", also lineage=%s", $i }')"
     rc=0
     out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA" "$b") || rc=$?
     case "$rc:$out" in

@@ -774,6 +774,13 @@ STUBNODE
     fi
 }
 
+mog_himmel_go() {
+    local mac
+    mkdir -p "$HOME/.config/himmel" "$1/.locks/go" || return 1
+    [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+    mac=$(bash -c '. "$1"; go_mac 77 "$2" yotamleo-org/Himmel "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$2") || return 1
+    printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$2" "$mac" > "$1/.locks/go/77.$2"
+}
 run_mog() {
     local expected="$1" name="$2"; shift 2
     [ "${1:-}" = "--" ] && shift
@@ -822,6 +829,17 @@ run_mog() {
             || { LAST_TMP="$tmp"; fail "$name (setup: $MOG_ANCHOR_SETUP: $(head -c 400 "$tmp/setup.err"))"; return; }
     fi
 
+    set -- ${@+"${@//@SHA@/${MOG_SETUP_SHA:-}}"}
+    local -x HANDOVER_DIR="${HANDOVER_DIR-}"
+    [ "${STUB_NWO:-}" != yotamleo-org/Himmel ] || local -x USER_SLUG="${USER_SLUG:-u}"
+    local himmel_auto=0
+    if [ "${STUB_NWO:-}" = yotamleo-org/Himmel ] && [ -z "${MOG_NO_AUTOGO:-}" ] && [[ " $* " != *' --go '* ]]; then
+        local go_sha="${MOG_SETUP_SHA:-${STUB_SHA-abc123def456}}"
+        HANDOVER_DIR="${HANDOVER_DIR:-$tmp/go-root}"
+        mog_himmel_go "$HANDOVER_DIR" "$go_sha" || { LAST_TMP="$tmp"; fail "$name (setup: himmel GO)"; return; }
+        set -- "$@" --go "$HANDOVER_DIR/.locks/go/77.$go_sha"
+        himmel_auto=1
+    fi
     local err rc
     local himmel_repo_dir="${MOG_HIMMEL_REPO:-$tmp}"
     if [ -n "${MOG_ANCHOR_READER:-}" ]; then
@@ -831,6 +849,9 @@ run_mog() {
         if [ "$MOG_ANCHOR_READER" = ABSENT ]; then rm -f "$himmel_repo_dir/scripts/lib/pr_remainder.py"; else cp "$MOG_ANCHOR_READER" "$himmel_repo_dir/scripts/lib/pr_remainder.py" || { LAST_TMP="$tmp"; fail "$name (setup: anchor reader copy)"; return; }; fi
     fi
     [ "${MOG_NO_HIMMEL_REPO:-0}" = "1" ] && himmel_repo_dir=""
+    if [ "$himmel_auto" = 1 ] && [[ $himmel_repo_dir == "$tmp"* ]] && [ ! -e "$himmel_repo_dir/.git" ]; then
+        git init -q "$himmel_repo_dir" || { LAST_TMP="$tmp"; fail "$name (setup: himmel GO anchor)"; return; }
+    fi
     # shellcheck disable=SC2086,SC2016 # the unset flag pair splits into two words, or none; the bash -c body expands in the child
     GH_LOG="$ghlog" CLEAR_LOG="$clearlog" MERGE_ON_GREEN_LOG="$audit" JIRA_LOG="$jiralog" PATH="$tmp/bin:${MOG_PATH_BASE:-$PATH}" \
           MERGE_ON_GREEN_SLEEP_CMD="${MOG_SLEEP_CMD:-:}" \
@@ -3096,6 +3117,56 @@ if [ "$(cat "$LAST_GH_LOG")" = "$GO_B_GHLOG" ]; then pass; else fail "2919-b/d: 
 
 HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "2919-d2: HIMMEL_CONSOLE_LEG=0, no GO → merged"
+
+himmel_anchor() { : > "$1/scripts/handover/chief-kit/go.sh"; }
+AD_REPO="$MOG_SUITE_TMP/ad-repo"; git init -q "$AD_REPO"
+rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-a: himmel clone, no marker, no GO → exit 17"
+assert_err_has "12089-a: stderr says every caller needs a GO" "every caller needs a GO here"
+assert_audit_has "12089-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=himmel-go"
+no_merge_call "12089-a: no merge call"
+MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-b: the anchor's origin cannot be read, so himmel cannot be ruled out → exit 17"
+no_merge_call "12089-b: no merge call"
+assert_err_has "12089-b: stderr prints the repair" "remote set-url origin"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/Owner/Repo.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-c: the origin differs from the PR's repository in case only → exit 17"
+no_merge_call "12089-c: no merge call"
+go_write "$GO_ROOT" 77 "$GO_SHA"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-d: himmel clone, a valid GO on disk but not named → exit 17"
+assert_err_has "12089-d: stderr says how to pass the GO" "merge-on-green.sh 77 --go"
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-e: himmel clone, a valid GO → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+assert_merge_has "12089-e: merge pins the certified head" "--match-head-commit $GO_SHA"
+rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-f: a himmel anchor merging another repository needs no GO"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-g: the anchor's origin still has the former name → exit 17"
+no_merge_call "12089-g: no merge call"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-h: the himmel repository, no go.sh anywhere → exit 17"
+no_merge_call "12089-h: no merge call"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-i: the same as a dry run → exit 17" -- --dry-run
+assert_err_has "12089-i: refused for the missing GO" "every caller needs a GO here"
+FORK_REPO="$MOG_SUITE_TMP/fork-repo"; git init -q "$FORK_REPO"; mkdir -p "$FORK_REPO/scripts/handover/chief-kit"; himmel_anchor "$FORK_REPO"
+MOG_CWD="$FORK_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-j: a checkout that carries go.sh, the anchor's origin elsewhere → exit 17"
+no_merge_call "12089-j: no merge call"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://user@github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-k: an origin with a user name names another repository, no GO needed"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=ssh://git@ssh.GitHub.com:443/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-l: the ssh port 443 form names another repository, no GO needed"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com@other.example/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-m: github.com as a user name is not github.com → exit 17"
+assert_err_has "12089-m: stderr prints the repair" "remote set-url origin"
+if grepq "$LAST_ERR" -F -- "other.example"; then fail "12089-m: stderr prints the origin it read"; else pass; fi
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com//harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-n: an origin with an empty owner names no other repository → exit 17"
+no_merge_call "12089-n: no merge call"
 
 mkdir -p "$GO_ROOT/.locks/go" "$GO_ROOT/consoles"
 VOICE_INBOX="$GO_ROOT/consoles/chief.md"

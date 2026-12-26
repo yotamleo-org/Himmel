@@ -55,7 +55,9 @@ Steps run in this canonical order; only the tokens on the pointer's
   compound (the entry runs from the anchor, and a worker's
   settings carry that exact literal as its allow rule) — it gates on
   `check-ci.sh` green + a certified head SHA and
-  merges only then. It admits a NON-private repo only when that repo is the ONE
+  merges only then. In the himmel clone it also needs `--go <GO file>` from every
+  caller: without the chief's GO for the certified head, stop at the open PR and
+  report it ready. It admits a NON-private repo only when that repo is the ONE
   configured public origin AND a live read shows branch protection on the base
   branch with BOTH `enforce_admins` enabled and a non-empty
   required-status-checks list; any other public repo, and a
@@ -66,7 +68,7 @@ Steps run in this canonical order; only the tokens on the pointer's
   approval requirement lives in the ruleset and GitHub enforces it at merge
   time, so a merge refused for want of an approval is the rule working — leave
   the PR open and report it. `scripts/handover/pr-merge.sh` (plain-first)
-  remains the alternative. Advisory — branch protection still applies.
+  remains the alternative outside the himmel clone. Advisory — branch protection still applies.
   Jira close at merge: pass `--jira-transition` when this PR
   completes the cited ticket (`completes-ticket: yes`); omit the flag when the
   ticket spans further PRs (`completes-ticket: no`) — never a default. It closes
