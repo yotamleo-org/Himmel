@@ -150,6 +150,22 @@ env -u JIRA_PROJECT_KEY timeout "$BOUND" python3 "$FRV" --ledger "$C3k/ledger.js
 hung "$rc" "review c3k"
 check "a live review with no JIRA_PROJECT_KEY fails closed and says the key is missing" '[ "$rc" = 1 ] && grep -q "JIRA_PROJECT_KEY is required" "$C3k/run.out" && digest "$C3k" | grep -q "router: failed" && [ "$(calls create)" = "$n3" ]'
 
+echo "a --live run before the yes files nothing and repeats no alert"
+yes_less() { HIMMEL_FAILURE_ROUTES_GO="$1/go" timeout "$BOUND" python3 "$HERE/failure_review.py" --ledger "$1/ledger.jsonl" --state "$1/state.json" \
+  --log "$1/log.jsonl" --inbox "$1/inbox.md" --out-dir "$1/out" --now "$NOW" --jira-bin "$STUB/jira" --live >"$1/run.out" 2>&1; hung "$?" "review $(basename "$1")"; }
+CY="$TMP/cy"; mkdir -p "$CY"
+for i in 1 2 3; do row "$CY/ledger.jsonl" "N9$i" error/Waiting; done
+sy="$(sends)"; ny="$(calls create)"
+yes_less "$CY"; yes_less "$CY"
+check "the new class is told once and the rerun with its would-file is quiet" '[ "$(sends)" = "$((sy + 1))" ] && digest "$CY" | grep -q "would-file error/Waiting" && [ "$(calls create)" = "$ny" ]'
+CZ="$TMP/cz"; mkdir -p "$CZ"
+for i in 1 2 3; do row "$CZ/ledger.jsonl" "N9$i" error/Shut; done
+printf 'ACME-9200\tTask\tDone\tx\n' >"$STUB/list.out"
+sz="$(sends)"
+yes_less "$CZ"; yes_less "$CZ"
+rm -f "$STUB/list.out"
+check "a class with a closed ticket is not told again either" '[ "$(sends)" = "$((sz + 1))" ] && digest "$CZ" | grep -q "recurred-after-done error/Shut ACME-9200"'
+
 echo "4. no daily create cap: a state file that still carries a day's create count holds nothing back"
 C4="$TMP/c4"; mkdir -p "$C4"; cp "$C2/ledger.jsonl" "$C4/ledger.jsonl"
 printf '{"v":1,"classes":{},"created":{"day":"%s","n":3}}\n' "$DAY" >"$C4/state.json"

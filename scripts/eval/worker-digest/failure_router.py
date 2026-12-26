@@ -635,7 +635,9 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         c["last_comment_day"] = today
         if reopen:
             c.pop("done_since", None)
+            c["open_at"] = iso(a.clock)
         return "reopened" if reopen else "commented", key
+    every_worker = workers
     if cls.startswith("denied/"):
         counted = [r for r in counted if r.get("stopped")]
         workers = sessions(counted)
@@ -666,7 +668,7 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     c["ticket"] = m.group(1)
     c.pop("done_since", None)
     c["open_at"] = iso(a.clock)
-    acted(c, workers)
+    acted(c, every_worker)
     return "filed", m.group(1)
 
 
@@ -819,6 +821,10 @@ def write_plan(a, table, project, jbin, go, planned):
     notify(a, "chief", "failure-router: nothing filed, read %s and say yes with: touch %s" % (path, go))
 
 
+def go_path():
+    return os.environ.get(GO_ENV) or os.path.expanduser("~/.himmel/state/failure-routes.go")
+
+
 def route(a):
     table = load_table(a.table)
     now = a.clock = now_utc(a.now)
@@ -846,7 +852,7 @@ def route(a):
         raw, by = by, {}
         for k, rows in sorted(raw.items()):
             by.setdefault(cause_of(k), []).extend(rows)
-    go = os.environ.get(GO_ENV) or os.path.expanduser("~/.himmel/state/failure-routes.go")
+    go = go_path()
     a.preview = not a.dry_run and not os.path.isfile(go)
     reads_only = a.dry_run or a.preview
     if a.intake_batch and not a.dry_run:

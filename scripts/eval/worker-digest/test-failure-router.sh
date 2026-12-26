@@ -712,6 +712,37 @@ for c in error/Aaa error/Zzz; do jq -nc --arg c "$c" '{v:1, ts:"2026-10-07T00:00
 python3 "$REAL" route --backfill --ledger "$F38/l.jsonl" --state "$F38/s.json" --log "$F38/log" --inbox "$F38/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F38/out" 2>&1
 check "the larger capped kind is filed before the smaller" 'grep -m 1 " filed " "$F38/out" | grep -q error/Zzz'
 
+echo "filing a guard ticket records every worker of the window, so a rerun with nothing new says nothing"
+F39="$TMP/f39"; mkdir -p "$F39"
+SAVE="$LED"; LED="$F39/l.jsonl"
+row null denied/guard-quiet
+jq -c '.stopped = false' "$LED" >"$F39/l.tmp" && mv "$F39/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-quiet; done
+LED="$SAVE"
+f39() { python3 "$REAL" route --ledger "$F39/l.jsonl" --state "$F39/s.json" --log "$F39/log" --inbox "$F39/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F39/out" 2>&1; }
+f39
+key39="$(sed -n 's/.* filed \(ACME-[0-9]*\)$/\1/p' "$F39/out")"
+printf '%s\tTask\tTo Do\tx\n' "$key39" >"$STUB/list.fl-denied-guard-quiet"
+c39="$(calls comment)"
+f39
+check "three stopped workers and one that got past file one ticket, and the rerun posts and logs nothing" '[ -n "$key39" ] && [ "$(calls comment)" = "$c39" ] && [ "$(dlines "$F39/log")" = 1 ]'
+rm -f "$STUB/list.fl-denied-guard-quiet"
+
+echo "a reopened ticket counts its next closing from the reopening"
+F40="$TMP/f40"; mkdir -p "$F40"
+r40() { SAVE="$LED"; LED="$F40/l.jsonl"; row null error/Twice 0 false worker "$1"; LED="$SAVE"; jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F40/l.jsonl" >"$F40/l.tmp" && mv "$F40/l.tmp" "$F40/l.jsonl"; }
+f40() { printf 'ACME-9970\tTask\t%s\tx\n' "$1" >"$STUB/list.fl-error-twice"; python3 "$REAL" route --ledger "$F40/l.jsonl" --state "$F40/s.json" --log "$F40/log" --inbox "$F40/inbox" --now "$2" --jira-bin "$STUB/jira" >"$F40/out" 2>&1; }
+for _ in 1 2 3; do r40 2026-10-05T10:00:00Z; done
+f40 "To Do" 2026-10-07T12:00:00Z
+for _ in 1 2 3; do r40 2026-10-08T10:00:00Z; done
+f40 Done 2026-10-09T12:00:00Z
+check "the wave after the close reopens the ticket" 'grep -q "error/Twice workers=6 reopened ACME-9970" "$F40/out"'
+r40 2026-10-10T10:00:00Z
+t40="$(lines "$STUB/transitions.log")"
+f40 Done 2026-10-11T12:00:00Z
+check "closed again, one failure does not reopen it on the earlier wave" 'grep -q "error/Twice workers=7 recurred-after-done ACME-9970" "$F40/out" && [ "$(lines "$STUB/transitions.log")" = "$t40" ]'
+rm -f "$STUB/list.fl-error-twice"
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"

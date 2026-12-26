@@ -32,7 +32,8 @@ DIGEST (the section "## Failure review"), over the ledger rows of the last 24 h:
 TELEGRAM: one line through the notifier (--notify-cmd, else $FAILURE_REVIEW_NOTIFY_CMD, else
 scripts/luna/vault-stall-alert.sh, the existing operator DM path) when a live run routed something
 or a class appeared that the ledger never saw before. A quiet day sends nothing. A dry run's
-would-be routing does not send: the router keeps no state on a dry run, so it would repeat daily.
+would-be routing does not send, nor does a live run's before the router's go file exists: the router keeps
+no state on either, so it would repeat daily.
 DELIVERY is kept in <state file>.notify.json beside the router state (--state, else
 $HIMMEL_FAILURE_ROUTES_STATE, else ~/.himmel/state/failure-routes.json), under flock, temp then
 rename: {pending, sent}. The router state advances before the send, so the line is saved in pending
@@ -436,7 +437,8 @@ def main(argv=None):
                 pass
         # What this run has to say: its live routing, and the new classes not yet delivered in the window.
         done = (["%s %s%s" % (d["decision"], d["class"], " " + d["ticket"] if d.get("ticket") else "")
-                 for d in routed] + ["inbox %s" % c for c in boxed]) if a.live else []
+                 for d in routed] + ["inbox %s" % c for c in boxed]) \
+            if a.live and os.path.isfile(failure_router.go_path()) else []
         fresh = [c for c in new if c not in sent]
         pending = [p for p in ns["pending"] if p not in done and p not in ["new %s" % c for c in fresh]]
         line = None
