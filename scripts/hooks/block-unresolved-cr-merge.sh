@@ -537,12 +537,12 @@ ic_base=$(printf '%s' "$go_meta" | jq -r '.baseRefName // empty' 2>/dev/null || 
 ic_msg="a himmel main merge goes through scripts/handover/merge-on-green.sh (current-base interaction gate); a raw gh pr merge is refused (For help run: gh help pr merge)"
 ic_loaded=0
 # shellcheck disable=SC1091
-if [ -n "$ic_anchor" ] && { [ -r "$ic_anchor/scripts/lib/interaction-call.sh" ] && . "$ic_anchor/scripts/lib/interaction-call.sh"; } 2>/dev/null \
+if [ -n "$ic_anchor" ] && { [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh"; } 2>/dev/null \
         && declare -F interaction_target_state >/dev/null 2>&1 && declare -F interaction_phase >/dev/null 2>&1; then
     ic_loaded=1
 fi
 if [ "$ic_loaded" -eq 1 ]; then
-    interaction_target_state "$go_nwo" "$go_num" "$ic_base"
+    HIMMEL_INTERACTION_ANCHOR="$ic_anchor" interaction_target_state "$go_nwo" "$go_num" "$ic_base"
     if [ "$IC_TARGET" != "no" ]; then
         ic_phase=$(interaction_phase "$ic_anchor/scripts/lib/interaction-gate.sh")
         if [ "$ic_phase" = "shadow" ]; then
@@ -561,7 +561,7 @@ elif [ -n "$ic_anchor" ] && [ -e "$ic_anchor/scripts/handover/chief-kit/go.sh" ]
         *) ic_onwo="" ;;
     esac
     if [ -z "$ic_onwo" ] || [ "$(printf '%s' "$ic_onwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$go_nwo" | tr '[:upper:]' '[:lower:]')" ]; then
-        _deny "$ic_msg (the interaction library cannot be loaded from $ic_anchor)"
+        _deny "$ic_msg (the interaction library cannot be loaded from $SCRIPT_DIR/../lib)"
     fi
 fi
 

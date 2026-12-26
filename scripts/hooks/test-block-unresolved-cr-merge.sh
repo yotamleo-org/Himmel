@@ -1490,17 +1490,6 @@ hk_err_lacks HK3-enforce-non-default-base-allows "current-base interaction gate"
 HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK3-enforce-other-repo-bound-by-existing-gate 2 Bash "gh pr merge 42 --squash -R x/y --match-head-commit abc123"
 hk_err_has HK3-enforce-other-repo-bound-by-existing-gate "project repo"
 
-mv "$HK/scripts/lib/interaction-call.sh" "$HK/scripts/lib/interaction-call.sh.off"
-HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
-hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "merge-on-green.sh"
-git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
-HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
-git -C "$HK" remote set-url origin https://github.com/o/r.git
-mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
-HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
-mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
-mv "$HK/scripts/lib/interaction-call.sh.off" "$HK/scripts/lib/interaction-call.sh"
-
 HK_AD="$TMP/hk-adopted"
 mkdir -p "$HK_AD/scripts/hooks" "$HK_AD/scripts/cr"
 cp -R "$SCRIPT_DIR/lib" "$HK_AD/scripts/hooks/lib"
@@ -1510,7 +1499,17 @@ cp_crgate_deps "$HK_AD/scripts/lib"
 rm -f "$HK_AD/scripts/lib/interaction-call.sh"
 git -C "$HK_AD" init -q
 git -C "$HK_AD" remote add origin https://github.com/o/r.git
-HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh" GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
+HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "merge-on-green.sh"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be loaded"
+git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
+git -C "$HK" remote set-url origin https://github.com/o/r.git
+mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
+mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
+GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
 HOOK="$MAIN_HOOK"
 
 hk_phase enforce
@@ -1528,6 +1527,34 @@ HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-another-repo-all
 git -C "$HK" remote set-url origin https://github.com/o/r.git
 hk_phase enforce
 if [ ! -s "$HKLOG" ]; then pass=$((pass+1)); echo "ok   HK6-the-helper-is-never-run"; else fail=$((fail+1)); echo "FAIL HK6-the-helper-was-run: $(cat "$HKLOG")"; fi
+
+hk8_out=$(HIMMEL_HOOK_INTEGRITY_DIR="$TMP/hk8-pins" node -e '
+const fs = require("fs"), path = require("path");
+fs.mkdirSync(process.argv[2]);
+const [root, copy] = process.argv.slice(1, 3).map((p) => fs.realpathSync(p));
+const integrity = require(path.join(root, "scripts/hooks/hook-integrity.js"));
+const hook = "scripts/hooks/block-unresolved-cr-merge.sh", pins = {}, queue = [hook];
+while (queue.length) {
+  const rel = queue.shift(), from = path.join(root, rel), to = path.join(copy, rel);
+  if (pins[rel]) continue;
+  pins[rel] = integrity.gitBlobSha1(fs.readFileSync(from));
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  for (const lib of integrity.sourcedClosure(from, root).libs) queue.push(path.relative(root, lib));
+}
+fs.mkdirSync(process.env.HIMMEL_HOOK_INTEGRITY_DIR);
+fs.writeFileSync(integrity.integrityRecordPath("hk8"), JSON.stringify({ pins }));
+process.env.CLAUDE_PROJECT_DIR = copy;
+const verdict = () => { const v = integrity.verifyProjectHookIntegrity(path.join(copy, hook), "hk8"); return v.ok ? "ok" : "refused " + v.relPath; };
+const before = verdict();
+fs.appendFileSync(path.join(copy, "scripts/lib/interaction-call.sh"), "planted=1\n");
+console.log(before + ", then " + verdict());
+' "$SCRIPT_DIR/../.." "$TMP/hk8-copy" 2>&1)
+if [ "$hk8_out" = "ok, then refused scripts/lib/interaction-call.sh" ]; then
+    pass=$((pass+1)); echo "ok   HK8-a-planted-change-to-the-interaction-library-is-refused"
+else
+    fail=$((fail+1)); echo "FAIL HK8-a-planted-change-to-the-interaction-library-is-refused: $hk8_out"
+fi
 }
 
 g_bitbucket() {
