@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json"
+STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json branch_list"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -212,9 +212,17 @@ step_focus_board() {
     [ -z "${PULSE_FOCUS:-}" ] || focus=("$PULSE_FOCUS")
     board=(node "$repo/scripts/handover/chief-kit/board.mjs")
     [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
+    board=(env TICK_NO_SCAN=1 "${board[@]}")
     if [ -z "$doc" ]; then step_skip focus_state "no-chief-doc"; step_skip board_json "no-chief-doc"; return 0; fi
     step_run focus_state 300 "${focus[@]}" --doc "$doc"
     step_run board_json 120 "${board[@]}" --doc "$doc"
+}
+
+step_branch_list() {
+    local repo="$1" list
+    list=(python3 "$repo/scripts/handover/chief-kit/branch-owners.py")
+    [ -z "${PULSE_BRANCHES:-}" ] || list=("$PULSE_BRANCHES")
+    step_run branch_list 60 "${list[@]}" collect --background --repo "$repo"
 }
 
 cmd_run() {
@@ -258,6 +266,7 @@ run_body() {
     step_usage "$repo"
     step_chief_load "$repo" "$bucket"
     step_focus_board "$repo" "$doc"
+    step_branch_list "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
         alert_fail "$FAILED"

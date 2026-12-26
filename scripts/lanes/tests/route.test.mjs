@@ -553,6 +553,20 @@ test('verify --brief reads the written files, the estimate record, the Tier line
   assert.equal(s.status, 0, s.stdout + s.stderr);
 });
 
+test('a Writes line separated by commas still matches a trust path', () => {
+  const dir = makeTmpDir('route-comma-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
+  const run = (writes, effort) => verify(dir, brief(dir, [`> **Effort-record:** ${record}`, `> **Writes:** ${writes}`]),
+    ['--kind', 'build', '--model', 'sonnet', '--effort', effort, '--lane', 'sonnet']);
+  for (const writes of ['scripts/lib/bash-ast.sh, docs/x.md', 'docs/x.md,scripts/lib/bash-ast.sh', '`scripts/lib/bash-ast.sh`;',
+    'scripts/lib/bash-ast.sh;docs/x.md', 'docs/x.md and scripts/lib/bash-ast.sh.', 'docs/x.md, .claude/agents/judge-ro.md.']) {
+    assert.equal(out(run(writes, 'high')).route.rule, 'F-W4', writes);
+  }
+  const plain = run('scripts/lanes/a.mjs, docs/x.md,', 'medium');
+  assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+});
+
 test('ask with a judge facts and verify --helper on the matching ROUTE line return the same route_id', () => {
   const asked = cli(['ask', '--no-lanes', '--kind', 'judge', '--phase', 're-judge', '--delta-class', 'finding', '--head', 'abc123']);
   const checked = cli(['verify', '--helper', '--route-line', 'ROUTE: judge re-judge finding abc123', '--model', 'sonnet', '--effort', 'high']);
@@ -1220,7 +1234,7 @@ function repoCopy(fenceBody) {
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['supported-models.cjs', 'judge-calibration.mjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
+  for (const f of ['supported-models.cjs', 'judge-calibration.mjs', 'policy-home.cjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
@@ -1588,6 +1602,26 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+});
+
+test('a build or a critic starts on Antigravity or Codex without a reason, and a weaker model or a lower effort still needs one', () => {
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-other-provider-')) };
+  const v = (kind, instance, model, effort, extra = []) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance, '--role', 't3', ...extra], env));
+  for (const [kind, instance, model, provider] of [
+    ['build', 'antigravity_worker', 'gemini-4-neon', 'google-antigravity'],
+    ['build', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
+    ['critic-spec', 'antigravity_worker', 'gemini-4-carbon', 'google-antigravity'],
+    ['critic-plan', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
+  ]) {
+    const r = v(kind, instance, model, 'high');
+    assert.deepEqual([r.ok, r.route.provider, r.route.model], [true, provider, model], kind);
+    assert.equal(r.no_reason, undefined, kind);
+  }
+  for (const [model, effort] of [['gemini-helium', 'high'], ['gemini-4-neon', 'low']]) {
+    const r = v('build', 'antigravity_worker', model, effort);
+    assert.deepEqual([r.ok, r.no_reason], [false, true], `${model} at ${effort}`);
+    assert.equal(v('build', 'antigravity_worker', model, effort, ['--reason=the files are generated and only need a rename']).ok, true, `${model} at ${effort} with a reason`);
+  }
 });
 
 test('ROUTE: chief on Antigravity verifies only on antigravity_chief, and that instance takes only chief', () => {

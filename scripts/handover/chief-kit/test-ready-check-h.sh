@@ -97,7 +97,7 @@ chmod +x "$tmp/dl-bin/timeout"
 : > "$tmp/timeout.log"
 rc=0; out="$(PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: default run still passes" "$rc" "0"
-check "deadline: the default is 150 s" "$(grep -c -E '^-k 5 150 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
+check "deadline: the default is 450 s" "$(grep -c -E '^-k 5 450 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 : > "$tmp/timeout.log"
 rc=0; out="$(READY_CHECK_DEADLINE=7 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 7 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
@@ -109,8 +109,99 @@ check "deadline: 0 still passes" "$rc" "0"
 rc=0; out="$(READY_CHECK_DEADLINE=2 STUB_GH_STALL=30 run 2>&1)" || rc=$?
 check "deadline: a stalled gh read exits 2 (nothing was judged)" "$rc" "2"
 contains "deadline: the line names the deadline and its variable" "$out" "no verdict within the 2 s deadline (READY_CHECK_DEADLINE)"
+contains "11402: a cut with no timed-out read names the local work" "$out" "no GitHub read had timed out"
+notcontains "11402: a cut with no timed-out read blames no read" "$out" "stalled"
 check "deadline: a cut with no refused read leaves no marker (it may be local)" "$(find "$tmp/quota/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 check "deadline: a cut prints no FAIL row" "$(grep -c '\[FAIL\]\|READY-CHECK FAIL' <<< "$out" | tr -d ' ')" "0"
+rm -rf "$tmp/quota"
+mkdir -p "$tmp/st-bin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\n[ ! -s "${GH_READ_REFUSED_FILE:-/dev/null}" ] || sleep 60\nexec "%s" "$@"\n' "$(command -v jq)" > "$tmp/st-bin/jq"
+chmod +x "$tmp/st-bin/jq"
+st_t0=$SECONDS
+rc=0; out="$(PATH="$tmp/st-bin:$PATH" GH_READ_TIMEOUT=2 READY_CHECK_DEADLINE=40 STUB_OR_SNAP_SLEEP=30 run 2>&1)" || rc=$?
+st_took=$((SECONDS - st_t0))
+check "11402: a timed-out read ends the run (exit 2)" "$rc" "2"
+contains "11402: the output names the timed-out read" "$out" "GH-STALL github read timed out"
+check "11402: the run ends on the read, not on the deadline (took $st_took s)" "$([ "$st_took" -lt 25 ] && echo yes || echo no)" "yes"
+contains "11402: the marker says stall" "$(cat "$tmp/quota/blocked/$PR.$SHA" 2>/dev/null)" "reason=stall"
+rm -rf "$tmp/quota"
+
+opt_read "a required read (the PR's files)" '/files --jq \.\[\]\.filename$' 2
+opt_read "check 15, the CodeRabbit status" '/statuses' same
+export RUN_MODE=only7
+opt_read "check 14, the title under --only 7" '--json title' same
+unset RUN_MODE
+export STUB_MSS=BLOCKED
+opt_read "the note that names what blocks: the base" '\[\.base\.ref,' same
+export STUB_OR_RD=REVIEW_REQUIRED
+opt_read "the note that names what blocks: the rules" 'rules/branches/' same
+unset STUB_MSS STUB_OR_RD
+export STUB_GO_GATE=1 STUB_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"}]'
+opt_read "the note on a held CI" ' R=1 ' same
+unset STUB_GO_GATE STUB_ROLLUP
+rm -f "$GH_LOG.seq"
+rc=0; out="$(STUB_SNAP_SEQ='UNKNOWN 124 CLEAN' run 2>&1)" || rc=$?
+check "11402 F1 a snapshot read again: a timed-out one is made good by the next" "$rc $(grep -c '^GH-STALL' <<< "$out")" "0 0"
+rm -f "$GH_LOG.seq"
+rc=0; out="$(STUB_SNAP_SEQ='UNKNOWN 124 124 124 124 124' run 2>&1)" || rc=$?
+check "11402 F1 a snapshot read again: a state that stays unread is not judged" "$rc $(grep -c '^GH-STALL' <<< "$out")" "2 1"
+rm -f "$GH_LOG.seq"
+rc=0; out="$(STUB_SNAP_SEQ='UNKNOWN 124 UNKNOWN UNKNOWN UNKNOWN UNKNOWN' run 2>&1)" || rc=$?
+check "11402 F1 a snapshot read again: an early time-out outlives later UNKNOWN answers" "$rc $(grep -c '^GH-STALL' <<< "$out")" "2 1"
+rm -rf "$tmp/quota" "$GH_LOG.seq"
+
+wr_dir="$tmp/wrap/scripts/handover/chief-kit"
+wr="$wr_dir/ready-check.sh"
+mkdir -p "$wr_dir"
+cp -R "$HERE/../../lib" "$tmp/wrap/scripts/lib"
+awk '/^usage\(\) \{/ { exit } { print }' "$SCRIPT" > "$wr"
+cat >> "$wr" <<'TAIL'
+row() { printf 'read graphql stall\n' >> "$GH_READ_REFUSED_FILE"; }
+away() { ( set -m; sleep 90 & echo "$!" > "$WR_PID"; wait ); }
+case "$WORK" in
+    late) row; echo "READY-CHECK PASS"; exit 0 ;;
+    away) away & sleep 1; row; sleep 40 ;;
+    cut) away & sleep 40 ;;
+    stall) row; sleep 40 ;;
+    hold) sleep 40 ;;
+    quick) echo "READY-CHECK PASS" ;;
+esac
+TAIL
+export WR_PID="$tmp/wr.pid"
+wr_run() { env WORK="$1" TMPDIR="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" GHQ_REPO="$NWO" "${@:2}" bash "$wr" "$PR" "$SHA" 2>&1; }
+wr_child() {
+    local p n=0
+    p=$(cat "$WR_PID" 2>/dev/null) || { echo "never started"; return 0; }
+    while [ "$n" -lt 20 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+    if kill -0 "$p" 2>/dev/null; then kill "$p"; echo alive; else echo gone; fi
+    rm -f "$WR_PID"
+}
+rc=0; out="$(wr_run late)" || rc=$?
+check "11402 F3 a read that times out in the last second still counts" "$rc $(grep -c 'READY-CHECK PASS' <<< "$out")" "2 0"
+rc=0; out="$(wr_run away)" || rc=$?
+check "11402 F3 a timed-out read also ends a child in its own process group" "$rc $(wr_child)" "2 gone"
+rc=0; out="$(wr_run cut READY_CHECK_DEADLINE=5)" || rc=$?
+check "11402 F3 the limit also ends a child in its own process group" "$rc $(wr_child)" "2 gone"
+contains "11402 F3 and it names the limit" "$out" "no verdict within the 5 s deadline (READY_CHECK_DEADLINE)"
+st_t0=$SECONDS
+rc=0; out="$(wr_run stall READY_CHECK_DEADLINE=0)" || rc=$?
+check "11402 F3 with no limit a timed-out read still ends the run" "$rc $([ $((SECONDS - st_t0)) -lt 25 ] && echo soon || echo late)" "2 soon"
+WORK=hold TMPDIR="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" bash "$wr" "$PR" "$SHA" >/dev/null 2>&1 &
+wr_pid=$!
+sleep 2
+kill "$wr_pid"; wait "$wr_pid" 2>/dev/null
+sleep 2
+check "11402 F3 a cancelled run leaves no process behind" "$(pgrep -f "$wr" | wc -l | tr -d ' ')" "0"
+st_t0=$SECONDS
+rc=0; out="$(wr_run hold _CHIEF_RELAY_UNTIL="$(($(date +%s) + 46))")" || rc=$?
+check "11402 F2 in the waiter's relay the check ends 40 s before the relay" "$rc $([ $((SECONDS - st_t0)) -lt 25 ] && echo soon || echo late)" "2 soon"
+contains "11402 F2 and says that nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged"
+rc=0; out="$(wr_run quick _CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))")" || rc=$?
+check "11402 F2 a relay with no time left judges nothing" "$rc $(grep -c 'Nothing was judged' <<< "$out")" "2 1"
+rc=0; out="$(wr_run quick _CHIEF_RELAY_UNTIL="$(($(date +%s) - 600))")" || rc=$?
+check "11402 F2 a relay that is long over does not bind" "$rc $out" "0 READY-CHECK PASS"
+rm -rf "$tmp/quota"
 r2_shared="$tmp/lock-cache-r2"; mkdir -p "$r2_shared"
 env GH_PR_SNAPSHOT_CACHE_DIR="$r2_shared" GH_LOG="$tmp/holder2.log" STUB_HEAD="$SHA" \
     STUB_NWO="$NWO" STUB_ROLLUP="$GREEN_ROLLUP" STUB_COMMITS="$GREEN_COMMITS" \
@@ -567,6 +658,7 @@ cat > "$tmp/bin/gh19" <<'STUB'
 case " $* " in
     *" --json baseRefName "*)
         [ "${STUB_BASE19:-main}" != fail ] || exit 1
+        [ "${STUB_BASE19:-main}" != stall ] || { [ -z "${GH_READ_REFUSED_FILE:-}" ] || [ "${GH_READ_TIMEOUT:-120}" -ge 15 ] || printf 'read graphql stall\n' >> "$GH_READ_REFUSED_FILE"; exit 124; }
         printf '%s\n' "${STUB_BASE19:-main}"; exit 0 ;;
 esac
 exec "$STUB_REAL_GH19" "$@"
@@ -633,6 +725,12 @@ RC19_FLAGS=--observe STUB_RC19=needs-proof rc19_run "$RC19_ENF"
 contains "RC19-8: under --observe an enforce refusal is a warning" "$OUT" "[WARN] 19. interaction (observe): needs-proof"
 notcontains "RC19-8: and not a failure" "$OUT" "[FAIL] 19. interaction"
 check "RC19-8: and the READY exit equals the passing run's" "$RC" "$rc19_base_rc"
+RC19_FLAGS=--observe STUB_BASE19=stall rc19_run "$RC19_ENF"
+contains "11402 F1 interaction base under --observe: only a warning" "$OUT" "[WARN] 19. interaction (observe): blocked-retry:target-unknown"
+check "11402 F1 interaction base under --observe: the exit equals the passing run's" "$RC" "$rc19_base_rc"
+STUB_BASE19=stall rc19_run "$RC19_ENF"
+check "11402 F1 interaction base, enforced: the refusal is not judged" "$RC" "2"
+rm -rf "$tmp/quota"
 
 rm -f "$RC19_GLOG"
 rc19_run "$RC19_ENF"

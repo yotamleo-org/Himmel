@@ -1,5 +1,5 @@
 /* The Status page: its frame, Breakdown and the ticket page. */
-.w21-status{--s:var(--muted);--h:0;position:relative;min-width:0;margin:calc(-1*var(--s4)) calc(-1*var(--s4)) 0;color:var(--ink);font:15px/1.45 var(--font-ui);font-variant-numeric:tabular-nums}
+.w21-status{--s:var(--muted);--h:0;--name:100%;--digits:0;--tk:9px 62px minmax(0,2.1fr) minmax(0,1.05fr) minmax(0,.8fr) minmax(0,1fr) 86px 44px 104px;position:relative;min-width:0;margin:calc(-1*var(--s4)) calc(-1*var(--s4)) 0;color:var(--ink);font:15px/1.45 var(--font-ui);font-variant-numeric:tabular-nums}
 :where(.w21-status) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 :where(.w21-status) button:disabled{cursor:default}
 :where(.w21-status) a{color:var(--accent);text-decoration:none;text-underline-offset:3px}
@@ -103,11 +103,24 @@
 .w21-look-heat .w21-c i{display:none}
 .w21-stk{grid-column:2/-1;display:flex;gap:2px;height:32px;margin:8px 2px}
 .w21-sg{min-width:30px;padding:0 7px;border-radius:4px;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;background:color-mix(in srgb,var(--s) 46%,var(--surface))}
+.w21-sg.w21-of{min-width:78px}
 .w21-hint{margin:0;padding:2px 20px 10px;font-size:12.5px;color:var(--muted)}
 
 /* lists of tickets */
 .w21-cap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px 8px;font-size:13px;color:var(--muted)}
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
+.w21-grp{border-top:1px solid var(--rule)}
+.w21-grp>.w21-cap+.w21-tk{border-top:0}
+.w21-fold{flex:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;text-align:left}
+.w21-fold b{flex:0 0 min(var(--name),55%);overflow-wrap:anywhere}
+.w21-n{min-width:var(--digits);font-variant-numeric:tabular-nums}
+.w21-share{flex:none;width:72px;height:3px;border-radius:2px;background:var(--rule)}
+.w21-share i{display:block;height:3px;border-radius:2px;background:var(--s,var(--muted))}
+.w21-same{min-width:0;margin-left:-4px;overflow-wrap:anywhere}
+.w21-same::before{content:"·";margin-right:5px}
+.w21-same .w21-stop{color:var(--crit)}
+.w21-fold[aria-expanded="true"] .w21-chev{transform:rotate(135deg)}
+.w21-fold:hover b{color:var(--accent)}
 .w21-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .w21-ty{justify-self:start;padding:0 6px;border:1px solid var(--line-2);border-radius:4px;font-size:11.5px;line-height:1.5;color:var(--muted);white-space:nowrap}
 .w21-ty-bug{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,transparent)}
@@ -118,7 +131,7 @@
 .w21-nm small{display:block;margin-top:2px;font-weight:400;font-size:12.5px;color:var(--muted)}
 .w21-nm small.w21-stop{color:var(--crit)}
 .w21-subtask{grid-template-columns:9px 24px minmax(0,1fr) max-content}
-.w21-cols,.w21-tkh{grid-template-columns:9px 62px minmax(0,2.1fr) minmax(0,1.05fr) minmax(0,.8fr) minmax(0,1fr) 86px 44px 104px}
+.w21-cols,.w21-tkh{grid-template-columns:var(--tk)}
 .w21-tkh{display:grid;gap:12px;padding:7px 20px 6px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--muted)}
 .w21-stp,.w21-won,.w21-jst{min-width:0;font-size:13px;line-height:1.3;color:var(--muted)}
 .w21-stp.w21-stop{color:var(--crit)}
@@ -129,6 +142,16 @@
 .w21-pager button:disabled{color:var(--muted)}
 .w21-none{padding:16px 20px 20px;color:var(--muted)}
 .w21-none .w21-chip{margin-left:6px}
+.w21-order{padding:16px 20px;border-bottom:1px solid var(--rule)}
+.w21-order h2{margin:0 0 8px;font-size:16px;font-weight:600}
+.w21-order p{margin:0;color:var(--muted)}
+.w21-order ol{margin:0;padding-left:24px}
+.w21-order li{padding:5px 0}
+.w21-order li>div{display:inline-block;width:calc(100% - 110px);vertical-align:top}
+.w21-order li>div>b{display:block;font-weight:500}
+.w21-order small{display:flex;flex-wrap:wrap;gap:0 8px;font:11px/1.6 var(--font-mono)}
+.w21-order li>span{display:inline-block;width:100px;text-align:right;color:var(--muted);font-size:13px}
+.w21-order li>span[data-state="being built"],.w21-order li>span[data-state="in review"]{color:var(--beta)}
 .w21-status>h1{padding:16px 20px 0}
 
 /* the peek behind a number, and the full text of a name that does not fit */
@@ -185,6 +208,38 @@
 .w21-status[data-view="needs"] [data-todo] small{display:block;color:var(--muted);font-size:12px}
 .w21-status[data-view="needs"] [data-todo] p{margin:2px 0 0}
 .w21-status[data-view="needs"] article>p{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;color:var(--muted);font-size:13px}
+.w21-status[data-view="needs"]>div>h2{margin:10px 0 0;font-size:18px;font-weight:600}
+.w21-status[data-view="needs"] article h3{margin:0;font-size:16px;font-weight:600;line-height:1.35}
+.w21-status[data-view="needs"] article h3~p{font-size:15px}
+.w21-status[data-view="needs"] [data-command]{display:flex;align-items:center;gap:12px;margin:8px 0 0;padding:8px 8px 8px 12px;border-radius:8px;background:var(--surface-2)}
+.w21-status[data-view="needs"] [data-command] code{flex:1;min-width:0;font:13px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.w21-written{margin:10px 0 0;color:var(--muted);font-size:13px}
+.w21-written.w21-warn{color:var(--beta)}
+
+/* Now: three answers, then the lists behind them */
+.w21-now{padding:0 20px 28px}
+.w21-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px 0 6px}
+.w21-answers section{padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}
+.w21-answers section[data-answer="you"]{border-left:3px solid var(--c-amber)}
+.w21-answers h2{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--muted)}
+.w21-answers p{margin:0;font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+.w21-answers p.w21-written{margin-top:10px;font-size:13px}
+.w21-answers .w21-btn{margin-top:12px}
+.w21-block{padding:22px 0 0}
+.w21-block h2{margin:0;font-size:18px;font-weight:600}
+.w21-count{color:var(--muted);font-weight:500}
+.w21-block>p{margin:4px 0 0;max-width:90ch;color:var(--muted);font-size:14px}
+.w21-block>p.w21-warn{color:var(--beta)}
+.w21-block ul{margin:8px 0 0;padding:0;list-style:none}
+.w21-block li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;padding:9px 0;border-top:1px solid var(--rule)}
+.w21-block li b{display:block;font-weight:500;overflow-wrap:anywhere}
+.w21-block li small{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.w21-block li details{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.w21-block li summary{width:max-content;cursor:pointer}
+.w21-block li details p{margin:2px 0 0}
+.w21-block li>span{text-align:right;font-size:13px;white-space:nowrap}
+.w21-block>.w21-btn{margin-top:10px}
+@media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
 
 /* Fleet health, under the heading of the four views */
 .w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}
@@ -198,6 +253,8 @@
 @media (max-width:760px){
   .w21-views,.w21-fld-end,.w21-right{margin-left:0}
   .w21-tkh{display:none}
+  .w21-same{flex-basis:100%;margin-left:0}
+  .w21-same::before{content:none}
   .w21-cols{grid-template-columns:9px max-content minmax(0,1fr) max-content}
   .w21-cols .w21-ty,.w21-cols .w21-stp,.w21-cols .w21-jst,.w21-cols .w21-won,.w21-cols .w21-age{display:none}
   .w21-cols .w21-key:last-child{order:-1}
