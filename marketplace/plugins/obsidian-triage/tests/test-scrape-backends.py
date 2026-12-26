@@ -1345,6 +1345,7 @@ KEEP = {
     "a bare minified script": IIFE + "\n",
     "a script element with a blank line": "<script>\nvar a = 1;\n\nboot(a);\n</script>\n",
     "a fence left open above a blank line": "```\n\n" + STATE + "\n",
+    "a fence left open below a closed block": "```\nrun\n```\n\n```\n\n" + STATE + "\n",
     "a tag quoted in a sentence": "<script>alert(1)</script> is the classic test.\n",
     "prose that names the state variable": "window.__STATE__ is a global (see below); it holds {}.\n\nself.__next_f = the queue.\n",
     "a short assignment": "window.__STATE__ = {};\n",
@@ -1399,6 +1400,22 @@ for label, block in (("in the middle of the page", DUMP + "\n\nLast words."),
                      ("indented", "Example:\n\n    " + DUMP)):
     text = ARTICLE + "\n" + block + "\n"
     check(f"control: a data dump {label} stays", strip_text(text) == text)
+LONG = ARTICLE + "\n" + "A line of words.\n\n" * 1000 + '{"a": 1}\n\n'
+check("render data: a data dump below many paragraphs is cut", strip_text(LONG + DUMP + "\n") == LONG)
+
+
+class Sliced(str):
+    copied = 0
+
+    def __getitem__(self, key):
+        piece = str.__getitem__(self, key)
+        self.copied += len(piece)
+        return piece
+
+
+PAGE = Sliced("A line of words.\n\n" * 1000)
+strip_text(PAGE)
+check("render data: many paragraphs copy no more than the page once", PAGE.copied <= len(PAGE))
 NESTED = ("## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/p) -->\n\n"
           + (STATE + "\n") * 30 + "\n## Usage\n\n" + ARTICLE + "\n## Source\nx\n")
 check("retry: a clip whose later headings hold the article is not fetched again",

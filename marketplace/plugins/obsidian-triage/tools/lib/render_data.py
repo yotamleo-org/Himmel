@@ -3,8 +3,8 @@ A paragraph goes when all of it is data: complete script or style elements, line
 of serialized page state that carry a page mark, or a known page-state name given
 a JSON value. A docs site's data dump goes too, when it is the page's last
 line: JSON objects only, the first with docsConfig and deployment. Nothing goes between the first and last code mark of the page (three
-backticks or tildes, a pre tag), after a lone one, or from an indented
-paragraph."""
+backticks or tildes, a pre tag), after a lone one, after the last when the
+fence lines are odd in number, or from an indented paragraph."""
 import json
 import re
 
