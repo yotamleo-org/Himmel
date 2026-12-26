@@ -47,13 +47,13 @@ const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|ht
 const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
 const MORE = String.raw`(?!${NOT_DISK}${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
 const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
-const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
+const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu"), PATH_HERE = new RegExp(PATHS.source, "yu");
 
 function unescapedQuote(s: string, start: number, end: number, q: string): number {
   for (let i = start; i < end; i++) {
     if (s[i] !== q) continue;
     let bs = 0;
-    while (i - 1 - bs >= start && s[i - 1 - bs] === "\\") bs++;
+    while (s[i - 1 - bs] === "\\") bs++;
     if (bs % 2 === 0 && (q !== "'" || !WORD.test(s[i + 1] ?? ""))) return i;
   }
   return -1;
@@ -66,7 +66,9 @@ function maskQuoted(s: string): string {
     const [, slashes = "", q = "", root = ""] = m;
     const escaped = slashes.length % 2 === 1, pathStart = m.index + m[0].length - root.length;
     const nl = s.indexOf("\n", pathStart), lineEnd = nl === -1 ? s.length : nl;
-    const close = unescapedQuote(s, pathStart, lineEnd, q);
+    PATH_HERE.lastIndex = pathStart;
+    PATH_HERE.test(s);
+    const close = unescapedQuote(s, PATH_HERE.lastIndex, lineEnd, q);
     if (!escaped && close === -1) continue;
     const stop = close === -1 ? lineEnd : close, next = close === -1 ? lineEnd : close + 1;
     const cut = escaped && stop - pathStart >= 2 && s[stop - 2] === "\\" && s[stop - 1] === q ? stop - 2 : stop;

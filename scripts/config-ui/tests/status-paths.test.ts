@@ -58,7 +58,7 @@ test("13420: a web address that ends in a file name stays, and a path beside or 
   ]);
 });
 
-test("13420: one form is left to a follow-up", () => {
+test("unquoted, the words behind the last slash stay: they can't be told from a sentence", () => {
   each([
     ["Open /Volumes/Backup SSD", "Open (file) SSD"],
     ["Open /home/me/My Docs", "Open (file) Docs"],
@@ -66,7 +66,7 @@ test("13420: one form is left to a follow-up", () => {
   ]);
 });
 
-test("13420: another form is left to a follow-up", () => {
+test("unquoted, the words behind a file ending or a sentence word stay: they can't be told from a sentence", () => {
   each([
     ["Open /home/me/a.txt old/b.pdf", "Open (file) old/b.pdf"],
     ["Open /home/me/This is Mine/Old", "Open (file) is Mine/Old"],
@@ -86,6 +86,9 @@ test("a quoted path with a space is hidden whole, and /srv is masked", () => {
     ["Read '/home/me/Salary Letter' first", "Read '(file)' first"],
     ["Read `/home/me/Salary Letter` first", "Read `(file)` first"],
     ["Read '/Volumes/Anna's SSD/a b' now", "Read '(file)' now"],
+    ['Open "/home/me/Client Payroll.pdf"', 'Open "(file)"'],
+    ['Send "/home/me/Private Payroll.xlsx" to the office', 'Send "(file)" to the office'],
+    ["Read '/home/me/Files (Clients' copies)/a.pdf' now", "Read '(file)' now"],
     ['Read "/home/me/Project \\"Atlas\\"/budget.pdf" first', 'Read "(file)" first'],
     ['Read \\"/home/me/Salary Letter.pdf\\"', 'Read \\"(file)\\"'],
     ['Read \\"/home/me/Project \\\\\\"Atlas\\\\\\"/budget.pdf\\"', 'Read \\"(file)\\"'],

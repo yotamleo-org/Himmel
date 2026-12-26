@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::const QUOTED_OPEN =
+# mutate: scripts/config-ui/status-reader.ts::out += s.slice(pos, pathStart) + "(file)"
 # tools: bun
 # evidence: the Status page's path rule, run under Bun (https://bun.com), hides double-, single-, and backtick-quoted paths with spaces whole (keeping apostrophes inside single quotes), masks /srv paths, and falls back to the unquoted rule when unclosed
-# not-shown: the Status page flow test row (waits for the flow suite on main) and a live browser page (https://bun.sh)
+# not-shown: the whole page server, which test-status-page-flow.sh reads, and a live browser page (https://bun.sh)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
