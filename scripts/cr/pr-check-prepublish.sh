@@ -495,7 +495,8 @@ replay_job() {
 }
 replay_take() {
     local from=$1 dir=$common/qa-replay kept=$common/qa-replay/$tip.$$.$RANDOM key
-    key=$(git hash-object "$anchor/qa/model-registry.json") && [ -f "$from/replay.json" ] &&
+    key=$(jq -er '.anchor | strings | select(test("^[0-9a-f]{40}$"))' "$from/replay.json") &&
+        key=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet "$key:scripts/qa/model-registry.json") &&
         [ ! -L "$dir" ] && mkdir -p "$dir" && mkdir "$kept" && { [ ! -d "$from/replay" ] || cp -R "$from/replay/." "$kept/"; } &&
         jq --arg d "$kept" --arg k "$key" --arg h "$tip" '.tree_commit = .head | .head = $h | .key = $k | .out = $d | .models |= map(.bundle = "\($d)/\(.id)/bundle.json")' \
             "$from/replay.json" > "$tmp/replay-kept.json" && atomic_write "$dir/$tip.json" < "$tmp/replay-kept.json"

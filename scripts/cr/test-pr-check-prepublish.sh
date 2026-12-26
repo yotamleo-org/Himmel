@@ -1281,7 +1281,7 @@ ox_case_replay_owed() {
     cat > "$C/replay-answer" <<'GXREPLAY'
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log" && printf 'model-replay\tpass\t0\t1\t-\n' > "$to/verdicts" &&
-    jq -n --arg h "$head" --arg b "$base" '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
+    jq -n --arg h "$head" --arg b "$base" --arg a "$(git -C "$HIMMEL_REPO" rev-parse HEAD)" '{v: 1, head: $h, base: $b, anchor: $a, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
 GXREPLAY
     ox_check 0
     gx_here
@@ -2354,8 +2354,13 @@ echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
 cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
 grep -q '^replay' "$jobs" || exit 0
-jq -n --arg h "$head" --arg b "$base" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
-    '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
+reg=$HIMMEL_REPO/scripts/qa/model-registry.json
+[ -z "${MR_MOVED:-}" ] || { cp "$reg" "$reg.now" && echo '{"models":[]}' > "$reg"; } || exit 9
+used=$(cd "$HIMMEL_REPO" && { [ -e .git ] || git init -q .; } && git add -f scripts/qa/model-registry.json &&
+    git -c user.name=t -c user.email=t@localhost commit-tree -m used "$(git write-tree)") || exit 9
+[ -z "${MR_MOVED:-}" ] || mv "$reg.now" "$reg" || exit 9
+jq -n --arg h "$head" --arg b "$base" --arg a "$used" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
+    '{v: 1, head: $h, base: $b, anchor: $a, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
 BOAT
     mr_covered() { wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && rm -rf .git/qa-replay && : > "$LOG"; }
     mr_sent() { [ "$(grep -c '^sent ' "$LOG")" = "$1" ]; }
@@ -2371,6 +2376,8 @@ BOAT
         mr_owed 'the kept result is for another model registry' && ! grep -q '^ran boat model-replay ' "$wcert"
     wb_row "R8 the copy in use holds an older model registry: Boat's pass does not count, the line stays owed"
     git show origin/main:scripts/qa/model-registry.json > "$wb/anchor/scripts/qa/model-registry.json"
+    mr_covered && MR_MOVED=1 wb_anchored check --tests github && mr_owed 'the kept result is for another model registry' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R8 the copy in use moved on during the run: the key is the registry of the commit Boat used, the line stays owed"
     wb_new && echo new > scripts/qa/models/m.tla && commit model && rm -rf .git/qa-replay && : > "$LOG" && mr_done && mr_sent 1
     wb_row "R3 R8 a change of only a model file under scripts/qa/models: Boat is asked and the certificate has the line"
     mr_covered && MR_INFRA=java-absent wb_anchored check --tests github && mr_owed 'it did not run: java-absent' && ! grep -q '^ran boat model-replay ' "$wcert"
@@ -2386,7 +2393,7 @@ BOAT
     wb_row "R8 no answer: the owed line and the reason"
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
-    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay "$wb/anchor/.git"
     fi
 
     pg=$wb/own/himmel
@@ -2402,7 +2409,7 @@ echo "sent $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${PG_RC:-}" ] || exit "$PG_RC"
 mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log"
 cut -f 2 "$jobs" | while read -r s; do printf '%s\t%b\n' "$s" "${PG_ANSWER:-pass\t0\t1\t-}"; done > "$to/verdicts"
-! grep -q '^replay' "$jobs" || jq -n --arg h "$head" --arg b "$base" '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
+! grep -q '^replay' "$jobs" || jq -n --arg h "$head" --arg b "$base" --arg a "$(cd "$HIMMEL_REPO" && git add -f scripts/qa/model-registry.json && git -c user.name=t -c user.email=t@localhost commit-tree -m used "$(git write-tree)")" '{v: 1, head: $h, base: $b, anchor: $a, models:[{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
 PLACE
     printf '%s\n' '#!/usr/bin/env bash' 'set -- ${!#}' 'exec git "${1#git-}" "$WB_ORIGIN"' > "$wb/ssh/ssh"
     chmod +x "$wb/ssh/ssh"

@@ -1636,6 +1636,7 @@ case_replay_job() {
     check "replay-job: the other suites get 1,980 seconds" grep -qx budget=1980 "$STUB/sent/meta"
     check "replay-job: the answer is here" jq -e '.models[0].id == "m"' "$OUT/replay.json"
     check "replay-job: so is its folder" test -f "$OUT/replay/m/bundle.json"
+    check "replay-job: the answer names the commit the machine cloned" jq -e --arg a "$(git -C "$ANCHOR" rev-parse HEAD)" '.anchor == $a' "$OUT/replay.json"
     jobs_are ok
     ask boat
     check "replay-job: control: without the job there is no download" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 0

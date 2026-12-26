@@ -322,7 +322,8 @@ replay_answer() {
         mkdir -p "$to/replay/${file%/*}" && jq -j --arg f "$file" '.replay.files[$f]' "$answer" | unpack && atomic_write "$to/replay/$file" <"$tmp/raw" ||
             { why="a file of the replay is not readable"; return 1; }
     done <"$tmp/replay.names"
-    atomic_write "$to/replay.json" <"$tmp/replay.json" || { why="cannot write the answer of the replay"; return 1; }
+    jq -c --arg anchor "${anchor:-}" '.anchor = $anchor' "$tmp/replay.json" >"$tmp/replay.stamped" &&
+        atomic_write "$to/replay.json" <"$tmp/replay.stamped" || { why="cannot write the answer of the replay"; return 1; }
 }
 judge_replay() {
     local why=""
