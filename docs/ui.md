@@ -270,7 +270,10 @@ going on, what needs you, and what is stuck or dropped. Below that are the lists
 has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
 today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
 written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
-there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
+there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). When the feed
+cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
+time of the first failed read. The page then says that the list of open work or your own list could not be read, and
+gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
 rows the page opens on Breakdown.
 
 Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
@@ -291,7 +294,8 @@ next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (ea
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
 line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
-number that depends on it, and asks again after two seconds.
+number that depends on it (with a step picked that is still being read, the groups of the list and **Show more** give no
+count either), and asks again after two seconds.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
