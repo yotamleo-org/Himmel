@@ -79,6 +79,7 @@ case "$1 $2" in
     # lookup-only faults (the CR/CI reads stay healthy).
     case "${GH_STUB_PRVIEW:-}" in
       fail) exit 1 ;;
+      nourl) echo '{"number":42,"headRefOid":"abc123","reviewDecision":""}'; exit 0 ;;
       numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
@@ -153,7 +154,7 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
-  "api repos/o/r/pulls/42/reviews"*)
+  "api repos/o/r/pulls/42/reviews"*|"api repos/x/y/pulls/42/reviews"*|"api repos/zz-fixture/home-only/pulls/42/reviews"*)
     case "$GH_STUB_MODE" in
       cr-ci-api-error|body-api-error) exit 1 ;;
     esac
@@ -315,6 +316,36 @@ GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-r
 HIMMEL_POLICY_FOLLOWS_HOME='' GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-ignored-without-seam 2 Bash "gh pr merge 42 --squash -R zz-fixture/home-only $OWN_PIN"
 forks_json "x/ y"
 GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-inner-space-entry-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json "x/y"
+fork_row() { GH_STUB_PR_NWO=x/y GH_STUB_MODE="$1" GH_STUB_FORK_MODE=ci-green t "$2" "$3" Bash "$4"; }
+fork_row unresolved own-fork-open-finding-short-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-open-finding-short-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-host-refuses 2 "gh pr merge 42 --squash -R github.com/X/Y $OWN_PIN"
+err_has own-fork-open-finding-host-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-long-repo-refuses 2 "gh --repo x/y pr merge 42 --squash $OWN_PIN"
+err_has own-fork-open-finding-long-repo-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-url-refuses 2 "gh pr merge 42 --squash -R https://github.com/x/y $OWN_PIN"
+err_has own-fork-open-finding-url-refuses "unresolved CodeRabbit"
+PAYLOAD_CWD="$TMP/other" fork_row unresolved own-fork-open-finding-cwd-refuses 2 "gh pr merge 42 --squash $OWN_PIN"
+err_has own-fork-open-finding-cwd-refuses "unresolved CodeRabbit"
+GH_STUB_NWO=x/y fork_row unresolved own-fork-open-finding-gh-default-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-open-finding-gh-default-refuses "unresolved CodeRabbit"
+GH_STUB_PRVIEW=nourl fork_row ci-green own-fork-no-address-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-address-refuses "cannot read the address of PR #42"
+fork_row ci-green own-fork-finished-reviews-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+if grep -q "^api graphql" "$TMP/calls-own-fork-finished-reviews-allows.log"; then pass=$((pass+1)); echo "ok   own-fork-finished-reviews-were-read"; else fail=$((fail+1)); echo "FAIL own-fork-finished-reviews-were-read"; fi
+GH_STUB_NWO=x/y fork_row ci-green own-fork-gh-default-finished-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+GH_STUB_CRSTATUS=absent fork_row ci-green own-fork-no-coderabbit-status-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+cp "$CRIT_LEDGER" "$CRIT_LEDGER.keep"
+printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
+fork_row ci-green own-fork-no-review-record-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-review-record-refuses "codex (hard) is not-yet-run"
+rm -f "$CRIT_LEDGER"
+fork_row ci-green own-fork-no-review-ledger-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-review-ledger-refuses "codex (hard) cannot be read"
+mv "$CRIT_LEDGER.keep" "$CRIT_LEDGER"
+GH_STUB_MODE=unresolved t project-named-open-finding-refuses 2 Bash "gh pr merge 42 --squash -R o/r $OWN_PIN"
+err_has project-named-open-finding-refuses "unresolved CodeRabbit"
 rm -f "$HOME/.himmel/config.json"
 }
 
