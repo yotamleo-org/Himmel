@@ -1409,7 +1409,7 @@ scripts/handover/chief-kit/test-critic-policy.sh	11
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
-scripts/handover/chief-kit/test-silent-go-merge.sh	29
+scripts/handover/chief-kit/test-silent-go-merge.sh	213
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	105
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	178
 scripts/handover/chief-kit/test-tick-fields-late.sh	241

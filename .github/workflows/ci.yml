@@ -154,11 +154,11 @@ jobs:
           cat "$tools/plan.out"
           grep -E '^(mode|run_[a-z_]+)=[a-z]+$' "$tools/plan.out" >> "$GITHUB_OUTPUT" || true
       # How many shell-unit shards (at most
-      # vars.CI_MAX_SHARDS, 20 unset) the selection needs, sized off the duration
+      # vars.CI_MAX_SHARDS, 32 unset) the selection needs, sized off the duration
       # ledger. Asked once, here, under
       # the SAME selection env the shards' run step gets, so a small selection
       # takes few runners and a shard with nothing to run never takes one. An
-      # empty output (this step failed) means all 20 start, see shell-unit-shard.
+      # empty output (this step failed) means all 32 start, see shell-unit-shard.
       - id: shards
         name: Which shell-unit shards have work?
         env:
@@ -169,7 +169,7 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
-          bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
+          bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
 
@@ -1832,7 +1832,7 @@ jobs:
     # The plan job (pull_request only) lists the shards that have a
     # suite; an empty list skips the whole job, so a docs-only PR starts no shard.
     # Fail-open like every gated job: on a pull_request a plan that failed, timed
-    # out or printed no list starts all 20; cron and dispatch have none and start 8.
+    # out or printed no list starts all 32; cron and dispatch have none and start 8.
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
@@ -1840,12 +1840,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
-        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 20 unset,
-        # 20 being where a full pr-mode selection's longest shard is its
-        # longest suite);
+        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset);
         # without a plan (push, schedule, dispatch) N stays 8: those runs gate no
         # PR, and a list sized from the variable cannot be written as an expression.
-        # A pull_request whose plan left no output takes 20, the usual cap. The
+        # A pull_request whose plan left no output takes 32, the usual cap. The
         # fallbacks here, in the run step's `/N` and in the aggregator's SHARD_TOTAL
         # spell the same pair of numbers — GitHub Actions has no way to derive one from the other
         # (strategy.job-total counts os×shard, not shard alone), so a change to
@@ -1858,7 +1856,7 @@ jobs:
         # replaying measured durations predicts 9.9m at 8 but 10.7m at 12, so
         # more shards isn't monotonically better — a duration-aware split is
         # the real fix (follow-up).
-        shard: ${{ fromJSON(needs.plan.outputs.shards || (github.event_name == 'pull_request' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1,2,3,4,5,6,7,8]')) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards || (github.event_name == 'pull_request' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]' || '[1,2,3,4,5,6,7,8]')) }}
     # A same-repo pull_request opened by an operator account runs on
     # the himmel-vm self-hosted runner while the kill switch (repo variable
     # HIMMEL_VM_RUNNER, set by vm-runner.sh on/off) is 'on'; everything else — a
@@ -2160,7 +2158,7 @@ jobs:
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.
-      - run: bash scripts/ci/home-canary.sh --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }} .
+      - run: bash scripts/ci/home-canary.sh --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }} .
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
           HOME_CANARY_TIMEOUT: "3300"
@@ -2324,7 +2322,7 @@ jobs:
           # off a pull_request (every shard runs), where the plan job is skipped.
           ABSENT_SHARDS: ${{ needs.plan.result == 'success' && needs.plan.outputs.absent_shards || '' }}
           # The N the shards ran as, the same expression as their run step.
-          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }}
+          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }}
         run: |
           bash scripts/ci/impacted-selection.sh "$IMPACTED_BASE" HEAD > shard-selection.txt
           head -n 2 shard-selection.txt
