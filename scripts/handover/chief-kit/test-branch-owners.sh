@@ -291,9 +291,16 @@ sb feat/demo-101-ff51; s merge -q --ff-only feat/demo-101-ff51; ff51="$(sha main
 sb feat/demo-101-keep52; s merge -q --squash feat/demo-101-keep52 >/dev/null; s commit -qm 'keep52 (#52)'; keep52="$(sha main)"
 echo later >> "$S/demo-101-keep52.txt"; s commit -qam 'edit keep52'
 sb feat/demo-101-conv53; s merge -q --squash feat/demo-101-conv53 >/dev/null; s commit -qm 'conv53 (#53)'; conv53="$(sha main)"
+sb feat/demo-101-moved59; s merge -q --squash feat/demo-101-moved59 >/dev/null; s commit -qm 'moved59 (#59)'; moved59="$(sha main)"
+sb feat/demo-101-lower63; s merge -q --squash feat/demo-101-lower63 >/dev/null; s commit -qm 'lower63 (#63)'; lower63="$(sha main)"
 inpr "$(sha feat/demo-101-ff51) merged 51 $ff51 main
 $(sha feat/demo-101-keep52) merged 52 $keep52 main
-$(sha feat/demo-101-conv53) merged 53 $conv53 main"
+$(sha feat/demo-101-conv53) merged 53 $conv53 main
+$(sha feat/demo-101-moved59) merged 59 $moved59 main
+$(sha feat/demo-101-lower63) merged 63 $lower63 main"
+taken demo-101-moved59.txt 'chore: undo moved (#60)' 'Reverts oldacme/app#59'
+taken demo-101-lower63.txt 'chore: undo lower (#64)' 'Reverts #63'
+s commit -q --allow-empty -m 'chore: prose (#65)' -m 'reverts #64 only in part'
 taken demo-101-m50.txt 'chore: undo merge (#54)' 'Reverts #50'
 taken demo-101-ff51.txt 'chore: undo ff (#55)' 'Reverts #51'
 s commit -q --allow-empty -m 'chore: upstream note (#56)' -m 'Reverts other/lib#52'
@@ -305,6 +312,8 @@ check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-10
 check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ff51)" "NO-OWNER no"
 check "11 c foreign owner/repo#n revert does not list our PR" "$(row feat/demo-101-keep52)" ""
 check "11 c conventional revert with own repo prefix voids earlier revert" "$(row feat/demo-101-conv53)" ""
+check "11 c a revert under the repository's former owner still counts" "$(row feat/demo-101-moved59)" "NO-OWNER no"
+check "11 c prose that starts with a lowercase 'reverts' takes no revert back" "$(row feat/demo-101-lower63)" "NO-OWNER no"
 prs ''; : > "$FAKE_GH/commits"
 
 mk "$tmp/b"

@@ -205,13 +205,14 @@ def reverts(repo, main):
     """(a test for merge commit and PR number: is it reverted on the trunk, and the revert not itself reverted?,
     the branch heads whose merge commit or PR number is, the reverted PR numbers)"""
     nwo = origin_nwo(repo)
-    pref = rf'(?:{re.escape(nwo)})?' if nwo else ''
+    pref = rf'(?i:{re.escape(nwo)})?' if nwo else ''
+    name = nwo.split('/')[-1]
 
     def refs_in(s):
         out = set(re.findall(r'\b[0-9a-f]{7,40}\b', s))
         for m in re.finditer(r'(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(\d+)\b', s):
             prefix, num = m.group(1), m.group(2)
-            if not prefix or not nwo or prefix.lower() == nwo:
+            if not prefix or not nwo or prefix.split('/')[1].lower() == name:
                 out.add('#' + num)
         return out
 
@@ -221,7 +222,7 @@ def reverts(repo, main):
         title = text.split('\n')[0]
         own = re.findall(r'\(#(\d+)\)$', title)
         sure = {*re.findall(r'(?m)^This reverts commit ([0-9a-f]{40})', text),
-                *('#' + n for n in re.findall(rf'(?mi)^Reverts {pref}#(\d+)\b', text))} \
+                *('#' + n for n in re.findall(rf'(?m)^Reverts {pref}#(\d+)\b', text))} \
             or {'#' + n for n in re.findall(r'^Revert ".*\(#(\d+)\)"', title)}
         said = text if re.match(r'(?i)revert(\(.*?\))?!?:', title) else '\n'.join(re.findall(r'(?m)^(?:This reverts|Reverts)\b.*', text))
         named = sure | (refs_in(said) - {'#' + n for n in own})
@@ -249,7 +250,7 @@ def reverts(repo, main):
     nums = {w[1:] for _, _, named in back.values() for w in named if w[0] == '#' and undone('', w[1:])}
     if nums:
         pat = '|'.join(sorted(nums))
-        for entry in git(repo, 'log', '-E', rf'--grep=Merge pull request #({pat})\b|\(#({pat})\)$',
+        for entry in git(repo, 'log', '-E', rf'--grep=Merge pull request #({pat})|\(#({pat})\)$',
                          '--format=%H%x00%P%x00%s%x01', main).split('\x01'):
             parts = entry.lstrip('\n').split('\0')
             if len(parts) == 3 and parts[0] and parts[0] not in back:
