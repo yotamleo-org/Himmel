@@ -1637,6 +1637,18 @@ w_three() {
     jq -cn '{providerInstances: ([("", "_alpha", "_beta") | {("claudeAgent" + .): {driver: "claudeAgent", enabled: true, config: {launchArgs: (if . == "" then "" else "--settings /old/\(.[1:]).json" end)}}}] | add)}' > "$T/w/orig"
 }
 
+wx_run() { rm -rf "$HOME/.himmel/codex-profiles" "$T/wx-calls"; mkdir -p "$HOME/.himmel/codex-profiles/design"
+    w_reset "$1"
+    out="$(env CODEX_HOME= CSTUB_LIST=design CSTUB_STALE=1 CSTUB_ROOT="$HOME/.himmel/codex-profiles" CSTUB_LOG="$T/wx-calls" \
+        HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$SGEN" --settings-file "$WS" --apply 2>&1)"; }
+wx_applies() { grep -c '^--apply' "$T/wx-calls" 2>/dev/null | tr -d ' '; }
+w_fresh working; t3_start || bad "Wx owner lock"
+wx_run working@codex_design
+expect_eq "Wx a working session of the profile: its home is not refreshed" "$(wx_applies)" 0
+w_says "Wx" "codex_design: the home refresh waits, because a session of it works"
+wx_run working@claudeAgent
+expect_eq "Wx control: a working Claude session does not stop the refresh" "$(wx_applies)" 1
+
 w_fresh working; t3_start || bad "Wa owner lock"
 out="$(w_run --apply)"; rc=$?
 w_part "Wa a working session, one old profile and two new" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1). The next update tries again. To apply it now and close those sessions: bash " claudeAgent_alpha

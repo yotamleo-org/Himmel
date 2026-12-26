@@ -259,6 +259,23 @@ for p in $AGY_LIST; do
 done
 AGY_PURPOSES='{}'
 [ -z "$AGY_LIST" ] || AGY_PURPOSES="$(purposes "$AGY_SCRIPT" bash "$AGY_SCRIPT" --purposes)" || exit 2
+read_working() {
+    local dir
+    dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    UNREAD=""
+    if ! BUSY="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
+        || ! printf '%s' "$BUSY" | jq -e '(.unnamed | type == "number") and (.instances | type == "object")' >/dev/null 2>&1; then
+        UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
+        BUSY='{}'
+    fi
+}
+codex_home_busy() {
+    read_working
+    [ -z "$UNREAD" ] || return 0
+    printf '%s' "$BUSY" | jq -e --arg id "codex_$1" --arg home "$2" --slurpfile f "$FILE" '
+        .unnamed > 0 or ([.instances | to_entries[] | select(.value > 0) | .key
+            | select(. == $id or $f[0].providerInstances[.].config.homePath? == $home)] | length > 0)' >/dev/null 2>&1
+}
 CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
@@ -285,7 +302,12 @@ for p in $CODEX_LIST; do
             || { cat "$WORK/inst.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
         [ -d "$codex_home" ] || codex_home=""
     fi
-    if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
+    if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}" \
+        && [ "$CLOSE" = 0 ] && codex_home_busy "$p" "$codex_home"; then
+        why="a session of it works"
+        [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
+        echo "provider-instances: codex_$p: the home refresh waits, because $why" >&2
+    elif [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
         bash "$CODEX_SCRIPT" --apply --profile "$p" >&2 || echo "provider-instances: codex_$p: the refresh failed" >&2
         codex_refreshed=1
         codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
@@ -693,11 +715,7 @@ BUSY='{}'
 hold_back() {
     local dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
-    if ! BUSY="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
-        || ! printf '%s' "$BUSY" | jq -e '(.unnamed | type == "number") and (.instances | type == "object")' >/dev/null 2>&1; then
-        UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
-        BUSY='{}'
-    fi
+    read_working
     HELD="$(jq -cn --arg unread "$UNREAD" --argjson busy "$BUSY" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
       ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
       | [($x + $y) | keys[] | select($x[.] != $y[.])]

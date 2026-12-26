@@ -1461,6 +1461,8 @@ sync_t3_providers() {
         [05]:*"home is still stale after refresh"*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
             return 1 ;;
+        [05]:*"the home refresh waits, because "*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="a Codex profile home is not refreshed; see the report above" ;;
         0:*": home refreshed"*"(no change)"*)
             STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed stale Codex profile homes" ;;
         0:*"(no change)"*)
