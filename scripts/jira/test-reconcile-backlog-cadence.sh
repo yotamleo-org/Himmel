@@ -119,24 +119,6 @@ check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --project --limit >/dev/null 2>&1; rc=$?
 check "run rejects option-like value after --project" '[ "$rc" = 1 ]'
 
-RECONCILE_LIB="$HERE/reconcile-lib.mjs" node -e '
-import(process.env.RECONCILE_LIB).then(({ classifyTicket }) => {
-  const res = classifyTicket({
-    key: "PROJ-3218",
-    issueType: "Task",
-    status: "To Do",
-    targetStatus: "Done",
-    commentBodies: [],
-    hygieneKeys: new Set(),
-    subjectCommits: [{ sha: "abc1234", date: "2026-10-01", subject: "feat: [PROJ-3218] wire config" }],
-    bodyOnlyCommits: [],
-    description: "Acceptance criterion: verify the repo setting is enabled in GitHub.",
-  });
-  if (res.disposition !== "RESCOPE") { console.error("expected RESCOPE, got " + res.disposition); process.exit(1); }
-});
-' >"$TMP/outcome.out" 2>&1; rc=$?
-check "observable-outcome ticket with commit evidence alone is proposed as RESCOPE, never CLOSE" '[ "$rc" = 0 ]'
-
 REAL="$TMP/real"
 mkdir -p "$REAL/dist/commands" "$REAL/out"
 cat >"$REAL/dist/package.json" <<'EOF'

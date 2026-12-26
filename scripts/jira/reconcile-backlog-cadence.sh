@@ -33,9 +33,9 @@ cmd_run() {
     local project="${JIRA_PROJECT_KEY:-}" out_dir="$OUT_DIR_DEFAULT" limit="10000" day out rc summary tmp total="" trunc=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            --project|--out-dir|--limit)
+            --project|--limit)
                 [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || { echo "ERR reconcile-backlog-cadence: $1 needs a value" >&2; return 1; }
-                case "$1" in --project) project="$2" ;; --out-dir) out_dir="$2" ;; --limit) limit="$2" ;; esac
+                case "$1" in --project) project="$2" ;; --limit) limit="$2" ;; esac
                 shift 2 ;;
             *) echo "ERR reconcile-backlog-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
