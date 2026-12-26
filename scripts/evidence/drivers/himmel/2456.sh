@@ -23,7 +23,7 @@ install() {
     (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" \
         HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" \
-        HIMMEL_LUNA_CONFIG_PATH="$w/luna.json" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
+        HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
         CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
         bash -c '
 export HIMMEL_SECRETS_KEYRING=off
@@ -38,6 +38,7 @@ echo "failing install: exit $bad, record: $([ -e "$w/cache-1/install-profile.jso
 [ ! -e "$w/cache-1/install-profile.json" ] || fail "a failed install was written down as installed"
 install 0
 good=$?
+if grep -qF 'HIMMEL_POLICY_FOLLOWS_HOME refused' "$w/out-1" "$w/out-0"; then fail "the fixture home was refused"; fi
 echo "successful install: exit $good, record: $([ -e "$w/cache-0/install-profile.json" ] && echo written || echo none)"
 [ "$good" -eq 0 ] || fail "the successful install exited $good: $(tail -n 5 "$w/out-0")"
 [ -e "$w/cache-0/install-profile.json" ] || fail "a successful install was not written down"

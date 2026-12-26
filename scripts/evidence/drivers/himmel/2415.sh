@@ -17,7 +17,7 @@ printf '%s\n' '[["vault \\[none[|]default-template[|]existing", "none"],["do you
 
 (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
     HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" HIMMELCTL_CACHE_DIR="$w/cache" \
-    HIMMEL_LUNA_CONFIG_PATH="$w/luna.json" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
+    HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
     CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
     bash -c '
 export HIMMEL_SECRETS_KEYRING=off
@@ -25,6 +25,7 @@ exec "$@"
 ' _ python3 "$repo/scripts/himmelctl/test/pty-drive.py" "$w/transcript" "$w/rules.json" -- \
     node "$repo/scripts/himmelctl/bin.js" install --dry-run >/dev/null 2>&1)
 rc=$?
+if grep -qF 'HIMMEL_POLICY_FOLLOWS_HOME refused' "$w/transcript"; then fail "the fixture home was refused"; fi
 echo "dry run without our vault: exit $rc"
 grep -F 'personal/medical vault' "$w/transcript" | head -n 2
 grep -F 'DRY: phi-roots' "$w/transcript"
