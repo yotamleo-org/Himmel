@@ -28,12 +28,17 @@ kind:
   cut-off     the last turn failed because its session was closed or its process was killed
   past-limit  a run still stands in the list of a live session after the limit; never a Monitor
   failed      the last turn failed for another reason; never woken
+  person      (only for a thread with a chief) a run that only a person can end, such as a sign-in, still waiting or
+              lost with its session. The message goes to the thread in the fourth column, its chief: the open parent
+              thread that delegated it, or --chief-thread for a row in a manifest of --bucket or a thread without such
+              a parent, as a fork. The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
   after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
              next-time (over 10 threads in this run, or a second message for the same thread)
-  already-woken: this script told the thread about it before
+  already-woken: this script sent this message before
+  chief-waits: the chief of a person row waits for a person itself, so it is told at a later run
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
@@ -55,6 +60,7 @@ Environment: T3_SEND_DB, T3CODE_HOME and T3_SEND_PROJECT, as for t3-send.sh.
 HOLD_SECONDS = 90
 MAX_WAKES = 10
 MAX_TRIES = 3
+RECORD_MAX, RECORD_KEPT = 4000, 2000
 SEND_SECONDS = 180
 ACTIVE = ("preparing", "starting", "running", "waiting")
 LIVE_SESSION = ("starting", "ready", "running", "waiting")
@@ -239,9 +245,15 @@ def remember(t3, thread, old, now):
     if not thread["active"] and t3.was_cut_off(thread):
         cut = old["cut"] if same_turn and old.get("cut") else now
     person = any(task["person"] for task in tasks.values()) or (old.get("run") == run and old.get("person", False))
+    held = {}
+    if old.get("run") == run:
+        named = {work.get("id") for work in loss_note(thread)}
+        held = {i: task for i, task in old.get("held", {}).items() if i not in tasks}
+        held.update({i: {**task, "gone": now} for i, task in seen.items() if task["person"] and i not in tasks
+                     and (i in named or t3.session(task["session"]) in DEAD_SESSION)})
     noted = (same_turn and old.get("noted")) or now
     return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "person": person,
-            "noted": noted if loss_note(thread) else None}
+            "held": held, "noted": noted if loss_note(thread) else None}
 
 
 def findings(t3, thread, memory, limit, now):
@@ -308,6 +320,36 @@ def asks_a_person(t3, thread):
     return verdict
 
 
+def person_finding(thread, memory):
+    if thread["active"] or thread["latest"] is None:
+        return None
+    waits = {**memory["held"], **{i: task for i, task in memory["tasks"].items() if task["person"]}}
+    if not waits:
+        return None
+    return {"tasks": waits, "seen": max(task.get("gone") or task["first"] for task in waits.values()),
+            "since": stamp(min(task["first"] for task in waits.values()))}
+
+
+def chief_of(t3, thread, options):
+    lineage = thread["body"].get("lineage") or {}
+    parent = lineage.get("parentThreadId") if lineage.get("relationshipToParent") == "subagent" else None
+    if parent and parent != thread["id"] and t3.thread(parent) is not None:
+        return parent
+    if (not parent or thread["id"] in options.leads.named) and options.chief != thread["id"]:
+        return options.chief
+    return None
+
+
+def cannot_hear(t3, chief, kept):
+    target = t3.thread(chief)
+    if target is None:
+        return "no-lead"
+    saw = kept.get("person") and target["latest"] and kept.get("run") == target["latest"]["id"]
+    if saw or any(task["person"] for task in target["tasks"].values()) or (target["latest"] and asks_a_person(t3, target)):
+        return "chief-waits"
+    return None
+
+
 def why_not(t3, thread, finding, person, leads):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
     if body.get("snoozedUntil") and seconds_of(body["snoozedUntil"]) > time.time():
@@ -345,9 +387,18 @@ def why_not(t3, thread, finding, person, leads):
 class Ledger:
     def __init__(self, path):
         self.path, self.last, self.failed = path, {}, {}
-        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
-            row = json.loads(line)
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        rows = [json.loads(line) for line in lines]
+        for row in rows:
             self.note(row["state"], row["keys"])
+        if len(lines) > RECORD_MAX:
+            unsure = [line for line, row in zip(lines[:-RECORD_KEPT], rows) if any(self.last[key] == "claimed" for key in row["keys"])]
+            draft = path.with_suffix(".new")
+            with open(draft, "w", encoding="utf-8") as out:
+                out.write("\n".join(unsure + lines[-RECORD_KEPT:]) + "\n")
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(draft, path)
 
     def note(self, state, keys):
         for key in keys:
@@ -385,11 +436,29 @@ def judge(t3, thread, memory, options, now):
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
+    wait = person_finding(thread, memory)
+    chief = chief_of(t3, thread, options) if wait else None
+    if chief:
+        keys = {f"person|{thread['id']}|{i}": i for i in wait["tasks"]}
+        told = {key: options.ledger.verdict(key) for key in keys}
+        due = sorted(key for key in keys if told[key] is None)
+        if not due:
+            verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
+        else:
+            verdict = cannot_hear(t3, chief, options.kept.get(chief, {})) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
+        shown = due if verdict in ("wait", "wake") else sorted(keys)
+        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": wait["since"], "keys": due,
+                     "noted": False, "to": chief, "parent": chief,
+                     "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
     return rows
 
 
 def text_for(row):
     ids = ", ".join(row["ids"])
+    if row["kind"] == "person":
+        return (f"Automatic note: thread {row['thread']} waits for a person since {row['since']}, at background run {ids}, "
+                "such as a sign-in. Its watch does not wake it. Get the person it needs, or settle the thread. "
+                "Do not send it a message while the run is open: T3 may take it as the answer.")
     if row["kind"] == "cut-off":
         return (f"Automatic note: your turn {ids} was cut off at {row['since']}, because its session was closed or its process was ended. "
                 "Go on where you stopped. Look first at what you had begun and check what is really there. "
@@ -405,14 +474,14 @@ def text_for(row):
 def send(row):
     key = "lost-runs:" + hashlib.sha256("\n".join(row["keys"]).encode()).hexdigest()
     try:
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["thread"], "-"],
+        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row.get("to") or row["thread"], "-"],
                               input=text_for(row), capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
-        print(f"lost-runs: the message to {row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
+        print(f"lost-runs: the message to {row.get('to') or row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
         return "unknown"
     if done.returncode == 0:
         return "sent"
-    print(f"lost-runs: no message to {row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
+    print(f"lost-runs: no message to {row.get('to') or row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
     if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
@@ -426,7 +495,7 @@ def wake(t3, row, memory, options):
         now, thread = time.time(), t3.thread(row["thread"])
         if thread is not None:
             fresh = [r for r in judge(t3, thread, remember(t3, thread, memory, now), options, now) if r["kind"] == row["kind"]]
-    if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] for r in fresh):
+    if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] and r.get("to") == row.get("to") for r in fresh):
         return next((r["verdict"] for r in fresh if r["verdict"] != "wake" and set(r["keys"]) & set(row["keys"])), "changed")
     options.ledger.write("claimed", row["keys"])
     result = send(row)
@@ -453,23 +522,25 @@ def look(options, home, t3):
     with t3:
         project = t3.project_id()
         before = projects.get(project, {"at": None, "threads": {}})
+        options.kept = before["threads"]
         for thread_id in t3.open_threads(project):
             thread = t3.thread(thread_id)
             if thread["latest"]:
                 newest = max(newest, thread["latest"]["asked"])
             memory[thread_id] = remember(t3, thread, before["threads"].get(thread_id, {}), now)
             rows += judge(t3, thread, memory[thread_id], options, now)
-    if not all(THREAD.fullmatch(row["thread"]) for row in rows):
+    if not all(THREAD.fullmatch(name) for row in rows for name in (row["thread"], row.get("to") or row["thread"])):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
-            if row["thread"] in due or len(due) == MAX_WAKES:
+            to = row.get("to") or row["thread"]
+            if to in due or len(due) == MAX_WAKES:
                 row["verdict"] = "next-time"
             else:
-                due[row["thread"]] = row
+                due[to] = row
     for row in due.values():
         try:
             row["verdict"] = wake(t3, row, memory[row["thread"]], options)
@@ -497,8 +568,12 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wake", action="store_true", help="also send one message to each thread whose row says wake")
     parser.add_argument("--bucket", metavar="DIR", help="a thread named in a *.fleet.json of this folder has a lead")
+    parser.add_argument("--chief-thread", dest="chief", metavar="ID", default=os.environ.get("HIMMEL_CHIEF_THREAD_ID"),
+                        help="who is told about a thread of a --bucket manifest that waits for a person")
     parser.add_argument("--limit-minutes", type=minutes, default=130, metavar="N", help="when a run counts as endless (default 130)")
     options = parser.parse_args(sys.argv[2:])
+    if options.chief and not THREAD.fullmatch(options.chief):
+        parser.error("--chief-thread is not a thread id")
     if options.bucket is not None and not os.path.isdir(options.bucket):
         parser.error("--bucket is not a folder")
     home = Path(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) / "himmel" / "t3-lost-runs"
