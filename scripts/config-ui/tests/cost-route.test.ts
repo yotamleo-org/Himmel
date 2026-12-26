@@ -233,7 +233,12 @@ test("cost route table: each rule shows launches, the over-100k share, the Haiku
 });
 
 test("cost route table: exactly 20% is not flagged, and steps with no rule lines draw no share columns", () => {
-  const at = renderCost(routeModel({ lines: [line({ calls: 5, over: 1, share: 0.2, haikuShare: 0.2 })] }), {});
+  const route = buildRouteSection(
+    [{ kind: "route-call", day: DAY, session: "s", tool_use_id: "a", call: "helper", ask_source: "ledger", route_id: "a",
+      effective_model: "claude-haiku-5-5", effective_effort: "low", drift: "none", calls: 5, calls_over_100k: 1 }],
+    [{ event: "ask", route_id: "a", rule: "H1" }],
+  );
+  const at = renderCost({ state: "nodata", route }, {});
   expect(at).toContain('<td class="n">20.0%</td><td class="n">20.0%</td>');
   const none = renderCost(routeModel({ steps: [{ authority: "tier-line", steps: 1, chiefs: 1 }] }), {});
   expect(none).not.toContain("Haiku over 100k");
