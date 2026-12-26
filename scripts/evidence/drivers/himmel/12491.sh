@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh aggregates a many-ticket ledger with less than 150 seconds of processor time, with output unchanged but for three added fields (totals.design, totals.build and leg_kind) and the digest over them, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
+# evidence: usage-compute.sh aggregates a many-ticket ledger with less than 150 seconds of processor time, with output unchanged but for three added fields (totals.design, totals.build and leg_kind) and the digest over them, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a pulse ALERT usage_store line.
 # verify: fix
-# mutate: scripts/handover/chief-kit/station-sync.sh::echo "ALERT usage_store stale=
+# mutate: scripts/observability/station-state-pulse.sh::echo "$message" >&2
 # not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store and a real multi-week stall (https://github.com/yotamleo-org/Himmel; a stubbed usage-compute that fails twice stands in), live transcripts, the --repo join, and macOS
 set -u
 
@@ -102,26 +102,25 @@ if ! grep -q 'started by: systemd-run .*--slice=app.slice' "$d/station.log"; the
     exit 1
 fi
 mkdir -p "$d/ss/store"
-cat > "$d/ss/update" <<'EOS'
-#!/usr/bin/env bash
-[ "$1" = "--versions" ] && printf '    himmel         current  v1          v1\n'
-exit 0
-EOS
+printf '#!/bin/sh\necho fixture\n' > "$d/ss/git"
+printf 'exit 0\n' > "$d/ss/alert"
 cat > "$d/ss/usage" <<'EOS'
 #!/usr/bin/env bash
 echo "usage-compute: simulated stall" >&2
 exit 3
 EOS
-chmod +x "$d/ss/update" "$d/ss/usage"
-printf 'docs/x.md\n' > "$d/ss/files"
-ss_run() {
-    HOME="$d/home" SS_PRIMARY="$PWD" SS_UPDATE="$d/ss/update" SS_STATE="$d/ss/state" SS_QMD_CLONE="$d/ss/none" \
-        SS_USAGE_COMPUTE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" SS_USAGE_DIAG_DIR="$d/ss/store" \
-        bash scripts/handover/chief-kit/station-sync.sh --files "$d/ss/files" 2>&1
+chmod +x "$d/ss/git" "$d/ss/usage"
+pulse() {
+    unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+    unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
+    HOME="$d/home" HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$PWD" PULSE_STATE_DIR="$d/ss/state" \
+        PULSE_GIT="$d/ss/git" PULSE_ALERT="$d/ss/alert" PULSE_BRANCHES="/bin/true" PULSE_SYNC="/bin/true" \
+        PULSE_USAGE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" \
+        bash scripts/observability/station-state-pulse.sh run 2>&1
 }
-first="$(ss_run)"
-second="$(ss_run)"
-echo "first failing sync: $(printf '%s\n' "$first" | grep -c '^ALERT usage_store') alert lines"
+first="$(pulse)"
+second="$(pulse)"
+echo "first failing pulse: $(printf '%s\n' "$first" | grep -c '^ALERT usage_store') alert lines"
 printf '%s\n' "$second" | grep '^ALERT usage_store' | sed 's/ diag=.*//'
 if printf '%s\n' "$first" | grep -q '^ALERT usage_store'; then
     echo "EVIDENCE-CLAIM fails: a first failing usage_compute run already raised an ALERT"
