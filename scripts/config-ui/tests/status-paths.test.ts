@@ -116,6 +116,8 @@ test("a quoted path with a space is hidden whole, and /srv is masked", () => {
   ]);
 });
 
+test("an unquoted path before a quoted one is hidden as without it", () => { each([['Open /home/me/This is Mine/Old, then "/home/me/Salary Letter"', 'Open (file), then "(file)"']]); });
+
 test("an unclosed quoted path falls back to the unquoted rule and never crosses lines", () => {
   each([
     ['Read "/home/me/Salary Letter', 'Read "(file) Letter'],

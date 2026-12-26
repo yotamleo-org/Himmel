@@ -44,7 +44,7 @@ const WORD = /[\p{L}\d]/u;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const NOT_DISK = String.raw`(?<!/Volumes/[^/\n]*)`;
 const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)(?:[^\S\n]|,)`;
-const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
+const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*(?:\S/|\(file\)))`;
 const MORE = String.raw`(?!${NOT_DISK}${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
 const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
 const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu"), PATH_HERE = new RegExp(PATHS.source, "yu");
