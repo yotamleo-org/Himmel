@@ -207,11 +207,14 @@ def key(hit):
 
 
 def main():
+    if not os.path.lexists(RULES):
+        print(json.dumps({"count": 0, "complete": True, "setup": False, "reported": sorted(reported())}))
+        return 0
     try:
         scan = Scan(rules())
     except ERRORS:
         print(json.dumps({"count": 0, "complete": False,
-                          "unread": ["missing or invalid private ~/.himmel/own-limits-rules.json"],
+                          "unread": ["invalid private ~/.himmel/own-limits-rules.json"],
                           "reported": sorted(reported())}))
         return 2
     scan.run()

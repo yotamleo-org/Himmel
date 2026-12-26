@@ -51,12 +51,13 @@ run_scan() {
     [ "$found" = 1 ] || { echo "private term escaped or unread"; return 1; }
 }
 : >"$HOME/calls"
-run_scan 2
-grep -q 'missing or invalid' "$tmp/out"
+run_scan 0
+jq -e '.setup == false and .complete and .count == 0' "$tmp/out"
 [ ! -s "$HOME/calls" ]
 printf '%s\n' '[]' >"$rules"
 chmod 600 "$rules"
 run_scan 2
+grep -q 'invalid private' "$tmp/out"
 printf '%s\n' '[["otter account"],["our sample plan","876543"]]' >"$rules"
 run_scan 1
 jq -e '.complete and .count == 9 and (.locations | tostring |
@@ -70,7 +71,7 @@ jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
 printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
 run_scan 0
 mv "$rules" "$rules.away"
-run_scan 2
+run_scan 0
 jq -e '.reported | length == 9 and (tostring | contains("manual") | not)' "$tmp/out"
 mv "$rules.away" "$rules"
 printf '%s\n' '[["otter account"],["our sample plan","876543"]]' >"$rules"

@@ -28,7 +28,8 @@ Coverage includes text on origin/main, main commit messages, open pull
 requests including their changed files, commits, discussion, reviews and
 inline comments, plus merged titles and descriptions for rules found in
 the current tree or open changes. Remote queries never contain the private
-terms. Missing rules, a stale main tip, failed pages and short lists with
+terms. With no rules file the check is not set up and reads nothing. An
+invalid rules file, a stale main tip, failed pages and short lists with
 known totals produce an incomplete result. A concurrent edit can require
 a second pass. Binary files, ticket trackers, deleted discussions and
 older merged conversations are outside this check.
