@@ -286,5 +286,277 @@ check "second run on stamped CRLF clip changes nothing and makes 0 api calls" \
     "$rc_crlf2|$(jq -r '"\(.stamped_clips)|\(.skipped_already_extracted)|\(.api_calls_used)|\(.missing | length)|\(.stamp_errors | length)"' <<<"$out_crlf2")|$crlf_same" \
     "0|0|1|0|0|0|0"
 
+V1="$TMP/vault-p1"
+mkdir -p "$V1/Clippings"
+cat >"$V1/Clippings/unindented-replace.md" <<'EOF'
+---
+source: https://x.com/p1a/status/1
+author: alice
+harvested_at: 2026-12-01
+body_repos_extracted: false
+body_repos:
+- old/placeholder
+
+-
+keep_key: keep-val
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+cat >"$V1/Clippings/unindented-prior.md" <<'EOF'
+---
+source: https://x.com/p1b/status/2
+author: bob
+harvested_at: 2026-12-02
+body_repos_extracted: true
+body_repos:
+
+- acme/hot-tool
+---
+Already extracted.
+EOF
+out_p1="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$V1" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_p1=$?
+p1_fm="$(awk '/^---$/{c++; print; if (c==2) exit; next} c==1{print}' "$V1/Clippings/unindented-replace.md")"
+p1_want_fm='---
+source: https://x.com/p1a/status/1
+author: alice
+harvested_at: 2026-12-01
+keep_key: keep-val
+body_repos_extracted: true
+body_repos:
+  - acme/hot-tool
+---'
+check "unindented body_repos block, empty line, and lone dash are replaced cleanly while keeping later keys" \
+    "$p1_fm" \
+    "$p1_want_fm"
+check "stamped clip with unindented body_repos list after empty line still counts as mention and author" \
+    "$rc_p1|$(jq -r '"\(.missing[0].mentions)|\(.missing[0].distinct_authors)"' <<<"$out_p1")" \
+    "0|2|2"
+
+V2="$TMP/vault-p2"
+mkdir -p "$V2/Clippings"
+cat >"$V2/Clippings/sl0.md" <<'EOF'
+---
+source: https://x.com/p2/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+cp "$V2/Clippings/sl0.md" "$TMP/sl0.orig"
+out_p2="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$V2" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 0 2>&1)"
+rc_p2=$?
+cmp -s "$V2/Clippings/sl0.md" "$TMP/sl0.orig"
+p2_same=$?
+check "--stamp-limit 0 stamps nothing and leaves clip byte-identical" \
+    "$rc_p2|$(jq -r '"\(.stamped_clips)|\(.deferred_stamp_clips)"' <<<"$out_p2")|$p2_same" \
+    "0|0|1|0"
+
+V3="$TMP/vault-p3"
+mkdir -p "$V3/Clippings"
+python3 -I - "$V3/Clippings/h-null.md" <<'PY'
+import sys
+from pathlib import Path
+
+Path(sys.argv[1]).write_bytes(
+    b"---\r\n"
+    b"source: https://x.com/p3/status/1\r\n"
+    b"author: alice\r\n"
+    b"harvested_at: null # later\r\n"
+    b"---\r\n"
+    b"Check https://github.com/acme/hot-tool here.\r\n"
+)
+PY
+cat >"$V3/Clippings/h-empty.md" <<'EOF'
+---
+source: https://x.com/p3/status/2
+author: bob
+harvested_at: ""
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+cat >"$V3/Clippings/h-comment.md" <<'EOF'
+---
+source: https://x.com/p3/status/3
+author: carol
+harvested_at: # later
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+out_p3="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$V3" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_p3=$?
+check "harvested_at null, empty quotes, and comment-only are skipped as unharvested and not stamped" \
+    "$rc_p3|$(jq -r '"\(.scanned_clips)|\(.skipped_unharvested)|\(.stamped_clips)"' <<<"$out_p3")|$(grep -c '^body_repos_extracted: true' "$V3/Clippings/h-null.md")|$(grep -c '^body_repos_extracted: true' "$V3/Clippings/h-empty.md")|$(grep -c '^body_repos_extracted: true' "$V3/Clippings/h-comment.md")" \
+    "0|0|3|0|0|0|0"
+
+V4="$TMP/vault-p4"
+mkdir -p "$V4/Clippings"
+cat >"$V4/Clippings/stamped-unharvested.md" <<'EOF'
+---
+source: https://x.com/p4a/status/1
+author: alice
+body_repos_extracted: true
+body_repos:
+  - acme/hot-tool
+---
+Stamped without harvested_at.
+EOF
+cat >"$V4/Clippings/harvested-live.md" <<'EOF'
+---
+source: https://x.com/p4b/status/2
+author: bob
+harvested_at: 2026-12-01
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+out_p4="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$V4" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --dry-run 2>&1)"
+rc_p4=$?
+check "stamped clip without harvested_at counts in skipped_unharvested and adds no mention or author" \
+    "$rc_p4|$(jq -r '"\(.skipped_unharvested)|\(.skipped_already_extracted)|\(.missing[0].mentions)|\(.missing[0].distinct_authors)"' <<<"$out_p4")" \
+    "0|1|0|1|1"
+
+V5="$TMP/vault-p5"
+mkdir -p "$V5/Clippings" "$V5/Tech"
+cat >"$V5/Tech/OldName.md" <<'EOF'
+---
+source: https://github.com/old/name
+---
+# OldName
+EOF
+cat >"$V5/Tech/GoneRepo.md" <<'EOF'
+---
+source: https://github.com/gone/noted
+---
+# GoneRepo
+EOF
+cat >"$V5/Clippings/rename-both.md" <<'EOF'
+---
+source: https://x.com/p5/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Check https://github.com/old/name and https://github.com/new/name and https://github.com/gone/noted here.
+EOF
+cat >"$TMP/bin/gh-p5" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  repos/old/name)   echo '{"full_name":"new/name","stars":500}'; exit 0 ;;
+  repos/new/name)   echo '{"full_name":"new/name","stars":500}'; exit 0 ;;
+  repos/gone/noted) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  *)                echo 'gh: HTTP 500 Internal Server Error' >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/bin/gh-p5"
+out_p5="$(GH_BIN="$TMP/bin/gh-p5" python3 -I "$TOOL" "$V5" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --dry-run 2>&1)"
+rc_p5=$?
+check "noted repo resolves rename so old and new share existing bucket, and 404 for noted repo stays existing" \
+    "$rc_p5|$(jq -r '(.missing | length | tostring) + "|" + (.not_found | length | tostring) + "|" + ([.existing | sort_by(.mentioned)[] | "\(.mentioned)->\(.canonical):\(.existing_note)"] | join(","))' <<<"$out_p5")" \
+    "0|0|0|gone/noted->gone/noted:Tech/GoneRepo.md,new/name->new/name:Tech/OldName.md,old/name->new/name:Tech/OldName.md"
+
+V6="$TMP/vault-p6"
+mkdir -p "$V6/Clippings"
+cat >"$V6/Clippings/proxy-err.md" <<'EOF'
+---
+source: https://x.com/p6/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Check https://github.com/acme/proxy-wait here.
+EOF
+cat >"$TMP/bin/gh-proxy" <<'EOF'
+#!/usr/bin/env bash
+echo 'proxy host not found' >&2
+exit 1
+EOF
+chmod +x "$TMP/bin/gh-proxy"
+out_p6="$(GH_BIN="$TMP/bin/gh-proxy" python3 -I "$TOOL" "$V6" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_p6=$?
+check "proxy host not found is unresolved error, not not_found, and leaves clip unstamped" \
+    "$rc_p6|$(jq -r '(.unresolved_slugs | join(",")) + "|" + (.not_found | join(",")) + "|" + (.stamped_clips | tostring)' <<<"$out_p6")|$(grep -c '^body_repos_extracted: true' "$V6/Clippings/proxy-err.md")" \
+    "0|acme/proxy-wait||0|0"
+
+V7="$TMP/vault-p7"
+mkdir -p "$V7/Clippings"
+cat >"$V7/Clippings/md-emphasis.md" <<'EOF'
+---
+source: https://x.com/p7/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Try **github.com/acme/tool** and _github.com/acme/other_ and github.com/acme/keep_ today.
+EOF
+out_p7="$(python3 -I "$TOOL" "$V7" --extract-body-repos --limit 10 --dry-run 2>&1)"
+rc_p7=$?
+check "bare github.com links after * and _ are extracted and only _-prefixed trailing _ is stripped" \
+    "$rc_p7|$(jq -r '[.missing[].repo] | sort | join(",")' <<<"$out_p7")" \
+    "0|acme/keep_,acme/other,acme/tool"
+
+V8="$TMP/vault-p8"
+mkdir -p "$V8/Clippings"
+cat >"$V8/Clippings/clip-a.md" <<'EOF'
+---
+source: https://x.com/p8a/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Check https://github.com/a/one here.
+EOF
+cat >"$V8/Clippings/clip-z.md" <<'EOF'
+---
+source: https://x.com/p8z/status/2
+author: bob
+harvested_at: 2026-12-02
+---
+Check https://github.com/z/two here.
+EOF
+cat >"$V8/Clippings/prior-z.md" <<'EOF'
+---
+source: https://x.com/p8p/status/3
+author: carol
+harvested_at: 2026-12-01
+body_repos_extracted: true
+body_repos:
+  - z/two
+---
+Earlier mention of z/two.
+EOF
+cat >"$TMP/bin/gh-p8" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  repos/a/one) echo '{"full_name":"a/one","stars":10}'; exit 0 ;;
+  repos/z/two) echo '{"full_name":"z/two","stars":10}'; exit 0 ;;
+  *)           echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/bin/gh-p8"
+out_p8="$(GH_BIN="$TMP/bin/gh-p8" python3 -I "$TOOL" "$V8" --extract-body-repos --resolve-redirects --api-budget 1 --limit 1 --stamp-limit 10 2>&1)"
+rc_p8=$?
+check "lookup order counts prior mentions so --api-budget 1 --limit 1 stamps z/two on the first run" \
+    "$rc_p8|$(jq -r '"\(.stamped_clips)|\(.missing[0].repo // "")|\(.unresolved_slugs | join(","))"' <<<"$out_p8")|$(grep -c '^body_repos_extracted: true' "$V8/Clippings/clip-z.md")|$(grep -c '^body_repos_extracted: true' "$V8/Clippings/clip-a.md")" \
+    "0|1|z/two|a/one|1|0"
+
+V9="$TMP/vault-p9"
+mkdir -p "$V9/Clippings"
+cat >"$V9/Clippings/race.md" <<'EOF'
+---
+source: https://x.com/p9/status/1
+author: alice
+harvested_at: 2026-12-01
+---
+Check https://github.com/acme/hot-tool here.
+EOF
+cat >"$TMP/bin/gh-mutate" <<'EOF'
+#!/usr/bin/env bash
+printf 'concurrent edit\n' >>"$MUTATE_TARGET"
+echo '{"full_name":"acme/hot-tool","stars":1200}'
+exit 0
+EOF
+chmod +x "$TMP/bin/gh-mutate"
+out_p9="$(MUTATE_TARGET="$V9/Clippings/race.md" GH_BIN="$TMP/bin/gh-mutate" python3 -I "$TOOL" "$V9" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_p9=$?
+check "clip edited during run is not stamped, keeps added line, records one stamp_error, and exits 4" \
+    "$rc_p9|$(jq -r '"\(.stamped_clips)|\(.stamp_errors | length)"' <<<"$out_p9")|$(grep -c '^body_repos_extracted: true' "$V9/Clippings/race.md")|$(grep -c '^concurrent edit$' "$V9/Clippings/race.md")" \
+    "4|0|1|0|1"
+
 echo "test-clip-body-repos: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

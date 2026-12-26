@@ -4,6 +4,7 @@
 # mutate: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py::found.add(slug)
 # not-shown: the live GitHub API (a stand-in gh on PATH answers fixed JSON), a real vault, and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
+unset GH_BIN
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

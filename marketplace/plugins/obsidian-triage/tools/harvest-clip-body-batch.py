@@ -2329,7 +2329,8 @@ def main():
                          "Frontmatter only; --limit N caps the clips changed.")
     ap.add_argument("--extract-body-repos", action="store_true",
                     help="Extract GitHub owner/repo links from clip bodies, match existing vault notes, "
-                         "rank missing candidates, and stamp body_repos_extracted unless --dry-run.")
+                         "rank missing candidates, and stamp body_repos_extracted only with "
+                         "--resolve-redirects and without --dry-run.")
     ap.add_argument("--resolve-redirects", action="store_true",
                     help="With --extract-body-repos: resolve canonical repo names and stars via gh api.")
     ap.add_argument("--api-budget", type=int, default=20,

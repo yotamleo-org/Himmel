@@ -23,12 +23,13 @@ TOOL_NOTE_DIRS = frozenset({"tech", "tools", "projects", "software"})
 TOOL_NOTE_TYPES = frozenset({"tech", "tool", "tools", "repo", "repository", "library", "project", "software"})
 
 GITHUB_URL_RE = re.compile(
-    r"(?:https?://|(?:^|(?<=[\s(\[<>\"'`])))(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:[/?#][^\s)\]>\"'`]*)?",
+    r"(?:https?://|(?:^|(?<=[\s(\[<>\"'`*_])))(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:[/?#][^\s)\]>\"'`]*)?",
     re.IGNORECASE,
 )
 FM_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 FM_EMPTY_RE = re.compile(r"\A---\r?\n---(?:\r?\n|\Z)")
-HARVESTED_AT_RE = re.compile(r"^harvested_at:[ \t]*\S", re.MULTILINE)
+HARVESTED_AT_RE = re.compile(r"^harvested_at:[ \t]*([^\r\n]*)", re.MULTILINE)
+_EMPTY_HARVESTED_RE = re.compile(r"^(?:(?:null|~|\"\"|'')(?:[ \t]+#.*)?|#.*)?[ \t]*$", re.IGNORECASE)
 VERDICT_WEIGHTS = {
     "promote": 3,
     "keep": 2,
@@ -72,9 +73,9 @@ def parse_fm_list(fm_raw: str, key: str) -> list[str]:
     in_key = False
     for line in fm_raw.splitlines():
         if in_key:
-            if line.startswith((" ", "\t")):
+            if not line.strip() or line.startswith((" ", "\t", "- ", "-\t")) or line == "-":
                 s = line.strip()
-                if s.startswith("- "):
+                if s.startswith(("- ", "-\t")):
                     v = s[2:].strip().strip('"').strip("'").lower()
                     if v and "/" in v:
                         items.append(v)
@@ -89,13 +90,13 @@ def parse_fm_list(fm_raw: str, key: str) -> list[str]:
                         v = part.strip().strip('"').strip("'").lower()
                         if v and "/" in v:
                             items.append(v)
-                elif not rest_s:
+                elif not rest_s or rest_s.startswith("#"):
                     in_key = True
     return items
 
 
 def is_harvested(fm_raw: str) -> bool:
-    return bool(HARVESTED_AT_RE.search(fm_raw))
+    return any(not _EMPTY_HARVESTED_RE.match(m.group(1)) for m in HARVESTED_AT_RE.finditer(fm_raw))
 
 
 def repo_slug_from_url(url: str) -> str | None:
@@ -127,6 +128,8 @@ def extract_body_github_repos(body: str, source_url: str = "") -> list[str]:
     for m in GITHUB_URL_RE.finditer(body):
         owner = m.group(1).lower()
         repo = m.group(2).rstrip(".,;:!?\"'`").lower()
+        if m.start() > 0 and body[m.start() - 1] == "_":
+            repo = repo.rstrip("_").rstrip(".,;:!?\"'`")
         if repo.endswith(".git"):
             repo = repo[:-4]
         if not owner or not repo or owner in NON_REPO_OWNERS:
@@ -184,7 +187,7 @@ def resolve_github_repo(slug: str, gh_bin: str = "gh") -> dict:
         return {"status": "error"}
     if proc.returncode != 0:
         combined = f"{proc.stderr or ''}\n{proc.stdout or ''}"
-        if re.search(r"\b404\b|not found", combined, re.IGNORECASE):
+        if re.search(r"\bHTTP 404\b", combined):
             return {"status": "not_found"}
         return {"status": "error"}
     if not proc.stdout.strip():
@@ -236,7 +239,7 @@ def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
     skip_block = False
     for line in re.split(r"\r?\n", fm_raw):
         if skip_block:
-            if line.startswith((" ", "\t")):
+            if not line.strip() or line.startswith((" ", "\t", "- ", "-\t")) or line == "-":
                 continue
             skip_block = False
         if not line.startswith((" ", "\t")) and ":" in line:
@@ -349,6 +352,10 @@ def extract_and_rank_clip_body_repos(
         v_score = _clip_verdict_score(rel, fm)
         author = fm.get("author", "").strip().lower()
 
+        if not has_fm or not is_harvested(fm_raw):
+            skipped_unharvested += 1
+            continue
+
         if fm.get("body_repos_extracted", "").lower() == "true":
             skipped_extracted += 1
             clip_verdicts[rel] = v_score
@@ -357,10 +364,6 @@ def extract_and_rank_clip_body_repos(
                 pe["clips"].add(rel)
                 if author:
                     pe["authors"].add(author)
-            continue
-
-        if not has_fm or not is_harvested(fm_raw):
-            skipped_unharvested += 1
             continue
 
         scanned += 1
@@ -381,15 +384,20 @@ def extract_and_rank_clip_body_repos(
     slug_display: dict[str, str] = {}
     slug_stars: dict[str, int] = {}
 
+    empty_prior: dict[str, set[str]] = {"authors": set(), "clips": set()}
     order_slugs = sorted(
         raw_candidates,
-        key=lambda s: (-len(raw_candidates[s]["authors"]), -len(raw_candidates[s]["clips"]), s),
+        key=lambda s: (
+            -len(raw_candidates[s]["authors"] | prior_mentions.get(s, empty_prior)["authors"]),
+            -len(raw_candidates[s]["clips"] | prior_mentions.get(s, empty_prior)["clips"]),
+            s,
+        ),
     )
     for slug in order_slugs:
         canonical = slug
         display_name = slug
         stars = 0
-        if resolve and slug not in by_source:
+        if resolve:
             if api_used < api_budget:
                 info = _normalize_resolve(resolve_fn(slug))
                 api_used += 1
@@ -398,7 +406,8 @@ def extract_and_rank_clip_body_repos(
                     display_name = info["full_name"]
                     stars = info.get("stars", 0)
                 elif info["status"] == "not_found":
-                    not_found_slugs.add(slug)
+                    if not _match_existing(slug, by_source, by_slug):
+                        not_found_slugs.add(slug)
                 else:
                     unresolved_slugs.add(slug)
             else:
@@ -508,7 +517,7 @@ def extract_and_rank_clip_body_repos(
                 if any(c not in existing_canons and c not in emitted_canons for c in canon_repos):
                     deferred_stamp_clips += 1
                     continue
-                if stamp_limit > 0 and stamped_clips >= stamp_limit:
+                if stamped_clips >= stamp_limit:
                     deferred_stamp_clips += 1
                     continue
                 try:
