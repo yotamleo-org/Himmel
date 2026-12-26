@@ -36,7 +36,6 @@ new_case() {
     STATE="$CASE/home/.himmel/state/nightly-machine-tests"
     FAR="$CASE/far"
     mkdir -p "$CASE/bin" "$CASE/farbin" "$CASE/home/.himmel/state" "$FAR/users" "$FAR/scratch" "$CASE/leases" "$CASE/src/scripts" || exit 1
-    echo station-id >"$CASE/station-id"
     echo machine-id >"$FAR/machine-id"
     local t
     for t in "$T1" "$T2"; do
@@ -53,7 +52,7 @@ shift
 [ ! -e "$case_dir/far/down" ] || { echo "google-pool: no machine of Google is left" >&2; exit 125; }
 run="$case_dir/far/run.$$"
 mkdir -p "$run" && cp -R "$payload/." "$run/" && cd "$run" || exit 90
-PATH="$case_dir/farbin:$PATH" NIGHTLY_FAR_ID_FILE="$case_dir/far/machine-id" TMPDIR="$case_dir/far/scratch" exec "$@"'
+PATH="$case_dir/farbin:$PATH" NIGHTLY_FAR_ID="$(cat "$case_dir/far/machine-id")" TMPDIR="$case_dir/far/scratch" exec "$@"'
     tool bin sender 'echo "$1" >>"$case_dir/sent"'
     tool farbin sudo 'while :; do case "${1:-}" in -n | -H) shift ;; -u) shift 2 ;; *) break ;; esac; done
 exec "$@"'
@@ -85,7 +84,7 @@ esac'
 
 run() {
     env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE" \
-        NIGHTLY_REPO="$CASE/repo" NIGHTLY_POOL="$CASE/bin/pool" NIGHTLY_MACHINE_ID_FILE="$CASE/station-id" \
+        NIGHTLY_REPO="$CASE/repo" NIGHTLY_POOL="$CASE/bin/pool" NIGHTLY_MACHINE_ID=station-id \
         NIGHTLY_CRONTAB="$CASE/bin/crontab" NIGHTLY_PRIMARY="$REPO" NIGHTLY_NOW="${NOW:-1000000}" \
         NIGHTLY_BOOT_SLEEP=0 GCLOUD="$CASE/bin/gcloud" CADENCE_ALERT_SEND_CMD="$CASE/bin/sender" \
         bash "$SCRIPT" "$@" >"$CASE/out" 2>&1

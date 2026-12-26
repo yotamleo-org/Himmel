@@ -79,7 +79,7 @@ mark="himmel nightly throwaway"
 here=$PWD
 miss() { echo "nightly-far: $*" >&2; exit 3; }
 
-mine=$(cat "${NIGHTLY_FAR_ID_FILE:-/etc/machine-id}" 2>/dev/null) || mine=""
+mine="${NIGHTLY_FAR_ID:-$(cat /etc/machine-id 2>/dev/null)}"
 [ -n "$mine" ] || miss "this machine has no id, so it cannot be told from the station"
 [ "$mine" != "$station" ] || miss "refused: the test machine is the computer that started the run"
 sudo -n true || miss "no sudo without a password"
@@ -200,7 +200,7 @@ cmd_run() {
     trap '[ -z "$SCRATCH" ] || rm -rf "$SCRATCH"; machine_down "$machine"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    station="$(head -n 1 "${NIGHTLY_MACHINE_ID_FILE:-/etc/machine-id}")" || station=""
+    station="${NIGHTLY_MACHINE_ID:-$(head -n 1 /etc/machine-id)}"
 
     if [ -z "$commit" ]; then
         echo "$WORKER: origin/main could not be fetched" >>"$log"

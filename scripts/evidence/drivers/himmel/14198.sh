@@ -32,13 +32,12 @@ cat >"$w/sender" <<'STUB'
 echo "$1" >>"$STUB_SENT"
 STUB
 chmod +x "$w/machine" "$w/sender"
-echo station >"$w/id"
 : >"$w/sent"
 
 bad=""
 run() {
     STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" NIGHTLY_REPO="$w/repo" NIGHTLY_POOL="$w/machine" \
-        NIGHTLY_MACHINE_ID_FILE="$w/id" NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
+        NIGHTLY_MACHINE_ID=station NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
         CADENCE_ALERT_SEND_CMD="$w/sender" bash "$script" "$@" >"$w/out" 2>&1
     rc=$?
 }
