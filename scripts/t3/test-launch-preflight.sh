@@ -258,6 +258,14 @@ bank_cache() {
     printf '{"capturedAt":"%s","limits":[{"usedPercent":%s,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" > "$T/bank.json"
 }
 bank_lines() { printf '%s\n' "$out" | grep -c 'BANK'; }
+USAGE_LOG="$T/usage.log"; export USAGE_LOG
+cat > "$T/usage-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "${CADENCE_USAGE_LANE-unset}" "${CADENCE_USAGE_MODEL-unset}" "${CADENCE_USAGE_WORKER-unset}" >> "$USAGE_LOG"
+echo "bank-preflight: noise" >&2
+[ "${USAGE_STUB:-}" = empty ] || echo "${USAGE_STUB:-PROCEED}"
+STUB
+LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$T/usage-stub.sh"; export LAUNCH_PREFLIGHT_USAGE_PREFLIGHT
 bb="$(brief bankbrief '> **Writes:** scripts/t3/x.sh')"
 bank_run() {
     CODEX_USAGE_CACHE="$T/bank.json" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" run bash "$PF" check "$bb" --repo "$T/repo" "$@"
@@ -317,6 +325,9 @@ has "--kind alone is enough to ask the table" "PREFLIGHT BANK reroute lane=opus"
 bank_run --instance claudeAgent_x --model sonnet --effort high
 check "a low bank does not touch a Claude launch" "$rc" 0
 check "a Claude launch prints no BANK line" "$(bank_lines)" 0
+USAGE_STUB=SKIPPED-BANK LAUNCH_PREFLIGHT_BANK_VALUE="$T/no-such-reader.mjs" bank_run --instance claudeAgent_x --model sonnet --effort high
+check "a spent Claude budget refuses when the Codex lane reader fails" "$rc" 1
+has "and names the Claude budget" "PREFLIGHT BANK defer lane=native" "$out"
 bank_run --model sonnet --effort high
 check "a launch with no instance is not a Codex launch" "$rc" 0
 check "a launch with no instance prints no BANK line" "$(bank_lines)" 0
@@ -392,12 +403,6 @@ check "an unreadable threshold does not block" "$rc" 0
 has "an unreadable threshold warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" "$out"
 check "an unreadable threshold prints one BANK line" "$(bank_lines)" 1
 
-cat > "$T/usage-stub.sh" <<'STUB'
-#!/usr/bin/env bash
-printf '%s|%s|%s\n' "${CADENCE_USAGE_LANE-unset}" "${CADENCE_USAGE_MODEL-unset}" "${CADENCE_USAGE_WORKER-unset}" >> "$USAGE_LOG"
-echo "bank-preflight: noise" >&2
-[ "${USAGE_STUB:-}" = empty ] || echo "${USAGE_STUB:-PROCEED}"
-STUB
 agy_run() {
     : > "$T/usage.log"
     USAGE_LOG="$T/usage.log" LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$T/usage-stub.sh" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" run bash "$PF" check "$bb" --repo "$T/repo" "$@"
@@ -428,7 +433,18 @@ USAGE_STUB=SKIPPED-BANK agy_run --instance antigravity_x
 check "an Antigravity launch with no model is not checked" "$rc" 0
 check "no model never calls usage-preflight" "$(cat "$T/usage.log")" ""
 USAGE_STUB=SKIPPED-BANK agy_run --model sonnet --effort high --instance claudeAgent_x
-check "a Claude launch never calls usage-preflight" "$(cat "$T/usage.log")" ""
+check "a spent Claude bank refuses" "$rc" 1
+has "a spent Claude bank defers" "PREFLIGHT BANK defer lane=native model=sonnet" "$out"
+check "the usage stub got the native lane, model and ticket" "$(cat "$T/usage.log")" "native|sonnet|ABC-1"
+USAGE_STUB=PROCEED agy_run --model sonnet --effort high --instance claudeAgent_x
+check "an open Claude bank passes" "$rc" 0
+USAGE_STUB=BANK-UNKNOWN agy_run --model sonnet --effort high --instance claudeAgent_x
+check "an unknown Claude bank does not block" "$rc" 0
+has "an unknown Claude bank warns" "claude bank verdict BANK-UNKNOWN" "$out"
+USAGE_STUB=SKIPPED-FLEET agy_run --model sonnet --effort high --instance claudeAgent_x
+check "a process fleet verdict does not block a T3 launch" "$rc" 0
+USAGE_STUB=SKIPPED-BANK agy_run --model sonnet --effort high
+check "a launch with no instance never reads the Claude bank" "$(cat "$T/usage.log")" ""
 
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2

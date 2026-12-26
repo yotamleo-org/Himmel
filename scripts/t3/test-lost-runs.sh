@@ -159,7 +159,7 @@ class World:
             for name in ("cut", "noted"):
                 if thread.get(name):
                     thread[name] -= seconds
-            for task in [*thread["tasks"].values(), *thread["lost"].values()]:
+            for task in [*thread["tasks"].values(), *thread["lost"].values(), *thread.get("held", {}).values()]:
                 for name in ("first", "gone"):
                     if name in task:
                         task[name] -= seconds
@@ -285,6 +285,160 @@ def _(w):
     check("it names the run, not the Monitor", (True, False), ("endless is still running since" in w.messages()[0], "watcher" in w.messages()[0]))
     w.turn("t", 2, "completed", start=0, end=0)
     check("a turn later the same run gives no second message", ("past-limit:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("person: the chief hears once")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.thread("leg")
+    w.thread("stray")
+    for tid in ("kid", "leg", "stray"):
+        w.turn(tid)
+        w.list(tid, {"taskId": "login", "awaited": True, "needsUserAction": True})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "leg"}]}))
+    options = ("--wake", "--bucket", str(bucket), "--chief-thread", "boss")
+    w.look(*options)
+    check("first it waits", ("person:wait", []), (w.verdicts().get("kid"), w.calls()))
+    w.later(100)
+    w.look(*options)
+    check("one look sends the chief one message", (["person:next-time", "person:next-time", "person:woken"], 1),
+          (sorted(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")), len(w.calls())))
+    w.look(*options)
+    w.look(*options)
+    check("a child's parent is told, and the chief about a manifest row and about a thread without a parent", ["boss", "boss", "boss"],
+          [call.split()[-2] for call in w.calls()])
+    check("each message names its own thread and the run", True,
+          all(any(f"thread {tid} waits for a person since" in m and "login" in m for m in w.messages()) for tid in ("kid", "leg", "stray")))
+    w.later(100)
+    w.look(*options)
+    check("the same wait is not told again", ("person:already-woken", 3), (w.verdicts().get("kid"), len(w.calls())))
+    w.turn("kid", 2, "completed", start=0, end=0)
+    w.list("kid")
+    w.look(*options)
+    check("once a person answered, nothing more", (None, 3), (w.verdicts().get("kid"), len(w.calls())))
+
+
+@case("person: a fork's origin is not its chief")
+def _(w):
+    for tid in ("origin", "boss"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("fork", parent="origin", relation="fork")
+    w.turn("fork")
+    w.list("fork", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake", "--chief-thread", "boss")
+    w.later(100)
+    w.look("--wake", "--chief-thread", "boss")
+    check("a fork's message goes to the chief option", ["boss"], [call.split()[-2] for call in w.calls()])
+
+
+@case("person: a sign-in that ended well")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    for tid in ("done", "answered"):
+        w.thread(tid, parent="boss")
+    w.turn("done", status="running")
+    w.turn("answered")
+    login = {"taskId": "login", "awaited": True, "needsUserAction": True}
+    w.list("done", login)
+    w.list("answered", login)
+    w.look("--wake")
+    w.turn("done", end=0)
+    w.list("done")
+    w.later(100)
+    w.look("--wake")
+    check("a run that ended by itself inside its turn gives no message", (None, 1), (w.verdicts().get("done"), len(w.calls())))
+    w.list("answered", {**login, "needsUserAction": False})
+    w.later(100)
+    w.look("--wake")
+    check("a listed run that no longer waits is not told a second time", (None, 1), (w.verdicts().get("answered"), len(w.calls())))
+
+
+@case("person: a sign-in whose run got lost")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.turn("kid", status="running")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    w.turn("kid", end=0)
+    w.list("kid", session="stopped")
+    w.look("--wake")
+    w.later(100)
+    w.look("--wake")
+    check("the chief is told, with the run's own name", (1, True), (len(w.calls()), any("background run login," in m for m in w.messages())))
+
+
+@case("person: the chief settled while another message is sent")
+def _(w):
+    for tid in ("boss", "parent", "other"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("early", parent="other")
+    w.thread("kid", parent="parent")
+    for tid in ("early", "kid"):
+        w.turn(tid)
+        w.list(tid, {"taskId": "login", "awaited": True, "needsUserAction": True})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "kid"}]}))
+    options = ("--wake", "--bucket", str(bucket), "--chief-thread", "boss")
+    w.look(*options)
+    w.later(100)
+    settle = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.settledOverride', 'settled') WHERE thread_id = 'parent'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{settle}\"\n")
+    w.look(*options)
+    check("a row whose chief changed is not sent", ("person:changed", 1), (w.verdicts().get("kid"), len(w.calls())))
+
+
+@case("person: a parent with a malformed id")
+def _(w):
+    w.thread("-bad")
+    w.turn("-bad")
+    w.thread("kid", parent="-bad")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    check("it stops the look and nothing is sent", (3, []), (w.rc, w.calls()))
+
+
+@case("person: a chief that waits, and an approval")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.question("boss", kind="user_input")
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.thread("asks", parent="boss")
+    w.turn("asks")
+    w.question("asks", kind="approval_request")
+    w.look("--wake")
+    w.later(100)
+    w.look("--wake")
+    check("a chief with an open question gets nothing yet", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
+    check("an approval alone gives no person row", None, w.verdicts().get("asks"))
+
+
+@case("person: a chief whose own sign-in run is gone")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.list("boss", {"taskId": "own-login", "awaited": True, "needsUserAction": True})
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    w.list("boss")
+    w.later(100)
+    w.look("--wake")
+    check("the chief is still held, as it is for every other kind of message", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
 
 
 @case("no loss")
@@ -763,6 +917,27 @@ def _(w):
     check("a second look at the same time stops", (3, "", []), (w.rc, w.out, w.calls()))
     holder.communicate()
     check("and goes on once the first has ended", "cut-off:woken", w.look("--wake"))
+
+
+@case("the record has a limit")
+def _(w):
+    w.lost()
+    w.look("--wake")
+    path = w.record() / "ledger.jsonl"
+    sent = path.read_text()
+    old = json.dumps({"at": ago(9), "state": "sent", "keys": ["old"]}) + "\n"
+    path.write_text(old * 4001 + sent)
+    check("the newest message is still remembered", ("lost-run:already-woken", 1), (w.look("--wake"), len(w.calls())))
+    check("and the record is cut", 2000, len(path.read_text().splitlines()))
+    claim = json.dumps({"at": ago(9), "state": "claimed", "keys": ["unsure"]}) + "\n"
+    path.write_text(claim + old * 4001 + sent)
+    w.look("--wake")
+    check("a send of unknown end is still remembered after the cut", 1, path.read_text().count("unsure"))
+    check("and the open claim is kept beside the newest lines", 2001, len(path.read_text().splitlines()))
+    damaged = "{\n" + old * 4001 + sent
+    path.write_text(damaged)
+    w.look("--wake")
+    check("a damaged line stops the look before the record is cut", (3, True), (w.rc, path.read_text() == damaged))
 
 
 @case("arguments")

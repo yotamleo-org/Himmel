@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
-# Test harness for cr-tune.sh
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -103,5 +102,48 @@ check "--window abc rc=2" "$rc_window_abc" "2"
 CR_LEDGER="$tmp/ledger.jsonl" bash "$SCRIPT" --min-cite -1 >/dev/null 2>&1
 rc_mincite_neg=$?
 check "--min-cite -1 rc=2" "$rc_mincite_neg" "2"
+
+if command -v zstd >/dev/null 2>&1; then
+  arch_dir="$tmp/arch-tune"; mkdir -p "$arch_dir"
+  arch_l="$arch_dir/cr-critic-scores.jsonl"
+  arch_dup='{"kind":"finding","ts":"2026-12-01T10:00:00Z","branch":"ba","head":"aaaa999","model":"archTune","finding_id":"at-1","severity":"crit","file":"scripts/test-a.sh","line":1,"verdict":"disproved"}'
+  {
+    printf '%s\n' "$arch_dup"
+    printf '{"kind":"finding","ts":"2026-12-01T10:01:00Z","branch":"ba","head":"aaaa999","model":"archTune","finding_id":"at-2","severity":"crit","file":"scripts/test-b.sh","line":2,"verdict":"disproved"}\n'
+    printf '{"kind":"finding","ts":"2026-12-01T10:02:00Z","branch":"ba","head":"aaaa999","model":"archTune","finding_id":"at-3","severity":"crit","file":"scripts/test-c.sh","line":3,"verdict":"disproved"}\n'
+  } | zstd -cq > "$arch_dir/cr-critic-scores.2026-12-10.jsonl.zst"
+  {
+    printf '%s\n' "$arch_dup"
+    printf '{"kind":"finding","ts":"2026-12-12T10:00:00Z","branch":"bl","head":"bbbb999","model":"liveTune","finding_id":"lt-1","severity":"imp","file":"scripts/x.sh","line":5,"verdict":"agreed"}\n'
+  } > "$arch_l"
+  out_arch="$(CR_LEDGER="$arch_l" bash "$SCRIPT" 2>&1)"
+  contains "archive: archTune n=3 disproved=3 (deduped)" "$out_arch" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  contains "archive: liveTune n=1 agreed=1" "$out_arch" "liveTune: n=1 agreed=1 (100%)"
+  contains "archive: archTune calibration flag" "$out_arch" "archTune crit: 3/3 disproved (100%)"
+  rm -f "$arch_l"
+  out_arch_only="$(CR_LEDGER="$arch_l" bash "$SCRIPT" 2>&1)"
+  contains "archive-only: archTune still mined when live file is absent" "$out_arch_only" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  mkdir -p "$tmp/sym-real/sub/dir" "$tmp/sym-real/sub/store"
+  cp "$arch_dir/cr-critic-scores.2026-12-10.jsonl.zst" "$tmp/sym-real/sub/store/"
+  ln -s "$tmp/sym-real/sub/dir" "$tmp/sym-dir-link"
+  ln -s "sym-dir-link/../store/cr-critic-scores.jsonl" "$tmp/hop1.jsonl"
+  out_sym="$(CR_LEDGER="$tmp/hop1.jsonl" bash "$SCRIPT" 2>&1)"
+  contains "archive: dangling symlink traversing symlinked dir before .. resolves sibling archives" "$out_sym" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$tmp/no-list-dir"
+    chmod 000 "$tmp/no-list-dir"
+    CR_LEDGER="$tmp/no-list-dir/cr-critic-scores.jsonl" bash "$SCRIPT" >/dev/null 2>&1; perm_rc=$?
+    chmod 755 "$tmp/no-list-dir"
+    check "archive: unreadable ledger directory fails closed with exit 2" "$perm_rc" "2"
+  fi
+  mkdir -p "$tmp/empty-arch"
+  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"; zrc=$?
+  check "archive: empty .jsonl.zst fixture created cleanly" "$zrc" "0"
+  CR_LEDGER="$tmp/empty-arch/cr-critic-scores.jsonl" bash "$SCRIPT" >/dev/null 2>&1
+  check "archive: empty .jsonl.zst fails closed with exit 2" "$?" "2"
+  printf 'bad-zstd' > "$arch_dir/cr-critic-scores.2026-12-11.jsonl.zst"
+  CR_LEDGER="$arch_l" bash "$SCRIPT" >/dev/null 2>&1
+  check "archive: corrupt .jsonl.zst fails closed with exit 2" "$?" "2"
+fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
