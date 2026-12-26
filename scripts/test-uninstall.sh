@@ -1536,6 +1536,10 @@ assert_has 'U4 first failure is hooks' 'Halted at: [5/8]' "$out"
 cmp -s "$HIMMEL_USER_SETTINGS" "$TMP/u-settings-before"; same=$?
 assert_rc 'U4 settings byte-identical' 0 "$same"
 assert_not_has 'U4 no marketplace removals' 'plugin marketplace remove' "$calls"
+u_run --keep-backups
+printed=$(grep -E '^ +HIMMEL_UNINSTALL_REAL_HOME=1 bash ' <<<"$out")
+assert_rc 'U4kb the halt prints both re-run commands' 2 "$(grep -c . <<<"$printed")"
+assert_rc 'U4kb both re-run commands keep --keep-backups' 2 "$(grep -c -- ' --keep-backups' <<<"$printed")"
 
 u_fixture u4b
 U_CHECKOUT="$U_REPO"
