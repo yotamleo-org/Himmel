@@ -3406,4 +3406,109 @@ if pj_new 53; then
   rm -rf "$pj"
 fi
 
+echo "== Case 55: a stopped run leaves no suite behind =="
+if [ -r "/proc/$$/winpid" ]; then
+  echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
+else
+st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
+st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
+st_case() {
+  local _jobs="$1" _sig="$2" _want="$3" _child="$4" _rc=not-ready _pid _run _f _foreign _live=""
+  pj_new "55 $_jobs/$_sig" || return
+  cat > "$pj/tree/scripts/t/test-long.sh" <<SHEOF
+#!/usr/bin/env bash
+echo \$\$ > "$pj/pid.test"
+sleep 600 & echo \$! > "$pj/pid.group"
+if [ "$_child" = own ]; then set -m; sleep 600 & echo \$! > "$pj/pid.own"; set +m; fi
+if [ "$_child" = stubborn ]; then
+  bash -c 'trap "" TERM; echo \$\$ > "\$0"; exec sleep 600' "$pj/pid.stubborn" &
+  while [ ! -s "$pj/pid.stubborn" ]; do sleep 0.1; done
+fi
+: > "$pj/ready"
+wait
+SHEOF
+  bash -c 'exec -a "$0" sleep 600' "$pj/tree/scripts/t/test-long.sh" &
+  _foreign=$!
+  set -m
+  # shellcheck disable=SC2016  # expands in the runner's own shell
+  pj_run SUITE_JOBS="$_jobs" SUITE_TIMEOUT="$st_cap" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
+  _pid=$!
+  set +m
+  if st_wait '[ -e "$pj/ready" ]'; then
+    _run=$(cat "$pj/runner.pid")
+    if [ "$_sig" = none ]; then
+      kill "$(cat "$pj/pid.group")" 2>/dev/null
+    else
+      kill -s "$_sig" "$_run" 2>/dev/null
+      [ "$_child" != stubborn ] || { sleep 0.5; kill -s "$_sig" "$_run" 2>/dev/null; }
+    fi
+    st_wait '! st_alive "$_run"' || kill -KILL "$_run" 2>/dev/null
+    wait "$_pid" 2>/dev/null; _rc=$?
+    st_wait 'st_gone' || for _f in "$pj"/pid.*; do
+      ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
+    done
+  else
+    [ ! -s "$pj/runner.pid" ] || kill -TERM "$(cat "$pj/runner.pid")" 2>/dev/null
+    st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
+    wait "$_pid" 2>/dev/null
+  fi
+  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
+    && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
+    pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
+  else
+    fail "55: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
+  fi
+  for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
+  kill -KILL "$_foreign" 2>/dev/null
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  rm -rf "$pj"
+}
+st_cap=$((100000 + $$))
+st_int=130
+# shellcheck disable=SC2016  # expands in the runner's bash
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129
+st_case 1 TERM 143 own
+st_case 1 INT "$st_int" own
+st_case 1 HUP 129 own
+st_case 1 none 0 group
+st_case 1 TERM 143 stubborn
+st_case 2 TERM 143 group
+st_reuse=$(
+  # shellcheck source=../lib/proc-tree.sh
+  # shellcheck disable=SC1091
+  . "$RST_FIXTURE_DIR/../lib/proc-tree.sh"
+  eval "$(sed -n '/^_suite_ours() {/,/^trap /{/^trap /!p;}' "$RUNNER")"
+  set -m
+  sleep 600 & _p=$!
+  set +m
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an earlier process' watch_pid=$_p watch_ident='posix:an earlier process'
+  _suite_stop
+  st_alive "$_p" && printf 'kept '
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_ident=$(proc_tree_process_identity "$_p") watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$_p"' && printf 'stopped'
+  kill "$_p" 2>/dev/null
+  _f=$(mktemp "$SUITE_LOCK_SANDBOX/orphan.XXXXXX") || exit 1
+  set -m
+  bash -c 'sleep 600 >/dev/null 2>&1 & echo $! > "$0"' "$_f" & _p=$!
+  set +m
+  wait "$_p"
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an exited suite' watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$(cat "$_f")"' && printf ' orphan'
+  kill "$(cat "$_f")" 2>/dev/null
+  rm -f "$_f"
+)
+if [ "$st_reuse" = 'kept stopped orphan' ]; then
+  pass "55: a reused number is left alone, the recorded process and an exited suite's child are stopped"
+else
+  fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
+fi
+fi
+
 rst_tally
