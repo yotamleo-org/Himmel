@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -29,6 +30,7 @@ var (
 	lastRef     = regexp.MustCompile(`(?s)^.*(?:\$\{[^}]*\}|\$` + varName + `|\))`)
 	bareVar     = regexp.MustCompile(`^\$\{?(` + varName + `)\}?$`)
 	sourceCmd   = js(`(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until))\s*(?:\.|source)\s+`)
+	ruleStart   = js(`(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:\.|source)\s+$`)
 	sourceAny   = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)\s+`)
 	assign      = js(`(?:^|[` + jsWS + ` ;&|{(])(?:local\s+|export\s+|readonly\s+)?(` + varName + `)=`)
 	simpleRef   = regexp.MustCompile(`^\$(?:(` + varName + `)|\{(` + varName + `)(?:\[[0-9@*]+\])?(:?-(?:\$0|\$\{0\})?|%/\*)?\})$`)
@@ -41,7 +43,10 @@ var (
 	cdAbsolute  = js(`\bcd\s+(?:-P\s+)?["']?[/.~]`)
 	cdWord      = regexp.MustCompile(`\bcd\b`)
 	dirnameOrCd = regexp.MustCompile(`dirname|\bcd\b`)
+	leadingName = regexp.MustCompile(`^[A-Za-z0-9_./~+-]*`)
 )
+
+var noStatements = []string{"else", "end", "elif", "then", "as", "and", "or"}
 
 var selfDirRefs = map[string]bool{"BASH_SOURCE": true, "CLAUDE_PROJECT_DIR": true}
 
@@ -132,6 +137,7 @@ func within(base, dir string) bool {
 }
 
 type closureScan struct {
+	isFile  func(string) bool
 	fileDir string
 	root    string
 	assigns map[string][]string
@@ -277,7 +283,7 @@ func (s *closureScan) resolveSourceArg(arg string) (hits []string, bad bool) {
 			continue
 		}
 		for _, b := range bases {
-			if c := resolvePath(b, tail); isFile(c) && !seen[c] {
+			if c := resolvePath(b, tail); s.isFile(c) && !seen[c] {
 				seen[c] = true
 				hits = append(hits, c)
 			}
@@ -289,6 +295,19 @@ func (s *closureScan) resolveSourceArg(arg string) (hits []string, bad bool) {
 type Closure struct {
 	Libs       []string
 	Unresolved []string
+	// Further holds the statements the program leaves unresolved on top of
+	// today's runner, so that Unresolved stays comparable with it.
+	Further []string
+}
+
+// undecided gives the first statement the program does not resolve.
+func (c Closure) undecided() (string, bool) {
+	for _, lines := range [][]string{c.Unresolved, c.Further} {
+		if len(lines) > 0 {
+			return lines[0], true
+		}
+	}
+	return "", false
 }
 
 func SourcedClosure(file, root string) (Closure, error) {
@@ -296,20 +315,77 @@ func SourcedClosure(file, root string) (Closure, error) {
 	if err != nil {
 		return Closure{}, err
 	}
-	return sourcedClosure(raw, file, root), nil
+	return sourcedClosure(raw, file, root, isFile), nil
 }
 
 // sourcedClosure scans raw, the verified bytes of file, so that what is
 // scanned is what was checked.
-func sourcedClosure(raw []byte, file, root string) Closure {
+func sourcedClosure(raw []byte, file, root string, isFile func(string) bool) Closure {
+	return scanSources(raw, file, root, isFile, false)
+}
+
+// The scan looks at one line at a time, so no expression matches across a line
+// break. Each of the three below is false only for a line on which its
+// expression can't match; it looks at the whole line.
+
+// commentLine has a literal #.
+func mayBeComment(line string) bool {
+	return strings.Contains(line, "#")
+}
+
+// assign has a varName and then a literal =, so a letter, a digit or _ stands before a =.
+func mayAssign(line string) bool {
+	for i := 1; i < len(line); i++ {
+		if c := line[i-1]; line[i] == '=' && (c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z') {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceCmd and sourceAny both have (?:\.|source)\s+, so white space stands after a dot or after "source".
+func maySource(line string) bool {
+	for _, word := range []string{".", "source"} {
+		for rest := line; ; {
+			_, after, found := strings.Cut(rest, word)
+			if !found {
+				break
+			}
+			if r, _ := utf8.DecodeRuneInString(after); jsSpace(r) {
+				return true
+			}
+			rest = after
+		}
+	}
+	return false
+}
+
+// isStatement says whether the word after "." or "source" can name a file: its
+// leading run of name characters holds a letter, a digit or _, and is no word
+// of the shell's or of a sentence.
+func isStatement(word string) bool {
+	lead := leadingName.FindString(word)
+	return strings.ContainsFunc(lead, isNameRune) && !slices.Contains(noStatements, lead)
+}
+
+func isNameRune(r rune) bool {
+	return r == '_' || '0' <= r && r <= '9' || 'A' <= r && r <= 'Z' || 'a' <= r && r <= 'z'
+}
+
+// scanSources with every asks each expression about every line. Only a test
+// does that, to compare.
+func scanSources(raw []byte, file, root string, isFile func(string) bool, every bool) Closure {
 	var lines []string
 	for l := range strings.SplitSeq(string(raw), "\n") {
-		if !commentLine.MatchString(l) {
+		if !(every || mayBeComment(l)) || !commentLine.MatchString(l) {
 			lines = append(lines, l)
 		}
 	}
-	s := &closureScan{fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
+	s := &closureScan{isFile: isFile, fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
 	for _, l := range lines {
+		if !every && !mayAssign(l) {
+			continue
+		}
 		for _, m := range assign.FindAllStringSubmatchIndex(l, -1) {
 			if v, ok := assignValue(l, m[1]); ok {
 				name := l[m[2]:m[3]]
@@ -328,21 +404,37 @@ func sourcedClosure(raw []byte, file, root string) Closure {
 		}
 	}
 	for _, l := range lines {
+		if !every && !maySource(l) {
+			continue
+		}
 		for _, m := range sourceCmd.FindAllStringIndex(l, -1) {
 			if !followedByWord(l, m[1]) {
 				continue
 			}
 			arg := firstShellWord(l[m[1]:])
 			word := unquoteWord(arg)
-			if !strings.Contains(word, "$") && !strings.HasSuffix(word, ".sh") {
+			// The rule for a statement, built from D2 of the page at sum
+			// 75200aab9d6b9d812e34753faa2135a4b7dc9571ffc8a2a6e5d59019eaf26f3f.
+			// (1) "." or "source" counts where a command can begin: at the line
+			// start, after ; & | { ( !, or after a shell keyword and white space.
+			// (2) A word with $, or an absolute one ending in .sh, is resolved; a
+			// relative one ending in .sh without $ is always unresolved.
+			// (3) Any other word is unresolved, unless it is no statement and no
+			// file of that name lies beside the check or in the project root.
+			variable := strings.Contains(word, "$")
+			if !variable && !strings.HasSuffix(word, ".sh") {
 				if isFile(resolvePath(s.fileDir, word)) || isFile(resolvePath(root, word)) {
 					out.Unresolved = append(out.Unresolved, jsTrim(l))
+				} else if isStatement(word) && ruleStart.MatchString(l[:m[1]]) {
+					out.Further = append(out.Further, jsTrim(l))
 				}
 				continue
 			}
 			hits, bad := s.resolveSourceArg(arg)
 			if bad || len(hits) == 0 {
 				out.Unresolved = append(out.Unresolved, jsTrim(l))
+			} else if !variable && !filepath.IsAbs(word) && ruleStart.MatchString(l[:m[1]]) {
+				out.Further = append(out.Further, jsTrim(l))
 			}
 			add(hits)
 		}

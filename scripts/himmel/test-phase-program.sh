@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-phase-program.sh - `on` places only the file whose digest was named, `off` removes it, and the wrapper follows both.
+# Promise: an unchecked or half-copied file would become the program, or `off` would not bring today's command back.
+# Platform guard: Linux/macOS bash 3.2+ (sha256sum or shasum) and jq. Every run has a temporary HOME.
+set -uo pipefail
+unset HIMMEL_HOOK_INTEGRITY_DIR
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"; mkdir -p "$HOME"
+fails=0; passes=0
+pass()  { echo "ok - $1"; passes=$((passes+1)); }
+flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
+sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
+
+co="$tmp/checkout"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
+mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib" "$co/scripts/lib"
+cp "$HERE/../lib/resolve-node.sh" "$co/scripts/lib/"
+cp "$HERE/phase-program.sh" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
+CMD="$co/scripts/himmel/phase-program.sh"
+BIN="$HOME/.himmel/phase/himmel"
+RECORD="$HOME/.himmel/phase/placed"
+built="$tmp/built"
+cat > "$built" <<'BUILT'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" != --report ] || printf 'ran a.sh\nallow\n' > "$2"; shift; done
+BUILT
+export CLAUDE_PROJECT_DIR="$tmp/proj"; mkdir -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+printf 'a.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/shell-chain.checks"
+digest=$(sha_of "$built")
+cmd() { bash -p "$CMD" "$@" > /dev/null 2>&1; rc=$?; }
+place_state() { if [ -e "$BIN" ]; then echo placed; else echo absent; fi; }
+today_runs() { printf '{}' | bash -p "$HERE/phase-entry.sh" PostToolUse shell-chain 9 'echo today' 2>&1; }
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+write_pin() { printf '%s\n' "PHASE_PIN_PROGRAM=$1" "PHASE_PIN_WRAPPER=$zeros" "PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
+
+check "no pin file: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: no pin file in this checkout; nothing changed
+rc=1"
+check "no pin file: nothing placed" "$(place_state)" "absent"
+printf '%s\n' "PHASE_PIN_WRAPPER=$zeros" > "$PIN"
+check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+rc=1"
+write_pin "$zeros"
+
+cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
+check "wrong digest: refused" "$rc" "1"
+check "wrong digest: nothing placed" "$(place_state)" "absent"
+check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+write_pin "$digest"
+
+mkdir -p "$tmp/failing"; printf '#!/bin/sh\nexit 1\n' > "$tmp/failing/sha256sum"; chmod 755 "$tmp/failing/sha256sum"
+PATH="$tmp/failing:$PATH" bash -p "$CMD" on "$built" "" > /dev/null 2>&1; rc=$?
+check "empty digest with a failing checksum tool: usage" "$rc" "2"
+check "empty digest: nothing placed" "$(place_state)" "absent"
+
+mkdir -p "$BIN"
+cmd on "$built" "$digest"
+check "a directory at the fixed place: refused" "$rc" "1"
+rmdir "$BIN"
+
+mkdir -p "$RECORD"
+cmd on "$built" "$digest"
+check "a directory where the record goes: refused" "$rc" "1"
+check "a directory where the record goes: nothing placed" "$(place_state)" "absent"
+rmdir "$RECORD"
+
+cmd on "$tmp/no-such-file" "$digest"
+check "missing built file: refused" "$rc" "1"
+
+cmd on "$built" "$digest"
+check "on: exit 0" "$rc" "0"
+check "on: the file stands at the fixed place" "$(sha_of "$BIN")" "$digest"
+check "on: it can be run" "$([ -x "$BIN" ] && echo yes || echo no)" "yes"
+check "on: the record holds the digest" "$(grep -c "^sha256=$digest\$" "$RECORD")" "1"
+check "on: the record holds the size" "$(grep -c "^size=$(wc -c < "$BIN" | tr -d ' ')\$" "$RECORD")" "1"
+check "on: the record holds the time" "$(grep -cE '^mtime=[0-9]+$' "$RECORD")" "1"
+check "after on: the wrapper uses the program" "$(today_runs)" ""
+mkdir -p "$HOME/.himmel/log"
+printf 'entry=group-a\nentry=group-a\nentry=group-a\n' > "$HOME/.himmel/log/answered.log"
+printf 'time=t entry=group-a event=Stop cause=time status=137 session=s\ntime=t entry=group-b event=Stop cause=status status=44 session=s\n' > "$HOME/.himmel/log/fallback.log"
+check "count: calls through Go and fallbacks by cause, per entry" "$(bash -p "$CMD" count)" "group-a: 3 through Go, 1 fallbacks (time 1)
+group-b: 0 through Go, 1 fallbacks (status 1)"
+printf 'time=t entry=shell-chain event=PreToolUse cause=pin status=- session=s\n' > "$HOME/.himmel/log/fallback.log"
+check "count: sessions behind the pin stand apart from fallbacks" "$(bash -p "$CMD" count | grep '^shell-chain')" "shell-chain: 0 through Go, 0 fallbacks, 1 sessions behind the pin"
+rm -f "$HOME/.himmel/log/answered.log"
+bash -p "$CMD" count > /dev/null 2>&1; rc=$?
+check "count with one of the two logs: exit 0" "$rc" "0"
+rm -f "$HOME/.himmel/log/fallback.log"
+check "count with no calls" "$(bash -p "$CMD" count)" "no calls yet"
+
+printf 'other\n' > "$tmp/other"
+cmd on "$tmp/other" "$digest"
+check "a later wrong file: refused" "$rc" "1"
+check "a later wrong file: the placed one stays" "$(sha_of "$BIN")" "$digest"
+
+printf '#!/bin/sh\nexit 0\n' > "$tmp/second"
+mkdir -p "$tmp/slow-mv"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
+    "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
+chmod 755 "$tmp/slow-mv/mv"
+printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
+check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
+check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
+
+check "state: the placed file agrees with its record" "$(bash -p "$CMD" state | head -n 1)" "program: $digest"
+printf '\n' >> "$BIN"
+check "state: a changed placed file is named" "$(bash -p "$CMD" state | head -n 1)" "program: $digest (the placed file differs from this record)"
+
+cmd off
+check "off: exit 0" "$rc" "0"
+check "off: the file is gone" "$(place_state)" "absent"
+check "off: the record is gone" "$([ -e "$RECORD" ] && echo yes || echo no)" "no"
+check "after off: today's command runs" "$(today_runs)" "today"
+cmd off
+check "off twice: exit 0" "$rc" "0"
+
+mkdir -p "$tmp/off-between"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) bash -p "%s" off > /dev/null 2>&1 ;; esac\n' "$(command -v mv)" "$CMD" > "$tmp/off-between/mv"
+chmod 755 "$tmp/off-between/mv"
+check "off in the middle of on: on says that it is off" "$(PATH="$tmp/off-between:$PATH" bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$? $(place_state)")" "phase program: it was switched off meanwhile, so it is off
+rc=1 absent"
+cmd off
+
+write_pin "$zeros"
+cmd on "$built" "$digest"
+check "the pin file names another program: refused" "$rc" "1"
+check "the pin file names another program: nothing placed" "$(place_state)" "absent"
+write_pin "$digest"
+cmd on "$built" "$digest"
+check "the pin file names this program: placed" "$rc" "0"
+printf 'a.sh\n' > "$co/scripts/himmel/phase/shell-chain.checks"
+mkdir -p "$HOME/.claude/himmel/hook-integrity"
+printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$HOME/.claude/himmel/hook-integrity/s-1.json"
+check "a pin file lets the wrapper start the program before a call" \
+    "$(printf '{"session_id":"s-1"}' | CLAUDE_PROJECT_DIR="$co" bash -p "$co/scripts/himmel/phase-entry.sh" PreToolUse shell-chain 180 'echo today' 2>&1)" ""
+cmd off
+
+cmd
+check "no verb: usage" "$rc" "2"
+cmd on "$built"
+check "on without a digest: usage" "$rc" "2"
+
+mkdir -p "$tmp/cwd" "$tmp/no-mktemp" "$tmp/no-cp"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/no-mktemp/mktemp"
+chmod 755 "$tmp/no-mktemp/mktemp"
+: > "$tmp/cwd/.placed"; : > "$tmp/cwd/.live"
+write_pin "$digest"
+( cd "$tmp/cwd" && PATH="$tmp/no-mktemp:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1 ); rc=$?
+check "no new file can be made: refused" "$rc" "1"
+check "no new file can be made: the caller's folder is left alone" "$(find "$tmp/cwd" -type f | wc -l | tr -d ' ')" "2"
+check "no new file can be made: the lock is gone" "$([ -d "$HOME/.himmel/phase/.lock" ] && echo held || echo free)" "free"
+
+cmd on "$built" "$digest"
+printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+printf 'PreToolUse one x y z\n' > "$tmp/list"
+cat > "$tmp/no-cp/cp" <<NOCP
+#!/bin/sh
+case "\$*" in *"$tmp/list"*) exit 1 ;; esac
+exec "$(command -v cp)" "\$@"
+NOCP
+chmod 755 "$tmp/no-cp/cp"
+PATH="$tmp/no-cp:$PATH" bash -p "$CMD" on "$tmp/second" "$(sha_of "$tmp/second")" "$tmp/list" > /dev/null 2>&1; rc=$?
+check "the live list cannot be copied: refused" "$rc" "1"
+check "the live list cannot be copied: the placed program stays" "$(sha_of "$BIN")" "$digest"
+check "the live list cannot be copied: its record stays" "$(sed -n 's/^sha256=//p' "$RECORD")" "$digest"
+cmd off
+
+echo "passes=$passes fails=$fails"
+[ "$fails" -eq 0 ]

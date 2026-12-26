@@ -1,21 +1,81 @@
 #!/usr/bin/env bash
-# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, and its registry loader and schema refuse a guard of an unknown tier.
-# verify: feature
-# mutate: core/internal/dispatch/schema/registry.json::"tier":{"enum":["hard","workflow"]},
+# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. A session cannot write into the program's folder or switch the program off. Reading the folder, the state command and a test's own home go through.
+# verify: fix
+# mutate: scripts/hooks/block-himmel-config-writes.sh::phase_home_made_up "$made" ||
 # billed-exempt: local Go tests with the standard library only
-# not-shown: the dispatcher, telemetry and other platforms, which run in Core CI. Requires Go from core/go.mod, Node and Git. (https://github.com/yotamleo-org/Himmel)
+# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
-for tool in go node git; do
+for tool in go node git jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
-sandbox=$(mktemp -d "${TMPDIR:-.}/core-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
-trap 'rm -rf "$sandbox"' EXIT
+w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+bad=""
 
+run() {
+    local suite=$1 prefix=$2 row rc
+    shift 2
+    [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
+    TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
+    rc=$?
+    for row in "$@"; do
+        if grep -qxF "$prefix$row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
+    done
+    echo "== $suite exit $rc"
+    [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
+}
+
+echo "== the generated table, and nothing outside the list"
+run scripts/himmel/test-go-phase.sh "ok   " \
+    "without the wrappers the table is today's byte for byte" \
+    "the listed entries are wrapped" \
+    "the wirer reads the wrapped table as today's" \
+    "each listed index holds today's entry, and nothing else changed" \
+    "a change outside the list is named"
+
+echo "== the chain before a shell command"
+chain=(
+    "the new command carries today's chain word for word, with its time limit"
+    "the index holds every check of the chain, in today's order"
+    "wrapper file missing: refused, with the file and the restoring command in one line"
+    "wrapper killed by a signal: refused"
+)
+if [ "$(uname -s)" = Linux ]; then
+    chain+=("no bash on the path: refused")
+else
+    echo "   left out: no bash on the path: refused (the suite runs it on Linux only)"
+fi
+if [ "$(id -u)" = 0 ]; then
+    echo "   left out: wrapper not readable: refused (root reads any file)"
+else
+    chain+=("wrapper not readable: refused")
+fi
+run scripts/himmel/test-go-chain.sh "ok   " "${chain[@]}"
+
+echo "== a fault runs today's command, a clean answer does not"
+run scripts/himmel/test-phase-entry.sh "ok - " \
+    "no program file: today's command ran once" \
+    "fault killed: today's command ran once" \
+    "fault hang: today's command ran once" \
+    "fault half: today's command ran once" \
+    "clean allow, no output: today's command did not run" \
+    "fault one_check_short: today's command ran once" \
+    "PreToolUse clean refusal: exit 2" \
+    "time over: the log says so"
+
+echo "== the program's on and off command"
+run scripts/himmel/test-phase-program.sh ""
+
+[ -z "$bad" ] || fail "$bad"
+
+echo "== the Go core"
+sandbox="$w/core-ev"
+mkdir "$sandbox" || fail "no sandbox"
 cp -R core scripts "$sandbox/" || fail "cannot copy core and scripts"
 git -C "$sandbox" init -q || fail "git init"
 git -C "$sandbox" add core scripts || fail "git add"
@@ -34,7 +94,7 @@ gotests() {
     echo "passed: $# tests, ${pkg##*/}"
 }
 
-gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode
+gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
 
 (cd "$sandbox/core/internal/dispatch" && node -e '
@@ -46,5 +106,28 @@ if (JSON.stringify([...(item.properties.tier?.enum ?? [])].sort()) !== JSON.stri
 if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
+
+echo "== a session cannot place, change or switch the program"
+sandbox=$(cd "$sandbox" && pwd -P) || fail "no sandbox path"
+made="$sandbox/home"
+dot=.
+phase="$made/${dot}himmel/phase"
+mkdir -p "$phase" "$sandbox/own" || fail "no made-up home"
+guard() {
+    local want=$1 label=$2 payload=$3 rc
+    printf '%s' "$payload" | HOME="$made" bash scripts/hooks/block-himmel-config-writes.sh >/dev/null 2>&1
+    rc=$?
+    echo "   $label: exit $rc"
+    [ "$rc" = "$want" ] || fail "$label: exit $rc, not $want"
+}
+shell_call() { jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
+prog=scripts/himmel/phase-program.sh
+guard 2 "Write into the folder" "$(jq -nc --arg p "$phase/himmel" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+guard 2 "redirect into the folder" "$(shell_call "echo x > $phase/live")"
+guard 2 "copy into the folder" "$(shell_call "cp built $phase/himmel")"
+guard 2 "off on the real home" "$(shell_call "bash $prog off")"
+guard 0 "read the record" "$(shell_call "cat $phase/placed")"
+guard 0 "state" "$(shell_call "bash $prog state")"
+guard 0 "on in a test's own home" "$(shell_call "HOME=$sandbox/own bash $prog on built 0000")"
 
 echo "EVIDENCE-CLAIM holds"
