@@ -102,6 +102,7 @@ for (const scheme of ["light", "dark"] as const) {
     for (const id of PAGES) {
       await show(page, id);
       if (id === "health") await page.locator("#trends .nodata a").waitFor();
+      if (id === "board") for (const s of [".fields input[type=search]", "select.rm-theme"]) await page.locator(s).first().waitFor();
       await shot(page, `tokens-${id}-${scheme}`);
       if (process.env.E2E_BREAK === "colour") await plant(page);
       for (const o of await offTokens(page)) bad.push(`${id}: ${o}`);
