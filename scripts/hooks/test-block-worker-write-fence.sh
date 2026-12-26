@@ -25,9 +25,9 @@ git -C "$ANCHOR_REPO" remote add origin https://example.invalid/anchor.git >/dev
 
 run_case() {
     local input="$1"; shift
-    printf '%s' "$input" | env -u ANTHROPIC_BASE_URL \
+    env -u ANTHROPIC_BASE_URL \
         -u HIMMEL_WORKER -u HIMMEL_HOOK_INTEGRITY_DIR -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK \
-        CLAUDE_PROJECT_DIR="$ANCHOR_REPO" "$@" bash "$HOOK" >/dev/null 2>&1
+        CLAUDE_PROJECT_DIR="$ANCHOR_REPO" "$@" bash "$HOOK" >/dev/null 2>&1 <<<"$input"
     echo "$?"
 }
 
@@ -53,7 +53,7 @@ j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '
 j_pwsh() { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
 run_case_no_jq_native() {
-    printf '%s' "$1" | env -u ANTHROPIC_BASE_URL -u HIMMEL_WORKER "HIMMEL_WORKER=1" PATH="$EMPTY_PATH" "$BASH_ABS" "$HOOK" >/dev/null 2>&1
+    env -u ANTHROPIC_BASE_URL -u HIMMEL_WORKER "HIMMEL_WORKER=1" PATH="$EMPTY_PATH" "$BASH_ABS" "$HOOK" >/dev/null 2>&1 <<<"$1"
     echo "$?"
 }
 
