@@ -106,6 +106,12 @@ CREATE TABLE {P}turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NU
   type TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
 CREATE TABLE {P}subagents (subagent_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, child_thread_id TEXT, origin TEXT NOT NULL,
   status TEXT NOT NULL, started_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL, completion_delivery_state TEXT);
+CREATE UNIQUE INDEX {P}runs_thread_ordinal_idx ON {P}runs(thread_id, ordinal);
+CREATE INDEX {P}provider_threads_thread_idx ON {P}provider_threads(thread_id);
+CREATE INDEX {P}runtime_requests_thread_status_idx ON {P}runtime_requests(thread_id, status);
+CREATE INDEX {P}turn_items_thread_type_idx ON {P}turn_items(thread_id, type, status);
+CREATE INDEX {P}subagents_thread_idx ON {P}subagents(thread_id, started_at, subagent_id);
+CREATE INDEX {P}subagents_child_thread_idx ON {P}subagents(child_thread_id);
 CREATE TABLE orchestration_v2_effect_outbox (effect_id TEXT PRIMARY KEY, status TEXT NOT NULL);
 """)
 when = "2026-12-12T00:00:00.000Z"
