@@ -94,6 +94,8 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
+    js_file modes.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
+        "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-modes.sh'], { stdio: 'inherit' }).status, 0); });"
     js_file bad.test.mjs "import { test } from 'node:test';" "test('one', () => { throw new Error('red'); });"
     js_file skips.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', { skip: true }, () => {});"
     js_file early.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => { process.exit(0); });" "test('three', () => {});"
@@ -1565,10 +1567,10 @@ case_programs_modes() {
     real_places
     no_boat
     own_git
-    jobs_are modes
+    jobs_are modes.test.mjs
     echo 'chmod u+s "$run/bin/shfmt" && chmod g+s "$run/anchor/scripts" && chmod g+w "$run/node/bin/node" && chmod +t "$run/bin"' >"$M1/plant"
     ask google
-    check "programs-modes: a test finds only 755 and 644" says modes pass 0
+    check "programs-modes: a test finds only 755 and 644" says modes.test.mjs pass 0
 }
 case_programs_copy() {
     local label change path
