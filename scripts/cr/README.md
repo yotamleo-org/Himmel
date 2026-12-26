@@ -44,6 +44,12 @@ review is due, collect the findings on the local commit.
 bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish
 ```
 
+A change to the files `scripts/adopt.sh` installs with also gets a line
+`NOTE install-recipe: …`, which says whether a real install was tried with the
+install files of this head. It never blocks. Try one on
+a Boat sandbox with `bash scripts/vm/try-install.sh --billed`
+(`docs/setup/vms.md`). The updater, the uninstaller and the wizard are not covered.
+
 Adjudicate the findings, write the verdict and suite files, and finish the review.
 
 ```bash

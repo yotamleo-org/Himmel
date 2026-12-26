@@ -6145,16 +6145,28 @@ next `WAKE ` line or the end. Blocks come from the waiter output file each
 attachment; read only when it is a regular file and not a symlink, first 64 KiB, and
 counted only when its first line is `WAKE telegram`) and from
 any `user` text of the turn. A block counts when it holds an operator line
-(`[telegram from=<id> chat=<id>`, `from=__chat__` or `[voice satellite=`). The hook blocks
-when a counted block has no `Bash` call to `chief-route.ts reply` or `send-file` after it;
-`api-request-blob` copies are never read.
+(`[telegram from=<id> chat=<id>`, `from=__chat__` or `[voice satellite=`).
+
+A **T3 delivery** is a prompt or `queued_command` text of the turn that opens with T3 Code's
+"this message came through T3 Code's tools" line and whose next non-empty line is
+`[telegram from=<id> chat=<id>`. Another thread's banner, a tool result and a quoted tag are
+not one.
+
+**What counts as an answer.** A `Bash` call that names `chief-route.ts`, whose result is not an
+error and holds the send's own success line: `escalate` (`reply`) or `queued <path>`
+(`send-file`), with the chat id in the same call, or `acked <chat_id> <message_id>` (`ack`).
+The command text is not parsed. A T3 delivery needs one of these for its own `chat=` after the
+latest delivery, so a reply to it names the chat id, not `operator`. A `WAKE telegram` block
+needs one for any chat after the first counted block. `api-request-blob` copies are never read.
 
 **Once.** With `stop_hook_active` true it lets the stop through, so it blocks at most once
 in a row; a chief that owes no answer stops again. The reason is fixed text naming the
-`chief-route.ts reply --kind chief-reply` command and never quotes the line.
+`chief-route.ts reply --kind chief-reply` command (and `ack` for a T3 delivery) and never
+quotes the line.
 
 **Exits.** No block for a worker (`HIMMEL_CONSOLE_LEG=1`), or when
-`last_assistant_message` holds `Needs you:` (the ask mirror posts that reply).
+`last_assistant_message` holds `Needs you:` (the ask mirror posts that reply). The
+`Needs you:` exit does not apply to a T3 delivery, which the ask mirror does not cover.
 
 **Fail-open.** Empty or non-JSON stdin, no `jq`, no or unreadable transcript, junk lines,
 and any subprocess past the shared 8 s deadline (every `jq` call, the payload read
