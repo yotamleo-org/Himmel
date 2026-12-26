@@ -624,7 +624,7 @@ repos:
         stages: [pre-commit]
 
       - id: skill-description-cap
-        name: skill/command description stays within 120 chars
+        name: skill/command description - manual-only 120, model-invoked 250 with a when clause
         # No lean-skills exclude here: the entry
         # ALREADY honours vendoring at the authoritative source — skill-cost
         # reads the nearest VENDORED.md and skips upstream prose
