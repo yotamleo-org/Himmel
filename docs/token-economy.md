@@ -234,7 +234,17 @@ cross-harness figure. Both are measured with the skill-cost harness
 `skill-description-cap` pre-commit hook over the staged frontmatter paths, and a
 `doc-invariants` CI step over the whole tracked set (`git ls-files`), because the
 pre-commit hook is blind to anything that arrived through a bypass. It names the
-offending file and its length and exits 1.
+offending file and its length, or the missing when clause, and exits 1.
+
+**The when rule (2026-12).** The flat 120 cap left no room to say when to use an
+entry, so the gate now splits by who invokes it. A model-invoked skill or command
+may run to 250 characters (`--model-max-desc`, default 250) and must carry a
+sentence starting `Use when`, `Use for` or `Use to` (the `WHEN_TAG` constant in
+`skill-cost.mjs` lists every joining word) with at least two words after it,
+matched as written and never judged.
+A manual-only entry (`disable-model-invocation: true`) and the `.agents/skills/`
+Codex mirror keep the 120 cap with no tag; a vendored file stays skipped unless a
+`VENDORED.md` `local=` line claims it.
 
 **No cap on `when_to_use`, and none needed:** himmel uses the field in zero
 entries; the audit's warning about it came from measuring other harnesses.
