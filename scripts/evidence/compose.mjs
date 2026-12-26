@@ -22,6 +22,8 @@ const TOOLCHAIN_SET = [
     'scripts/handover/chief-kit/redact.mjs', 'scripts/handover/chief-kit/bucket-gitleaks.sh', 'scripts/guardrails/leak-classes.sh',
     'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml',
 ];
+const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk'];
+const DARWIN_ONLY_SET = ['scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
 const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
@@ -88,6 +90,12 @@ function pinCheck(pinRef) {
         if (mine !== blob) refuse(`toolchain-not-main ${p}`, 2);
     }
     return { root, pinCommit, toolchain: pinRef && pinRef !== DEFAULT_PIN ? 'test' : `main@${pinCommit}` };
+}
+
+function sameRecorder(root, commit, tip, darwin) {
+    const blobAt = (c, p) => { try { return git(root, ['rev-parse', '-q', '--verify', `${c}:${p}`]); } catch { return ''; } };
+    try { git(root, ['merge-base', '--is-ancestor', commit, tip]); } catch { return false; }
+    return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET, ...(darwin ? DARWIN_ONLY_SET : [])].every((p) => blobAt(commit, p) === blobAt(tip, p));
 }
 
 function stampRefusal(m, testMode) {
@@ -396,7 +404,7 @@ function build(argv) {
         if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
     } else if (before.toolchain === 'test') {
         refuse('toolchain-test');
-    } else if (before.toolchain !== pinToolchain) {
+    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit, ![before, after].every((s) => s.platform === 'linux'))) {
         refuse('stamp-mismatch');
     }
     if (before.sandbox === 'none') {
@@ -423,7 +431,8 @@ function build(argv) {
     let boat = null;
     if (before.recorded_on === 'boat') {
         if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
-        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main: pinCommit, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
+        const main = before.toolchain === 'test' ? pinCommit : before.toolchain.slice('main@'.length);
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
         boat = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
     } else if (opt['--boat-record']) {
         refuse('boat-unproven');
