@@ -59,6 +59,10 @@ contains 'two pinned workers + one chief -> ceiling=ok' "$out_a" 'ceiling=ok'
 contains 'per-session line for a pinned worker' "$out_a" 'ACME-111-legN61-2026-09-13 200000'
 contains 'per-session line for the chief' "$out_a" 'HIMMEL-nextleg-2026-09-13A-chief auto'
 
+mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-334-legN64-2026-09-13-worker work
+pgrep_x_stub 140
+contains 'an A/B control arm worker at 200000 is ok' "$(run_primary)" 'ceiling=ok'
+
 mkcmdline 104 claude --model claude-sonnet-5 --autocompact 850000 -n ACME-333-legN63-2026-09-13-worker work
 pgrep_x_stub 104
 out_b="$(run_primary)"

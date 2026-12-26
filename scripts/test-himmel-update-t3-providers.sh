@@ -343,9 +343,11 @@ check_eq  "with a backup" 1 "$(baks "$T3S")"
 echo "a size written before is taken out again"
 win() { jq -r '[.providerInstances.claudeAgent_alpha.environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
 rm -rf "$HOME/.t3"; seed "$T3S"
-jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enabled:true,environment:[{name:"CLAUDE_CODE_AUTO_COMPACT_WINDOW",value:"400000"}]}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S"
+jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enabled:true,environment:[{name:"CLAUDE_CODE_AUTO_COMPACT_WINDOW",value:"400000"}]}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+check_eq  "the old size is planted" 400000 "$(jq -r '.providerInstances["claudeAgent_worker-impl"].environment[0].value' "$T3S")"
 run --only t3_providers
-check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
+check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent_worker-impl")' "$T3S")"
+check_eq  "the old size is gone" 0"$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
 check_eq  "and a new instance gets none" "" "$(win)"
 
 echo "usage and unknown-item texts name t3_providers"

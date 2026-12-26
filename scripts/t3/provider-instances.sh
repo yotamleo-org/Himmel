@@ -588,7 +588,7 @@ RETIRED_JQ='
   ["chief","worker-impl","worker-eval","worker-docs","worker-bus","worker-vm","worker-e2e","worker-gcp","console-judge","lane-impl","lane-review","maintainer-hooks"] as $ran
   | reduce ((.providerInstances // {}) | to_entries[]
       | select((.value | type) == "object" and .value.driver == "claudeAgent" and (.value.environment | type) == "array")) as $e (.;
-    if [($e.key | ltrimstr("claudeAgent_") | ., rtrimstr("_relay")),
+    if [($e.key | select(startswith("claudeAgent_")) | ltrimstr("claudeAgent_") | ., rtrimstr("_relay")),
         (($e.value.config.launchArgs? | strings) | scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json"))]
        | any(. as $n | $ran | index($n) != null)
     then .providerInstances[$e.key].environment |= map(select((type == "object" and .name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"

@@ -94,8 +94,8 @@ esac
   `CHIEF_CONTEXT=standard` in the launching shell to opt down. Both pass
   `--autocompact auto`, the provider's own summary point. The `[1m]`
   model suffix is appended only to the 4.6 family (native-1M and
-  non-Anthropic ids launch bare), and a Claude Code below 2.1.280 refuses the
-  armed launch with `claude update` named.
+  non-Anthropic ids launch bare, so there the two modes launch the same), and a
+  Claude Code below 2.1.280 refuses the armed launch with `claude update` named.
 - `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
 - `--bucket <slug>` / `--prefix <P>` — override the project-derived defaults
   (e.g. `/chief new --arm --bucket websites`); the resolved `--project`

@@ -1073,10 +1073,10 @@ including a declared `1m` mode and numeric ceiling, without an
 operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
 or `CHIEF_CONTEXT=standard` in the launching shell opts down to the standard mode.
 Himmel sets no summary size of its own: a launch passes `--autocompact auto`, and each model
-summarises where its provider says (400000 on today's 1M Claude models).
+summarises where its provider says (on today's 1M Claude models a 400000 window, so about 367000).
 
-`--context` drives two independent levers, because measurement showed one of
-them alone is a no-op on this account:
+`--context` moves the model id suffix, and passes a number only for a declared `1m` profile. On a model
+that takes no suffix, a chief's `standard` and `1m` launches are the same:
 
 - `1m` → append `[1m]` to the model id **where the id accepts it**. Explicit
   operator overrides pass `--autocompact auto`; a headed profile that declares `1m`
@@ -1108,7 +1108,8 @@ A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
 resolves them **once**, and only for the **native lane on a 5.x Sonnet** (matched by id prefix):
 `worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
-at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
+at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73, a deny
+above the provider's summary point, so the summary then comes first), `worker-docs` stays 200000. Every
 other lane, a pre-5 Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
 no guard, and Opus takes its own fields below. The wrapper resolves the value
 and exports it to the guard; the launch itself passes
@@ -1148,8 +1149,8 @@ directly skips the local file. `.context-defaults-off` still wins: it resolves t
 pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
 
 **No summary size in T3 either.** `scripts/t3/provider-instances.sh` sets none on a
-`claudeAgent_*` instance and removes one an earlier run wrote (200000, 180000 or 400000); a
-number set by hand stays.
+`claudeAgent_*` instance. Every apply removes 200000, 180000 and 400000, the sizes earlier runs wrote,
+from a himmel profile's instance, whoever set them; any other number stays.
 `scripts/t3/compact-thread.sh` also wakes a thread past its role's limit. `scripts/t3/thread-context-table.sh`
 reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
 file applies there too:
@@ -1349,8 +1350,8 @@ not edit — passes for that one exec, and it switches the internal
 `context=1m (operator-ruling)` plus the reason text.
 
 **Worker checkpoint or handover is at 75% of the guard's ceiling
-(150,000 input tokens without a profile ceiling), with the provider's summary as the backstop,
-when the launch turns the guard on.** Measured 2026-09-27..10-03 over 399
+(150,000 input tokens without a profile ceiling; a profile's own share replaces the 75%), with the
+provider's summary as the backstop, when the launch turns the guard on.** Measured 2026-09-27..10-03 over 399
 workers: 349 compacted, 309 of those still reached WRAPPED after their last
 compaction, and every compaction fired between 157k and 176k. The earlier 60%
 hand-off only added relaunches. A later change moved to 65% (27k of headroom),

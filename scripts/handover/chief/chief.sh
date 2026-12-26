@@ -3381,12 +3381,16 @@ cmd_next() {
         with_lock "$predecessor_manifest.next.lock" move_manifest_rows "$predecessor_manifest" "$staged_manifest" "$successor_manifest" "$carried_docs" || exit 1
     fi
     NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
-    local load_window=1000000 load_mode="$CHIEF_CONTEXT_RESOLVED_MODE" load_record
+    local load_window=1000000 load_mode="$CHIEF_CONTEXT_RESOLVED_MODE" load_record load_size=""
     load_record="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/$predecessor_stem.log"
     if [ -f "$load_record" ] && [ -r "$load_record" ]; then
         load_mode="$(sed -n 's/^headed-arm: .* context=\([a-z0-9]*\) .*/\1/p' "$load_record" | tail -n 1)" || load_mode=""
+        load_size="$(sed -n 's/^headed-arm: .* autocompact=\([a-z0-9]*\) .*/\1/p' "$load_record" | tail -n 1)" || load_size=""
     fi
-    [ "${load_mode:-$CHIEF_CONTEXT_RESOLVED_MODE}" = 1m ] || load_window=400000
+    if [ "${load_mode:-$CHIEF_CONTEXT_RESOLVED_MODE}" != 1m ]; then
+        load_window=400000
+        [ "$load_size" != 200000 ] || load_window=200000
+    fi
     bash "$kit/chief-load-row.sh" --bucket "$state_dir" --shift "$predecessor_stem" --next-shift "$session" \
         --workers-end "$(printf '%s' "$LIVE_WORKER_ROWS" | grep -c .)" \
         --rulings "$(verbatim_rulings "$predecessor_doc" | grep -c .)" \

@@ -297,7 +297,7 @@ fx_brief '# fixture brief' '> **Context:** 1m — operator-ruling: PROJ-3581 san
 for d in "$doc_context_none" "$doc_context_empty" "$doc_context_bad_dash" "$doc_context_bad_mode" "$doc_context_no_marker"; do
     rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$d" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
     check "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): still refused with exit 2" "$rc" "2"
-    contains "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): refusal names the required ceiling" "$out" "--autocompact auto"
+    contains "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): refusal names the refused context" "$out" "(got context=1m)"
 done
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_context_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
@@ -764,7 +764,7 @@ contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-
 sonnet_launch pt-alias worker-impl opus
 check "prompt target: the alias opus launches" "$sa_rc" "0"
 contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
-contains "prompt target: the alias opus keeps the 200000 ceiling" "$sa_rec" "--autocompact auto"
+contains "prompt target: the alias opus passes auto" "$sa_rec" "--autocompact auto"
 sa_reg=""
 
 og_val() { printf '%s\n' "$og_env" | sed -n "s/^HIMMEL_WORKER_SESSION_$1=//p" | head -1; }

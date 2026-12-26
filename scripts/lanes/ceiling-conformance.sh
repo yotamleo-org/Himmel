@@ -15,8 +15,8 @@
 #
 # Verdict rule, per live `-n <name>` claude session:
 #   - a worker (the real -n name contains -worker and does not end -console or -chief) must
-#     carry --autocompact auto, or 400000 on a claude-sonnet-5 or claude-opus-5 model (the
-#     A/B arm); anything else is DRIFT.
+#     carry --autocompact auto, or an A/B arm size: 200000, or 400000 on a claude-sonnet-5
+#     or claude-opus-5 model; anything else is DRIFT.
 #   - a chief (-n name ends -console or -chief) is exempt -- 1m/auto is its design.
 #   - anything else (an operator relaunch, any other -n name) is DRIFT if
 #     its ceiling is unset.
@@ -39,8 +39,6 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/claude-sessions.sh
 . "$HERE/lib/claude-sessions.sh"
-
-. "$HERE/lib/context-defaults.sh"
 
 sessions_out="$(claude_sessions)"
 sessions_rc=$?
@@ -68,7 +66,7 @@ NF < 4 { next }
     is_worker = (name ~ /-worker/) && !is_chief
 
     model5 = ($3 ~ /^claude-sonnet-5/ || $3 ~ /^claude-opus-5/)
-    if (is_worker)          { drift = (ceiling != "auto" && !(model5 && ceiling == "400000")) }
+    if (is_worker)          { drift = (ceiling != "auto" && ceiling != "200000" && !(model5 && ceiling == "400000")) }
     else if (is_chief) { drift = 0 }
     else                 { drift = (ceiling == "unset") }
 

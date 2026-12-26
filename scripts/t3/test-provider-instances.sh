@@ -1288,6 +1288,10 @@ expect_eq "old sizes: a number set by hand stays" "$(env_of "$AC" claudeAgent_wo
 expect_eq "old sizes: an instance the script never wrote into keeps its number" "$(env_of "$AC" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
 expect_eq "old sizes: a non-Claude instance keeps its number" "$(env_of "$AC" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
 expect_eq "old sizes: nothing adds a size" "$(env_of "$AC" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+AC2="$T/ac8.json"
+printf '{"providerInstances":{%s}}' "$(ac_row chief claudeAgent '' 400000)" > "$AC2"
+expect_ok "old sizes, unprefixed id: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
+expect_eq "old sizes: an instance that merely shares a profile's name keeps its number" "$(env_of "$AC2" chief CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
 
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh

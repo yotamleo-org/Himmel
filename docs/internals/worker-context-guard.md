@@ -172,7 +172,7 @@ with no deny, at any share: that is what both real runs above did, and neither s
 
 A launch passes `--autocompact auto`; the A/B arm is the one that pins a size. A measured
 A/B of 200000 against 400000 is opt-in and audited, and runs on `worker-docs`, which has no
-profile ceiling:
+Sonnet ceiling (the arm skips its Opus fields):
 
 - **Launch.** `WORKER_SESSION_AUTOCOMPACT_AB=400000` (only `200000` or `400000`; anything
   else refuses) on `headed-arm-worker.sh`, with the brief line

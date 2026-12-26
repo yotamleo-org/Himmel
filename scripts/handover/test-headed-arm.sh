@@ -299,7 +299,8 @@ for ambient in profile resolver both stale; do
   out="$(env -u CHIEF_CONTEXT "${ambient_env[@]}" KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
     bash "$SCRIPT" --dry-run PROJ-4094-chief some/doc.md /tmp/nosig 99999999999 "$tmp/ambient-$ambient.log" claude-sonnet-5 standard 2>&1)" || rc=$?
   check "ambient profile inputs ($ambient): direct standard arm succeeds" "$rc" "0"
-  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "--autocompact auto"
+  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "context=standard"
+  contains "ambient profile inputs ($ambient): no size of its own" "$out" "--autocompact auto"
   not_contains "ambient profile inputs ($ambient): no profile 1m ceiling" "$out" "--autocompact 600000"
 done
 
@@ -307,7 +308,7 @@ cat > "$tmp/ab-1m-resolver.mjs" <<'EOF'
 process.stdout.write('{"contextMode":"1m","autocompact":1000000}\n');
 EOF
 ab_run() {
-  local mode="$1" ctx="$2" val="$3" tag="$4" prof="${5:-worker-impl}" model="${6:-claude-sonnet-5}" pidx
+  local mode="$1" ctx="$2" val="$3" tag="$4" prof="${5-worker-impl}" model="${6:-claude-sonnet-5}" pidx
   case "$mode" in
     paired) pidx='export HEADED_ARM_CONTEXT_PID="$$"' ;;
     stale)  pidx='export HEADED_ARM_CONTEXT_PID=1' ;;
@@ -320,12 +321,22 @@ ab_run() {
 rc=0; out="$(ab_run paired standard 400000 ok)" || rc=$?
 check "A/B arm (paired pid, standard, 400000): exit 0" "$rc" "0"
 contains "A/B arm (paired pid, standard, 400000): argv carries --autocompact 400000" "$out" "--autocompact 400000"
+rc=0; out="$(ab_run paired standard 200000 control worker-docs)" || rc=$?
+check "A/B control arm (paired, 200000, worker-docs): exit 0" "$rc" "0"
+contains "A/B control arm (paired, 200000): argv carries --autocompact 200000" "$out" "--autocompact 200000"
+for val in 200000 400000; do
+  rc=0; out="$(ab_run paired standard "$val" "noprofile$val" "")" || rc=$?
+  check "A/B arm (paired, no profile, $val): exit 0" "$rc" "0"
+  contains "A/B arm (no profile, $val): argv carries the arm size" "$out" "--autocompact $val"
+done
+rc=0; out="$(ab_run paired standard 200000 chiefprof chief)" || rc=$?
+check "A/B arm (chief profile): refused exit 2" "$rc" "2"
 rc=0; out="$(ab_run paired standard "" none worker-docs)" || rc=$?
 check "A/B arm control (paired, no marker, worker-docs): exit 0" "$rc" "0"
-contains "A/B arm control (paired, no marker, worker-docs): stays 200000" "$out" "--autocompact auto"
+contains "A/B arm control (paired, no marker, worker-docs): passes auto" "$out" "--autocompact auto"
 rc=0; out="$(ab_run paired standard "" implnomarker worker-impl claude-sonnet-5)" || rc=$?
 check "worker-impl on Sonnet, no marker: exit 0" "$rc" "0"
-contains "worker-impl on Sonnet, no marker: stays 200000 (no second resolution from MODEL)" "$out" "--autocompact auto"
+contains "worker-impl on Sonnet, no marker: passes auto (no second resolution from MODEL)" "$out" "--autocompact auto"
 not_contains "worker-impl on Sonnet: no 850000" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run paired standard "" implopus worker-impl claude-opus-5-5)" || rc=$?
 check "worker-impl on Opus (paired, no marker): exit 0" "$rc" "0"
@@ -333,10 +344,10 @@ contains "worker-impl on Opus, no marker: argv stays --autocompact auto (no seco
 not_contains "worker-impl on Opus: no 850000" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run stale standard 400000 stale)" || rc=$?
 check "A/B arm (stale pid): ignored, exit 0" "$rc" "0"
-contains "A/B arm (stale pid): stays 200000" "$out" "--autocompact auto"
+contains "A/B arm (stale pid): passes auto" "$out" "--autocompact auto"
 not_contains "A/B arm (stale pid): no 400000" "$out" "--autocompact 400000"
 rc=0; out="$(ab_run none standard 400000 nopid)" || rc=$?
-contains "A/B arm (no pid pairing): stays 200000" "$out" "--autocompact auto"
+contains "A/B arm (no pid pairing): passes auto" "$out" "--autocompact auto"
 rc=0; out="$(ab_run paired 1m 400000 onem)" || rc=$?
 check "A/B arm (1m context): refused exit 2" "$rc" "2"
 rc=0; out="$(ab_run paired standard 300000 other)" || rc=$?

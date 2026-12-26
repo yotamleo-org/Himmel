@@ -624,7 +624,7 @@ cfg11266="$tmp/cfg11266"; mkdir -p "$cfg11266/projects/p"
     printf '{"type":"assistant","timestamp":"2026-01-01T02:00:00Z","message":{"id":"m5","usage":{"input_tokens":10,"cache_read_input_tokens":299990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"handing over"}]}}\n'
 } > "$cfg11266/projects/p/$sid11266.jsonl"
 mkdir -p "$HIMMELCTL_CACHE_DIR/launch-logs"
-printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=0 launched=x lane=native\n' "$today" > "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
+printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=200000 launched=x lane=native\n' "$today" > "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
 rc11266=0
 CLAUDE_CONFIG_DIR="$cfg11266" CLAUDE_CODE_SESSION_ID="$sid11266" chief next --bucket load11266 --doc "$A11266" --reason operator-asked >/dev/null 2>"$tmp/11266.err" || rc11266=$?
 check "11266 next with a fixture transcript exits 0" "$rc11266" "0"
@@ -647,6 +647,13 @@ CLAUDE_CONFIG_DIR="$cfg11266" CLAUDE_CODE_SESSION_ID="$sid11266" chief next --bu
 check "11266 a second next for the same shift is refused" "$rc11266b" "1"
 check "11266 a refused second next for the same shift appends no second row" "$(wc -l < "$L11266" 2>/dev/null | tr -d ' ')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$A11266" "$tok11266" >/dev/null 2>&1
+
+toka11266="$(token_of "$(chief new --bucket loadauto11266)")"
+Aa11266="$root/tester/loadauto11266/DEMO-nextleg-${today}A-chief.md"
+printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=auto launched=x lane=native\n' "$today" >> "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
+chief next --bucket loadauto11266 --doc "$Aa11266" >/dev/null 2>&1
+check "11266 a standard launch at the provider's point records its window" "$(jq -r '.ctx_window' "$root/tester/loadauto11266/chief-load.jsonl" 2>/dev/null)" "400000"
+HANDOVER_DIR="$root" bash "$QL" release "$Aa11266" "$toka11266" >/dev/null 2>&1
 
 tokf11266="$(token_of "$(chief new --bucket loadfail11266)")"
 Af11266="$root/tester/loadfail11266/DEMO-nextleg-${today}A-chief.md"

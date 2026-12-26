@@ -118,7 +118,7 @@ check "5 dry-run prints would-doc" "$(printf '%s\n' "$out5" | grep -c '^would-do
 out5b="$(unset CHIEF_CONTEXT; chief new --bucket dryrepo5b --dry-run)"
 check "5b default launch line carries --autocompact auto" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact auto')" "1"
-check "5b default launch line carries no --autocompact auto" \
+check "5b default launch line carries no --autocompact 200000" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact 200000')" "0"
 check "5b launch line carries --settings <chief profile>" \
     "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/chief.json --model ')" "1"
@@ -148,7 +148,7 @@ check "5d unresolvable MCP allowlist: no launch line printed" \
 out5c="$(CHIEF_CONTEXT=1m chief new --bucket dryrepo5c --dry-run)"
 check "5c CHIEF_CONTEXT=1m launch line carries --autocompact auto" \
     "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact auto')" "1"
-check "5c CHIEF_CONTEXT=1m launch line carries no --autocompact auto" \
+check "5c CHIEF_CONTEXT=1m launch line carries no --autocompact 200000" \
     "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact 200000')" "0"
 
 out3884="$(unset CHIEF_CONTEXT; chief next --bucket demorepo --doc "$docA" --dry-run)"

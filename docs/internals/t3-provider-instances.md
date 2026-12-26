@@ -425,9 +425,9 @@ step, and the next update tries again.
 
 ## No compaction size
 
-The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says. A
-value an earlier run wrote (200000, 180000 or 400000) is removed from the listed profiles; any other
-number stays.
+The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says.
+Every apply removes 200000, 180000 and 400000, the sizes earlier runs wrote, from the listed profiles,
+whoever set them; any other number stays.
 
 ## Test
 

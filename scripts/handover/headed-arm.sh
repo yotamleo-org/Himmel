@@ -69,9 +69,11 @@ if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _context_profiles="${HEADED_ARM_WORKER_PROFILES:-$_context_profiles}"
 fi
 _ab_autocompact=""
+_ab_no_profile=0
 _compact_dir=""
 if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _ab_autocompact="${HEADED_ARM_AB_AUTOCOMPACT:-}"
+    [ -n "${HEADED_ARM_CONTEXT_PROFILE-chief}" ] || _ab_no_profile=1
     if [ -z "$ROLE" ]; then
         case ",$_context_profile," in *,worker-impl,*) _compact_dir="${HEADED_ARM_COMPACT_DIR:-}" ;; esac
     fi
@@ -110,7 +112,7 @@ if [ "$_context_profile" != "chief" ] && [ "$CONTEXT" = "1m" ] && [ "${CHIEF_CON
     echo "headed-arm: refusing 1m context: set CHIEF_CONTEXT=1m in the launching shell to opt in; omit [context] or pass standard for the default." >&2
     exit 2
 fi
-if [ -n "$_ab_autocompact" ] && { { [ "$_ab_autocompact" != "400000" ] && [ "$_ab_autocompact" != "200000" ]; } || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ]; }; then
+if [ -n "$_ab_autocompact" ] && { { [ "$_ab_autocompact" != "400000" ] && [ "$_ab_autocompact" != "200000" ]; } || [ "$CONTEXT" != "standard" ] || [ "$_context_profile.$_ab_no_profile" = "chief.0" ]; }; then
     echo "headed-arm: refusing HEADED_ARM_AB_AUTOCOMPACT=$_ab_autocompact: only 200000 or 400000 on a standard-context worker arm is accepted" >&2
     exit 2
 fi
