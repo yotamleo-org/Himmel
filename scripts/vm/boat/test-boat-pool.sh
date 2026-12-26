@@ -385,6 +385,32 @@ for broken in watcher.lock watcher.pid; do
     check "$broken cannot be written: no scope is started" test ! -e "$CASE/scope.log"
     check "$broken cannot be written: the watcher without a scope deletes the idle sandbox" deleted_soon bx_fake1
 done
+claim_with_pid_of() {
+    new_case "claim-$1"
+    shift
+    scope_stub :
+    mkdir -p "$CASE/pool/default/watcher.lock"
+    "$@" >/dev/null 2>&1 &
+    other=$!
+    echo "$other" >"$CASE/pool/default/watcher.pid"
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+}
+claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default
+check "no lock, a watcher runs: no second one is started" not_said "the watcher stays in this session's scope"
+check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/default/watcher.pid"
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+claim_with_pid_of reused sleep 30
+check "no lock, the number is another program's: a watcher deletes the idle sandbox" deleted_soon bx_fake1
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+new_case proof-unreadable-log
+printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in */err) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" >"$CASE/bin/grep"
+chmod +x "$CASE/bin/grep"
+PATH="$CASE/bin:$PATH" TMPDIR="$WORK/tmp" EVIDENCE_REPO="$REPO_ROOT" bash "$REPO_ROOT/scripts/evidence/drivers/himmel/13851.sh" >"$CASE/out" 2>"$CASE/err"
+rc=$?
+check "the proof script, the run's log cannot be read: it fails" rc_is 1
+check "the proof script, the run's log cannot be read: it says so" printed "stderr cannot be read"
 new_case stopped
 (EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" LOG=held- run -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
 HOLD=$!
@@ -405,10 +431,11 @@ if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
         XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
         HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" \
         HIMMEL_BOAT_POOL_STATE="$CASE/pool" HIMMEL_BOAT_CLOCK="$CASE/clock" HIMMEL_BOAT_POOL_AUTOWATCH=1 \
-        sh -c '"$@"; : >"$0"; exec sleep 300' "$CASE/ran" \
+        sh -c '"$@"; echo $? >"$0"; exec sleep 300' "$CASE/ran" \
         bash "$POOL_SH" run --billed --worktree "$WT" --idle-ttl-secs 86400 --interval 1 -- true >"$CASE/out" 2>"$CASE/err" &
     session=$!
-    for _ in $(seq 600); do [ ! -e "$CASE/ran" ] || break; sleep 0.1; done
+    for _ in $(seq 600); do [ ! -s "$CASE/ran" ] || break; sleep 0.1; done
+    check "the run in the session scope ended and passed" grep -qx 0 "$CASE/ran"
     watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
     check "the session scope is stopped" systemctl --user stop "$unit.scope"
     check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"

@@ -46,7 +46,8 @@ done
 scoped=no
 grep -qE -- '--user --scope .* reap --watch ' "$w/scope.log" 2>/dev/null && scoped=yes
 fellback=no
-grep -qF "the watcher stays in this session's scope" "$w/err" && fellback=yes
+grep -qF "the watcher stays in this session's scope" "$w/err"
+case "$?" in 0) fellback=yes ;; 1) ;; *) echo "EVIDENCE-CLAIM fails: the run's stderr cannot be read"; exit 1 ;; esac
 echo "A stopped run: idle sandbox deleted: $deleted"
 echo "Watcher started in a user scope of its own: $scoped"
 echo "Fallback to a watcher in the session's scope: $fellback"

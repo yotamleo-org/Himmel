@@ -712,12 +712,21 @@ claim_watcher() {
     case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 3 ;; esac
     printf '%s\n' "$$" >"$POOL/watcher.pid"
 }
+watcher_runs() {
+    local pid args
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || return 1
+    case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+    args="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || return 1
+    case "$args " in *" reap --watch "*) return 0 ;; esac
+    return 1
+}
 ensure_watcher() {
     local pid claim=0
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
     with_lock "$POOL/watcher.lock" claim_watcher || claim=$?
     [ "$claim" != 3 ] || return 0
+    [ "$claim" = 0 ] || ! watcher_runs || return 0
     [ "$claim" = 0 ] || log "cannot claim the pool's watcher (status $claim)"
     if [ "$claim" = 0 ] && command -v systemd-run >/dev/null 2>&1; then
         rm -f "$POOL/watcher.up"
