@@ -719,7 +719,7 @@ if verb == "next-id":
     lock = take_lock()
     n = next_number(load(True)[0] or {})
     append({"id": n, "date": today(), "line": RESERVED, "status": "done",
-            "path": "specs/decisions/verbatim-decision-%d-reserved.txt" % n, "reserved": True})
+            "path": "specs/decisions/verbatim-decision-%d-reserved.txt" % n, "reserved": True, "taken": time.time_ns() // 1000000})
     print(n)
     sys.exit(0)
 

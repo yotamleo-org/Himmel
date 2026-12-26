@@ -3578,6 +3578,11 @@ test("R16: a clean latest critic file with a hand-appended CONTENT-SHA256 line n
   expect(res.lines.length).toBe(1);
 }, S1B);
 
+function takeNumber(specs: string, d: number | string, taken: number): void {
+  const path = join(specs, "decisions", "rulings-in-force.jsonl");
+  const kept = existsSync(path) ? readFileSync(path, "utf8").split("\n").filter((l) => l && JSON.parse(l).id !== Number(d)) : [];
+  writeFileSync(path, [...kept, JSON.stringify({ id: Number(d), reserved: true, taken })].map((l) => `${l}\n`).join(""));
+}
 const OVR_WORDS = "open one more review round for this ticket";
 const withOverrideWords = (args: string[]): string[] => {
   const at = args.indexOf("--no-words");
@@ -3586,7 +3591,7 @@ const withOverrideWords = (args: string[]): string[] => {
   const specs = args[args.indexOf("--specs") + 1];
   mkdirSync(join(specs, "decisions"), { recursive: true });
   const f = join(specs, "decisions", "verbatim-decision-7311-operator.txt"); writeFileSync(f, `${args[1]} operator: ${OVR_WORDS}\n`);
-  const later = new Date(Date.now() + 5000); utimesSync(f, later, later);
+  const later = new Date(Date.now() + 5000); utimesSync(f, later, later); takeNumber(specs, 7311, later.getTime());
   return [...args, "--decision", "7311", "--quote", OVR_WORDS];
 };
 const verb = async (console: boolean, ...rawArgs: string[]) => {
@@ -3617,7 +3622,7 @@ const closeOn = (t: { a: string; specs: string }, kind: "spec" | "plan", r: numb
 const decide = (specs: string, d: number, text: string, older = false) => {
   mkdirSync(join(specs, "decisions"), { recursive: true });
   const f = join(specs, "decisions", `verbatim-decision-${d}-operator.txt`); writeFileSync(f, text);
-  const later = new Date(Date.now() + (older ? -600_000 : 5000)); utimesSync(f, later, later);
+  const later = new Date(Date.now() + (older ? -600_000 : 5000)); utimesSync(f, later, later); takeNumber(specs, d, later.getTime());
   return f;
 };
 const critical = (console: boolean, specs: string, id: string, d: number, quote: string, ...more: string[]) =>
@@ -5535,7 +5540,7 @@ test("round-extension: a lagging kind below the default cap needs no grant, and 
 test("round-extension: the lagging grant refuses a worker, wrong scope, words, number, stale or reused decision, and writes nothing", async () => {
   const t = await lagTree();
   decide(t.specs, 987, `${CAP_KEY} operator: ${LAG_APPROVE}\n`); decide(t.specs, 988, `no ticket named here: ${LAG_APPROVE}\n`);
-  const stale = decide(t.specs, 989, `${CAP_KEY} operator: ${LAG_APPROVE}\n`); const past = new Date(Date.now() - 600_000); utimesSync(stale, past, past);
+  const stale = decide(t.specs, 989, `${CAP_KEY} operator: ${LAG_APPROVE}\n`); takeNumber(t.specs, 989, Date.now() - 600_000); expect(existsSync(stale)).toBe(true);
   const copy = decide(t.specs, 990, `${CAP_KEY} operator: ${APPROVE}\n`);
   const ledger = join(roundsDir(t.specs), `${CAP_KEY}.jsonl`); const before = readFileSync(ledger, "utf8");
   const refused = async (r: Promise<{ code: number; err: string }>, text: string) => { const x = await r; expect(x.err).toContain(text); expect(x.code).not.toBe(0); expect(readFileSync(ledger, "utf8")).toBe(before); };
@@ -5877,7 +5882,7 @@ test("shared quoteRule selector preserves legacy refusals", async () => {
   await expect(check("901")).rejects.toThrow(`decision 901 does not name ${CAP_KEY}`);
   writeFileSync(file, `${CAP_KEY} ${SPEND}`);
   await expect(check("901", "short")).rejects.toThrow("does not hold the quote");
-  utimesSync(file, 1, 1);
+  takeNumber(t.specs, 901, 1);
   await expect(check("901")).rejects.toThrow(`decision 901 is not newer than the latest round of ${CAP_KEY}`);
   decide(t.specs, 901, `${CAP_KEY} ${SPEND}`);
   await check("901");
@@ -6272,7 +6277,7 @@ test("capped fold bounded evidence", async () => {
 
 const resetCappedFixture = async () => {
   const f = await cappedFixture(); const decision = join(f.specsRoot, "decisions", "verbatim-decision-990-fixture.txt"); mkdirSync(dirname(decision));
-  const quote = "start this ticket over from scratch"; writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 2000));
+  const quote = "start this ticket over from scratch"; writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 2000)); takeNumber(f.specsRoot, 990, Date.now() + 2000);
   const { roundReset, sealRound } = await import("./chief-route"); const prior = process.env.HIMMEL_CONSOLE; process.env.HIMMEL_CONSOLE = "1";
   try { await roundReset(f.specsRoot, cappedKey, { decision: "990", quote }); }
   finally { if (prior === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = prior; }
@@ -6282,7 +6287,7 @@ const resetCappedFixture = async () => {
   }
   return { ...f, decision };
 };
-for (const fault of ["selection", "mtime", "alias", "directory-alias"] as const) test(`capped fold ${fault === "selection" ? "decision selection pins" : fault === "mtime" ? "decision mtime pins" : "alias rebinding"}${fault === "directory-alias" ? " directory" : ""}`, async () => {
+for (const fault of ["selection", "bytes", "mtime", "alias", "directory-alias"] as const) test(`capped fold ${fault === "selection" ? "decision selection pins" : fault === "bytes" ? "decision content pins" : fault === "mtime" ? "a decision file rewritten with the same bytes is accepted" : "alias rebinding"}${fault === "directory-alias" ? " directory" : ""}`, async () => {
   const shared = await import("../jira/src/release/pinned.ts"); const control = await resetCappedFixture(); const proof = await runCapped(control.args);
   expect(proof.epoch).toBe(1);
   expect(proof.pins).toContainEqual({ role: "decision-selection", directory: dirname(control.decision), decision: "990", names: [basename(control.decision)] });
@@ -6292,13 +6297,14 @@ for (const fault of ["selection", "mtime", "alias", "directory-alias"] as const)
     const result = realRead(path);
     if (path === f.decision && ++calls === 1) {
       if (fault === "selection") copyFileSync(path, join(dirname(path), "verbatim-decision-990-second.txt"));
+      if (fault === "bytes") writeFileSync(path, `${readFileSync(path, "utf8")}x`);
       if (fault === "mtime") { const st = statSync(path); utimesSync(path, st.atime, new Date(st.mtimeMs + 5000)); }
       if (fault === "alias") { const next = join(f.r, "same-decision.txt"); renameSync(path, next); symlinkSync(next, path); }
       if (fault === "directory-alias") { const next = join(f.r, "same-decisions"); renameSync(dirname(path), next); symlinkSync(next, dirname(path)); }
     }
     return result;
   });
-  try { await expect(runCapped(f.args)).rejects.toThrow(); expect(calls).toBeGreaterThanOrEqual(2); }
+  try { if (fault === "mtime") expect((await runCapped(f.args)).epoch).toBe(1); else await expect(runCapped(f.args)).rejects.toThrow(); expect(calls).toBeGreaterThanOrEqual(2); }
   finally { spy.mockRestore(); }
 });
 
@@ -6393,7 +6399,7 @@ test("capped fold still verifies a ledger whose latest closure round was opened 
   expect((await run("round-override", cappedKey, "--findings", "F3", "--why", "a second closure", "--chief", "chief-x")).err).toBe("");
   await nextSpec(7, "- **F3** (major; reopens F3) still survives");
   const quote = "approve one closure round for the surviving finding"; const decision = join(f.specsRoot, "decisions", "verbatim-decision-990-fixture.txt");
-  mkdirSync(dirname(decision), { recursive: true }); writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 5000));
+  mkdirSync(dirname(decision), { recursive: true }); writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 5000)); takeNumber(f.specsRoot, 990, Date.now() + 5000);
   const granted = await run("round-extension", cappedKey, "--findings", "F3", "--decision", "990", "--quote", quote, "--why", "one closure", "--chief", "chief-x");
   expect(granted.err).toBe(""); expect(granted.out).toContain("writer round 8");
   await nextSpec(8, "- **m1** (minor) a nonblocking wording note");
@@ -7542,7 +7548,7 @@ test("P1 a closure round opened by a valid operator extension is accepted with i
   expect((await run("round-override", cappedKey, "--findings", "F3", "--why", "a second closure", "--chief", "chief-x")).err).toBe("");
   await nextSpec(7, "- **F3** (major; reopens F3) still survives");
   const quote = "approve one closure round for the surviving finding"; const decision = join(f.specsRoot, "decisions", "verbatim-decision-990-fixture.txt");
-  mkdirSync(dirname(decision), { recursive: true }); writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 5000));
+  mkdirSync(dirname(decision), { recursive: true }); writeFileSync(decision, `${cappedKey} ${quote}\n`); utimesSync(decision, new Date(), new Date(Date.now() + 5000)); takeNumber(f.specsRoot, 990, Date.now() + 5000);
   const granted = await run("round-extension", cappedKey, "--findings", "F3", "--decision", "990", "--quote", quote, "--why", "one closure", "--chief", "chief-x");
   expect(granted.err).toBe(""); expect(granted.out).toContain("writer round 8");
   await nextSpec(8, "- **m1** (minor) a nonblocking wording note");
@@ -7874,24 +7880,24 @@ test("W3 round-override, round-critical, round-reset and round-extension append 
   };
   { const t = await roundTree(MAJOR, []); expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **M2** (major; reopens M1) still open", "- **n1** (minor) a note")).err).toBe("");
     const over = () => verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "the build cannot carry it", "--chief", "chief-x", "--specs", t.specs);
-    const row = await appended(t.specs, over, ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "why", "chief", "decision", "quote", "decision_path", "decision_sha"], { row: "override", epoch: 0, round_opened: 7, why: "the build cannot carry it", chief: "chief-x", decision: "7311", quote: OVR_WORDS, findings: [{ id: "M2", severity: "major", critic: "spec" }] });
+    const row = await appended(t.specs, over, ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "why", "chief", "decision", "quote", "decision_path", "decision_sha", "decision_taken"], { row: "override", epoch: 0, round_opened: 7, why: "the build cannot carry it", chief: "chief-x", decision: "7311", quote: OVR_WORDS, findings: [{ id: "M2", severity: "major", critic: "spec" }] });
     expect(row.findings[0].return_sha).toBe(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 6).return_sha);
     await refused(t.specs, over, `round-override: ${CAP_KEY} already used its one override`); }
   { const t = await roundTree(["- **C1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
     expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **C2** (major; reopens C1) still grants it")).err).toBe("");
     const d = decide(t.specs, 901, `${CAP_KEY} operator: ${SPEND}\n`);
     await refused(t.specs, () => critical(false, t.specs, "C1", 901, SPEND), "round-critical: needs HIMMEL_CONSOLE=1, the chief's marker; a worker never writes a record");
-    const row = await appended(t.specs, () => critical(true, t.specs, "C1", 901, SPEND), ["v", "ts", "key", "row", "epoch", "opens", "id", "class", "decision", "quote", "decision_path", "decision_sha", "return_sha"],
+    const row = await appended(t.specs, () => critical(true, t.specs, "C1", 901, SPEND), ["v", "ts", "key", "row", "epoch", "opens", "id", "class", "decision", "quote", "decision_path", "decision_sha", "decision_taken", "return_sha"],
       { row: "critical", epoch: 0, opens: 7, id: "C1", class: "spend-grant", decision: "901", quote: SPEND, decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
     expect(row.return_sha).toBe(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 5).return_sha);
     await refused(t.specs, () => critical(true, t.specs, "C1", 901, SPEND), `round-critical: decision 901 was already used for ${CAP_KEY}`); }
   { const t = await roundTree(MAJOR, []); const d = decide(t.specs, 906, `${CAP_KEY} operator: start this ticket over from scratch\n`);
     const reset = () => verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", "start this ticket over from scratch", "--specs", t.specs);
-    await appended(t.specs, reset, ["v", "ts", "key", "row", "epoch", "decision", "quote", "decision_path", "decision_sha"], { row: "reset", epoch: 1, decision: "906", quote: "start this ticket over from scratch", decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
+    await appended(t.specs, reset, ["v", "ts", "key", "row", "epoch", "decision", "quote", "decision_path", "decision_sha", "decision_taken"], { row: "reset", epoch: 1, decision: "906", quote: "start this ticket over from scratch", decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
     await refused(t.specs, reset, `round-reset: ${CAP_KEY} already used its one reset`); }
   { const t = await extTree(); const d = decide(t.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
     await refused(t.specs, () => extend(false, t), "round-extension: needs HIMMEL_CONSOLE=1, the chief's marker; a worker never writes a record");
-    const row = await appended(t.specs, () => extend(true, t), ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "returns", "why", "chief", "decision", "quote", "decision_path", "decision_sha"],
+    const row = await appended(t.specs, () => extend(true, t), ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "returns", "why", "chief", "decision", "quote", "decision_path", "decision_sha", "decision_taken"],
       { row: "extension", epoch: 0, round_opened: 8, why: "one closure for the two corrections", chief: "chief-x", decision: "986", quote: APPROVE, decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
     expect(row.findings.map((f: { id: string }) => f.id)).toEqual(["F3", "F4"]);
     const dup = await extend(true, t); expect(dup.code).toBe(1); expect(dup.err).toContain("already open"); }
@@ -8024,8 +8030,9 @@ const X3_ROUTE_KEEP = [
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
   "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
   "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
+  "const RULINGS_FILE = \"rulings-in-force.jsonl\";",
 ] as const;
-const X3_LIB_KEEP = ["  if (await stat(join(ledgerDirOf(specsRoot), 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);"] as const;
+const X3_LIB_KEEP = ["  if (await stat(join(ledgerDirOf(specsRoot), 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);", "const RULINGS_FILE = 'rulings-in-force.jsonl';"] as const;
 const x3Imports = (text: string) => [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\.\/jira\/src\/release\/pinned\.ts["']/g)]
   .flatMap((m) => m[1].split(",").map((name) => name.trim().replace(/^type\s+/, "")).filter(Boolean));
 
@@ -8047,9 +8054,9 @@ test("X3 controls: the scanner reports any other construction, an old spelling o
   expect(x3Verdict(`${all}\n${keep[0]}`, keep), "a known line doubled").toEqual({ unexpected: [], missing: [keep[0]] });
   expect(x3Verdict(all.replace(keep[0], ""), keep), "a known line gone").toEqual({ unexpected: [], missing: [keep[0]] });
   const oldLib = "  if (await stat(join(specsRoot, 'ledgers', 'spec-rounds', 'manifest.json')).then(() => true, () => false)) await roundSeed(specsRoot);";
-  expect(x3Verdict(oldLib, X3_LIB_KEEP), "the testlib's old spelling").toEqual({ unexpected: [oldLib], missing: [X3_LIB_KEEP[0]] });
+  expect(x3Verdict(oldLib, X3_LIB_KEEP), "the testlib's old spelling").toEqual({ unexpected: [oldLib], missing: [...X3_LIB_KEEP] });
 });
-test("X3 migration tripwire: every ledger-path construction in chief-route.ts and the capped-fold testlib is a shared name, but five known lines", () => {
+test("X3 migration tripwire: every ledger-path construction in chief-route.ts and the capped-fold testlib is a shared name, but six known lines", () => {
   const route = readFileSync(join(import.meta.dir, "chief-route.ts"), "utf8"); const lib = readFileSync(join(import.meta.dir, "testlib-capped-fold.ts"), "utf8");
   expect(x3Verdict(route, X3_ROUTE_KEEP), "chief-route.ts").toEqual({ unexpected: [], missing: [] });
   expect(x3Verdict(lib, X3_LIB_KEEP), "testlib-capped-fold.ts").toEqual({ unexpected: [], missing: [] });
@@ -8707,7 +8714,7 @@ test("3e a seed row's latest returns are history only once the epoch is above ze
   expect([...(await route.cappedHistory(zero.rows, [], zero.reader)).set], "at epoch zero the seeded return is current evidence, not history").toEqual([]);
   const quote = "start this ticket over from scratch"; const decision = join(t.specs, "decisions", "verbatim-decision-990-seed.txt");
   mkdirSync(join(t.specs, "decisions"), { recursive: true }); writeFileSync(decision, `${ROUND_KEY} ${quote}\n`);
-  const later = new Date(Date.now() + 2000); utimesSync(decision, later, later);
+  const later = new Date(Date.now() + 2000); utimesSync(decision, later, later); takeNumber(t.specs, 990, later.getTime());
   const marker = process.env.HIMMEL_CONSOLE; process.env.HIMMEL_CONSOLE = "1";
   try { await route.roundReset(t.specs, ROUND_KEY, { decision: "990", quote }); } finally { if (marker === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = marker; }
   const one = await open(); expect(one.rows.checked.epoch).toBe(1);
@@ -10432,6 +10439,100 @@ test("short answer: a reused decision is refused", async () => {
   expect(again.err).toContain(`decision 1441 was already used for ${CAP_KEY}`); expect(again.code).not.toBe(0);
 });
 
+const roundTime = (specs: string) => Number(rowsOf(specs, "round").at(-1).ts);
+const retimed = (f: string, ms: number) => utimesSync(f, new Date(ms), new Date(ms));
+
+const rulingsOf = (specs: string) => join(specs, "decisions", "rulings-in-force.jsonl");
+const untaken = (specs: string, ...rows: Record<string, unknown>[]) => writeFileSync(rulingsOf(specs), rows.map((x) => `${JSON.stringify(x)}\n`).join(""));
+const NEXT_ID = "take a new number with rulings-in-force.sh next-id and write the decision under it";
+const spendIt = async (d: number) => { const t = await criticalTree(); const f = decide(t.specs, d, `${CAP_KEY} operator: ${SPEND}\n`); retimed(f, Date.now() + 60_000); return { ...t, f, at: roundTime(t.specs), run: () => critical(true, t.specs, "C1", d, SPEND) }; };
+
+test("decision order R1: a number taken before the round is refused though its file was rewritten after it", async () => {
+  const t = await spendIt(1451); takeNumber(t.specs, 1451, t.at);
+  await refusedWith(t.run(), t.specs, `decision 1451 is not newer than the latest round of ${CAP_KEY}; ${NEXT_ID}`);
+});
+
+for (const [name, rows] of [
+  ["no row", []],
+  ["a placeholder from before the change, with no taken", [{ id: 1452, reserved: true }]],
+  ["a taken in a later row only", [{ id: 1452, reserved: true }, { id: 1452, reserved: true, taken: 9_000_000_000_000 }]],
+  ["a first row that is no placeholder", [{ id: 1452, status: "in-force", taken: 9_000_000_000_000 }]],
+] as [string, Record<string, unknown>[]][]) test(`decision order R2: a number is refused with ${name}`, async () => {
+  const t = await spendIt(1452); untaken(t.specs, ...rows);
+  const x = await t.run(); expect(x.err).toContain("the rulings ledger does not say when decision 1452 got its number"); expect(x.err).toContain(NEXT_ID); expect(x.code).not.toBe(0);
+  expect(rowsOf(t.specs, "critical")).toEqual([]);
+});
+
+test("decision order R3: a number taken after the round is accepted whatever the file time says, and its record still reads after a rewrite", async () => {
+  const t = await spendIt(1453); retimed(t.f, t.at - 60_000); takeNumber(t.specs, 1453, t.at + 1);
+  const res = await t.run(); expect(res.err).toBe(""); expect(res.code).toBe(0);
+  expect(rowsOf(t.specs, "critical").at(-1)).toMatchObject({ decision: "1453", decision_taken: t.at + 1 });
+  await noInvalid(t.specs);
+  retimed(t.f, Date.now() + 60_000); await noInvalid(t.specs);
+  rmSync(rulingsOf(t.specs)); await noInvalid(t.specs);
+});
+
+const storedCritical = async () => {
+  const t = await spendIt(1454); const round = rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 5);
+  const file = join(roundsDir(t.specs), `${CAP_KEY}.jsonl`); const before = readFileSync(file, "utf8");
+  return { ...t, invalidWith: async (more: Record<string, unknown>) => {
+    writeFileSync(file, `${before}${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "critical", epoch: 0, opens: 7, id: "C1", class: "spend-grant", decision: "1454", quote: SPEND, decision_path: t.f, decision_sha: sha(readFileSync(t.f, "utf8")), return_sha: round.return_sha, ...more })}\n`);
+    return (await status(t.specs)).invalid;
+  } };
+};
+test("decision order R4: a stored record without decision_taken is judged by the file time as before", async () => {
+  const t = await storedCritical();
+  expect(await t.invalidWith({})).toEqual([]);
+  retimed(t.f, t.at - 60_000); expect(await t.invalidWith({})).toEqual(["critical 1454"]);
+});
+test("decision order R5: a stored decision_taken after the round holds though the file is older", async () => {
+  const t = await storedCritical(); retimed(t.f, t.at - 60_000);
+  expect(await t.invalidWith({ decision_taken: t.at + 1 })).toEqual([]);
+});
+for (const bad of ["the round's own time", null, "soon"]) test(`decision order R6: a stored decision_taken of ${bad} is refused though the file is newer`, async () => {
+  const t = await storedCritical();
+  expect(await t.invalidWith({ decision_taken: bad === "the round's own time" ? t.at : bad })).toEqual(["critical 1454"]);
+});
+
+const START_OVER = "start this ticket over from scratch";
+const startOver = async (seeded: boolean) => {
+  const t = specsTree(); const key = seeded ? ROUND_KEY : CAP_KEY;
+  if (seeded) wSeedable(t.specs, [ROUND_KEY]);
+  expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const f = decide(t.specs, 1455, `${key} operator: ${START_OVER}\n`);
+  const file = join(roundsDir(t.specs), `${key}.jsonl`); const text = () => existsSync(file) ? readFileSync(file, "utf8") : "";
+  return { ...t, key, f, file, text, run: () => verb(true, "round-reset", key, "--decision", "1455", "--quote", START_OVER, "--specs", t.specs) };
+};
+for (const seeded of [false, true]) {
+  const what = seeded ? "a ledger with only a seed row" : "an empty ledger";
+  test(`decision order R7: ${what} refuses a number nobody took`, async () => {
+    const t = await startOver(seeded); untaken(t.specs); const before = t.text();
+    const x = await t.run(); expect(x.err).toContain("the rulings ledger does not say when decision 1455 got its number"); expect(x.err).toContain(NEXT_ID); expect(t.text()).toBe(before);
+  });
+  test(`decision order R8: ${what} stores decision_taken with the first record`, async () => {
+    const t = await startOver(seeded); const taken = Date.now() + 5; takeNumber(t.specs, 1455, taken);
+    expect((await t.run()).err).toBe("");
+    expect(JSON.parse(t.text().trim().split("\n").at(-1)!)).toMatchObject({ row: "reset", epoch: 1, decision_taken: taken });
+  });
+}
+test("decision order R9: a number taken before the ledger was seeded with rounds is refused", async () => {
+  const t = await startOver(true); const seed = JSON.parse(t.text().trim()); expect(seed.row).toBe("seed"); takeNumber(t.specs, 1455, seed.ts);
+  expect((await t.run()).err).toContain("decision 1455 is not newer than the latest round");
+  expect(t.text().trim().split("\n")).toHaveLength(1);
+});
+for (const bad of ["null", "0"]) test(`decision order R10: a stored first record with decision_taken ${bad} is refused`, async () => {
+  const t = await startOver(false); const { roundState } = await import("./chief-route");
+  writeFileSync(t.file, `${JSON.stringify({ v: 1, ts: Date.now(), key: t.key, row: "reset", epoch: 1, decision: "1455", quote: START_OVER, decision_path: t.f, decision_sha: sha(readFileSync(t.f, "utf8")), decision_taken: JSON.parse(bad) })}\n`);
+  expect((await roundState(t.specs, t.key)).invalid).toEqual(["reset 1455"]);
+});
+
+for (const [name, line] of [["cut off", '{"id": 1456, "reser'], ["a conflict marker", "<<<<<<< HEAD"], ["without a number", '{"reserved": true}'], ["not an object", "null"]]) test(`decision order R11: a rulings ledger with a line that is ${name} is refused, not skipped`, async () => {
+  const t = await spendIt(1456); takeNumber(t.specs, 1456, t.at + 1);
+  writeFileSync(rulingsOf(t.specs), `\n${line}\n${readFileSync(rulingsOf(t.specs), "utf8")}`);
+  const x = await t.run(); expect(x.err).toContain(`line 2 of ${rulingsOf(t.specs)} cannot be read`); expect(x.err).toContain("; run this again, another process may be writing; if it stays, repair only that line, an earlier version may stand in the state repo history"); expect(x.code).not.toBe(0);
+  expect(rowsOf(t.specs, "critical")).toEqual([]);
+});
+
 test("short answer: an older block file is refused as not newer", async () => {
   const t = await criticalTree(); askedFile(t.specs, 1442, "a1", {}, true);
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
@@ -11757,7 +11858,7 @@ const s1Reseal = async (o: { skip?: boolean; dropOld?: boolean; unstamp?: boolea
   const f = await cappedFixture(); const { roundReset, sealRound, returnSha } = await import("./chief-route");
   expect(p1Fold(f.args).code).toBe(0);
   const decision = join(f.specsRoot, "decisions", "verbatim-decision-990-fixture.txt"); mkdirSync(dirname(decision), { recursive: true });
-  writeFileSync(decision, `${cappedKey} start this ticket over from scratch\n`); const later = new Date(Date.now() + 5000); utimesSync(decision, later, later);
+  writeFileSync(decision, `${cappedKey} start this ticket over from scratch\n`); const later = new Date(Date.now() + 5000); utimesSync(decision, later, later); takeNumber(f.specsRoot, 990, later.getTime());
   const prior = process.env.HIMMEL_CONSOLE; process.env.HIMMEL_CONSOLE = "1";
   try { await roundReset(f.specsRoot, cappedKey, { decision: "990", quote: "start this ticket over from scratch" }); }
   finally { if (prior === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = prior; }
