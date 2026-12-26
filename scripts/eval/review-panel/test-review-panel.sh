@@ -1273,7 +1273,7 @@ eq "I4 Test: the scorer gives no config-mismatch for a path name and a level it 
   "$(creq "$LB" codex requested path):$(att 1 codex 1 blr; lcfg '([x["receipt"]["path"] for x in a], S["passed"]["effort"], R)')|$(att 1 codex 1 blr 'l["passed"]["effort"]="zz-other"'; lcfg 'R')" \
   "\"zz-path\":(['zz-path'], ['zz-level'], [])|['config-mismatch:codex:effort']"
 LB="$TMP/lb"
-env -u CRITIC_LAUNCH_RECEIPTS REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rv1" bash "$RV1/scripts/eval/review-panel/run.sh" --out "$TMP/run-v1" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
+env -u CRITIC_LAUNCH_RECEIPTS -u HIMMEL_API_FALLBACK REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rv1" bash "$RV1/scripts/eval/review-panel/run.sh" --out "$TMP/run-v1" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
 python3 "$RV1/scripts/eval/review-panel/score.py" export-row "$TMP/run-v1" --repo "$RV1" --results "$TMP/results-v1-base.jsonl" >/dev/null 2>&1
 python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-v1" --repo "$RV1" --results "$TMP/results-v1-new.jsonl" >/dev/null 2>&1
 V1ROW='(r["provenance_status"], r["decision_eligible"], r["ineligibility_reasons"])'
@@ -1525,7 +1525,7 @@ eq "row: the new scorer's own row of the version 1 bundle of \$RV1 holds config 
 RPV="$TMP/paired-v1"
 fixture_repo "$RPV" base no; PVS="$(fgit "$RPV" rev-parse HEAD)"
 fixture_repo "$RPV" worktree yes
-REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-pv" bash "$RPV/scripts/eval/review-panel/run.sh" --paired "$PVS" --out "$TMP/pair-v1" --results "$TMP/pair-v1.jsonl" --no-ledger --critics codex >"$TMP/pair-v1.txt" 2>&1; rc=$?
+env -u HIMMEL_API_FALLBACK REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-pv" bash "$RPV/scripts/eval/review-panel/run.sh" --paired "$PVS" --out "$TMP/pair-v1" --results "$TMP/pair-v1.jsonl" --no-ledger --critics codex >"$TMP/pair-v1.txt" 2>&1; rc=$?
 eq "row: a paired run whose base side writes a version 1 manifest gives that side config.status unrecorded and no new reason" \
   "$rc:$(mget "$TMP/pair-v1/base-1" v):$(mget "$TMP/pair-v1/head-1" v):$(python3 -c 'import json,sys
 for l in open(sys.argv[1]): r = json.loads(l); print(r["side"], r["config"]["status"], sorted(r["config"]), r["ineligibility_reasons"])' "$TMP/pair-v1.jsonl" 2>&1 | tr '\n' '|')" \
@@ -1970,17 +1970,19 @@ eq "fallback_off: the manifest records off" \
   "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["protocol"].get("api_fallback"))' "$MS/run-manifest.json" 2>&1)" "off"
 rm -f "$MS/run-manifest.json"
 fb_accepted() {
-  local v n=0
+  local v out rc a=0 r=0
   for v in on 0 false OFF ' ' '' 'off '; do
-    HIMMEL_API_FALLBACK="$v" python3 "$1" stamp "$MS" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
-      --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex >/dev/null 2>&1 && n=$((n + 1))
+    out=$(HIMMEL_API_FALLBACK="$v" python3 "$1" stamp "$MS" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
+      --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex 2>&1); rc=$?
+    if [ "$rc" -eq 0 ]; then a=$((a + 1)); fi
+    if [ "$rc" -eq 2 ] && [[ $out == *HIMMEL_API_FALLBACK* ]]; then r=$((r + 1)); fi
     rm -f "$MS/run-manifest.json"
   done
-  echo "$n"
+  echo "$a:$r"
 }
-eq "fallback_off: every other value is still refused" "$(fb_accepted "$GSCORE")" "0"
+eq "fallback_off: every other value is still refused" "$(fb_accepted "$GSCORE")" "0:7"
 sed 's/os.environ\[k\] == "off"/True/' "$GSCORE" > "${GSCORE%.py}-planted.py"
-eq "fallback_off: a planted fault that accepts any value is caught by the row above" "$(fb_accepted "${GSCORE%.py}-planted.py")" "7"
+eq "fallback_off: a planted fault that accepts any value is caught by the row above" "$(fb_accepted "${GSCORE%.py}-planted.py")" "7:0"
 rm -f "${GSCORE%.py}-planted.py"
 out=$(HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=$'A\n' mstamp); rc=$?
 eq "lane_recorded: a trailing-newline account still stamps (exit 0)" "$rc" "0"
