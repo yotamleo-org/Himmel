@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/pr-check-prepublish.sh::for (s in here) if (here[s]!="0")
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
+# not-shown: the signed record that holds a judge's note, which test-write-verdict.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
@@ -50,7 +51,7 @@ run() {
     done
     suite="$(cat "$case_dir/$1.log")"
     echo "$1: exit $rc"
-    grep -E "$2" <<<"$suite" | cut -c 1-160
+    grep -E "$2" <<<"$suite" | sed -E '/^FAIL/s/(: | \()rc=.*//' | cut -c 1-160
     [ "$rc" = 0 ] || fail "$1-exit-$rc"
 }
 shown() { grep -qxF "$1" <<<"$suite" || fail "row-not-shown"; }
@@ -60,7 +61,6 @@ start typed-run "$case_dir/suite.sh" typed-run
 start left-repository scripts/cr/test-pr-check-offbox.sh left-repository
 start boat-and-jobs scripts/cr/test-pr-check-offbox.sh left-out-boat-only timed-jobs
 start last-check scripts/cr/test-pr-check-prepublish.sh --part left-out
-start judges-note scripts/handover/chief-kit/test-write-verdict.sh
 for pid in "${pids[@]}"; do
     wait "$pid"
     codes+=("$?")
@@ -93,7 +93,26 @@ done
 run boat-and-jobs '^(PASS|FAIL|SKIP) '
 shown "PASS left-out-boat-only: a typed run without the setting is refused"
 shown "PASS timed-jobs: it is gone before the first test"
-run judges-note 'RW1'
-grep -qE "^ok - RW1: a line that says only 'ran at [0-9a-f]+ on boat, red, log 0123abcd' is refused\$" <<<"$suite" || fail "row-not-shown"
+
+hop=scripts/handover/test-hop.sh
+version="$(printf '%040d' 7)"
+note="$case_dir/claude-$(id -u)/evidence.md"
+mkdir -m 700 "${note%/*}" || fail setup-note
+judges_note() {
+    local said rc=0 answer
+    printf 'seen\nnote: suite-skip %s: %s\n' "$hop" "$2" >"$note"
+    said="$(HIMMEL_TMP_ROOT="$case_dir" bash "$PWD/scripts/handover/chief-kit/write-verdict.sh" sample GO "$version" --pr 1 --evidence-file "$note" \
+        --model sample --effort high --route-id "${version:28}" --tests-by-github --suite-skip "$hop" --suite-skip no-such-test 2>&1)" || rc=$?
+    case "$rc $said" in
+        "2 "*"--suite-skip $hop needs a line in the evidence"*) answer="the note is refused" ;;
+        "2 "*"no decision rules a skip of no-such-test;"*) answer="the note is taken" ;;
+        *) answer="another answer, exit $rc" ;;
+    esac
+    echo "judges-note: $1: $answer"
+    [ "$answer" = "$3" ] || fail judges-note
+}
+judges_note "the run was red" "ran at $version on boat, red, log 0123abcd" "the note is refused"
+judges_note "control: the run was green" "ran at $version on boat, green, log 0123abcd" "the note is taken"
+judges_note "control: the run is owed" "not run at this version, owed before the merge: a green run" "the note is taken"
 
 echo "EVIDENCE-CLAIM holds"
