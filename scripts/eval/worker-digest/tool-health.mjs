@@ -1,3 +1,5 @@
+// Shared read-only rollup for the Tool health page and chief board.
+// Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readlinkSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
@@ -143,22 +145,6 @@ function readListing(path) {
   try { const j = JSON.parse(readFileSync(path, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; }
   catch { return {}; }
 }
-function readFailureRows(path) {
-  const rows = readRows(path);
-  const sidecar = readRows(`${path}.call-ids.jsonl`);
-  if (!sidecar.length) return rows;
-  const byKey = new Map();
-  for (const s of sidecar) {
-    if (s && typeof s.session === 'string' && typeof s.agent === 'string' && typeof s.class === 'string' && Array.isArray(s.tool_call_ids)) {
-      byKey.set(`${s.session}\0${s.agent}\0${s.class}`, s.tool_call_ids);
-    }
-  }
-  return rows.map((r) => {
-    const full = r && typeof r.session === 'string' && typeof r.agent?.id === 'string' && typeof r.class === 'string'
-      ? byKey.get(`${r.session}\0${r.agent.id}\0${r.class}`) : null;
-    return full ? { ...r, all_tool_call_ids: full } : r;
-  });
-}
 export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain, t3, guardFp } = {}) {
   const home = env.HOME || homedir();
   const listing = env.HIMMEL_PROFILE_LISTING ? readListing(env.HIMMEL_PROFILE_LISTING)
@@ -171,7 +157,7 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
   if (snap && t3 !== undefined) t3 = snap.t3;
   const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
   const rollup = rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,
-    readFailureRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
+    readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
     { rtk, eligible, chain, guardFp: guardFp ?? ((a) => guardFpFromChain(a.chain, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay: a.firstDay, lastDay: a.lastDay, maxBytes: GUARD_FP_MAX_BYTES })), launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
   if (!snap) return rollup;
   const { t3: t3Coverage, ...ledgers } = snap.coverage;
@@ -239,9 +225,6 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     if (!prev || prev.status !== 'ok' || r.status === 'ok') sessions.set(r.run_id, r);
   }
   const slots = new Map(), byAgent = new Map(), models = new Set(), roles = new Set(), profiles = new Set();
-  const seenToolCalls = new Map();
-  const callsDeduped = new WeakSet();
-  const slotCallIds = new WeakMap();
   for (const [session, r] of sessions) {
     const ts = typeof r.meta?.started_ts === 'number' ? r.meta.started_ts : Date.parse(r.ts);
     const day = dayOf(ts);
@@ -264,44 +247,8 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     for (const h of health) {
       if (!h || typeof h.tool !== 'string' || !num(h.calls) || !num(h.failures) || !num(h.errors) || !num(h.denials) || typeof h.agent?.id !== 'string') continue;
       const slot = addSlot(h.agent.id, h.agent.model || (h.agent.id === 'main' ? r.model : null), h.day || day, profileOf(h.profile, r.meta?.profile, r.config?.profile));
-      if (!slot) continue;
       const blocked = h.classes && num(h.classes['blocked/-']) ? Math.min(h.classes['blocked/-'], h.failures) : 0;
-      const entry = { ...h, failures: h.failures - blocked, blocked, ...(h.outcomes && typeof h.outcomes === 'object' ? { outcomes: { ...h.outcomes } } : {}), ...(h.classes && typeof h.classes === 'object' ? { classes: { ...h.classes } } : {}) };
-      if (h.call_ids && typeof h.call_ids === 'object' && !Array.isArray(h.call_ids)) {
-        const copiedByOutcome = Object.create(null);
-        const copiedIds = new Set();
-        let copiedTotal = 0;
-        let sIds = slotCallIds.get(slot);
-        if (!sIds) { sIds = new Set(); slotCallIds.set(slot, sIds); }
-        for (const [outcome, ids] of Object.entries(h.call_ids)) {
-          if (!Array.isArray(ids)) continue;
-          for (const id of ids) {
-            if (typeof id !== 'string') continue;
-            sIds.add(id);
-            const k = `${h.tool}\0${id}`;
-            const owner = seenToolCalls.get(k);
-            if (owner && owner !== session) {
-              copiedTotal++;
-              copiedIds.add(id);
-              copiedByOutcome[outcome] = (copiedByOutcome[outcome] || 0) + 1;
-            } else if (!owner) {
-              seenToolCalls.set(k, session);
-            }
-          }
-        }
-        if (copiedTotal > 0) {
-          entry.calls = Math.max(0, entry.calls - copiedTotal);
-          if (entry.outcomes) {
-            for (const [k, n] of Object.entries(copiedByOutcome)) {
-              if (num(entry.outcomes[k])) entry.outcomes[k] = Math.max(0, entry.outcomes[k] - n);
-            }
-          }
-          if (copiedByOutcome.ok_blocked) entry.blocked = Math.max(0, entry.blocked - copiedByOutcome.ok_blocked);
-          if (Array.isArray(entry.bash_calls)) entry.bash_calls = entry.bash_calls.filter((c) => !(Array.isArray(c) && copiedIds.has(c[0])));
-        }
-        callsDeduped.add(entry);
-      }
-      slot.tools.set(h.tool, entry);
+      if (slot) slot.tools.set(h.tool, { ...h, failures: h.failures - blocked, blocked });
     }
   }
   const paired = new Map([...sessions].filter(([, r]) => Array.isArray(r.meta?.tool_failures)).map(([id, r]) => [id, r.meta.tool_failures]));
@@ -323,74 +270,59 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       }
     }
     if (!candidates.length) continue;
-    const idList = Array.isArray(r.all_tool_call_ids) && r.all_tool_call_ids.length ? r.all_tool_call_ids
-      : Array.isArray(r.tool_call_ids) ? r.tool_call_ids : [];
-    const rawIds = new Set();
-    for (const id of idList) if (typeof id === 'string') rawIds.add(id);
+    const rawIds = new Set((Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []).filter((id) => typeof id === 'string'));
     const dupIds = [];
     for (const id of rawIds) {
-      const key = `${r.class}\0${id}`;
-      const owner = seenCallIds.get(key);
+      const k = `${r.class}\0${id}`, owner = seenCallIds.get(k);
       if (owner && owner !== r.session) dupIds.push(id);
-      else if (!owner) seenCallIds.set(key, r.session);
+      else if (!owner) seenCallIds.set(k, r.session);
     }
     const dupSet = dupIds.length ? new Set(dupIds) : null;
     let remDup = dupIds.length;
     for (const slot of candidates) {
-      const health = [...slot.tools.values()];
-      const hasClassMaps = slot.known && health.every((h) => h.classes && typeof h.classes === 'object');
-      const rawCount = hasClassMaps
-        ? health.reduce((n, h) => n + (num(h.classes[r.class]) ? h.classes[r.class] : 0), 0) : r.count;
-      const sIds = slotCallIds.get(slot);
-      const slotDupSet = sIds && dupSet ? new Set([...dupSet].filter((id) => sIds.has(id))) : dupSet;
-      const cutTotal = sIds
-        ? Math.min(slotDupSet ? slotDupSet.size : 0, rawCount)
-        : (remDup > 0 ? Math.min(remDup, rawCount) : 0);
-      if (!sIds) remDup -= cutTotal;
-      const tool = inferredTool(r.class);
+      const health = [...slot.tools.values()], hasClassMaps = slot.known && health.every((h) => h.classes && typeof h.classes === 'object');
+      const rawCount = hasClassMaps ? health.reduce((n, h) => n + (num(h.classes[r.class]) ? h.classes[r.class] : 0), 0) : r.count;
+      const cutTotal = remDup > 0 ? Math.min(remDup, rawCount) : 0, tool = inferredTool(r.class);
+      remDup -= cutTotal;
       if (slot.known && cutTotal > 0) {
         let rem = cutTotal;
+        const used = new Set(), outKey = r.failure === 'error' || r.failure === 'suite' ? 'error' : r.failure === 'denied' ? 'denied' : r.failure === 'blocked' ? 'ok_blocked' : null;
         const applyCut = (h, cut) => {
           if (h.classes && num(h.classes[r.class])) h.classes = { ...h.classes, [r.class]: Math.max(0, h.classes[r.class] - cut) };
-          h.failures = Math.max(0, h.failures - cut);
+          if (r.failure === 'blocked') h.blocked = Math.max(0, (h.blocked ?? 0) - cut);
+          else h.failures = Math.max(0, h.failures - cut);
           if (r.failure === 'error' || r.failure === 'suite') h.errors = Math.max(0, h.errors - cut);
           if (r.failure === 'denied') h.denials = Math.max(0, h.denials - cut);
-          if (!callsDeduped.has(h)) {
-            if (num(h.calls)) h.calls = Math.max(0, h.calls - cut);
-            if (h.outcomes && typeof h.outcomes === 'object') {
-              const k = r.failure === 'error' || r.failure === 'suite' ? 'error' : r.failure === 'denied' ? 'denied' : r.failure === 'blocked' ? 'ok_blocked' : null;
-              if (k && num(h.outcomes[k])) h.outcomes = { ...h.outcomes, [k]: Math.max(0, h.outcomes[k] - cut) };
-            }
-          }
+          if (num(h.calls)) h.calls = Math.max(0, h.calls - cut);
+          if (outKey && h.outcomes && num(h.outcomes[outKey])) h.outcomes = { ...h.outcomes, [outKey]: Math.max(0, h.outcomes[outKey] - cut) };
         };
-        if (slotDupSet && slotDupSet.size) {
-          for (const h of health) {
-            if (rem <= 0 || !Array.isArray(h.denied_calls)) continue;
-            const matched = h.denied_calls.filter((c) => Array.isArray(c) && c[1] === r.class && slotDupSet.has(c[0])).length;
-            if (!matched) continue;
-            const cut = Math.min(matched, rem);
-            h.denied_calls = h.denied_calls.filter((c) => !(Array.isArray(c) && c[1] === r.class && slotDupSet.has(c[0])));
-            applyCut(h, cut);
-            rem -= cut;
-          }
+        const matchList = (h, field, pred, cap) => {
+          const arr = h[field];
+          if (rem <= 0 || !Array.isArray(arr) || !cap) return;
+          const hits = arr.filter(pred);
+          if (!hits.length) return;
+          const cut = Math.min(hits.length, cap, rem), hitIds = new Set(hits.slice(0, cut).map((c) => c[0]));
+          for (const id of hitIds) used.add(id);
+          h[field] = arr.filter((c) => !(Array.isArray(c) && hitIds.has(c[0]) && (field !== 'denied_calls' || c[1] === r.class)));
+          if (field === 'denied_calls' && Array.isArray(h.bash_calls)) h.bash_calls = h.bash_calls.filter((c) => !(Array.isArray(c) && hitIds.has(c[0])));
+          applyCut(h, cut); rem -= cut;
+        };
+        if (dupSet) {
+          for (const h of health) matchList(h, 'denied_calls', (c) => Array.isArray(c) && c[1] === r.class && dupSet.has(c[0]), rem);
+          for (const h of health) matchList(h, 'bash_calls', (c) => Array.isArray(c) && dupSet.has(c[0]) && !used.has(c[0]), hasClassMaps ? (num(h.classes[r.class]) ? h.classes[r.class] : 0) : (r.failure === 'blocked' ? (h.blocked ?? 0) : h.failures));
         }
         if (rem > 0 && hasClassMaps) {
           const ordered = tool && slot.tools.has(tool) ? [slot.tools.get(tool), ...health.filter((h) => h.tool !== tool)] : health;
-          for (const h of ordered) {
-            if (rem <= 0) break;
-            const cur = num(h.classes[r.class]) ? h.classes[r.class] : 0;
-            if (!cur) continue;
-            const cut = Math.min(cur, rem);
-            applyCut(h, cut);
-            rem -= cut;
-          }
+          for (const h of ordered) { const cur = num(h.classes[r.class]) ? h.classes[r.class] : 0; if (rem > 0 && cur) { const cut = Math.min(cur, rem); applyCut(h, cut); rem -= cut; } }
         } else if (rem > 0 && tool && slot.tools.has(tool)) {
-          applyCut(slot.tools.get(tool), Math.min(slot.tools.get(tool).failures, rem));
+          const th = slot.tools.get(tool); applyCut(th, Math.min(r.failure === 'blocked' ? (th.blocked ?? 0) : th.failures, rem));
+        } else if (rem > 0 && r.failure === 'denied') {
+          for (const h of health) { if (rem > 0 && num(h.denials) && h.denials) { const cut = Math.min(h.denials, rem); applyCut(h, cut); rem -= cut; } }
         }
       }
       const count = rawCount - cutTotal;
       if (!count) continue;
-      const keptRowIds = slotDupSet && idList.length ? idList.filter((id) => !slotDupSet.has(id)).slice(0, 5) : r.tool_call_ids;
+      const keptRowIds = dupSet && Array.isArray(r.tool_call_ids) ? r.tool_call_ids.filter((id) => !dupSet.has(id)) : r.tool_call_ids;
       slot.failures.push({ ...r, count, tool_call_ids: keptRowIds });
       const h = slot.tools.get(tool);
       if (!slot.known && tool) {

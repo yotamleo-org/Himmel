@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# scripts/eval/worker-digest/test-worker-ledger.sh - hermetic suite for the worker ledgers.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -76,7 +77,8 @@ for k in content command message prompt path; do
 done
 check "a free-text class fails" '! vrow "$(jq -c ".class = \"denied/run rm -rf\"" <<<"$row1")"'
 check "a class whose prefix is not its failure fails" '! vrow "$(jq -c ".class = \"suite/other\" | .failure = \"denied\"" <<<"$row1")"'
-check "more than five tool_call_ids fail" '! vrow "$(jq -c ".tool_call_ids = [\"t1\",\"t2\",\"t3\",\"t4\",\"t5\",\"t6\"]" <<<"$row1")"'
+IDS201="$(jq -nc '[range(201) | "t" + tostring]')"
+check "six tool_call_ids pass and more than 200 tool_call_ids fail" 'vrow "$(jq -c ".tool_call_ids = [\"t1\",\"t2\",\"t3\",\"t4\",\"t5\",\"t6\"]" <<<"$row1")" && ! vrow "$(jq -c --argjson ids "$IDS201" ".tool_call_ids = \$ids" <<<"$row1")"'
 check "a non-UUID session fails" '! vrow "$(jq -c ".session = \"../x\"" <<<"$row1")"'
 check "a missing envelope field fails" '! vrow "$(jq -c "del(.source)" <<<"$row1")"'
 check "a not-JSON line fails" '! vrow "not json"'
@@ -909,17 +911,9 @@ DD6=13555000-0000-4000-8000-000000000006
 DD7=13555000-0000-4000-8000-000000000007
 BIG12='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05","tc_big_06","tc_big_07","tc_big_08","tc_big_09","tc_big_10","tc_big_11","tc_big_12"]'
 BIG13='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05","tc_big_06","tc_big_07","tc_big_08","tc_big_09","tc_big_10","tc_big_11","tc_big_12","tc_big_13"]'
-BIG5='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05"]'
-dd_f_all() {
-  jq -nc --arg cls "$1" --arg fail "$2" --argjson cnt "$3" --argjson ids "$4" --argjson all "$5" '{
-    agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
-    class:$cls, failure:$fail, count:$cnt, identical_retry:0, recovered:false,
-    first_ts:1791288000000, last_ts:1791288001000, tool_call_ids:$ids, all_tool_call_ids:$all
-  }'
-}
-dd_digest "$DD5" "[$(dd_f_all error/big error 12 "$BIG5" "$BIG12")]" >"$DD/d5.json"
-dd_digest "$DD6" "[$(dd_f_all error/big error 12 "$BIG5" "$BIG12")]" >"$DD/d6.json"
-dd_digest "$DD7" "[$(dd_f_all error/big error 13 "$BIG5" "$BIG13")]" >"$DD/d7.json"
+dd_digest "$DD5" "[$(dd_f error/big error 12 "$BIG12")]" >"$DD/d5.json"
+dd_digest "$DD6" "[$(dd_f error/big error 12 "$BIG12")]" >"$DD/d6.json"
+dd_digest "$DD7" "[$(dd_f error/big error 13 "$BIG13")]" >"$DD/d7.json"
 for n in 5 6 7; do
   python3 "$LL" record --digest "$DD/d$n.json" --failures-ledger "$DD/f.jsonl" --eval-ledger "$DD/e.jsonl" --state-dir "$DD/st" >/dev/null 2>&1 || bad "dedup record d$n exits 0"
 done
@@ -970,9 +964,9 @@ dd_erow() {
 }
 {
   dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"big","calls":12,"failures":12,"errors":12,"denials":0,"classes":{"error/big":12}}]' \
-    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_da\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":12,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG5,\"all_tool_call_ids\":$BIG12}]"
+    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_da\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":12,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG12}]"
   dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"big","calls":13,"failures":13,"errors":13,"denials":0,"classes":{"error/big":13}}]' \
-    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_db\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":13,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG5,\"all_tool_call_ids\":$BIG13}]"
+    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_db\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":13,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG13}]"
 } >"$DD/th-known-e.jsonl"
 : >"$DD/th-empty-f.jsonl"
 HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-known-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
@@ -983,14 +977,58 @@ check "tool-health (existing known rows) keeps rows without tool_call_ids as the
 check "tool-health (known rows with count above five) subtracts all 12 copied failures and keeps only the 1 new failure" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/big\") | .count] | add // 0" "$DD/th-known.json")" = 13 ] && [ "$(jq ".tools[] | select(.tool == \"big\") | .failures" "$DD/th-known.json")" = 13 ]'
 
 {
-  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":3,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1},"call_ids":{"ok":["ok_1","ok_2","ok_3"],"error":["err_1"]}}]' \
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":3,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1}}]' \
     '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["err_1"]}]'
-  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":5,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":4,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1},"call_ids":{"ok":["ok_1","ok_2","ok_3","ok_4"],"error":["err_1"]}}]' \
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":5,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":4,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1}}]' \
     '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["err_1"]}]'
 } >"$DD/th-rate-e.jsonl"
 HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-rate-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
   bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-rate.json" 2>"$DD/th-rate.err"
-check "tool-health computes failure rate and outcomes without copied calls across forked sessions (1 failure / 5 unique calls = 0.2)" 'jq -e ".tools[] | select(.tool == \"Read\") | .calls == 5 and .failures == 1 and .errors == 1 and .rate == 0.2 and .outcomes.ok == 4 and .outcomes.error == 1" "$DD/th-rate.json" >/dev/null'
+check "tool-health takes copied failed call off calls and outcomes (1 failure / 8 calls = 0.125)" 'jq -e ".tools[] | select(.tool == \"Read\") | .calls == 8 and .failures == 1 and .errors == 1 and .rate == 0.125 and .outcomes.ok == 7 and .outcomes.error == 1" "$DD/th-rate.json" >/dev/null'
+
+{
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":1,"failures":1,"errors":1,"denials":0,"classes":{"error/shared":1},"bash_calls":[["tc_bash_dup","cat","command",1]]}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/shared","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_bash_dup"]}]'
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":2,"failures":1,"errors":1,"denials":0,"classes":{"error/shared":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":1,"denials":0,"classes":{"error/shared":1},"bash_calls":[["tc_bash_dup","cat","command",1],["tc_bash_ok","echo",null,0]]}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/shared","failure":"error","count":2,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_bash_dup","tc_read_fresh"]}]'
+} >"$DD/th-f4-e.jsonl"
+HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-f4-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-f4.json" 2>"$DD/th-f4.err"
+check "copied Bash error and fresh Read error of same class subtracts from Bash and keeps Read" 'jq -e "(.tools[] | select(.tool == \"Read\") | .failures == 1 and .calls == 2) and (.tools[] | select(.tool == \"Bash\") | .failures == 1 and .calls == 2)" "$DD/th-f4.json" >/dev/null'
+
+{
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":3,"failures":1,"errors":1,"denials":0}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_nocls_dup"]}]'
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":3,"failures":1,"errors":1,"denials":0}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_nocls_dup"]}]'
+} >"$DD/th-f5-e.jsonl"
+HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-f5-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-f5.json" 2>"$DD/th-f5.err"
+check "class-less snapshot shrinks both class count and tool total on copied failure" 'jq -e "(.tools[] | select(.tool == \"Read\") | .failures == 1 and .errors == 1 and .calls == 5) and ([.tools[].classes[] | select(.class == \"error/Read\") | .count] | add == 1)" "$DD/th-f5.json" >/dev/null'
+
+E2E="$DD/e2e"; mkdir -p "$E2E/st" "$E2E/home"
+P_SID=13555000-0000-4000-8000-000000000101
+F_SID=13555000-0000-4000-8000-000000000102
+cat >"$E2E/$P_SID.jsonl" <<EOF
+{"type":"user","uuid":"u1","message":{"role":"user","content":"Check files."},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:01.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a1","message":{"model":"claude-opus-5-5","id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_shared1","name":"Read","input":{"file_path":"/repo/missing-a.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:02.000Z","isSidechain":false}
+{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_shared1","content":"File does not exist.","is_error":true}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:03.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a2","message":{"model":"claude-opus-5-5","id":"msg_2","role":"assistant","content":[{"type":"tool_use","id":"toolu_ok1","name":"Read","input":{"file_path":"/repo/ok.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:04.000Z","isSidechain":false}
+{"type":"user","uuid":"u3","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ok1","content":"ok","is_error":false}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:05.000Z","isSidechain":false}
+EOF
+{
+  sed "s/$P_SID/$F_SID/g" "$E2E/$P_SID.jsonl"
+  printf '%s\n' "{\"type\":\"assistant\",\"uuid\":\"a3\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_3\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_fork2\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/missing-b.txt\"}}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:06.000Z\",\"isSidechain\":false}"
+  printf '%s\n' "{\"type\":\"user\",\"uuid\":\"u4\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_fork2\",\"content\":\"File does not exist.\",\"is_error\":true}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:07.000Z\",\"isSidechain\":false}"
+} >"$E2E/$F_SID.jsonl"
+: >"$E2E/no-denials.jsonl"
+bun "$DIG" --transcript "$E2E/$P_SID.jsonl" --denials-ledger "$E2E/no-denials.jsonl" >"$E2E/p.json" 2>"$E2E/p.err" || bad "e2e parent digest exits 0"
+bun "$DIG" --transcript "$E2E/$F_SID.jsonl" --denials-ledger "$E2E/no-denials.jsonl" >"$E2E/f.json" 2>"$E2E/f.err" || bad "e2e fork digest exits 0"
+python3 "$LL" record --digest "$E2E/p.json" --failures-ledger "$E2E/fail.jsonl" --eval-ledger "$E2E/eval.jsonl" --state-dir "$E2E/st" >/dev/null 2>&1 || bad "e2e parent record exits 0"
+python3 "$LL" record --digest "$E2E/f.json" --failures-ledger "$E2E/fail.jsonl" --eval-ledger "$E2E/eval.jsonl" --state-dir "$E2E/st" >/dev/null 2>&1 || bad "e2e fork record exits 0"
+HOME="$E2E/home" HIMMEL_EVAL_RUNS_LEDGER="$E2E/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$E2E/fail.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$E2E/report.json" 2>"$E2E/report.err"
+check "end-to-end journals through worker-digest.ts, worker_ledger.py and tool-health.mjs count shared call once and distinct call too" '[ "$(jq -s "[.[] | select(.class == \"error/Read\")] | map(.count) | add // 0" "$E2E/fail.jsonl")" = 2 ] && [ "$(jq -rs "[.[] | select(.session == \"$F_SID\" and .class == \"error/Read\")] | .[0].tool_call_ids | join(\",\")" "$E2E/fail.jsonl")" = "toolu_fork2" ] && jq -e "(.tools[] | select(.tool == \"Read\") | .failures == 2 and .errors == 2 and .calls == 4 and .rate == 0.5 and .outcomes.error == 2) and ([.tools[].classes[] | select(.class == \"error/Read\") | .count] | add == 2)" "$E2E/report.json" >/dev/null && python3 "$LL" validate "$E2E/fail.jsonl" >/dev/null'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

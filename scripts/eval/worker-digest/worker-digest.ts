@@ -63,7 +63,7 @@ const REPO = resolve(import.meta.dir, "../../..");
 const TRAJECTORY = join(REPO, "scripts/eval/lane-quality/trajectory.py");
 const MAX_BYTES = 200 * 1024 * 1024;
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const MAX_IDS = 5;
+const MAX_IDS = 200;
 const EXIT_CODES = join(REPO, "scripts/observability/exit-codes.json");
 const LEDGER_SLACK_MS = 10_000;
 
@@ -186,7 +186,7 @@ type Agent = { id: string; role: string; kind: string | null; model: string | nu
 type Row = {
   session: string; agent: Agent; class: string; failure: string; count: number;
   identical_retry: number | null; recovered: boolean | null;
-  first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; all_tool_call_ids?: string[]; final_red?: boolean; refusal_line?: string | null;
+  first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; final_red?: boolean; refusal_line?: string | null;
 };
 const allIds = new WeakMap<Row, string[]>();
 type Denial = { tool_call_id: string; recovered: boolean; identical: number };
@@ -362,7 +362,7 @@ async function main() {
   const failuresByTool: Record<string, number> = Object.create(null);
   const callDay = new Map<string, string | null>();
   const callStart = new Map<string, number>(), callEnd = new Map<string, number>(), callApi = new Map<string, string>();
-  const health = new Map<string, { agent: Agent; lane: string; profile: string; day: string | null; tool: string; calls: number; failures: number; errors: number; denials: number; outcomes: Record<ToolOutcome, number>; denied_calls: [string, string, number | null][]; denied_calls_captured: number; denied_calls_omitted: number; classes: Record<string, number>; call_ids?: Partial<Record<ToolOutcome, string[]>>; bash_calls?: ([string, string, string | null] | [string, string, string | null, number])[]; timing?: { single: number[]; batched: number[]; missing: number; capped?: true } }>();
+  const health = new Map<string, { agent: Agent; lane: string; profile: string; day: string | null; tool: string; calls: number; failures: number; errors: number; denials: number; outcomes: Record<ToolOutcome, number>; denied_calls: [string, string, number | null][]; denied_calls_captured: number; denied_calls_omitted: number; classes: Record<string, number>; bash_calls?: ([string, string, string | null] | [string, string, string | null, number])[]; timing?: { single: number[]; batched: number[]; missing: number; capped?: true } }>();
   const toolRow = (agent: Agent, tool: string, day: string | null) => {
     const key = `${agent.id}\0${day}\0${tool}`;
     let r = health.get(key);
@@ -427,7 +427,7 @@ async function main() {
     return toolKey(name);
   };
   const callCause = new Map<string, string>();
-  const deniedSeen = new WeakMap<object, Set<string>>(), deniedBytes = new WeakMap<object, number>(), callIdsCount = new WeakMap<object, number>();
+  const deniedSeen = new WeakMap<object, Set<string>>(), deniedBytes = new WeakMap<object, number>();
   const callOutcome = new Map<string, ToolOutcome>(), settled = new Set<string>();
   const editInput: EditInput = { not_found: 0, ambiguous: 0, unchanged: 0, stale: 0, not_read: 0 };
   let separatorErrors = 0;
@@ -588,12 +588,6 @@ async function main() {
     const outcome = callOutcome.get(id) ?? "unknown";
     h.outcomes[outcome]++;
     sessionOutcomes[outcome]++;
-    const seenCount = callIdsCount.get(h) ?? 0;
-    if (seenCount < MAX_BASH_CALLS) {
-      const co = (h.call_ids ??= Object.create(null));
-      (co[outcome] ??= []).push(id);
-      callIdsCount.set(h, seenCount + 1);
-    }
     const name = callName.get(id);
     if (name === "Agent" || name === "Task") {
       const type = argsOf(id).subagent_type, prompt = argsOf(id).prompt;
@@ -630,10 +624,6 @@ async function main() {
     const member = r.class === "denied/other" || r.class === "denied/permission-prompt" || r.class.startsWith("denied/classifier:") ? null : memberOfGuardClass(r.class);
     if (!member) continue;
     for (const id of allIds.get(r) ?? []) { const line = refusalOf(id, member); if (line) { r.refusal_line = line; break; } }
-  }
-  for (const r of rows.values()) {
-    const all = allIds.get(r);
-    if (all && all.length > MAX_IDS) r.all_tool_call_ids = all;
   }
   const main = agents.get("main") ?? seen(agentOf(undefined));
   const bool = (v: unknown) => (v === true ? 1 : v === false ? 0 : null);

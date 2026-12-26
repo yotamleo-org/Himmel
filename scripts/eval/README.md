@@ -758,19 +758,14 @@ historical codex label in explicit recorder input or document titles to claudex.
 Backfill never borrows its own launcher's lane or guesses from a model.
 
 `worker-digest/tool-health.mjs` reads eval-runs and worker-failures and computes UTC
-calendar-day rollups by model, lane and worker-vs-chief role. Failed tool
-calls are deduplicated across forked sessions by failure class and
-`tool_call_id` (using `all_tool_call_ids` on new digests and `<failures>.call-ids.jsonl`
-when a row has more than five failures, and up to the five stored `tool_call_ids`
-on older historical rows; rows without `tool_call_ids` are kept as they are).
-On new digests (`tool_health[].call_ids`, up to 5,000 IDs per tool row), copied
-calls (succeeded and failed) are also removed from `calls`, `outcomes` and
-`bash_calls` per day cohort so failure rates and outcomes reflect unique calls
-and multi-day windows do not subtract an earlier day's copied failure from a
-later day's failures; on older rows recorded before `call_ids` existed, only the
-deduplicated failed calls are subtracted from `calls` and `outcomes` (so copied
-successful calls remain in older call totals, and a multi-day window starting
-after a copied day can still subtract an earlier copied ID). Rates use summed
+calendar-day rollups by model, lane and worker-vs-chief role. Each failed tool
+call counts once across forked sessions (deduplicated by failure class and
+`tool_call_id` up to the 200 IDs stored per class row, taking copied failed
+calls off failure, call and outcome totals; rows without `tool_call_ids` stay
+as they are). Limits: copied successful calls stay in call totals, classes with
+more than 200 failures in one session (or older rows capped at five IDs) only
+deduplicate stored IDs, and shortened rows keep the class row's `first_ts`,
+`last_ts` and `recovered` values. Rates use summed
 counts, never averages of session percentages. Deny-hook rates divide by
 Bash calls across the selected population. Recovery is count-weighted over
 known class outcomes (the ledger's boolean describes the entire class row);
@@ -848,46 +843,22 @@ itself. A rate over several days sums the counts first: 1/10 and 9/30 are
 `worker-digest/worker_ledger.py` writes one digest as:
 
 1. one `worker-failures` row per digest failures row
-   (`$HIMMEL_WORKER_SESSION_FAILURES_LEDGER`, else `~/.himmel/leg-failures.jsonl`).
-   Row v1 fields: envelope (`v`, `ts`, `host`, `source`, `kind: "leg-failure"`),
-   `session` (UUID), attribution (`leg`, `console`, `ticket`, `pr`),
-   `agent` (`{id, role, kind, model}`), `class` (`<failure>/<sub>`),
-   `failure` (`denied|suite|blocked|error|run_error|traj`), `count`,
-   `identical_retry`, `recovered`, `first_ts`, `last_ts`, `tool_call_ids`
-   (at most five IDs in the ledger row), optional `final_red` (suite rows),
-   optional `refusal_line` (denied rows, at most 240 code points, redacted for
-   secrets only — stays on this host; the failure router sends only named fields),
-   optional `meta` (`{digest_id, refreshed_at}`, refreshed rows), and optional
-   `cause: "cgroup-oom"` (when `$HIMMEL_CGROUP_EVENTS_LEDGER` has a matching
-   ticket event within 60 s of `first_ts..last_ts`). When a row has more than
-   five failed calls, `worker-digest.ts` emits `all_tool_call_ids` and
-   `worker_ledger.py` records the full ID list in a sibling
-   `<failures-ledger>.call-ids.jsonl` sidecar under the same exclusive lock;
+   (`$HIMMEL_WORKER_SESSION_FAILURES_LEDGER`, else `~/.himmel/leg-failures.jsonl`). The
+   row carries closed-list categories, plus on a denied row one redacted
+   `refusal_line`, which is redacted for secrets only and can still echo
+   command or path text. It stays on this host: the failure router sends
+   only named fields and refuses any other body text;
 2. one eval-runs row, `eval: leg-trajectory`, `run_id` = the session uuid,
-   `meta.observational: true`, with paired `meta.digest_id` and
-   `meta.tool_failures` (carrying `all_tool_call_ids` when count > 5, never
-   `refusal_line`);
+   `meta.observational: true`;
 3. the digest at `~/.himmel/state/leg-digest/<session>.json`, last, as the
    commit marker.
 
 It is idempotent by session, under a per-session flock: a marker with status
 `ok` appends nothing; otherwise only the missing rows are appended (keyed by
-agent and class), any `tool_call_id` already recorded for the same failure class
-under another session (checked across both the failures ledger and its
-`.call-ids.jsonl` sidecar) is subtracted so new forked sessions count each
-failed call once even when a row has more than five failures (older rows
-recorded before `all_tool_call_ids` only have up to five IDs to match; rows
-without `tool_call_ids` stay as they are), and a later `ok` digest supersedes a
-`partial` or `inconclusive` one with one more eval-runs row.
-
-`backfill --refresh` re-digests sessions already recorded `ok` without moving
-them in time, writing in this order per session: (1) eval-runs row keeping the
-original `ok` row's `ts` plus `meta.refreshed_at` and `meta.digest_id` (skipped
-if already present); (2) session failure rows (and any `.call-ids.jsonl` entry)
-replaced, keeping each row's original `ts` and carrying stored `refusal_line`
-when the hook-chain log no longer reaches it; (3) marker updated with
-`digest_id`. `backfill` exits `0` when all eligible sessions settle, `1` when
-`failed > 0`, and `3` when `--budget-seconds` defers remaining sessions.
+agent and class), omitting any `tool_call_id` already recorded for the same
+failure class under another session (up to 200 IDs per row; rows without
+`tool_call_ids` stay as they are), and a later `ok` digest supersedes a `partial` or
+`inconclusive` one with one more eval-runs row.
 
 ```bash
 python3 scripts/eval/worker-digest/worker_ledger.py record --digest d.json --worker N1 --ticket PROJ-1 [--chief C --pr N --doc D]

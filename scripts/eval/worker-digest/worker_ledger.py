@@ -1,40 +1,109 @@
 #!/usr/bin/env python3
 """scripts/eval/worker-digest/worker_ledger.py - the worker ledgers writer.
 
-Turns one digest (worker-digest.ts) into two ledger writes, then a marker:
+Turns one P1 digest (worker-digest.ts) into two ledger writes, then a marker:
   1. one worker-failures row per digest failures row (registered in
      scripts/observability/ledgers.json as `worker-failures`);
-  2. one eval-runs row with eval "leg-trajectory" and meta.observational true;
+  2. one eval-runs row with eval "leg-trajectory" and meta.observational
+     true (spec 3.1: a series, never a regression verdict);
   3. the digest itself at <state-dir>/<session>.json, LAST, as the commit marker.
 
   Path: $HIMMEL_WORKER_SESSION_FAILURES_LEDGER, else ~/.himmel/leg-failures.jsonl.
-  Sidecar: <failures-ledger>.call-ids.jsonl (full tool_call_ids for rows with >5 failures).
 
-WORKER-FAILURES ROW (v 1):
+WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one redacted refusal line:
   v, ts, host, source, kind "leg-failure"       registry envelope
   session     the worker's session uuid
-  leg, console, ticket, pr                      who the row belongs to, or null
+  worker, chief, ticket, pr                      who the row belongs to, or null
   agent       {id, role, kind, model} from the digest
   class       "<failure>/<sub>", the digest's closed-list class
   failure     denied | suite | blocked | error | run_error | traj
   count, identical_retry, recovered, first_ts, last_ts
-  tool_call_ids  at most five tool-call ids
+  tool_call_ids  at most 200 tool-call ids
   final_red   suite rows only
-  refusal_line  denied rows only, optional: redacted first refusal line (<= 240 code points, one line, or null)
-  meta        optional, refreshed rows only: {digest_id, refreshed_at}
-  cause       optional, "cgroup-oom" (joined from $HIMMEL_CGROUP_EVENTS_LEDGER within 60s)
+  refusal_line  denied rows only, optional: the guard's already-redacted first refusal line from the
+              hook-chain log (the first refused call that has one), at most 240 code points on one line,
+              or null when none was recorded; older rows lack the key
+  meta        optional, refreshed rows only: {digest_id, refreshed_at} -- the generation that wrote the row and when
+              the refresh ran; ts stays the original record time
+  cause       optional, "cgroup-oom": the cgroup-events ledger ($HIMMEL_CGROUP_EVENTS_LEDGER, else
+              ~/.himmel/cgroup-events.jsonl) holds a cgroup-oom row of the same ticket within a minute of the
+              failure's first_ts..last_ts
+Unknown keys are refused, but refusal_line is free text: it is redacted for secrets only and can still echo
+command or path text. It stays on this host (the ledger, the marker and the leg-digest state file are never sent);
+the egress guard is the failure router's named-field pick and its check_body alphabet check, which never take it.
+A salus-rooted session records no refusal_line (its chain log is not the himmel one); a session whose cwd is a
+himmel checkout but that names a salus path stays local, in the ledger and the marker, and is never sent.
 
-Usage:
+IDEMPOTENCE (spec 5.3), all under a per-session flock at <state-dir>/<session>.lock:
+  marker present with status ok          -> append nothing
+  marker non-ok, new digest non-ok       -> append nothing
+  an ok digest over a non-ok marker replaces the session's worker-failures rows (a partial
+  digest's stale classes and counts go, other sessions' rows stay);
+  otherwise append only the worker-failures rows missing by (session, agent.id, class),
+  omitting any tool_call_id already recorded for the same failure class under another session
+  (rows without tool_call_ids stay as they are),
+  and the eval-runs row unless an ok one, or one of a non-ok status beside a
+  non-ok digest, is already there; then rewrite the marker.
+
   worker_ledger.py record --digest F [--worker N --ticket K --chief C --pr N --doc D --lane L]
                        [--digest-error timeout|crash|no-journal|bad-json|too-big]
                        [--failures-ledger P] [--eval-ledger P] [--state-dir D]
   worker_ledger.py backfill --since YYYY-MM-DD [--projects D] [--denials-ledger P] [--live-minutes N]
-                       [--refresh] [--budget-seconds N] [--failures-ledger P] [--eval-ledger P] [--state-dir D]
+                       [--refresh] [--failures-ledger P] [--eval-ledger P] [--state-dir D]
   worker_ledger.py validate <worker-failures ledger>
 
-Exit codes (backfill): 0 settled, 1 failed > 0, 3 budget deferred remaining sessions.
-Refresh order per session: (1) eval-runs row keeping original ok ts + meta.refreshed_at/digest_id;
-(2) session failure rows (and sidecar) replaced keeping original ts; (3) marker updated with digest_id.
+backfill digests every main journal under --projects (default ~/.claude/projects only; a lane
+config dir such as ~/.claude-codex/projects is not scanned) whose first timestamp is on or after
+--since, worker-titled or not, through `bun worker-digest.ts`. The state dir defaults to
+$WORKER_SESSION_DIGEST_STATE_DIR, else ~/.himmel/state/leg-digest. It reads the
+journals only, and refuses one whose cwd sits under a salus root (spec 6.1).
+It skips a journal whose last timestamp is under --live-minutes (default 30) old:
+an ok digest of a still-live session would write the final marker and freeze the
+worker before its remaining failures land.
+
+NO SECOND READ. What backfill needs from inside a journal (title, first timestamp, cwd) is kept in
+<state-dir>/<session>.<path hash>.head, keyed on the journal's path, size, mtime and ctime, so an unchanged journal
+is not read again for it; a salus-rooted or cwd-less one gets no such file and is read on every run. The "already digested"
+and "budget spent" checks come before any read: a spent budget defers a session without opening its journal (a
+--refresh of a session already recorded ok is not budgeted and reads as before).
+
+OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal (one deleted since
+the listing is skipped, not counted), refused row, or a
+digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/deferred=. It exits 1 when failed
+is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
+the next run digests that session again. A partial digest is neither settled nor failed.
+<state-dir>/backfill.status (JSON, replaced atomically) holds attempt {ts, state running|ok|partial|failed,
+settled, live, deferred, failed} plus last_success_ts and latest_event_ts (newest journal entry a settled
+session's digest had read; the marker keeps it as covered_ts). Only an ok run moves those two; a run that dies leaves state "running". A run that cannot prove the PHI
+roots writes nothing, the status file included.
+
+PAIRED SNAPSHOT. Every eval-runs row carries meta.digest_id (a hash of the measurement: the digest's counts,
+classes, meaning versions, stamped attribution and derived causes; never a write time or the recorder's checkout) and
+meta.tool_failures (the session's failure rows without refusal text). Tool health reads that pair, so the
+failures it shows always belong to the eval row it counts; a row without the field falls back to the ledger.
+
+REFRESH (backfill --refresh) re-digests sessions already recorded ok, so a corrected classifier reaches old
+sessions without moving them in time. It never runs on its own: no cadence calls it. Per session:
+  - a digest that is not ok leaves the previous measurement untouched;
+  - the marker already carrying the same digest_id is a no-op;
+  - no ok eval row to anchor on: refused with a diagnostic, nothing written (refresh time is never
+    substituted for a missing original time);
+  - else, in this order: (1) the eval row, with the ORIGINAL ok row's ts, meta.refreshed_at = now and the
+    new digest_id, skipped when the ledger already holds that run_id + digest_id; (2) the session's failure
+    rows replaced, each keeping its own original ts (a new class takes the session's earliest failure time,
+    else the eval anchor) and meta {digest_id, refreshed_at}; (3) the marker, carrying the digest_id.
+    A crash after any step leaves a complete old or complete new snapshot for Tool health, and the
+    next refresh finishes the remaining steps without a duplicate. The two JSONL files are not one atomic
+    commit. Live sessions are skipped as in backfill.
+  A denied failure row whose re-digest reads no refusal line (the hook-chain log tail no longer reaches an old
+  session) keeps the line its stored row holds for the same (agent id, class), when that line validates; a line the
+  re-digest does read replaces it. The carried line is part of the digest, so an unchanged session keeps its digest_id.
+  The refreshed rows keep the attribution of the session's current ok eval row (leg, ticket, pr, console, doc,
+  profile, lane) and its meta.cli_version and meta.effort, never the refreshing shell's. A field that row lacks
+  keeps the value the replaced failure rows held (the failure rows only for pr and console); the journal title fills
+  a field neither has. A run reads the eval ledger once and indexes the first and current ok row per session.
+  Before a production refresh, preview the router with --dry-run against scratch copies; a refresh never
+  changes the cadence mode.
 """
 
 import argparse
@@ -106,6 +175,7 @@ def _opt(x, rx):
 
 
 def validate(row):
+    """List of problems; empty = a valid v1 worker-failures row."""
     if not isinstance(row, dict):
         return ["row is not an object"]
     extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause"})
@@ -156,8 +226,8 @@ def validate(row):
         if row[k] is not None and not _int(row[k], 0):
             p.append("%s must be epoch milliseconds or null" % k)
     ids = row["tool_call_ids"]
-    if not isinstance(ids, list) or len(ids) > 5 or not all(isinstance(i, str) and NAME.match(i) for i in ids):
-        p.append("tool_call_ids must be at most five ids")
+    if not isinstance(ids, list) or len(ids) > 200 or not all(isinstance(i, str) and NAME.match(i) for i in ids):
+        p.append("tool_call_ids must be at most 200 ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
     if "cause" in row and row["cause"] != "cgroup-oom":
@@ -197,6 +267,8 @@ def validate_file(path):
 
 
 def _ledger_lock(path, mode):
+    """Held by every writer of the ledger: appends share it, a rewrite owns it, so a rewrite
+    never drops a row another session appended meanwhile."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     lk = open(path + ".lock", "w")
     fcntl.flock(lk, mode)
@@ -207,10 +279,15 @@ def _dump(r):
     return (json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def _append(path, rows):
+def _append(path, rows, session=None):
     if not rows:
-        return
-    with _ledger_lock(path, fcntl.LOCK_SH):
+        return []
+    with _ledger_lock(path, fcntl.LOCK_EX if session else fcntl.LOCK_SH):
+        if session:
+            have = failure_keys(path, session)
+            rows = [r for r in _dedup_rows(rows, path, session) if (r["agent"]["id"], r["class"]) not in have]
+            if not rows:
+                return []
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             for r in rows:
@@ -219,143 +296,78 @@ def _append(path, rows):
                     raise OSError("short write to %s; the last row may be torn" % path)
         finally:
             os.close(fd)
-
-
-def _call_ids_path(path):
-    return path + ".call-ids.jsonl"
-
-
-def _digest_all_ids(digest):
-    out = {}
-    for f in digest.get("failures") or []:
-        if not isinstance(f, dict) or not isinstance(f.get("agent"), dict):
-            continue
-        aid, cls = f["agent"].get("id"), f.get("class")
-        if not (isinstance(aid, str) and isinstance(cls, str)):
-            continue
-        raw = f.get("all_tool_call_ids")
-        if not isinstance(raw, list) or not raw:
-            raw = f.get("tool_call_ids")
-        if isinstance(raw, list):
-            ids = [tid for tid in raw if isinstance(tid, str) and NAME.match(tid)]
-            if ids:
-                out[(aid, cls)] = ids
-    return out
-
-
-def _read_call_ids_into(path, session, seen):
-    try:
-        fh = open(path, encoding="utf-8")
-    except FileNotFoundError:
-        return
-    with fh:
-        for line in fh:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(r, dict) or r.get("session") == session:
-                continue
-            cls = r.get("class")
-            ids = r.get("tool_call_ids")
-            if isinstance(cls, str) and isinstance(ids, list):
-                for tid in ids:
-                    if isinstance(tid, str):
-                        seen.add((cls, tid))
+        return rows
 
 
 def other_session_call_ids(path, session):
     seen = set()
-    _read_call_ids_into(path, session, seen)
-    _read_call_ids_into(_call_ids_path(path), session, seen)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(r, dict) and r.get("session") != session and isinstance(r.get("class"), str) and isinstance(r.get("tool_call_ids"), list):
+                    seen.update((r["class"], tid) for tid in r["tool_call_ids"] if isinstance(tid, str))
+    except FileNotFoundError:
+        pass
     return seen
 
 
-def _dedup_rows_against_locked(frows, path, session, all_ids_map=None):
-    all_ids_map = all_ids_map or {}
-    row_ids = [all_ids_map.get((r["agent"]["id"], r["class"])) or r.get("tool_call_ids") or [] for r in frows]
-    seen = other_session_call_ids(path, session) if any(row_ids) else set()
-    out, sidecars = [], []
-    for r, ids in zip(frows, row_ids):
+def _dedup_rows(frows, path, session):
+    seen = other_session_call_ids(path, session) if any(r.get("tool_call_ids") for r in frows) else set()
+    if not seen:
+        return list(frows)
+    out = []
+    for r in frows:
+        ids = r.get("tool_call_ids") or []
         if not ids:
             out.append(r)
             continue
-        cls = r["class"]
-        kept = [tid for tid in ids if (cls, tid) not in seen] if seen else list(ids)
+        kept = [tid for tid in ids if (r["class"], tid) not in seen]
         dropped = len(ids) - len(kept)
-        if dropped == 0:
+        if not dropped:
             out.append(r)
-            if len(ids) > 5:
-                sidecars.append({"session": session, "agent": r["agent"]["id"], "class": cls, "tool_call_ids": list(ids)})
             continue
         new_count = r["count"] - dropped
-        if new_count <= 0:
-            continue
-        nr = dict(r, count=new_count, tool_call_ids=kept[:5])
-        if nr.get("identical_retry") is not None:
-            nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
-        out.append(nr)
-        if len(kept) > 5:
-            sidecars.append({"session": session, "agent": r["agent"]["id"], "class": cls, "tool_call_ids": kept})
-    return out, sidecars
+        if new_count > 0:
+            nr = dict(r, count=new_count, tool_call_ids=kept)
+            if nr.get("identical_retry") is not None:
+                nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
+            out.append(nr)
+    return out
 
 
-def _append_raw(path, rows):
-    if not rows:
-        return
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-    try:
-        for r in rows:
-            line = _dump(r)
-            if os.write(fd, line) != len(line):
-                raise OSError("short write to %s; the last row may be torn" % path)
-    finally:
-        os.close(fd)
-
-
-def _rewrite_session_raw(path, session, rows):
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "wb") as out:
-        if os.path.exists(path):
-            with open(path, "rb") as src:
-                for line in src:
-                    if session.encode() in line:
-                        try:
-                            r = json.loads(line)
-                        except ValueError:
-                            r = None
-                        if isinstance(r, dict) and r.get("session") == session:
-                            continue
-                    out.write(line)
-        for r in rows:
-            out.write(_dump(r))
-    os.replace(tmp, path)
-
-
-def _append_session_dedup(path, session, rows, all_ids_map=None):
-    if not rows:
-        return []
+def _replace_session(path, session, rows):
+    """Drop every row of this session from the ledger, then add rows, atomically."""
     with _ledger_lock(path, fcntl.LOCK_EX):
-        have = failure_keys(path, session)
-        deduped, sidecars = _dedup_rows_against_locked(rows, path, session, all_ids_map)
-        add = [r for r in deduped if (r["agent"]["id"], r["class"]) not in have]
-        add_sc = [s for s in sidecars if (s["agent"], s["class"]) not in have]
-        _append_raw(path, add)
-        _append_raw(_call_ids_path(path), add_sc)
-        return add
-
-
-def _replace_session_dedup(path, session, rows, all_ids_map=None):
-    with _ledger_lock(path, fcntl.LOCK_EX):
-        add, sidecars = _dedup_rows_against_locked(rows, path, session, all_ids_map)
-        _rewrite_session_raw(path, session, add)
-        sc_path = _call_ids_path(path)
-        if sidecars or os.path.exists(sc_path):
-            _rewrite_session_raw(sc_path, session, sidecars)
-        return add
+        rows = _dedup_rows(rows, path, session)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "wb") as out:
+            try:
+                fh = open(path, "rb")
+            except FileNotFoundError:
+                fh = None
+            if fh:
+                with fh:
+                    for line in fh:
+                        if session.encode() in line:
+                            try:
+                                r = json.loads(line)
+                            except ValueError:
+                                r = None
+                            if isinstance(r, dict) and r.get("session") == session:
+                                continue
+                        out.write(line)
+            for r in rows:
+                out.write(_dump(r))
+        os.replace(tmp, path)
+        return rows
 
 
 def failure_keys(path, session):
+    """(agent.id, class) of the rows this session already has."""
     keys = set()
     try:
         fh = open(path, encoding="utf-8")
@@ -429,6 +441,7 @@ def station_key(key):
 
 
 def launch_lane(digest, who):
+    """Only explicit launch provenance, never the model or the recorder's lane."""
     lanes = ("native", "claudex", "openrouter", "cloud", "unknown")
     raw = who.get("lane") or record_lane(who)
     doc = who.get("doc")
@@ -472,6 +485,8 @@ def _launch_dir():
 
 
 def _sid_log(session):
+    """The launch log whose line names this session id (the id the launcher passes to claude), else None.
+    Read once per process and logs directory: a backfill asks for every session."""
     d = _launch_dir()
     if d not in _SID_INDEX:
         index = {}
@@ -505,6 +520,9 @@ def _read_launch_log(path):
 
 
 def _launch_lines(who):
+    """The launcher's per-session launch record as (profiles, lanes) seen across its lines, else None.
+    The record is filed under the session name; a -RESUME doc's name is that name plus the suffix.
+    Found by the launch name, else by the session id the launcher wrote, else by the doc's stem."""
     name = who.get("launch_name")
     if name and not LAUNCH_NAME.match(name):
         raise ValueError("launch name %r is not a session name" % name)
@@ -532,11 +550,15 @@ def _launch_lines(who):
 
 
 def launch_profile(who):
+    """The profile a session was launched under, from the launcher's per-session launch record, else None.
+    Never the recorder's own env: that describes the recorder, not the digested session.
+    Launch lines that disagree (a refused duplicate of a live name) leave the session unattributed."""
     seen = (_launch_lines(who) or (set(), set()))[0]
     return next(iter(seen)) if len(seen) == 1 and PROFILE.match(next(iter(seen))) and next(iter(seen)) != "none" else None
 
 
 def record_lane(who):
+    """The lane the launch record names, else None; lines that disagree name none."""
     seen = (_launch_lines(who) or (set(), set()))[1]
     return next(iter(seen)) if len(seen) == 1 else None
 
@@ -565,6 +587,7 @@ def cgroup_oom_ms(ticket):
 
 
 def build_rows(digest, who):
+    """(worker-failures rows, eval-runs row) for one digest; raises ValueError."""
     session = digest.get("session")
     if not isinstance(session, str) or not UUID.match(session):
         raise ValueError("digest session is not a uuid: the journal must be named <uuid>.jsonl")
@@ -617,15 +640,9 @@ def build_rows(digest, who):
         stamp = {"lane": lane, **({"profile": profile} if profile else {}), **({"launch_gap": gap} if gap else {})}
         meta["tool_health"] = [dict(r, **stamp) for r in health if isinstance(r, dict)]
         meta["started_ts"] = digest.get("started_ts")
-    all_ids_map = _digest_all_ids(digest)
     meta["digest_id"] = digest_id(digest, lane, meta, [[r["agent"]["id"], r["class"], r["cause"]] for r in frows if "cause" in r])
-    meta["tool_failures"] = [
-        {**{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
-                              "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r},
-         **({"all_tool_call_ids": all_ids_map[(r["agent"]["id"], r["class"])]}
-            if len(all_ids_map.get((r["agent"]["id"], r["class"]), ())) > 5 else {})}
-        for r in frows
-    ]
+    meta["tool_failures"] = [{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
+                                                "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r} for r in frows]
     m = _metrics(digest)
     erow = eval_runs.make_row(EVAL_ID, SOURCE, config, m, n=m["turns"] if _int(m["turns"], 0) else None,
                               model=model, lane=lane, status=status, run_id=session,
@@ -638,6 +655,8 @@ def build_rows(digest, who):
 
 
 def digest_id(digest, lane, meta, causes):
+    """The measurement's identity: counts, classes, meaning versions, stamped attribution and derived failure
+    causes. No write or refresh time and no recorder checkout, so the same measurement re-recorded keeps its id."""
     keep = ("digest_v", "mapper_v", "trajectory_v", "session", "status", "model", "metrics", "failures", "by_design")
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
@@ -723,6 +742,7 @@ def _write_marker(marker, digest, erow):
 
 
 def _launch_gained(eval_ledger, erow):
+    """True when the session's newest ok row has an unknown lane (or no profile) that this row now names."""
     rows = _eval_rows(eval_ledger)
     old = [r for r in rows if r["eval"] == EVAL_ID and r["run_id"] == erow["run_id"] and r["status"] == "ok"]
     if not old:
@@ -733,6 +753,7 @@ def _launch_gained(eval_ledger, erow):
 
 
 def record(digest, who, failures_ledger, eval_ledger):
+    """Write one digest under its session lock; returns (failures added, eval rows added)."""
     frows, erow = build_rows(digest, who)
     session, status, state = erow["run_id"], erow["status"], who["state_dir"]
     os.makedirs(state, exist_ok=True)
@@ -751,11 +772,10 @@ def record(digest, who, failures_ledger, eval_ledger):
             return 0, 1
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
-        all_ids_map = _digest_all_ids(digest)
         if status == "ok" and prev is not None:
-            add = _replace_session_dedup(failures_ledger, session, frows, all_ids_map)
+            add = _replace_session(failures_ledger, session, frows)
         else:
-            add = _append_session_dedup(failures_ledger, session, frows, all_ids_map)
+            add = _append(failures_ledger, frows, session)
         seen = eval_statuses(eval_ledger, session)
         e = 0
         if not ("ok" in seen or (seen and status != "ok")):
@@ -857,7 +877,7 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
             problems = validate(r)
             if problems:
                 raise ValueError("worker-failures row %s: %s" % (r["class"], "; ".join(problems)))
-        _replace_session_dedup(failures_ledger, session, frows, _digest_all_ids(digest))
+        _replace_session(failures_ledger, session, frows)
         _stop_after("failures")
         _write_marker(marker, digest, erow)
         return "refreshed"
@@ -884,6 +904,8 @@ def _roots(name):
 
 
 def salus_rooted(cwd, roots):
+    """True when cwd has a .salus marker on any ancestor or lies under a listed PHI root,
+    or when there is no cwd to test (fail closed)."""
     if not cwd:
         return True
     p = os.path.realpath(cwd)
@@ -900,6 +922,8 @@ def salus_rooted(cwd, roots):
 
 
 def journal_head(path, limit=40):
+    """(title, first timestamp, cwd): the LAST title in the whole journal (a rename lands late),
+    the first timestamp and cwd from its first lines. Streams; never holds the file."""
     title = ts = cwd = None
     with open(path, encoding="utf-8", errors="replace") as fh:
         for i, line in enumerate(fh):
@@ -942,6 +966,7 @@ def _save_head(cache, key, head):
 
 
 def journal_last_ts(path, tail=65536):
+    """Epoch seconds of the journal's last timestamped entry, else its mtime."""
     with open(path, "rb") as fh:
         fh.seek(0, os.SEEK_END)
         fh.seek(max(0, fh.tell() - tail))
@@ -973,6 +998,8 @@ def run_digest(journal, session, denials):
 
 
 def session_kind(title):
+    """What kind of session a backfilled journal was, from its title: the title's leading words, else a worker
+    title reads worker. Names the share no launch record covers; never decides a lane."""
     if TITLE.match(title or ""):
         return "worker"
     m = re.match(r"[A-Za-z]+(?:-[A-Za-z]+)*", title or "")
@@ -1186,7 +1213,7 @@ def _backfill(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="worker_ledger.py", description="scripts/eval/worker-digest/worker_ledger.py - the worker ledgers writer.")
+    ap = argparse.ArgumentParser(prog="worker_ledger.py", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("record", "backfill"):
         s = sub.add_parser(name)
