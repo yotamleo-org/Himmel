@@ -48,7 +48,7 @@ rm -f "$MARK"
 OUT="$(BUN_OPTIONS="--preload $TMP/preload.ts" pinned --update 900000001 2>/dev/null)"
 eq "T6b a BUN_OPTIONS preload in the outer env does not reach the pinned spawn" "$([ -f "$MARK" ] && echo reached || echo absent):$OUT" "absent:$WANT"
 
-SECRET="gh""p_$(printf 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5')"
+SECRET="ghp_$(printf 'aB3dE5fG7hJ9%.0s' 1 2 3)"
 printf 'Decision 900000007, operator.\n\nput it in 1.1.3, and the key is %s\n' "$SECRET" > "$TMP/dirty.txt"
 printf 'Decision 900000001, operator.\n\nFile it into 1.1.3 please.\n' > "$TMP/clean.txt"
 bash "$GITLEAKS_CHECK" "$TMP/dirty.txt" >/dev/null 2>&1; RC=$?

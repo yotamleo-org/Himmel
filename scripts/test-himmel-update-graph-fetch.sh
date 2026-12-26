@@ -173,7 +173,7 @@ check_eq "a scratch path blocks too" 3 "$PUB_RC"
 echo "publish: the scan blocks a planted secret-shaped string"
 if command -v gitleaks >/dev/null 2>&1; then
     make_src "$SRC" "$SEED_SHA"
-    TOKEN="$(printf '%s%s' 'gh''p_' 'R4nd0mStr1ngW1thEntr0pyXq9Lk2Mn8Pz5T')"
+    TOKEN="ghp_$(printf 'R4nd0mStr1ng%.0s' 1 2 3)"
     printf '# report\ntoken %s here\n' "$TOKEN" > "$SRC/GRAPH_REPORT.md"
     : > "$CADENCE_ALERT_FILE"
     run_publish "$SRC"
