@@ -233,7 +233,7 @@ route, `#/workflow&w=<id>&s=<n>`.
   its `<KEY>-<n>.md` tickets inside and its `<KEY>.versions.tsv` snapshot beside it.** `JIRA_PROJECT_KEY` no longer narrows
   the Board; `HIMMEL_JIRA_MIRROR`, when set, only relocates the mirror dir of the project `JIRA_PROJECT_KEY` names (else
   HIMMEL). Narrow it with `--project KEY` (repeatable, `bun scripts/config-ui/server.ts --project SALUS --project HIMMEL`) or its
-  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui` does not forward `--project` yet, so there the env twin is the way), and on the page with the Project filter. Each card shows its key
+  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui --project KEY` passes the flag on, except with `--service`, which refuses it), and on the page with the Project filter. Each card shows its key
   (`PROJ-12`); versions, Sectors and the plan stay per project: a version name two projects share is two entries in the
   strip, shown `v1.1.3 (SALUS)` and `v1.1.3 (HIMMEL)` while more than one project is on the Board (the default view is then
   every version, not one project's running version). The plan tables name a ticket by its full key. The chain and drift reads
