@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case...]
+# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -227,7 +227,7 @@ code=$?
 case "$*" in "-C $HOME/.machine/kept-"*) folder=$2 && [ ! -f "$HOME/.machine/change-copy" ] || . "$HOME/.machine/change-copy" ;; esac
 exit "$code"'
     program "$login/find" 'spool="$HOME/.machine/spool" asked=" $* "
-case "$asked" in *" $spool "*" -uid "*)
+case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     jobs=$('"$(command -v find)"' "$spool" -type f)
     echo "${jobs:-none}" >>"$HOME/.machine/looks"
     if [ "${asked#* -delete }" != "$asked" ]; then
@@ -1413,9 +1413,15 @@ case_left_out_setting() {
     rm "$account" "$used"
     check "left-out-setting: no file: off" left_out_says ""
 }
+left_out_on() { jq '.policy.PREPUBLISH_LEFT_OUT = "boat"' "$CASE/home/.himmel/config.json" >"$CASE/on.json" && mv "$CASE/on.json" "$CASE/home/.himmel/config.json" || exit 1; }
 case_left_out_boat_only() {
     stand_in_pools
     jobs_are ok
+    ask boat
+    check "left-out-boat-only: a typed run without the setting is refused" test "$rc" = 3 -a ! -e "$OUT"
+    check "left-out-boat-only: it is said" grep -qxF "pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off" "$CASE/err"
+    check "left-out-boat-only: without the setting nothing is sent" asked 0 0
+    left_out_on
     ask boat-google
     check "left-out-boat-only: boat-google stays closed" nothing 75 "boat-google can't be used yet: Boat's time isn't measured"
     check "left-out-boat-only: then nothing is sent" asked 0 0
@@ -1446,6 +1452,7 @@ case_left_out_no_start() {
     boat_rest=(--max-starts-per-day 0 "${boat_rest[@]}")
     check "left-out-no-start: Boat's pool itself says local-day-budget" test "$(boat_prints run)" = "125 admission refused: local-day-budget"
     stand_in_pools
+    left_out_on
     jobs_are ok
     for reason in extra-starts-not-fail next-start-paid remote-window-day local-day-budget; do
         echo "0 125 admission refused: $reason" >"$STUB/boat.does" && : >"$STUB/boat.calls"
@@ -1471,6 +1478,7 @@ case_left_out_no_start() {
 }
 case_left_out_answers() {
     stand_in_pools
+    left_out_on
     jobs_are ok ok2
     ask boat
     check "left-out-answers: control: a whole answer passes" test "$rc $(cut -f 2 "$OUT/verdicts" | sort | uniq -c | tr -s ' ')" = "0  2 pass"
@@ -1794,6 +1802,15 @@ case_timed_jobs() {
     ask google
     check "timed-jobs: control: a second job came after the second removal" test "$rc" = 0 -a ! -e "$M1/later-job" -a ! -e "$M1/late-job"
     check "timed-jobs: a removal starts the empty looks again" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
+    write "$T/timed-bun.test.ts" "import { readdirSync } from 'node:fs';
+import { expect, test } from 'bun:test';
+test('one', () => { expect(readdirSync(String(process.env.HOME).replace(/\\/users\\/.*/, '/spool/crontabs'))).toEqual([]); });"
+    mkdir -p "$M1/spool/crontabs" && : >"$M1/job-found" && : >"$M1/late-job" || exit 1
+    jobs_are timed-bun.test.ts
+    ask google
+    check "timed-jobs: control: a job came after a first look that found none" test "$rc" = 0 -a ! -e "$M1/late-job"
+    check "timed-jobs: it is gone before the first test" says timed-bun.test.ts pass 0
+    git -C "$WT" checkout -q HEAD~1 -- "$T/timed-bun.test.ts" && git_as -C "$WT" commit -qm "private message back" || exit 1
     rm -r "$M1/spool"
     jobs_are ok
     ask google
@@ -1824,6 +1841,7 @@ case_daily_batch() {
     check "daily-batch: each batch has its own list of finished tests" test "$(grep -c '^ran ' "$OUT/manifest") $(grep -c '^ran ' "$OUT/daily-manifest")" = "3 2"
     check "daily-batch: the machine is clean" clean_machine "$M1"
     printf 'shell\t%s\n' "$fields" >"$CASE/jobs"
+    left_out_on
     ask boat
     check "daily-batch: only a daily test, at Boat" ran_at boat
     check "daily-batch: it passes there" test "$(verdict_of "$fields")" = "pass 0"
@@ -2182,6 +2200,14 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_only() {
+    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
+        SKIPPED=$((SKIPPED + 1))
+        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
+    else
+        "$@"
+    fi
+}
 
 build_tree && build_tools && build_anchor || { echo "FAIL set-up"; exit 1; }
 BASE="$(git -C "$WORK/tree" rev-parse HEAD)" && git clone -q --bare "$WORK/tree" "$WORK/public.git" && git clone -q "$WORK/public.git" "$WORK/template" &&
@@ -2190,20 +2216,16 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$#" -gt 0 ]; then
+if [ "$*" = guest-cases ]; then
+    # shellcheck disable=SC2086
+    guest_only run_lanes $GUEST_CASES
+elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
     run_cases $STATION_CASES
-    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
-        SKIPPED=$((SKIPPED + 1))
-        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
-    else
-        # shellcheck disable=SC2086
-        run_lanes $GUEST_CASES
-        # shellcheck disable=SC2086
-        run_cases $ACCOUNT_CASES
-    fi
+    # shellcheck disable=SC2086
+    guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086
