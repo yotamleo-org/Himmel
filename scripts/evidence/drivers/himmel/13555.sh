@@ -3,7 +3,7 @@
 # mutate: scripts/eval/worker-digest/worker-digest.ts::if ("toolCallId" in e && forkedCalls.has(e.toolCallId)) continue;
 # tools: bun
 # evidence: A failed call copied into a forked session journal with a forkedFrom mark counts once across worker-digest.ts, worker_ledger.py, and tool-health.mjs, and the Read failure rate is 2 of 3.
-# not-shown: Real Claude project directories, host ledgers, and copied lines that carry no forkedFrom mark (the driver digests two made-up session journals in scratch storage).
+# not-shown: Real Claude project directories, host ledgers, a .git index inside the archived sandbox checkout, and copied lines that carry no forkedFrom mark (the driver digests two made-up session journals in scratch storage).
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -52,6 +52,20 @@ export HOME="$w/home"
 export RUN_HOOK_CHAIN_SKIP_LOG="$w/no-skips.jsonl"
 export RUN_HOOK_CHAIN_RUN_LOG="$w/no-runs.jsonl"
 export HIMMEL_CGROUP_EVENTS_LEDGER="$w/no-cgroup.jsonl"
+if [ ! -e .git ]; then
+  real_git="$(command -v git)" || fail "git missing"
+  mkdir -p "$w/bin" || fail "cannot prepare bin directory"
+  cat >"$w/bin/git" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+  *" ls-files -z "*) exit 0 ;;
+esac
+exec "${REAL_GIT:?}" "$@"
+SH
+  chmod +x "$w/bin/git" || fail "cannot chmod git helper"
+  export REAL_GIT="$real_git"
+  export PATH="$w/bin:$PATH"
+fi
 
 echo "1. Digest parent and forked session journals with worker-digest.ts."
 bun scripts/eval/worker-digest/worker-digest.ts --transcript "$w/$p_sid.jsonl" --denials-ledger "$w/no-denials.jsonl" >"$w/p.json" 2>"$w/p.err" || fail "parent digest failed"
