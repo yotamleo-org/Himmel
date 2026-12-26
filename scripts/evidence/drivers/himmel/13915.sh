@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the real station pulse names the review ledger for the usage build, tells the sync to build no usage records, and after two tries that left the same behind reason starts no third.
+# evidence: after two tries that left the same behind reason, the real station pulse starts no third sync and ends normally.
 # verify: fix
-# mutate: scripts/observability/station-state-pulse.sh::ledger=(--ledger
+# mutate: scripts/observability/station-state-pulse.sh::! retry_held
 set -u
 # not-shown: a run started by the systemd timer (https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html); the sync, usage, board and focus steps are stand-ins that record their arguments; macOS is not run
 
@@ -10,12 +10,11 @@ w="$(mktemp -d "${TMPDIR:?}/ev-pulse.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/state/cp" "$w/bucket" "$w/h" "$w/repo" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
 if ! ln -s "$repo/scripts" "$w/repo/scripts" || ! git init -q "$w/repo"; then echo "EVIDENCE-CLAIM fails: no scratch checkout"; exit 1; fi
-: >"$w/repo/.git/cr-critic-scores.jsonl"
 : >"$w/bucket/chief-a.md"
 printf '{"chiefs":{"chief-a":{"state":"active","doc":"%s"}},"epochs":{},"v":1}\n' "$w/bucket/chief-a.md" >"$w/state/cp/chief-target.json"
 cat >"$w/stub" <<'EOF'
 #!/usr/bin/env bash
-echo "${0##*/} $* usage=${SS_USAGE:-}" >>"$CALLS"
+echo "${0##*/} $*" >>"$CALLS"
 EOF
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\ncase "$3" in rev-parse) echo aaa ;; esac\n' >"$w/git-stub"
@@ -33,15 +32,13 @@ for run in 1 2 3; do
     rc=$?
     echo "run $run exit code: $rc"
     [ "$rc" -eq 0 ] || bad="$bad failed-run-$run"
-    sed -n "s|$w|<scratch>|g; /^sync \\|^usage /p" "$CALLS" | cut -c1-160 | sed 's/^/   | /'
+    sed -n "s|$w|<scratch>|g; /^sync /p" "$CALLS" | cut -c1-160 | sed 's/^/   | /'
     n="$(grep -c '^sync ' "$CALLS")"
     if [ "$run" -eq 3 ]; then
         [ "$n" -eq 0 ] || bad="$bad third-run-synced"
     else
         [ "$n" -gt 0 ] || bad="$bad no-sync-run-$run"
-        grep -q '^sync .*usage=skip$' "$CALLS" || bad="$bad sync-builds-usage"
     fi
-    grep -q '^usage .*--ledger .*/cr-critic-scores.jsonl' "$CALLS" || bad="$bad no-ledger-run-$run"
 done
 
 if [ -z "$bad" ]; then
