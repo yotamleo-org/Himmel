@@ -1540,7 +1540,7 @@ jobs:
         timeout-minutes: 13
         run: |
           bash .github/scripts/apt-install.sh bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
       - name: Pinned TLA+ checker on Java 21
         if: matrix.pkg != 'api'
         timeout-minutes: 3

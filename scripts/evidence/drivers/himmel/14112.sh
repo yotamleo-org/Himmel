@@ -29,7 +29,7 @@ done
 
 eval "$(sed -n '/^runner_for() {$/,/^}$/p' scripts/cr/impacted-suites.sh)"
 declare -F runner_for >/dev/null || broken "runner_for not found"
-git ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' > "$w/tests" || broken "ls-files"
+git ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$w/tests" || broken "ls-files"
 [ -s "$w/tests" ] || broken "no test files listed"
 n=0
 while IFS= read -r f; do
@@ -39,7 +39,7 @@ echo "JS/TS test files without a CI runner: $n"
 [ "$n" -eq 0 ] || bad="$bad unrun:$n"
 
 apart="$(python3 -I - "$src" <<'PY'
-import pathlib, re, sys
+import pathlib, re, shlex, sys
 root = pathlib.Path(sys.argv[1])
 ci = (root / ".github/workflows/ci.yml").read_text()
 if "\n  other-js-suites:\n" not in ci:
@@ -51,16 +51,16 @@ if not re.search(r"needs: \[[^]]*\bother-js-suites\b", gate) or not re.search(r"
     print("ci-gate does not require other-js-suites")
 ran = set()
 for step in re.split(r"\n      - ", job):
-    run = re.search(r"run: ls (.*?) && ", step)
+    run = re.search(r"run: .*live-witness\.sh\" run --label \S+ -- (.*)", step)
     if not run:
         continue
     cwd = re.search(r"working-directory: (\S+)", step)
     base = root / cwd.group(1) if cwd else root
-    for glob in run.group(1).split():
+    for glob in [a for a in shlex.split(run.group(1)) if not a.startswith("-") and re.search(r"\.test\.[cm]?[jt]s$", a)]:
         ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
 body = (root / "scripts/cr/impacted-suites.sh").read_text()
 body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
-arms = body[body.index("        scripts/api-lane/*"):body.rindex("        *)\n")]
+arms = body[body.index("        scripts/api-lane/*.test.mjs"):body.rindex("        *)\n")]
 mapped = set()
 for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):

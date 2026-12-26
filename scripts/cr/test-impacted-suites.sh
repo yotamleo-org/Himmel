@@ -442,31 +442,32 @@ run_rc() { ( cd "$FX" && bash "$IS" --runner-check 2>&1 ); }
 
 unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$IS")"
-    git -C "$REPO_ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' > "$FX/js-tests" && [ -s "$FX/js-tests" ] || echo "the file list is empty"
+    git -C "$REPO_ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$FX/js-tests" && [ -s "$FX/js-tests" ] || echo "the file list is empty"
     while IFS= read -r f; do
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$FX/js-tests"
 )"
-if [ -z "$unrun" ]; then pass "every tracked JS/TS test file has a CI runner"; else fail "JS/TS test files no CI job runs (add a job and its runner_for arm, or a reason in js_ci_refusal):$unrun"; fi
+if [ -z "$unrun" ]; then pass "every tracked JS/TS test file has a CI runner"; else fail "JS/TS test files no CI job runs (add a job and its runner_for arm):$unrun"; fi
 
-apart="$(python3 -I - "$REPO_ROOT" <<'PY'
-import pathlib, re, sys
+apart_of() {
+    python3 -I - "$REPO_ROOT" "$1" <<'PY'
+import pathlib, re, shlex, sys
 root = pathlib.Path(sys.argv[1])
-ci = (root / ".github/workflows/ci.yml").read_text()
+ci = pathlib.Path(sys.argv[2]).read_text()
 job = ci[ci.index("\n  other-js-suites:\n"):ci.index("\n  guardrail-matrices:\n")]
 ran, globs = set(), 0
 for step in re.split(r"\n      - ", job):
-    run = re.search(r"run: ls (.*?) && ", step)
+    run = re.search(r"run: .*live-witness\.sh\" run --label \S+ -- (.*)", step)
     if not run:
         continue
     cwd = re.search(r"working-directory: (\S+)", step)
     base = root / cwd.group(1) if cwd else root
-    for glob in run.group(1).split():
+    for glob in [a for a in shlex.split(run.group(1)) if not a.startswith("-") and re.search(r"\.test\.[cm]?[jt]s$", a)]:
         globs += 1
         ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
 body = (root / "scripts/cr/impacted-suites.sh").read_text()
 body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
-arms = body[body.index("        scripts/api-lane/*"):body.rindex("        *)\n")]
+arms = body[body.index("        scripts/api-lane/*.test.mjs"):body.rindex("        *)\n")]
 mapped = set()
 for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
@@ -475,8 +476,21 @@ for line in arms.split("\n"):
 if not globs or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY
-)" || apart="the comparison did not run"
+}
+apart="$(apart_of "$REPO_ROOT/.github/workflows/ci.yml")" || apart="the comparison did not run"
 if [ -z "$apart" ]; then pass "the other-js-suites globs and their runner_for arms name the same files"; else fail "other-js-suites and runner_for disagree: $apart"; fi
+sed 's| scripts/qa/\*\.test\.mjs scripts/state/tests/\*\.test\.mjs$| scripts/state/tests/*.test.mjs|' "$REPO_ROOT/.github/workflows/ci.yml" > "$FX/ci-dropped.yml"
+out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
+rm -f "$FX/ci-dropped.yml"
+nested=""
+for f in scripts/api-lane/sub/x.test.mjs scripts/telemetry/tests/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+    bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
+done
+if [ -z "$nested" ]; then pass "--runner refuses a test below a sub-folder of a flat glob"; else fail "--runner maps tests no job runs:$nested"; fi
+out="$(bash "$IS" --runner scripts/alibaba/x.test.ts 2>&1)"
+if [ "$out" = 'bun test ./scripts/alibaba/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
 
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
