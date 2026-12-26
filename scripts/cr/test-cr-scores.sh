@@ -544,7 +544,7 @@ if command -v zstd >/dev/null 2>&1; then
     printf '{"kind":"amend","ts":"2026-12-12T10:00:02Z","branch":"b-live","target_head":"live2222","finding_id":"live-1","set":{"verdict":"disproved"},"reason":"no"}\n'
   } > "$ARCH_L"
   arch_out="$(CR_LEDGER="$ARCH_L" bash "$CS" --since 2026-11-01T00:00:00Z 2>&1)"
-  check "ARCH1 default scorecard includes archived model and live model" "$(grep -c -E '^arch-model |^live-model ' <<< "$arch_out")" "4"
+  check "ARCH1 default scorecard shows the archived finding of arch-model in both history tables" "$(grep -c -E '^arch-model +1 +100% ' <<< "$arch_out")" "2"
   arch_json="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
   check "ARCH2 --json includes archived finding with deduplicated count" "$(python3 -I -c 'import json,sys
 d=json.loads(sys.argv[1])
