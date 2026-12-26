@@ -11440,6 +11440,9 @@ test("R18a, R18b: a round opened by round-extension or by an operator-critical r
 
 describe("T3 chief delivery", () => {
   const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  const accessBefore = process.env.TELEGRAM_ACCESS_PATH;
+  beforeAll(() => { const file = join(root(), "access.json"); writeFileSync(file, JSON.stringify({ allowFrom: ["7"] })); process.env.TELEGRAM_ACCESS_PATH = file; });
+  afterAll(() => { if (accessBefore === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = accessBefore; });
   const T3_NAME = "chief-neon";
   const run = async (r: string, route: Parameters<typeof routeToConsole>[2], send: T3Send, msg: Partial<Parameters<typeof routeToConsole>[1]> = {}) => {
     const out: string[] = [];

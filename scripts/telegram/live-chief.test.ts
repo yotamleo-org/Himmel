@@ -1,8 +1,9 @@
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as bus from "./bus";
 import { chiefDeliveriesIdle, recordAsk, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, sendWaiting, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
 import { hasT3Program, liveChiefPath, readLiveChief, refreshLiveChief, repliesUnread, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
@@ -13,6 +14,11 @@ const NEXT = "33333333-3333-4333-8333-333333333333";
 const dirs: string[] = [];
 const root = () => { const d = mkdtempSync(join(tmpdir(), "live-chief-")); dirs.push(d); return d; };
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+const accessList = (allowFrom: string[]) => { const file = join(root(), "access.json"); writeFileSync(file, JSON.stringify({ allowFrom })); return file; };
+const accessBefore = process.env.TELEGRAM_ACCESS_PATH;
+beforeAll(() => { process.env.TELEGRAM_ACCESS_PATH = accessList(["7"]); });
+afterAll(() => { if (accessBefore === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = accessBefore; });
 
 type Thread = { threadId: string; title?: string; providerInstanceId?: string; settled?: boolean; pinned?: boolean; parentThreadId?: string | null; createdAt?: string; last?: string; said?: string[] };
 const thread = (threadId: string, extra: Partial<Thread> = {}): Thread => ({ threadId, title: `Chief ${threadId[0]}`, providerInstanceId: "claudeAgent_claude_chief", settled: false, pinned: false, parentThreadId: null, createdAt: "2026-12-01T00:00:00Z", ...extra });
@@ -896,6 +902,66 @@ describe("a line T3 did not take", () => {
     }
   });
 
+  test("a line waiting for T3 is not sent once its sender's access is taken away", async () => {
+    const r = root(); const s = station();
+    s.up = false;
+    await s.write(r, plain("go ahead", OLD, true), 41);
+    await withEnv({ TELEGRAM_ACCESS_PATH: accessList(["8"]) }, async () => { s.up = true; await s.retry(r); });
+    expect(s.sent).toEqual([]);
+    expect(kept(r)).toEqual([]);
+    expect(texts(r)).toEqual(["⚠️ a line was not sent: its sender is no longer allowed — nothing was sent."]);
+  });
+
+  test("a waiting line is kept, not sent, while the access list cannot be read", async () => {
+    const r = root(); const s = station();
+    s.up = false;
+    await s.write(r, plain("go ahead", OLD, true), 41);
+    await withEnv({ TELEGRAM_ACCESS_PATH: join(root(), "missing.json") }, async () => { s.up = true; await s.retry(r); });
+    expect(s.sent).toEqual([]);
+    expect(kept(r).length).toBe(1);
+    await s.retry(r);
+    expect(s.sent.map((x) => x.thread)).toEqual([OLD]);
+  });
+
+  for (const [how, down, want] of [["is not sent once it is stale behind a slow send", false, 1], ["keeps its 60 minutes behind a line T3 did not take", true, 2]] as const) {
+    test(`a line that was fresh when it was queued ${how}`, async () => {
+      const r = root(); const { cli } = fakeT3([thread(OLD)]); const said: string[] = []; const sent: string[] = [];
+      let up = !down, tries = 0; const slow = gate();
+      const send: T3Send = async (_to, text) => {
+        tries++;
+        if (!down) await slow.shut;
+        if (!up) return { ok: false, detail: "thread show failed", down: true };
+        sent.push(text);
+        return { ok: true, detail: "" };
+      };
+      for (const [id, ts] of [[41, now()], [42, now() - 299]]) await routeToConsole(r, { from: 7, chat_id: 7, message_id: id, ts }, plain("go ahead", OLD, true), async (_c, text) => { said.push(text); }, send, { t3: cli });
+      await until(() => tries > 0);
+      const later = Date.now() + 2000;
+      const clock = spyOn(Date, "now").mockImplementation(() => later);
+      try {
+        up = true; slow.open();
+        await chiefDeliveriesIdle();
+        sendWaiting(r, later + 60_000);
+        await chiefDeliveriesIdle();
+      } finally { clock.mockRestore(); }
+      expect(sent.length).toBe(want);
+      expect(said.filter((x) => x.startsWith("⚠️"))).toEqual(down ? [] : ["⚠️ stale — nothing was sent. If no answer comes, send the line again."]);
+    });
+  }
+
+  test("a line whose send timed out is not replayed when neither the warning nor its copy can be written", async () => {
+    const r = root(); const s = station();
+    const real = bus.atomicWrite; let full = false;
+    const disk = spyOn(bus, "atomicWrite").mockImplementation((path, data) => (full ? Promise.reject(new Error("no space left")) : real(path, data)));
+    try {
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { full = true; throw new Error("outbox down"); },
+        async () => ({ ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" }), { t3: s.ask });
+      await chiefDeliveriesIdle();
+    } finally { disk.mockRestore(); }
+    expect(full).toBe(true);
+    expect(kept(r)).toEqual([]);
+  });
+
   test("it waits over a restart, up to 60 minutes from when it was written, and carries that time", async () => {
     const r = root(); const s = station();
     s.up = false;
@@ -1107,7 +1173,7 @@ describe("a line T3 did not take", () => {
       writeFileSync(script, `const { routeToConsole } = await import(${JSON.stringify(join(import.meta.dir, "chief-route.ts"))});
         await routeToConsole(${JSON.stringify(r)}, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: "${OLD}", text: "go ahead", thread: true }, async () => {}, async () => ({ ok: true, detail: "" }), { t3: async () => { await Bun.sleep(300); process.exit(143); } });
         await Bun.sleep(5000);`);
-      expect(await Bun.spawn(["bun", script], { stdout: "inherit", stderr: "inherit" }).exited).toBe(143);
+      expect(await Bun.spawn(["bun", script], { env: { ...process.env }, stdout: "inherit", stderr: "inherit" }).exited).toBe(143);
       await s.start(r);
       expect(s.sent.map((x) => x.thread)).toEqual(retired ? [NEW] : []);
       expect(texts(r)).toEqual(retired ? ["→ T3 chief Chief 2"] : []);

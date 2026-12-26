@@ -166,7 +166,11 @@ A line that arrives more than a minute after you wrote it also carries
   later lines wait behind a line that needs that answer. A send that hangs holds
   back the lines of its own thread, and also later lines to the current chief in
   another thread, so that a line handed to a successor keeps its place. A line is
-  not sent if the bridge works for another project by then.
+  not sent if the bridge works for another project by then. The access list is
+  read again right before each send: a line whose sender is no longer on it is
+  not sent and you are told, and while the list is empty or unreadable the line
+  waits. A line that T3 has not refused and that goes stale while it is queued is
+  not sent.
 - **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
   queued if the chief is busy). With no live chief you get one line saying
   nothing was sent, and an open ask stays open. A send that times out says it may

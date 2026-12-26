@@ -17,7 +17,7 @@ import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, r
 import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
 import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
-import { loadAccess, operatorChatId, type Access } from "./gate";
+import { isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
 import { lockdownEnabled } from "./lockdown";
@@ -214,10 +214,10 @@ async function bindAsk(root: string, msg: { chat_id: number; ts?: number;reply_t
   } catch (e) { console.error(`[chief-route] ask binding skipped: ${e instanceof Error ? e.message : e}`); return none; }
 }
 
-export function staleConsoleCommand(ts?: number): boolean {
+export function staleConsoleCommand(ts?: number, now = Date.now()): boolean {
   const configured = Number(process.env.TELEGRAM_VERB_MAX_AGE_S ?? 300);
   const maxAge = Number.isSafeInteger(configured) && configured > 0 ? configured : 300;
-  const age = Date.now() / 1000 - (ts ?? 0);
+  const age = now / 1000 - (ts ?? 0);
   return !Number.isSafeInteger(ts) || age < -5 || age > maxAge;
 }
 
@@ -536,7 +536,7 @@ function leave(w: Waiting, instead: Waiting[] = []): void {
 
 async function finish(w: Waiting, text: string): Promise<void> {
   if (await tell(w.c, w.held.msg.chat_id, text)) await dropHeld(w.file);
-  else if (w.file) await writeHeld(w.file, { ...w.held, say: text });
+  else if (w.file && !(await writeHeld(w.file, { ...w.held, say: text }))) await dropHeld(w.file);
   leave(w);
 }
 
@@ -544,6 +544,15 @@ const fate = (h: Held): string => h.tried ? "it may have arrived, so it is not s
 
 async function refuseLocked(w: Waiting): Promise<void> {
   await tell(w.c, w.held.msg.chat_id, `⚠️ lockdown ${lockdownEnabled(w.c.root) ? "is" : "was"} on — ${fate(w.held)}.`);
+  await dropHeld(w.file);
+  leave(w);
+}
+
+async function refuseRevoked(w: Waiting): Promise<void> {
+  const operator = operatorChatId(await loadAccess());
+  const toOutbox: Courier = { ...w.c, reply: (chat, text) => appendOutboxLine(w.c.root, chat, { text }) };
+  console.error("[chief-route] a line was not sent: its sender is no longer allowed");
+  if (operator !== null) await tell(toOutbox, operator, `⚠️ a line was not sent: its sender is no longer allowed — ${fate(w.held)}.`);
   await dropHeld(w.file);
   leave(w);
 }
@@ -588,8 +597,11 @@ export function sendWaiting(root: string, now = Date.now()): void {
   const waitsForEarlierCopy = (w: Waiting, thread: string) => w.chosen && !w.held.copy
     && ([...chosen].some(t => t !== thread) || [...checking].some(k => k.root === root && k.turn < w.turn && k.ended !== thread));
   let open = true;
+  const notTaken: Held[] = [];
   for (const w of [...q]) {
     const { thread } = w.held;
+    if (!w.busy && !w.held.waits && notTaken.some(h => !thread || !h.thread || h.thread === thread)) w.held = { ...w.held, waits: true };
+    if (w.held.waits) notTaken.push(w.held);
     if (!w.busy && w.since <= seen) begin(w, () => refuseLocked(w));
     else if (open && !w.busy && w.nextAt <= now && !(thread && (taken.has(thread) || waitsForEarlierCopy(w, thread)))) begin(w, () => (thread ? sendNow(w) : findChief(w)));
     else if (!w.busy && !w.file) begin(w, () => finish(w, `⚠️ your line has to wait, but the bridge cannot store it — ${fate(w.held)}.`));
@@ -625,7 +637,10 @@ async function sendTo(c: Courier, held: Held, thread: string, file: string | nul
   const text = (held.tried && held.text) || `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}${id}${lateTag(msg.ts)}] ${foldLine(body)}`;
   const repeatOf = held.tried ? held.triedAt : undefined;
   if (file && !(await writeHeld(file, { ...held, tried: true, text, triedAt: repeatOf ?? new Date().toISOString() }))) return { sent: { ok: false, down: true, detail: "it could not be stored before the send" } as Awaited<ReturnType<T3Send>>, bound };
+  const access = await loadAccess();
   if (lockdownEnabled(c.root) || lastLockdown(c.root) >= since) return null;
+  if (operatorChatId(access) === null) return { sent: { ok: false, down: true, detail: "the access list is empty or unreadable" } as Awaited<ReturnType<T3Send>>, bound };
+  if (!isAllowed(access, msg.from) || !(msg.chat_id > 0 || isGroupAllowed(access, msg.chat_id, msg.from))) return "revoked" as const;
   const unnote = noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
   const sent = await c.send(thread, text, held.key, undefined, { lockdown: join(c.root, "lockdown"), lockdownSeen: lockdownSeenPath(c.root), repeatOf });
   if (!sent.ok && !sent.unsure && !/WRITE_STATE: unknown/.test(sent.detail)) unnote();
@@ -649,6 +664,7 @@ function refusal(h: Held): string | null {
     return h.tried ? `⚠️ stale — ${fate(h)}. If no answer comes, send the line again.`
       : `⚠️ T3 did not take your line within ${T3_WAIT_MAX_S / 60} minutes${h.why ? ` (${h.why})` : ""} — ${fate(h)}. Send it again if it still matters.`;
   }
+  if (!h.tried && !h.waits && staleConsoleCommand(h.msg.ts) && !staleConsoleCommand(h.msg.ts, h.at)) return `⚠️ stale — ${fate(h)}. If no answer comes, send the line again.`;
   if (h.project === undefined) return h.thread ? null : `⚠️ your line was stored before an update, without its project — ${fate(h)}.`;
   return h.project === projectPath() ? null : `⚠️ the bridge now works for another project than when you wrote this line — ${fate(h)}.`;
 }
@@ -676,6 +692,7 @@ async function sendNow(w: Waiting): Promise<void> {
   const no = refusal(held);
   if (no) return finish(w, no);
   const attempt = await sendTo(c, held, held.thread!, w.file, w.since);
+  if (attempt === "revoked") return refuseRevoked(w);
   if (!attempt || attempt.sent.halted) return refuseLocked(w);
   const { sent, bound } = attempt;
   if (sent.ok) return arrived(w, sent.retired === true, bound);
@@ -703,7 +720,7 @@ async function arrived(w: Waiting, saidRetired: boolean, bound: { close: () => P
   const gone = saidRetired || readRetired(c.root).has(thread);
   if (held.copy && gone) await tell(c, chat, `⚠️ T3 chief "${held.label}" has retired as well — your line was not copied further. If no answer comes, send it again.`);
   if (!c.cli || held.copy || !(gone || w.pointed)) { await dropHeld(file); return leave(w); }
-  const copy: Held = { msg: held.msg, key: held.key, body: held.body, at: w.since, project: held.project, ended: thread, was: held.label, copy: true };
+  const copy: Held = { msg: held.msg, key: held.key, body: held.body, at: w.since, project: held.project, ended: thread, was: held.label, waits: held.waits, copy: true };
   leave(w);
   if (gone && !checks.size) return hold(c, copy, file, false, w);
   const stored = file ? writeHeld(file, { ...copy, check: true }) : null;

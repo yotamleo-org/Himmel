@@ -69,6 +69,7 @@ console.log(`sent to T3 after a lockdown that was lifted before the next retry: 
 if (sent.length !== 1) process.exit(1);
 TS
 
-T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not wait for T3 and arrive once, or a waiting line outlived a lockdown"
+printf '{"allowFrom":["7"]}' >"$w/access.json"
+TELEGRAM_ACCESS_PATH="$w/access.json" T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not wait for T3 and arrive once, or a waiting line outlived a lockdown"
 
 echo "EVIDENCE-CLAIM holds"

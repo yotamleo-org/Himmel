@@ -4309,8 +4309,10 @@ test("the outbox timer hands the flush its allowlist: the operator's DM gets the
 
 test("the poller's timers send a line T3 did not take once T3 is back", async () => {
   const r = root(), thread = "11111111-1111-4111-8111-111111111111", sent: string[] = [], said: string[] = [];
-  const saved = process.env.TELEGRAM_T3_RETRY_MS;
+  const saved = process.env.TELEGRAM_T3_RETRY_MS, savedAccess = process.env.TELEGRAM_ACCESS_PATH;
   process.env.TELEGRAM_T3_RETRY_MS = "20";
+  process.env.TELEGRAM_ACCESS_PATH = join(r, "access.json");
+  writeFileSync(process.env.TELEGRAM_ACCESS_PATH, JSON.stringify({ allowFrom: ["7"] }));
   let up = false, tries = 0, triedAgain = () => {}, arrived = () => {};
   const third = new Promise<void>((done) => { triedAgain = done; });
   const back = new Promise<void>((done) => { arrived = done; });
@@ -4325,7 +4327,11 @@ test("the poller's timers send a line T3 did not take once T3 is back", async ()
     await back;
     await chiefDeliveriesIdle();
     expect(sent).toEqual(["[telegram from=7 chat=7 msg=41] status please"]);
-  } finally { stop(); if (saved === undefined) delete process.env.TELEGRAM_T3_RETRY_MS; else process.env.TELEGRAM_T3_RETRY_MS = saved; }
+  } finally {
+    stop();
+    if (saved === undefined) delete process.env.TELEGRAM_T3_RETRY_MS; else process.env.TELEGRAM_T3_RETRY_MS = saved;
+    if (savedAccess === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = savedAccess;
+  }
 });
 
 const markFixture = () => {
