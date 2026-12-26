@@ -1,6 +1,6 @@
 // GET /api/agui/fleet and /api/agui/fleet-edges — bus edges and the per-row bus counts, built from the himmel-bus collector (busEvents).
 import { test, expect, afterEach } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -14,7 +14,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 async function boot(seed: boolean) {
-  const dir = mkdtempSync(join(tmpdir(), "agui-fleet-bus-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "agui-fleet-bus-"));
   const fx = fleetFixture(dir);
   const state = join(dir, "state");
   let root = "";
