@@ -233,6 +233,8 @@ export function ticketPage(model, ui, go) {
   return el;
 }
 
+export const proofLine = (t) => (t.proof ? `Proof runs in: ${t.proof.target}${t.proof.model === null ? "" : t.proof.model ? " · needs a model call" : " · no model call"}` : "");
+
 /** The title and the line under it, and the crumbs, for the page of a ticket. */
 export function ticketTop(model, ui) {
   const t = indexOf(model).by.get(ui.t), more = readMore(model, ui.t), o = outsideOf(model, ui.t), far = typeof more === "object" && more ? more : o;
@@ -242,6 +244,7 @@ export function ticketTop(model, ui) {
   const { epics } = indexOf(model), epic = t.parent && epics.has(t.parent) ? t.parent : null, sub = [jiraLink(model, t.key), typeChip(t.type), ...(t.prs ?? []).map((pr) => prLink(model, pr))];
   sub.push(make("span", STOP.has(t.step) ? "w21-stop" : "", stepLabel(model, t.step)), make("span", "", `${t.jira} in Jira`), make("span", "", t.priority ? `${t.priority} priority` : "No priority"));
   sub.push(epic ? link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(epic)}`, `Epic: ${titleOf(model, epic)}`, "") : make("span", "", `No epic${t.area ? ` · ${t.area}` : ""}`));
+  if (t.proof) sub.push(make("span", "", proofLine(t)));
   if (t.owed) sub.push(make("span", "w21-warn", `${many(t.owed, "proof")} still owed`));
   return { title: t.title, trail: [[t.title, null]], sub };
 }
