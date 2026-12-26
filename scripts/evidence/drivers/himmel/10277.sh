@@ -29,6 +29,7 @@ chmod +x "$w/bin/java"
 check_out="$(JAVA="$w/bin/java" HOME="$w/home" XDG_DATA_HOME="$w/data" bash "$sut" --check 2>&1)"
 names="$(printf '%s\n' "$check_out" | sed -n 's/^\([a-z][a-z]*\):.*/\1/p' | grep -vx 'statechart')"
 [ -n "$names" ] || fail "setup-statechart.sh --check reported no check items."
+[ "$(printf '%s\n' "$names" | sort | tr '\n' ' ')" = "env jar java pele " ] || fail "setup-statechart.sh --check does not report exactly java, jar, env and pele."
 
 names_csv="$(printf '%s\n' "$names" | paste -sd, - | sed 's/,/, /g')"
 echo "1. setup-statechart.sh --check reported items: $names_csv."
@@ -54,7 +55,7 @@ if not check_para:
 statuses = []
 missing = []
 for name in items:
-    if re.search(r"\b" + re.escape(name) + r"\b", check_para, re.IGNORECASE):
+    if f"`{name}`" in check_para:
         statuses.append(f"{name} is named")
     else:
         statuses.append(f"{name} is missing")
