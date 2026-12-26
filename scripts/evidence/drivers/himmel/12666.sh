@@ -12,7 +12,7 @@ g() { git -c user.name=evidence -c user.email=evidence-driver -c protocol.file.a
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE
 
-mkdir -p "$w/fh" "$w/foreign" "$w/cwd" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
+mkdir -p "$w/fh/cwd" "$w/foreign/cwd" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
 export HOME="$w/fh"
 export HIMMEL_PROVENANCE_DIR="$w/fh/$hm"
 mkdir -p "$HIMMEL_PROVENANCE_DIR" "$w/fh/.claude" || exit 1
@@ -112,7 +112,7 @@ printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$fu
 cp "$funit" "$w/keep-unit"
 
 echo "4. run the real scripts/uninstall.sh --purge-state in each home"
-out="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+out="$(cd "$HOME/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc=$?
 echo "   uninstall exit code: $rc"
 [ "$rc" -eq 0 ] || bad="$bad first-run-failed"
@@ -132,7 +132,7 @@ echo "   boot unit after uninstall: $([ -e "$unit" ] || [ -L "$unit" ] && echo p
 export HOME="$w/foreign"
 export HIMMEL_PROVENANCE_DIR="$w/foreign/$hm"
 fixture_repo "$HOME/fix"
-out2="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+out2="$(cd "$HOME/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc2=$?
 echo "   foreign-home uninstall exit code: $rc2"
 [ "$rc2" -eq 0 ] || bad="$bad foreign-run-failed"
