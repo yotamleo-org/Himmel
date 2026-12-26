@@ -66,7 +66,7 @@ later="$(REPO="$repo" bun -e '
 const m = await import(process.env.REPO + "/scripts/jira/src/commands/sector-areas.ts");
 console.log("later " + m.effectiveAreas().join(","));
 ' 2>&1)" || { printf '%s\n' "$later"; fail "the second process could not read the list"; }
-printf '%s\n' "$later"
+printf '%s (read back)\n' "$later"
 
 grep -qx 'before 9 after 9' <<< "$out" || fail "the list did not start as the nine recommended areas and end one added, one removed"
 grep -qx 'has Billing=true has Visibility=false' <<< "$out" || fail "the edit is not visible to a reader"
