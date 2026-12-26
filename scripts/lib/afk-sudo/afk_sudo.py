@@ -150,6 +150,17 @@ def grant_ttl(config):
     return cfg_int(grant_block(config), "ttl_s", 900, 30, 3600)
 
 
+def lint_trust(config, files):
+    """The (checkout, brief-lint.sh sha256) the root-owned config pins, or None unless one of `files`, the
+    bound file entries of the request, is that script with those bytes."""
+    hu = config.get("helper_update")
+    checkout, pin = [hu.get(k) if isinstance(hu, dict) else None for k in ("checkout", "lint_sha256")]
+    if not (isinstance(checkout, str) and checkout and isinstance(pin, str) and pin):
+        return None
+    script = os.path.join(os.path.realpath(checkout), nr.LINT_SCRIPT)
+    return (checkout, pin) if any(f["path"] == script and f["sha256"] == pin for f in files) else None
+
+
 def match_class(config, argv):
     """(class name, argv to run) for the one class argv matches exactly, else None."""
     classes = config.get("classes")
@@ -536,7 +547,7 @@ def execute_run(payload, config):
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
-        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
+        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, rec["files"]))
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -797,7 +808,7 @@ def verify_grant(g, config):
         return "changed"
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
     extra = config.get("never_remote_extra")
-    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, g["files"]), g["cmd"])
     return f"never-remote rule={rule}" if rule else "granted"
 
 
@@ -1240,9 +1251,31 @@ def notice_chat(config):
     return v if v is not None else int(config["operator_id"])
 
 
+def bot_get(config, token, curl, method, fields):
+    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/' + method)}\n"
+    cfg += "".join(f"data-urlencode = {curl_q(k + '=' + str(v))}\n" for k, v in fields)
+    try:
+        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
+                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
+        reply = json.loads(p.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return reply if isinstance(reply, dict) else {}
+
+
+def in_chat(config, token, curl, chat, user):
+    reply = bot_get(config, token, curl, "getChatMember", [("chat_id", chat), ("user_id", user)])
+    res = reply.get("result") if reply and reply.get("ok") is True else None
+    status = res.get("status") if isinstance(res, dict) else None
+    if status in ("creator", "administrator", "member") or (status == "restricted" and res.get("is_member") is True):
+        return "yes"
+    return "no" if status in ("restricted", "left", "kicked") else "unknown"
+
+
 def notice_chat_members(config):
     """`notice-chat-members`: how many members the sudo chat has, read by the notice bot as root, so the doctor
-    can tell that nobody but the operator and the sudo bot can read a nonce there. Prints the count only."""
+    can tell who can read a nonce there. Prints the count; with bridge_bot_id set to a third account and a count
+    of three or fewer, it also says whether the operator, the sudo bot and the bridge bot are each in the chat."""
     chat = notice_chat(config)
     if chat > 0:
         print("result=unset")
@@ -1255,19 +1288,30 @@ def notice_chat_members(config):
     if not curl:
         print("result=count-failed reason=no-curl")
         return 5
-    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/getChatMemberCount')}\ndata-urlencode = {curl_q('chat_id=' + str(chat))}\n"
-    try:
-        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
-                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
-        reply = json.loads(p.stdout or "{}")
-    except (OSError, ValueError, subprocess.SubprocessError):
+    reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
+    if reply is None:
         print("result=count-failed reason=bad-response")
         return 5
-    n = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+    n = reply.get("result") if reply.get("ok") is True else None
     if not isinstance(n, int) or isinstance(n, bool):
         print("result=count-failed reason=api-not-ok")
         return 5
-    print(f"result=members chat={chat} count={n}")
+    seen = ""
+    op, bridge = config.get("operator_id"), config.get("bridge_bot_id")
+    bot = int(token.split(":")[0])
+    if type(op) is int and type(bridge) is int and bridge > 0 and len({op, bot, bridge}) == 3 and n <= 3:
+        for name, user in (("operator", op), ("sudo_bot", bot), ("bridge_bot", bridge)):
+            seen += f" {name}={in_chat(config, token, curl, chat, user)}"
+        reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
+        late = reply.get("result") if reply and reply.get("ok") is True else None
+        if type(late) is int:
+            n = max(n, late)
+        elif n == 3 and seen.count("=yes") == 3:
+            seen = ""
+        elif " operator=yes" in seen and (n < 2 or (n == 2 and " sudo_bot=yes" in seen)):
+            print("result=count-failed reason=api-not-ok")
+            return 5
+    print(f"result=members chat={chat}{seen} count={n}")
     return 0
 
 
@@ -1343,7 +1387,7 @@ def run_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
-    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]))
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1427,7 +1471,7 @@ def grant_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
-    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]), cmd)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")

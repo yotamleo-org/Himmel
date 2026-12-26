@@ -528,4 +528,59 @@ sug-fixed 0"
 ( cd "$SG_DIR" && sg_la amend --branch fb --head "$SG_R" --id sug-1 --set verdict=fixed --reason "SG5 fixture" )
 check "SG5 amending the sug row fixed gives sug-fixed 1" "$(sg_run | tail -1)" "sug-fixed 1"
 
+if command -v zstd >/dev/null 2>&1; then
+  ARCH_DIR="$tmp/arch-scores"; mkdir -p "$ARCH_DIR"
+  ARCH_L="$ARCH_DIR/cr-critic-scores.jsonl"
+  ARCH_DUP='{"kind":"avail","ts":"2026-12-01T10:00:00Z","branch":"b-arch","head":"arch1111","model":"arch-model","status":"ok","responding_model":"arch-v1"}'
+  {
+    printf '%s\n' "$ARCH_DUP"
+    printf '{"kind":"finding","ts":"2026-12-01T10:00:01Z","branch":"b-arch","head":"arch1111","model":"arch-model","finding_id":"arch-1","severity":"imp","file":"scripts/a.sh","line":1,"verdict":""}\n'
+    printf '{"kind":"amend","ts":"2026-12-01T10:00:02Z","branch":"b-arch","target_head":"arch1111","finding_id":"arch-1","set":{"verdict":"agreed"},"reason":"ok"}\n'
+  } | zstd -cq > "$ARCH_DIR/cr-critic-scores.2026-12-10.jsonl.zst"
+  {
+    printf '%s\n' "$ARCH_DUP"
+    printf '{"kind":"avail","ts":"2026-12-12T10:00:00Z","branch":"b-live","head":"live2222","model":"live-model","status":"ok","responding_model":"live-v1"}\n'
+    printf '{"kind":"finding","ts":"2026-12-12T10:00:01Z","branch":"b-live","head":"live2222","model":"live-model","finding_id":"live-1","severity":"imp","file":"scripts/b.sh","line":2,"verdict":""}\n'
+    printf '{"kind":"amend","ts":"2026-12-12T10:00:02Z","branch":"b-live","target_head":"live2222","finding_id":"live-1","set":{"verdict":"disproved"},"reason":"no"}\n'
+  } > "$ARCH_L"
+  arch_out="$(CR_LEDGER="$ARCH_L" bash "$CS" --since 2026-11-01T00:00:00Z 2>&1)"
+  check "ARCH1 default scorecard shows the archived finding of arch-model in both history tables" "$(grep -c -E '^arch-model +1 +100% ' <<< "$arch_out")" "2"
+  arch_json="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
+  check "ARCH2 --json includes archived finding with deduplicated count" "$(python3 -I -c 'import json,sys
+d=json.loads(sys.argv[1])
+print(sorted((r["slug"], r["total"], r["agreed"], r["disproved"]) for r in d["rows"]))' "$arch_json")" "[('arch-model', 1, 1, 0), ('live-model', 1, 0, 1)]"
+  arch_bb="$(CR_LEDGER="$ARCH_L" bash "$CS" --by-branch 2>&1)"
+  arch_b_arch="$(awk '/^b-arch /{f=1; next} f{print; exit}' <<< "$arch_bb")"
+  arch_b_live="$(awk '/^b-live /{f=1; next} f{print; exit}' <<< "$arch_bb")"
+  check "ARCH3 --by-branch sees b-arch and b-live each with 1 deduplicated call and 1 finding" "$(grep -c -F -- '-> 1 round(s), 1 critic call(s), 1 finding(s) recorded' <<< "$arch_b_arch")|$(grep -c -F -- '-> 1 round(s), 1 critic call(s), 1 finding(s) recorded' <<< "$arch_b_live")" "1|1"
+  rm -f "$ARCH_L"
+  arch_only="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
+  check "ARCH4 archive-only directory (missing live jsonl) still returns archived rows" "$(python3 -I -c 'import json,sys
+d=json.loads(sys.argv[1])
+print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_only")" "[('arch-model', 1)]"
+  mkdir -p "$tmp/sym-real/sub/dir" "$tmp/sym-real/sub/store"
+  cp "$ARCH_DIR/cr-critic-scores.2026-12-10.jsonl.zst" "$tmp/sym-real/sub/store/"
+  ln -s "$tmp/sym-real/sub/dir" "$tmp/sym-dir-link"
+  ln -s "sym-dir-link/../store/cr-critic-scores.jsonl" "$tmp/hop1.jsonl"
+  arch_sym="$(CR_LEDGER="$tmp/hop1.jsonl" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
+  check "ARCH6 dangling symlink traversing symlinked dir before .. resolves sibling archives" "$(python3 -I -c 'import json,sys
+d=json.loads(sys.argv[1])
+print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_sym")" "[('arch-model', 1)]"
+  if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$tmp/no-list-dir"
+    chmod 000 "$tmp/no-list-dir"
+    CR_LEDGER="$tmp/no-list-dir/cr-critic-scores.jsonl" bash "$CS" --json >/dev/null 2>&1; arch_perm_rc=$?
+    chmod 755 "$tmp/no-list-dir"
+    check "ARCH7 unreadable ledger directory fails closed with exit 2" "$arch_perm_rc" "2"
+  fi
+  mkdir -p "$tmp/empty-arch"
+  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"; zrc=$?
+  check "ARCH8 fixture empty .jsonl.zst created cleanly" "$zrc" "0"
+  CR_LEDGER="$tmp/empty-arch/cr-critic-scores.jsonl" bash "$CS" --json >/dev/null 2>&1; arch_empty_rc=$?
+  check "ARCH8 empty .jsonl.zst archive fails closed with exit 2" "$arch_empty_rc" "2"
+  printf 'not-valid-zstd' > "$ARCH_DIR/cr-critic-scores.2026-12-11.jsonl.zst"
+  CR_LEDGER="$ARCH_L" bash "$CS" --json >/dev/null 2>&1; arch_bad_rc=$?
+  check "ARCH5 corrupt .jsonl.zst archive fails closed with exit 2" "$arch_bad_rc" "2"
+fi
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
