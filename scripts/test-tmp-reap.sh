@@ -82,9 +82,20 @@ reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP
 echo "== 0. a session record with no session id (made-up process table, any host) =="
 BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
 mkdir -p "$BR/bin" "$BR/home"
+unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE
 printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$BR/bin/ps"
 printf '#!/bin/sh\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
-chmod +x "$BR/bin/ps" "$BR/bin/lsof"
+cat > "$BR/bin/find" <<'STUB'
+#!/bin/sh
+if [ "$2" = -newer ] && [ -n "$FIND_REWRITE" ]; then
+    touch "$FIND_REWRITE" || exit 1
+elif [ "$2" = '(' ] && [ -n "$PRESERVE_REWRITE" ]; then
+    touch "$PRESERVE_REWRITE" || exit 1
+fi
+exec "$REAL_FIND" "$@"
+STUB
+chmod +x "$BR/bin/ps" "$BR/bin/lsof" "$BR/bin/find"
+REAL_FIND="$(command -v find)"
 bsid() { printf '%08d-0000-0000-0000-000000000000' "$1"; }
 BRUN="$(bsid 100)"; BNAMED="$(bsid 101)"; BNEWER="$(bsid 200)"
 broken_tree() {
@@ -100,7 +111,7 @@ finished_left() { local n c=0; for n in 0 1 2 3 4 5 6 7 8 9; do [ ! -d "$BCL/$(b
 breap() {
     HOME="$BR/home" HIMMEL_TMP_ROOT="$BR/disk" TMP_REAP_HOME="$BR/home" TMP_REAP_CRONTAB="$BR/none" TMP_REAP_ATQ="$BR/none" TMP_REAP_AT="$BR/none" \
     TMP_REAP_PLATFORM=darwin TMP_REAP_PROC="$BR/no-proc" TMP_REAP_UID=99998 TMP_REAP_STATUS_FILE="$BR/state/last.json" \
-    TMP_REAP_TMP_ROOT="$BR/tmp" TMP_REAP_ARCHIVE_ROOT="$BR/archive" TMP_REAP_SESSIONS_DIR="$BS" PATH="$BR/bin:$PATH" bash "$SCRIPT" --apply 2>&1
+    TMP_REAP_TMP_ROOT="$BR/tmp" TMP_REAP_ARCHIVE_ROOT="$BR/archive" TMP_REAP_SESSIONS_DIR="$BS" REAL_FIND="$REAL_FIND" PATH="$BR/bin:$PATH" bash "$SCRIPT" --apply 2>&1
 }
 broken_keeps_listed() {
     exists "$1: a running session stays" "$BCL/$BRUN"
@@ -159,9 +170,31 @@ check "0g. control: a fresh record beside an old one keeps every folder" "$(fini
 broken_keeps_listed "0g. control"
 
 broken_tree; broken_rec broken 200006010000
+touch -t 200106010000 "$BR/mark"
 out="$(BROKEN_REWRITE="$BS/broken.json" breap)"; rc=$?
 check "0h. an old record written again during the run, rc 0" "$rc" 0
+check "0h. the record advanced" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
 check "0h. ... keeps every finished folder" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000
+touch -t 200012010000 "$BCL/$(bsid 0)/scratchpad/notes.md"
+out="$(FIND_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0i. rewrite as find opens the reference, rc 0" "$rc" 0
+check "0i. find advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
+exists "0i. the active folder stays" "$BCL/$(bsid 0)"
+check "0i. every finished folder stays" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000; broken_rec "$BP" 200106010000
+out="$(BROKEN_REWRITE="$BS/$BP.json" breap)"; rc=$?
+check "0j. rewrite of the newer of two old records, rc 0" "$rc" 0
+check "0j. the newer record advanced" "$([ "$BS/$BP.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0j. every finished folder stays" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000
+out="$(PRESERVE_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0k. rewrite during archival, rc 0" "$rc" 0
+check "0k. archival advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0k. every finished folder stays" "$(finished_left)" 10
 kill "$BP" 2>/dev/null
 
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: the rows below read liveness from /proc ($fails failure(s) above)"; [ "$fails" -eq 0 ]; exit; }

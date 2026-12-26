@@ -82,6 +82,13 @@ proc_start() {
 }
 
 LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""
+unread_files=(); unread_times=()
+record_time() {
+    local t
+    t="$(mtime "$1")" || return 1
+    case "$t" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "$t"
+}
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
@@ -93,10 +100,11 @@ if [ -d "$SESSIONS" ]; then
         if [ -z "$sid" ]; then
             fpid="${f##*/}"; fpid="${fpid%.json}"
             case "$fpid" in *[!0-9]*) ;; *) kill -0 "$fpid" 2>/dev/null || continue ;; esac
-            if [ $((NOW - $(mtime "$f"))) -lt "$BROKEN_AGE" ]; then
+            if ! stamp="$(record_time "$f")" || [ "$stamp" -gt "$((NOW - BROKEN_AGE))" ]; then
                 UNREAD_ALL=1
                 echo "tmp-reap: session record $f cannot be read, every session folder is kept while it is under $((BROKEN_AGE / 3600))h old"
             else
+                unread_files+=("$f"); unread_times+=("$stamp")
                 { [ -n "$UNREAD_REF" ] && [ ! "$UNREAD_REF" -nt "$f" ]; } || UNREAD_REF="$f"
                 echo "tmp-reap: session record $f cannot be read and is over $((BROKEN_AGE / 3600))h old, only session folders changed since it was written are kept"
             fi
@@ -125,10 +133,14 @@ session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 $1
 "*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
 changed_since() {
-    local o
-    [ $((NOW - $(mtime "$2"))) -ge "$BROKEN_AGE" ] || return 0
-    o="$(find "$1" -newer "$2" -print -quit 2>/dev/null)" || return 0
-    [ -n "$o" ]
+    local o i t
+    o="$(set -o pipefail; find "$1" -newer "$2" -print 2>/dev/null | sed -n '1{p;q;}')" || return 0
+    [ -z "$o" ] || return 0
+    for i in "${!unread_files[@]}"; do
+        t="$(record_time "${unread_files[i]}")" || return 0
+        [ "$t" = "${unread_times[i]}" ] || return 0
+    done
+    return 1
 }
 
 CENSUS_WARNED=0
@@ -631,6 +643,10 @@ while read -r tier kb kind id path; do
     if [ "$kind" != fixture ] && ! preserve "$path" "$id"; then
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
         failed=$((failed+1)); continue
+    fi
+    if [ "$kind" = session ] && session_unread "$id" "$path"; then
+        note_keep "$kind" "$path" "session record cannot be read"
+        continue
     fi
     if rm -rf -- "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
