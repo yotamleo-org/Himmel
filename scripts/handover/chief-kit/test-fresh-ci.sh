@@ -8,7 +8,10 @@ SCRIPT="$HERE/fresh-ci.sh"
 [ -f "$SCRIPT" ] || { echo "  FAIL fresh-ci.sh is missing"; exit 1; }
 TMP=$(mktemp -d "${TMPDIR:-$HOME}/fresh-ci.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
-mkdir "$TMP/bin"
+mkdir "$TMP/bin" "$TMP/root" "$TMP/config"
+: > "$TMP/root/.env"
+export GH_READ_ENV_ROOT="$TMP/root" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$TMP/config" HIMMEL_QUOTA_DIR="$TMP/config"
+unset GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY
 
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash

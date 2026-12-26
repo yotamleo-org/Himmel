@@ -4,6 +4,10 @@
 # Never touches a branch, label or review. A PR it cannot reopen stays closed: it says so and stops.
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+GH_READ_BIN="$HERE/../../lib/gh-read.sh"
+[ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
+
 usage() { echo "usage: fresh-ci.sh [--dry-run] <pr>..." >&2; exit 64; }
 
 DRY=0
@@ -28,7 +32,7 @@ say() { echo "fresh-ci: PR $pr: $*"; }
 
 read_pr() {
     local row url
-    row=$(gh pr view "$pr" --json state,headRefOid,baseRefName,autoMergeRequest,mergeable,potentialMergeCommit,url \
+    row=$("$GH_READ_BIN" pr view "$pr" --json state,headRefOid,baseRefName,autoMergeRequest,mergeable,potentialMergeCommit,url \
         --jq '[.state, .headRefOid, .baseRefName, (if .autoMergeRequest then "armed" else "-" end), (.mergeable // "UNKNOWN"), (.potentialMergeCommit.oid // "-"), .url] | @tsv') || { err "cannot read the PR"; return 1; }
     IFS=$'\t' read -r state head base auto mergeable mc url <<< "$row"
     repo=${url#https://github.com/}
@@ -56,7 +60,7 @@ check_pr() {
 }
 
 main_tip() {
-    tip=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha) && [ -n "$tip" ] || { err "cannot read main"; return 1; }
+    tip=$("$GH_READ_BIN" api "repos/$repo/git/ref/heads/main" --jq .object.sha) && [ -n "$tip" ] || { err "cannot read main"; return 1; }
 }
 
 list_runs() {
@@ -64,22 +68,21 @@ list_runs() {
         --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
 }
 
-# The runs API gives the PR's current base even for old runs; only the checkout log says what ran: https://docs.github.com/en/rest/actions/workflow-runs
 tested_base() {
     local job log
-    job=$(gh api "repos/$repo/actions/runs/$1/jobs?per_page=100" \
+    job=$("$GH_READ_BIN" api "repos/$repo/actions/runs/$1/jobs?per_page=100" \
         --jq '[.jobs[] | select(.status == "completed" and (.name == "plan" or .name == "leak-classes")) | .id] | first // empty' 2>/dev/null) || return 0
     [ -n "$job" ] || return 0
     # swallow-ok: an older gh has no such flag and the next line reads without it; an empty log means "not known yet"
-    log=$(gh api --allow-escape-sequences "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) ||
-        log=$(gh api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) || return 0 # swallow-ok: an unreadable log means "not known yet", which the callers report
+    log=$("$GH_READ_BIN" api --allow-escape-sequences "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) ||
+        log=$("$GH_READ_BIN" api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null) || return 0 # swallow-ok: an unreadable log means "not known yet", which the callers report
     printf '%s\n' "$log" | LC_ALL=C sed -n "s/.*HEAD is now at [0-9a-f]* Merge $head into \([0-9a-f]\{40\}\).*/\1/p" | sed -n 1p
 }
 
 check_runs() {
     local rows date id num status concl created got
     rows=$(list_runs) || { err "cannot read the CI runs"; return 1; }
-    date=$(gh api "repos/$repo/commits/$tip" --jq .commit.committer.date) && [ -n "$date" ] || { err "cannot read main's tip"; return 1; }
+    date=$("$GH_READ_BIN" api "repos/$repo/commits/$tip" --jq .commit.committer.date) && [ -n "$date" ] || { err "cannot read main's tip"; return 1; }
     before=" "
     while IFS=$'\t' read -r id num status concl created; do
         [ -n "$id" ] || continue
@@ -102,7 +105,7 @@ check_runs() {
 merge_is_fresh() {
     local parents
     [ "$mc" != - ] || return 1
-    parents=$(gh api "repos/$repo/git/commits/$mc" --jq '[.parents[].sha] | join(" ")') || return 1
+    parents=$("$GH_READ_BIN" api "repos/$repo/git/commits/$mc" --jq '[.parents[].sha] | join(" ")') || return 1
     [ "$parents" = "$tip $head" ]
 }
 
@@ -110,7 +113,7 @@ reopen_until_open() {
     local n=0 now delay why start=$SECONDS
     while :; do
         why=$(gh pr reopen "$CLOSED" 2>&1 >/dev/null)
-        now=$(gh pr view "$CLOSED" --json state --jq .state)
+        now=$("$GH_READ_BIN" pr view "$CLOSED" --json state --jq .state)
         case "$now" in
             OPEN) break ;;
             MERGED) echo "fresh-ci: PR $CLOSED: it is MERGED, nothing to reopen" >&2; break ;;
@@ -130,7 +133,6 @@ reopen_until_open() {
 }
 trap '[ -z "$CLOSED" ] || reopen_until_open' EXIT
 
-# A reopen is the only event, short of a push, that starts ci.yml again: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
 cycle() {
     local was=$head rc=0
     read_pr_computed || return 1
@@ -170,7 +172,6 @@ one_pr() {
         done <<< "$rows"
     fi
 
-    # ci.yml's concurrency group cancels the PR's older run, so no cancel step: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
     say "close and reopen, for a run on main $tip"
     cycle || return 1
 
