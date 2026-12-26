@@ -6,12 +6,17 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 tree=$PWD
-gen="$tree/scripts/t3/provider-instances.sh"
 work="$(mktemp -d "${TMPDIR:?}/ev-12709.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home" || fail "no scratch home"
 
-cat >"$work/codex.sh" <<'STUB'
+r="$work/repo"
+mkdir -p "$r/scripts/himmelctl" || fail "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$r/scripts/$d" || fail "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$r/scripts/chokepoints.json" || fail "fixture checkout: chokepoints.json"
+cat >"$r/scripts/codex/codex-profiles.sh" <<'STUB'
 #!/usr/bin/env bash
 verb="$1"
 if [ "$verb" = "--list" ]; then printf '%s\n' design creative; fi
@@ -22,15 +27,15 @@ if [ "$verb" = "--check" ]; then
 fi
 if [ "$verb" = "--instance" ]; then printf '{"homePath":"/h/%s"}\n' "$2"; fi
 STUB
-printf '#!/usr/bin/env bash\nexit 0\n' >"$work/agy.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$r/scripts/t3/antigravity-profiles.sh"
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\n[ "${2:-}" = --mcp-config ] || echo "/stable/h/$1.json"\n' >"$work/resolver.sh"
-chmod +x "$work/resolver.sh"
+printf '#!/usr/bin/env bash\n[ "${2:-}" = --mcp-config ] || echo "/stable/h/$1.json"\n' >"$r/scripts/lanes/profile-settings.sh"
+chmod +x "$r/scripts/lanes/profile-settings.sh"
+git -C "$r" init -q || fail "fixture checkout: git init"
 printf '{"providerInstances":{}}' >"$work/settings.json"
 
-HOME="$work/home" T3_PI_PROFILES=alpha T3_PI_RESOLVER="$work/resolver.sh" \
-    T3_PI_AGY_PROFILES="$work/agy.sh" T3_PI_CODEX_PROFILES="$work/codex.sh" \
-    bash "$gen" --apply --only codex_design --settings-file "$work/settings.json" >"$work/out" 2>"$work/err"
+env -i PATH="$PATH" HOME="$work/home" TMPDIR="$TMPDIR" T3_PI_PROFILES=alpha \
+    bash "$r/scripts/t3/provider-instances.sh" --apply --only codex_design --settings-file "$work/settings.json" >"$work/out" 2>"$work/err"
 rc=$?
 keys="$(jq -c '.providerInstances | keys' "$work/settings.json")"
 echo "--only codex_design: exit $rc, instances written $keys"
