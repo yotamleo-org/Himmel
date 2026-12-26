@@ -8,7 +8,7 @@ auto_go_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
         a|b|c|d|e|f|g) auto_go_part="$2" ;;
-        *) echo "test-auto-go.sh: --part takes a letter from a to g" >&2; exit 2 ;;
+        *) echo "test-auto-go.sh: --part takes a, b, c or d, or e, f or g" >&2; exit 2 ;;
     esac
     shift 2
 fi
