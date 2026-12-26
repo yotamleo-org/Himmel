@@ -9,7 +9,7 @@ export type MergedPr = { number: number; day: string; title: string };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 /** promise 0 = outside the promises */
 export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
-  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[] };
+  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[]; proof?: { target: string; model: boolean | null } };
 export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
 /** part=closed: { tag, tickets: Closed[] } */
 export type Closed = Base & { jira: string };

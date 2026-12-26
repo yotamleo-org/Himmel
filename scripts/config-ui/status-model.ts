@@ -13,7 +13,7 @@ import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Sess
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
-  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string;
+  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string; proof?: Base["proof"];
 };
 export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean };
 export type OwedRow = { kind: string; actor?: string; action?: string };
@@ -191,6 +191,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const base = (key: string, step: StepId, i?: Issue): Base => ({
     key, title: i?.title || key, type: i?.type ?? "", priority: i?.priority ?? "", area: i?.sector ?? "", labels: i?.labels ?? [], parent: i?.parent ?? null,
     created: i?.created ?? "", changed: i?.upd ?? "", step, promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
+    ...(i?.proof ? { proof: i.proof } : {}),
   });
   const tickets: Ticket[] = [], closed: Closed[] = [];
   const add = (b: Base, jira: string, rest: Pick<Ticket, "blockedBy" | "openSubtasks">, note?: string) => {

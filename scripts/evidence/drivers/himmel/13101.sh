@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: After enable, proof set and list work without an ingest lease on schema v2, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text.
+# evidence: After enable, proof set and list work without an ingest lease on schema v2, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text; the Status page reads the lines from the local Jira copy and words them for the ticket page.
 # verify: feature
+# tools: bun
 # mutate: scripts/jira/src/proof-meta.ts::if (v === 'yes') return true;
-# not-shown: dispatcher and status page integration, a live Jira write or read (the CLI is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/), the commander flag wiring of create and edit, and actual model and VM execution (https://nodejs.org/api/sqlite.html)
+# not-shown: dispatcher integration, the ticket page drawn in a browser, a live Jira write or read (the CLI is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/), the commander flag wiring of create and edit, and actual model and VM execution (https://nodejs.org/api/sqlite.html)
 # billed-exempt: hermetic Check 25 driver; runs the state CLI and the real proof-meta.ts and get.ts under node's type stripping, no model call and no network
 set -uo pipefail
 
@@ -144,5 +145,22 @@ out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_REQ_LAYER="$base/client-stub.
 rc=$?
 printf '%s\n' "${out//"$base"/<scratch>}" | cut -c1-240
 [ "$rc" -eq 0 ] || { echo "EVIDENCE-CLAIM fails: the Jira CLI proof metadata did not parse, write or read back as claimed"; exit 1; }
+
+echo "3. the Status page's mirror reader and ticket line"
+cat > "$base/status.ts" <<'EOF'
+import { mkdirSync, writeFileSync } from 'node:fs';
+const { createMirror } = await import(`${process.env.EV_UI}/status-jira.ts`);
+const { proofLine } = await import(`${process.env.EV_UI}/public/status-ticket.js`);
+const dir = `${process.env.EV_DIR}/mirror`;
+mkdirSync(dir);
+writeFileSync(`${dir}/PROJ-1.md`, ['---', 'key: "PROJ-1"', 'status: "To Do"', 'statusCategory: "To Do"', 'labels: []', 'fixVersions: []', '---', '', '# PROJ-1: a title', '',
+  '## Description', '', 'needs_model_call: yes', '', 'proof_target: microvm', '', '## Comments', ''].join('\n'));
+const { issues } = await createMirror(dir, 'PROJ').read();
+const line = proofLine(issues.get('PROJ-1'));
+console.log(line);
+if (line !== 'Proof runs in: microvm · needs a model call') process.exit(1);
+EOF
+EV_UI="$root/scripts/config-ui" EV_DIR="$base" bun "$base/status.ts" \
+    || { echo "EVIDENCE-CLAIM fails: the Status page did not read or word the proof lines"; exit 1; }
 
 echo "EVIDENCE-CLAIM holds"
