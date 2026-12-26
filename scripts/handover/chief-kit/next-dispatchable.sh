@@ -1314,18 +1314,45 @@ SUBJECT_PR_RE = re.compile(r'\(#(\d+)\)\s*$')
 git_citations_memo = []
 git_answers = {}
 
-def says_not_complete(body):
-    return (COMPLETES_RE.findall(body) or SENTENCE_COMPLETES_RE.findall(body) or ['yes'])[-1].lower() == 'no'
-
 SENTENCE_COMPLETES_RE = re.compile(r'\bcompletes-ticket[*_]*[ \t]*:[*_ \t]*(yes|no)\b', re.I)
 
-def names_own_work(body, k):
-    key = r'(?<![\w-])' + re.escape(k) + r'(?![\w-])'
-    if any(m.group(1).lower() == 'yes' and re.search(key, body[m.end():].split('\n', 1)[0]) for m in COMPLETES_RE.finditer(body)):
-        return True
-    return any(k in re.findall(r'[A-Z][A-Z0-9]*-\d+', m.group(1)) for m in CLOSES_RE.finditer(body))
+def quoted_in_prose(body, at):
+    line = body[body.rfind('\n', 0, at) + 1:at]
+    return line.count('`') % 2 == 1 and line[:line.rfind('`')].strip(' \t>*_-') != ''
 
-CLOSES_RE = re.compile(r'^[ \t>*_-]*closes[*_]*:?[*_ \t]*((?:\[?[A-Z][A-Z0-9]*-\d+\]?(?![\w\x27-])(?:[ \t]*(?:,[ \t]*and\b|,|&|\+|and\b)[ \t]*(?=\[?[A-Z][A-Z0-9]*-\d))?)+)[ \t]*(?=\r?$|[.,;:()\u2013\u2014]|-[ \t]|which\b)', re.I | re.M)
+def says_not_complete(body):
+    hits = [(m.end(), m.group(1)) for m in COMPLETES_RE.finditer(body)]
+    hits += [(m.end(), m.group(1)) for m in SENTENCE_COMPLETES_RE.finditer(body) if not quoted_in_prose(body, m.start())]
+    return bool(hits) and max(hits)[1].lower() == 'no'
+
+KEY_LIST = r'(?:\[?[A-Z][A-Z0-9]*-\d+\]?(?![\w\x27-])(?:[ \t]*(?:,[ \t]*and\b|,|&|\+|and\b)[ \t]*(?=\[?[A-Z][A-Z0-9]*-\d))?)+'
+CLOSES_RE = re.compile(r'^[ \t>*_-]*closes[*_]*:?[*_ \t]*(' + KEY_LIST + r')[ \t]*(?=\r?$|[.,;:()\u2013\u2014]|-[ \t]|which\b)', re.I | re.M)
+VERDICT_KEYS_RE = re.compile(r'[*_ \t]*\([ \t]*(' + KEY_LIST + r')([ \t]*\))?', re.I)
+
+def listed_keys(text):
+    return re.findall(r'[A-Z][A-Z0-9]*-\d+', text.upper())
+
+def closed_keys(body):
+    return {k for m in CLOSES_RE.finditer(body) for k in listed_keys(m.group(1))}
+
+def verdict_keys(body, verdict):
+    out = set()
+    for m in COMPLETES_RE.finditer(body):
+        named = VERDICT_KEYS_RE.match(body, m.end())
+        if named and m.group(1).lower() == verdict and (verdict == 'no' or named.group(2)):
+            out.update(listed_keys(named.group(1)))
+    return out
+
+def remaining_keys(body):
+    texts = [t for _, _, t in _reader._blocks(body) if _reader.REMAINING_RE.match(t)]
+    listed = False
+    for line in (raw.strip() for raw in body.replace('\r', '').splitlines()):
+        heading = _reader.HEADING_RE.match(line)
+        if heading and len(heading.group(1)) <= 2:
+            listed = bool(_reader.REMAINING_HEAD_RE.match(line))
+        elif listed and _reader.LIST_RE.match(line):
+            texts.append(line)
+    return set(CITED_KEY_RE.findall(' '.join(texts)))
 
 def git_main_citations():
     if not git_citations_memo:
@@ -1341,15 +1368,19 @@ def git_main_citations():
                 continue
             sha, ct, subject, body = fields
             subject_keys = set(SUBJECT_KEY_RE.findall(subject))
-            remaining = ' '.join(t for _, _, t in _reader._blocks(body) if _reader.REMAINING_RE.match(t))
-            for k in set(CITED_KEY_RE.findall(remaining)) & cites.keys():
+            remaining, denied = remaining_keys(body), verdict_keys(body, 'no')
+            closed = (closed_keys(body) | verdict_keys(body, 'yes')) - denied
+            for k in remaining & cites.keys():
                 cites[k]['own_sha'], cites[k]['remaining'] = '', True
-            for k in (subject_keys | set(CITED_KEY_RE.findall(body))) & issues.keys():
+            for k in denied & cites.keys():
+                cites[k]['own_sha'], cites[k]['says_no'] = '', 'its own' if k in subject_keys else "another ticket's"
+            for k in (subject_keys | set(CITED_KEY_RE.findall(body)) | closed) & issues.keys():
                 done_cov = _reader.coverage_done(body, k)
-                if k not in subject_keys and not done_cov:
+                closes_other = k in closed and k not in subject_keys
+                if k not in subject_keys and not done_cov and not closes_other:
                     continue
                 completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
-                partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
+                partial = not done_cov and not closes_other and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
                 st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own_sha': '', 'remaining': False})
                 st['sha'], st['subject'] = sha, k in subject_keys
                 if partial:
@@ -1357,12 +1388,13 @@ def git_main_citations():
                     st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
                     st['complete'], st['own_sha'] = False, ''
                 else:
-                    st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, False
+                    st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, k in remaining
                     st['reverted'] = bool(re.match(r'revert\b', subject, re.I))
-                    st['says_no'] = not st['reverted'] and k in subject_keys and says_not_complete(body)
-                    if st['reverted'] or st['says_no']:
+                    refused = k in denied or (k in subject_keys and says_not_complete(body))
+                    st['says_no'] = ('its own' if k in subject_keys else "another ticket's") if refused and not st['reverted'] else ''
+                    if st['reverted'] or refused or st['remaining']:
                         st['own_sha'] = ''
-                    elif k in subject_keys or names_own_work(body, k):
+                    elif k in subject_keys or k in closed:
                         st['own_sha'] = sha
         git_citations_memo.append(cites)
     return git_citations_memo[0]
@@ -3112,7 +3144,7 @@ def dispatch_truth():
                 elif cites[k].get('reverted'):
                     track.append(('CITED-DONE', k, 'last merge is a revert, check before closing'))
                 elif cites[k].get('says_no'):
-                    track.append(('CITED-DONE', k, 'its own merge says it is not complete, check before closing'))
+                    track.append(('CITED-DONE', k, '%s merge says it is not complete, check before closing' % cites[k]['says_no']))
                 else:
                     track.append(('CITED-DONE', k, "named as done in another ticket's merge %s, check before closing" % cites[k]['sha'][:7]))
     if overdue:
