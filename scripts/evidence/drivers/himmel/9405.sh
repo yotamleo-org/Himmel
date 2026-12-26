@@ -38,7 +38,7 @@ const md = [
 const list = { days: ["2026-10-28"], newest: "2026-10-28", ageHours: 2, today: "2026-10-29", soFar: { day: "2026-10-29", shifts: [] } };
 const html = renderReport(list, parseReport(md, "2026-10-28"), { day: "2026-10-28", shiftHref: "#/shift" });
 const wideCount = (html.match(/<div class="tw"><table class="data wide">/g) || []).length;
-console.log(`wide_tables=${wideCount}`);
+console.log(`wide tables in the report: ${wideCount}`);
 if (wideCount < 2) process.exit(1);
 EOF
 
