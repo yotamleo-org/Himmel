@@ -1,7 +1,5 @@
-// pure rendering, no DOM. render(feed, state) → HTML string.
+// render(feed, state) → HTML string; the DOM is read only for which folded categories are open.
 // state: { open: Set<string>, bundles: { "<region>|<bundle>": { open, rank } }, filt: { health, kind, q, problems }, plans: { [k]: plan } }.
-// A toggle in Settings opens a plan: preview (dry-run) → consent → run →
-// before/after. Confirm stays disabled until a typed consent matches.
 import { docsHref } from "./nav.js";
 
 const ST = { ok: "● ok", warn: "◐ warn", fail: "✕ fail", off: "○ off", info: "· info" };
