@@ -13,7 +13,7 @@ type Read = { issues: Map<string, Issue>; lastSync: string | null; bad: number }
 
 /** The description's own `proof_target:` and `needs_model_call:` lines, as the Jira tool writes them; nothing when it has neither. */
 function proofOf(body: string): Issue["proof"] {
-  const description = body.split("\n## Comments")[0];
+  const description = body.split("\n## Comments\n")[0];
   const target = /^proof_target:[ \t]*(sandbox|container|microvm|full_vm)[ \t]*$/m.exec(description)?.[1];
   const model = /^needs_model_call:[ \t]*(yes|no)[ \t]*$/m.exec(description)?.[1];
   return target || model ? { target: target ?? "sandbox", model: model ? model === "yes" : null } : undefined;

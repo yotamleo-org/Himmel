@@ -16,7 +16,7 @@ test("13101: the proof target and the model need are read from the description o
   try {
     writeFileSync(join(d, "PROJ-1.md"), file(1, ["Body", "", "needs_model_call: yes", "", "proof_target: microvm"]));
     writeFileSync(join(d, "PROJ-2.md"), file(2, ["Body"], ["proof_target: full_vm"]));
-    writeFileSync(join(d, "PROJ-3.md"), file(3, ["needs_model_call: no"]));
+    writeFileSync(join(d, "PROJ-3.md"), file(3, ["## Comments on implementation", "", "needs_model_call: no"]));
     const { issues } = await createMirror(d, "PROJ").read();
     expect(issues.get("PROJ-1")!.proof).toEqual({ target: "microvm", model: true });
     expect(issues.get("PROJ-2")!.proof).toBeUndefined();
