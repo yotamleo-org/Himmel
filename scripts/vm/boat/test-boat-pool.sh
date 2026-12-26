@@ -374,6 +374,17 @@ scope_stub 'case "$*" in *"-- true") ;; *) exit 1 ;; esac'
 PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
 check "the scoped start fails: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
+for broken in watcher.lock watcher.pid; do
+    new_case "claim-$broken"
+    scope_stub :
+    mkdir -p "$CASE/pool/default/$broken"
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+    check "$broken cannot be written: the run still passes" rc_is 0
+    check "$broken cannot be written: the run says so" said "cannot claim the pool's watcher"
+    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+    check "$broken cannot be written: no scope is started" test ! -e "$CASE/scope.log"
+    check "$broken cannot be written: the watcher without a scope deletes the idle sandbox" deleted_soon bx_fake1
+done
 new_case stopped
 (EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" LOG=held- run -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
 HOLD=$!
@@ -394,10 +405,15 @@ if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
         XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
         HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" \
         HIMMEL_BOAT_POOL_STATE="$CASE/pool" HIMMEL_BOAT_CLOCK="$CASE/clock" HIMMEL_BOAT_POOL_AUTOWATCH=1 \
-        bash "$POOL_SH" run --billed --worktree "$WT" --idle-ttl-secs 86400 --interval 1 -- true >"$CASE/out" 2>"$CASE/err"
+        sh -c '"$@"; : >"$0"; exec sleep 300' "$CASE/ran" \
+        bash "$POOL_SH" run --billed --worktree "$WT" --idle-ttl-secs 86400 --interval 1 -- true >"$CASE/out" 2>"$CASE/err" &
+    session=$!
+    for _ in $(seq 600); do [ ! -e "$CASE/ran" ] || break; sleep 0.1; done
     watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
-    systemctl --user stop "$unit.scope" >/dev/null 2>&1
+    check "the session scope is stopped" systemctl --user stop "$unit.scope"
     check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"
+    kill "$session" 2>/dev/null
+    wait "$session" 2>/dev/null
     [ -z "$watcher" ] || kill "$watcher" 2>/dev/null
 else
     echo "  [SKIP] the real scope row: no user systemd here"
