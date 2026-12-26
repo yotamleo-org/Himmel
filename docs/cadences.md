@@ -61,7 +61,10 @@ over 36 hours old.
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. The same run copies the work lists into the database's rows, which
+and no chief tick. A failed pull request read is tried once more in the same run; the
+alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
+(default 3; `arm` carries the setting into the runner).
+The same run copies the work lists into the database's rows, which
 the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
 handover bucket has `specs/status/work-import.json`, which names the files:
 `{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
