@@ -75,7 +75,16 @@ has_not "a: a worktree is folded into its primary" "$out" "unlisted project $wor
 
 known
 listed="$work/listed"; new_repo "$listed"
-( cd "$listed" && bash "$adopt" --profile core --scope project --target "$listed" ) > "$work/adopt.log" 2>&1 \
+mkdir -p "$work/bin" || fail "b: cannot create the stub bin"
+cat > "$work/bin/claude" <<STUB || fail "b: cannot write the claude stub"
+#!/usr/bin/env bash
+if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
+  jq -r '.enabledPlugins | keys[]' $(printf '%q' "$repo_root/docs/setup/settings-template.json") || exit 1
+fi
+exit 0
+STUB
+chmod +x "$work/bin/claude" || fail "b: cannot mark the claude stub"
+( cd "$listed" && PATH="$work/bin:$PATH" bash "$adopt" --profile core --scope project --target "$listed" ) > "$work/adopt.log" 2>&1 \
   || { cat "$work/adopt.log" >&2; fail "b: adopt failed"; }
 printf 'HANDOVER_DIR=%s\n' "$work/handover-a" > "$HOME/.himmel/himmel.conf"
 mkdir -p "$work/handover-a" "$work/handover-b"

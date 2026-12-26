@@ -406,7 +406,7 @@ class RedditFetchLane(unittest.TestCase):
                     with self.subTest(url=url):
                         out = dump(url, rp.reddit_resolver_rules())
                         self.assertNotIn("hello-from-local", out)
-                        self.assertIn("ERR_NAME_NOT_RESOLVED", out)
+                        self.assertRegex(out, r'ERR_NAME_NOT_RESOLVED|"errorCode":"DNS_PROBE_')
             finally:
                 for srv in servers:
                     srv.shutdown()

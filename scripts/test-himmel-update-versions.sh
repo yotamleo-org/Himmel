@@ -134,18 +134,18 @@ run_update() {
 }
 
 REAL_NPM="$(command -v npm 2>/dev/null || true)"
-mkdir -p "$TMP/shim"
-cat > "$TMP/shim/npm" <<EOF
+mkdir -p "$TMP/shim" || exit 1
+cat > "$TMP/shim/npm" <<EOF || exit 1
 #!/bin/sh
 if [ "\$1" = view ] && [ "\$2" = "@openai/codex" ]; then echo "\${STUB_CODEX_LATEST:-0.163.0}"; exit 0; fi
-[ -n "$REAL_NPM" ] && exec "$REAL_NPM" "\$@"
+[ -n "$REAL_NPM" ] && exec $(printf '%q' "$REAL_NPM") "\$@"
 exit 127
 EOF
 cat > "$TMP/shim/codex" <<'EOF'
 #!/bin/sh
 echo "codex-cli ${STUB_CODEX_INSTALLED:-0.163.0}"
 EOF
-chmod +x "$TMP/shim/npm" "$TMP/shim/codex"
+chmod +x "$TMP/shim/npm" "$TMP/shim/codex" || exit 1
 export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex" CLAUDE_BIN="$TMP/not-installed"
 
 echo "Test 1: --help / -h print usage, exit 0, run nothing"
