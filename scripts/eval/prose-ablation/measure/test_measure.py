@@ -426,6 +426,27 @@ class PreregTest(Tmp):
         self.assertIn("changed after registration", bad.stderr)
 
 
+class JudgeResumeTest(Tmp):
+    def resumed(self, stored_model):
+        write(self.tmp, "runs/t1/A/1/grade/diff.patch", "+x\n")
+        write(self.tmp, "out/blind-key.json", json.dumps({"d00000001": "t1/A/1"}))
+        write(self.tmp, "out/blind/d00000001.diff", "+x\n")
+        write(self.tmp, "out/blind/d00000001.pass1.json", json.dumps({"id": "d00000001", "pass": 1, "score": 0, "model": stored_model}))
+        stub = write(self.tmp, "bin/claude", "#!/bin/sh\ncat >/dev/null\necho '{\"result\":\"SCORE: 4\"}'\n")
+        os.chmod(stub, 0o755)
+        env = dict(os.environ, HIMMEL_BILLED_OK="1", PATH=os.path.dirname(stub) + os.pathsep + os.environ["PATH"])
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "judge.py"), "runs", "out", "--model", "model-now", "--passes", "1"],
+                           capture_output=True, text=True, env=env, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(read(os.path.join(self.tmp, "out/judge-scores.json")))["d00000001"]
+
+    def test_a_score_from_another_judge_model_is_judged_again(self):
+        self.assertEqual(self.resumed("model-before"), [4])
+
+    def test_a_score_from_the_same_judge_model_is_reused(self):
+        self.assertEqual(self.resumed("model-now"), [0])
+
+
 class SelectTasksTest(Tmp):
     def setUp(self):
         super().setUp()
