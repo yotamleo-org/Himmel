@@ -31,7 +31,7 @@ RT_THREAD="$ID" RT_MSG="$MSG" bash -c "$SENDER" >&2 || fail "sender exited $?"
 waited=0
 while :; do
     AFTER="$("$BIN" thread show --json --messages 5 "$ID" 2>&1)" || fail "thread show failed after the send"
-    RUN_AFTER="$(run_id "$AFTER")"
+    RUN_AFTER="$(run_id "$AFTER")" || fail "thread show gave no readable answer after the send"
     [ -n "$RUN_AFTER" ] && [ "$RUN_AFTER" != "$RUN_BEFORE" ] && break
     [ "$waited" -ge "$WAIT" ] && fail "no run started"
     sleep 1

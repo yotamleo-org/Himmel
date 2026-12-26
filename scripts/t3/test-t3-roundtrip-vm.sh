@@ -56,6 +56,10 @@ run_case "no run: a run id that disappears is no new run" \
 run_case "bytes: a message without its last line break fails" \
     '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake"}]}' \
     1 "ROUNDTRIP fail newest user message differs"
+run_case "broken answer: a warning mixed into thread show stops with that reason" \
+    'warning: slow server
+{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' \
+    1 "ROUNDTRIP fail thread show gave no readable answer"
 run_case "empty history: an empty file does not match a missing message" \
     '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"assistant","text":"x"}]}' \
     1 "ROUNDTRIP fail no user message" "$T/empty"
