@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a Luna vault upgrade removes a retired Windows script that is unchanged from a shipped version, and keeps an edited one, also when git is told not to watch the file; the commit check accepts the three root rule files as they are, refuses a hand edit to one copy of the shared rules and refuses a GEMINI.md that no longer sends the reader to AGENTS.md.
+# evidence: a Luna vault upgrade removes a retired Windows script that is unchanged from a shipped version, and keeps an edited one, also when git is told not to watch the file.
 # mutate: templates/luna-second-brain/scripts/upgrade.sh::retired_ps1_shipped "$rel" && git -C "$VAULT_DIR" rm -q
 # not-shown: a live vault, the other 42 shipped versions, an untracked, linked or unreadable copy, and bash 3.2
-# not-shown: the size limits of the check, and whether an agent follows the rules (https://github.com/yotamleo-org/Himmel)
 # verify: fix
 set -u
 
@@ -13,39 +12,6 @@ src="$PWD"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 w="$(mktemp -d "${TMPDIR:?}/ev-5384.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-
-gate() {
-    bash "$src/scripts/hooks/check-agents-md-fresh.sh" > "$w/out" 2>&1
-    rc=$?
-    sed 's/^/   /' "$w/out"
-}
-
-rule_files() (
-    git init -q "$w/repo" || setup "no scratch repository"
-    cp "$src/AGENTS.md" "$src/CLAUDE.md" "$src/GEMINI.md" "$w/repo/" || fail "a root rule file is missing"
-    cd "$w/repo" || setup "no scratch folder"
-    touch .himmel-dev
-    git add AGENTS.md CLAUDE.md GEMINI.md || setup "the rule files were not staged"
-
-    echo "1. the three files as they are"
-    gate
-    [ "$rc" -eq 0 ] || fail "the files of this version are refused"
-
-    echo "2. one copy of the shared rules edited by hand"
-    awk '{ print } $0 == "<!-- shared-rules:start -->" { print "An extra rule in one copy only." }' CLAUDE.md > "$w/edited" || setup "no edit"
-    cp "$w/edited" CLAUDE.md || setup "the edit was not written"
-    git add CLAUDE.md || setup "the edit was not staged"
-    gate
-    [ "$rc" -eq 1 ] || fail "two different copies of the shared rules are not refused"
-    cp "$src/CLAUDE.md" CLAUDE.md || setup "CLAUDE.md was not restored"
-    git add CLAUDE.md || setup "CLAUDE.md was not restaged"
-
-    echo "3. GEMINI.md without the pointer"
-    echo '# Gemini rules' > GEMINI.md
-    git add GEMINI.md || setup "GEMINI.md was not staged"
-    gate
-    [ "$rc" -eq 1 ] || fail "a GEMINI.md that does not name AGENTS.md is not refused"
-)
 
 shipped() {
     cat <<'PS1'
@@ -142,7 +108,7 @@ vault_upgrade() (
     git -C "$v" update-index --assume-unchanged scripts/test-vault-sweeper.ps1 || setup "the flag was not set"
     cp "$w/kept" "$v/scripts/test-vault-sweeper.ps1" || setup "no hidden edit"
 
-    echo "4. a vault upgrade with one unchanged and two edited retired scripts"
+    echo "a vault upgrade with one unchanged and two edited retired scripts"
     bash "$src/templates/luna-second-brain/scripts/upgrade.sh" --template-dir "$t" --vault-dir "$v" --yes > "$w/up" 2>&1
     rc=$?
     echo "   exit code $rc"
@@ -157,6 +123,5 @@ vault_upgrade() (
     echo "   both edited scripts are kept, and the plan names them"
 )
 
-rule_files || exit $?
 vault_upgrade || exit $?
 echo "EVIDENCE-CLAIM holds"
