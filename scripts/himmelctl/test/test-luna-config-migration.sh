@@ -300,6 +300,21 @@ try { $2 } catch (e) { console.log('refused: ' + e.message); }" "${3:-$lunacfg}"
 has() { case "$3" in *"$2"*) check "$1" yes yes ;; *) check "$1 (no '$2' in: $3)" no yes ;; esac; }
 lacks() { case "$3" in *"$2"*) check "$1 ('$2' in: $3)" no yes ;; *) check "$1" yes yes ;; esac; }
 
+mkdir -p "$txn/link"; kept="$txn/link/kept.json"; linked="$txn/link/config.json"
+printf '{"version":1}\n' > "$kept"; ln -s "$kept" "$linked" 2>/dev/null
+if [ -L "$linked" ]; then
+    out=$(js "$linked" "l.update((d) => { d.luna = { vaultPath: '/v' }; }); console.log('wrote');")
+    has "l a linked file is written" "wrote" "$out"
+    check "l and stays a link" "$([ -L "$linked" ] && echo link || echo file)" "link"
+    check "l and its target holds the write" "$(jq -r '.luna.vaultPath' "$kept")" "/v"
+    rm "$kept"
+    out=$(js "$linked" "l.update((d) => { d.luna = { vaultPath: '/w' }; }); console.log('wrote');")
+    has "l a link to a missing file is refused" "link to a missing file" "$out"
+    check "l and nothing is written" "$([ -L "$linked" ] && [ ! -e "$kept" ] && echo untouched || echo written)" "untouched"
+else
+    echo "skip - this platform makes no symlink"
+fi
+
 f=$(cfg e '{"version":1}'); b=$(sha "$f")
 out=$(js "$f" "l.update((d) => { d.policy = { guards: { 'block-read-secrets': 'off' } }; });")
 has "e a hard guard set to off is refused by the allowed modes" "not in allowedModes" "$out"
