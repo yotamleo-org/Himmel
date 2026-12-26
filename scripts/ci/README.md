@@ -178,10 +178,10 @@ nightly CI run files or refreshes an issue when the extended tier goes red
 (`shell-extended-nightly-issue.sh`).
 
 **Flow tests** run several scripts together with real git, hooks or installers.
-Six count (the adopt sequences are one suite in two files):
+Six count (the adopt sequences are one suite in eleven files):
 `scripts/testing/test-flow-commit-push.sh` (tier `flow`, on every pull
 request through its `.` row in `tree-invariant-suites.txt`),
-`scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh`,
+`scripts/test-adopt-sequences.sh` with its parts `-b` and `-d` to `-l`,
 `scripts/test-adopt-hooks-gates.sh`,
 `scripts/hooks/test-check-commit-msg-precommit.sh`,
 `scripts/hooks/test-fork-precommit-core.sh` and

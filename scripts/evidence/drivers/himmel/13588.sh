@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times balances the recorded runs of 2026-11-25 within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
-# mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-c.sh
+# mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-l.sh
 # not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
 # billed-exempt: holds a list of test file names for the shard plan and calls no model
 set -u
@@ -60,7 +60,7 @@ done
 [ -z "$bad" ] || fail "heavy files meet in shard$bad"
 
 echo "3. the install sequences, file by file"
-for p in "" -b -c -d -e -f -g -h -i -j -k; do
+for p in "" -b -d -e -f -g -h -i -j -k -l; do
     f="scripts/test-adopt-sequences$p.sh"
     [ -f "$f" ] || fail "$f is missing"
     grep -v '^[[:space:]]*#' "$f" | grep -oE '"[^"|]+\|[^"|]*\|' > "$T/here"
