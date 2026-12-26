@@ -1461,5 +1461,9 @@ rm -f "$(seen_of)"
 git -C "$V" pack-refs --all
 assert_unchecked "T97 an unread newest commit on a packed branch" "$(run_refusing '*"log -1 "*')"
 
+reads_vault beside; stage_again
+assert_unchecked "T98 a failed read of the focus-stage paths" "$(run_refusing '*"diff --cached --name-only -z"')"
+assert_eq "T98 the alert still stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

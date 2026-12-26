@@ -272,8 +272,10 @@ toml_regex() {
 FOCUS_STAGE_RE='(^|/)\.focus-stage\.[^/]+/'
 unstage_focus_stage() {
     local vault="$1" dry="$2" work n
-    work="$(tmpdir)" || return 0
+    work="$(tmpdir)" || return 1
     git -C "$vault" diff --cached --name-only -z | grep -zE "$FOCUS_STAGE_RE" >"$work/paths"
+    local rcs=("${PIPESTATUS[@]}")
+    [ "${rcs[0]}" -eq 0 ] && [ "${rcs[1]}" -le 1 ] || { rm -rf "$work"; return 1; }
     if [ -s "$work/paths" ]; then
         n="$(tr -cd '\0' <"$work/paths" | wc -c | tr -d ' ')"
         if [ "$dry" -eq 1 ]; then
@@ -681,7 +683,7 @@ cmd_run() {
         return 0
     fi
     echo "vault-stall: STALL ($counts)"
-    unstage_focus_stage "$vault" "$dry"
+    unstage_focus_stage "$vault" "$dry" || { alert "$unchecked" "$dry"; return 0; }
     if [ "$dry" -eq 0 ]; then
         stuck_paths "$vault" "$dry" "$now" "$((10#$thr))" || { alert "$unchecked" "$dry"; return 0; }
         if [ "$STAGED" -eq 0 ]; then
