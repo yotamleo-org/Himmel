@@ -14,7 +14,7 @@ t=scripts/handover/test-unrecorded-merges.sh
 echo "1. bash $t"
 out="$(bash "$t" 2>&1)"
 rc=$?
-printf '%s\n' "$out"
+sed -n -e '/^PASS/p' -e 's/^\(FAIL: [^:]*\).*/\1/p' <<<"$out"
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the report test failed"
