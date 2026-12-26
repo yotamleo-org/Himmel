@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-14092.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" HIMMEL_PROVENANCE_DIR="$w/home/.himmel" CADENCE_ALERT_SEND_CMD=true
+export HOME="$w/home" HIMMEL_PROVENANCE_DIR="$w/prov" CADENCE_ALERT_SEND_CMD=true
 mkdir -p "$HOME"
 
 cat > "$w/crontab" <<'EOS'
