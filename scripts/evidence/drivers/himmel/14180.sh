@@ -3,7 +3,7 @@
 # evidence: merge-list.sh merges signed pull requests in the given order, stops at the first refusal and starts none after it.
 # mutate: scripts/handover/merge-list.sh::stopped=$rc
 set -u
-# not-shown: the real merge-on-green.sh, the --jira-transition rule, the argument refusals and GitHub, whose pull request head (https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request) a stand-in answers.
+# not-shown: the real merge-on-green.sh, the argument refusals and GitHub, whose pull request head (https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request) a stand-in answers.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -26,6 +26,7 @@ EOF
 # shellcheck disable=SC2016  # the stub's $3 expands when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%040d\n" "$3"' > "$w/bin/gh"
 chmod +x "$w/bin/gh"
+{ [ ! -e "$w/tree/scripts/lib/gh-read.sh" ] && [ "$(PATH="$w/bin:$PATH" command -v gh)" = "$w/bin/gh" ]; } || fail "the stand-in gh is not in place"
 for pr in 11 12 13; do
     head="$(printf '%040d' "$pr")"
     printf 'head=%s\ncontract=no\n' "$head" > "$go/$pr.$head"

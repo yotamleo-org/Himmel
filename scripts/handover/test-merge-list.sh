@@ -29,6 +29,7 @@ printf '%s\n' '#!/usr/bin/env bash' \
 printf '%s\n' '#!/usr/bin/env bash' 'cat "$STUB/head.$3"' > "$STUB/bin/gh"
 chmod +x "$STUB/bin/gh"
 PATH="$STUB/bin:$PATH"
+{ [ ! -e "$T/scripts/lib/gh-read.sh" ] && [ "$(command -v gh)" = "$STUB/bin/gh" ]; } || { echo "the stand-in gh is not in place" >&2; exit 1; }
 
 sha() { printf '%040d' "$1"; }
 go_file() { printf 'head=%s\n%s' "$(sha "$2")" "${3:-}" > "$GO/$1.$(sha "$2")"; }
@@ -42,7 +43,7 @@ run() {
     rc=$?
     calls="$(cat "$STUB/calls" 2>/dev/null)"
 }
-call() { printf '%s %s--go %s' "$1" "${2:-}" "$GO/$1.$(sha "$1")"; }
+call() { printf '%s --go %s' "$1" "$GO/$1.$(sha "$1")"; }
 
 reset
 run 12 11 13
@@ -88,7 +89,7 @@ done
 reset
 go_file 11 11 $'contract=yes\n'
 run 11 12
-check "contract=yes passes --jira-transition, contract=no does not" "$(call 11 '--jira-transition ')"$'\n'"$(call 12)" "$calls"
+check "contract=yes or no: no --jira-transition, merge-on-green.sh reads the GO" "$(call 11)"$'\n'"$(call 12)" "$calls"
 
 reset
 go_file 11 11

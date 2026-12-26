@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # merge-list.sh <pr> [<pr> ...]: merge-on-green.sh --go for each PR in order, stopping at the first refusal.
-# Prints merged, refused with code N, or not started per PR. --jira-transition is passed when the GO says contract=yes.
+# Prints merged, refused with code N, or not started per PR.
 # Exit: 0 all merged; 2 wrong arguments, nothing started; 13 head unreadable; 17 no GO at head; else merge-on-green.sh's code.
 set -uo pipefail
 LC_ALL=C
@@ -39,9 +39,7 @@ for pr in "$@"; do
     elif [ ! -f "$go" ]; then
         rc=17 why=" (no GO file at head $head)"
     else
-        jt=""
-        [ "$(sed -n 's/^contract=//p' "$go" | head -n 1)" != yes ] || jt=--jira-transition
-        bash scripts/handover/merge-on-green.sh "$pr" ${jt:+"$jt"} --go "$go" </dev/null || rc=$?
+        bash scripts/handover/merge-on-green.sh "$pr" --go "$go" </dev/null || rc=$?
     fi
     if [ "$rc" -eq 0 ]; then
         report="${report}PR #$pr: merged"$'\n'
