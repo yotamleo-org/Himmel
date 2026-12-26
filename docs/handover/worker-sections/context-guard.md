@@ -12,7 +12,7 @@ default to compaction with a 400000 ceiling and a 70 % share, a deny at
 `.context-defaults-off`, the ceiling is 850000 and the deny is 630000 for
 Sonnet (73 %) or 740000 for Opus (87 %). You cannot change the mode in-session.
 See `docs/internals/worker-context-guard.md`. Without a profile share the
-threshold is 75 % of the ceiling. For example, an Opus worker pinned at 200000
+threshold is 75 % of the ceiling. For example, an Opus worker with a 200000 ceiling
 runs on a 1000000-token window, so the guard
 fires at 15 % fill (150k tokens), 7k before the earliest observed compaction
 (none fired below 157k of 200k). Past it the hook denies every call

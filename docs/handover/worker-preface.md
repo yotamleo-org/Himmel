@@ -167,7 +167,7 @@ subtree clean** with
 `CLOSABLE:` line; on `WITHHELD:` TaskStop only what it lists as still running,
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
-**Context past 75 % of your `--autocompact` ceiling, when the guard
+**Context past 75 % of your guard ceiling, when the guard
 is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
 see `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with

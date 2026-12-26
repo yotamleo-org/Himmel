@@ -592,7 +592,7 @@ RETIRED_JQ='
         (($e.value.config.launchArgs? | strings) | scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json"))]
        | any(. as $n | $ran | index($n) != null)
     then .providerInstances[$e.key].environment |= map(select((type == "object" and .name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
-        and (.value | IN("400000", "200000", "180000"))) | not))
+        and .value == "400000") | not))
     else . end)'
 NEW="$(printf '%s' "$NEW" | jq "$RETIRED_JQ")" || die 2 "removing the old compaction sizes failed"
 

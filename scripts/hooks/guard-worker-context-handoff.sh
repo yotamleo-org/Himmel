@@ -35,12 +35,12 @@
 # went on editing), and while it is the last marker neither
 # unlock above reopens ordinary work; a saved state still lets PreCompact pass.
 #
-# The threshold is 75 % of the worker's autocompact ceiling, not of the model
-# window: an opus worker launched with --autocompact 200000 reports a 1000000-token
+# The threshold is 75 % of the worker's guard ceiling, not of the model
+# window: an opus worker with a 200000 ceiling reports a 1000000-token
 # window, so the ceiling sits at 20 % fill and a flat % of the window never
-# fired. Ceiling = CLAUDE_CODE_AUTO_COMPACT_WINDOW if numeric (it outranks the
-# flag), else HIMMEL_WORKER_SESSION_AUTOCOMPACT (the launcher's resolved --autocompact;
-# unset = the 200000 pin, `auto` = the window), clamped to the window. The share
+# fired. Ceiling = CLAUDE_CODE_AUTO_COMPACT_WINDOW if numeric, else
+# HIMMEL_WORKER_SESSION_AUTOCOMPACT (the ceiling the launcher resolved;
+# unset = 200000, `auto` = the window), clamped to the window. The share
 # is HIMMEL_WORKER_SESSION_CONTEXT_SHARE (1-100, launch env only; anything else = 75).
 # 75 % of 200000 is 150000 tokens (15 % fill on a 1M window). Compactions were
 # observed firing from 157k of a 200k ceiling (157k-176k over 349

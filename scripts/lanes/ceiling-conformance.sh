@@ -2,12 +2,10 @@
 # scripts/lanes/ceiling-conformance.sh - does every live claude
 # session carry the --autocompact ceiling its kind requires?
 #
-# WHY. A worker launched with a size of its own no longer follows the provider, seen at
-# ~250k context/turn (the cost audit that opened this ticket) instead of
-# refusing at launch (headed-arm.sh:391 makes the worker invariant explicit;
-# this script is the runtime-side check that nothing already running has
-# drifted from it). A chief is exempt by design (1m/auto is
-# the chief's own context tier, not a leak).
+# WHY. A worker launched with a size of its own no longer follows the provider's
+# summary point. headed-arm.sh holds the value at launch; this script is the
+# runtime-side check that nothing already running has drifted from it. A chief is
+# exempt by design (1m/auto is the chief's own context tier, not a leak).
 #
 # PLATFORM GUARD: Linux-only, reads real argv the
 # same way tick.sh does. Bash 3.2-compatible; no associative arrays or

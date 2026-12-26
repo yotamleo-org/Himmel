@@ -30,8 +30,8 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   1m context with `--autocompact auto` by default.
 - `--context 1m|standard` — on `new` or `next`, override the default and
   environment choice. `--context standard` (or `CHIEF_CONTEXT=standard`
-  in the launching shell) opts down to `--autocompact 200000`.
-  Non-chief arms keep their standard default.
+  in the launching shell) opts down to the standard context. Both pass
+  `--autocompact auto`. Non-chief arms keep their standard default.
 - `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
 - `--project <dir>` — a repo other than this himmel checkout: bucket/prefix
   derive from it instead of himmel's own repo basename/`JIRA_PROJECT_KEY`, and

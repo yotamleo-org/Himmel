@@ -5274,12 +5274,12 @@ with `opusContextGuard` (every `worker-*` profile compacts, at
 400000 with the deny at 280000 tokens). One
 reference: [`worker-context-guard.md`](worker-context-guard.md).
 
-**Threshold — 75 % of the autocompact ceiling, not of the window (70 % by default on the profiles above).** The ceiling
-is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric (it outranks the flag), else
-`HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the launcher's resolved `--autocompact`; unset = the
-200000 pin, `auto` = the window, junk = the window with a warning), clamped to
+**Threshold — 75 % of the guard's ceiling, not of the window (70 % by default on the profiles above).** The ceiling
+is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric, else
+`HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the ceiling the launcher resolved, not the `--autocompact` it passes; unset =
+200000, `auto` = the window, junk = the window with a warning), clamped to
 the window; threshold % = ceil(share × ceiling / window), share =
-`HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (1-100, else 75). An opus worker pinned at 200000
+`HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (1-100, else 75). An opus worker with a 200000 ceiling
 reports a 1000000-token window, so the ceiling is 20 % fill and a flat 75 % of
 the window never fired; it now fires at 15 % (150k). Headroom: compactions were
 observed from 157k of 200k, so 75 % leaves 7k tokens for the

@@ -11,7 +11,7 @@ against a 450k ceiling with a succession hand-off.
   ab.py score --out DIR [--json]                          the table and a recommendation per profile
 
 Arms (all on a scratch copy of a generated workspace, the Agent tool denied):
-  a  --autocompact 200000, compaction only (what a worker is launched with today)
+  a  --autocompact 200000, compaction only (the worker launch this A/B was written against)
   b  --autocompact 450000 plus a hand-off: the driver stops the session once its context passes
      75 % of the ceiling (337500), resumes it to write HANDOFF.md, and starts a fresh session whose
      only prompt is "Load HANDOFF.md and continue" (--context-guard handoff, done from outside)

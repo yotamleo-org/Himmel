@@ -1274,14 +1274,16 @@ with_registry() {
 CHOKEPOINTS="$HERE/../chokepoints.json"
 AC="$T/ac7.json"
 ac_row() { printf '"%s":{"driver":"%s","enabled":true,"config":{"launchArgs":"%s"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"%s"},{"name":"KEEP","value":"1"}]}' "$1" "$2" "$3" "$4"; }
-printf '{"providerInstances":{%s,%s,%s,%s,%s,%s,%s}}' \
-    "$(ac_row claudeAgent_worker-impl claudeAgent '' 400000)" "$(ac_row claudeAgent_chief_relay claudeAgent '' 180000)" \
-    "$(ac_row claudeAgent_covers_docs claudeAgent '--settings /x/aaaa/worker-docs.json' 200000)" "$(ac_row claudeAgent_worker-bus claudeAgent '' 300000)" \
-    "$(ac_row claudeAgent_design claudeAgent '' 400000)" "$(ac_row mine codex '' 400000)" "$(ac_row claudeAgent_maintainer-hooks claudeAgent '' 400000)" > "$AC"
+printf '{"providerInstances":{%s,%s,%s,%s,%s,%s,%s,%s}}' \
+    "$(ac_row claudeAgent_worker-impl claudeAgent '' 400000)" "$(ac_row claudeAgent_chief_relay claudeAgent '' 400000)" \
+    "$(ac_row claudeAgent_covers_docs claudeAgent '--settings /x/aaaa/worker-docs.json' 400000)" "$(ac_row claudeAgent_worker-bus claudeAgent '' 300000)" \
+    "$(ac_row claudeAgent_design claudeAgent '' 400000)" "$(ac_row mine codex '' 400000)" "$(ac_row claudeAgent_maintainer-hooks claudeAgent '' 400000)" \
+    "$(ac_row claudeAgent_worker-vm claudeAgent '' 200000)" > "$AC"
 expect_ok "old sizes: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC"
 expect_eq "old sizes: 400000 is taken out" "$(env_of "$AC" claudeAgent_worker-impl CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "old sizes: and 180000, on a relay copy too" "$(env_of "$AC" claudeAgent_chief_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "old sizes: and 200000, found by the settings file" "$(env_of "$AC" claudeAgent_covers_docs CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: on a relay copy too" "$(env_of "$AC" claudeAgent_chief_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: and where the settings file names the profile" "$(env_of "$AC" claudeAgent_covers_docs CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: a 200000 set by hand stays" "$(env_of "$AC" claudeAgent_worker-vm CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 200000
 expect_eq "old sizes: and from the maintainer entry" "$(env_of "$AC" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
 expect_eq "old sizes: the other entries stay" "$(env_of "$AC" claudeAgent_worker-impl KEEP)" 1
 expect_eq "old sizes: a number set by hand stays" "$(env_of "$AC" claudeAgent_worker-bus CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000

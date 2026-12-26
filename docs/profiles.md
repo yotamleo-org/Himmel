@@ -144,11 +144,12 @@ the ids that step 3 prints, for example `claudeAgent_design`. Without such a lis
 
 ## Change a profile
 
-You can change only how long a Claude session may get, and what it does then: shorten its history (compacting)
-or hand its work to a new session. Plugins, tool servers and the tools taken away can't be changed on your computer. Codex and Antigravity profiles can't be changed there at all.
+You can change only where a worker stops to save its work, and what it does then: carry on after the history is
+shortened (compacting) or hand its work to a new session. Plugins, tool servers and the tools taken away can't be changed on your computer. Codex and Antigravity profiles can't be changed there at all.
 
-Put the change into `~/.himmel/plugin-profiles.local.json`. This lowers the limit for workers
-on Claude Opus 5.6 from 400,000 to 300,000 tokens. A worker saves its work at 70 percent of the limit:
+Put the change into `~/.himmel/plugin-profiles.local.json`. This lowers the worker guard's limit for workers
+on Claude Opus 5.6 from 400,000 to 300,000 tokens. A worker saves its work at 70 percent of the limit. The number
+moves only that stop: it doesn't change where Claude shortens the history by itself.
 
 ```json
 { "profiles": { "worker-impl": { "opusAutocompact": 300000 } } }

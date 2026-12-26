@@ -480,12 +480,12 @@ Edit both together.
   the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
   An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
-  75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
-  fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its
+  75 % of the worker's guard ceiling by default, or the profile's own share (15 %
+  fill for an opus worker with a 200000 ceiling on its 1M window) it blocks ordinary work until the worker acts on its
   mode: `compact` commits, pushes and writes a `CHECKPOINT <sha> pushed`
   bullet, then carries on through the compaction; `handoff` writes a
   `b`-suffixed successor brief and stops. Reference:
-  `docs/internals/worker-context-guard.md`. The `--autocompact` ceiling stays the
+  `docs/internals/worker-context-guard.md`. The provider's summary stays the
   backstop.
 - (b) The chief creates the worker's worktree before arming it, never after.
 - (c) Holding for the chief's `GO` ends the worker's turn — never a Bash sleep

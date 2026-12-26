@@ -8,7 +8,7 @@ Hook wiring and the enforcement matrix are in
 
 ## Purpose
 
-A chief-spawned worker auto-compacts at its `--autocompact` ceiling. Compaction
+A chief-spawned worker auto-compacts at its provider's summary point. Compaction
 is a backstop and not data loss: 309 of 349 compacted workers still reached
 `WRAPPED`. The guard is there for one job. When a launch wants
 uncommitted work pushed **before** that lossy summary, the guard makes the worker
@@ -70,7 +70,7 @@ prints one stderr line, because someone asked for the guard.
 
 ## The threshold
 
-The threshold is **75 % of the worker's autocompact ceiling**, not 75 % of the
+The threshold is **75 % of the worker's guard ceiling**, not 75 % of the
 model window.
 
 - **Ceiling.** The ceiling is resolved in this order:

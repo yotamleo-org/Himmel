@@ -3,12 +3,10 @@
 # launch-guard-ok-file: folder checked by launch-guard-check.sh in headed-arm-worker.sh
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
-# pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5 or Opus 5 launch on a profile with sonnetAutocompact or
-# opusAutocompact pins that profile's own ceiling instead) - the window
-# itself measures 1M regardless (docs/internals/lane-calibration.md "What a
-# plain launch reports") - and adds the worker-only env the chief lane does not
-# need.
+# holds every worker arm to the standard context, passes --autocompact auto (only
+# the A/B arm passes a size) and adds the worker-only env the chief lane does not
+# need. The profile's ceiling (200000, or sonnetAutocompact / opusAutocompact on a
+# native-lane Sonnet 5 or Opus 5 launch) feeds the worker context guard only.
 #
 # WHY: workers were
 # ALREADY on the standard window today - the mechanism is the
@@ -16,8 +14,8 @@
 # standard - see docs/internals/lane-calibration.md "Context mode" and
 # headed-arm.sh's own --context handling, which this wrapper reuses rather
 # than forking). What was missing was a fail-closed PIN: the resolved worker argv
-# must carry the cost-driving `--autocompact` (200000, or the profile's Sonnet 5
-# or Opus 5 ceiling), not merely lack a [1m] model suffix. WORKER_SESSION_CONTEXT=1m therefore refuses with an actionable exit 2.
+# must carry the launch value this wrapper resolved, not merely lack a [1m] model
+# suffix. WORKER_SESSION_CONTEXT=1m without a ruling line refuses with exit 2.
 # The raw model string is still headed-arm.sh's concern: a caller handing this
 # wrapper an already-[1m]-suffixed model gets it forwarded unchanged, and
 # headed-arm.sh strips it under standard mode (test-headed-arm-worker.sh asserts

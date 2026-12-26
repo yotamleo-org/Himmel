@@ -1132,7 +1132,9 @@ and the `lane-*`, chief and judge profiles keep today's values. The `design` and
 without it. A requested A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Tuning these numbers locally.** To try a ceiling without a PR, put the fields in
-`${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json` (never committed; absent means the committed values):
+`${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json` (never committed; absent means the committed values).
+`sonnetAutocompact` and `opusAutocompact` move only the worker guard's stop, not where `claude` summarises; only a
+`1m` profile passes its `autocompact` to `claude`:
 
 ```json
 { "profiles": { "worker-impl": { "sonnetAutocompact": 300000, "opusContextShare": 60 } },
@@ -1149,8 +1151,8 @@ directly skips the local file. `.context-defaults-off` still wins: it resolves t
 pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
 
 **No summary size in T3 either.** `scripts/t3/provider-instances.sh` sets none on a
-`claudeAgent_*` instance. Every apply removes 200000, 180000 and 400000, the sizes earlier runs wrote,
-from a himmel profile's instance, whoever set them; any other number stays.
+`claudeAgent_*` instance. Every apply removes 400000, the size earlier runs wrote, from a himmel
+profile's instance, whoever set it; any other number stays.
 `scripts/t3/compact-thread.sh` also wakes a thread past its role's limit. `scripts/t3/thread-context-table.sh`
 reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
 file applies there too:

@@ -237,7 +237,8 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   backstops every Claude instance gets and the two entries of "Temp directories".
 - **Plain runs never touch it.** A run without `--maintainer-hooks` creates no maintainer entry and leaves an
   existing one (any id starting `claudeAgent_maintainer-`, or any instance whose `--settings` file is
-  `maintainer-*.json`) byte-identical. Its absence is not reported as a missing profile.
+  `maintainer-*.json`) byte-identical, with one exception: a `CLAUDE_CODE_AUTO_COMPACT_WINDOW` of
+  400000 is removed from it too ("No compaction size"). Its absence is not reported as a missing profile.
 - **No relay copies.** The relay plan skips such an instance with `skip relay copy of denied role`, by id or by
   settings file name, so listing it in `.t3.relay_instances` makes no `_relay` copy. It is never printed in the
   `.t3.instance_narrow` list.
@@ -426,8 +427,8 @@ step, and the next update tries again.
 ## No compaction size
 
 The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says.
-Every apply removes 200000, 180000 and 400000, the sizes earlier runs wrote, from the listed profiles,
-whoever set them; any other number stays.
+Every apply removes 400000, the size earlier runs wrote, from the listed profiles, whoever set it; any
+other number stays.
 
 ## Test
 
