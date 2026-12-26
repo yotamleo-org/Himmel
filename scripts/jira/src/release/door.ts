@@ -268,7 +268,7 @@ function saidElsewhere(b: Base, to: string | null): OperatorRow | undefined {
 
 const laterMove = ({ q, input }: Base): boolean => [q.from_v, q.to_v].every((v) => v !== null && v !== input.current && input.versions.includes(v));
 
-/** The ticket stands where the request asks, on an operator ruling in effect, and no ruling holds it in the old version: that ruling is the record. Between two later versions only the ruling of this very move is. */
+/** The ticket stands where the request asks, on a ruling of the operator in effect, and no ruling holds it in the old version: that ruling is the record. Between two later versions only the ruling of this very move is. */
 function placedByOperator(b: Base): RefuseDecision | null {
   const { q, input } = b;
   if (unread(b) || !only(b, q.to_v) || saidElsewhere(b, q.to_v)) return null;
