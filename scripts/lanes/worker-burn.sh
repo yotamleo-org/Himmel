@@ -52,8 +52,7 @@ else
         exit 2
     fi
     TRANSCRIPT=""
-    if command -v python3 >/dev/null 2>&1; then
-        TRANSCRIPT=$(python3 -I -c '
+    if command -v python3 >/dev/null 2>&1 && TRANSCRIPT=$(python3 -I -c '
 import mmap, os, sys
 root, want = sys.argv[1], b"\"customTitle\":\"" + os.fsencode(sys.argv[2]) + b"\""
 files = []
@@ -77,8 +76,10 @@ for _, path, size in sorted(files, reverse=True):
     if hit:
         print(path)
         break
-' "$PROJECTS" "$ARG")
+' "$PROJECTS" "$ARG"); then
+        :
     else
+        TRANSCRIPT=""
         NEWEST=0
         while IFS= read -r f; do
             [ -n "$f" ] || continue

@@ -128,6 +128,13 @@ out_nopy=$(PATH="$TMP/nopy" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "
 eq "non-python3 fallback resolves session name cleanly" "$rc_nopy" "0"
 has "non-python3 fallback picks same newest-mtime file" "$out_nopy" "older-name.jsonl: calls=4"
 
+mkdir -p "$TMP/badpy"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/badpy/python3"
+chmod +x "$TMP/badpy/python3"
+out_badpy=$(PATH="$TMP/badpy:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1); rc_badpy=$?
+eq "a python3 that fails still resolves the session name" "$rc_badpy" "0"
+has "a failing python3 falls back to the same newest-mtime file" "$out_badpy" "older-name.jsonl: calls=4"
+
 echo "---"
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
