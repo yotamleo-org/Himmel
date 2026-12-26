@@ -410,6 +410,11 @@ ask_row 0b0b0b0b0b0b deep first trust "$SHA_CLAUDE"
 
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ1. standard Sonnet/high T3 verdict of a Gemini-authored PR admitted with --delta-verified J" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+check "DJ1m. the same re-judge of an ordinary change at medium is admitted" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J" --trust-change true)"; rc=$?
+check "DJ1t. the same at medium on a protected change is refused" "$rc" 2
+has "DJ1t. refusal names the high floor" "$out" "below the required high effort"
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102)"; rc=$?
 check "DJ6. the same standard verdict without the option is refused" "$rc" 2
 has "DJ6. refusal names the deep floor" "$out" "below the required deep"
@@ -914,6 +919,34 @@ check "BG91. the signed origin is the address after git's rewrite" "$(bash -c '.
 git -C "$FX" config --unset url.https://github.com/.insteadOf
 git -C "$FX" config remote.origin.url "$home_url"
 rm "$(find "$BGROOT" -path '*/verdicts/bg89n/judge.md')"
+
+mk_thread judge-me claudeAgent_console-judge claude-opus-5-5 medium
+mk_thread judge-lo claudeAgent_console-judge claude-opus-5-5 low
+eff_thread() {
+    local tid="$1" route="$2" eff="$3"
+    shift 3
+    rm -f "$LOGS"/*.log
+    bash "$LAUNCH_RECORD" me bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" "$eff" --provider claudeAgent_console-judge "${AT[@]}" --pr 101 || return 1
+    (cd "$FX" && node "$VJR" "$route" "$SHA_CODEX" "t3:$tid" --branch feat/codex-work --pr 101 "$@" 2>&1)
+}
+eff_api() { (cd "$FX" && node "$VJR" --api-preflight "$1" "$SHA_CODEX" anthropic claude-opus-5-5 "$2" feat/codex-work "q-eff-$2" t3:judge-me 2>&1); }
+R3="$(mk_route "$SHA_CODEX" first non-trust)"
+R0="$(mk_route "$SHA_CODEX" first trust)"
+R1J="$(mk_route "$SHA_CODEX" re-judge non-trust)"
+ask_row cccccccccc01 deep first non-trust "$SHA_CODEX"
+ask_row cccccccccc01 deep first trust "$SHA_CODEX"
+rm -f "$LOGS"/*.log
+row "EF1. a J3 thread judge at medium" 0 "" eff_thread judge-me "$R3" medium
+rm -f "$LOGS"/*.log
+row "EF2. a J3 paid-interface judge at medium" 0 "" eff_api "$R3" medium
+rm -f "$LOGS"/*.log
+row "EF3. ...the thread judge, change said protected" 2 "below the required high effort" eff_thread judge-me "$R3" medium --trust-change true
+row "EF4. a J0 route at medium" 2 "below the required high effort" eff_thread judge-me "$R0" medium
+row "EF5. a J1 route at medium" 2 "below the required high effort" eff_thread judge-me "$R1J" medium
+row "EF6. a route with one J3 and one J0 ask" 2 "below the required high effort" eff_thread judge-me cccccccccc01 medium
+row "EF7. a J3 route at low" 2 "below the required" eff_thread judge-lo "$R3" low
+rm -f "$LOGS"/*.log
+row "EF8. a paid-interface judge on a J0 route at medium" 2 "below the effort" eff_api "$R0" medium
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]
