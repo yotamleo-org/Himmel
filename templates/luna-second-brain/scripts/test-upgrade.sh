@@ -1811,15 +1811,20 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         || fail "T85b extract vault-autosync.ps1" "git show failed"
     git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-git.ps1" > "$V/scripts/test-vault-git.ps1" \
         || fail "T85b extract test-vault-git.ps1" "git show failed"
+    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-sweeper.ps1" > "$V/scripts/test-vault-sweeper.ps1" \
+        || fail "T85b extract test-vault-sweeper.ps1" "git show failed"
     printf 'keep target\n' > "$V/keep-target.md"
     ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
     printf 'custom script\n' > "$V/scripts/custom.ps1"
     t85_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
-    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/test-vault-git.ps1 scripts/upgrade.ps1 scripts/custom.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
+    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/test-vault-git.ps1 scripts/upgrade.ps1 scripts/custom.ps1 scripts/test-vault-sweeper.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
         fail "T85b git fixture setup" "git setup failed"
     fi
     printf '\n# uncommitted edit\n' >> "$V/scripts/test-vault-git.ps1"
     t85_dirty_sha="$(sha_of "$V/scripts/test-vault-git.ps1")"
+    git -C "$V" update-index --assume-unchanged scripts/test-vault-sweeper.ps1 || fail "T85b assume-unchanged setup" "git update-index failed"
+    printf '\n# hidden edit\n' >> "$V/scripts/test-vault-sweeper.ps1"
+    t85_hidden_sha="$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
     out=$(run_upgrade --dry-run 2>&1)
     case "$out" in *"scripts/test-vault-git.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b dry-run keeps a tracked script with an uncommitted edit" ;; *) fail "T85b dry-run keeps a tracked script with an uncommitted edit" "got: $out" ;; esac
     out=$(run_upgrade --yes 2>&1); rc=$?
@@ -1834,6 +1839,8 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
     if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T85b keeps symlink retired script and target"; else fail "T85b keeps symlink retired script and target" "removed"; fi
     case "$out" in *"scripts/upgrade.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names symlink retired script as kept" ;; *) fail "T85b names symlink retired script as kept" "got: $out" ;; esac
     assert_eq "T85b leaves non-retired custom ps1 untouched" "$t85_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
+    assert_eq "T85b keeps an edit hidden by assume-unchanged" "$t85_hidden_sha" "$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
+    case "$out" in *"scripts/test-vault-sweeper.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names the hidden edit as kept" ;; *) fail "T85b names the hidden edit as kept" "got: $out" ;; esac
 
     T="$TMP/t85c-tmpl"; V="$TMP/t85c-vault"; EXT="$TMP/t85c-ext"; make_template "$T" "1.0.0"
     mkdir -p "$V" "$EXT"; stamp_vault "$V" "0.9.0"
@@ -1852,6 +1859,9 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
         git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
             || fail "T85d extract setup.ps1" "git show failed"
+        if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+            fail "T85d git fixture setup" "git setup failed"
+        fi
         chmod 000 "$V/scripts/setup.ps1"
         out=$(run_upgrade --yes 2>&1); rc=$?
         chmod 644 "$V/scripts/setup.ps1"

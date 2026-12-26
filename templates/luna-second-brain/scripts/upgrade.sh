@@ -989,6 +989,7 @@ retired_ps1_shipped() {
     local rel="$1" p blob
     for p in scripts scripts/lib "$rel"; do [ ! -L "$VAULT_DIR/$p" ] || return 1; done
     blob="$(git -C "$VAULT_DIR" rev-parse -q --verify ":./$rel" 2>/dev/null)" && [ -n "$blob" ] || return 1
+    [ "$(git -C "$VAULT_DIR" hash-object -- "$rel" 2>/dev/null)" = "$blob" ] || return 1
     grep -qwF -- "$blob" <<< "$RETIRED_PS1_BLOBS"
 }
 

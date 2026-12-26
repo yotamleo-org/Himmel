@@ -164,14 +164,15 @@ on `main`.
 
 ```bash
 git -C "$VAULT" diff --cached --quiet -- . ':(exclude)scripts/*.ps1' \
+  && git -C "$VAULT" diff --cached --quiet --diff-filter=d -- 'scripts/*.ps1' \
   && git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
   && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
   && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z" \
   && git -C "$VAULT" switch main
 ```
 
-A non-zero first command means something other than the retired `.ps1` removals
-is already staged and would join this commit: stop and tell the operator. If a later command fails, switch back to
+A non-zero result of the first two commands means something other than the retired
+`.ps1` removals is already staged and would join this commit: stop and tell the operator. If a later command fails, switch back to
 `main` before anything else.
 
 Run it in one go: the autosync commits whatever branch is checked out, so the
