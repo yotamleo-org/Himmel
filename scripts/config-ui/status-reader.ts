@@ -87,15 +87,18 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
     const file = join(dir, name + ".json");
     let text = "the last check was incomplete";
+    let tone: "bad" | "info" = "bad";
     try {
       if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
       const { state, count, complete } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
       else if (state === "ok" && count === 0) continue;
+      else if (state === "unset") { text = "not set up"; tone = "info"; }
       else if (state === "found" && Number.isSafeInteger(count) && count > 0) text = count + (count === 1 ? " item needs review" : " items need review");
+      if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
     } catch { text = "the report could not be read"; }
-    notes.push({ id: "audit-" + name, kind: "audit", tone: "bad", text: title + " — " + text, n: 1, refs: [] });
+    notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
   }
   return notes;
 }

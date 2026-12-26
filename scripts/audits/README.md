@@ -10,13 +10,15 @@ Each installed worker prints a JSON object with `complete` and `count`.
 Exit 0 means clear, 1 means findings and 2 means the check is incomplete.
 The daily pass stores the private result and the last complete count under
 `~/.himmel/state/station-checks/nightly/`. A missing or failed read and
-two days without a complete check raise a warning. The cadence sender uses
-the registered primary T3 chief for this origin. If none is available, the
-notice stays pending. After a later daily pass it says how many checks had a
-warning nobody received, and the last three such reports are kept beside the
-current one as `<name>.missed-<date>.json`. Status shows only counts and health,
-and warns when an installed check's report or the whole `nightly` folder is
-gone. No phone fallback.
+two days without a complete check raise a warning. Each warning carries its
+day, so one that lasts is told again. A check whose private settings file does
+not exist shows "not set up" on Status and warns nobody. The cadence sender
+uses the registered primary T3 chief for this origin. If none is available,
+the notice stays pending. After a later daily pass it says how many checks had
+a warning nobody received, and the last three such reports are kept beside the
+current one as `<name>.missed-<date>.json`. Status shows only counts, health
+and the name of the full list, and warns when an installed check's report or
+the whole `nightly` folder is gone. No phone fallback.
 
 ## Dropped work
 
@@ -42,10 +44,14 @@ A missing table is an incomplete read. For waiting rows the first pass
 uses the row timestamp. Later passes track the next step itself by row
 or finished head, so a table rewrite does not reset its age.
 
-Run `python3 scripts/audits/dropped-work.py` for the current count and
-the twenty highest priority locations. Check working copies first. The
+Run `python3 scripts/audits/dropped-work.py` for the current count. It
+gives a count and the first twenty locations for each of four kinds (working
+copies, missing work, unowned, stalled) and writes every finding to
+`~/.himmel/state/station-checks/nightly/dropped-work-all.txt`. A listed
+worktree whose folder is gone is a finding. Check working copies first. The
 comparison uses the fetched origin/main, saved local, remote and Mac refs,
-stash, detached and abandoned tips. It compares trees for squash merges.
-Identical tips count once. Unavailable PR ancestry and conflicting merges
-can leave extra candidates. Ignored files, purged commits and changes on
+stash, detached and abandoned tips. A tip counts as merged when its tree
+merges into main unchanged, or when GitHub lists it in a merged pull request
+that was not reverted. Identical tips count once. Unavailable PR ancestry can
+leave extra candidates. Ignored files, purged commits and changes on
 a machine whose refs were never copied cannot be seen. Nothing is pruned.

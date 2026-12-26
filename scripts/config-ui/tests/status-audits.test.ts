@@ -24,6 +24,9 @@ test("station audit results expire independently of the clock that wrote them", 
     const notes = auditNotes(dir, now * 1000, workers);
     expect(notes[0].text).toContain("3 items");
     expect(JSON.stringify(notes)).not.toContain("private-name");
+    expect(notes[0]?.text).toContain("dropped-work-all.txt");
+    set("unset", 0);
+    expect(auditNotes(dir, now * 1000, workers)[0]).toMatchObject({ tone: "info", text: "Dropped work — not set up" });
     set("incomplete", 0);
     expect(auditNotes(dir, now * 1000, workers)[0].text).toContain("incomplete");
   } finally { rmSync(dir, { recursive: true, force: true }); }

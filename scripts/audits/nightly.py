@@ -49,8 +49,8 @@ def scan(worker, old, now):
             return row
         row.update(count=count, report=data)
         if proc.returncode == int(count > 0) and data.get("complete") is True:
-            row.update(complete=now, state="found" if count else "ok",
-                       previous=old.get("last_count"), last_count=count)
+            state = "unset" if data.get("setup") is False else "found" if count else "ok"
+            row.update(complete=now, state=state, previous=old.get("last_count"), last_count=count)
     except (OSError, sp.TimeoutExpired, ValueError, TypeError, KeyError):
         pass
     return row
@@ -65,20 +65,22 @@ def keep(name, row):
         old.unlink()
 
 
+def fail(name, reason, day, log, todo):
+    stamp = time.strftime("%F", time.gmtime(day))
+    return ["fail", "audit-" + name, f"{reason} on {stamp}", str(log), "daily station audit", todo]
+
+
 def notice(name, path, row, now):
-    worker = "audit-" + name
-    args = ["clear", worker]
-    age = now - row["complete"]
-    if not 0 <= age < 2 * DAY or row.get("state") != "ok":
-        reason = "no complete run in two days" if not 0 <= age < 2 * DAY else "read incomplete"
-        if row.get("state") == "found" and 0 <= age < 2 * DAY:
-            reason = f'{row["count"]} findings'
-        if row.get("state") == "incomplete":
-            reason += " (last attempt incomplete)"
-        if row.get("state") == "found":
-            reason += " on " + time.strftime("%F", time.gmtime(row["complete"]))
-        args = ["fail", worker, reason, str(path), "daily station audit", "review the private report"]
-    return args
+    stale = not 0 <= now - row["complete"] < 2 * DAY
+    state = row.get("state")
+    if not stale and state in ("ok", "unset"):
+        return ["clear", "audit-" + name]
+    reason = "read incomplete"
+    if stale:
+        reason = "no complete run in two days"
+    elif state == "found":
+        reason = f'{row["count"]} findings'
+    return fail(name, reason, now if stale else row.get("attempt", now), path, "review the private report")
 
 
 def deliver(name, args):
@@ -97,7 +99,7 @@ def main(run):
         worker = HERE / filename
         name = worker.stem
         path = STATE / (name + ".json")
-        if not worker.exists() and not path.exists():
+        if not path.exists() and not (run and worker.exists()):
             continue
         with (STATE / (name + ".lock")).open("a") as lock:
             try:
@@ -108,23 +110,19 @@ def main(run):
             now = int(time.time())
             if run and row.get("attempt", 0) // DAY != now // DAY:
                 missed = row.get("missed", 0)
-                if path.exists():
-                    before = notice(name, path, row, now)
-                    if before[0] == "fail" and not deliver(name, before):
-                        missed += 1
-                        keep(name, row)
+                if row.get("unsent"):
+                    missed += 1
+                    keep(name, row)
                 row = scan(worker, row, now)
                 if missed:
                     row["missed"] = missed
-                save(path, row)
-            elif not path.exists():
-                save(path, row)
-            if row.get("missed") and deliver(name, [
-                    "fail", "audit-" + name, f'warnings nobody received from {row["missed"]} daily checks',
-                    str(STATE / (name + ".missed-*.json")), "daily station audit", "review the kept reports"]):
+            if row.get("missed") and deliver(name, fail(
+                    name, f'warnings nobody received from {row["missed"]} daily checks', now,
+                    STATE / (name + ".missed-*.json"), "review the kept reports")):
                 del row["missed"]
-                save(path, row)
-            if not deliver(name, notice(name, path, row, now)) or "missed" in row:
+            row["unsent"] = not deliver(name, notice(name, path, row, now))
+            save(path, row)
+            if row["unsent"] or "missed" in row:
                 print(name + ": chief delivery pending", file=sys.stderr)
                 failed = True
     return int(failed)

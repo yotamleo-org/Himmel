@@ -37,6 +37,12 @@ echo more >extra
 git add landed extra
 git commit -qm squash
 git update-ref refs/remotes/origin/main HEAD
+git switch -qc viapr HEAD^
+echo other >other
+git add other
+git commit -qm viapr
+git rev-parse HEAD >"$tmp/merged"
+git switch -q trunk
 git switch -qc held
 echo open >open
 git add open
@@ -52,7 +58,21 @@ git switch -q held
 echo unsaved >unsaved
 
 printf '#!/bin/sh\necho abc >>"%s"\ncat >>"%s"\n' "$tmp/sends" "$tmp/sends" >"$tmp/send"
-printf '#!/bin/sh\necho %s\n' "'[{\"number\":7,\"headRefOid\":\"$held\"},{\"number\":8,\"headRefOid\":\"$held\"}]'" >"$tmp/forge"
+printf '[{"number":7,"headRefOid":"%s"},{"number":8,"headRefOid":"%s"}]\n' "$held" "$held" >"$tmp/prs"
+cat >"$tmp/forge" <<'STUB'
+#!/usr/bin/env python3
+import json, os, re, sys
+here = os.path.dirname(__file__)
+if sys.argv[1] != "api":
+    print(open(here + "/prs").read())
+    sys.exit()
+done = open(here + "/merged").read().split()
+pr = {"number": 3, "merged": True, "state": "MERGED", "isCrossRepository": False,
+      "baseRefName": "main", "mergeCommit": {"oid": "0" * 40}}
+asked = re.findall(r'(c\d+): object\(oid: "([0-9a-f]+)"\)', sys.argv[-1])
+print(json.dumps({"data": {"repository": {name: {"associatedPullRequests": {"nodes": [pr] if oid in done else []}}
+                                          for name, oid in asked}}}))
+STUB
 printf '%s\n' '#!/bin/sh' 'echo '\''{"threads":[{"threadId":"old","state":"settled"},{"threadId":"busy","state":"running"}]}'\''' >"$tmp/threads"
 chmod +x "$tmp/forge" "$tmp/threads"
 printf '{"roles":{"Desk":["old"],"Build":["busy"]},"status":"%s"}\n' "$tmp/status" >"$HOME/.himmel/dropped-work.json"
@@ -66,9 +86,10 @@ report="$HOME/.himmel/state/station-checks/nightly/dropped-work.json"
 if python3 "$runner" --run 2>"$tmp/err"; then echo 'FAIL absent chief must leave a pending notice'; exit 1; fi
 grep -q 'chief delivery pending' "$tmp/err"
 jq -e '.state == "found" and .count == 6 and .report.unowned_rows == 2 and
-    (.report.worst[0][2] == "save working changes") and
-    (.report.worst | tostring | contains("refs/mac/feature") and contains("PR #8") and
-      contains("unchanged next step") and (contains("squashed") or contains("PR #7") | not))' "$report"
+    (.report.kinds["working copies"].first[0][1] == "save working changes") and
+    (.report.kinds | tostring | contains("refs/mac/feature") and contains("PR #8") and
+      contains("unchanged next step") and (contains("squashed") or contains("viapr") or contains("PR #7") | not))' "$report"
+grep -q 'refs/mac/feature' "${report%.json}-all.txt"
 printf '%s\n' '{"chiefs":{"a":{"mode":"t3","state":"active","primary":true,"threadId":"busy","nwo":"example/project"}}}' >"$HOME/.himmel/state/cp/chief-target.json"
 python3 "$runner" --watch
 python3 "$runner" --watch
@@ -110,9 +131,35 @@ git worktree add -q --detach "$tmp/gone"
 rm -rf "$tmp/gone"
 rc=0
 python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 1 ]
+jq -e '.complete and (.kinds["working copies"] | tostring | contains("prune or restore"))' "$tmp/result"
+git worktree prune
+git worktree add -q --detach "$tmp/bad"
+echo junk >"$tmp/bad/.git"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
 [ "$rc" = 2 ]
 jq -e '.complete == false and (.unread | index("a worktree") != null)' "$tmp/result"
+rm -rf "$tmp/bad"
 git worktree prune
+for n in {10..34}; do
+    printf '{"id":"n%s","owner":"nobody","state":"open"}\n' "$n" >>"$tmp/status/ledger/ledger.jsonl"
+done
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 1 ]
+jq -e '.kinds.unowned | .count > 25 and (.first | length) == 20' "$tmp/result"
+[ "$(grep -c '^unowned' "${report%.json}-all.txt")" = "$(jq .kinds.unowned.count "$tmp/result")" ]
+mv "$HOME/.himmel/dropped-work.json" "$tmp/config"
+python3 scripts/audits/dropped-work.py >"$tmp/result"
+jq -e '.setup == false and .complete and .count == 0' "$tmp/result"
+: >"$tmp/sends"
+jq '.attempt=1' "$report" >"$tmp/edit"
+mv "$tmp/edit" "$report"
+python3 "$runner" --run
+jq -e '.state == "unset"' "$report"
+[ ! -s "$tmp/sends" ]
+mv "$tmp/config" "$HOME/.himmel/dropped-work.json"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/forge"
 rc=0
 python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
@@ -133,41 +180,39 @@ done
 python3 "$runner" --run
 jq -e '.attempt > 1' "$report"
 wait
-printf '%s\n' 'print("{\"count\": 0, \"complete\": true}")' >scripts/audits/dropped-work.py
-jq -n --argjson t "$(($(date +%s) - 90000))" '{complete:$t,attempt:1,state:"found",count:4,report:{}}' >"$report"
-mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
-rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+cat >scripts/audits/dropped-work.py <<'STUB'
+import json, sys
+mode = open(".mode").read().strip()
+done = mode.isdigit()
+print(json.dumps({"count": int(mode) if done else 0, "complete": done}))
+sys.exit(int(int(mode) > 0) if done else 2)
+STUB
+runday() {
+    echo "$1" >.mode
+    python3 -c 'import runpy,sys,time; real=time.time; day=int(sys.argv[2]); time.time=lambda: real()+day*86400; sys.argv=[sys.argv[1],sys.argv[3]]; runpy.run_path(sys.argv[0], run_name="__main__")' "$runner" "$2" "${3:---run}"
+}
+rm -rf "$report" "$HOME/.himmel/state/cadence-alert-sent"
 : >"$tmp/sends"
-rc=0
-python3 "$runner" --run || rc=$?
-[ "$rc" = 1 ]
-mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
-python3 "$runner" --watch
-grep -q 'nobody received from 1 daily checks' "$tmp/sends"
-jq -es 'length == 1 and .[0].count == 4' "${report%.json}".missed-*.json
-rm "${report%.json}".missed-*.json
-rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+runday 1 10
+runday incomplete 11
+runday 1 12
+runday incomplete 13
+[ "$(grep -c 'read incomplete on' "$tmp/sends")" = 2 ]
+rm -rf "$report" "$HOME/.himmel/state/cadence-alert-sent"
 mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
-for day in 1 2 3 4; do
-    jq --argjson t "$(($(date +%s) - 90000))" --argjson d "$day" \
-        '.complete=$t | .attempt=($d*86400) | .state="found" | .count=$d' "$report" >"$tmp/edit"
-    mv "$tmp/edit" "$report"
-    python3 "$runner" --run || :
+for day in 1 2 3 4 5; do
+    runday "$day" "$((day + 20))" || :
 done
 jq -es 'map(.count) == [2,3,4]' "${report%.json}".missed-*.json
 mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
 : >"$tmp/sends"
-python3 "$runner" --watch
-grep -q 'nobody received from 4 daily checks' "$tmp/sends"
+runday 5 25 --watch
+grep -q 'nobody received from 4 daily checks on' "$tmp/sends"
 rm "$report" "${report%.json}".missed-*.json
-rm -rf "$HOME/.himmel/state/cadence-alert-sent"
-mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
-python3 "$runner" --watch || :
-python3 "$runner" --run || :
-mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
 : >"$tmp/sends"
 python3 "$runner" --watch
-grep -q 'nobody received' "$tmp/sends"
+[ ! -s "$tmp/sends" ]
+[ ! -e "$report" ]
 mkdir "$tmp/bin"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/cksum"
 chmod +x "$tmp/bin/cksum"

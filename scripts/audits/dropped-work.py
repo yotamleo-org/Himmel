@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -19,6 +20,7 @@ git = owners.git
 HOME = Path.home() / ".himmel"
 PREVIOUS = HOME / "state/station-checks/nightly/dropped-work.json"
 SHA = re.compile("[0-9a-f]{40}")
+KINDS = ("working copies", "missing work", "unowned", "stalled")
 
 
 def opened(repo):
@@ -30,6 +32,21 @@ def opened(repo):
     if len(prs) != len(rows) or not all(SHA.fullmatch(h) for h in prs.values()):
         raise ValueError
     return prs
+
+
+def merged(repo, main, heads, missing):
+    """the heads whose work is on main: the same tree, or a merged pull request that was not taken back"""
+    with tempfile.TemporaryDirectory() as scratch:
+        done = owners.landed(repo, main, heads, str(Path(scratch) / "merge.json"))
+    if heads - done:
+        try:
+            PREVIOUS.parent.mkdir(parents=True, exist_ok=True)
+            done |= owners.commit_prs(repo, "main", heads - done, str(PREVIOUS.with_name("dropped-work-shipped.json")),
+                                      owners.reverts(repo, main)[0])[0]
+        except owners.Unread:
+            if "merged pull requests" not in missing:
+                missing.append("merged pull requests")
+    return heads & done
 
 
 def inventory(repo, prs, findings, missing):
@@ -49,10 +66,13 @@ def inventory(repo, prs, findings, missing):
     trees = owners.worktrees(repo)
     with ThreadPoolExecutor(4) as pool:
         for (path, branch, head), dirty in zip(trees, pool.map(owners.uncommitted, (t[0] for t in trees))):
-            if dirty != "no":
+            gone = dirty == "unread" and not os.path.isdir(path)
+            if gone:
+                findings.append((0, path, "prune or restore a listed worktree"))
+            elif dirty != "no":
                 findings.append((0, path, "save working changes" if dirty == "yes" else "inspect unreadable worktree"))
-            if dirty == "unread" and "a worktree" not in missing:
-                missing.append("a worktree")
+                if dirty == "unread" and "a worktree" not in missing:
+                    missing.append("a worktree")
             if not branch and not owners.is_ancestor(repo, head, main):
                 places.setdefault(head, []).append(path)
     held = set(prs.values())
@@ -63,8 +83,7 @@ def inventory(repo, prs, findings, missing):
         if local:
             held.update(git(repo, "rev-list", *local, "--not", main).split())
     left = set(places) - held
-    with tempfile.TemporaryDirectory() as scratch:
-        left -= owners.landed(repo, main, left, str(Path(scratch) / "merge.json"))
+    left -= merged(repo, main, left, missing)
     for head in left:
         findings.append((1, ", ".join(sorted(places[head])) + " @" + head, "compare with main and assign a role"))
     return held | set(git(repo, "rev-list", *left, "--not", main).split() if left else ())
@@ -102,18 +121,13 @@ def active_roles(roles):
     return {role for role, ids in roles.items() if not ids or live.intersection(ids)}
 
 
-def work(settings, prs, unshipped, findings):
+def work(settings, prs, unshipped, findings, missing):
     folder = Path(settings["status"]).expanduser()
     roles = active_roles(settings["roles"])
     delay = int(settings.get("stale_hours", 24)) * 3600
     now = int(time.time())
     previous = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
     steps = {}
-
-    def shipped(head):
-        main = git(".", "rev-parse", "--verify", "origin/main^{commit}").strip()
-        with tempfile.TemporaryDirectory() as scratch:
-            return head in owners.landed(".", main, {head}, str(Path(scratch) / "merge.json"))
 
     def track(key, action, since, where):
         digest = hashlib.sha256(action.encode()).hexdigest()
@@ -148,13 +162,16 @@ def work(settings, prs, unshipped, findings):
             claimed.add(n)
     for n in prs.keys() - claimed:
         findings.append((2, f"PR #{n} @{prs[n]}", "record a role for this head"))
-    for r in table(folder / "state/finished-branches.tsv", {"head", "finished", "next", "rows"}):
-        if r["finished"] != "yes":
-            continue
+    finished = [r for r in table(folder / "state/finished-branches.tsv", {"head", "finished", "next", "rows"})
+                if r["finished"] == "yes"]
+    if not all(SHA.fullmatch(r["head"]) for r in finished):
+        raise ValueError
+    waiting = {r["head"] for r in finished} & unshipped - set(prs.values())
+    main = git(".", "rev-parse", "--verify", "origin/main^{commit}").strip() if waiting else ""
+    landed = merged(".", main, waiting, missing) if waiting else set()
+    for r in finished:
         head = r["head"]
-        if not SHA.fullmatch(head):
-            raise ValueError
-        if head in prs.values() or head in unshipped and not shipped(head):
+        if head in prs.values() or head in unshipped and head not in landed:
             track(head, r["next"], now, r["rows"] + " @" + head)
         elif head not in unshipped and not owners.succeeds(".", "cat-file", "-e", head + "^{commit}"):
             findings.append((1, r["rows"] + " @" + head, "locate the missing finished commit"))
@@ -162,6 +179,10 @@ def work(settings, prs, unshipped, findings):
 
 
 def main():
+    os.umask(0o077)
+    if not (HOME / "dropped-work.json").exists():
+        print(json.dumps({"count": 0, "complete": True, "setup": False}))
+        return 0
     findings, missing, prs, unshipped = [], [], {}, set()
     result = {}
     errors = (owners.Unread, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, csv.Error)
@@ -171,17 +192,26 @@ def main():
         missing.append("open pull requests")
     try:
         unshipped = inventory(".", prs, findings, missing)
-    except errors:
+    except errors as error:
         missing.append("Git inventory")
+        result["why"] = repr(error)[:500]
     try:
         settings = json.loads((HOME / "dropped-work.json").read_text())
-        result["steps"], result["unowned_rows"] = work(settings, prs, unshipped, findings)
+        result["steps"], result["unowned_rows"] = work(settings, prs, unshipped, findings, missing)
     except errors:
         missing.append("dropped-work.json, role census or work lists")
     if missing:
         old = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
         result["steps"] = {**old, **result.get("steps", {})}
-    result.update(count=len(findings), complete=not missing, unread=missing, worst=sorted(findings)[:20])
+    findings.sort()
+    full = PREVIOUS.with_name("dropped-work-all.txt")
+    full.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=full.parent, delete=False, errors="replace") as out:
+        out.writelines(f"{KINDS[kind]}\t{where}\t{action}\n" for kind, where, action in findings)
+    os.replace(out.name, full)
+    kinds = {name: [f[1:] for f in findings if f[0] == kind] for kind, name in enumerate(KINDS)}
+    result.update(count=len(findings), complete=not missing, unread=missing, all=str(full),
+                  kinds={name: {"count": len(rows), "first": rows[:20]} for name, rows in kinds.items()})
     print(json.dumps(result, sort_keys=True))
     return 2 if missing else int(bool(findings))
 
