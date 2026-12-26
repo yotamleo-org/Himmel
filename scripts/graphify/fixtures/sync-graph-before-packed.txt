@@ -1,0 +1,112 @@
+GRAPH_MAX_BEHIND=150
+sync_graph() {
+    local mode="${1:-apply}" remote="${HIMMEL_UPDATE_GRAPH_REMOTE:-origin}"
+    local max="${HIMMEL_UPDATE_GRAPH_MAX_BEHIND:-$GRAPH_MAX_BEHIND}"
+    local out="$ROOT/graphify-out" cfg="$HOME/.himmel/config.json"
+    local host_re='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
+    local ls_out ls_rc=0 fetched bac gbac behind short stage="" lock f snap seeded
+    local -a snap_paths
+    echo "==> graph-data fetch (the published himmel graph)"
+    case "$max" in ''|*[!0-9]*) max=$GRAPH_MAX_BEHIND ;; esac
+    _graph_ast_only() {
+        [ -z "$stage" ] || rm -rf "$stage"
+        echo "    $1 — staying AST-only, graphify-out/ untouched"
+        STATUS_graph="skipped"; DETAIL_graph="AST-only: $1"
+    }
+    local role chk gc="$ROOT/scripts/himmelctl/lib/graph-choices.js"
+    role="$(node "$gc" role 2>/dev/null)" || role=""
+    case "$role" in
+        publisher)
+            echo "    skip: this station runs its own semantic pass (graphify.semantic_api_ok in $cfg)"
+            STATUS_graph="skipped"; DETAIL_graph="this station builds its own semantic graph"
+            return 0 ;;
+        adopter) ;;
+        unreadable)
+            chk="$(node "$gc" check 2>/dev/null)" || chk=""
+            if ! grep -qx 'cause=symlink' <<< "$chk" || grep -qx 'linked=publisher' <<< "$chk" || ! grep -qx 'footprint=none' <<< "$chk"; then
+                echo "    skip: the graph config cannot be read ($(grep -m 1 '^cause=' <<< "$chk" || echo cause=unknown)); not pulling over this station's graph"
+                STATUS_graph="skipped"; DETAIL_graph="the graph config in $cfg cannot be read"
+                return 0
+            fi ;;
+        *)
+            echo "    skip: the station's graph role could not be read ($gc); not pulling over this station's graph"
+            STATUS_graph="skipped"; DETAIL_graph="the graph role could not be read"
+            return 0 ;;
+    esac
+    ls_out=$(git -C "$ROOT" ls-remote --exit-code "$remote" refs/heads/graph-data 2>/dev/null) || ls_rc=$?
+    case "$ls_rc" in
+        0) ;;
+        2) _graph_ast_only "no graph-data branch on $remote"; return 0 ;;
+        *) _graph_ast_only "could not reach $remote (ls-remote exit $ls_rc)"; return 0 ;;
+    esac
+    if [ "$mode" = "check" ]; then
+        echo "    would fetch graph-data ${ls_out%%[[:space:]]*} from $remote and install it if it was built at most $max commits behind HEAD, on an ancestor"
+        STATUS_graph="skipped"; DETAIL_graph="check: graph-data ${ls_out:0:12} available, nothing fetched"
+        return 0
+    fi
+    git -C "$ROOT" fetch --quiet --no-tags "$remote" refs/heads/graph-data 2>/dev/null \
+        || { _graph_ast_only "git fetch $remote graph-data failed"; return 0; }
+    fetched="${ls_out%%[[:space:]]*}"
+    git -C "$ROOT" rev-parse --verify --quiet "$fetched^{commit}" >/dev/null \
+        || { _graph_ast_only "the fetched graph-data is not a commit"; return 0; }
+    bac=$(git -C "$ROOT" show "$fetched:built_at_commit" 2>/dev/null | head -n 1) || bac=""
+    [[ "$bac" =~ ^[0-9a-fA-F]{7,40}$ ]] || { _graph_ast_only "graph-data has no valid built_at_commit"; return 0; }
+    short="${bac:0:12}"
+    git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null \
+        || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD"; return 0; }
+    behind=$(git -C "$ROOT" rev-list --count "$bac..HEAD" 2>/dev/null) || behind=""
+    case "$behind" in ''|*[!0-9]*) _graph_ast_only "could not count the commits since $short"; return 0 ;; esac
+    [ "$behind" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $behind commits behind HEAD (limit $max)"; return 0; }
+    mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
+    # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
+    stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
+    for f in graph.json GRAPH_REPORT.md manifest.json; do
+        git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+            || { _graph_ast_only "graph-data has no $f"; return 0; }
+        if grep -Eq -- "$host_re" "$stage/$f"; then
+            _graph_ast_only "the fetched $f holds a host path (rule host-path)"; return 0
+        fi
+    done
+    gbac=$(bash "$ROOT/scripts/graphify/check-graph-freshness.sh" --out "$stage" --print-built-at 2>/dev/null) || gbac=""
+    [ "$gbac" = "$bac" ] || { _graph_ast_only "the fetched graph.json was not built at the commit graph-data names"; return 0; }
+    printf '%s\n' "$bac" > "$stage/.graphify_published" || { _graph_ast_only "could not write the install marker"; return 0; }
+    lock="$out/.promote.lock"
+    # prim-ok: the lock must be the mkdir directory ast-update.sh and semantic-update.sh take; with_lock's flock record would not exclude them
+    if ! mkdir "$lock" 2>/dev/null; then
+        _graph_ast_only "another graph refresh holds $lock; the next update retries"; return 0
+    fi
+    printf '%s\n' "himmel-update-$$" > "$lock/owner" 2>/dev/null || true
+    if ! date -u +%s > "$lock/acquired" 2>/dev/null; then
+        rm -rf "$lock"
+        _graph_ast_only "could not stamp $lock"; return 0
+    fi
+    for f in graph.json GRAPH_REPORT.md manifest.json .graphify_published; do
+        if ! mv -f "$stage/$f" "$out/$f"; then
+            rm -rf "$lock"
+            _graph_ast_only "could not install $f (graphify-out/ may be partly updated; the next update retries)"; return 0
+        fi
+    done
+    rm -rf "$lock" "$stage"; stage=""
+    snap_paths=('*.md')
+    for f in .graphifyignore .graphify-corpus-ignore; do
+        if git -C "$ROOT" cat-file -e "$bac:$f" 2>/dev/null; then snap_paths+=("$f"); fi
+    done
+    seeded=0
+    # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+    if snap=$(mktemp -d "${TMPDIR:-/tmp}/himmel-graph-seed.XXXXXX"); then
+        if git -C "$ROOT" archive --format=tar "$bac" -- "${snap_paths[@]}" 2>/dev/null | tar -x -C "$snap" 2>/dev/null \
+            && GRAPHIFY_OUT="$out" bash "$ROOT/scripts/graphify/semantic-update.sh" --name himmel --corpus-root "$snap" \
+                --corpus-class himmel-code --seed-manifest >/dev/null 2>&1; then
+            seeded=1
+        fi
+        rm -rf "$snap"
+    fi
+    if [ "$seeded" -eq 1 ]; then
+        echo "    installed the graph built at $short ($behind commits behind HEAD); the local semantic pass is skipped"
+        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $behind behind; semantic pass skipped"
+    else
+        echo "    installed the graph built at $short, but could not mark the semantic pass skipped (semantic-update.sh --seed-manifest failed)" >&2
+        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short; semantic pass NOT marked skipped"
+    fi
+    return 0
+}

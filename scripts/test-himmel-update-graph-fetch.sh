@@ -341,6 +341,8 @@ raw = sys.stdin.buffer.read()
 body = gzip.compress(raw)
 if sys.argv[3] == "truncated":
     body = body[:len(body) // 2]
+if sys.argv[3] == "broken":
+    body = body[:10] + bytes([255]) * (len(body) - 10)
 gz = "0" * 64 if sys.argv[3] == "bad-packed" else hashlib.sha256(body).hexdigest()
 js = "0" * 64 if sys.argv[3] == "bad-content" else hashlib.sha256(raw).hexdigest()
 open(sys.argv[1], "wb").write(body)
@@ -384,6 +386,39 @@ make_adopter "$ADO" "$BARE" || exit 1
 run_update "$ADO" --only graph
 check_eq "the installed graph equals the source" "$(cat "$SRC/graph.json")" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
 
+older() {
+    python3 -c 'import re,sys
+span = re.compile(r"^GRAPH_MAX_BEHIND=150\n.*?^\}\n", re.S | re.M)
+old = open(sys.argv[2], encoding="utf-8").read()
+new, n = span.subn(lambda m: old, open(sys.argv[1], encoding="utf-8").read())
+if n != 1:
+    sys.exit(1)
+open(sys.argv[1], "w", encoding="utf-8").write(new)' "$1/scripts/himmel-update.sh" "$HERE/graphify/fixtures/sync-graph-before-packed.txt" || exit 1
+}
+
+echo "fetch: the update from before the packed graph keeps its map, and the next update takes the new one"
+make_adopter "$ADO" "$BARE" || exit 1
+older "$ADO"
+run_update "$ADO" --only graph
+check_eq "older update rc 0" 0 "$UP_RC"
+untouched "older update, packed only" "$ADO"
+check_has "older update says there is no plain graph" "graph-data has no graph.json — staying AST-only" "$UP_OUT"
+if ls "$ADO/graphify-out"/.graph-fetch.* >/dev/null 2>&1; then bad "older update left a staging dir"; else ok "older update left no staging dir"; fi
+cp "$HERE/himmel-update.sh" "$ADO/scripts/himmel-update.sh" || exit 1
+run_update "$ADO" --only graph
+check_eq "the next update rc 0" 0 "$UP_RC"
+check_eq "the next update installs the packed graph" "$(cat "$SRC/graph.json")" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
+check_eq "the next update writes the install marker" "$SEED_SHA" "$(cat "$ADO/graphify-out/.graphify_published" 2>/dev/null)"
+
+echo "fetch: while the plain graph still fits, the older update installs it"
+make_src "$SRC" "$SEED_SHA"
+run_publish "$SRC"
+check_eq "publish both forms rc 0" 0 "$PUB_RC"
+make_adopter "$ADO" "$BARE" || exit 1
+older "$ADO"
+run_update "$ADO" --only graph
+check_eq "the older update installs the plain graph" "$(cat "$SRC/graph.json")" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
+
 refused_packed() {
     make_adopter "$ADO" "$BARE" || exit 1
     run_update "$ADO" --only graph
@@ -391,9 +426,11 @@ refused_packed() {
     untouched "$1" "$ADO"
     check_has "$1: the message names the reason" "$2 — staying AST-only" "$UP_OUT"
 }
-echo "fetch: a damaged, too large or mismatching packed graph leaves the last map"
+echo "fetch: a cut-off, broken, too large or mismatching packed graph leaves the last map"
 pack "$PACKED_JSON" truncated; plant_packed
-refused_packed "damaged" "graph.json.gz is damaged"
+refused_packed "cut off" "graph.json.gz is damaged"
+pack "$PACKED_JSON" broken; plant_packed
+refused_packed "broken" "graph.json.gz is damaged"
 pack "$PACKED_JSON" bad-packed; plant_packed
 refused_packed "packed checksum" "graph.json.gz does not match its checksum"
 pack "$PACKED_JSON" bad-content; plant_packed
