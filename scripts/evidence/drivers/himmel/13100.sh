@@ -27,8 +27,7 @@ m.removeArea("visibility");
 const after = m.effectiveAreas();
 console.log("before " + before.length + " after " + after.length);
 console.log("has Billing=" + after.includes("Billing") + " has Visibility=" + after.includes("Visibility"));
-const fs = require("fs");
-const stored = () => fs.readFileSync(process.env.HOME + "/.himmel/config.json", "utf8");
+const stored = () => JSON.stringify(m.areasState());
 const refuse = (label, why, f) => {
   const kept = stored();
   try { f(); console.log(label + " accepted"); } catch (e) { console.log(label + (why.test(e.message) ? " refused" : " failed: " + e.message)); }
