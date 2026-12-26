@@ -82,7 +82,7 @@ proc_start() {
 }
 
 LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""
-unread_files=(); unread_times=()
+unread_files=(); unread_times=(); SEEN_RECORDS=""
 record_time() {
     local t
     t="$(mtime "$1")" || return 1
@@ -92,7 +92,9 @@ record_time() {
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
-        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
+        SEEN_RECORDS="$SEEN_RECORDS
+$f $(record_time "$f")"
+        row="$(jq -r'[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
         sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
         [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
         case "$spid" in *[!0-9]*) spid="" ;; esac
@@ -132,6 +134,20 @@ session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 " in *"
 $1
 "*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
+late_record() {
+    local f t s
+    for f in "$SESSIONS"/*.json; do
+        [ -f "$f" ] || continue
+        t="$(record_time "$f")" || return 0
+        case "$SEEN_RECORDS
+" in *"
+$f $t
+"*) continue ;; esac
+        s="$(jq -r '.sessionId // ""' "$f" 2>/dev/null)" || return 0
+        [ -n "$s" ] && [ "$s" != "$1" ] || return 0
+    done
+    return 1
+}
 changed_since() {
     local o i t
     o="$(set -o pipefail; find "$1" -newer "$2" -print 2>/dev/null | sed -n '1{p;q;}')" || return 0
@@ -644,11 +660,26 @@ while read -r tier kb kind id path; do
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
         failed=$((failed+1)); continue
     fi
-    if [ "$kind" = session ] && session_unread "$id" "$path"; then
-        note_keep "$kind" "$path" "session record cannot be read"
+    gone="$path"
+    if [ "$kind" = session ] && [ -n "$UNREAD_REF" ]; then
+        gone="$path.reap-$$"
+        if ! mv -- "$path" "$gone"; then
+            note_keep "$kind" "$path" "could not be set aside"
+            continue
+        fi
+    fi
+    why=""
+    if [ "$kind" = session ]; then
+        if session_unread "$id" "$gone"; then why="session record cannot be read"
+        elif late_record "$id"; then why="session record written during this run"
+        fi
+    fi
+    if [ -n "$why" ]; then
+        [ "$gone" = "$path" ] || mv -- "$gone" "$path"
+        note_keep "$kind" "$path" "$why"
         continue
     fi
-    if rm -rf -- "$path"; then
+    if rm -rf -- "$gone"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
         printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1))

@@ -82,7 +82,7 @@ reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP
 echo "== 0. a session record with no session id (made-up process table, any host) =="
 BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
 mkdir -p "$BR/bin" "$BR/home"
-unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE
+unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE LATE_DIR NEW_RECORD
 printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$BR/bin/ps"
 printf '#!/bin/sh\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
 cat > "$BR/bin/find" <<'STUB'
@@ -92,6 +92,17 @@ if [ "$2" = -newer ] && [ -n "$FIND_REWRITE" ]; then
 elif [ "$2" = '(' ] && [ -n "$PRESERVE_REWRITE" ]; then
     touch "$PRESERVE_REWRITE" || exit 1
 fi
+[ "$2" != '(' ] || [ -z "$NEW_RECORD" ] || printf '{' > "$NEW_RECORD" || exit 1
+case "$LATE_DIR:$1" in
+    :*) ;;
+    "$LATE_DIR:$LATE_DIR"*)
+        [ "$2" != '(' ] || : > "$LATE_DIR.seen"
+        if [ "$2" = -newer ] && [ -e "$LATE_DIR.seen" ]; then
+            "$REAL_FIND" "$@"; rc=$?
+            mkdir -p "$LATE_DIR" && echo late > "$LATE_DIR/late" || exit 1
+            exit "$rc"
+        fi ;;
+esac
 exec "$REAL_FIND" "$@"
 STUB
 chmod +x "$BR/bin/ps" "$BR/bin/lsof" "$BR/bin/find"
@@ -195,6 +206,17 @@ out="$(PRESERVE_REWRITE="$BS/broken.json" breap)"; rc=$?
 check "0k. rewrite during archival, rc 0" "$rc" 0
 check "0k. archival advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
 check "0k. every finished folder stays" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000
+out="$(LATE_DIR="$BCL/$(bsid 0)" breap)"; rc=$?
+check "0l. a write after the last look, rc 0" "$rc" 0
+check "0l. the late file survives" "$(cat "$BCL/$(bsid 0)/late" 2>/dev/null)" late
+
+broken_tree
+out="$(NEW_RECORD="$BS/late.json" breap)"; rc=$?
+check "0m. a new unreadable record during archival, rc 0" "$rc" 0
+check "0m. the record was written" "$([ -f "$BS/late.json" ] && echo yes)" yes
+check "0m. every finished folder stays" "$(finished_left)" 10
 kill "$BP" 2>/dev/null
 
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: the rows below read liveness from /proc ($fails failure(s) above)"; [ "$fails" -eq 0 ]; exit; }
