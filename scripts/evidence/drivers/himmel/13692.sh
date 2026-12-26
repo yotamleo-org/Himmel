@@ -2,7 +2,7 @@
 # evidence: stricter form checks for the start of a maintainer session, and a well-formed start works as before
 # verify: fix
 # mutate: scripts/hooks/t3-maintainer-lib.sh::if is_declared(root + d)
-# not-shown: a live T3 call, and Codex and Antigravity chains; the guard runs on a made-up home, thread database, chief registry and records (https://github.com/yotamleo-org/Himmel)
+# not-shown: a live Claude Code session (https://code.claude.com/docs/en/hooks) with a live T3 call, and Codex and Antigravity chains; the guard runs on a made-up home, thread database, chief registry and records
 # shellcheck disable=SC1091,SC2015
 set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
