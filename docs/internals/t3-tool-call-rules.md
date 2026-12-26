@@ -8,7 +8,7 @@ turn. A chief or worker calling the `mcp__t3-code__*` tools follows these five r
 |---|---|---|---|
 | 1 | `t3_background_wait` | 39 | Pass only the id of a running background Bash command or Monitor. |
 | 2 | `t3_thread_organize` | 12 | Settle only a thread with no running turn. |
-| 3 | `t3_thread_send` | 10 | Use `mode: "steer"` only on a thread whose turn is running. |
+| 3 | `t3_thread_send` | 10 | Use `mode: "steer"` to reach a running turn, and no `mode` otherwise. |
 | 4 | `t3_thread_launch` | 3 | Give `modelSelection` an `instanceId` whenever it names a model. |
 | 5 | `link_issue` | 3 | Do not call it for a Jira ticket. |
 
@@ -34,12 +34,12 @@ for the thread to report idle) and settle then. Settling closes the thread's pro
 subagent children too. A chief-role thread is never settled or organized at all:
 [t3-threads.md](../handover/chief-sections/t3-threads.md#chief-threads-in-t3-code).
 
-## 3. `mode: "steer"` needs a running turn
+## 3. `mode: "steer"` is for a running turn
 
-`t3_thread_send` with `mode: "steer"` redirects the turn that is running now. On an idle, finished or settled
-thread there is no turn to steer and the call errors. For those, send the same message with **no `mode`**: it
-starts a turn on an idle thread (and unsettles it) or queues behind a running one. Use `mode: "restart"` only
-when the running turn itself must be thrown away.
+`t3_thread_send` with `mode: "steer"` puts the message into the turn that is running now. With no running turn, T3
+Code from nightly 20261224.6733 on starts a turn as if no `mode` were given
+([T3 Code #64639](https://github.com/pingdotgg/t3code/pull/64639)); older ones refuse the call and name the reason. Use
+`mode: "restart"` only when the running turn itself must be thrown away.
 
 ## 4. `modelSelection` carries `instanceId`
 
@@ -173,19 +173,13 @@ live T3 tools, or when the three missing names appear anywhere else in the docs 
 ## The steer hook
 
 `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite
-`test-steer-t3-tool-calls.sh` beside it) refuses the two commonest wrong calls before they are sent and names the
-right one:
+`test-steer-t3-tool-calls.sh` beside it) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
+plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
+passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
+start the command with `run_in_background` and pass its id.
 
-| Call | Refused when | The deny names |
-|---|---|---|
-| `t3_background_wait` | a `taskIds` entry is an Agent id (`a` plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string (any other form passes, since only these are known to fail) | waiting for the subagent's result message, or starting the command with `run_in_background` and passing its id |
-| `t3_thread_send` | `mode` is `steer` and `t3 thread list --json` lists the target thread as idle, completed, interrupted, cancelled, error or failed (any other status passes) | the same send with no `mode` |
-
-It is a workflow nudge, so it fails **open**: no `jq`, input it cannot parse, a missing or failing `t3` CLI, or a
-thread absent from the list all allow the call. It cannot see a finished task (rule 1) or a thread that ends
-between the check and the send. Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell. Test seams:
-`T3_STEER_BIN` (the `t3` CLI; default `$HOME/.t3/bin/t3`) and `T3_STEER_PROJECT` (the project the thread list is
-read for; default the Git top-level of the payload's working directory).
+It is a workflow nudge, so it fails **open**: no `jq` or input it cannot parse allows the call. It cannot see a
+finished task (rule 1). Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell.
 
 ## Escalation policy
 
