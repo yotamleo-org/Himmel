@@ -58,7 +58,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified', '--branch-disposition', '--base']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -71,6 +71,10 @@ function parseCli(argv) {
     throw new RouteRefusal('invalid verifier lane options');
   }
   if (opts.pr && !/^[1-9][0-9]*$/.test(opts.pr)) throw new RouteRefusal('invalid verifier PR number');
+  if (Boolean(opts['branch-disposition']) !== Boolean(opts.base) ||
+      (opts['branch-disposition'] && (opts['branch-disposition'] !== 'true' || opts.pr))) {
+    throw new RouteRefusal('invalid branch-disposition option');
+  }
   if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
     throw new RouteRefusal('invalid cross-family verifier option');
   }
@@ -573,7 +577,8 @@ function checkApiAsks(asks) {
 }
 
 function verifyApiScope(record, opts, verdict) {
-  if (!opts.pr || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
+  const prePrBranch = opts['branch-disposition'] === 'true' && !opts.pr && record.scope === 'branch';
+  if (!(opts.pr || prePrBranch) || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
     throw new RouteRefusal('API judge launch record repo or PR does not match the verdict');
   }
   const lane = opts.lane === 'true';
@@ -582,7 +587,7 @@ function verifyApiScope(record, opts, verdict) {
     if (record.pr !== '-' || !record.base || record.base === '-' || opts['bound-from'] !== source) {
       throw new RouteRefusal('branch API judge requires bound-from naming its own source');
     }
-    if (opts.base && record.base !== opts.base) throw new RouteRefusal('API judge base does not match the PR');
+    if (opts.base && record.base !== opts.base) throw new RouteRefusal('API judge base does not match the reviewed base');
   } else if (record.scope !== 'pr' || record.pr !== opts.pr || record.base !== '-' || opts['bound-from']) {
     throw new RouteRefusal('API judge launch record scope or pr does not match the verdict');
   }

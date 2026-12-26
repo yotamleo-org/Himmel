@@ -613,6 +613,9 @@ row "BG41. ...of a configured instance stays refused" 6 "a lane GO of this T3 ju
 relaunch judge-bare claudeAgent "${AT[@]}"
 row "BG27. the bare claudeAgent without pr=" 6 "no configured judge instance" bind_go bg26
 row "BG27. ...also at the merge check of an earlier bind" 2 "no configured judge instance" check_trust bg26 "$SHA_CODEX" 101
+bare_branch() { (cd "$FX" && node "$VJR" "$RB" "$SHA_CODEX" t3:judge-bare --branch feat/codex-work --repo "$ORIGIN" --bound-from bg26/judge.md "$@" 2>&1); }
+row "BG27. ...nor in a branch call without the disposition option" 2 "no configured judge instance" bare_branch
+row "BG27. ...nor in such a call with the disposition option" 2 "no configured judge instance" bare_branch --branch-disposition true --base main
 
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
 second_record launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
