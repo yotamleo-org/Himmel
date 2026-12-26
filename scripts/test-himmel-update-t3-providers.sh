@@ -14,7 +14,7 @@ export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HERMES_HOME="$TMP/no-hermes"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
-unset HIMMEL_UPDATE_CHANNEL T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
+unset HIMMEL_UPDATE_CHANNEL HANDOVER_DIR HIMMEL_PROFILE T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
 
 pass=0
 fail=0
@@ -36,6 +36,10 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/update-channel.sh"    "$CLONE/scripts/lib/update-channel.sh" \
     && cp "$src_scripts/lib/plugin-cache-drift.sh"    "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && cp "$src_scripts/t3/provider-instances.sh" "$CLONE/scripts/t3/provider-instances.sh" \
+    && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
+    && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
+    && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
+    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
@@ -233,14 +237,14 @@ check_eq  "exit 0" 0 "$RC"
 check_has "the profile instance is in T3's settings" "antigravity_design" "$(ids "$T3S")"
 
 echo "full run order: agy_profiles runs before sync_t3_providers"
-awk '/^sync_agy_profiles \|\| true/{a=NR} /^sync_t3_providers \|\| true/{b=NR} END{exit !(a && b && a < b)}' "$SCRIPT"
+awk '/^step agy_profiles sync_agy_profiles \|\| true/{a=NR} /^step t3_providers sync_t3_providers \|\| true/{b=NR} END{exit !(a && b && a < b)}' "$SCRIPT"
 check_eq  "the step is called before sync_t3_providers" 0 "$?"
 
 echo "U2 full run order: the five plugin-changing calls come before sync_agy_profiles"
 u2_target="$SCRIPT"
-u2_agy="$(grep -n -E '^sync_agy_profiles( |$)' "$u2_target" | head -n 1 | cut -d: -f1)"
+u2_agy="$(grep -n -E '^step agy_profiles sync_agy_profiles( |$)' "$u2_target" | head -n 1 | cut -d: -f1)"
 for u2_name in sync_marketplaces install_missing_himmel_plugins update_installed_plugins refresh_drifted_plugin_caches reconcile_plugins; do
-    u2_line="$(grep -n -E "^$u2_name( |\$)" "$u2_target" | head -n 1 | cut -d: -f1)"
+    u2_line="$(grep -n -E "^(step [a-z_-]+ )?$u2_name( |\$)" "$u2_target" | head -n 1 | cut -d: -f1)"
     check_eq "U2 $u2_name is called before sync_agy_profiles" yes \
         "$([ -n "$u2_line" ] && [ -n "$u2_agy" ] && [ "$u2_line" -lt "$u2_agy" ] && echo yes || echo no)"
 done
@@ -287,6 +291,57 @@ cxrun --only t3_providers
 unset CX_STUCK
 check_eq  "a home that stays stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
+
+echo "a working T3 session makes the step wait"
+STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
+UD="$HOME/.t3/userdata"
+rm -rf "$HOME/.t3"
+seed "$T3S"
+python3 -I "$STATE_PY" make "$UD" working@claudeAgent
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$UD/server-runtime.json"
+before="$(jq -cS .providerInstances.claudeAgent "$T3S")"
+run --only t3_providers
+check_eq  "exit 0, as for a skipped step" 0 "$RC"
+check_eq  "the profile that works keeps its entry" "$before" "$(jq -cS .providerInstances.claudeAgent "$T3S")"
+check_eq  "one backup for the others" 1 "$(baks "$T3S")"
+check_has "status row reads waiting and names both groups" "t3_providers  *waiting  *2 profiles are written: claudeAgent_alpha, claudeAgent_beta\. 1 waits, because its sessions work: claudeAgent (1)\." "$OUT"
+check_has "status row names the command" "t3_providers  *waiting .*provider-instances.sh --apply --close-working-sessions --only claudeAgent --settings-file" "$OUT"
+run --only t3_providers
+check_eq  "still waiting, nothing else to write: exit 0" 0 "$RC"
+check_has "status row stays waiting" "t3_providers  *waiting  *No profile is written\. 1 waits, because" "$OUT"
+awkp="$TMP/digest.awk"
+sed -n "/^read -r -d '' UPD_AWK_PROG/,/^AWK\$/p" "$SCRIPT" | sed '1d;$d' > "$awkp"
+row='    t3_providers   waiting        No profile is written. 1 waits, because its sessions work: claudeAgent (1).'
+digest="$(printf '==> update chain status\n%s\n' "$row" | awk -v mode=out -v color=1 -v full=0 -v logfile= -v sent=x -v ack=/dev/null -f "$awkp")"
+check_eq  "the short output shows the waiting row in yellow" "$(printf '\033[33m%s\033[0m' "$row")" "$(tail -n 1 <<< "$digest")"
+python3 -I "$STATE_PY" make "$UD" idle
+rm -f "$UD"/settings.json.bak.*
+run --only t3_providers
+check_has "no session works any more: updated" "t3_providers *updated" "$OUT"
+check_eq  "with a backup" 1 "$(baks "$T3S")"
+
+echo "handovers in the repo's own folder keep the compaction limit"
+win() { jq -r '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
+rm -rf "$HOME/.t3"; seed "$T3S"
+mkdir -p "$CLONE/handovers"
+run --only t3_providers
+check_eq  "a folder nobody recorded: no limit added" "" "$(win)"
+printf 'HANDOVER_DIR=\n' > "$CLONE/.env"
+run --only t3_providers
+check_eq  "recorded by the empty HANDOVER_DIR= line: added" 400000 "$(win)"
+touch "$CLONE/handovers/.context-defaults-off"
+run --only t3_providers
+check_eq  "and the switch in that folder removes it" "" "$(win)"
+rm -f "$CLONE/.env" "$CLONE/handovers/.context-defaults-off"
+printf '{"handover":{"mode":"inline"}}\n' > "$HIMMELCTL_CACHE_DIR/install-profile.json"
+run --only t3_providers
+check_eq  "recorded by the installer's answer: added" 400000 "$(win)"
+mkdir -p "$HOME/.claude"
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
+touch "$CLONE/handovers/.context-defaults-off"
+run --only t3_providers
+check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
+rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help

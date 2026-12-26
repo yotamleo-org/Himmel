@@ -38,6 +38,7 @@ class Jira {
   async findComment() { return null; }
   async addComment() { return "1001"; }
   async labels() { return []; }
+  async placeBacklog(_key: string, target: "Backlog" | "To Do") { return target; }
   async removeLabels() {}
 }
 

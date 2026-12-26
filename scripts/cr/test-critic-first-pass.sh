@@ -1240,9 +1240,10 @@ fi
 check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
 for which in base new; do
     if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
-    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" HIMMEL_FLOW_RUNS_LEDGER="$tmp/i6-tmp/flow-runs.jsonl" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
+rm -f "$tmp/i6-tmp/flow-runs.jsonl"
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
     print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
@@ -1612,6 +1613,15 @@ check "T11 a prompt line repeated after the echo is dropped from the tail" \
 { printf '%s\n' "dispatch-codex-exec.sh: WARN codex-variant model 'gpt-6.2-codex' may return 400 on ChatGPT auth"; cat "$CX/f5.err"; } > "$CX/warn.err"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/warn.err" --
 check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-variant'):$(cls "$CX/err")" "0:generic-rc-1"
+
+f5 | sed "s/^ERROR: stream disconnected\$/ERROR: You've hit your usage limit. Try again later./" > "$CX/dead.err"
+printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/clean"
+cx STUB_RC=1 STUB_OUT="$CX/clean" STUB_ERR="$CX/dead.err" --
+check "T52 a run that dies on the empty quota is no result, not the clean review it had begun" \
+    "$cx_rc:$(calls):$(wc -c < "$CX/out" | tr -d ' '):$(has "$CX/err" "codex: ERROR: You've hit your usage limit")" "1:3:0:yes"
+printf '%s\n' "You've hit your usage limit. Try again later." > "$CX/limit-only"
+cx STUB_OUT="$CX/limit-only" --
+check "T53 a zero exit that only says the quota is gone is no result either" "$cx_rc:$(wc -c < "$CX/out" | tr -d ' ')" "1:0"
 
 jwt="eyJ$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'b%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'c%.0s' 1 2 3 4 5 6 7 8 9 0 1 2)"
 ghp="ghp_$(printf 'Z%.0s' $(seq 1 36))"

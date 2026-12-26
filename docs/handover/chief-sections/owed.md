@@ -35,8 +35,14 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   waits on a live result names the owed row id, and its check reads `PROOF <row-id>` on the ticket**
   (`jira comments <KEY>`), never free text such as "passed" or a result worded another way. Asked
   "did X run", search `PROOF <row-id>` first.
+- **An overtaken proof row closes with its ruling.** A proof that a chief's ruling made pointless is neither a pass nor a
+  failure: `bash <kit>/owe.sh close --bucket <dir> --id <oN> --key <KEY> --chief <who ruled> --proof-result OVERTAKEN --ruling "<one line>"`
+  (`--ticket <KEY>` when the row has no key; no `--proof-artifact`). Only a chief rules a row overtaken. The close posts
+  `PROOF <row-id> OVERTAKEN <YYYY-MM-DD> ruled-by=<who>: <ruling>` on the ticket and writes `proof_result`, `ruling` and
+  `ruled_by` into the ledger's close line. It counts as neither PASS nor FAIL and opens no `proof-failed-on-done` row.
+  A plan or spec gate that waits for a `PASS` is not satisfied by it. It closes open rows only.
 - **A proof row has one rule.** A proof row is `kind proof` with no `action`, or `kind step` with `actor proof`
-  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact`, or the key
+  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact` (or the OVERTAKEN form above), or the key
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
   chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
   newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of

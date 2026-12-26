@@ -728,11 +728,20 @@ AGY_CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 mkdir -p "$AGYT/bin" "$AGYT/home/$AGY_WORKER_HEX" "$AGYT/home/$AGY_CHIEF_HEX"
 cp "$(command -v bash)" "$AGYT/bin/agy"
 cp "$(command -v bash)" "$AGYT/bin/t3code"
+cp "$(command -v bash)" "$AGYT/bin/claude"
+cp "$(command -v bash)" "$AGYT/bin/codex"
 AGY_LIVE=0
 [ "$(uname)" = Linux ] && [ -r /proc/self/status ] && command -v setsid >/dev/null 2>&1 && AGY_LIVE=1
 run_as() {
-    local kind="$1" name="$2" want="$3" grep_for="$4" payload="$5" hook="${6:-$HOOK}" rc out n=0
-    if [ "$kind" = chief ] && [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi
+    local kind="$1" name="$2" want="$3" grep_for="$4" payload="$5" hook="${6:-$HOOK}" rc out n=0 order agent step i=0
+    case "$kind" in
+        chief | lone-worker | claude* | detached-claude | codex) if [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi ;;
+        bare) [ "$AGY_LIVE" = 1 ] || kind=none ;;
+    esac
+    if [ "$kind" = chief ]; then
+        hook="${6:-${REG_HOOK:-$HOOK}}"
+        [ -n "${NOSID:-}" ] || payload=$(jq -c 'if has("session_id") then . else . + {session_id: "S-agy"} end' <<<"$payload")
+    fi
     N=$((N+1))
     printf '%s' "$payload" > "$AGYT/payload"
     rm -f "$AGYT/rc" "$AGYT/err"
@@ -742,6 +751,24 @@ run_as() {
         chief)
             setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2" agy --gemini-dir "$3"; :' \
                 t3code "$AGYT/bin/agy" "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" "$AGYT/home/$AGY_CHIEF_HEX" </dev/null >/dev/null 2>&1
+            while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
+        lone-worker)
+            setsid -f "$AGYT/bin/t3code" -c '"$1" -c "$2" agy --gemini-dir "$3"; :' \
+                t3code "$AGYT/bin/agy" "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" "$AGYT/home/$AGY_WORKER_HEX" </dev/null >/dev/null 2>&1
+            while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
+        detached-claude)
+            setsid -f "$AGYT/bin/claude" -c "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" </dev/null >/dev/null 2>&1
+            while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
+        claude* | codex | bare)
+            step="$AGYT/leaf.sh"
+            printf '%s\n' "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" > "$step"
+            case "$kind" in bare) order="" ;; *+*) order="${kind#*+} ${kind%%+*}" ;; *) order="$kind" ;; esac
+            for agent in $order; do
+                i=$((i+1))
+                printf '%s\n' "'$AGYT/bin/$agent' '$step'; :" > "$AGYT/step$i.sh"
+                step="$AGYT/step$i.sh"
+            done
+            setsid -f "$AGYT/bin/t3code" "$step" </dev/null >/dev/null 2>&1
             while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
     esac
     rc=$(cat "$AGYT/rc" 2>/dev/null); out=$(cat "$AGYT/err" 2>/dev/null)
@@ -853,7 +880,8 @@ done
 write_t3_settings
 MAINT_LINE='> **Maintainer:** hook-edit — guard rules'
 MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
-PROMPT_OK="$(printf '%s\n%s\nedit the guard' "$MAINT_LINE" "$MARKER")"
+WORK_LINE='> **Signed work:** O-v1-0002 WIDGET-1'
+PROMPT_OK="$(printf '%s\n%s\n%s\nedit the guard' "$MAINT_LINE" "$MARKER" "$WORK_LINE")"
 tc() { jq -cn --arg n "$T$1" --argjson i "$2" --arg s "${3:-}" 'if $s == "" then {tool_name: $n, tool_input: $i} else {tool_name: $n, tool_input: $i, session_id: $s} end'; }
 LC=$(jq -cn --arg t "$T" --arg m "$PROMPT_OK" '{tool_name: ($t + "t3_thread_launch"), tool_input: {modelSelection: {instanceId: "claudeAgent_maintainer-hooks", model: "claude-opus-5-5"}, workspaceStrategy: {type: "worktree", baseRef: "origin/main", startFromOrigin: true}, message: $m}}')
 DC=$(jq -cn --arg t "$T" --arg m "$PROMPT_OK" '{tool_name: ($t + "delegate_task"), tool_input: {target: {providerInstanceId: "claudeAgent_maintainer-hooks"}, isolation: "worktree", task: $m}}')
@@ -1023,13 +1051,94 @@ sed 's|for d in /usr/bin /bin /usr/local/bin; do|for d in "$T3M_NO_SUCH_DIR"; do
 (. "$NOPY"; export T3M_DB="$DB"; t3m_thread_instance T-maint >/dev/null; [ "$?" = 1 ]); N=$((N+1))
 if [ "$?" = 0 ]; then echo "ok   G29: no executable python3 in the trusted dirs is rc 1"; else echo "FAIL G29: a missing python3 is not rc 1"; FAIL=$((FAIL+1)); fi
 
+REG="$TMP/reg"; FORGED="$TMP/forged"
+REG_DB="$REG/.t3/userdata/statev2.sqlite"
+REG_CP="$REG/.himmel/state/cp/chief-target.json"
+REG_SET="$REG/.t3/userdata/settings.json"
+mkdir -p "${REG_DB%/*}" "${REG_CP%/*}" "$FORGED/.t3/userdata" "$FORGED/.himmel/state/cp"
+cat > "$TMP/mkreg.py" <<'EOF'
+import json, sqlite3, sys
+db, forged = sys.argv[1], len(sys.argv) > 2
+con = sqlite3.connect(db)
+def bind(sess, tid):
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?)", ("PT_" + tid, json.dumps({"nativeThreadRef": {"nativeId": sess}})))
+for name in ("codex", "agy", "sub", "lead", "retired", "other", "native", "mchief"):
+    inst = "claudeAgent_maintainer-hooks" if name == "mchief" else "claudeAgent_worker-impl"
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)", ("T-" + name, inst, "{}", "PT_T-" + name))
+    bind("S-" + name, "T-" + name)
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)", ("T-noinst", None, "{}", "PT_T-noinst"))
+bind("S-noinst", "T-noinst")
+bind("S-renamed", "T-renamed")
+bind("S-deleted", "T-deleted")
+bind("S-two", "T-agy")
+bind("S-two", "T-worker")
+if forged:
+    con.execute("DELETE FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = 'PT_T-worker'")
+    bind("S-worker", "T-chief")
+con.commit()
+con.close()
+EOF
+{ python3 -I "$TMP/mkdb.py" "$REG_DB" && python3 -I "$TMP/mkreg.py" "$REG_DB" \
+    && python3 -I "$TMP/mkdb.py" "$FORGED/.t3/userdata/statev2.sqlite" && python3 -I "$TMP/mkreg.py" "$FORGED/.t3/userdata/statev2.sqlite" forged; } \
+    || { echo "FAIL: registry fixture DB"; exit 1; }
+cp "$T3_SETTINGS" "$REG_SET"
+cp "$T3_SETTINGS" "$FORGED/.t3/userdata/settings.json"
+jq -n 'def e($t; $m; $s; $n): {("c-" + $t): {mode: $m, state: $s, nwo: $n, threadId: ("T-" + $t)}};
+    {v: 1, chiefs: (e("chief"; "t3"; "active"; "acme/widget") + e("codex"; "t3"; "active"; "acme/widget") + e("agy"; "t3"; "active"; "acme/widget")
+        + e("mchief"; "t3"; "active"; "acme/widget") + e("renamed"; "t3"; "active"; "acme/widget") + e("noinst"; "t3"; "active"; "acme/widget") + e("deleted"; "t3"; "active"; "acme/widget")
+        + e("retired"; "t3"; "retired"; "acme/widget") + e("native"; "native-waiter"; "active"; "acme/widget")
+        + e("other"; "t3"; "active"; "acme/else"))}' > "$REG_CP"
+jq '.chiefs["c-worker"] = {mode: "t3", state: "active", nwo: "acme/widget", threadId: "T-worker"}' "$REG_CP" > "$FORGED/.himmel/state/cp/chief-target.json"
+export T3M_DB="$REG_DB"
+
+export HANDOVER_DIR="$TMP/hand" USER_SLUG=u
+LEDGER="$HANDOVER_DIR/u/widget/release/v1/operator.jsonl"
+RULINGS="$HANDOVER_DIR/u/widget/specs/decisions/rulings-in-force.jsonl"
+paper() {
+    jq -cn --arg id "$1" --arg kind "$2" --argjson more "${3:-null}" '("0123456789abcdef" * 4) as $h | {id: $id, kind: $kind, ts: "2026-12-24T01:00:00Z", mac: "m", prev: "", decision: "77",
+        keys: ["WIDGET-1"], spec_path: "/s.md", spec_sha256: $h, plan_path: "/p.md", plan_sha256: $h, signer: "chief", supersedes: null} + ($more // {})'
+}
+signer() { jq -cn --arg id "$1" --arg hour "$2" --arg who "$3" --argjson more "${4:-null}" '{id: $id, kind: "spec-signer", ts: "2026-12-24T\($hour):00:00Z", mac: "m", prev: "", decision: "77", signer: $who} + ($more // {})'; }
+ruling() { jq -cn --argjson id "$1" --arg status "$2" --argjson more "${3:-null}" '{id: $id, date: "2026-12-24", line: "a ruling", status: $status, path: "specs/decisions/x.txt"} + ($more // {})'; }
+FOR_1='{"kind":"rule","tickets":["WIDGET-1"]}'
+mkdir -p "${LEDGER%/*}" "${RULINGS%/*}" "$HANDOVER_DIR/u/widget/release/v2" "$HANDOVER_DIR/u/widget/release/v3"
+{ paper O-v1-0001 spec; paper O-v1-0002 spec '{"supersedes":"O-v1-0001"}'; paper O-v1-0003 decision; paper O-v1-0004 spec; paper O-v1-0005 spec; paper O-v1-0005 spec
+  paper O-v1-0006 spec | jq -c 'del(.plan_sha256)'; paper O-v1-0007 spec '{"plan_sha256":"z"}'; paper O-v1-0010 spec-review '{"decision":null}'
+  paper O-v1-0011 spec-review '{"decision":null}' | jq -c 'del(.spec_sha256)'; paper O-v1-0012 spec-review; paper O-v1-0013 spec '{"decision":null}'; } > "$LEDGER"
+paper O-v2-0001 spec '{"supersedes":"O-v1-0004"}' > "$HANDOVER_DIR/u/widget/release/v2/operator.jsonl"
+paper O-v3-0001 spec '{"supersedes":"O-v1-0002"}' > "$HANDOVER_DIR/u/widget/release/v3/operator.jsonl"
+for v in v1 v2; do echo '{}' > "$HANDOVER_DIR/u/widget/release/$v/release.json"; done
+{ ruling 77 'done' '{"reserved":true}'; ruling 77 in-force "$FOR_1"; ruling 79 in-force "$FOR_1"; ruling 79 'superseded-by 77' "$FOR_1"
+  ruling 80 in-force "$FOR_1"; ruling 80 'done' "$FOR_1"; ruling 81 in-force; ruling 82 in-force '{"kind":"rule","tickets":["WIDGET-1"],"reserved":true}'
+  ruling 83 in-force "$FOR_1"; ruling 84 in-force '{"kind":"rule","tickets":["WIDGET-1"],"replaces":[83]}'; ruling 85 in-force '{"kind":"disposition","tickets":["WIDGET-9"]}'; } > "$RULINGS"
+echo 'WIDGET-9 # closed' > "${RULINGS%/*}/closed-keys.txt"
+for foreign in other/widget u/else; do
+    mkdir -p "$HANDOVER_DIR/$foreign/release/v1" "$HANDOVER_DIR/$foreign/specs/decisions"
+    echo '{}' > "$HANDOVER_DIR/$foreign/release/v1/release.json"
+    paper O-v1-0009 spec > "$HANDOVER_DIR/$foreign/release/v1/operator.jsonl"
+    ruling 90 in-force "$FOR_1" > "$HANDOVER_DIR/$foreign/specs/decisions/rulings-in-force.jsonl"
+done
+
+src_tree() {
+    mk_tree "$1" && mkdir -p "$1/scripts/hooks/lib" && cp "$HOOKS/lib/t3-tool-call.sh" "$1/scripts/hooks/lib/t3-tool-call.sh" \
+        && git init -q "$1" && git -C "$1" config remote.origin.url https://github.com/acme/widget.git
+}
+reg_tree() {
+    src_tree "$1" && printf "_t3m_account_home() { printf '%%s' '%s'; }\n" "$REG" >> "$1/scripts/hooks/t3-maintainer-lib.sh"
+}
+reg_tree "$TMP/registered/widget" || { echo "FAIL: registered tree"; exit 1; }
+src_tree "$TMP/unchanged/widget" || { echo "FAIL: unchanged tree"; exit 1; }
+REG_HOOK="$TMP/registered/widget/scripts/hooks/guard-t3-thread-tools.sh"
+SRC_HOOK="$TMP/unchanged/widget/scripts/hooks/guard-t3-thread-tools.sh"
+as() { jq -c --arg s "$1" '. + {session_id: $s}' <<<"$2"; }
+work() { jq -c --arg from "$WORK_LINE" --arg to "$2" '(.tool_input.message, .tool_input.task) |= (if type == "string" then split($from) | join($to) else empty end)' <<<"$1"; }
 mk_chief_tree() {
-    mk_tree "$1"
+    reg_tree "$1"
     printf '%s\n' 't3m_caller_is_chief() { return 1; }' >> "$1/scripts/hooks/t3-maintainer-lib.sh"
 }
-NOCHIEF="$TMP/nochief"; mk_chief_tree "$NOCHIEF"
+NOCHIEF="$TMP/nochief/widget"; mk_chief_tree "$NOCHIEF"
 NOCHIEF_HOOK="$NOCHIEF/scripts/hooks/guard-t3-thread-tools.sh"
-NEAR1="$TMP/near1"; mk_tree "$NEAR1"
+NEAR1="$TMP/near1/widget"; reg_tree "$NEAR1"
 awk '/^caller_session\(\) \{$/ { print "chief_nearest_ok() { printf 1; }" } { print }' "$HOOKS/guard-t3-thread-tools.sh" > "$NEAR1/scripts/hooks/guard-t3-thread-tools.sh"
 NEAR1_HOOK="$NEAR1/scripts/hooks/guard-t3-thread-tools.sh"
 
@@ -1046,12 +1155,166 @@ for kind in worker none; do
     run_as "$kind" "C2: a $kind caller's send is refused" 2 "$THREAD_SAYS" "$SC"
 done
 N=$((N+1)); if grep -qiE 'chief route|verified chief' "$AGYT/err"; then echo "FAIL C2: a non-chief refusal mentions a chief route"; FAIL=$((FAIL+1)); else echo "ok   C2: a non-chief refusal does not mention a chief route"; fi
-mkdir -p "$HOME/.himmel/state/cp"
-printf '{"chiefs":{"c1":{"mode":"t3","state":"active","threadId":"T-chief"}}}\n' > "$HOME/.himmel/state/cp/chief-target.json"
+
 for p in LC DC SC; do
-    HIMMEL_CONSOLE=1 CHIEF_CTL_ROLE_OK=1 run_as none "C3: HIMMEL_CONSOLE, CHIEF_CTL_ROLE_OK and a registry entry make no chief ($p)" 2 'maintainer' "$(jq -c '. + {session_id: "S-chief"}' <<<"${!p}")"
+    case "$p" in SC) say="$THREAD_SAYS" msay="$THREAD_SAYS" ;; *) say="$MAINT_SAYS" msay="$INH_DB" ;; esac
+    agy=$(as S-agy "${!p}")
+    run_as claude "A1: the registered chief on Claude is allowed ($p)" 0 - "$(as S-chief "${!p}")" "$REG_HOOK"
+    run_as codex "A1: the registered chief on Codex is allowed ($p)" 0 - "$(as S-codex "${!p}" | jq -c --arg t "$T" --arg c "$C" '.tool_name |= $c + ltrimstr($t)')" "$REG_HOOK"
+    run_as chief "A1: the registered chief on Antigravity is allowed ($p)" 0 - "$agy" "$REG_HOOK"
+    for pair in claude+codex claude+claude; do
+        run_as "$pair" "A3: the chief's session below $pair is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$REG_HOOK"
+    done
+    run_as detached-claude "A4: the chief's session on a claude that T3 Code did not start is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$REG_HOOK"
+    run_as claude "N1: a sub-chief is refused ($p)" 2 "$say" "$(as S-sub "${!p}")" "$REG_HOOK"
+    run_as claude "N2: a lead is refused ($p)" 2 "$say" "$(as S-lead "${!p}")" "$REG_HOOK"
+    run_as claude "N3: a worker's own session is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
+    run_as lone-worker "N3: the chief's session below a worker process is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    run_as chief "N4: a registered thread on the maintainer instance is refused ($p)" 2 "$msay" "$(as S-mchief "${!p}")" "$REG_HOOK"
+    T3M_DB="$DB" run_as chief "N4 control: the registered chief with another database in T3M_DB is allowed ($p)" 0 - "$agy" "$REG_HOOK"
+    for sid in S-mchief S-renamed S-noinst S-deleted; do
+        T3M_DB="$DB" run_as chief "N4: $sid, which the database in T3M_DB does not know, is refused ($p)" 2 "$say" "$(as "$sid" "${!p}")" "$REG_HOOK"
+    done
+    mv "$REG_SET" "$REG_SET.keep"
+    jq '{providerInstances: {lineBreak: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--foo\n"}}, "claudeAgent_worker-impl": .providerInstances["claudeAgent_worker-impl"]}}' "$REG_SET.keep" > "$REG_SET"
+    T3M_DB="$DB" run_as chief "N4: no instance, with a line break in another instance's launch arguments, is refused ($p)" 2 "$say" "$(as S-noinst "${!p}")" "$REG_HOOK"
+    T3M_DB="$DB" run_as chief "N4 control: the registered chief with those settings is allowed ($p)" 0 - "$agy" "$REG_HOOK"
+    printf '{"providerInstances":{}}' > "$REG_SET"
+    T3M_DB="$DB" run_as chief "N4: no instance, with empty providerInstances, is refused ($p)" 2 "$say" "$(as S-noinst "${!p}")" "$REG_HOOK"
+    rm -f "$REG_SET"; mv "$REG_SET.keep" "$REG_SET"
+    run_as chief "N4 control: the settings put back are allowed ($p)" 0 - "$agy" "$REG_HOOK"
+    for agent in '"a1"' '""' false 0 null '{}'; do
+        run_as chief "N5: the chief's session with agent_id $agent is refused ($p)" 2 "$say" "$(jq -c --argjson a "$agent" '.agent_id = $a' <<<"$agy")" "$REG_HOOK"
+    done
+    run_as chief "N6: a session that is no T3 thread is refused ($p)" 2 "$say" "$(as S-nothread "${!p}")" "$REG_HOOK"
+    run_as chief "N7: a retired chief is refused ($p)" 2 "$say" "$(as S-retired "${!p}")" "$REG_HOOK"
+    run_as chief "N8: the chief of another repository is refused ($p)" 2 "$say" "$(as S-other "${!p}")" "$REG_HOOK"
+    NOSID=1 run_as chief "N9: no session id is refused ($p)" 2 "$say" "${!p}" "$REG_HOOK"
+    for sid in '""' 7 null; do
+        run_as chief "N9: the session id $sid is refused ($p)" 2 "$say" "$(jq -c --argjson s "$sid" '.session_id = $s' <<<"${!p}")" "$REG_HOOK"
+    done
+
+    mv "$REG_CP" "$REG_CP.keep"
+    run_as chief "N10: a missing registry is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    printf 'not json' > "$REG_CP"
+    run_as chief "N10: a broken registry is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    for shape in 'del(.v)' '.v = 2' '.v = true' '.chiefs |= [.[]]'; do
+        jq -c "$shape" "$REG_CP.keep" > "$REG_CP"
+        run_as chief "N10: a registry after $shape is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    done
+    rm -f "$REG_CP"; mv "$REG_CP.keep" "$REG_CP"
+    run_as chief "N10 control: the registry put back is allowed ($p)" 0 - "$agy" "$REG_HOOK"
+    mv "$REG_DB" "$REG_DB.keep"
+    T3M_DB="$REG_DB.keep" run_as chief "N11: a missing T3 database is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    printf 'not a database' > "$REG_DB"
+    T3M_DB="$REG_DB.keep" run_as chief "N11: a broken T3 database is refused ($p)" 2 "$say" "$agy" "$REG_HOOK"
+    rm -f "$REG_DB"; mv "$REG_DB.keep" "$REG_DB"
+    run_as chief "N11 control: the database put back is allowed ($p)" 0 - "$agy" "$REG_HOOK"
+
+    run_as chief "N12: an Antigravity chief that is not registered is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
+    HOME="$REG" T3CODE_HOME="$REG/.t3" T3M_DB="$REG_DB" CP_STATE_DIR="${REG_CP%/*}" \
+        run_as claude "N13: a made-up home named by all four variables is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$SRC_HOOK"
+    HOME="$REG" T3CODE_HOME="$REG/.t3" T3M_DB="$REG_DB" CP_STATE_DIR="${REG_CP%/*}" \
+        run_as claude "N13 control: the same with that home as the account's is allowed ($p)" 0 - "$(as S-chief "${!p}")" "$REG_HOOK"
+    T3CODE_HOME="$FORGED/.t3" run_as claude "N13: a forged T3CODE_HOME alone is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
+    T3M_DB="$FORGED/.t3/userdata/statev2.sqlite" run_as claude "N13: a forged T3M_DB alone is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
+    CP_STATE_DIR="$FORGED/.himmel/state/cp" run_as claude "N13: a forged CP_STATE_DIR alone is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
+    run_as chief "N14: a session of two threads, one of them the chief's, is refused ($p)" 2 "$say" "$(as S-two "${!p}")" "$REG_HOOK"
+    run_as chief "N15: an entry with another mode is refused ($p)" 2 "$say" "$(as S-native "${!p}")" "$REG_HOOK"
+    run_as bare "N16: the chief's session with no agent process above is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$REG_HOOK"
 done
-rm -rf "$HOME/.himmel/state/cp"
+
+UNSIGNED_SAYS='rule maintainer-chief-unsigned'
+SW='> **Signed work:**'
+for p in LC DC; do
+    run_as chief "W1: a signed paper with its ticket is allowed ($p)" 0 - "${!p}"
+    run_as chief "W1: a paper signed after a review with its ticket is allowed ($p)" 0 - "$(work "${!p}" "$SW O-v1-0010 WIDGET-1")"
+    run_as chief "W1: a decision in force with its ticket is allowed ($p)" 0 - "$(work "${!p}" "$SW decision 77 WIDGET-1")"
+    run_as chief "W1: a good line and a sentence that names the marker is allowed ($p)" 0 - "$(work "${!p}" "$WORK_LINE"$'\n'"The line **Signed work:** above names the paper.")"
+    while IFS='|' read -r why line; do
+        run_as chief "W2: $why is refused ($p)" 2 "$UNSIGNED_SAYS" "$(work "${!p}" "$line")"
+    done <<EOF
+no line|go
+a line without a ticket|$SW O-v1-0002
+a ticket the paper does not have|$SW O-v1-0002 WIDGET-2
+a ticket the decision does not have|$SW decision 77 WIDGET-2
+more text after the ticket|$SW O-v1-0002 WIDGET-1 and more
+an id nobody signed|$SW O-v1-0008 WIDGET-1
+a superseded paper|$SW O-v1-0001 WIDGET-1
+a paper superseded in a later release|$SW O-v1-0004 WIDGET-1
+an id that stands twice|$SW O-v1-0005 WIDGET-1
+a paper whose plan has no hash|$SW O-v1-0006 WIDGET-1
+a paper whose plan hash is malformed|$SW O-v1-0007 WIDGET-1
+a reviewed paper without the hash of its spec|$SW O-v1-0011 WIDGET-1
+a reviewed paper with a decision|$SW O-v1-0012 WIDGET-1
+a paper of kind spec without a decision|$SW O-v1-0013 WIDGET-1
+a paper of an undeclared release|$SW O-v3-0001 WIDGET-1
+the id of another kind of row|$SW O-v1-0003 WIDGET-1
+a missing decision|$SW decision 78 WIDGET-1
+a superseded decision|$SW decision 79 WIDGET-1
+a decision that is done|$SW decision 80 WIDGET-1
+a decision without tickets|$SW decision 81 WIDGET-1
+a reserved decision|$SW decision 82 WIDGET-1
+a decision that a later one replaces|$SW decision 83 WIDGET-1
+a disposition whose tickets are all closed|$SW decision 85 WIDGET-9
+a paper only in another user's or repository's folder|$SW O-v1-0009 WIDGET-1
+a decision only in another user's or repository's folder|$SW decision 90 WIDGET-1
+EOF
+    run_as chief "W2: two good lines are refused ($p)" 2 "$UNSIGNED_SAYS" "$(work "${!p}" "$WORK_LINE"$'\n'"$SW decision 77 WIDGET-1")"
+    run_as chief "W2: a good line, then a malformed one, is refused ($p)" 2 "$UNSIGNED_SAYS" "$(work "${!p}" "$WORK_LINE"$'\n'"$SW something else")"
+    run_as chief "W2: a malformed line, then a good one, is refused ($p)" 2 "$UNSIGNED_SAYS" "$(work "${!p}" "$SW something else"$'\n'"$WORK_LINE")"
+    cp "$LEDGER" "$LEDGER.keep"
+    signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}' >> "$LEDGER"
+    run_as chief "W2: a ticket marked only the operator signs is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    signer O-v1-0021 03 chief '{"keys":["WIDGET-1"]}' >> "$LEDGER"
+    run_as chief "W2 control: the same after the mark is lifted is allowed ($p)" 0 - "${!p}"
+    { jq -c 'if .id == "O-v1-0002" then . + {signer: "operator", operator_keys: ["WIDGET-1"]} else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}'; } > "$LEDGER"
+    run_as chief "W2 control: a marked ticket the operator signed is allowed ($p)" 0 - "${!p}"
+    for keys in '"WIDGET-10"' '{"WIDGET-1":1}'; do
+        { jq -c --argjson k "$keys" 'if .id == "O-v1-0002" then . + {signer: "operator", operator_keys: $k} else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}'; } > "$LEDGER"
+        run_as chief "W2: a marked ticket with operator_keys $keys is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    done
+    for later in '["O-v1-0002"]' '{"id":"O-v1-0002"}' '""' false; do
+        { cat "$LEDGER.keep"; paper O-v1-0030 spec "{\"supersedes\":$later}"; } > "$LEDGER"
+        run_as chief "W2: a paper beside a row with supersedes $later is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    done
+    { cat "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-9"]}'; } > "$LEDGER"
+    run_as chief "W2: a mark on the parent ticket is refused and named ($p)" 2 "only the operator signs for WIDGET-9" "${!p}"
+    run_as chief "W2: that refusal says who can start the thread ($p)" 2 "The operator can start this thread themselves in T3" "${!p}"
+    signer O-v1-0021 03 chief '{"keys":["WIDGET-9"]}' >> "$LEDGER"
+    run_as chief "W2 control: the same after that mark is lifted is allowed ($p)" 0 - "${!p}"
+    printf 'Tickets: WIDGET-1, WIDGET-8\n' > "$TMP/header.md"
+    { jq -c --arg s "$TMP/header.md" 'if .id == "O-v1-0002" then .spec_path = $s else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-8"]}'; } > "$LEDGER"
+    run_as chief "W2: a mark on a ticket only in the paper's header is refused and named ($p)" 2 "only the operator signs for WIDGET-8" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 00 operator '{"ts":"yesterday"}'; } > "$LEDGER"
+    run_as chief "W2: a station-wide mark whose time is no time is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    jq -c 'if .id == "O-v1-0002" then del(.plan_path) else . end' "$LEDGER.keep" > "$LEDGER"
+    run_as chief "W2: a paper that does not say whether it has a plan is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 00 operator; } > "$LEDGER"
+    run_as chief "W2: a paper signed under a station-wide mark is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 02 operator; } > "$LEDGER"
+    run_as chief "W2 control: a paper signed before a station-wide mark is allowed ($p)" 0 - "${!p}"
+    rm -f "$LEDGER"; mv "$LEDGER.keep" "$LEDGER"
+    for rec in LEDGER RULINGS; do
+        rec_file="${!rec}"
+        case "$rec" in LEDGER) pay="${!p}" ;; *) pay=$(work "${!p}" "$SW decision 77 WIDGET-1") ;; esac
+        mv "$rec_file" "$rec_file.keep"
+        run_as chief "W3: a missing $rec file is refused ($p)" 2 "$UNSIGNED_SAYS" "$pay"
+        { cat "$rec_file.keep"; echo '{"id":'; } > "$rec_file"
+        run_as chief "W3: a $rec file with one broken line is refused ($p)" 2 "$UNSIGNED_SAYS" "$pay"
+        case "$rec" in
+            LEDGER) jq -c 'if .id == "O-v1-0002" then del(.spec_sha256) else . end' "$rec_file.keep" > "$rec_file" ;;
+            *) jq -c 'if .id == 77 then del(.date) else . end' "$rec_file.keep" > "$rec_file" ;;
+        esac
+        run_as chief "W3: a $rec file with the named row incomplete is refused ($p)" 2 "$UNSIGNED_SAYS" "$pay"
+        case "$rec" in LEDGER) odd='{"id":"O-v1-0099","kind":"decision"}' ;; *) odd='{"id":99,"status":"in-force"}' ;; esac
+        { cat "$rec_file.keep"; echo "$odd"; } > "$rec_file"
+        run_as chief "W3: a $rec file with a malformed object beside the named row is refused ($p)" 2 "$UNSIGNED_SAYS" "$pay"
+        rm -f "$rec_file"; mv "$rec_file.keep" "$rec_file"
+        run_as chief "W3 control: the $rec file put back is allowed ($p)" 0 - "$pay"
+    done
+done
+run_as chief "W4: a send with no Signed work line is allowed" 0 - "$SC"
 for envset in HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_CONSOLE_JUDGE; do
     for p in LC DC SC; do
         case "$p" in SC) want_say="$THREAD_SAYS" ;; *) want_say="$MAINT_SAYS" ;; esac
@@ -1065,7 +1328,7 @@ HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "C5: a maintainer session by env
 run_as chief "C5: a maintainer session by the session DB: the chief's launch is refused" 2 "$INH_DB" "$(jq -c '. + {session_id: "S-maint"}' <<<"$LC")"
 HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "C5: a maintainer session by env: the chief's send is refused" 2 "$THREAD_SAYS" "$SC"
 
-NOGATE2="$TMP/nogate2"; mk_tree "$NOGATE2"; rm -f "$NOGATE2/scripts/lib/go-gate.sh"
+NOGATE2="$TMP/nogate2/widget"; reg_tree "$NOGATE2"; rm -f "$NOGATE2/scripts/lib/go-gate.sh"
 NOGATE2_HOOK="$NOGATE2/scripts/hooks/guard-t3-thread-tools.sh"
 run_as chief "C6: go-gate.sh unreadable: the chief's send is refused" 2 'go-gate.sh' "$SC" "$NOGATE2_HOOK"
 run_as chief "C6: go-gate.sh unreadable: the chief's launch is refused" 2 'go-gate.sh' "$LC" "$NOGATE2_HOOK"
@@ -1252,7 +1515,6 @@ run_as worker "F5: a worker's launch on a flag-free maintainer-hooks stays refus
 run_as none "F5: a launch with no chain on a flag-free maintainer-hooks stays refused" 2 "$MAINT_SAYS" "$LC"
 run_as chief "F5: the chief's launch on a flag-free maintainer-hooks stays allowed" 0 - "$LC"
 
-cp "$(command -v bash)" "$AGYT/bin/claude"
 chain_hook() {
     local name="$1" want="$2" grep_for="$3" payload="$4" hook="$5" n=0 rc out inner
     shift 5
@@ -1279,17 +1541,19 @@ chain_hook() {
 if [ "$AGY_LIVE" = 1 ]; then
     for p in LC DC SC; do
         case "$p" in SC) say="$THREAD_SAYS" ;; *) say="$MAINT_SAYS" ;; esac
-        CHAIN=claude chain_hook "C16: an unmarked claude below the chief refuses ($p)" 2 "$say" "${!p}" "$HOOK"
-        CHAIN=claude chain_hook "C16: that claude with HIMMEL_CONSOLE_LEG refuses ($p)" 2 "$say" "${!p}" "$HOOK" env HIMMEL_CONSOLE_LEG=1
-        CHAIN=agy chain_hook "C16: an unmarked agy copy below the chief refuses ($p)" 2 "$say" "${!p}" "$HOOK"
-        CHAIN=nested chain_hook "C16: chief agy, t3code copy, unmarked agy copy: refuses ($p)" 2 "$say" "${!p}" "$HOOK"
-        CHAIN=claude chain_hook "C16 mutation control (nearest forced to 1): an unmarked claude below the chief is wrongly allowed ($p)" 0 - "${!p}" "$NEAR1_HOOK"
-        CHAIN=nested chain_hook "C16 mutation control (nearest forced to 1): the nested chain is wrongly allowed ($p)" 0 - "${!p}" "$NEAR1_HOOK"
+        own=$(as S-agy "${!p}")
+        CHAIN=claude chain_hook "C16/A2: a claude below the registered chief refuses ($p)" 2 "$say" "$own" "$REG_HOOK"
+        CHAIN=claude chain_hook "C16/A2: that claude with HIMMEL_CONSOLE_LEG refuses ($p)" 2 "$say" "$own" "$REG_HOOK" env HIMMEL_CONSOLE_LEG=1
+        CHAIN=agy chain_hook "C16/A2: an agy copy below the registered chief refuses ($p)" 2 "$say" "$own" "$REG_HOOK"
+        CHAIN=nested chain_hook "C16/A2: chief agy, t3code copy, agy copy: refuses ($p)" 2 "$say" "$own" "$REG_HOOK"
+        CHAIN=claude chain_hook "C16 mutation control (nearest forced to 1): a claude below the chief is wrongly allowed ($p)" 0 - "$own" "$NEAR1_HOOK"
+        CHAIN=nested chain_hook "C16 mutation control (nearest forced to 1): the nested chain is wrongly allowed ($p)" 0 - "$own" "$NEAR1_HOOK"
     done
     run_as chief "C16 control: the plain chief chain still passes" 0 - "$LC"
 else
     echo "skip C16: needs Linux /proc and setsid"
 fi
+unset T3M_DB
 mk_nolib_tree() {
     mkdir -p "$1" && (cd "$HOOKS/../.." && git ls-files -co --exclude-standard -z scripts | tar --null -T - -cf -) | tar -xf - -C "$1" \
         && rm -f "$1/scripts/hooks/lib/t3-tool-call.sh"

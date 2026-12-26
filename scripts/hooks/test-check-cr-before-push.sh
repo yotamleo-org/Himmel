@@ -2312,7 +2312,7 @@ git -C "$REPO" config user.email fixture
 export HIMMEL_REPO="$REPO"
 mkdir -p "$REPO/scripts/"{cr,lib,ci,testing,handover/chief-kit}
 cp "$SCRIPT_DIR/../cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim}.sh "$REPO/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim,tests-github}.sh "$REPO/scripts/lib/"
 for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-check.sh lib/ticket-status.sh cr/impacted-suites.sh; do
     echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
 done
@@ -2337,7 +2337,7 @@ active_push() {
     local rc=0 out start=$SECONDS
     out=$(run_hook_refs "refs/heads/topic $tip refs/heads/topic $2") || rc=$?
     if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
-        [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push $3"; else fail "active push $3 rc=$rc" "$out"; fi
+        [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push ${4:-$3}"; else fail "active push ${4:-$3} rc=$rc" "$out"; fi
 }
 stamp() {
     printf '%s\n' 'v 1' 'branch topic' "head $tip" "base $base" "inputs $tip${tip:0:24} $tip${tip:0:24} -" \
@@ -2347,6 +2347,14 @@ stamp() {
 stamp
 active_push 0 "$Z40" "certified topic"
 active_push 0 "$tip" "certified topic"
+git -C "$REPO" checkout -qb grown "$base"
+printf 'scripts/test-new.sh\t.\n' >> "$REPO/scripts/ci/tree-invariant-suites.txt"
+echo 'exit 0' > "$REPO/scripts/test-new.sh"
+git -C "$REPO" add scripts/ci/tree-invariant-suites.txt scripts/test-new.sh
+git -C "$REPO" commit -qm grown
+git -C "$REPO" push -q origin grown:main
+git -C "$REPO" checkout -q topic
+active_push 0 "$tip" "certified topic" "certified topic after main's list of tests grew"
 old=$tip
 echo more >> "$REPO/work.sh"
 git -C "$REPO" commit -qam more

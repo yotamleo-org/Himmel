@@ -266,7 +266,7 @@ has "P-unmanaged: WARN unmanaged on stderr" "$FF_ERR" "WARN unmanaged"
 
 ff_reset_state
 SHIMS="$WORK/shims"; mkdir -p "$SHIMS"
-for c in python3 flock git jq date bash env timeout; do ln -sf "$(command -v $c)" "$SHIMS/$c"; done
+for c in python3 flock git jq date bash env timeout node; do ln -sf "$(command -v $c)" "$SHIMS/$c"; done
 FF_PATH="$SHIMS"
 ff_plan
 FF_PATH=""
@@ -513,6 +513,31 @@ ff_reset_state; ff_env "FF_WT_FAIL=1"
 ff_plan
 has "P-worktree-unread: a failing worktree command stops" "$FF_OUT" "STOP worktree-unread"
 check "P-worktree-unread: exit 3" "3" "$FF_RC"
+
+mkdir -p "$WORK/pb-build" "$WORK/pb-parked"
+printf '{"policy":{"HIMMEL_BUILD_WIP_CAP":33}}\n' > "$WORK/pb-build/config.json"
+printf '{"policy":{"HIMMEL_PARKED_PR_CAP":4}}\n' > "$WORK/pb-parked/config.json"
+ff_reset_state; ff_fleet 10
+ff_plan
+check "P-pool-budget: the built-in build cap cuts no fill the operator's target allows" "10" "$(ff_picks)"
+has "P-pool-budget: it warns with the count" "$FF_OUT" "WARN build-wip-cap build=30/20 source=default not-enforced"
+ff_env "HIMMEL_CONFIG_DIR=$WORK/pb-build"
+ff_plan
+check "P-pool-budget: a configured build cap of 33 with 30 building gives 3 picks" "3" "$(ff_picks)"
+has "P-pool-budget: the warning names the cap and its source" "$FF_OUT" "WARN build-wip-cap build=30/33 source=config room=3"
+has "P-pool-budget: the deadline counts the capped picks" "$FF_OUT" "deadline_picks=3"
+lacks "P-pool-budget: 4 parked of 30 is no warning" "$FF_OUT" "parked-pr-cap"
+ff_reset_state; ff_fleet 10; ff_env "HIMMEL_BUILD_WIP_CAP=30"
+ff_plan
+has "P-pool-budget: a full configured build pool is supply-short build-wip-cap" "$FF_OUT" "supply-short picks=0 slack=10 build-wip-cap"
+ff_reset_state; ff_fleet 10; ff_env "HIMMEL_CONFIG_DIR=$WORK/pb-parked"
+ff_plan
+has "P-pool-budget: a full parked pool is a warning" "$FF_OUT" "WARN parked-pr-cap parked=4/4 source=config"
+check "P-pool-budget: a full parked pool stops no launch" "10" "$(ff_picks)"
+ff_reset_state; ff_env "FLEET_FILL_BUDGET_CMD=false"
+ff_plan
+has "P-pool-budget-unread: a failing budget command stops" "$FF_OUT" "STOP pool-budget-unread"
+check "P-pool-budget-unread: exit 3" "3" "$FF_RC"
 
 FF_WTC="$HERE/../../lib/worktree-ceiling.sh"
 mkdir -p "$WORK/wt-off" "$WORK/wt-on" "$WORK/wt-git"
