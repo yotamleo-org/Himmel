@@ -774,7 +774,7 @@ function tidyHead(d, ui, sel, dr) {
   if (!driftOk(dr)) return `<div class="cph"><div class="big">${driftState(dr)}<small>${scope}</small></div><div class="tick">${modeHtml(dr)}</div>${btn}</div>`;
   const c = dr.counts, hm = esc(dr.file.writtenHm || "unknown");
   const saved = dr.sdrift ? `<span title="sdrift=${esc(dr.sdrift)}">saved run ${hm}</span>` : `saved run ${hm}`;
-  return `<div class="cph"><div class="big">${driftRows(c.real)}<small>${scope} · ${saved}${dr.stale ? " · older than 3 h" : ""}</small></div>`
+  return `<div class="cph"><div class="big">${driftRows(c.real)}<small>${u.project == null ? scope : `drift: every project · sync and librarian: ${scope}`} · ${saved}${dr.stale ? " · older than 3 h" : ""}</small></div>`
     + `<div class="tick"><div>not counted: <b>${c.known}</b> known checker bug, <b>${c.transient}</b> transient, <b>${c.waiting || 0}</b> waiting on their owner</div>${modeHtml(dr)}</div>${btn}</div>`;
 }
 function tidyTab(d, ui, sel, dr) {

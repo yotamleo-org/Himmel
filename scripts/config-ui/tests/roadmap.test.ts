@@ -226,6 +226,7 @@ test("Tidy up: Refresh starts nothing on open, marks the kept rows while running
   const saved = tidy({});
   expect(saved).toContain('data-act="drift-refresh"');
   expect(cellText(saved)).toContain("every version · saved run 03:08");
+  expect(cellText(tidy({ project: "SALUS" }))).toContain("drift: every project · sync and librarian: every version · project SALUS · saved run 03:08");
   const running = tidy({ driftRun: { state: "running", started: "05:44:39" } });
   expect(cellText(running)).toContain("re-running the check · started 05:44:39 · usually about 2 min, at most 3 min 20 s");
   expect(cellText(running)).toContain("from 03:08");
