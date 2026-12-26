@@ -488,7 +488,7 @@ for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select(
         COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
         continue
     fi
-    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean/"$slim"/"$mp"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean%%"$slim"*}$mp${lean#*"$slim"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
 done
 NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
