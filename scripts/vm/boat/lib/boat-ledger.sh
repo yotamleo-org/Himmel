@@ -248,7 +248,7 @@ boat_grant() {
                 | (if $kind == "extend" then empty else
                     (if $machines <= $c.active and $machines <= $l.maxActiveSandboxes then empty else "active-cap" end),
                     (("minute", "hour", "day") as $k | $l.starts[$k] as $w
-                        | if $w.used + $granted + 1 <= ([$c[$k], ($w.limit * 0.8 | floor)] | min) then empty else "remote-window-" + $k end) end),
+                        | if $w.used + $granted + 1 <= ([$c[$k], ($w.limit * ($c.share // 0.8) | floor)] | min) then empty else "remote-window-" + $k end) end),
                   (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end))
           ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac

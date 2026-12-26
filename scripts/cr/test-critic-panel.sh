@@ -2659,7 +2659,7 @@ check "QC2: gemini-api carries the pair role and its reserve (R1a)" "$(fm_shippe
   const g = r.standby.find((x) => x.slug === "gemini-api"); [(g.roles || []).join(","), g.standby_reserve_usd].join("|")')" "standby,pair|25"
 check "QC3: exactly one claude-pair row, pair role only, subscription (R1b)" "$(fm_shipped '
   const c = r.standby.filter((x) => x.slug === "claude-pair"); const x = c[0] || {};
-  [c.length, (x.roles || []).join(","), x.provider, x.route_provider, x.model, x.effort].join("|")')" "1|pair|claude-subscription|claude-subscription|claude-opus-5-5|medium"
+  [c.length, (x.roles || []).join(","), x.provider, x.route_provider, x.model, x.effort].join("|")')" "1|pair|claude-subscription|claude-subscription|claude-opus-5-6|medium"
 check "QC5: critic-pair reads the shipped registry: pair roles and every paid row reserved" "$(node -e '
   const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const pair = reg.standby.filter((x) => P.roles(x, reg).includes("pair"));
