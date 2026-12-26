@@ -91,7 +91,7 @@ render_lease_lock_acquire() {
         owner_live=0
         owner=$(cat "$lock/owner.pid" 2>/dev/null)
         case "$owner" in
-            pid:*|msys:*)
+            pid:*)
                 opid=${owner#*:}
                 case "$opid" in
                     ''|*[!0-9]*) ;;
@@ -133,7 +133,7 @@ render_lease_lock_release() {
     lock="$(render_lease_registry_dir)/.registry.lock"
     [ -e "$lock" ] || return 0
     owner=$(tr -d '[:space:]' < "$lock/owner.pid" 2>/dev/null)
-    if [ "$owner" = "pid:$$" ] || [ "$owner" = "msys:$$" ]; then
+    if [ "$owner" = "pid:$$" ]; then
         rm -rf "$lock" 2>/dev/null || true
         return 0
     fi
@@ -146,7 +146,7 @@ render_lease_field() {
 }
 
 _render_lease_write_record() {
-    local dir="$1" branch="$2" worktree="$3" leader_pid="$4" leader_winpid="$5" leader_identity="$6" status="$7" claim_nonce="${8:-}"
+    local dir="$1" branch="$2" worktree="$3" leader_pid="$4" leader_identity="$5" status="$6" claim_nonce="${7:-}"
     local tmpf="$dir/lease.record.tmp.$$" started_at
     started_at=$(render_lease_field "$dir" started_at)
     [ -n "$started_at" ] || started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
@@ -157,7 +157,6 @@ _render_lease_write_record() {
         printf 'acquired_by\t%s\n' "$$" &&
         printf 'started_at\t%s\n' "$started_at" &&
         printf 'leader_pid\t%s\n' "$leader_pid" &&
-        printf 'leader_winpid\t%s\n' "$leader_winpid" &&
         printf 'leader_identity\t%s\n' "$leader_identity" &&
         printf 'status\t%s\n' "$status" &&
         printf 'claim_nonce\t%s\n' "$claim_nonce"
@@ -231,7 +230,7 @@ render_lease_claim() {
         return 2
     fi
     claim_nonce="$$-$(date +%s)-$RANDOM"
-    if ! _render_lease_write_record "$lease_dir" "$branch" "$worktree" "" "" "" launching "$claim_nonce"; then
+    if ! _render_lease_write_record "$lease_dir" "$branch" "$worktree" "" "" launching "$claim_nonce"; then
         rm -rf "$lease_dir" 2>/dev/null
         render_lease_lock_release
         return 2
@@ -246,7 +245,7 @@ render_lease_bind() {
     lease_dir=$(render_lease_dir_for "$branch") || return 1
     [ -d "$lease_dir" ] || return 1
     worktree=$(render_lease_field "$lease_dir" worktree)
-    _render_lease_write_record "$lease_dir" "$branch" "$worktree" "$2" "$3" "$4" running
+    _render_lease_write_record "$lease_dir" "$branch" "$worktree" "$2" "$3" running
 }
 
 render_lease_release() {

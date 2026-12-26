@@ -34,10 +34,6 @@ bash "$sl" "$s" "C:/h" >/dev/null
 check "repointed to bash bar" "$(jq -r '.statusLine.command' "$s")" 'bash "C:/h/scripts/where-are-we/statusline.sh"'
 check "repoint keeps type"    "$(jq -r '.statusLine.type' "$s")" "command"
 check "repoint keeps gate"    "$(jq -r '.env.CLAUDE_HUD_ALLOW_EXTRA_CMD' "$s")" "1"
-s="$td/sl1e.json"
-printf '%s' '{"statusLine":{"type":"command","command":"node \"C:/h/marketplace/plugins/claude-hud/dist/index.js\""}}' > "$s"
-bash "$sl" "$s" 'C:\h' >/dev/null
-check "repoint backslash normalized" "$(jq -r '.statusLine.command' "$s")" 'bash "C:/h/scripts/where-are-we/statusline.sh"'
 s="$td/sl2.json"
 printf '%s' '{"statusLine":{"type":"command","command":"bash /opt/my-own-statusline.sh"}}' > "$s"
 bash "$sl" "$s" >/dev/null

@@ -48,8 +48,8 @@ body:
       label: Environment
       description: OS, shell, and Claude Code version (`claude --version`).
       placeholder: |
-        - OS: Windows 11 / macOS 14 / Ubuntu 22.04
-        - Shell: PowerShell / bash / zsh
+        - OS: macOS 14 / Ubuntu 22.04
+        - Shell: bash / zsh
         - Claude Code: x.y.z
     validations:
       required: false

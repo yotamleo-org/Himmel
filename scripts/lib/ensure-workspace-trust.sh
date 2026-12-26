@@ -23,11 +23,7 @@ if [ -z "$abs" ]; then
     echo "ensure-workspace-trust: could not resolve absolute path for: $dir" >&2
     exit 2
 fi
-if command -v cygpath >/dev/null 2>&1; then
-    key=$(cygpath -m "$abs")
-else
-    key="$abs"
-fi
+key="$abs"
 
 config="${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json}"
 

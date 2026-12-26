@@ -1240,7 +1240,7 @@ def atomic_write(file_path, content):
                 os.chmod(tmp, mode)
             except OSError as e:
                 print('  NOTE: could not preserve file mode on ' + target + ': ' + str(e), file=sys.stderr)
-        os.replace(tmp, target)  # os.replace, not os.rename: rename fails on Windows when the destination exists.
+        os.replace(tmp, target)
     except Exception:
         try:
             os.remove(tmp)
@@ -1319,7 +1319,7 @@ PRICE_PY
     return 0
   fi
 
-  echo "  WARNING: graphify hook pricing SKIPPED -- neither node nor python3 could be found (checked resolve-node.sh's nvm-windows/PATH/well-known-location probes, plus PATH for python3)." >&2
+  echo "  WARNING: graphify hook pricing SKIPPED -- neither node nor python3 could be found (checked resolve-node.sh's PATH/well-known-location probes, plus PATH for python3)." >&2
   echo "  Install one, then re-apply: bash scripts/lib/graphify-bin.sh price-hooks" >&2
   return 0
 }

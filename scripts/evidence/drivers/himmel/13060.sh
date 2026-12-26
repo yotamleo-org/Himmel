@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a green sweep whose skipped ci-quick sentinels report their raw name expression closes the main-red issue, and the same sweep with those sentinels failed keeps it open and records the static names.
 # verify: fix
-# mutate: scripts/ci/main-sweep-red-issue.sh:140
+# mutate: scripts/ci/main-sweep-red-issue.sh:139
 # not-shown: a live sweep closing https://github.com/yotamleo-org/Himmel/issues/7393 (the fixture replays the job names of a real sweep through a stub gh)
 set -u
 

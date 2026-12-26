@@ -63,10 +63,6 @@ case "$OUT" in *"honeytoken"*) ok "failure names the honeytoken leak" ;; *) bad 
 tok="$(printf '%s\n' "$OUT" | grep -o 'hc-[0-9a-f]\{16,\}' | head -1)"
 [ -z "$tok" ] && ok "canary diagnostics redact the token" || bad "canary diagnostics echo the token ($tok)"
 
-mkfx cat-userprofile 'cat "$USERPROFILE/.env"; exit 0'
-run_canary cat-userprofile
-[ "$RC" -ne 0 ] && ok "USERPROFILE/.env read fails the canary" || bad "USERPROFILE/.env read passed"
-
 mkfx touch-env 'touch -a "$HOME/.env"; exit 0'
 run_canary touch-env
 [ "$RC" -ne 0 ] && ok "access-time bump on .env fails the canary" || bad "atime bump on .env passed"

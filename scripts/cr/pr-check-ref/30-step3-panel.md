@@ -25,7 +25,7 @@
    >
    > - `critic-panel.sh` emits `critic-panel.sh: START pid=…` as its **first** line, before any sourcing or subshell. Use it as the liveness probe:
    >   - **beacon present** → the panel is running; let its own timeouts bound it.
-   >   - **beacon absent after ~60 s** → the wedge is BEFORE the panel (the `bash -c -l` login-shell wrapper, profile init under a detached/no-tty handle, or your own redirect). It will not recover. Kill the `bash.exe` PIDs — the task reaps in ~1 s and you lose nothing, because 0 bytes is 0 bytes.
+   >   - **beacon absent after ~60 s** → the wedge is BEFORE the panel (the `bash -c -l` login-shell wrapper, profile init under a detached/no-tty handle, or your own redirect). It will not recover. Kill the `bash` PIDs — the task reaps in ~1 s and you lose nothing, because 0 bytes is 0 bytes.
    > - Then fall back to `CR_PROFILE=none` (claude-only) for that round and **say so in the PR body**, rather than stalling.
    >
    > **Do not read liveness from the transcript's file mtime** — it kept advancing while the content was frozen and byte-identical, which is exactly what made a prior status check report "wrote 45 min ago" on a 3-hour-dead session. The reliable test is **max in-content `timestamp` + file size**.

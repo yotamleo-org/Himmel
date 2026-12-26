@@ -44,7 +44,7 @@ wire_luna_vault() {
   local settings="$1" vault="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-luna-vault: jq required" >&2; return 1; }
 
-  local vault_fwd="${vault//\\//}"
+  local vault_fwd="$vault"
 
   mkdir -p "$(dirname "$settings")"
   local base="{}"

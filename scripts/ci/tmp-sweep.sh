@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # tmp-sweep.sh — sweep himmel's own leftover fixture trees out of %TEMP%.
 #
-# WHY. Git-Bash /tmp on the OVERLORD8 suite box reached ~149,600
+# WHY. /tmp on the OVERLORD8 suite box reached ~149,600
 # top-level entries; `ls /tmp | wc -l` alone took >120s and every suite that
 # calls mktemp paid for it. The litter is ours: suites and probes that crashed
-# or were killed by run-shell-tests.sh's watchdog never ran their cleanup, and
-# a reboot does NOT clear %TEMP% on Windows.
+# or were killed by run-shell-tests.sh's watchdog never ran their cleanup.
 #
 # DRY-RUN BY DEFAULT. `--apply` is the only thing that deletes.
 #

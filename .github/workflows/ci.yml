@@ -3,8 +3,8 @@ name: CI
 on:
   # PR gating: the cheap ubuntu-only jobs run on every PR so a
   # non-conventional commit, a secret, a shellcheck warning, or a failing shell
-  # suite blocks merge. Every job here is ubuntu only: Windows support is
-  # dropped and there is no dispatch input that widens a matrix
+  # suite blocks merge. Every job here is ubuntu only:
+  # there is no dispatch input that widens a matrix
   # so neither a PR nor a manual dispatch can occupy a 10x-billed runner. macOS is not in
   # this file at all: it runs on its own twice-weekly workflow,
   # macos-cadence.yml, so a macOS red can never turn this run -- or main -- red.
@@ -579,7 +579,7 @@ jobs:
       # is not cosmetic. Re-adding against an unborn HEAD stages the whole tree;
       # re-adding against the REAL HEAD reconstructs an index identical to it, so
       # `git diff --cached` is empty again and nothing fires. That variant appears
-      # to work on Windows only because CRLF normalization leaves incidental
+      # to work only where CRLF normalization leaves incidental
       # differences — on this ubuntu runner it stages exactly nothing.
       #
       # This is destructive to the checkout's HEAD, so it goes LAST before the
@@ -1615,7 +1615,7 @@ jobs:
         if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
-      # POSIX-shaped, so a Windows run would be red and file a spurious issue.
+      # POSIX-shaped.
       - name: telegram-himmel plugin tests (ubuntu only)
         if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
@@ -1817,7 +1817,7 @@ jobs:
         if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  # Ubuntu only (Windows support, and its nightly job, is dropped). macOS (10x) is
+  # Ubuntu only. macOS (10x) is
   # NOT here: it is the os:macos cadence, macos-cadence.yml. A red
   # nightly job becomes its own split slice — docs/internals/testing.md.
   #
@@ -2018,7 +2018,7 @@ jobs:
       # SKIPs without ffmpeg, so this step pins the noble 6.1 build and then
       # sets HIMMEL_REQUIRE_FFMPEG=1, turning that SKIP into a FAIL here. A
       # runner image that drops the 6.1 package fails this step loudly; re-pin
-      # deliberately. Linux only: no Windows nightly job remains to keep the SKIP.
+      # deliberately. Linux only.
       - name: Record runner image (apt cache key)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted' && !job.container.id
         run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
@@ -2110,9 +2110,9 @@ jobs:
           echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       # scripts/test-template-nostash-hooks.sh hard-SKIPs
       # (exit 0) without pre-commit on PATH — the exact vacuous-SKIP shape
-      # called out for the Windows vault suites above — so without
+      # called out for the vault suites above — so without
       # this install the suite is a permanent no-op here, never exercising the
-      # real fixer hooks. `shell: bash` matches the Windows install pattern
+      # real fixer hooks. `shell: bash` matches the install pattern
       # above: python -m pip works identically on every OS in this matrix.
       - name: Install pre-commit (scripts/test-template-nostash-hooks.sh)
         if: runner.environment == 'github-hosted' && !job.container.id
@@ -2156,7 +2156,7 @@ jobs:
       # SUITE_MANIFEST: the selection this shard acted on and every suite's fate,
       # uploaded below and verified by the shell-unit aggregator.
       # The shard runs through home-canary.sh, so HOME
-      # and USERPROFILE point at a sandbox holding a honeytoken .env and the shard
+      # points at a sandbox holding a honeytoken .env and the shard
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.

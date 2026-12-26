@@ -1254,7 +1254,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
             exit 5
         fi
         case "$_common_dir" in
-            /*|[A-Za-z]:/*) PANEL_LEDGER="$_common_dir/cr-critic-scores.jsonl" ;;
+            /*) PANEL_LEDGER="$_common_dir/cr-critic-scores.jsonl" ;;
             *) PANEL_LEDGER="$REVIEW_ROOT/$_common_dir/cr-critic-scores.jsonl" ;;
         esac
     fi
@@ -2548,7 +2548,7 @@ if [ "$ndb" -gt 0 ]; then
             _fixed_common="$(git -C "$REVIEW_ROOT" rev-parse --git-common-dir 2>/dev/null)" || _fixed_common=""
             if [ -n "$_fixed_common" ]; then
                 case "$_fixed_common" in
-                    /*|[A-Za-z]:/*) _fixed_ledger="$_fixed_common/cr-critic-scores.jsonl" ;;
+                    /*) _fixed_ledger="$_fixed_common/cr-critic-scores.jsonl" ;;
                     *) _fixed_ledger="$REVIEW_ROOT/$_fixed_common/cr-critic-scores.jsonl" ;;
                 esac
                 if [ "$_fixed_ledger" != "$PANEL_LEDGER" ]; then

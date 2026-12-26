@@ -13,8 +13,7 @@
 # run every fast-tier suite is already expected green (they gate
 # every PR), so in practice a nightly-only red here points at the extended
 # tier. macOS is not on this nightly any more (it runs on
-# macos-cadence.yml, so a macOS red never reddens this run). A Windows shell
-# shard stays masked by continue-on-error and is not filed here; see
+# macos-cadence.yml, so a macOS red never reddens this run). See
 # docs/internals/testing.md "A nightly OS red".
 #
 #   rc != 0 -> open the issue if absent, else refresh its body + add a "still
