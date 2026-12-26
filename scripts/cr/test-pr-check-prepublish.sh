@@ -2409,11 +2409,11 @@ PLACE
     rs_change rs8 && rs_yes rs8 "$head" "$hop" && sy_sign rs8n NO-GO "$head" topic - && rs_no "$hop" "says NO to this version"
     wb_row "RS8 another judge's NO beside the GO: refused"
     rs_change rs9 && pg_hand && sed -i.kept "s,^ran github $near\$,ran skip $near ruled skip\, decision 2595\, rs9/judge," "$wcert" && rm -f "$wcert.kept" &&
-        grep -q "^ran skip $near ruled skip, decision 2595, rs9/judge\$" "$wcert" && pg_unverified REFUSED
+        grep -q "^ran skip $near ruled skip, decision 2595, rs9/judge\$" "$wcert" && body=$plain_body pg_unverified "$near has no ruled skip: it is not on main's skip list"
     wb_row "RS9 a ruled skip written into the certificate by hand: verify refuses"
     rs_change rs9b && rs_yes rs9b "$head" "$hop" && rs_ok rs9b && sy_drop rs9b && pg_unverified "$hop"
     wb_row "RS9 the GO is taken away after the check: verify refuses and names the suite"
-    rs_change rs9c && pg_hand && GH_LEAVES=$near pg_unverified "GitHub leaves out $near"
+    rs_change rs9c && pg_hand && GH_LEAVES=$near body=$plain_body pg_unverified "GitHub leaves out $near"
     wb_row "RS9 no protected file and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
     for f in .git/cr-prepublish/topic.suites .git/cr-prepublish-google/topic; do
         rs_change "rs10 $f" && rs_yes rs10 "$head" "$hop" && mkdir -p "${f%/*}" && printf '%s %s 1%s\n' "$head" "$hop" "$([ "$f" = .git/cr-prepublish/topic.suites ] || echo ' boat')" >> "$f" && rs_no "$hop" "it failed at this version"
