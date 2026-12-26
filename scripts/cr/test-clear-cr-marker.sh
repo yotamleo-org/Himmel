@@ -4643,10 +4643,11 @@ pair_merge_main
 printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"members-timeout"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
 pair_merge_has "CM4 a failed pair at the merged head is not replaced by the older one" "HOLD: k=2 pair not met"
 pair_clear 14 "CM4 the failed pair prevents marker clearance"
+pair_out_has "CM4 the refusal is the failed pair" "state=incomplete why=members-timeout"
 if marker_exists "$tmp"; then pass; else fail "CM4 the marker must remain"; fi
 rm -rf "$tmp"
 
-for late in incomplete truncated; do
+for late in incomplete truncated review; do
     pair_reviewed "CM5 $late"
     pair_merge_main
     late_row='{"kind":"pair","branch":"feat/x","head":"'"$sha"'","result":'
@@ -4656,6 +4657,11 @@ for late in incomplete truncated; do
     else
         why=config-error
     fi
+    merge_want="state incomplete: $why" clear_want="state=incomplete why=$why"
+    if [ "$late" = review ]; then
+        late_row='{"kind":"avail","branch":"feat/x","head":"'"$sha"'","model":"codex","status":"ok","responding_model":"gpt-6.2-sol"}'
+        merge_want="HOLD: k=2 pair not met" clear_want="state=missing"
+    fi
     printf '%s\n' "$late_row" > "$tmp/.git/late-pair"
     cat >> "$tmp/scripts/cr/critic-pair.cjs" <<'JS'
 if (require.main === module && process.argv[2] === "context") {
@@ -4664,11 +4670,11 @@ if (require.main === module && process.argv[2] === "context") {
 JS
     late_ledger="$tmp/.git/cr-critic-scores.jsonl"
     cp "$late_ledger" "$tmp/.git/before-pair" || exit 1
-    pair_merge_has "CM5 $late during merge" "state incomplete: $why"
+    pair_merge_has "CM5 $late during merge" "$merge_want"
     if [ "$MERGE_RC" = 1 ]; then pass; else fail "CM5 $late merge exit $MERGE_RC"; fi
     if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late merge injection"; fi
     cp "$tmp/.git/before-pair" "$late_ledger" || exit 1
-    pair_refuses "CM5 $late during clear" "state=incomplete why=$why"
+    pair_refuses "CM5 $late during clear" "$clear_want"
     if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late clear injection"; fi
     rm -rf "$tmp"
 done

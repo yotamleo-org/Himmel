@@ -573,12 +573,16 @@ function main(argv) {
       return 0;
     }
     case "state": {
-      const o = opts(rest, ["context", "scope", "carry", "carry-scope"]);
+      const o = opts(rest, ["context", "scope", "carry", "carry-scope", "carry-judged"]);
       need(o, "context", "scope");
       const ctx = readJson(o.context);
       try { ctx.single_family = declaredSingleFamily(); } catch { ctx.single_family_error = true; }
       const rows = readLedger(ledgerPath(ctx), true);
-      const carry = o.carry && !rows.some((r) => r.kind === "pair" && r.branch === ctx.branch && r.head === ctx.head);
+      const atTip = rows.filter((r) => String(r.head || "").length >= 7 && ctx.head.startsWith(r.head));
+      const carriedRow = (r) => r.kind === "avail" && /trivial-descendant of reviewed head [0-9a-f]{7,40}/.test(String(r.detail || ""));
+      const ownRound = atTip.some((r) => r.kind === "finding" || (r.kind === "avail" && !carriedRow(r)));
+      const carry = o.carry && !atTip.some((r) => r.kind === "pair" && r.branch === ctx.branch) &&
+        (o["carry-judged"] === "1" || atTip.some(carriedRow) || !ownRound);
       if (carry) need(o, "carry-scope");
       print(carry ? pairState(rows, { ...ctx, head: o.carry }, o["carry-scope"]) : pairState(rows, ctx, o.scope));
       return 0;
