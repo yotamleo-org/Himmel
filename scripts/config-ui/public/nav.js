@@ -108,7 +108,7 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   const counts = () => {
     if (!needs || needs.owed.state === "absent") return { open: null, asks: null };
     if (needs.owed.state === "failed") return { open: "?", asks: "?" };
-    return { open: notes.newAsks(needs.asks, storage).length, asks: needs.asks.length };
+    return { open: notes.newAsks(needs.asks, storage).length, asks: needs.asks.filter((a) => a.now !== false).length };
   };
   const draw = () => {
     const html = barTools({ ...counts(), panel, here, token: token() });
