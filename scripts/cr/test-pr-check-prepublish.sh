@@ -3,6 +3,11 @@
 # shellcheck disable=SC2016,SC2030,SC2031,SC2015
 set -Euo pipefail
 trap 'exit 1' ERR
+part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in a | b | left-out) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a, b or left-out; a is the default, b also runs as test-pr-check-prepublish-b.sh, left-out is only the rows LP of b" >&2; exit 2 ;; esac
+    shift 2
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -122,6 +127,7 @@ printf '%s\n' '# accepts --touched' 'echo gate >> "$LOG"' 'echo "sc-args $* cach
 mkdir -p scripts/sample
 for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
+if [ "$1" = --print-jobs ]; then echo 2; exit; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
@@ -189,13 +195,26 @@ case "$1" in
         echo "$*" >> "$LOG"
         echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
         cp "$4" "$LOG.verdicts"
+        judged=$4
+        case " $* " in *' --ci-rest-into '*)
+            into=${!#}
+            STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
+            while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
+            judged=$LOG.verdicts ;;
+        esac
+        ci_bad=0
+        for s in ${GH_LEAVES:-}; do
+            ! grep -Fxq "SUITE $s = CI" "$judged" || { echo "impacted-suites: CI NOT ACCEPTED $s (fixture)" >&2; ci_bad=1; }
+        done
+        [ "$ci_bad" = 0 ] || exit 1
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
             taken='PASS|SKIP .+'
             case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
-            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$4" || exit 1
+            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$judged" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) list=${PAR:-}
+    *) [ -n "${STUB_INNER:-}" ] || echo "$*" >> "$LOG.listed"
+        list=${PAR:-}
         [ -z "${RANGE_RED:-}" ] || [ "${1%..*}" = "$(git merge-base origin/main HEAD)" ] || exit 1
         if [ -n "${PAR_RANGE_FULL:-}" ]; then
             list=$PAR_RANGE_DELTA
@@ -1166,11 +1185,14 @@ ox_case_certificate_v3() {
     for edit in '/^ran google /d' '/^ran here shellcheck/d' '/ documented-commands /d' 's/^ran google /ran mars /' 's/^\(ran here [^ ]*\).*/\1/' 's/^ran here shellcheck/ran google shellcheck/' \
         's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/' \
         '10s/.*/step evidence 0/' '10s/.*/step evidence owed/' 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' \
-        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/' '8s/ 0 / github /'; do
+        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/'; do
         sed "$edit" "$C/good" > "$cert"
         ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: $edit"
         gx_verify invalid-format
     done
+    sed '8s/ 0 / github /' "$C/good" > "$cert"
+    ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: suites github"
+    gx_verify "REFUSED tests-github: main's suite coverage"
     sed -n '1,12p' "$C/good" > "$cert"
     gx_verify invalid-format
     sed -n '1,12p' "$C/good" | sed '1s/.*/v 2/' > "$cert"
@@ -1280,6 +1302,7 @@ offbox_cases() {
     grep -h '^FAIL ' "$ox"/*.log
     return "$bad"
 }
+if [ "$part" = a ]; then
 # shellcheck disable=SC2086
 if ! (trap - ERR EXIT; set +E; if [ "$#" -gt 0 ]; then offbox_cases "$@"; else offbox_cases $OX_CASES $GX_CASES; fi); then fail "off-box cases"; fi
 [ "$#" = 0 ] || exit 0
@@ -1464,6 +1487,21 @@ rm -rf .git/evidence
 DECIDE=required check 0
 has 'PASS evidence'
 grep -Fxq 'step evidence 0' "$cert"
+
+mkdir -p "$HIMMEL_REPO/scripts/vm"
+printf '%s\n' 'echo "recipe $*" >> "$LOG"' 'echo "NOT TRIED: no real install"' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+: > "$LOG"
+rm -f "$cert"
+check 0
+has 'NOTE install-recipe: NOT TRIED: no real install'
+grep -Fxq "recipe --check $(git merge-base origin/main HEAD) $(git rev-parse HEAD)" "$LOG" || fail "the install recipe was asked about the wrong commits: $(cat "$LOG")"
+[ -e "$cert" ] || fail "an untried install blocked the certificate"
+echo 'exit 2' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+check 0
+has 'NOTE install-recipe: cannot tell whether this head was tried'
+echo 'exit 0' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
+check 0
+if [[ "$out" == *install-recipe* ]]; then fail "a change without install files got an install-recipe line"; fi
 
 kept() { jq -r "$1" ".git/qa-replay/$(git rev-parse HEAD).json"; }
 next() { echo "$1" >> unrelated; commit "$1"; : > "$LOG"; rm -f "$cert"; }
@@ -1859,6 +1897,7 @@ grep -Fxq 'runner-rc 75' "$LOG" || fail "H1: the busy batch never ran"
 [ ! -e "$cert" ] || fail "H1 certified"
 echo run > docs/example
 commit "h1 restore"
+fi
 
 (
     trap - ERR
@@ -1912,7 +1951,7 @@ commit "h1 restore"
         if [ "$st" = 0 ]; then
             echo "ok - $1"
         else
-            echo "FAIL - $1: rc=$rc $(tail -n 4 <<< "$out")"
+            echo "FAIL - $1: rc=$rc $(grep '^OFFBOX\|^pr-check-offbox: ' <<< "$out"; tail -n 4 <<< "$out")"
             wbad=1
         fi
     }
@@ -1941,6 +1980,7 @@ commit "h1 restore"
     wb_plain
     wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
 
+    if [ "$part" = a ]; then
     wb_real() {
         cp -R "$HIMMEL_REPO" "$wb/anchor" &&
             cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
@@ -2120,6 +2160,31 @@ commit "h1 restore"
     }
     wb_no_scanner
     wb_row "WB a missing scanner is refused"
+    wb_merge_of() {
+        local b
+        local -a sides=()
+        for b in "$@"; do
+            git checkout -q -f -B "side-$b" main && echo "$b" > "docs/side-$b" && commit "side $b" && sides+=("side-$b") || return 1
+        done
+        wb_new && echo fine > docs/note && commit fine && git merge -q --no-edit "${sides[@]}" &&
+            [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq $(($# + 2)) ] && wb_check
+    }
+    wb_merge_of one && wb_certified
+    wb_row "WB a branch with an ordinary merge is certified"
+    wb_merge_of one two && wb_refused secret-scan 'a merge with more than two parents'
+    wb_row "WB a branch with a merge of three parents is refused"
+    wb_unread() {
+        local git
+        git=$(type -P git)
+        wb_new && echo fine > docs/note && commit fine || return 1
+        printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in *" --min-parents=3 "*) exit 128 ;; esac' "exec '$git' \"\$@\"" > "$tmp/bin/git"
+        chmod +x "$tmp/bin/git"
+        wb_check
+        rm -f "$tmp/bin/git"
+        wb_refused secret-scan 'the commits of the range cannot be read'
+    }
+    wb_unread
+    wb_row "WB commits that git cannot list are refused"
     wb_without() {
         wb_new && echo work >> scripts/sample/code && commit change || return 1
         wb_run check --title-file "$title" --body-file "$body"
@@ -2130,7 +2195,351 @@ commit "h1 restore"
 
     cp "$tmp/doccmd.saved" "$doccmd"
     exit "$wbad"
+    fi
+
+    listed=scripts/trustlisted/a.sh far=scripts/sample/test-remote.sh near=scripts/sample/test-mapped.sh
+    pg=$wb/own/himmel
+    mkdir -p "$pg/scripts/ci" "$wb/ssh"
+    cp -R "$root/scripts/"{cr,guardrails,lib,lanes,handover,hooks,judge-dir.sh,chokepoints.json} "$pg/scripts/"
+    cp -R "$HIMMEL_REPO/." "$pg/"
+    : > "$pg/scripts/ci/suite-reasons.tsv"
+    cat > "$pg/scripts/cr/pr-check-offbox.sh" <<'PLACE'
+case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; esac; shift; done
+echo "sent $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
+[ -z "${PG_RC:-}" ] || exit "$PG_RC"
+mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log"
+cut -f 2 "$jobs" | while read -r s; do printf '%s\t%b\n' "$s" "${PG_ANSWER:-pass\t0\t1\t-}"; done > "$to/verdicts"
+PLACE
+    printf '%s\n' '#!/usr/bin/env bash' 'set -- ${!#}' 'exec git "${1#git-}" "$WB_ORIGIN"' > "$wb/ssh/ssh"
+    chmod +x "$wb/ssh/ssh"
+    export WB_ORIGIN=$wb/origin PATH="$wb/ssh:$PATH" HIMMEL_REPO=$pg
+    tool=$pg/scripts/cr/pr-check-prepublish.sh
+    git init -q "$pg"
+    git -C "$pg" remote add origin git@github.com:acme/himmel.git
+    git remote set-url origin git@github.com:acme/himmel.git
+    git checkout -q -f main
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != --root ] || shift 2' \
+        'for s in "$@"; do case " ${GH_LEAVES:-} " in *" $s "*) echo "$s: not run in CI (fixture)" ;; *) echo "$s: runs in PR CI (cap 60s)" ;; esac; done' > scripts/handover/suite-coverage.sh
+    printf 'skip\t%s\t%s\n' scripts/handover/test-hop.sh fixture scripts/cr/test-hermes-critic.sh fixture \
+        scripts/test-luna-upgrade-vm.sh 'skipped off-Linux only (fixture)' > scripts/ci/suite-reasons.tsv
+    echo 'exit 9' > scripts/handover/test-hop.sh
+    commit coverage
+    git push -q origin main 2> /dev/null
+    # shellcheck source=scripts/lib/signed-yes-fixture.sh
+    . "$root/scripts/lib/signed-yes-fixture.sh"
+    sy_setup "$pg" "$wb/repo" "$HOME" || exit 1
+    trap sy_gone EXIT
+    export "${SY_ENV[@]}" PATH="$SY/bin:$PATH"
+    wb_new
+    sy_author || echo "FAIL - PG set-up: no author record"
+
+    pg_change() {
+        local label=$1 f
+        shift
+        wb_new || return 1
+        for f in "$listed" scripts/sample/code "$@"; do echo "echo $label" >> "$f" || return 1; done
+        commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
+    }
+    pg_ok() { wb_check; wb_certified && grep -Eq '^step suites github [0-9]+$' "$wcert" && ! grep -Eq '^(ran|record|replay|doccmd) ' "$LOG"; }
+    pg_no() { wb_check; wb_refused tests-github "$listed" && [[ "$out" == *"$1"* ]] && ! grep -Eq '^(ran|sent|record|replay|doccmd) ' "$LOG"; }
+    pg_verify() { wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"; }
+    pg_verified() { pg_verify; [ "$rc" = 0 ]; }
+    pg_unverified() { pg_verify; [ "$rc" != 0 ] && [[ "$out" == *"$1"* ]]; }
+
+    if [ "$part" = b ]; then
+    rm -f "$LOG.listed"; pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && [ ! -e "$LOG.listed" ] && pg_verified
+    wb_row "PG1 a protected file with a judge's signed yes for this branch and head is left to GitHub without a list made beside the check, and verify accepts it"
+    pg_change pg2 && sy_yes pg2 "$head" topic 7 && OPEN_PR=7 pg_ok && OPEN_PR=7 pg_verified
+    wb_row "PG2 the same with an open pull request that the yes names"
+    pg_change pg3 && pg_no "no judge's signed GO names this version"
+    wb_row "PG3 no yes: refused"
+    pg_change pg4 && sy_yes pg4 "$head" topic - && echo later >> scripts/sample/code && commit later && head=$(git rev-parse HEAD) && pg_no "no judge's signed GO names this version"
+    wb_row "PG4 a yes for the commit before: refused"
+    pg_change pg4b && sy_yes pg4b "$head" topic 7 && echo later >> scripts/sample/code && commit later && head=$(git rev-parse HEAD) &&
+        SY_NAME=second sy_sign pg4b GO "$head" topic 7 && OPEN_PR=7 pg_no "does not say in its header"
+    wb_row "PG4 a yes for the commit before beside a plain GO for this one: refused"
+    pg_change pg5 && sy_yes pg5 "$head" topic - && file=$(sy_file pg5) && awk '{sub(/^read the diff/, "read a diff")} 1' "$file" > "$wb/edited" && cp "$wb/edited" "$file" && pg_no "carries no valid signature"
+    wb_row "PG5 a broken signature: refused"
+    pg_change pg6 && sy_sign pg6 GO "$head" topic - && pg_no "does not say in its header"
+    wb_row "PG6 a GO without the line: refused"
+    pg_change pg6b && sy_sign pg6b GO "$head" topic - && sy_forge pg6b pg6b '1; /^route_id: / {print "tests-by-github: no"}' && pg_no "does not say in its header"
+    wb_row "PG6 a line that says no: refused"
+    pg_change pg7 && sy_yes pg7 "$head" other - && pg_no "is not for branch topic"
+    wb_row "PG7 a yes for another branch: refused"
+    pg_change pg7b && sy_yes pg7b "$head" topic 8 && OPEN_PR=7 pg_no "does not name pull request 7"
+    wb_row "PG7 a yes for another pull request: refused"
+    pg_change pg7c && sy_yes pg7c "$head" topic - && OPEN_PR=7 pg_no "does not name pull request 7"
+    wb_row "PG7 a yes for the branch while a pull request is open: refused"
+    for q in dsk1 go-pr-7 lane-pr7; do
+        pg_change "pg8$q" && sy_yes pg8 "$head" topic - && sy_forge pg8 "$q" 1 && pg_no "no judge's signed GO names this version"
+        wb_row "PG8 a record of $q: refused"
+        sy_drop "$q"
+    done
+    for line in 'lane-rubric: R1-R4' 'delta: no-op'; do
+        pg_change "pg8${line%%:*}" && sy_yes pg8 "$head" topic - && sy_forge pg8 "pg8${line%%:*}" "1; /^route_id: / {print \"$line\"}" && pg_no "is no judge's own GO"
+        wb_row "PG8 a record with $line: refused"
+    done
+    pg_change pg8p && sy_yes pg8 "$head" topic - && sy_forge pg8 pg8p '1; END {print "delta-scope: test-only"}' && pg_no "judges only a part"
+    wb_row "PG8 a judgement of only a part: refused"
+    pg_change pg8l && sy_yes pg8 "$head" topic - && sy_forge pg8 pg8l '1; /^read the diff/ {print "delta-scope: test-only"; for (i = 0; i < 4000; i++) print "a line of evidence behind the mark, one of four thousand such lines"}' &&
+        [ "$(wc -c < "$(sy_file pg8l)")" -gt 262144 ] && pg_no "judges only a part"
+    wb_row "PG8 a judgement of only a part, the mark far ahead of the record's end: refused"
+    pg_change pg8b && SY_BASE=feat/lower sy_yes pg8b "$head" topic - && grep -Fxq 'base: feat/lower' "$(sy_file pg8b)" && pg_no "read against another base than main"
+    wb_row "PG8 a yes for the upper part of a stacked branch: refused"
+    pg_change pg8m && SY_BASE=main sy_yes pg8m "$head" topic - && pg_ok
+    wb_row "PG8 a yes that names main as its base is taken"
+    pg_change pg9 && sy_yes pg9 "$head" topic - && sy_sign pg9n NO-GO "$head" topic - && pg_no "says NO to this version"
+    wb_row "PG9 a yes and another judge's NO, no pull request: refused"
+    pg_change pg9b && sy_yes pg9b "$head" topic 7 && sy_sign pg9c NO-GO "$head" topic 7 && OPEN_PR=7 pg_no "a judge's NO is not ruled out"
+    wb_row "PG9 a yes and another judge's NO, with a pull request: refused"
+    pg_change pg10 && sy_yes pg10 "$head" topic - && NO_ANSWER=1 pg_no "GitHub does not say which pull request is open"
+    wb_row "PG10 no answer about the open pull request: refused"
+    OPEN_PR=$'7\n8' pg_no "GitHub does not name one open pull request"
+    wb_row "PG10 two open pull requests: refused"
+    rm -f "$SY/cache/launch-logs/"*.log && pg_no "launch binding"
+    wb_row "PG10 a judge without a logged launch: refused"
+    pg_hand() {
+        mkdir -p "${wcert%/*}" && sed -e "s/^head .*/head $head/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/good" > "$wcert" &&
+            printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$head" >> .git/cr-critic-scores.jsonl
+    }
+    pg_change pg11 && pg_hand && pg_unverified "no judge's signed GO names this version"
+    wb_row "PG11 a certificate written by hand without a yes: verify refuses"
+    pg_change pg11b && sy_yes pg11b "$head" topic - && pg_ok && sy_drop pg11b && pg_unverified "no judge's signed GO names this version"
+    wb_row "PG11 the yes is taken away after the check: verify refuses"
+    pg_scan() { wb_check; wb_refused "$1" ''; }
+    pg_change pg12 && wb_key > docs/note && commit key && head=$(git rev-parse HEAD) && sy_yes pg12 "$head" topic - && pg_scan secret-scan
+    wb_row "PG12 a yes and a planted key: refused"
+    pg_change pg12b && wb_leak > docs/note && commit leak && head=$(git rev-parse HEAD) && sy_yes pg12b "$head" topic - && pg_scan leak-scan
+    wb_row "PG12 a yes and a leak finding: refused"
+    pg_change pg12c && sy_yes pg12c "$head" topic - && export REVIEW=14 && pg_scan review
+    wb_row "PG12 a yes and no review of this head: refused"
+    unset REVIEW
+    pg_change pg13 scripts/model/covered.sh && sy_yes pg13 "$head" topic - && { wb_check; wb_refused tests-github 'is covered by the model replay'; }
+    wb_row "PG13 a yes and a file of the model replay: refused"
+
+    export REMOTE=1 GH_LEAVES=$far
+    pg_change pg14 && sy_yes pg14 "$head" topic - && pg_ok && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" &&
+        grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && grep -Fxq "SUITE $far = PASS" "$LOG.verdicts" && grep -Fxq "SUITE $near = CI" "$LOG.verdicts" &&
+        pg_verified && pg_ok && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "ran boat $far" "$wcert"
+    wb_row "PG14 only the suite GitHub leaves out goes to a test machine, once, and the certificate says where"
+    pg_left() { wb_check; wb_refused suites "$1" && [[ "$out" == *"no pass from a test machine: ${2:-$far}"* ]] && ! grep -Eq '^(ran|record|replay|doccmd) ' "$LOG"; }
+    for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here' 'cut\t-\t1\t-'; do
+        pg_change "pg15${answer%%\\*}" && sy_yes pg15 "$head" topic - && PG_ANSWER=$answer pg_left "no pass from a test machine"
+        wb_row "PG15 the suite GitHub leaves out comes back ${answer%%\\*}: refused and named"
+    done
+    pg_change pg15e && sy_yes pg15 "$head" topic - && PG_RC=75 pg_left "no result from a test machine"
+    wb_row "PG15 no answer from a test machine: refused and named"
+    pg_change pg15f && sy_yes pg15 "$head" topic - && PG_RC=4 pg_left "may not leave this computer"
+    wb_row "PG15 a fenced path: refused and named, nothing runs here"
+    pg_change pg15g && sy_yes pg15 "$head" topic - && FAST=pass GH_LEAVES=scripts/sample/test-fast.sh pg_left "fast class" scripts/sample/test-fast.sh && ! grep -q '^sent ' "$LOG"
+    wb_row "PG15 a suite of the fast class: refused and named"
+    pg_change pg16 && sy_yes pg16 "$head" topic - && PG_PLACE='' pg_left "no test machine is set" && ! grep -q '^sent ' "$LOG"
+    wb_row "PG16 the setting is off: refused and named"
+    unset REMOTE GH_LEAVES
+    pg_plain() {
+        wb_new && echo work >> scripts/sample/code && commit plain && wb_check && wb_certified || return 1
+        sed -i.kept 's/^ran github /ran boat /' "$wcert" && rm -f "$wcert.kept" && pg_unverified "$near has no pass from boat"
+    }
+    pg_plain
+    wb_row "PG17 no protected file and a hand-written ran boat: verify refuses"
+    pg_change pg18 && sy_sign pg18 GO "$head" topic - && sy_forge pg18 pg18 '1; END {print "tests-by-github: yes"}' && pg_no "does not say in its header"
+    wb_row "PG18 a GO that only quotes the line in its text: refused"
+    pg_change pg19 && sy_yes pg19 "$head" topic - &&
+        sy_forge pg19 pg19 '/^provider: / {next} /^writer-session: / {print "writer-session: 01234567-89ab-cdef-0123-456789abcdef"; next} /^route_id: / {print "route_id: none"; next} 1' && pg_no "carries no route number"
+    wb_row "PG19 a GO of a plain Claude session without a route number: refused"
+    pg_change pg20 && sy_yes pg20 "$head" topic - && pg_hand && GH_LEAVES=$near pg_unverified "GitHub leaves out $near"
+    wb_row "PG20 a yes and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
+    fi
+
+    hop=scripts/handover/test-hop.sh critic=scripts/cr/test-hermes-critic.sh cadence=scripts/luna/test-pipeline-cadence.sh upgrade=scripts/test-luna-upgrade-vm.sh
+    plain_body=$body
+    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade"; } > "$wb/body"
+    body=$wb/body
+    rs_change() {
+        local label=$1 f
+        shift
+        wb_new || return 1
+        for f in scripts/sample/code "$@"; do echo "echo $label" >> "$f" || return 1; done
+        commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
+    }
+    rs_yes() {
+        local qid=$1 version=$2 lines='print "tests-by-github: yes"' s
+        shift 2
+        for s in "$@"; do lines="$lines; print \"suite-skip: $s\""; done
+        sy_sign "$qid" GO "$version" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$lines}"
+    }
+    rs_still() { ! grep -Eq '^(ran|sent|record|replay|doccmd) ' "$LOG"; }
+    rs_ok() {
+        wb_check
+        wb_certified && grep -Fxq "ran skip $hop ruled skip, decision 2595, $1/judge" "$wcert" && grep -Fxq "ran github $near" "$wcert" &&
+            grep -Fxq "SUITE $hop = SKIP ruled chief decision 2595, $1/judge" "$LOG.verdicts" && rs_still
+    }
+    rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
+    if [ "$part" = b ]; then
+    export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
+
+    rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
+    wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"
+    rs_change rs2 "$listed" && rs_yes rs2 "$head" "$hop" && rs_ok rs2 && pg_verified
+    wb_row "RS2 the same with a protected file"
+    rs_change rs3 && rs_yes rs3 "$head" && rs_no "$hop" "does not say in its header: suite-skip: $hop"
+    wb_row "RS3 a GO without the line: refused and named"
+    rs_change rs3b && rs_yes rs3b "$head" "$hop" && echo later >> scripts/sample/code && commit later && head=$(git rev-parse HEAD) && rs_no "$hop" "no judge's signed GO names this version"
+    wb_row "RS3 the line for the commit before: refused and named"
+    rs_change rs3c && rs_yes rs3c "$head" && sy_forge rs3c rs3c "1; END {print \"suite-skip: $hop\"}" && rs_no "$hop" "does not say in its header: suite-skip: $hop"
+    wb_row "RS3 the line only in the text of the GO: refused and named"
+    rs_reason() { printf 'skip\t%s\tadded by the change\n' "$1" >> scripts/ci/suite-reasons.tsv && commit reason && head=$(git rev-parse HEAD); }
+    rs_change rs4 && rs_reason "$cadence" && rs_yes rs4 "$head" "$cadence" && PAR_LIST=$cadence GH_LEAVES=$cadence rs_no "$cadence" "not on main's skip list"
+    wb_row "RS4 only the change's own skip list holds the suite: refused and named"
+    rs_change rs4b && rs_yes rs4b "$head" "$upgrade" && PAR_LIST=$upgrade GH_LEAVES=$upgrade rs_no "$upgrade" "not on main's skip list"
+    wb_row "RS4 main skips the suite off Linux only: refused and named"
+    rs_change rs5 && rs_yes rs5 "$head" "$critic" && PAR_LIST=$critic GH_LEAVES=$critic rs_no "$critic" "no decision rules its skip"
+    wb_row "RS5 a suite main skips without a decision: refused and named"
+    rs_table() {
+        mkdir -p scripts/lib && { cat "$pg/scripts/lib/tests-github.sh" && printf "tests_github_rulings() { printf '%%s\\\\t2595\\\\n' %s; }\\n" "$critic"; } > scripts/lib/tests-github.sh &&
+            bash -n scripts/lib/tests-github.sh && commit table && head=$(git rev-parse HEAD)
+    }
+    rs_change rs5b && rs_table && rs_yes rs5b "$head" "$critic" && PAR_LIST=$critic GH_LEAVES=$critic rs_no "$critic" "no decision rules its skip"
+    wb_row "RS5 the change adds the decision itself: refused and named"
+    for f in "$hop" scripts/ci/suite-reasons.tsv scripts/ci/run-shell-tests.sh; do
+        rs_change "rs6 $f" "$f" && rs_yes rs6 "$head" "$hop" && rs_no "$hop" "the change touches $f"
+        wb_row "RS6 the change touches $f: refused and named"
+    done
+    rs_change rs6r && git mv "$hop" scripts/handover/test-hopped.sh && commit rename && head=$(git rev-parse HEAD) && rs_yes rs6 "$head" "$hop" && rs_no "$hop" "the change touches $hop"
+    wb_row "RS6 the change renames the suite away: refused and named"
+    rs_change rs7 && rs_yes rs7 "$head" "$hop" && { body=$plain_body wb_check; wb_refused suites "Ruled skip: $hop"; } && rs_still
+    wb_row "RS7 the text does not say it: refused, and the missing line is printed"
+    rs_change rs8 && rs_yes rs8 "$head" "$hop" && sy_sign rs8n NO-GO "$head" topic - && rs_no "$hop" "says NO to this version"
+    wb_row "RS8 another judge's NO beside the GO: refused"
+    rs_change rs9 && pg_hand && sed -i.kept "s,^ran github $near\$,ran skip $near ruled skip\, decision 2595\, rs9/judge," "$wcert" && rm -f "$wcert.kept" &&
+        grep -q "^ran skip $near ruled skip, decision 2595, rs9/judge\$" "$wcert" && body=$plain_body pg_unverified "$near has no ruled skip: it is not on main's skip list"
+    wb_row "RS9 a ruled skip written into the certificate by hand: verify refuses"
+    rs_change rs9b && rs_yes rs9b "$head" "$hop" && rs_ok rs9b && sy_drop rs9b && pg_unverified "$hop"
+    wb_row "RS9 the GO is taken away after the check: verify refuses and names the suite"
+    rs_change rs9c && pg_hand && GH_LEAVES=$near body=$plain_body pg_unverified "GitHub leaves out $near"
+    wb_row "RS9 no protected file and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
+    for f in .git/cr-prepublish/topic.suites .git/cr-prepublish-google/topic; do
+        rs_change "rs10 $f" && rs_yes rs10 "$head" "$hop" && mkdir -p "${f%/*}" && printf '%s %s 1%s\n' "$head" "$hop" "$([ "$f" = .git/cr-prepublish/topic.suites ] || echo ' boat')" >> "$f" && rs_no "$hop" "it failed at this version"
+        wb_row "RS10 a failure of the suite at this version in $f: refused and named"
+    done
+    rs_change rs11 && rs_yes rs11a "$head" && rs_yes rs11b "$head" "$hop" && rs_ok rs11b && pg_verified
+    wb_row "RS11 two GOs, the first without the line: the second counts"
+    export REMOTE=1
+    rs_change rs12 && rs_yes rs12 "$head" "$hop" && GH_LEAVES="$hop $far" rs_no "$far" "no test machine is set" && [[ "$out" != *"no pass from a test machine: $hop"* ]]
+    wb_row "RS12 a ruled skip and a suite a machine can run, the setting off: refused, only the second is named"
+    rs_change rs12b && rs_yes rs12b "$head" "$hop" && GH_LEAVES="$hop $far" PG_PLACE=google wb_check && wb_certified && grep -Fxq "sent $far " "$LOG" &&
+        grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran skip $hop ruled skip, decision 2595, rs12b/judge" "$wcert" && GH_LEAVES="$hop $far" pg_verified
+    wb_row "RS12 the same with the setting on: only the second is sent"
+
+    unset PAR_LIST
+    export PG_PLACE=google GH_LEAVES=$far
+    rs_change rm1 && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" && grep -Fxq "ran boat $far" "$wcert" &&
+        grep -Fxq "ran github $near" "$wcert" && pg_verified && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ]
+    wb_row "RM1 no protected file: only the suite GitHub leaves out goes to a test machine, once, and verify accepts it"
+    for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here'; do
+        rs_change "rm2 ${answer%%\\*}" && PG_ANSWER=$answer pg_left "no pass from a test machine"
+        wb_row "RM2 no protected file, the suite comes back ${answer%%\\*}: refused and named"
+    done
+    rs_change rm2n && PG_RC=75 pg_left "no result from a test machine"
+    wb_row "RM2 no protected file, no answer from a test machine: refused and named"
+    rs_change rm2o && PG_PLACE='' pg_left "no test machine is set" && ! grep -q '^sent ' "$LOG"
+    wb_row "RM2 no protected file, the setting is off: refused and named"
+    re_awk() { printf '%s\n' '#!/usr/bin/env bash' "case \"\$*\" in *'$1'*) exit 2 ;; esac" "exec '$(type -P awk)' \"\$@\"" > "$tmp/bin/awk.new" && chmod +x "$tmp/bin/awk.new" && mv "$tmp/bin/awk.new" "$tmp/bin/awk"; }
+    rs_change re1 && re_awk LOCAL-FAST && { wb_check; rm -f "$tmp/bin/awk"; wb_refused suites "cannot be read"; }
+    wb_row "RE1 the fast class cannot be read: refused and said"
+    rm -f "$tmp/bin/awk"
+    unset GH_LEAVES
+    rs_change re1b && wb_check && wb_certified && re_awk quarantine && { pg_verify; rm -f "$tmp/bin/awk"; [ "$rc" != 0 ] && [[ "$out" == *"cannot be read"* ]]; }
+    wb_row "RE1 main's suite tiers cannot be read: verify refuses and says so"
+    rm -f "$tmp/bin/awk"
+    rs_change rn1 && export NO_ANSWER=1 && body=$plain_body wb_check && wb_certified && body=$plain_body pg_verified
+    wb_row "RN1 GitHub leaves out nothing: certified as before, and no GO is looked for"
+    fi
+
+    unset GH_LEAVES NO_ANSWER PG_PLACE PAR_LIST
+    export REMOTE=1
+    lp_setup() {
+        local stand_ins=$root/scripts/cr/test-pr-check-offbox.sh f pool WORK=$wb/pools
+        mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
+        eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
+        eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
+        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
+            mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
+        done
+        build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
+            cp "$root/scripts/vm/google/google-pool.sh" "$pg/scripts/vm/google/google-pool.sh.real" || return 1
+        for pool in google/google boat/boat; do cp "$WORK/pool" "$pg/scripts/vm/$pool-pool.sh" && cp "$WORK/answer" "$pg/scripts/vm/$pool-pool.sh.answer" || return 1; done
+        swap "$pg/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
+        swap "$pg/scripts/cr/pr-check-offbox.sh" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$HOME/.himmel/config.json'
+        echo '70002 70003' > "$HOME/.himmel/state/never-boat"
+        printf 'skip\t%s\t%s\n' "$hop" fixture "$far" 'skipped off-Linux only (fixture)' >> "$pg/scripts/ci/suite-reasons.tsv"
+        git -C "$pg" add -A && git -C "$pg" -c user.name=t -c user.email=t@localhost commit -qm in-use && git -C "$pg" update-ref refs/remotes/origin/in-use HEAD
+    }
+    lp_change() {
+        local made_up=70001
+        rs_change "$@" && git commit -q --amend -m "fix: [HIMMEL-$made_up] $1" && head=$(git rev-parse HEAD) && : > "$HOME/stub/google.calls" && : > "$HOME/stub/boat.calls" && rm -f "$HOME/stub/"boat.{does,edit} "$HOME/stub/"*.status
+        rm -rf "$HOME/stub/sent"
+        lp_set '"PREPUBLISH_LEFT_OUT":"boat"'
+    }
+    lp_set() { echo "{\"policy\":{$1}}" > "$HOME/.himmel/config.json"; }
+    lp_sent() { [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && [ "$(cat "$HOME/stub/sent/jobs")" = "shell"$'\t'"$1" ] && lp_no_google; }
+    lp_no_google() { [ ! -s "$HOME/stub/google.calls" ] && [ ! -e "$HOME/stub/google.status" ]; }
+    lp_ok() { wb_check; wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && grep -Fxq "SUITE $far = PASS" "$LOG.verdicts" && rs_still; }
+    lp_no() { wb_check; wb_refused suites "no pass from a test machine: $far" && [[ "$out" == *"$1"* ]] && rs_still && lp_no_google; }
+    lp_setup
+    wb_row "LP the real client is set up beside stand-ins for the two pools"
+    export GH_LEAVES=$far
+    lp_change lp1 && grep -q "^skip"$'\t'"$far"$'\t'"skipped off-Linux only" "$pg/scripts/ci/suite-reasons.tsv" && lp_ok && pg_verified
+    wb_row "LP1 the setting on, no protected file: only the suite GitHub leaves out goes to Boat, and verify accepts the certificate"
+    wb_check && wb_certified && lp_sent "$far" && pg_verified
+    wb_row "LP5 a second check at the same version sends nothing"
+    lp_change lp1b "$listed" && sy_yes lp1b "$head" topic - && lp_ok && pg_verified
+    wb_row "LP1 the same with a protected file and a judge's yes"
+    lp_change lp1c && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' && lp_ok
+    wb_row "LP1 with the setting for the whole last check beside it, the left-out suite still goes only to Boat"
+    lp_change lp2 && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; echo "expected 3 got 4"; }' > "$HOME/stub/boat.edit" && lp_no "expected 3 got 4"
+    wb_row "LP2 the suite is red at Boat: refused, named, and its lines are shown"
+    lp_change lp2s && printf '%s\n' 'line_of() { echo "[SKIP] $1 — no tool"; }' 'manifest() { suites | sed "s/^/skip /"; }' > "$HOME/stub/boat.edit" && lp_no "it was skipped there: no tool"
+    wb_row "LP2 the suite is skipped at Boat: refused and named"
+    lp_change lp2r && printf '%s\n' 'line_of() { echo "[SKIP] $1 — skipped off-Linux only (fixture)"; }' 'manifest() { suites | sed "s/^/skip /"; }' > "$HOME/stub/boat.edit" && lp_no "SUITE $far = SKIP skipped off-Linux only (fixture)"
+    wb_row "LP2 the suite is skipped at Boat for the reason on main's skip list: no pass either, refused and named"
+    lp_change lp2c && printf '%s\n' cut=true 'line_of() { :; }' 'manifest() { suites | sed "s/^/unrun /"; }' > "$HOME/stub/boat.edit" && lp_no "not finished at boat: $far"
+    wb_row "LP2 the suite is cut off at Boat: refused and named"
+    lp_change lp2n && echo '0 125 no machine is left' > "$HOME/stub/boat.does" && lp_no "no result from a test machine (boat: no machine is left)"
+    wb_row "LP2 no answer from Boat: refused and named, and Google is not asked"
+    lp_change lp2b && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" && { wb_check; [ "$rc" = 75 ] && [ ! -e "$wcert" ] && [[ "$out" == *"no free machine"* ]] && rs_still && lp_no_google; }
+    wb_row "LP2 Boat is only busy: exit 75, no certificate"
+    lp_change lp2o && lp_set '' && lp_no "no test machine is set" && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "LP2 the setting is off: refused and named, and Boat is not asked"
+    lp_change lp2h && { GH_LEAVES=$hop PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
+    wb_row "LP2 the suite is on main's skip list, so no machine runs it: refused and named, and Boat is not asked"
+    lp_change lp4 && rs_yes lp4 "$head" "$hop" && GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check && wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" &&
+        grep -Fxq "ran skip $hop ruled skip, decision 2595, lp4/judge" "$wcert"
+    wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
+    lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
+    wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
+    lp_late() {
+        local to
+        lp_change "$1" && rs_yes "$1" "$head" "$hop" && to=$(sy_file "$1") && to=${to%/*} && [ -d "$to" ] && mv "$to" "$wb/late" || return 1
+        printf '%s\n' "mv '$wb/late' '$to'" > "$HOME/stub/boat.edit"
+    }
+    export GH_LEAVES="$hop $far" PAR_LIST=$hop
+    lp_late lp6 && { body=$plain_body wb_check; [ ! -e "$wb/late" ] && wb_refused suites "lacks this line: Ruled skip: $hop"; } && rs_still
+    wb_row "LP6 a judge signs a ruled skip while Boat works, and the text does not name it: refused, and the missing line is printed"
+    lp_late lp6b && wb_check && [ ! -e "$wb/late" ] && wb_certified && grep -Fxq "ran skip $hop ruled skip, decision 2595, lp6b/judge" "$wcert"
+    wb_row "LP6 the same with the line in the text: certified as a ruled skip"
+    unset REMOTE GH_LEAVES PAR_LIST
+    lp_plain() {
+        rm -f "$wcert" "$wcert.suites" && : > "$LOG"
+        wb_run check --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && grep -Fxq "ran $near" "$LOG" && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
+    }
+    lp_change lp3 && lp_plain && cp "$wcert" "$wb/with" && lp_set '' && lp_plain && cmp -s "$wb/with" "$wcert"
+    wb_row "LP3 a check without the option runs the suites here, with the setting as without it"
+    exit "$wbad"
 ) || fail "WB rows"
+[ "$part" = a ] || exit 0
 
 run 3 active
 has inactive

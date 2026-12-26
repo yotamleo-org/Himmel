@@ -66,7 +66,8 @@ EOF
 chmod +x "$W/bin/systemd-run"
 export PATH="$W/bin:$PATH" SDRUN_LOG="$W/sdrun.log"
 : > "$W/doc"
-run() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+run_n=0
+run() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 
 bash "$SCRIPT" >/dev/null 2>&1; check "1 no args rc" "$?" 2
 bash "$SCRIPT" --doc "$W/doc" "$W/msg" >/dev/null 2>&1; check "1 no fleet rc" "$?" 2
@@ -458,6 +459,32 @@ run "WRAPPED N999"
 contains "14 a label that is only a prefix of the closed one still escalates" "$out" "ESCALATE not-in-manifest N999"
 : > "$W/doc"
 
+cat > "$W/station-delay" <<'EOF'
+#!/usr/bin/env bash
+: > "$LE_DELAY_STARTED"
+i=0
+while [ "$i" -lt 100 ] && [ ! -f "$LE_DELAY_GO" ]; do sleep 0.05; i=$((i + 1)); done
+echo "station $*" >> "$LE_CALLS"
+: > "$LE_DELAY_DONE"
+EOF
+chmod +x "$W/station-delay"
+export LE_DELAY_STARTED="$W/delay.started" LE_DELAY_GO="$W/delay.go" LE_DELAY_DONE="$W/delay.done"
+rm -f "$LE_DELAY_STARTED" "$LE_DELAY_GO" "$LE_DELAY_DONE"
+LE_STATION="$W/station-delay" LE_LIST="$W/list13" run "MERGED #2566 N3001"
+prior_calls="$LE_CALLS"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_STARTED" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub started" "$([ -f "$LE_DELAY_STARTED" ] && echo yes || echo no)" "yes"
+printf '%s\n' '- 10:00 MERGED #2566 → abcdef01 (N9999, '"$KP"'-9 Done). N9999 WRAPPED, window closed.' > "$W/doc"
+run "WRAPPED N9999"
+check "14b delayed station stub still pending when next case finishes" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "no"
+: > "$LE_DELAY_GO"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_DONE" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub finished after release" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "yes"
+contains "14b delayed station write landed in prior case log" "$(cat "$prior_calls")" "station "
+check "14b delayed station write from prior case does not leak into next call log" "$(cat "$LE_CALLS")" ""
+unset LE_DELAY_STARTED LE_DELAY_GO LE_DELAY_DONE
+: > "$W/doc"
+
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0
 wait_for_autogo_call() { local i=0; while [ ! -s "$LE_CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; calls="$(cat "$LE_CALLS")"; }
 pause_then_read_calls() { sleep 1; calls="$(cat "$LE_CALLS")"; }
@@ -565,7 +592,7 @@ mkser() {
     python3 -I "$HERE/series-ledger.py" pass --ledger "$1/series/s16.json" --from "$SA" --to "$SW" >/dev/null 2>&1
     printf '{"schema":1,"workers":[%s]}\n' "$2" > "$1/fleet.json"
 }
-runf() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+runf() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 ROW8="{\"doc\":\"$SA\",\"label\":\"N8\"}"; ROW9="{\"doc\":\"$SW\",\"label\":\"N9\"}"
 mkser "$W/s-ok" "$ROW8,$ROW9"
 printf '# chief\n\n## Results\n' > "$W/doc"
@@ -995,7 +1022,7 @@ doc21() {
     { printf '# worker\n\n> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n' "$flag"; printf '%s\n' "$@"; } > "$w21"
 }
 mkdir -p "$D21/mirror"
-run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+run21() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
 owed21() {
     if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
 }

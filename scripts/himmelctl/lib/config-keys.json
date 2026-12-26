@@ -20,6 +20,7 @@
     { "name": "TICKET_ID_EXEMPT_AUTHORS", "class": "config", "explanation": "Authors exempt from the ticket-ID check.", "effect": "Listed authors may commit without a ticket ID." },
     { "name": "TRACKER", "class": "config", "explanation": "Ticket tracker: jira, local or none.", "effect": "Chooses ticket lookup and commit-message rules." },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
+    { "name": "HIMMEL_STATUS_OPERATOR_VIEW", "class": "config", "explanation": "Operator view of the Status page: on or off (default off).", "effect": "Marks this install as the operator's own, for the Status page view; not set means off." },
     { "name": "JIRA_EMAIL", "class": "config", "explanation": "Atlassian account email paired with your Jira token.", "effect": "Jira requests authenticate as this account; the token stays in the secret store." },
     { "name": "JIRA_PROJECTS", "class": "config", "explanation": "Jira projects this installation works with.", "effect": "Scopes multi-project Jira operations, and names the projects whose keys brief-lint reads from a brief title." },
     { "name": "JIRA_PROJECT_KEY", "class": "config", "explanation": "Default Jira project prefix, such as ABC.", "effect": "Selects the default project for Jira commands." },
@@ -99,6 +100,7 @@
     { "path": "luna.vaultPath", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the luna vault." },
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
+    { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
     { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }
   ]
 }

@@ -516,6 +516,19 @@ describe('release bucket-check verdict', () => {
     expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 the declared current v1\.1\.9 \(.*R1\/release\.json\) differs from the versions-file current v1\.1\.10$/);
   });
 
+  it('of two declarations in one second the later one names the current version, and one without a time is the oldest, and an unreadable time is refused', async () => {
+    world([{ key: 'BKT-1', fixVersions: ['v1.1.9'] }]);
+    const file = (r: string) => join(root, 'release', r, 'release.json');
+    writeFileSync(file('R1'), JSON.stringify({ ...JSON.parse(readFileSync(file('R1'), 'utf8')), ts: '2026-11-02T00:00:05.300Z' }));
+    mkdirSync(join(root, 'release', 'R9'), { recursive: true });
+    for (const ts of ['2026-11-02T00:00:05Z', undefined]) {
+      writeFileSync(file('R9'), JSON.stringify({ release: 'R9', project: 'BKT', versions: ['v1.1.8'], current: 'v1.1.8', ts }));
+      expect(await check(['BKT-1'])).toEqual(['IN BKT-1 current=v1.1.9 via=mirror']);
+    }
+    writeFileSync(file('R9'), JSON.stringify({ release: 'R9', project: 'BKT', versions: ['v1.1.8'], current: 'v1.1.8', ts: 'not a time' }));
+    expect(await check(['BKT-1'])).toEqual([`FAILED BKT-1 ${file('R9')} has a time that cannot be read, so the declared current cannot be read`]);
+  });
+
   it('row 0, a failed live read: FAILED by name', async () => {
     world([{ key: 'BKT-1', fixVersions: ['v1.1.10'] }]);
     expect(await check(['BKT-1'], stub('fail'))).toEqual(['FAILED BKT-1 the live read of BKT-1 failed: HTTP 503']);
