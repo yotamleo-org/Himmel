@@ -4619,6 +4619,8 @@ pair_merge_main
 pair_merge_has "CM1 a met pair still counts on the merge gate after a clean merge of main" "NOTE: k=2 met (google,openai)"
 pair_clears "CM1 a met pair still clears after a clean merge of main" "pair=met:google,openai"
 pair_merge_has "CM1 the merge gate still counts the pair from the carry row" "NOTE: k=2 met (google,openai)"
+printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok","responding_model":"gpt-6.2-sol"}\n' "$sha" >> "$tmp/.git/cr-critic-scores.jsonl"
+pair_merge_has "CM6 a fresh review after the carry row ends the carry" "HOLD: k=2 pair not met"
 rm -rf "$tmp"
 
 pair_reviewed CM2
