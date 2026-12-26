@@ -71,6 +71,7 @@ case "$verb:$mode" in
     *) [ -n "$mode" ] && [ -n "$jobs" ] && [ -f "$list" ] && [ -n "$out" ] || die "run needs --mode, --base, --head, --list, --jobs and --out" ;;
 esac
 [ "$mode" != batch ] || enabled || exit 3
+[ "$mode:$order" != all:boat ] || [ "$(left_out)" = boat ] || { echo "pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off" >&2; exit 3; }
 [ "$mode" = judge ] || [[ "$base $head" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || die "--base and --head take full commit ids"
 case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
 . "$HIMMEL_REPO/scripts/lib/git-clean.sh" || exit 2

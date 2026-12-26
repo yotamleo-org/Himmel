@@ -2519,6 +2519,10 @@ PLACE
     wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
     lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
     wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
+    lp_change lp4c && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
+        { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; [ "$rc" = 1 ] && [[ "$out" != *"FAIL suites: no free machine"* ]]; } && wb_refused suites "no pass from a test machine: $hop" &&
+        [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && lp_no_google
+    wb_row "LP4 Boat is only busy, and beside it a suite no machine runs without a judge's line: exit 1, not 75"
     lp_late() {
         local to
         lp_change "$1" && rs_yes "$1" "$head" "$hop" && to=$(sy_file "$1") && to=${to%/*} && [ -d "$to" ] && mv "$to" "$wb/late" || return 1
@@ -2529,6 +2533,10 @@ PLACE
     wb_row "LP6 a judge signs a ruled skip while Boat works, and the text does not name it: refused, and the missing line is printed"
     lp_late lp6b && wb_check && [ ! -e "$wb/late" ] && wb_certified && grep -Fxq "ran skip $hop ruled skip, decision 2595, lp6b/judge" "$wcert"
     wb_row "LP6 the same with the line in the text: certified as a ruled skip"
+    lp_late lp6c && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" && mv "$HOME/stub/boat.edit" "$HOME/stub/never-boat" && echo 'echo 70002' >> "$HOME/stub/never-boat" &&
+        { body=$plain_body wb_check; [ "$rc" = 1 ] && [ ! -e "$wb/late" ] && wb_refused suites "lacks this line: Ruled skip: $hop"; } && rs_still
+    wb_row "LP6 the line is missing in the text and Boat is only busy: exit 1, not 75"
+    rm -f "$HOME/stub/never-boat"
     unset REMOTE GH_LEAVES PAR_LIST
     lp_plain() {
         rm -f "$wcert" "$wcert.suites" && : > "$LOG"

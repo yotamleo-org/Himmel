@@ -1592,7 +1592,7 @@ rw_refused "a part of a ruled suite's name" "no decision rules a skip of test-ho
 rw_refused "the same suite twice" "names a suite twice: $rw_hop" --tests-by-github --suite-skip "$rw_hop" --suite-skip "$rw_hop"
 rw_refused "the option without --tests-by-github" "--suite-skip goes with --tests-by-github only" --suite-skip "$rw_hop"
 rw_refused "a second suite without its line" "--suite-skip $rw_arm needs a line in the evidence" --tests-by-github --suite-skip "$rw_hop" --suite-skip "$rw_arm"
-for rw in "" "ran at $SHA_A on boat" "not run at this version, owed before the merge:"; do
+for rw in "" "ran at $SHA_A on boat, red, log 0123abcd" "ran at $SHA_A on boat, 2 green and 1 red, log 0123abcd" "ran at $SHA_A on boat" "not run at this version, owed before the merge:"; do
     rw_note "$rw_hop" "$rw" > "$evd/rw2.md"
     rw_refused "a line that says only '$rw'" "--suite-skip $rw_hop needs a line in the evidence" --tests-by-github --suite-skip "$rw_hop"
 done

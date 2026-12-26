@@ -164,7 +164,7 @@ end_all() {
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         if no_process && left=$(timed_jobs) && [ -z "$left" ]; then
             clear=$((clear + 1))
-            [ -n "$found" ] && [ "$clear" = 1 ] || return 0
+            [ "$clear" = 1 ] || return 0
         else
             found+=${left:-}
             clear=0

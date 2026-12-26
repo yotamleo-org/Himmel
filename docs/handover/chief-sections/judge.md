@@ -55,7 +55,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
     rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
-  <machine>, <result>, log <sum>` or `note: suite-skip <test>: not run at this version, owed
+  <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh

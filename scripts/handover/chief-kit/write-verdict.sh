@@ -683,9 +683,9 @@ if [ -n "$SKIPS" ]; then
         fi
         if ! awk -v note="note: suite-skip $suite: " 'index($0, note)==1 {
                 said = substr($0, length(note) + 1)
-                if (said ~ /^ran at [^ ]+ on [^,]+, [^,]+, log [^ ]/ || said ~ /^not run at this version, owed before the merge: *[^ ]/) hit = 1
+                if (said ~ /^ran at [^ ]+ on [^,]+, green, log [^ ]/ || said ~ /^not run at this version, owed before the merge: *[^ ]/) hit = 1
             } END {exit !hit}' "$EVIDENCE"; then
-            echo "write-verdict: --suite-skip $suite needs a line in the evidence: 'note: suite-skip $suite: ran at <version> on <machine>, <result>, log <sum>' or 'note: suite-skip $suite: not run at this version, owed before the merge: <what>'" >&2
+            echo "write-verdict: --suite-skip $suite needs a line in the evidence: 'note: suite-skip $suite: ran at <version> on <machine>, green, log <sum>' or 'note: suite-skip $suite: not run at this version, owed before the merge: <what>'" >&2
             exit 2
         fi
     done <<< "$SKIPS"

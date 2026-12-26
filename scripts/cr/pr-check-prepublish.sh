@@ -857,11 +857,12 @@ suites_left_out() {
             "$tmp/reasons" "$tmp/open" > "$tmp/local" || return 1
         away || bad=1
         [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
-        left_out_answers && ruled_in_text || return 1
+        if ! left_out_answers || ! ruled_in_text; then suite_deferred=0; return 1; fi
     fi
     while IFS=$'\t' read -r suite why; do
         echo "left out by GitHub, no pass from a test machine: $suite (no ruled skip: $why)"
         bad=1
+        grep -Fxq -- "$suite" "$tmp/local" || { suite_deferred=0 suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"; }
     done < "$tmp/open"
     return "$bad"
 }
