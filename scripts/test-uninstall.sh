@@ -1110,9 +1110,13 @@ LINK_DIR=$(mktemp -d "$(dirname "$TMP")/uninstall-link-outside-real-home.XXXXXX"
 LINK_DIR=$(cd -P -- "$LINK_DIR" && pwd) || exit 1
 CACHE_LINK="$LINK_DIR/himmel-cache"
 ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
-out=$(HIMMEL_UNINSTALL_TEST_REAL_HOME="$RH_REAL" \
-    TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
-    HIMMELCTL_CACHE_DIR="$CACHE_LINK" PATH="$HBIN" \
+ACCOUNT_BIN="$LINK_DIR/bin"
+mkdir -p "$ACCOUNT_BIN"
+printf '#!/usr/bin/env bash\n[ "$*" = -u ] && echo 4242\n' > "$ACCOUNT_BIN/id"
+printf '#!/usr/bin/env bash\n[ "$*" = "passwd 4242" ] && echo "fixture:x:4242:4242::%s:/bin/sh"\n' "$RH_REAL" > "$ACCOUNT_BIN/getent"
+chmod +x "$ACCOUNT_BIN/id" "$ACCOUNT_BIN/getent"
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$CACHE_LINK" PATH="$ACCOUNT_BIN:$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "dangling symlink cache path is removed: exits 0" 0 "$rc"
 assert_has "dangling symlink cache path is unlinked and reported" "removed symlink (link only): $CACHE_LINK" "$out"
