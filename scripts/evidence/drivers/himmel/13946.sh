@@ -202,17 +202,17 @@ command -p sleep 1
 out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/born" HIMMEL_TEST_FIXTURE=1 bash -c '
     . "$1/lib/himmel-tmp.sh" || exit 9
     himmel_tmp_ram() { return 1; }
-    sleep() { :; }
     root=$2
     command -p sleep 1
     "$(command -v -p sleep)" 60 >/dev/null 2>&1 &
     younger=$!
+    sleep() { :; }
     pgrep() { return 1; }
     for case in older younger; do
-        pid=$3
-        [ "$case" != younger ] || pid=$younger
+        who=$3
+        [ "$case" != younger ] || who=$younger
         d=$(himmel_tmp_mkdir run tree) || exit 9
-        find() { case "$1" in /proc/*) echo "find: \047/proc/$pid/cwd\047: Permission denied" >&2; return 1 ;; esac; command find "$@"; }
+        find() { case "$1" in /proc/*) echo "find: \047/proc/$who/cwd\047: Permission denied" >&2; return 1 ;; esac; command find "$@"; }
         own_tree_done "$d" 0 "$root" 2>/dev/null
         unset -f find
         if [ -e "$d" ]; then printf "%s:stays; " "$case"; else printf "%s:gone; " "$case"; fi
