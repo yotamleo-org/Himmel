@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/config-ui/public/health.js::q.set("tab", "trends");
 # not-shown: live browser navigation into /agui/#tab=trends (https://playwright.dev), covered by config-ui unit and e2e suites
+# tools: bun
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
