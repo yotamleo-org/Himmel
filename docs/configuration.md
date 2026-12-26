@@ -136,6 +136,10 @@ Himmel uses `gpt-6.3-astra` as its GPT model unless you pick another.
 
 An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`.
 
+### Codex spent limit
+
+The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `99`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `99`.
+
 ### Install answers
 
 The installer records your answers in
@@ -279,7 +283,7 @@ flowchart TD
     ROUTE -->|"plain text / voice / photo"| CHAT["chat session (voice → local whisper.cpp;<br/>files → attachments, ~20MB cap)"]
     ROUTE -->|"/arm · /mergepub · /restart<br/>and the other typed auto ops"| PRIV{{"privileged path:<br/>TELEGRAM_AUTO_ACTIONS enables the op<br/>+ sender is the global operator<br/>+ message not forwarded, not a caption"}}
     PRIV -->|refused| AUDIT["refused + audited"]
-    PRIV -->|"/arm ticket"| ARM["auto-action.sh → arm-resume.sh<br/>(schedules a session relaunch)"]
+    PRIV -->|"/arm ticket"| ARM["auto-action.sh → t3-send.sh<br/>(sends the handover to the chief thread)"]
     PRIV -->|"/mergepub pr sha12"| MPUB["merge-public-on-green.sh —<br/>SHA prefix-match, CI green, fresh re-verify,<br/>refuses if CLAUDECODE is set"]
     AUDIT ~~~ ARM
     SESS ~~~ CHAT
@@ -396,11 +400,11 @@ tries to close.
 | `security-reviewed` attestation (`Security reviewed: <token>` on non-docs diffs) | pre-push | auth-gated | same shapes: trailer / `[skip security-review]` / `SKIP_SECURITY_REVIEW=1`; docs-only diffs exempt |
 | `pr-mergeable-gate` | pre-push | HARD for a locally-proven merge conflict; warn-only otherwise | refuses only a locally-proven merge conflict; `SKIP_PR_MERGEABLE=1` |
 
-> Note on "first commit": CLAUDE.md's convention says attestation trailers
-> belong in the FIRST commit after genuinely testing/reviewing. The gates
+> Note on "best the first": CLAUDE.md puts attestation trailers in a commit of
+> the branch, best the first, after genuinely testing/reviewing. The gates
 > (`scripts/lib/attest-trailers.sh`) accept the trailer in **any non-merge
 > commit of the branch**; a merge-commit or PR-body trailer counts nowhere.
-> The first-commit rule is discipline (attest when you actually did the work),
+> "Best the first" is discipline (attest when you actually did the work),
 > not positional enforcement.
 
 ### 3.2 Session gates (Claude Code hooks)
@@ -462,7 +466,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `redirect-webfetch-walled-hosts` (project and *(plugin)*) | a WebFetch of a login-walled host (`x.com`, `instagram.com`, …); the deny names the fetch route | auth-gated | `HIMMEL_WEBFETCH_WALLED_OK=1` |
 | `block-worker-askuserquestion` / `guard-worker-wakeup` | AskUserQuestion / ScheduleWakeup in a chief-spawned worker (`HIMMEL_CONSOLE_LEG=1`) | auth-gated (the wakeup half is default OFF via `.policy.workflowGuards.worker_wakeup`) | unset `HIMMEL_CONSOLE_LEG` in the launching shell |
 | `guard-agent-model` | an `Agent` dispatch with a blocked model (Fable), a judge dispatch that overrides its frontmatter model, or a spec or plan critic or closure check sent as a judge on any model | auth-gated | an `ESCALATION: <reason>` line in the dispatch prompt |
-| `guard-identical-denied-retry` | a third byte-identical Bash command after two refusals of it in the session | workflow guard (fail-open) | none: change the command (`himmel-ops:stuck-playbook`) |
+| `guard-identical-denied-retry` | a third byte-identical Bash command after two refusals of it in the same folder in the session | workflow guard (fail-open) | none: change the command (`himmel-ops:stuck-playbook`) |
 | `guard-merge-compound` | `merge-on-green.sh` run in any shape but one bare command | workflow guard (fail-open) | none: run the bare line it prints |
 | `guard-pr-check-literal` | a command that names a gate-allowed `scripts/cr` or `scripts/handover` writer and could change what it runs (a write redirect, here-string, `tee`, a shadowed reader) | HARD | none: run the script as its own literal command |
 | `block-bank-lift-writes` | an agent write to `~/.himmel/state/usage-lift.json` | HARD | none: the operator's own command |
@@ -472,7 +476,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `allow-thread-resolve`, `approval-grant-check` | the audited review-thread resolve call; a call the operator granted over Telegram | not a veto — only ever emits *allow* | — |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
-| `stop-chief-telegram-reply` | Stop: a chief turn that took an operator line in a `WAKE telegram` block and sent no `chief-route.ts reply` or `send-file` after it (once per turn) | workflow nudge (fail-open) | answer through `chief-route.ts reply`, or stop again |
+| `stop-chief-telegram-reply` | Stop: a chief turn that took an operator line, in a `WAKE telegram` block or as a T3 delivery, and got no success line from `chief-route.ts reply`, `ack` or `send-file` after it (once per turn) | workflow nudge (fail-open) | answer through `chief-route.ts reply`, `chief-route.ts ack` (T3) or stop again |
 | `block-infra-destroy` *(plugin)* | one-step data destruction: `terraform`/`tofu`/`pulumi destroy`, `kubectl delete`, `helm uninstall`, cloud delete/terminate, SQL `DROP`/`TRUNCATE`/`DELETE FROM`, docker prune, … | auth-gated (fail-closed) | `INFRADESTROYOK=1` |
 | `block-worker-write-fence` *(plugin)* | a dispatched worker (`HIMMEL_WORKER=1`) naming the hook-integrity pin directory, or repointing `origin/<default branch>` | auth-gated | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` |
 | `block-lesson-enforcement-writes` *(plugin)* | in a lesson-loop worker (`HIMMEL_LESSON_LOOP=1`), a write to an enforcement path | HARD | none |
@@ -560,7 +564,8 @@ in `.env` or the launching shell):
 | `GHQ_PROBE_TIMEOUT` | `10` | seconds one quota probe may take; a timed-out probe pauses scans with a `GH-STALL` line |
 | `GHQ_GH_CMD` | `gh` | the gh the quota probes run (a test seam) |
 | `GHQ_REPO` | (the `origin` remote) | the `owner/name` a `blocked/` marker records |
-| `GO_DEADLINE` | `270` | seconds `scripts/handover/chief-kit/go.sh` may run in all before it is cut; `0` = no bound. A cut before the GO file is written exits 11 (no GO, a quota marker); a cut after it exits 0 and the GO stands |
+| `READY_CHECK_DEADLINE` | `450` | seconds `scripts/handover/chief-kit/ready-check.sh` may run in all before it is cut (exit 2, nothing judged); `0` = no bound. A GitHub read that reaches `GH_READ_TIMEOUT` ends the run at once with a `GH-STALL` line. The chief waiter gives its own read-only run `150`. `0` turns off the limit, not the stop at a timed-out read. In a run that the chief waiter relays, the time left in the relay is the limit when it is shorter |
+| `GO_DEADLINE` | `570` | seconds `scripts/handover/chief-kit/go.sh` may run in all before it is cut; `0` = no bound. A cut before the GO file is written exits 11 (no GO); a cut after it exits 0 and the GO stands. Only a refused or timed-out read leaves a quota marker, not the cut. In a run that the chief waiter relays, the time left in the relay is the limit when it is shorter |
 | `CR_DISPOSITION_GH_TIMEOUT` | `60` | seconds `cr-disposition.sh` waits for its head-branch read; a timeout exits 2 with a `GH-STALL` line and (on `check`) a quota marker; `0` = no bound |
 | `CHIEF_WAIT_READY_CI_TIMEOUT` | `30` | seconds the chief waiter's one CI read for a READY may take (`gh pr checks` on the read token through `gh-read.sh`); a timeout reads `ci=PENDING` |
 | `CHIEF_WAIT_PAUSED_REPROBE_SEC` | `300` | seconds the chief waiter waits before it probes a paused pool again (one the dispatcher answered with `# quota-pause` / `# gh-stall`, or one its outer timeout killed), so a stalled dispatcher cannot block every sample; it also bounds the age of the kept stale rows (`<inbox>.wait.ghpausedrows`) that may still wake |
@@ -640,6 +645,7 @@ not under an unprotected path below is protected.
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
+| `policy.FUNDED_MAX_PCT_CODEX` | yes | `scripts/lanes/funded-max-pct.mjs` | Used percent at which the Codex bank counts as spent, 1 to 100. |
 | `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
@@ -664,6 +670,7 @@ not under an unprotected path below is protected.
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
 | `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
+| `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
 
 ### 4.1 `.env` — the file-based config
@@ -1104,7 +1111,8 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_OWN_POLLER` / `HIMMEL_MCP_TELEGRAM` | OFF | shell | opt a Claude session into the vendored telegram plugin (poll-owner / send-only). Never run both the plugin poller and the bun bridge — one `getUpdates` consumer per token |
 | `TELEGRAM_CHAT_ID` / `TELEGRAM_GROUP_CHAT_ID` | unset | `.env` (bridged) | retired as send targets: no sender sends to `TELEGRAM_GROUP_CHAT_ID`, and the session hooks read it only as an off switch (set empty, they send nothing). Every line goes through `chief-route.ts reply --kind`, which picks the chat ([chats by group](internals/telegram-bridge.md#chats-by-group)) |
 | `telegram` section | unset (every escalation goes to the DM; monitor lines still go to the monitoring chat, and the old keys below can still route `errors` and `needs-you` lines) | `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | `default_chief` and `chats.<key>` with `id`, `state` (`reply` / `out`) or `profile` (`general`, `front-desk`, `chief-inbox`, `clip`). A reply or two-way chat also needs its access.json `groups` line (`"mode": "reply"` for a reply chat). Every key: [`docs/setup/telegram.example.json`](setup/telegram.example.json); behaviour: [chats by group](internals/telegram-bridge.md#chats-by-group), [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles). `bun scripts/telegram/routes.ts discover` prints the lines to paste |
-| `notice_chat_id` | `0` (the facts card goes to `operator_id`) | `/etc/himmel/afk-sudo.json`, root only (`sudoedit`) | the sudo asks group: root's notice bot sends the afk-sudo facts card there, and the broker takes an approval from it with the operator as sender. Keep only you and the sudo bot in it (the doctor has a sudo-chat check for it). The installer adds the key; re-install afk-sudo as root after an update |
+| `notice_chat_id` | `0` (the facts card goes to `operator_id`) | `/etc/himmel/afk-sudo.json`, root only (`sudoedit`) | the sudo asks group: root's notice bot sends the afk-sudo facts card there, and the broker takes an approval from it with the operator as sender. Keep only you, the sudo bot and this station's bridge bot in it (the doctor has a sudo-chat check for it; `bridge_bot_id` below lets the bridge bot through). The installer adds the key; re-install afk-sudo as root after an update |
+| `bridge_bot_id` | unset (the sudo-chat check FAILs on any third member) | `/etc/himmel/afk-sudo.json`, root only (`sudoedit`) | the bridge bot's numeric id, as a bare number (the digits before the `:` in its token). With it and a chat of three members or fewer, `afk-sudo notice-chat-members` asks Telegram (`getChatMember`) whether you, the sudo bot and that bot are each in the sudo chat, and the doctor accepts three members only when all three are and the count can be read again afterwards. Telegram guarantees that answer for other members only when the asking bot is an administrator. The installer does not add the key; add it by hand and re-install afk-sudo as root |
 | `TELEGRAM_ALERTS_CHAT_ID` / `TELEGRAM_STATUS_CHAT_ID` | unset (the operator's DM) | `himmel.conf.local`, then `himmel.conf` | old keys: they fill the `errors` and `needs-you` groups when the `telegram` section of `~/.himmel/config.json` leaves those unset ([chats by group](internals/telegram-bridge.md#chats-by-group)). A valid value is a negative group id that is not in access.json `groups`; anything else goes to the DM. Routing never reads them from the process environment or `.env` |
 
 **Session nudges & ambient context** (all warn-only, all default-OFF except
@@ -1124,7 +1132,6 @@ the statusline segment):
 |---|---|---|---|
 | `LUNA_VAULT_PATH` | `~/Documents/luna` | env (`~/.claude/settings.json` `env` block, or your shell profile) | which vault the luna tooling targets. `/end-session-wiki-setup` and `scripts/adopt.sh` persist it via `scripts/lib/wire-luna-vault.sh`. Exception: `/himmel-ops:himmel-update`'s luna-template step (`scripts/himmel-update.sh`) also reads it from `himmel.conf` (legacy: `.env`) — every other reader needs a live-env value |
 | `CLAUDE_END_SESSION_WIKI` | unset | env | `0` disables the SessionEnd vault capture hook |
-| `OBSIDIAN_API_KEY` | unset (on-disk fallback works) | `.env` | Obsidian REST plugin access |
 | `PERPLEXITY_API_KEY` | blank = feature off | `.env` | backs `/research`, `/research-deep` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
 | `XAI_API_KEY` | blank = feature off | `.env` | backs `/x-read`, `/x-pulse`, `/youtube` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
 | `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key; the hermes `alibaba-coding-plan` provider reads it after `ALIBABA_CODING_PLAN_API_KEY` ([hermes-runbook.md](hermes-runbook.md#provider-hermes-built-in)) |
@@ -1180,8 +1187,9 @@ opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
    scheduled relaunch and force a handover. The one default-on rung (it ships
    with the hooks); kill with `AUTO_ARM_DISABLE=1`.
-3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`, Telegram `/arm`) — a
-   scheduled task relaunches `claude` with a handover at a chosen time.
+3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`) — a
+   scheduled task relaunches `claude` with a handover at a chosen time. Telegram `/arm` schedules nothing: it sends the
+   handover to the registered T3 chief thread at once.
 4. **Armed auto-merge** (`ARMAUTOMERGE=1` + `merge-on-green.sh`) — merges a
    green, thread-resolved PR without a human click, on a private repo or on
    the one configured public origin under live-verified branch protection
