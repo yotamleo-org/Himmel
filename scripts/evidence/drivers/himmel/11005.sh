@@ -88,9 +88,10 @@ rc=0
 ) > "$w/pr.out" 2> "$w/pr.err" || rc=$?
 pr_out="$(cat "$w/pr.out")"
 pr_err="$(cat "$w/pr.err")"
-echo "stdout: $pr_out"
+scrub() { sed -e "s/$pr_head/HEAD/g" -e "s/${pr_head:0:12}/HEAD/g" -e "s~$w~SCRATCH~g"; }
+printf '%s\n' "stdout: $pr_out" | scrub
 echo "stderr:"
-printf '%s\n' "$pr_err"
+printf '%s\n' "$pr_err" | scrub
 [ "$rc" -eq 0 ] || fail "worker-pr-open.sh exited $rc"
 want="PR 7 https://github.com/owner/repo/pull/7 $pr_head"
 [ "$pr_out" = "$want" ] || fail "stdout changed: expected '$want', got '$pr_out'"
