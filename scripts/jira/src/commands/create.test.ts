@@ -861,6 +861,19 @@ describe('create --residual-of placement', () => {
     exit.mockRestore();
   });
 
+  it('RED 8729: a residual refused for no declared release names declaring a release and not --fix-version', async () => {
+    play({ frozen: true });
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit');
+    }) as never);
+    await expect(file(...HARD, '--gate', 'regression')).rejects.toThrow('exit');
+    expect(created()).toBeUndefined();
+    const msg = (console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0])).join('\n');
+    expect(msg).toMatch(/jira release operator declare/);
+    expect(msg).not.toMatch(/--fix-version/);
+    exit.mockRestore();
+  });
+
   it('row d: an escape files into the unfrozen current', async () => {
     play();
     await file('--fu-class', 'escape');
@@ -1124,6 +1137,14 @@ describe('create — unplaced follow-up', () => {
     expect(posted()).toBe(false);
   });
 
+  it('RED 8729: preflightIntake for a residual with no release declared names declaring a release and not --fix-version; a plain Task keeps --fix-version', async () => {
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
+    const { preflightIntake } = await import('./create.js');
+    expect(() => preflightIntake({ type: 'Task', proposal: true, residualOf: 'ACME-5' }, {}, 'a residual')).toThrow(/jira release operator declare/);
+    expect(() => preflightIntake({ type: 'Task', proposal: true, residualOf: 'ACME-5' }, {}, 'a residual')).not.toThrow(/--fix-version/);
+    expect(() => preflightIntake({ type: 'Task', proposal: true }, {}, 'a plain task')).toThrow(/or file with --fix-version/);
+  });
+
   it('8723 i: with a release declared, a follow-up with no version queues its INTAKE and exits clean', async () => {
     await file('--follow-up-of', 'ACME-5');
     expect(posted()).toBe(true);
@@ -1234,6 +1255,22 @@ describe('create — unplaced follow-up', () => {
       await file('--follow-up-of', 'ACME-5', '--remainder', '--labels', 'regression', ...extra);
       expect(queued()).toHaveLength(1);
       expect(queued()[0]!.evidence).toMatchObject({ follow_up_of: 'ACME-5', remainder: true });
+    });
+
+    it('RED 9005: a follow-up of a closed parent whose fixVersion is not the current unreleased version keeps parent_version in INTAKE evidence', async () => {
+      await freezeBase();
+      parentIs({ status: 'Done', done: true, versions: ['v1.1.2'], frozen: true });
+      await file('--follow-up-of', 'ACME-5', '--labels', 'regression');
+      expect(queued()).toHaveLength(1);
+      expect(queued()[0]!.evidence).toMatchObject({ follow_up_of: 'ACME-5', parent_status: 'Done', parent_version: 'v1.1.2' });
+    });
+
+    it('9005 control: a closed parent with no fixVersion records parent_version as null', async () => {
+      await freezeBase();
+      parentIs({ status: 'Done', done: true, versions: [], frozen: true });
+      await file('--follow-up-of', 'ACME-5', '--labels', 'regression');
+      expect(queued()).toHaveLength(1);
+      expect(queued()[0]!.evidence).toMatchObject({ follow_up_of: 'ACME-5', parent_status: 'Done', parent_version: null });
     });
 
     it('C3: a High Bug filed with --backlog and no words is still refused', async () => {
