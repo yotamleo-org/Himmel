@@ -13,7 +13,9 @@ cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
 case "$1 $2" in
-  "thread start") echo "thr-1" ;;
+  "thread start")
+      if [ -f "$STUB_DIR/no-start" ]; then echo "error: no server"; exit 3; fi
+      echo "thr-1" ;;
   "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
   "thread show")
       if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"; else cat "$STUB_DIR/show-before.json"; fi ;;
@@ -21,29 +23,52 @@ esac
 STUB
 chmod +x "$T/t3"
 printf 'hello wake\n' > "$T/msg"
-SHA="$(printf %s "hello wake" | sha256sum | cut -d' ' -f1)"
+SHA="$(sha256sum < "$T/msg" | cut -d' ' -f1)"
+: > "$T/empty"
+mkdir "$T/nosha"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/nosha/sha256sum"
+chmod +x "$T/nosha/sha256sum"
 export STUB_DIR="$T" T3_SEND_BIN="$T/t3" T3_RT_WAIT=0
 echo '{"thread":{"latestRunId":"run-1"},"messages":[{"role":"user","text":"probe"}]}' > "$T/show-before.json"
 
 run_case() {
-    local name="$1" after="$2" wantrc="$3" wantout="$4" out rc
+    local name="$1" after="$2" wantrc="$3" wantout="$4" msg="${5:-$T/msg}" out rc
     rm -f "$T/sent"
     echo "$after" > "$T/show-after.json"
     : > "$T/calls"
-    out="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+    out="$(bash "$RT" --send-real "touch $T/sent" "$msg" 2>/dev/null)"; rc=$?
     [ "$rc" = "$wantrc" ] && [ "${out#"$wantout"}" != "$out" ] && grep -qx 'thread settle thr-1' "$T/calls" && { ok "$name"; return; }
     bad "$name (rc=$rc out=$out calls=$(tr '\n' ';' < "$T/calls"))"
 }
 
 run_case "ok: the newest user message matches and a run started" \
-    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"probe"},{"role":"assistant","text":"x"},{"role":"user","text":"hello wake"}]}' \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"probe"},{"role":"assistant","text":"x"},{"role":"user","text":"hello wake\n"}]}' \
     0 "ROUNDTRIP ok sha=$SHA"
 run_case "mismatch: a different newest user message fails" \
     '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"other text"}]}' \
     1 "ROUNDTRIP fail newest user message differs"
 run_case "no run: a matching message with no new run fails" \
-    '{"thread":{"latestRunId":"run-1"},"messages":[{"role":"user","text":"hello wake"}]}' \
+    '{"thread":{"latestRunId":"run-1"},"messages":[{"role":"user","text":"hello wake\n"}]}' \
     1 "ROUNDTRIP fail no run started"
+run_case "no run: a run id that disappears is no new run" \
+    '{"thread":{"latestRunId":null},"messages":[{"role":"user","text":"hello wake\n"}]}' \
+    1 "ROUNDTRIP fail no run started"
+run_case "bytes: a message without its last line break fails" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake"}]}' \
+    1 "ROUNDTRIP fail newest user message differs"
+run_case "empty history: an empty file does not match a missing message" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"assistant","text":"x"}]}' \
+    1 "ROUNDTRIP fail no user message" "$T/empty"
+PATH="$T/nosha:$PATH" run_case "empty hash: a failing sha256sum is no match" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"other text"}]}' \
+    1 "ROUNDTRIP fail no hash"
+
+rm -f "$T/sent"
+touch "$T/no-start"
+: > "$T/calls"
+out="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail thread start exited 3" ] && [ "$(grep -c . "$T/calls")" = 1 ] && [ ! -f "$T/sent" ]; then ok "a failed thread start stops before any further call"; else bad "failed start (rc=$rc out=$out calls=$(tr '\n' ';' < "$T/calls"))"; fi
+rm -f "$T/no-start"
 
 : > "$T/calls"
 out="$(bash "$RT" --send-real "exit 7" "$T/msg" 2>/dev/null)"; rc=$?
@@ -51,7 +76,7 @@ if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail sender exited 7" ] && grep -qx 't
 
 touch "$T/no-settle"
 rm -f "$T/sent"
-echo '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake"}]}' > "$T/show-after.json"
+printf '%s\n' '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' > "$T/show-after.json"
 err="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>&1 >/dev/null)"; rc=$?
 if [ "$rc" = 0 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported"; else bad "failed settle (rc=$rc err=$err)"; fi
 rm -f "$T/no-settle"

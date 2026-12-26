@@ -14,10 +14,12 @@ PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 WAIT="${T3_RT_WAIT:-30}"
 
 fail() { echo "ROUNDTRIP fail $1"; exit 1; }
-run_id() { jq -r '.thread.latestRunId // "none"' <<<"$1"; }
-sha_of() { printf %s "$1" | sha256sum | cut -d' ' -f1; }
+run_id() { jq -r '.thread.latestRunId // ""' <<<"$1"; }
+sha_of() { sha256sum | cut -d' ' -f1; }
+newest_user_text() { jq -j '[.messages[] | select(.role == "user")] | last | .text // error("no user message")' <<<"$1"; }
 
-ID="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" 2>&1 | tail -n 1)"
+STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" 2>&1)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
+ID="$(tail -n 1 <<<"$STARTED")"
 [ -n "$ID" ] || fail "no thread id from thread start"
 settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || echo "thread $ID was not settled" >&2; }
 trap settle EXIT
@@ -29,14 +31,17 @@ RT_THREAD="$ID" RT_MSG="$MSG" bash -c "$SENDER" >&2 || fail "sender exited $?"
 waited=0
 while :; do
     AFTER="$("$BIN" thread show --json --messages 5 "$ID" 2>&1)" || fail "thread show failed after the send"
-    [ "$(run_id "$AFTER")" != "$RUN_BEFORE" ] && break
+    RUN_AFTER="$(run_id "$AFTER")"
+    [ -n "$RUN_AFTER" ] && [ "$RUN_AFTER" != "$RUN_BEFORE" ] && break
     [ "$waited" -ge "$WAIT" ] && fail "no run started"
     sleep 1
     waited=$((waited + 1))
 done
 
 # read-sink-ok: the caller-named message file is only hashed, never printed
-want="$(sha_of "$(cat "$MSG")")"
-got="$(sha_of "$(jq -r '[.messages[] | select(.role == "user")] | last | .text // ""' <<<"$AFTER")")"
+want="$(sha_of < "$MSG")"
+newest_user_text "$AFTER" >/dev/null 2>&1 || fail "no user message in the history"
+got="$(newest_user_text "$AFTER" | sha_of)"
+[ -n "$want" ] && [ -n "$got" ] || fail "no hash of the message"
 [ "$got" = "$want" ] || fail "newest user message differs (sha=$got want=$want)"
 echo "ROUNDTRIP ok sha=$want"

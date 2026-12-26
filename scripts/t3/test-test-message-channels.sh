@@ -10,7 +10,7 @@ ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 
 TOKEN="himmel-""bus"
-THREAD_TOOL="mcp__t3-code__t3_thread""_send"
+THREAD_TOOL="mcp__t3-code__t3_""thread_send"
 
 R="$T/repo"
 mkdir -p "$R/scripts/t3" "$R/docs/decisions" "$R/docs/release" "$R/docs/migration" "$R/pkg/fixtures" "$R/scripts/eval/x/results" \
