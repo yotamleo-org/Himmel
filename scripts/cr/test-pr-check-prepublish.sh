@@ -2359,7 +2359,7 @@ BOAT
     wb_row "R8 boat-google: the check's own start has no model job, one start more has the order boat"
     mr_covered && { MR_PLACE=boat-google MR_SUITE=red MR_CODE=1 wb_anchored check; [ "$rc" != 0 ]; } && [[ "$out" == *'SKIP model-replay earlier-failure'* ]] && ! grep -q model-replay "$LOG"
     wb_row "R8 control: a red suite, no start for the model run"
-    cp"$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
     fi
 
     pg=$wb/own/himmel
