@@ -45,8 +45,11 @@ for _ in $(seq 150); do
 done
 scoped=no
 grep -qE -- '--user --scope .* reap --watch ' "$w/scope.log" 2>/dev/null && scoped=yes
+fellback=no
+grep -qF "the watcher stays in this session's scope" "$w/err" && fellback=yes
 echo "A stopped run: idle sandbox deleted: $deleted"
 echo "Watcher started in a user scope of its own: $scoped"
-if [ "$deleted" = yes ] && [ "$scoped" = yes ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
+echo "Fallback to a watcher in the session's scope: $fellback"
+if [ "$deleted" = yes ] && [ "$scoped" = yes ] && [ "$fellback" = no ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails: the watcher does not outlive its session"
 exit 1
