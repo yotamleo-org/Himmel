@@ -231,7 +231,7 @@ cp "$LOGS/judge-question-branch.txt" "$TMP/q.bak"; echo x >> "$LOGS/judge-questi
 out=$(disp); check 'the disposition refuses an edited question' "$?" 2
 has 'edited question reason' "$out" 'question is missing or was changed'
 cp "$TMP/q.bak" "$LOGS/judge-question-branch.txt"
-sign_record "${v2/scope=branch pr=- head=$SHA branch=feat\/codex-work base=main/scope=pr pr=201 head=$SHA branch=feat\/codex-work base=-}" 2
+sign_record "$common repo=$NWO scope=pr pr=201 head=$SHA branch=feat/codex-work base=- $digests question_sha256=$question lane_verdict=none lane_sha256=none" 2
 out=$(disp); check 'the disposition refuses a PR-scoped record' "$?" 2
 has 'PR-scoped reason' "$out" 'artifact pr does not match its launch record'
 sign_record "$v2" 2
@@ -399,7 +399,7 @@ has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
 PWS="$(sed -n 's/^writer-session: //p' "$PFILE" | head -n 1)"
-bound_snap() { sed -e "/^branch: /a route-session: $PWS" -e "/^branch: /a bound-from: $1" "$PFILE"; }
+bound_snap() { SNAP_WS="$PWS" SNAP_FROM="$1" awk '{ print } /^branch: / { print "route-session: " ENVIRON["SNAP_WS"]; print "bound-from: " ENVIRON["SNAP_FROM"] }' "$PFILE"; }
 out="$(route_check "$(bound_snap "prepr/${PFILE##*/}")" branch-disposition "prepr/${PFILE##*/}" main)"; rc=$?
 check "27a. a verdict whose bound-from names itself verifies" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
