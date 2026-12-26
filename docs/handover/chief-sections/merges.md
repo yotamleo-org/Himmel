@@ -240,6 +240,8 @@ To drain the hosted CI queue on an operator order, run `bash scripts/handover/ch
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as
 Interfere With Workloads.
 
+To give open PRs a CI run on today's `main`, run `bash scripts/handover/chief-kit/fresh-ci.sh <pr>...` (`--dry-run` first to see the plan). It closes and reopens each PR, twice where GitHub's merge commit is behind `main`, and names the `main` commit the new run tests. It refuses, without closing, a PR that is not open, not based on `main`, armed for auto-merge, in conflict, or already green or running on today's `main`. If GitHub refuses the reopen for about 10 minutes, it stops with `THE PR IS CLOSED` and the command that reopens it.
+
 ## Outside-PR full review (ready-check item 16)
 
 On an outside PR (`ready-check.sh --outside <pr>` prints `outside-pr: yes`) `ready-check.sh` also runs item 16, checks 16b to 16i (its header lists them). An author not in `~/.himmel/outside-contributors.json` also needs 16h and 16i; a listed one prints `[SKIP] 16h/16i`. The operator's GitHub code-owner approval comes **last**, after item 16 passes at that head; until then `codeowner-review-gate` is red and item 2 FAILs, as expected.
