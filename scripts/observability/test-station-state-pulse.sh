@@ -482,6 +482,10 @@ held="$(($(date +%s) - 100)) 2 $why"
 echo "$held" > "$PULSE_STATE_DIR/state-pulse-retry"
 behind "BEHIND:plugins" bbb
 check "36 a moved origin/main does not push the end of a hold later" "$(cat "$PULSE_STATE_DIR/state-pulse-retry")" "$held"
+check "36 and that pulse ends normally" "$rc" 0
+contains "36 and it synced the moved origin/main" "$calls" "sync --files"
+echo "0$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "36 a recent time written with a leading zero still holds" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
 cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; : > "$W/bucket/chief-b.md"
 sed 's/chief-a/chief-b/g' "$W/ct.bak" > "$PULSE_STATE_DIR/cp/chief-target.json"
 behind "BEHIND:plugins"; contains "36 a new chief is not held by the old chief's tries" "$calls" "sync --heal"
