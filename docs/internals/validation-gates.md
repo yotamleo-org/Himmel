@@ -388,6 +388,10 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 
 A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
+One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
+path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt`, `core-paths.txt` or
+the model registry. There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
+`skip` line or a tier does not.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
@@ -604,7 +608,7 @@ refuses unless every one carries a supersedable cause; it renders each as `--sup
 judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
 cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
 evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
-the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`) and
+the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
 `cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
 cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
 superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that

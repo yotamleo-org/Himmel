@@ -58,6 +58,8 @@ case "\$1" in
     --refresh) exit "\${STUB_PLAN_REFRESH_RC:-0}" ;;
 esac
 EOF
+printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-0}"\n' "$TMP" >"$STUB/line-pass"
+export STATE_FEED_LINE_PASS="$STUB/line-pass"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -97,10 +99,26 @@ check "a failing feed exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "th
 : >"$TMP/hold.calls"
 STUB_OBSERVE_RC=3 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
 check "a failing feed does not stop the hold release" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/pass.calls"
+STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
+check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_STATE_RC || 0));\n' >"$STUB/state.js"
+export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"
+: >"$STUB_STATE_CALLS"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "without the switch file the feed migrates nothing" '[ ! -s "$STUB_STATE_CALLS" ]'
+: >"$STATE_FEED_MIGRATE_SWITCH"
+bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "with the switch file the feed asks for the pending migration" '[ "$rc" = 0 ] && grep -qx "migrate pending" "$STUB_STATE_CALLS"'
+: >"$TMP/observe.args"
+STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
+rm -f "$STATE_FEED_MIGRATE_SWITCH"
 
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
 check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'

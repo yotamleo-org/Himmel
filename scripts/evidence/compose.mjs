@@ -109,7 +109,12 @@ function sideJsonShape(s) {
         && typeof s.toolchain === 'string' && /^(test|main@[0-9a-f]{40})$/.test(s.toolchain) && typeof s.test === 'boolean'
         && isObj(s.text_hashes) && HEX64.test(s.text_hashes['final.txt'] ?? '') && isObj(s.text_hashes.frames)
         && Object.entries(s.text_hashes.frames).every(([k, v]) => FRAME.test(k) && HEX64.test(v))
-        && isObj(s.files);
+        && isObj(s.files) && rentShape(s);
+}
+
+function rentShape(s) {
+    if (s.recorded_on === undefined && s.pr_data_sha256 === undefined) return true;
+    return s.recorded_on === 'google' && typeof s.pr_data_sha256 === 'string' && HEX64.test(s.pr_data_sha256);
 }
 
 function readSide(dir, name) {
@@ -248,7 +253,7 @@ function evidenceBody(m, claim, size, digest) {
     const a = (n) => `{{asset:${n}}}`;
     return [
         '## Evidence', '',
-        `${c}. One driver ran on both commits in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        `${c}. One driver ran on both commits ${m.recorded_on === 'google' ? 'on a rented Google machine, ' : ''}in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
         'Before (left) and After (right), side by side:', '', a('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
@@ -291,7 +296,7 @@ function build(argv) {
     if (before.driver_blob !== after.driver_blob) refuse('driver-mismatch');
     if (before.ref !== base || after.ref !== head) refuse('ref-mismatch');
 
-    for (const k of ['sandbox', 'toolchain', 'test']) if (before[k] !== after[k]) refuse('stamp-mismatch');
+    for (const k of ['sandbox', 'toolchain', 'test', 'recorded_on', 'pr_data_sha256']) if (before[k] !== after[k]) refuse('stamp-mismatch');
     if (pinRef) {
         if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
     } else if (before.toolchain === 'test') {
@@ -349,6 +354,7 @@ function build(argv) {
     const manifest = {
         schema: 1, kind: 'himmel-pr-evidence', ticket, slug, pr, base, head, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${head.slice(0, 12)}`,
         sandbox: before.sandbox, toolchain: before.toolchain, test: effectiveTest,
+        ...(before.recorded_on ? { recorded_on: before.recorded_on } : {}),
         driver: { path: before.driver_path, blob: before.driver_blob, claim: claimLine[1].trim() },
         not_shown: before.not_shown, sides: { before: sideEntry(before), after: sideEntry(after) }, assets,
         marker: `<!-- himmel:evidence-${head} -->`,
@@ -377,6 +383,7 @@ function manifestShape(m) {
         && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
+        && (m.recorded_on === undefined || m.recorded_on === 'google')
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
 

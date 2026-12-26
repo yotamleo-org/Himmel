@@ -5,6 +5,7 @@
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+export HIMMEL_DOCTOR_ROOT="$REPO_ROOT"
 SUITE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c-home.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 trap 'rm -rf "$SUITE_HOME" "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 export HOME="$SUITE_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1
@@ -799,6 +800,18 @@ echo "== C61-codex-cli: installed newer than latest -> OK (never a downgrade WAR
 out="$(c61_run 0.100.0)"
 if grepq "$out" -F 'OK   C61-codex-cli'; then pass "C61 newer -> OK"; else fail "C61 newer -> $(printf '%s' "$out" | grep -A1 C61)"; fi
 
+echo "== C61-codex-cli: a guard chain on a Codex that ignores onFailure -> FAIL =="
+c61_hooks="$c60_t/home/.codex/plugins/cache/himmel/himmel-ops/1.0.0/hooks"; mkdir -p "$c61_hooks"
+printf '%s\n' '"command": "sh run-node.sh --chain --each a.sh"' > "$c61_hooks/hooks.json"
+out="$(CODEX_HOME="$c60_t/home/.codex" c61_run 0.150.0)"
+if grepq "$out" -F 'FAIL C61-codex-cli' && grepq "$out" -F '0.173.0'; then pass "C61 chain on an old Codex -> FAIL"; else fail "C61 chain on an old Codex -> $(printf '%s' "$out" | grep -A1 C61)"; fi
+printf '#!/usr/bin/env bash\nexit 1\n' > "$c60_t/codex-dumb"; chmod +x "$c60_t/codex-dumb"
+out="$(DOCTOR_CODEX_BIN="$c60_t/codex-dumb" DOCTOR_CODEX_LATEST=0.180.0 CODEX_HOME="$c60_t/home/.codex" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C61 --no-color 2>&1)"
+if grepq "$out" -F 'FAIL C61-codex-cli' && grepq "$out" -F 'cannot be read'; then pass "C61 chain on an unreadable Codex -> FAIL"; else fail "C61 chain on an unreadable Codex -> $(printf '%s' "$out" | grep -A1 C61)"; fi
+printf '%s\n' '"command": "sh run-node.sh a.sh"' > "$c61_hooks/hooks.json"
+out="$(CODEX_HOME="$c60_t/home/.codex" c61_run 0.150.0)"
+if grepq "$out" -F 'FAIL C61-codex-cli'; then fail "C61 single entries on an old Codex must not fail"; else pass "C61 single entries on an old Codex -> no FAIL"; fi
+
 echo "== C61-codex-cli: codex absent -> INFO =="
 out="$(DOCTOR_CODEX_BIN="$c60_t/none" DOCTOR_CODEX_LATEST=0.162.1 CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C61 --no-color 2>&1)"
 if grepq "$out" -F 'INFO C61-codex-cli' && ! grepq "$out" -F 'WARN C61-codex-cli'; then pass "C61 absent -> INFO"; else fail "C61 absent -> $(printf '%s' "$out" | grep -A1 C61)"; fi
@@ -810,6 +823,10 @@ c62_run() { DOCTOR_CLAUDE_BIN="$1" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/
 echo "== C63-claude-cli: below the floor -> WARN naming claude update (RED) =="
 out="$(c62_run "$c60_t/claude-old")"
 if grepq "$out" -F 'WARN C63-claude-cli' && grepq "$out" -F 'claude update'; then pass "C63 below -> WARN"; else fail "C63 below -> $(printf '%s' "$out" | grep -A1 C63)"; fi
+
+if grepq "$out" -F 'FAIL C63-claude-cli' && grepq "$out" -F '2.1.295'; then pass "C63 chain on an old Claude Code -> FAIL"; else fail "C63 chain -> $(printf '%s' "$out" | grep -A1 C63)"; fi
+out="$(c62_run "$c60_t/claude-new")"
+if grepq "$out" -F 'OK   C63-claude-cli' && ! grepq "$out" -F 'FAIL C63-claude-cli'; then pass "C63 at the floor -> OK"; else fail "C63 at the floor -> $(printf '%s' "$out" | grep -A1 C63)"; fi
 
 echo "== C63-claude-cli: absent -> INFO, not a WARN =="
 out="$(c62_run "$c60_t/none")"
@@ -2985,6 +3002,21 @@ if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members (you and the sud
 printf 'result=members chat=-5333001590 count=3\n' > "$c118_t/answer"
 out="$(c118_run)"
 if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members'; then pass "C118 three members -> FAIL"; else fail "C118 three members -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=members chat=-5333001590 operator=yes sudo_bot=yes bridge_bot=yes count=3\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'OK   C118-sudo-chat: the sudo chat has 3 members (you, the sudo bot and the bridge bot)'; then pass "C118 three confirmed members -> OK"; else fail "C118 three confirmed -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+for seats in 'no yes no 2' 'no yes yes 2' 'unknown yes no 2' 'unknown yes yes 2' 'yes no no 2' 'yes unknown no 2' 'yes no yes 2' 'yes yes no 3' 'yes yes unknown 3' 'no yes yes 3' 'yes no yes 3' 'yes yes yes 4'; do
+    read -r op_seat sudo_seat bridge_seat count <<< "$seats"
+    printf 'result=members chat=-5333001590 operator=%s sudo_bot=%s bridge_bot=%s count=%s\n' "$op_seat" "$sudo_seat" "$bridge_seat" "$count" > "$c118_t/answer"
+    out="$(c118_run)"
+    if grepq "$out" -F "FAIL C118-sudo-chat: the sudo chat -5333001590 has $count members"; then pass "C118 operator/sudo bot/bridge bot/count $seats -> FAIL"; else fail "C118 $seats -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+printf 'result=members chat=-5333001590 count=3\nresult=x operator=yes sudo_bot=yes bridge_bot=yes count=3\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members'; then pass "C118 a second line confirms nobody -> FAIL"; else fail "C118 second line -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf 'result=members chat=-5333001590 operator=yes sudo_bot=yes bridge_bot=no count=2\n' > "$c118_t/answer"
+out="$(c118_run)"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members (you and the sudo bot)'; then pass "C118 two members with bridge_bot_id set -> OK"; else fail "C118 two with key -> $(printf '%s' "$out" | grep -A1 C118)"; fi
 printf 'result=no-notice-bot\n' > "$c118_t/answer"
 out="$(c118_run)"
 if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could not be read (result=no-notice-bot)'; then pass "C118 unreadable -> WARN"; else fail "C118 unreadable -> $(printf '%s' "$out" | grep -A1 C118)"; fi
