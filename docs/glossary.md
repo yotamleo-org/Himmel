@@ -43,7 +43,7 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Relay** [communicator] | Transport. Receives and moves messages and owns the machine wakes. Also called the *communicator* in the design spec; the code name is `relay`. It is launched as a worker of the chief (`headed-arm-worker.sh --relay`), never as a chief. |
 | **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. `HIMMEL_CONSOLE_LEG` marks every chief-spawned worker of any kind. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
 | **Dependency chain** [chain, ticket sequence] | A set of workers that must run in order, because each needs the one before it to merge (the Jira "is blocked by" link; GitHub Actions jobs joined by `needs:`). Fleet sense only; the hook chain and the token chain keep "chain". |
-| **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit that collision-checking, single-writer and `HIMMEL_FLEET_CAP` apply to. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
+| **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit that the shared-file listing, single-writer and `HIMMEL_FLEET_CAP` apply to. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
 | **Arming** [scheduled launch] | Launching a headed or headless session on a schedule (`/chief new --arm`, `arm-resume.sh`, `headed-arm.sh`). |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
@@ -367,7 +367,7 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 | **Primary checkout** | The repo's main working tree, the directory holding `.git`. No feature edits land there. | main repo, root checkout |
 | **Worktree isolation** | The rule that feature work happens in a worktree (`.claude/worktrees/<slug>`), never on `main` in the primary checkout. | — |
 | **Anchor** | The primary checkout's absolute path, from which gate writers run. `scripts/cr/anchor-handoff.sh` hands a relative entry over to the anchor's copy, so bytes a branch controls never run as the gate. | — |
-| **Single-writer** | The rule: one writer per shared artifact, many readers. | — |
+| **Single-writer** | The rule: one writer per working tree and per state document, many readers. | — |
 | **`.single-writer`** | A gitignored sentinel file at a repo root that lets that repo commit on `main` by design (vaults, state repos); clones without it stay protected. | — |
 | **`.himmel-dev`** | A sentinel file that turns on the contributor-only gates (doc-guard, the doc invariants) in a checkout. | — |
 | **Queue lock** | `scripts/handover/queue-lock.sh`: one writer per handover document; acquiring prints the release token. | mutex |

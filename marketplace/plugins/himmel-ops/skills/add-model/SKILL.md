@@ -114,6 +114,13 @@ published review metrics were measured on those pins.
 When a launcher's default body changes, update the test row that prints it (for example
 the `--print-env` rows in `scripts/test-claude-openrouter.sh`) in the same PR.
 
+A station also holds copies of the model name that no commit changes. On a model change:
+
+- the generated timed jobs (`~/.claude/*-cadence/*.sh`) carry the model name: renew them,
+  because a job keeps running the old model until it is regenerated or edited;
+- look at the live model policy (`~/.himmel/state/lane-policy.json`), its
+  `judge_fallback.order` first. Only the operator edits it: ask.
+
 ## 5. Prompting guidance, instruction files and skills
 
 - Gemini: `scripts/t3/agy-skills/skills/gemini-prompting/` (`SKILL.md`, `references/`).

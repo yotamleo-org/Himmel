@@ -208,6 +208,7 @@ scripts/codex/test-reap-mcp-fleet.sh	local	behaviour suite, 0 catches in the 400
 scripts/codex/test-sanitize-plugin-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-startup-health.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/config-ui/tests/test-configure-controls.sh	local	Configure command and password controls regression
+scripts/config-ui/tests/test-status-page-flow.sh	flow	flow:status-page
 scripts/config-ui/tests/test-workers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/chief/test-base-status.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/chief/test-sweep-cr-threads.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1121,6 +1122,7 @@ scripts/test-adopt-only-hooks.sh	local	behaviour suite, 0 catches in the 400-PR 
 scripts/test-adopt-portable-libs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-provenance.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt-sequences-b.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
 scripts/test-adopt-sequences.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
@@ -1212,6 +1214,7 @@ scripts/testing/test-check-added-unwired.sh	pr	static-gate
 scripts/testing/test-claude-mock-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-documented-commands.sh	pr	guard
 scripts/testing/test-fakekey-claude-startup.sh	local	new since the audit, behaviour suite
+scripts/testing/test-flow-commit-push.sh	flow	flow:commit-push
 scripts/testing/test-mock-consult-sandbox.sh	pr	guard
 scripts/testing/test-mock-hook-live-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-mock-hook-smoke.sh	local	new since the audit, behaviour suite
