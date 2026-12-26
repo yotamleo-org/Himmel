@@ -1,0 +1,213 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"himmel/core/internal/config"
+	"himmel/core/internal/dispatch"
+	"himmel/core/internal/telemetry"
+)
+
+const (
+	ExitDeny  = 42
+	exitCrash = 1
+	exitUsage = 2
+)
+
+const hookUsage = "usage: himmel hook --harness <claude|codex|antigravity> --event <event> [--project <dir>] [--index <file> | --chain [--entry-timeout-s=<61-600>] <member>...] [--registry <file>] [--config <file>] [--engine-record <file>] [--overlay <file>] [--state-dir <dir>] [--launcher <file>]"
+
+type HookIO struct {
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	Env    []string
+	Start  time.Time
+	// LoginHome is supplied only by tests. The CLI always resolves the account home.
+	LoginHome string
+}
+
+// RunHook implements `himmel hook` and returns the process status: 0
+// for an allow, 42 only once a complete JSON decision is written, and any
+// other status for a call the launcher must fail closed.
+func RunHook(args []string, hio HookIO) int {
+	o, err := parseHook(args, hio.Env, hio.LoginHome)
+	if err != nil {
+		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: %v\n%s\n", err, hookUsage)
+		return exitUsage
+	}
+	o.Start = hio.Start
+	if exe, executableErr := os.Executable(); executableErr == nil {
+		o.CorePath = exe
+	}
+	payload, err := io.ReadAll(hio.Stdin)
+	if err != nil {
+		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: reading the payload: %v\n", err)
+		return exitCrash
+	}
+	d, err := dispatch.Dispatch(o, payload)
+	if err != nil {
+		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: %v\n", err)
+		return exitUsage
+	}
+	if d.Deny && !json.Valid(d.Stdout) {
+		_, _ = fmt.Fprintln(hio.Stderr, "himmel hook: a deny without a complete JSON decision; failing closed")
+		return exitCrash
+	}
+	if n, err := hio.Stdout.Write(d.Stdout); err != nil || n != len(d.Stdout) {
+		return exitCrash
+	}
+	_, _ = io.WriteString(hio.Stderr, d.Stderr)
+	e := d.Event
+	e.Name, e.Harness, e.Blocking, e.Version, e.Start = o.Event, o.Harness, dispatch.IsBlocking(o.Event), Version, o.Start
+	if e.Verdict == "" {
+		e.Verdict = "allow"
+	}
+	if d.Deny {
+		e.Exit, e.Verdict = ExitDeny, "deny"
+	}
+	if filepath.Base(o.StateDir) == "integrity" {
+		telemetry.Write(telemetryDB(o.StateDir), e, hio.Stderr)
+	}
+	return e.Exit
+}
+
+func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
+	var o dispatch.Options
+	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&o.Harness, "harness", "", "")
+	fs.StringVar(&o.Event, "event", "", "")
+	fs.StringVar(&o.Project, "project", "", "")
+	fs.StringVar(&o.IndexPath, "index", "", "")
+	fs.StringVar(&o.Config.RegistryPath, "registry", "", "")
+	fs.StringVar(&o.Config.ConfigPath, "config", "", "")
+	fs.StringVar(&o.Config.EnginePath, "engine-record", "", "")
+	fs.StringVar(&o.Config.OverlayPath, "overlay", "", "")
+	fs.StringVar(&o.StateDir, "state-dir", "", "")
+	fs.StringVar(&o.LauncherPath, "launcher", "", "")
+	fs.BoolVar(&o.Lifecycle, "lifecycle", false, "")
+	chainMode := fs.Bool("chain", false, "")
+	entry := fs.String("entry-timeout-s", "", "")
+	prev := ""
+	seenTimeout := false
+	for _, arg := range args {
+		if strings.HasPrefix(strings.TrimLeft(arg, "-"), "entry-timeout-s") {
+			if seenTimeout || prev != "--chain" || !strings.HasPrefix(arg, "--entry-timeout-s=") || len(arg) == len("--entry-timeout-s=") {
+				return o, errors.New("one timeout may immediately follow --chain")
+			}
+			seenTimeout = true
+		}
+		prev = arg
+	}
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if o.Harness == "" || o.Event == "" {
+		return o, errors.New("--harness and --event are required")
+	}
+	if o.Lifecycle && (!*chainMode || *entry != "" || dispatch.IsBlocking(o.Event)) {
+		return o, errors.New("lifecycle needs a non-blocking chain without a declared timeout")
+	}
+	if *chainMode {
+		o.Chain = fs.Args()
+		for _, word := range o.Chain {
+			if strings.HasPrefix(word, "-") {
+				return o, errors.New("unexpected member flag")
+			}
+		}
+		if len(o.Chain) == 0 {
+			return o, errors.New("--chain needs at least one member")
+		}
+		if o.IndexPath != "" {
+			return o, errors.New("--chain and --index are exclusive")
+		}
+	} else if fs.NArg() > 0 || *entry != "" {
+		return o, errors.New("members and --entry-timeout-s need --chain")
+	}
+	if *entry != "" {
+		n, err := strconv.Atoi(*entry)
+		if err != nil || strconv.Itoa(n) != *entry || n < dispatch.MinDeclaredEntryS || n > dispatch.MaxDeclaredEntryS {
+			return o, fmt.Errorf("--entry-timeout-s=%s: whole seconds from %d to %d", *entry, dispatch.MinDeclaredEntryS, dispatch.MaxDeclaredEntryS)
+		}
+		o.EntryTimeoutS = n
+	}
+	o.Home = loginHome
+	if o.Home == "" {
+		if cfg, e := config.PolicyConfigPath(); e == nil {
+			o.Home = filepath.Dir(filepath.Dir(cfg))
+		}
+	} else if o.Config.ConfigPath == "" {
+		o.Config.ConfigPath = filepath.Join(o.Home, ".himmel", "config.json")
+	}
+	// Only the login home selects the runtime: $HOME is environment-controlled.
+	if o.Project == "" && o.Home != "" {
+		base := filepath.Join(o.Home, ".himmel")
+		if _, err := os.Lstat(filepath.Join(base, "installed")); err == nil {
+			runtime, err := filepath.EvalSymlinks(filepath.Join(base, "runtime", "current"))
+			if err != nil {
+				return o, err
+			}
+			o.Project = runtime
+			o.Config.Project = valueOf(env, "CLAUDE_PROJECT_DIR")
+			if o.Config.Project == "" {
+				o.Config.Project, err = os.Getwd()
+				if err != nil {
+					return o, err
+				}
+			}
+			// runtime is resolved, so resolve base too: a home may hold a symlink.
+			if real, err := filepath.EvalSymlinks(base); err == nil && filepath.Dir(runtime) == filepath.Join(real, "runtime") {
+				o.ReleaseHome = real
+			}
+			if o.LauncherPath == "" {
+				o.LauncherPath = filepath.Join(base, "bin", "himmel-hook")
+			}
+			if o.StateDir == "" {
+				o.StateDir = filepath.Join(base, "state", "integrity")
+			}
+		}
+	}
+	if o.Project == "" {
+		o.Project = valueOf(env, "CLAUDE_PROJECT_DIR")
+	}
+	if o.Project == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return o, err
+		}
+		o.Project = wd
+	}
+	if o.LauncherPath == "" {
+		o.LauncherPath = filepath.Join(o.Project, "scripts", "himmel", "hook")
+	}
+	if o.StateDir == "" && o.Home != "" {
+		o.StateDir = filepath.Join(o.Home, ".himmel", "state", "integrity")
+	}
+	if o.Config.Project == "" {
+		o.Config.Project = o.Project
+	}
+	o.Env = env
+	return o, nil
+}
+
+func valueOf(env []string, name string) string {
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+func telemetryDB(stateDir string) string {
+	return filepath.Join(filepath.Dir(stateDir), "telemetry", "himmel-telemetry.db")
+}
