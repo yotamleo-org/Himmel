@@ -139,6 +139,20 @@ test("?refresh=1 re-probes past the 30 s cache and answers the new report; a pla
   expect((await get()).stubRun).toBe(2);
 });
 
+test("13824: a failed report is not started again inside five minutes, unless asked to refresh", async () => {
+  let t = 1_000_000;
+  const { port, runs } = boot({ STUB_FEED_FAIL: "1" }, { feedWaitMs: 5000, now: () => t });
+  expect((await feed(port)).status).toBe(502);
+  t += 299_000;
+  expect((await feed(port)).status).toBe(502);
+  expect(runs()).toBe(1);
+  t += 2_000;
+  expect((await feed(port)).status).toBe(502);
+  expect(runs()).toBe(2);
+  await fetch(`http://127.0.0.1:${port}/api/feed?refresh=1`, { headers: H });
+  expect(runs()).toBe(3);
+});
+
 test("?refresh=1 never joins a probe already in flight: it starts its own and the older run does not become the cached report", async () => {
   const { port, runs } = boot({ STUB_FEED_SLEEP_FIRST: "2500", STUB_FEED_SLEEP: "100" }, { feedWaitMs: 200 });
   const get = (q = "") => fetch(`http://127.0.0.1:${port}/api/feed${q}`, { headers: H });

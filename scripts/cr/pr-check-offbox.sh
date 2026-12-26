@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
 BOAT_RUN_SECS=""
+BOAT_LEFT_OUT_SECS=4200
 BOAT_HOURS_STOP=60
 LOG_BYTES_MOST=100000000
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-offbox.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
@@ -13,17 +14,22 @@ enabled() {
     local cfg="${HOME:-}/.himmel/config.json"
     [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(jq -r '.policy.PREPUBLISH_OFFBOX // empty' "$cfg")" = boat ]
 }
-setting_in() { [ -f "$1" ] && [ ! -L "$1" ] && jq -r '.policy.PREPUBLISH_OFFBOX // empty' "$1" 2>/dev/null; }
+setting_in() { [ -f "$1" ] && [ ! -L "$1" ] && jq -r --arg key "${2:-PREPUBLISH_OFFBOX}" '.policy[$key] // empty' "$1" 2>/dev/null; }
+account_setting() { setting_in "$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)" "$@"; }
 place() {
     local value
     value=$(setting_in "${HOME:-}/.himmel/config.json")
     case "$value" in
         boat) echo boat ;;
-        google | boat-google) [ "$(setting_in "$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)")" != "$value" ] || printf '%s\n' "$value" ;;
+        google | boat-google) [ "$(account_setting)" != "$value" ] || printf '%s\n' "$value" ;;
     esac
+}
+left_out() {
+    [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
 }
 case "$*" in
     place) place; exit 0 ;;
+    left-out) left_out; exit 0 ;;
     "run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
@@ -41,10 +47,10 @@ while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die "$1 needs a value, or is unknown"
     case "$1" in
         --mode) case "$2" in batch | all) ;; *) die "unknown mode $2" ;; esac; mode=$2 ;;
-        --order) case "$2" in google | boat-google) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
+        --order) case "$2" in google | boat-google | boat) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
         --jobs-file) jobs_file=$2 ;;
         --js-jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--js-jobs takes a number from 1 to 99"; js_jobs=$2 ;;
-        --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 ;;
+        --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 BOAT_LEFT_OUT_SECS=$2 ;;
         --google-hostkey) hostkey=(--google-hostkey "$2") ;;
         --sent) sent=$2 ;;
         --answer) answer=$2 ;;
@@ -186,13 +192,13 @@ file_of_run() {
     esac
 }
 judge_shell() {
-    local whole="" suite
-    read_log shell batch
+    local kind=$1 name=$2 prefix=$3 whole="" suite
+    read_log "$kind" "$name"
     if [ -n "$log_why" ]; then
-        while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/shell"
+        while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/$kind"
         return
     fi
-    : >"$to/manifest" && : >"$to/skip-passes.txt" && file_of_run manifest "$to/manifest" && file_of_run skips "$to/skip-passes.txt" || whole="the list of finished suites is not readable"
+    : >"$to/${prefix}manifest" && : >"$to/${prefix}skip-passes.txt" && file_of_run "${prefix}manifest" "$to/${prefix}manifest" && file_of_run "${prefix}skips" "$to/${prefix}skip-passes.txt" || whole="the list of finished suites is not readable"
     awk -v code="$log_rc" -v whole="$whole" '
         function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
         FILENAME == ARGV[1] { order[++total] = $0; next }
@@ -247,7 +253,7 @@ judge_shell() {
                 printf "%s\t%s\t%s\t%s\t%s\n", s, verdict, number, seconds[s], reason
             }
         }
-    ' "$tmp/shell" "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$to/skip-passes.txt" "$to/manifest" "$log"
+    ' "$tmp/$kind" "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$to/${prefix}skip-passes.txt" "$to/${prefix}manifest" "$log"
 }
 judge_js() {
     local name=$1 sign=$2 found
@@ -302,12 +308,13 @@ judge_answer() {
     to=$1
     answer_counts || return 1
     cut=$(jq -r .cut "$answer")
-    mkdir "$to/logs" && awk -F '\t' '$1 == "shell" { print $2 }' "$sent/jobs" >"$tmp/shell" || { why="cannot write the verdicts"; return 1; }
+    mkdir "$to/logs" && awk -F '\t' '$1 == "shell" { print $2 }' "$sent/jobs" >"$tmp/shell" && awk -F '\t' '$1 == "daily" { print $2 }' "$sent/jobs" >"$tmp/daily" || { why="cannot write the verdicts"; return 1; }
     if [ "$(jq -r '.before + " " + .after' "$answer")" != "$(sent_value tree) $(sent_value tree)" ]; then
         moved="the checkout there was not the head's tree: $(jq -r '.changed | map(tostring) | join(" ")' "$answer" | plain)"
     fi
     {
-        [ ! -s "$tmp/shell" ] || judge_shell
+        [ ! -s "$tmp/shell" ] || judge_shell shell batch ""
+        [ ! -s "$tmp/daily" ] || judge_shell daily daily daily-
         while IFS=$'\t' read -r kind name sign; do
             case "$kind" in
                 js) judge_js "$name" "$sign" ;;
@@ -384,6 +391,7 @@ never_boat() {
 no_boat=""
 if [ "$mode" = all ]; then
     [[ "$caps" != *SUITE_RUN_BUDGET* ]] || die "--mode all takes only the cap SUITE_TIMEOUT"
+    [ "$order" != boat ] || BOAT_RUN_SECS=$BOAT_LEFT_OUT_SECS
     [ "$order" = google ] || [ -n "$BOAT_RUN_SECS" ] || refuse "boat-google can't be used yet: Boat's time isn't measured"
     copy_in_use
     never_boat
@@ -451,7 +459,9 @@ sign_of() {
 write_payload() {
     local kind name
     more_pins >>"$tmp/payload/pins" && [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 6 ] || refuse "cannot read the tool pins"
+    git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
+        [ "$kind" != shell ] || ! grep -qxF -- "$name" "$tmp/tier-daily" || kind=daily
         if [ "$kind" = js ]; then printf '%s\t%s\t%s\n' "$kind" "$name" "$(sign_of "$name")"; else printf '%s\t%s\n' "$kind" "$name"; fi
     done <"$jobs_file" >"$tmp/payload/jobs" &&
         package_rows >"$tmp/payload/packages" &&
@@ -537,11 +547,11 @@ ask() {
 }
 if [ "$mode" = all ]; then
     write_payload
-    case "$order" in google) places="google boat" ;; *) places="boat google" ;; esac
     until_secs=1200 told=""
+    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=2400 ;; *) places="boat google" ;; esac
     if [ -n "$no_boat" ]; then
         printf 'OFFBOX not run at boat: %s\n' "$no_boat" >&2
-        places=google until_secs=2400
+        places=${places//boat/} until_secs=2400
     fi
     for next in $places; do
         if [ "$SECONDS" -gt 2400 ]; then
@@ -556,7 +566,7 @@ if [ "$mode" = all ]; then
         told="${told:+$told; }$next: $why" place="" machine="" address=""
         until_secs=2400
     done
-    [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+; boat: $no_boat})"
+    [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"
     refusal=75
     printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
     reason=finished
