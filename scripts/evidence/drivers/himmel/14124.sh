@@ -2,7 +2,7 @@
 # evidence: At most four commits of one repository run their commit checks at once, across worktrees; a fifth waits for a free place and then runs its checks too.
 # verify: fix
 # mutate: scripts/hooks/commit-slot.sh::flock -n 9 || rc=$?
-# not-shown: macOS, a station without flock, how much processor time this saves, and the line in the hook of an existing checkout, which only the next setup run adds (https://man7.org/linux/man-pages/man1/flock.1.html).
+# not-shown: macOS, a station without flock, how much processor time this saves, and the line in the hook of an existing checkout, which only the next setup run adds.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
