@@ -2,7 +2,7 @@
 # evidence: an API account that expires in 9 days with 40 percent unspent is flagged in the credit summary and on the Cost page, a fully spent one is not, and an unreadable credit file reads unknown (https://bun.sh/docs/cli/test)
 # not-shown: a live chief tick on the station and a rendered browser page; the rows read fixture files through the module, the route and the pure renderer (https://bun.sh/docs/cli/test)
 # mutate: scripts/lib/api-credit-state.mjs:775
-# tools: bun, node
+# tools: bun
 # verify: fix
 set -u
 
