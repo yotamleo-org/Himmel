@@ -891,6 +891,16 @@
       }
     },
     {
+      "kind": "cadence:grafana-Observability_scrape_target_or_expected_metrics_absent",
+      "class": "monitor",
+      "sender": "scripts/observability/grafana-cadence-hook.ts",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "the line reports a symptom (a Grafana rule, a rate), not one fault a verb can fix"
+      }
+    },
+    {
       "kind": "cadence:grafana-DatasourceNoData",
       "class": "monitor",
       "sender": "scripts/observability/grafana-cadence-hook.ts",
