@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: After three signed judge NO-GOs on one file the next judge call stops with JUDGE-REPEAT-ALERT before any spend and runs again with a continuation note, a GO whose repeat-ruling: is copied from the question is refused, and go.sh --trust-reviewed carries a judged GO over a clean merge of main but not over a commit of the branch's own.
-# verify: feat
+# verify: feature
 # mutate: scripts/handover/chief-kit/go.sh::go_merge_only "$GITDIR" "$judged" "$SHA" || continue
 # billed-exempt: Check 25 evidence driver runs judge-call.sh with the API lane off, so no call leaves the machine
 set -uo pipefail
