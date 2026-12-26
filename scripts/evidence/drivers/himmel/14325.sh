@@ -20,7 +20,7 @@ chmod +x "$case_dir/bin/boat" || fail setup-cli
 echo '{"account_id":"acct_1","plan":"paid100"}' >"$case_dir/state/config.json"
 : >"$case_dir/single/starts.jsonl"
 echo 1797768000 >"$case_dir/clock"
-echo '{"plan_A":{"share":0.25,"active":7},"plan_mid":{"share":0.25,"active":7,"usd_hour":0.2}}' >"$case_dir/boat-limits.json" || fail setup-limits
+echo '{"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.25,"active":7,"usd_hour":0.2}}' >"$case_dir/boat-limits.json" || fail setup-limits
 
 yes_to() {
     jq -cn --arg g "$1" --arg p "$2" --arg d "$3" --argjson x "$4" \
@@ -31,7 +31,7 @@ yes_to oc4 paid100 2026-12-19T09:00:00Z '{}'
 yes_to oc5 paid100 2026-12-19T09:00:00Z '{}'
 yes_to oc6 paid100 2026-12-19T10:00:00Z '{"price_dollars": 7, "plan_key": "plan_A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
 yes_to oc1 paid100 2026-12-19T11:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 0}'
-yes_to oc3 paid20 2026-12-19T09:00:00Z '{"plan_key": "plan_mid"}'
+yes_to oc3 paid20 2026-12-19T09:00:00Z '{"plan_key": "plan_B"}'
 
 boat_says() {
     jq -cn --arg k "$1" --argjson m "$2" --argjson u "$3" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 500,
@@ -70,7 +70,7 @@ boat_says plan_A 12 1
 acquire three "Boat raises its limit to 12, 1 used"
 [ "$rc" = 0 ] && [ "$starts" = 2 ] || fail raised-boat-limit-not-used
 
-boat_says plan_mid 40 0
+boat_says plan_B 40 0
 acquire four "warm pool, Boat answers another plan than the money yes"
 [ "$rc" = 4 ] && [ "$starts" = 2 ] || fail pool-started-under-another-plan
 grep -q 'admission refused: plan-mismatch' "$case_dir/err" || fail pool-plan-not-named
