@@ -25,17 +25,18 @@ resolve_primary() {
 
 publish_report() {
     local tmp="$1" out="$2" latest="$3"
-    atomic_write "$out" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in publish_report
-    atomic_write "$latest" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in publish_report
+    atomic_write "$out" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in cmd_run
+    atomic_write "$latest" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in cmd_run
 }
 
 cmd_run() {
     local project="${JIRA_PROJECT_KEY:-}" out_dir="$OUT_DIR_DEFAULT" limit="10000" day out rc summary tmp total="" trunc=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            --project) [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: --project needs a value" >&2; return 1; }; project="$2"; shift 2 ;;
-            --out-dir) [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: --out-dir needs a value" >&2; return 1; }; out_dir="$2"; shift 2 ;;
-            --limit)   [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: --limit needs a value" >&2; return 1; }; limit="$2"; shift 2 ;;
+            --project|--out-dir|--limit)
+                [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || { echo "ERR reconcile-backlog-cadence: $1 needs a value" >&2; return 1; }
+                case "$1" in --project) project="$2" ;; --out-dir) out_dir="$2" ;; --limit) limit="$2" ;; esac
+                shift 2 ;;
             *) echo "ERR reconcile-backlog-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
@@ -58,13 +59,14 @@ cmd_run() {
         echo "ERR reconcile-backlog-cadence: cannot publish report $out" >&2
         return 2
     fi
+    summary="$(tail -n 1 "$tmp" 2>/dev/null || true)"
     rm -f "$tmp"
-    summary="$(tail -n 1 "$out" 2>/dev/null || true)"
     if command -v jq >/dev/null 2>&1 && [ -n "$summary" ]; then
         total="$(printf '%s\n' "$summary" | jq -r 'select(.summary == true) | .total // empty' 2>/dev/null || true)"
     fi
     case "$total" in
-        ''|*[!0-9]*) ;;
+        ''|*[!0-9]*)
+            echo "WARN reconcile-backlog-cadence: cannot read summary total for truncation check (jq missing or summary unreadable)" >&2 ;;
         *)
             if [ "$total" -ge "$limit" ]; then
                 echo "WARN reconcile-backlog-cadence: read $total tickets == limit $limit; newest tickets may be truncated — raise --limit" >&2
@@ -86,19 +88,19 @@ cron_read() {
         *) echo "ERR reconcile-backlog-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -E "[[:space:]]# ${TASK_NAME}$" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -E "[[:space:]]# ${TASK_NAME}[[:space:]]*$" || true; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
 arm_edit() {
     local filtered
     [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
-    filtered="$(printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" '!(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)')" || return 1
+    filtered="$(disarm_edit)" || return 1
     [ -z "$filtered" ] || printf '%s\n' "$filtered"
     printf '%s\n' "$ARM_ENTRY"
 }
 disarm_edit() {
-    printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" '!(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)'
+    printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" '{ s = $0; sub(/[[:space:]]+$/, "", s); if (!(length(s) >= length(m) + 1 && substr(s, length(s) - length(m) + 1) == m && substr(s, length(s) - length(m), 1) ~ /[[:space:]]/)) print }'
 }
 
 cron_single_quote() {
@@ -120,7 +122,11 @@ arm_locked() {
     ARM_FORCE="$force"; ARM_ENTRY="$entry"
     mkdir -p "$RUNNER_DIR" || return 4
     if [ -f "$runner" ]; then
-        cp -p "$runner" "$runner.bak" && had_bak=1
+        if [ -d "$runner.bak" ] || ! cp -p "$runner" "$runner.bak"; then
+            echo "ERR reconcile-backlog-cadence: cannot back up the runner $runner" >&2
+            return 4
+        fi
+        had_bak=1
     fi
     # shellcheck disable=SC2016  # the runner's own $log and $rc must stay literal
     {
@@ -166,7 +172,7 @@ cmd_arm() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --time|--day|--project|--limit)
-                [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: $1 needs a value" >&2; return 1; }
+                [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || { echo "ERR reconcile-backlog-cadence: $1 needs a value" >&2; return 1; }
                 case "$1" in --time) time="$2" ;; --day) day="$2" ;; --project) project="$2" ;; --limit) limit="$2" ;; esac
                 shift 2 ;;
             --force) force=1; shift ;;

@@ -38,6 +38,10 @@ if (process.env.STUB_RC && process.env.STUB_RC !== '0') {
   process.stderr.write('simulated reconcile error\n');
   process.exit(Number(process.env.STUB_RC));
 }
+if (process.env.STUB_BAD_SUMMARY) {
+  console.log('not-json');
+  process.exit(0);
+}
 const total = process.env.STUB_TOTAL ? Number(process.env.STUB_TOTAL) : 2;
 console.log(JSON.stringify({ key: 'PROJ-101', disposition: 'CLOSE', reason: 'merged commit' }));
 console.log(JSON.stringify({ key: 'PROJ-102', disposition: 'RESCOPE', reason: 'observable outcome (repo setting)' }));
@@ -46,7 +50,7 @@ EOF
 
 export RECONCILE_CRONTAB="$STUB/crontab" RECONCILE_RUNNER_DIR="$TMP/runner" RECONCILE_OUT_DIR="$TMP/out" RECONCILE_MJS="$STUB/reconcile-stub.mjs" RECONCILE_ALLOW_MISSING_PRIMARY_SCRIPT=1
 export STUB_ARGS_LOG="$TMP/reconcile.args"
-unset JIRA_PROJECT_KEY STUB_RC
+unset JIRA_PROJECT_KEY STUB_RC STUB_TOTAL STUB_BAD_SUMMARY
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
 check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-BacklogReconcile" "$TMP/st0.out"'
@@ -54,6 +58,8 @@ bash "$CAD" arm >/dev/null 2>&1; rc=$?
 check "arm without --project or JIRA_PROJECT_KEY exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" arm --project PROJ --dry-run >"$TMP/dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner" ] && grep -q "DRY reconcile-backlog-cadence" "$TMP/dry.out"'
+bash "$CAD" arm --project --dry-run >/dev/null 2>&1; rc=$?
+check "arm --project --dry-run exits 1 and leaves the crontab untouched" '[ "$rc" = 1 ] && [ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner" ]'
 printf '0 5 * * 0 /bin/true # HIMMEL-BacklogReconcile-Preview\n\n# keep blank line above\n' >"$TMP/tab"
 bash "$CAD" arm --project PROJ >"$TMP/arm0.out" 2>&1
 check "arm defaults to Monday 07:00 and preserves sibling entries and blank lines" '[ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ] && grep -q "^00 07 \* \* 1 " "$TMP/tab" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab" && grep -q "^$" "$TMP/tab"'
@@ -64,6 +70,12 @@ bash "$CAD" arm --project PROJ >"$TMP/arm1.out" 2>&1; rc=$?
 check "a second arm exits 3 and leaves one entry" '[ "$rc" = 3 ] && [ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ]'
 bash "$CAD" arm --project PROJ --force --day 3 --time 08:30 --limit 25000 >"$TMP/arm2.out" 2>&1
 check "arm --force replaces the entry on the chosen day, time and --limit while keeping blank lines" '[ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ] && grep -q "^30 08 \* \* 3 " "$TMP/tab" && grep -q " --limit 25000 " "$TMP/runner/reconcile-backlog-cadence.sh" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab" && grep -q "^$" "$TMP/tab"'
+cp "$TMP/runner/reconcile-backlog-cadence.sh" "$TMP/runner.before"
+cp "$TMP/tab" "$TMP/tab.before"
+ln -s "$TMP/no-such-dir/bak" "$TMP/runner/reconcile-backlog-cadence.sh.bak"
+bash "$CAD" arm --project OTHER --force --day 4 --time 09:00 >"$TMP/armbak.out" 2>&1; rc=$?
+rm -f "$TMP/runner/reconcile-backlog-cadence.sh.bak"
+check "arm --force aborts with exit 4 and preserves runner and crontab when backup fails" '[ "$rc" = 4 ] && cmp -s "$TMP/runner/reconcile-backlog-cadence.sh" "$TMP/runner.before" && cmp -s "$TMP/tab" "$TMP/tab.before"'
 bash "$CAD" arm --project PROJ --limit 0 >/dev/null 2>&1; rc=$?
 check "arm --limit 0 exits 1" '[ "$rc" = 1 ]'
 cat >"$STUB/crontab-race" <<EOF
@@ -78,9 +90,9 @@ EOF
 chmod +x "$STUB/crontab-race"
 RECONCILE_CRONTAB="$STUB/crontab-race" RECONCILE_RUNNER_DIR="$TMP/race-runner" bash "$CAD" arm --project PROJ >"$TMP/armrace.out" 2>&1; rc=$?
 check "arm returns exit 3 when another arm races into crontab_locked_rmw" '[ "$rc" = 3 ] && grep -q "already armed" "$TMP/armrace.out"'
-bash "$CAD" arm --day 9 >/dev/null 2>&1; rc=$?
+bash "$CAD" arm --project PROJ --day 9 >/dev/null 2>&1; rc=$?
 check "arm --day 9 exits 1" '[ "$rc" = 1 ]'
-bash "$CAD" arm --time 25:00 >/dev/null 2>&1; rc=$?
+bash "$CAD" arm --project PROJ --time 25:00 >/dev/null 2>&1; rc=$?
 check "arm --time 25:00 exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" arm --bogus >/dev/null 2>&1; rc=$?
 check "arm with an unknown argument exits 1" '[ "$rc" = 1 ]'
@@ -94,6 +106,8 @@ check "run invokes reconcile-backlog.mjs with --dry-run and never --apply" '[ "$
 check "run writes latest.jsonl with the proposal list and summary" '[ -s "$TMP/out/latest.jsonl" ] && grep -q "PROJ-101" "$TMP/out/latest.jsonl" && grep -q "PROJ-102" "$TMP/out/latest.jsonl" && grep -q "reconcile-backlog-cadence OK:" "$TMP/run0.out"'
 STUB_TOTAL=500 bash "$CAD" run --project PROJ --limit 500 >"$TMP/run-trunc.out" 2>"$TMP/run-trunc.err"; rc=$?
 check "run warns loudly on stderr and marks truncated=true when total reaches limit" '[ "$rc" = 0 ] && grep -q "WARN reconcile-backlog-cadence: read 500 tickets == limit 500" "$TMP/run-trunc.err" && grep -q "truncated=true" "$TMP/run-trunc.out"'
+STUB_BAD_SUMMARY=1 bash "$CAD" run --project PROJ --limit 500 >"$TMP/run-badsum.out" 2>"$TMP/run-badsum.err"; rc=$?
+check "run warns on stderr when summary total cannot be read" '[ "$rc" = 0 ] && grep -q "WARN reconcile-backlog-cadence:" "$TMP/run-badsum.err"'
 
 cp "$TMP/out/latest.jsonl" "$TMP/latest.before"
 STUB_RC=2 bash "$CAD" run --project PROJ >"$TMP/run1.out" 2>&1; rc=$?
@@ -102,6 +116,8 @@ bash "$CAD" run --project PROJ --limit 0 >/dev/null 2>&1; rc=$?
 check "run --limit 0 exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" run --project --limit >/dev/null 2>&1; rc=$?
+check "run rejects option-like value after --project" '[ "$rc" = 1 ]'
 
 RECONCILE_LIB="$HERE/reconcile-lib.mjs" node -e '
 import(process.env.RECONCILE_LIB).then(({ classifyTicket }) => {
@@ -136,6 +152,11 @@ RECONCILE_CRONTAB="$TMP/no-such-crontab" bash "$CAD" status >/dev/null 2>&1; rc=
 check "status with missing crontab binary exits 2" '[ "$rc" = 2 ]'
 bash "$CAD" disarm >"$TMP/dis1.out" 2>&1; rc=$?
 check "disarm with nothing armed is a no-op that exits 0" '[ "$rc" = 0 ] && grep -q "nothing armed" "$TMP/dis1.out"'
+printf '0 5 * * 0 /bin/true # HIMMEL-BacklogReconcile-Preview\n00 07 * * 1 /bin/true # HIMMEL-BacklogReconcile   \n' >"$TMP/tab"
+bash "$CAD" status >"$TMP/st-ws.out" 2>&1
+check "status sees an entry with trailing blanks" 'grep -q "^ARMED      HIMMEL-BacklogReconcile (00 07 \* \* 1)" "$TMP/st-ws.out"'
+bash "$CAD" disarm >"$TMP/dis-ws.out" 2>&1; rc=$?
+check "disarm removes an entry with trailing blanks while keeping sibling entry" '[ "$rc" = 0 ] && ! grep -qE "[[:space:]]# HIMMEL-BacklogReconcile[[:space:]]*$" "$TMP/tab" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab"'
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
 
