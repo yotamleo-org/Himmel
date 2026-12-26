@@ -20,6 +20,7 @@ if (process.env.STUB_FEED_COUNT) {
   fs.appendFileSync(process.env.STUB_FEED_COUNT, "run\n");
   stubRun = fs.readFileSync(process.env.STUB_FEED_COUNT, "utf8").split("\n").filter(Boolean).length;
 }
+if (process.env.STUB_FEED_FAIL) process.exit(1);
 const out = () => process.stdout.write(JSON.stringify({
   schema: "himmel-config-feed/1", generatedAt: "2026-10-04T14:02:00Z", target: { scope: "user", path: "/x" },
   base: "/b", profileCache: true, bundles: [{ id: "guards", title: "Guards" }], rows, summary: { total: 4, ok: 1, warn: 1, fail: 1, off: 1, info: 0 },
