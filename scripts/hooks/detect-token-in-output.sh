@@ -178,6 +178,9 @@ for token in "${tokens[@]}"; do
             [ -z "$old" ] || rm -f "$guard" 2>/dev/null
         fi
         ( set -o noclobber; : > "$guard" ) 2>/dev/null || continue
+        now=""
+        { IFS= read -r now < "$mark"; } 2>/dev/null
+        [ "$now" = "$holder" ] || continue
         printf '%s\n' "$$" > "$mark" 2>/dev/null || continue
     fi
     claimed+=("$mark")

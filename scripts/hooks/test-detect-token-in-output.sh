@@ -203,6 +203,12 @@ if [ "$(sent_count)" = "$((before + 1))" ]; then pass "a take-over under way is 
 touch -t 200001010000 "$guard_file"
 next_run
 if [ "$(sent_count)" = "$((before + 2))" ] && [ "$(cat "$ended")" = sent ]; then pass "a take-over that was itself cut off is taken again"; else fail "cut-off take-over: nothing sent (count=$(sent_count), before=$before)"; fi
+printf '%s\n' "$$" >"$ended"
+cat >"$TMP/confirms.sh" <<'EOF'
+kill() { printf 'sent\n' >"$ENDED_MARK"; return 1; }
+EOF
+ENDED_MARK="$ended" BASH_ENV="$TMP/confirms.sh" next_run
+if [ "$(sent_count)" = "$((before + 2))" ] && [ "$(cat "$ended")" = sent ]; then pass "a sender that confirms and ends while its mark is read is not sent again"; else fail "confirmed find sent again (count=$(sent_count), before=$before)"; fi
 
 if command -v timeout >/dev/null 2>&1; then
 cat >"$TMP/int-send.sh" <<'EOF'
