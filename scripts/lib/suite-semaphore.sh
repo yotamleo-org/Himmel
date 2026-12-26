@@ -215,7 +215,6 @@ _suite_sem_drop() {
     local guard="$1.reclaim" n=0 rc=1
     [ -n "$1" ] && [ -d "$1" ] || return 1
     until mkdir "$guard" 2>/dev/null; do
-        find "$guard" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null  # gnu-ok: -maxdepth/-mmin are BSD find too
         n=$((n + 1))
         [ "$n" -lt 50 ] || return 1
         sleep 0.1
@@ -250,7 +249,7 @@ _suite_sem_try() {
     local slot="$1" label="$2" old held="$1"
     _suite_sem_take "$slot" "$label" || return 1
     if old=$(_suite_sem_old_half "$slot"); then
-        _suite_sem_take "$old" "$label" || { _suite_sem_drop "$slot" "$$"; return 1; }
+        _suite_sem_take "$old" "$label" || { rm -rf -- "$slot"; return 1; }
         held="$old"
     fi
     SUITE_SEM_SLOT="$slot"
