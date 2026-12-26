@@ -212,6 +212,7 @@ step_focus_board() {
     [ -z "${PULSE_FOCUS:-}" ] || focus=("$PULSE_FOCUS")
     board=(node "$repo/scripts/handover/chief-kit/board.mjs")
     [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
+    board=(env TICK_NO_SCAN=1 "${board[@]}")
     if [ -z "$doc" ]; then step_skip focus_state "no-chief-doc"; step_skip board_json "no-chief-doc"; return 0; fi
     step_run focus_state 300 "${focus[@]}" --doc "$doc"
     step_run board_json 120 "${board[@]}" --doc "$doc"

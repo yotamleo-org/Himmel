@@ -16,6 +16,7 @@ if [ ! -d "$FIXTURE_PARENT" ] || [ ! -w "$FIXTURE_PARENT" ]; then
     FIXTURE_PARENT="$REPO"
 fi
 TMP="$(mktemp -d "$FIXTURE_PARENT/block-agy-read-fence.XXXXXX")" || exit 1
+TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 export HOME="$TMP/home"

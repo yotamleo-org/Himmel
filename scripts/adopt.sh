@@ -101,6 +101,10 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/provenance.sh"
 
+# shellcheck source=scripts/lib/claude-version.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/claude-version.sh"
+
 PROFILE="core"
 SCOPE="project"
 TARGET="$PWD"
@@ -1539,6 +1543,7 @@ claude_critic_row() {
 }
 
 do_core() {
+  chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
