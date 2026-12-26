@@ -82,13 +82,13 @@ class Source<T> {
 }
 
 /** Only emit known labels and counts. Reports can include private locations. */
-export function auditNotes(dir: string, now: number): StatusModel["notes"] {
+export function auditNotes(dir: string, now: number, workers = join(import.meta.dir, "../audits")): StatusModel["notes"] {
   const notes: StatusModel["notes"] = [];
   for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
     const file = join(dir, name + ".json");
     let text = "the last check was incomplete";
     try {
-      if (!existsSync(file)) continue;
+      if (!existsSync(file) && !(existsSync(dir) && existsSync(join(workers, name + ".py")))) continue;
       const { state, count, complete } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";

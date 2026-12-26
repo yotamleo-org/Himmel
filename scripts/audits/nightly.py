@@ -19,7 +19,9 @@ WORKERS = ("dropped-work.py", "own-limits.py", "fleet-report.py")
 def read(path):
     try:
         row = json.loads(path.read_text())
-        if isinstance(row, dict) and type(row.get("complete")) is int:
+        if (isinstance(row, dict) and type(row.get("complete")) is int
+                and type(row.get("attempt", 0)) is int
+                and (row.get("state") != "found" or type(row.get("count")) is int)):
             return row
     except (OSError, ValueError):
         pass
@@ -54,11 +56,8 @@ def scan(worker, old, now):
     return row
 
 
-def deliver(name, path, row, now):
+def notice(name, path, row, now):
     worker = "audit-" + name
-    env = dict(os.environ, CADENCE_ALERT_SEND_CMD=str(HERE / "chief-alert.sh"),
-               CADENCE_ALERT_EXIT_ON_SEND_FAIL="1",
-               CADENCE_ALERT_SEND_FAILED_MARK=str(STATE / (name + ".unsent")))
     args = ["clear", worker]
     age = now - row["complete"]
     if not 0 <= age < 2 * DAY or row.get("state") != "ok":
@@ -70,6 +69,13 @@ def deliver(name, path, row, now):
         if row.get("state") == "found":
             reason += " on " + time.strftime("%F", time.gmtime(row["complete"]))
         args = ["fail", worker, reason, str(path), "daily station audit", "review the private report"]
+    return args
+
+
+def deliver(name, args):
+    env = dict(os.environ, CADENCE_ALERT_SEND_CMD=str(HERE / "chief-alert.sh"),
+               CADENCE_ALERT_EXIT_ON_SEND_FAIL="1",
+               CADENCE_ALERT_SEND_FAILED_MARK=str(STATE / (name + ".unsent")))
     result = sp.run(["bash", HERE.parent / "luna/cadence-alert.sh", *args], env=env, cwd=REPO)
     return result.returncode == 0
 
@@ -86,19 +92,27 @@ def main(run):
             continue
         with (STATE / (name + ".lock")).open("a") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lock, fcntl.LOCK_EX | (0 if run else fcntl.LOCK_NB))
             except BlockingIOError:
                 continue
             row = read(path)
             now = int(time.time())
             if run and row.get("attempt", 0) // DAY != now // DAY:
-                if row["complete"] and now - row["complete"] >= 2 * DAY:
-                    deliver(name, path, row, now)
+                owed = row.get("owed")
+                if "state" in row or row["complete"]:
+                    before = notice(name, path, row, now)
+                    if before[0] == "fail" and not deliver(name, before):
+                        owed = owed or before
                 row = scan(worker, row, now)
+                if owed:
+                    row["owed"] = owed
                 save(path, row)
             elif not path.exists():
                 save(path, row)
-            if not deliver(name, path, row, now):
+            if "owed" in row and deliver(name, row["owed"]):
+                del row["owed"]
+                save(path, row)
+            if not deliver(name, notice(name, path, row, now)) or "owed" in row:
                 print(name + ": chief delivery pending", file=sys.stderr)
                 failed = True
     return int(failed)

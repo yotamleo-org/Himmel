@@ -2,8 +2,9 @@
 # Promise: work without a live role or a carrier is named, and a stopped audit cannot stay green.
 # git-env-ok: all git operations are inside a throwaway repository.
 set -uo pipefail
-trap 'echo "FAIL dropped-work line $LINENO" >&2; exit 1' ERR
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+red=0
+trap 'echo "FAIL dropped-work line $LINENO" >&2; red=1' ERR
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_DEFAULT_HASH
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$here/../lib/himmel-tmp.sh"
@@ -62,7 +63,8 @@ printf 'rows\thead\tfinished\tnext\nR\t%s\tyes\treview\n' "$lost" >"$tmp/status/
 
 runner=scripts/audits/nightly.py
 report="$HOME/.himmel/state/station-checks/nightly/dropped-work.json"
-if python3 "$runner" --run; then echo 'FAIL absent chief must leave a pending notice'; exit 1; fi
+if python3 "$runner" --run 2>"$tmp/err"; then echo 'FAIL absent chief must leave a pending notice'; exit 1; fi
+grep -q 'chief delivery pending' "$tmp/err"
 jq -e '.state == "found" and .count == 6 and .report.unowned_rows == 2 and
     (.report.worst[0][2] == "save working changes") and
     (.report.worst | tostring | contains("refs/mac/feature") and contains("PR #8") and
@@ -79,9 +81,61 @@ jq '.complete=1 | .state="ok" | .count=0' "$report" >"$tmp/edit"
 mv "$tmp/edit" "$report"
 python3 "$runner" --watch
 grep -q 'no complete run in two days' "$tmp/sends"
+printf '%s\n' '{"id":"e","owner":"Build","state":"waiting","ts":1}' >>"$tmp/status/ledger/ledger.jsonl"
+git switch -q --detach "$lost"
+echo more >later
+git add later
+git commit -qm later
+git update-ref refs/mac/feature HEAD
+git switch -q held
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 1 ]
+jq -e '.steps | has("ledger:e")' "$tmp/result"
+jq -e --arg head "$lost" '.steps | has($head)' "$tmp/result"
+git worktree add -q --detach "$tmp/gone"
+rm -rf "$tmp/gone"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 2 ]
+jq -e '.complete == false and (.unread | index("a worktree") != null)' "$tmp/result"
+git worktree prune
 printf '#!/bin/sh\nexit 1\n' >"$tmp/forge"
 rc=0
 python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
 [ "$rc" = 2 ]
 jq -e '.complete == false and .unread[0] == "open pull requests"' "$tmp/result"
+echo '{"complete":1,"attempt":null}' >"$report"
+python3 "$runner" --run
+jq -e '.attempt > 1' "$report"
+jq '.attempt=1' "$report" >"$tmp/edit"
+mv "$tmp/edit" "$report"
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(3)' "${report%.json}.lock" "$tmp/locked" &
+while [ ! -e "$tmp/locked" ]; do sleep 0.1; done
+python3 "$runner" --run
+jq -e '.attempt > 1' "$report"
+wait
+printf '%s\n' 'print("{\"count\": 0, \"complete\": true}")' >scripts/audits/dropped-work.py
+jq -n --argjson t "$(($(date +%s) - 90000))" '{complete:$t,attempt:1,state:"found",count:4}' >"$report"
+mv "$HOME/.himmel/state/cp/chief-target.json" "$tmp/target"
+rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+: >"$tmp/sends"
+rc=0
+python3 "$runner" --run || rc=$?
+[ "$rc" = 1 ]
+mv "$tmp/target" "$HOME/.himmel/state/cp/chief-target.json"
+python3 "$runner" --watch
+grep -q '4 findings' "$tmp/sends"
+mkdir "$tmp/bin"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/cksum"
+chmod +x "$tmp/bin/cksum"
+: >"$tmp/sends"
+rc=0
+PATH="$tmp/bin:$PATH" bash scripts/audits/chief-alert.sh message || rc=$?
+[ "$rc" != 0 ]
+[ ! -s "$tmp/sends" ]
+git remote set-url origin https://github.com/example/project.git/
+bash scripts/audits/chief-alert.sh message
+grep -q message "$tmp/sends"
+[ "$red" = 0 ] || exit 1
 echo "PASS dropped work, changed heads, stale step, failed reads, delivery retry and freshness"

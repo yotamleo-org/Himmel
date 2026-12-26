@@ -390,7 +390,7 @@ case "$sub" in
     run)
         cmd_run
         rc=$?
-        root="$(resolve_primary)" || exit 2
+        root="$(resolve_primary)" || exit "$rc"
         if [ -f "$root/scripts/audits/nightly.py" ]; then
             nice -n 19 python3 "$root/scripts/audits/nightly.py" --run </dev/null || echo "doctor-cadence: daily audit needs attention" >&2
         fi

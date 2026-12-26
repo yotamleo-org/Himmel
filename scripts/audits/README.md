@@ -12,7 +12,9 @@ The daily pass stores the private result and the last complete count under
 `~/.himmel/state/station-checks/nightly/`. A missing or failed read and
 two days without a complete check raise a warning. The cadence sender uses
 the registered primary T3 chief for this origin. If none is available, the
-notice stays pending. Status shows only counts and health. No phone fallback.
+notice stays pending, also past the next daily pass. Status shows only counts
+and health, and warns when an installed check's report is gone. No phone
+fallback.
 
 ## Dropped work
 
@@ -31,6 +33,9 @@ two tables with headers under `state/`. In `open-prs.tsv` use `pr`, `head`
 (at least eight digits of the object ID) and `who` (role). In
 `finished-branches.tsv` use `rows`, `head` (full ID), `finished` and `next`.
 Keep the headers even with no rows. The live pull requests come from GitHub.
+A ledger line has `id`, `state` (`open`, `running`, `waiting`, `done` or
+`letgo`), `owner` (role), `where`, `next` and `ts` in Unix seconds. A
+finished branch counts when `finished` is `yes`.
 A missing table is an incomplete read. For waiting rows the first pass
 uses the row timestamp. Later passes track the next step itself by row
 or finished head, so a table rewrite does not reset its age.
