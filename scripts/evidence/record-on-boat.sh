@@ -9,6 +9,8 @@ export LC_ALL=C BOAT_NO_UPDATE=1
 BOX=himmel-rec
 LIMIT=4096
 LIFE=1800
+GO_VERSION=1.27.5
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 
 refuse() { printf 'EVIDENCE-REFUSED %s\n' "$1" >&2; exit 2; }
 usage() { printf 'usage: record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]\n' >&2; exit 2; }
@@ -100,6 +102,11 @@ curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releas
 echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
 tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
 sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
+curl -fsSL -o $BOX/tool/go.tgz https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz
+echo '$GO_SHA256  $BOX/tool/go.tgz' | sha256sum -c --quiet
+sudo rm -rf /usr/local/go
+sudo tar -xzf $BOX/tool/go.tgz -C /usr/local
+sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
 git init -q $BOX/repo
 cd $BOX/repo
 git remote add origin https://github.com/$slug
