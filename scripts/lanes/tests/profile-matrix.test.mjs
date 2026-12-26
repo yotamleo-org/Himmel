@@ -166,6 +166,18 @@ test('unenforceable restriction is not-applicable', () => {
   assert.match(c.reason, /disallowedTools/);
 });
 
+test('a read-only entry says it is unproven and has no shell network', () => {
+  const root = fx();
+  emit(root);
+  ok(run(root, '--write'), '--write');
+  const profiles = jget(root, CDX).profiles;
+  assert.match(profiles.gamma.purpose, / \(read-only unproven; no shell network\)$/);
+  assert.doesNotMatch(profiles.beta.purpose, /read-only unproven/);
+  const row = (n) => text(root, PAGE).split('\n').find((l) => l.startsWith(`| \`${n}\` |`));
+  assert.match(row('gamma'), /read-only: unproven until sweep row R4 passes; no network from the shell/);
+  assert.doesNotMatch(row('beta'), /read-only: unproven/);
+});
+
 test('plugin without portability row fails', () => {
   const a = fx();
   ok(run(a, '--write'), '--write');
@@ -610,7 +622,7 @@ test('live repo decides all 35 launch profiles', () => {
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
-  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 27, 'emit is false in slice 1');
+  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof !== 'none').length, 27, 'both harnesses emit, proven or not');
 });
 
 test('live repo names the tracking ticket of every missing cell', () => {

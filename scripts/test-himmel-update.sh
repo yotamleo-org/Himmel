@@ -15,8 +15,12 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/himmel-update.XXXXXX")" || exit 1
+TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+
+mkdir "$TMP/npm-bin" && printf '#!/bin/sh\nexit 1\n' > "$TMP/npm-bin/npm" && chmod +x "$TMP/npm-bin/npm" || exit 1
+export PATH="$TMP/npm-bin:$PATH"
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
@@ -83,7 +87,8 @@ exit 1
 STUB
 update_with_claude_exit() {
     : > "$PROOF_CALLS"
-    printf '#!/bin/sh\nexit %s\n' "$1" > "$TMP/proof-claude"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit %s\n' "$1" > "$TMP/proof-claude"
     chmod +x "$TMP/proof-claude"
     rc=0
     HIMMEL_UPDATE_CLAUDE_BIN="$TMP/proof-claude" HIMMEL_UPDATE_AUTOSTASH='' \
@@ -162,6 +167,7 @@ git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/de
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
 cat > "$TMP/t23-claude" <<'STUB'
 #!/bin/sh
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"
 echo 'token="quoted secret77"'
 echo "password='two words99'"
@@ -254,7 +260,8 @@ chmod +x "$STUB_BIN/systemctl"
 make_repo_channel
 git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
-printf '#!/bin/sh\nexit 0\n' > "$TMP/t24-claude"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit 0\n' > "$TMP/t24-claude"
 chmod +x "$TMP/t24-claude"
 tg() {
     : > "$STUB_SYSTEMCTL_CALLS"
@@ -382,7 +389,7 @@ export T26_MARK="$TMP/t26-mark"
 rm -f "$T26_MARK"
 t26_rc=0
 HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
-    python3 -I -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    python3 -I "$(dirname "$SCRIPT")/himmelctl/test/pty-run.py" 300 \
     bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 || t26_rc=$?
 assert_eq "terminal update: exits 0" "0" "$t26_rc"
 assert_eq "terminal update: the child sees a terminal stdout" "tty" "$(cat "$T26_MARK" 2>/dev/null)"
@@ -393,6 +400,41 @@ HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude"
 assert_eq "piped update: exits 0" "0" "$t26_rc"
 assert_eq "piped update: the child sees no terminal" "notty" "$(cat "$T26_MARK" 2>/dev/null)"
 
+echo "Test 27: an update ends with the Codex re-approval steps only when an entry is not approved"
+# shellcheck source=tests/testlib-codex-hook-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/tests/testlib-codex-hook-stub.sh"
+make_repo_channel
+git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
+cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
+mkdir -p "$CHECKOUT_DIR/scripts/codex"
+cp "$(dirname "$SCRIPT")/codex/hook-trust-probe.mjs" "$CHECKOUT_DIR/scripts/codex/"
+codex_stub_make "$TMP/t27-codex"
+t27_cmd='bash run-hook.sh --sandbox block-git-stash.sh'
+codex_stub_home "$TMP/t27-ok" "$(codex_stub_hook project - trusted pre_tool_use:0:0 "$t27_cmd")"
+codex_stub_home "$TMP/t27-stale" "$(codex_stub_hook project - modified pre_tool_use:0:0 "$t27_cmd")" \
+    "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+t27_update() {
+    t27_rc=0
+    t27_out=$(CODEX_HOME="$TMP/$1" HIMMEL_CODEX_BIN="${2:-$TMP/t27-codex}" HIMMEL_UPDATE_LOG_DIR="$TMP/t27-logs" \
+        HIMMEL_UPDATE_CLAUDE_BIN="${3:-$TMP/t24-claude}" HIMMEL_UPDATE_AUTOSTASH='' \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo 2>&1 </dev/null) || t27_rc=$?
+}
+t27_update t27-stale
+assert_eq "stale approval: the update still exits 0" "0" "$t27_rc"
+t27_last=$(printf '%s\n' "$t27_out" | tail -n 2)
+assert_contains "stale approval: the count is in the last lines" "2 himmel hook entries are not approved in Codex" "$t27_last"
+assert_contains "stale approval: the steps are the last line" "Fix: open codex in the primary checkout .*, run /hooks, review and approve" "$(printf '%s\n' "$t27_out" | tail -n 1)"
+t27_update t27-ok
+assert_eq "all approved: exits 0" "0" "$t27_rc"
+assert_lacks "all approved: says nothing about the approval" "codex hook approval\|approved in Codex" "$t27_out"
+t27_update t27-ok "$TMP/t27-no-such-codex"
+assert_contains "no codex: says it did not check" "codex hook approval not checked: cannot run" "$t27_out"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit 3\n' > "$TMP/t27-claude-fail"
+chmod +x "$TMP/t27-claude-fail"
+t27_update t27-stale "" "$TMP/t27-claude-fail"
+assert_eq "failed update: exits 1" "1" "$t27_rc"
+assert_contains "failed update: still prints the steps" "run /hooks, review and approve" "$t27_out"
 
 echo
 # shellcheck disable=SC2154 # pass/fail assigned by the sourced fixtures lib

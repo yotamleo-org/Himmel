@@ -1,5 +1,5 @@
 ---
-description: Rebase a carried fork onto upstream.
+description: Rebase a carried fork onto upstream. Use when a forked dependency falls behind its upstream.
 argument-hint: "[name] [--dry-run]"
 ---
 
@@ -11,7 +11,7 @@ handles the class that has no cheap fix: a **fork**.
 `_qmd_fork_ref()` in `scripts/lib/qmd-bin.sh` to a `yotamleo/qmd` commit whose
 launcher forwards signals, until tobi/qmd#1030 lands (then it returns
 to upstream). It had been de-forked once before. A registry entry with a `fork` block records, in
-`synced_base`, the highest upstream STABLE tag that fork actually sits on.
+`synced_base`, the highest upstream stable tag that fork actually sits on.
 
 **The trap this command exists to prevent:** when upstream tags past
 `synced_base`, the entry reads BEHIND, and the one-line "fix" — bump
@@ -51,7 +51,7 @@ himmel pin move, never a PR into the fork.
 
 ## 1. Ground the run
 
-Work from the PRIMARY checkout. `git fetch origin`, confirm a clean tree and
+Work from the primary checkout. `git fetch origin`, confirm a clean tree and
 `main` at `origin/main`. A dirty tree aborts the run — never stash or reset
 someone else's work.
 
@@ -92,18 +92,18 @@ remote without `--push`.
 | 1 | already on the target base | nothing to do; if the guard still says BEHIND, the registry disagrees with reality — report that, don't "fix" it by editing `synced_base` |
 | 2 | usage / registry / missing git or network | abort and report |
 | 3 | SKIP — no `fork` block | not in scope for this command |
-| 4 | rebase CONFLICTED, the delta is NOT additive, OR a pin-literal failure (`PIN_FILE_MISSING`/`PIN_NOT_FOUND`/`PIN_AMBIGUOUS`) | a conflict is resolved in the same fix (the fork-rebase step, see below); a pin-literal failure is reported; expected-non-additive entries are the exception |
+| 4 | rebase CONFLICTED, the delta is not additive, or a pin-literal failure (`PIN_FILE_MISSING`/`PIN_NOT_FOUND`/`PIN_AMBIGUOUS`) | a conflict is resolved in the same fix (the fork-rebase step, see below); a pin-literal failure is reported; expected-non-additive entries are the exception |
 
 **Expected-non-additive entries.** An entry whose `fork.note`
-declares the delta non-additive BY DESIGN reports rc 4 NON-ADDITIVE on every
+declares the delta non-additive by design reports rc 4 NON-ADDITIVE on every
 healthy audit — `qmd` is such an entry (its reviewed bugfixes until
-it was first de-forked; now its `bin/qmd` launcher fix). For such an entry that outcome IS the report — record the drift +
+it was first de-forked; now its `bin/qmd` launcher fix). For such an entry that outcome is the report — record the drift +
 rebase-feasibility result and **continue with the remaining forks**; do not
 escalate it and do not let it terminate an unattended sweep. A CONFLICTED
-rebase or a pin-literal failure on the SAME entry is still a real
+rebase or a pin-literal failure on the same entry is still a real
 stop-and-escalate — only the declared non-additive shape is expected. A fork
 whose carried delta is strictly additive (`claude-obsidian` was one, at
-v2.1.1-himmel.1, +10 −0, before that fork was collapsed onto upstream v2.2.0) is NOT such an
+v2.1.1-himmel.1, +10 −0, before that fork was collapsed onto upstream v2.2.0) is not such an
 entry: its healthy audit result is ADDITIVE, and a NON-ADDITIVE result there
 would be a regression to report, not a designed exception.
 
@@ -119,7 +119,7 @@ resolution is done by the drift fix (`/drift-fix` step 2C) or an operator run of
 this command. A non-additive delta that is not declared by design is reported the
 same way.
 
-A `PIN_FILE_MISSING`/`PIN_NOT_FOUND`/`PIN_AMBIGUOUS` rc 4 is a DIFFERENT failure
+A `PIN_FILE_MISSING`/`PIN_NOT_FOUND`/`PIN_AMBIGUOUS` rc 4 is a different failure
 mode — the registry's `fork.pin_file`/`fork.pin_template` is stale, not a
 rebase judgment call. Report the pin mismatch instead (entry name, the
 missing/ambiguous path or template) — the conflicting-paths/commit-list report
@@ -128,7 +128,7 @@ above does not apply.
 ## 4. Publish the rebased fork
 
 Run step 5's checks against the rebased tip in the scratch clone first, and push
-only once they pass. Then push the rebased tip to a NEW branch `himmel-main-upstream-<target>` and a NEW
+only once they pass. Then push the rebased tip to a new branch `himmel-main-upstream-<target>` and a new
 tag `himmel-pin/<version>-himmel.1`, with a plain `git push` from the scratch
 clone, and keep the old tip reachable as tag `himmel-presync/<branch>-<sha12>`.
 Never push over the fork's default branch or the himmel branch and never
@@ -151,7 +151,7 @@ never reach for a force flag.
 
 The modes differ in who runs this step:
 
-- **The audit-only cadence (`HIMMEL-ForkResync`):** STOP at the end of step 3 and
+- **The audit-only cadence (`HIMMEL-ForkResync`):** stop at the end of step 3 and
   report the audited result — upstream target, fork commits rebased, whether
   the delta is additive, and the rebased SHA `resync-fork.sh` computed in its
   scratch clone. Nothing is pushed by that run; the fork is brought current by
@@ -200,11 +200,11 @@ must now read **CURRENT**. If it does not, the pin and the push disagree; abort.
 Same as `/drift-fix` steps 6–9:
 - File or reuse a Jira ticket (`node <repo-root>/scripts/jira/dist/index.js`,
   absolute path, `--desc-file` for the body).
-- Commit with attestation trailers in the FIRST commit — `Platforms tested:` and
+- Commit with attestation trailers in the first commit — `Platforms tested:` and
   `Security reviewed:` — earned by actually running step 5.
 - `/pr-check` until CR is clean, open the PR, watch CI green.
 - Merge via `scripts/handover/merge-on-green.sh` (armed — it admits a
-  confirmed-private repo, or the ONE configured public origin under
+  confirmed-private repo, or the one configured public origin under
   live-verified branch protection; a fork that is neither is
   refused, exit 12) or `scripts/handover/pr-merge.sh`. **The ≥1-approval rule
   applies to this cadence exactly as it does to a human PR** — green CI is

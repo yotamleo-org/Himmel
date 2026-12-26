@@ -1,0 +1,8 @@
+2026-12-23T17:44:34.6445038Z [FAIL] scripts/ci/test-run-shell-tests.sh (rc=1, 478s)
+2026-12-23T17:44:34.6445838Z ----- last 100 lines -----
+2026-12-23T17:44:34.6480895Z home-canary: FAIL runner exited rc=1
+2026-12-23T17:44:34.6483149Z       FAIL  40: two lanes, W-first rc=0/0 ev: 1798047738.187157401 w start;1798047740.193965801 w end;1798047740.224542487 r1 start;1798047740.228849763 r2 start;1798047742.232910273 r2 end;1798047742.329810712 r1 end; | ==> /ci-tmp/run.GxK7zV/stmp.zE3r0Q/prim.DB0CPn/locks_a.out <== == Summary ==  PASS: 1  SKIP: 0  FAIL: 0  skipped=0 (suites counted in PASS that printed a SKIP line) OK: all 1 run suites passed (0 skipped) skipped=0  ==> /ci-tmp/run.GxK7zV/stmp.zE3r0Q/prim.DB0CPn/locks_b.out <== == Summary ==  PASS: 2  SKIP: 0  FAIL: 0  skipped=0 (suites counted in PASS that printed a SKIP line) OK: all 2 run suites passed (0 skipped) skipped=0
+2026-12-23T17:44:34.6506675Z     FAIL: 1 case(s) failed
+2026-12-23T17:44:34.6506870Z --------------------------
+2026-12-23T17:44:34.6511329Z Failed suites:
+2026-12-23T17:44:34.6511521Z   scripts/ci/test-run-shell-tests.sh (rc=1)

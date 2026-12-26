@@ -100,7 +100,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > **Not itemized: `marketplace/plugins/humanizer/skills/`**.
 > One vendored `blader/humanizer` skill, `disable-model-invocation: true`
 > (`/humanizer`): typed by the operator, no `commands/` directory, on in no
-> profile. See
+> profile. Its pattern catalog is in three `references/` files the skill reads on
+> demand. See
 > [marketplace/plugins/humanizer/README.md](../marketplace/plugins/humanizer/README.md).
 
 > **Not itemized: `marketplace/plugins/shadcn-mcp/skills/`**.
@@ -120,36 +121,36 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /worktree | Create a .claude/worktrees/ worktree. |  |
+| /worktree | Create a .claude/worktrees/ worktree. Use when starting work that must not touch main. |  |
 | /clean | Prune merged-PR worktrees only. |  |
-| /clean_garden | Prune merged worktrees, optionally make one. |  |
+| /clean_garden | Prune merged worktrees, optionally make one. Use when worktrees pile up; --no-prune only adds. |  |
 
 ## PR / code review
 
 | Command | Description | Notes |
 |---|---|---|
-| /pr-check | Local code review of a himmel branch (not CI). | Run the multi-agent CR review on the current branch and clear the pre-push marker on clean output. Its fenced awk/shell use `$(N)`/`${N}`, never a bare `$<digit>` — the Skill tool substitutes `$1`/`$2`/…/`$ARGUMENTS` throughout a command's whole body, args or not, and clobbers a bare positional/field ref; `command-positional-args` (pre-commit + CI) refuses a regression. |
-| /check-ci | Watch PR CI until mergeable, or a workflow run. | Token-free PR merge-gate watcher — one process loops inside gh pr checks --watch --fail-fast, then verifies zero unresolved review threads and no changes-requested review, and returns a single exit code (0=green+resolved, 1=red, 2=cannot evaluate/no PR, 3=unresolved threads or changes requested, 5=a required check never reported or the required set is unreadable, 6=GitHub's merge state refuses (BLOCKED, BEHIND, DIRTY or DRAFT), 7=checks still pending at the deadline (only with `CHECK_CI_DISTINCT_DEADLINE=1`), 64=usage error — no gate ran), so merge-on-green costs ~zero tokens. |
-| /cr-scores | Per-critic CR scorecard. |  |
+| /pr-check | Local code review of a himmel branch (not CI). Use before opening or updating a PR. | Run the multi-agent CR review on the current branch and clear the pre-push marker on clean output. Its fenced awk/shell use `$(N)`/`${N}`, never a bare `$<digit>` — the Skill tool substitutes `$1`/`$2`/…/`$ARGUMENTS` throughout a command's whole body, args or not, and clobbers a bare positional/field ref; `command-positional-args` (pre-commit + CI) refuses a regression. |
+| /check-ci | Watch PR CI until mergeable, or a workflow run. Use when waiting on PR checks or a --run. | Token-free PR merge-gate watcher — one process loops inside gh pr checks --watch --fail-fast, then verifies zero unresolved review threads and no changes-requested review, and returns a single exit code (0=green+resolved, 1=red, 2=cannot evaluate/no PR, 3=unresolved threads or changes requested, 5=a required check never reported or the required set is unreadable, 6=GitHub's merge state refuses (BLOCKED, BEHIND, DIRTY or DRAFT), 7=checks still pending at the deadline (only with `CHECK_CI_DISTINCT_DEADLINE=1`), 64=usage error — no gate ran), so merge-on-green costs ~zero tokens. |
+| /cr-scores | Per-critic CR scorecard. Use when asked how the review critics are scoring. |  |
 | /cr-tune | Draft CR critic tuning proposals. | Mine the CR ledger for disproved classes per critic and draft citation-backed tuning proposals (.coderabbit.yaml / critics.json) — proposals only, never auto-applied |
 | /cr-learnings-refresh | Refresh CR findings from CodeRabbit learnings. |  |
-| /claude-md-audit | Audit changed CLAUDE.md files (claude-md-improver rubric). |  |
-| /shell-lint | Lint staged shell before committing. | Pre-emptive advisory shell lint — run shellcheck + UTF-8 BOM + errexit-leak checks on staged shell (or named files) BEFORE the commit attempt, so the loop fixes issues instead of bouncing off the pre-commit gate. |
-| /backlog-reconcile | Close Jira tickets done by merged commits. | Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs` (its pure-code classifier) — runs its default `--dry-run` mode, groups the CLOSE/RESCOPE candidates into the batched-close shape from the earlier close-sweep command (A shipped / D rescope partial; B superseded and C stale have no automated trigger in this engine and stay a manual call), and only re-invokes with `--apply --only <keys> --max-close <n> --hygiene-doc <path>` on the chief's explicit approval. Revives that command's surface, not its ~7-agent fan-out. |
+| /claude-md-audit | Audit changed CLAUDE.md files (claude-md-improver rubric). Use before opening a PR that edits CLAUDE.md. |  |
+| /shell-lint | Lint staged shell before committing. Use when a commit changes a shell script. | Pre-emptive advisory shell lint — run shellcheck + UTF-8 BOM + errexit-leak checks on staged shell (or named files) BEFORE the commit attempt, so the loop fixes issues instead of bouncing off the pre-commit gate. |
+| /backlog-reconcile | Close Jira tickets done by merged commits. Use when sweeping the backlog. | Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs` (its pure-code classifier) — runs its default `--dry-run` mode, groups the CLOSE/RESCOPE candidates into the batched-close shape from the earlier close-sweep command (A shipped / D rescope partial; B superseded and C stale have no automated trigger in this engine and stay a manual call), and only re-invokes with `--apply --only <keys> --max-close <n> --hygiene-doc <path>` on the chief's explicit approval. Revives that command's surface, not its ~7-agent fan-out. |
 
 ## Handover
 
 | Command | Description | Notes |
 |---|---|---|
-| /chief | Himmel checkout; start or hand over a chief. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor at 45 % fill — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
+| /chief | Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor at 45 % fill — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
 | /handover-arm-resume | Schedule a timed claude relaunch on a handover. | Set the OS scheduler to relaunch claude at the given time with the given handover. Dedup-guarded. Direct at/crontab invoke. |
 | /handover-commit | Commit *.md changes in an external handover root. |  |
-| /handover-flush | Session-end sweep across handover/* branches. |  |
-| /handover-link | Show where handover state is read and written. |  |
+| /handover-flush | Session-end sweep across handover/* branches. Use when ending a session with handover work open. |  |
+| /handover-link | Show where handover state is read and written. Use when handover state looks missing or misrouted. |  |
 | /handover-pr-open | Open or update the current handover branch's PR. |  |
 | /handover-pr-merge | Squash-merge the current handover branch's PR. |  |
-| /handover-resume | Resume a tracked handover item from its brief. | Chain-resume a tracked handover item to continue work — surfaces its cold-start (brief/context, latest session, open bugs, CR findings); no arg picks from active items; append `overnight` for AFK mode. Thin wrapper on the `handover:handover` skill's `handover-resume` op (the token-lean equivalent of "load <ID>"). Bare himmel-local command (mirrors /handover-resume-armed); adopters with only the plugin invoke the op via `/handover:handover-resume` or "load <ID>". Distinct from /handover-resume-armed (scheduled-launch session recovery). |
-| /handover-resume-armed | Resume from the last armed session's stop point. | Fast-resume from the last scheduled-launch session — surface its transcript + stop-point (the answered AskUserQuestion = the agreed continuation) with no manual JSONL archaeology. |
+| /handover-resume | Resume a tracked handover item from its brief. | Chain-resume a tracked handover item to continue work — surfaces its cold-start (brief/context, latest session, open bugs, CR findings); no arg picks from active items; append `overnight` for AFK mode. Thin wrapper on the `handover:handover` skill's `handover-resume` op (the token-lean equivalent of "load <ID>"). Bare himmel-local command (mirrors /handover-resume-armed); adopters with only the plugin have no such command: they run the `handover:handover` skill and ask for its `handover-resume` op, or say "load <ID>". Distinct from /handover-resume-armed (scheduled-launch session recovery). |
+| /handover-resume-armed | Resume from the last armed session's stop point. Use when an armed session stopped and must continue. | Fast-resume from the last scheduled-launch session — surface its transcript + stop-point (the answered AskUserQuestion = the agreed continuation) with no manual JSONL archaeology. |
 | /handover-setup (handover plugin) | First-time handover bootstrap — asks where handover state should live, persists it to .env as HANDOVER_DIR, then runs init (new) or register (existing). Use on a fresh machine/repo before /handover new-epic etc. Plugin-sourced (`marketplace/plugins/handover/commands/handover-setup.md`), not `.claude/commands/` — grouped here with its sibling handover commands for discoverability. |  |
 | /morning-report | Generate today's Morning Report. | Generate the dated 🌅 Morning Report from live git/gh/jira/worktree state at ~zero Claude tokens (no-token default; opt-in --llm enriches TL;DR + Suggested order + theme-clustered Backlog). |
 
@@ -158,13 +159,13 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | Command | Description | Notes |
 |---|---|---|
 | /context-hop | Hop to a fresh session near context limit. | Mid-session jump to a fresh claude session when context window is approaching the soft budget. Sibling of /handover-arm-resume. |
-| /retitle | Suggest a /rename name. | Infer a himmel-canonical session name (TICKET-ID + meaningful name) from the current branch and print a ready-to-paste built-in /rename line. |
+| /retitle | Suggest a /rename name. Use when the session name no longer fits the work. | Infer a himmel-canonical session name (TICKET-ID + meaningful name) from the current branch and print a ready-to-paste built-in /rename line. |
 | /afk-shift | AFK shift over Jira tickets. |  |
 | /clip-relevance-weekly | "Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing." | The runbook the weekly agent follows (`scripts/luna/clip-relevance-cadence.sh` fires it headless once scheduled, [cadences.md](cadences.md)); also runnable by hand. Reads the week's evidence clips and himmel's failure and review records through `clip-relevance-collect.py`, searches the repo and Jira for each candidate, writes one note to the state repo. Files no ticket. |
-| /pipeline-cadence | Manage the cron cadence of the luna clip pipeline. | Schedule/inspect/remove the recurring clip-pipeline cadence (daily /harvest-clips + /triage-clips, daily /synthesize-clips + /archive-clips, daily vault-lint) via cron (Linux/macOS), interactive-claude shaped with per-worker --model pins. Dedup-guarded. |
+| /pipeline-cadence | Manage the cron cadence of the luna clip pipeline. | Schedule/inspect/remove the recurring clip-pipeline cadence (daily /harvest-clips + /triage-clips, daily /synthesize-clips + /archive-clips, weekly vault-lint on Sunday, or nightly with `--health-day daily`) via cron (Linux/macOS), interactive-claude shaped with per-worker --model pins. Dedup-guarded. |
 | /profile | Toggle always-on vs on-demand plugins. |  |
-| /drift-fix | Bump drifted upstream pins via a PR. | Resolve upstream fork-drift end-to-end — run the drift guard, mechanically bump every auto-bumpable pin, open a PR, and land it on main once approved. The payload of the nightly drift-fix cadence. Step 1A first runs `scripts/himmel-update.sh` to catch THIS MACHINE up to what already landed on main — the staleness kind no `BEHIND` row can show — and step 2B confirms (a read, not a re-sync) that step 1A's advisory sweep already repaired the `mkt:*` marketplace rows the runbook used to ignore. Both are machine-local, produce no repo diff, and never open a PR. |
-| /fork-resync | Rebase a carried fork onto upstream. | Re-sync a carried FORK onto a newer upstream base — rebase the fork's additive delta and audit that it is still additive. An operator-run invocation may continue on to push the fork and move the pin; the nightly fork-resync cadence runs unattended and STOPS after the audit — it never pushes and never moves the pin. |
+| /drift-fix | Bump drifted upstream pins via a PR. Use when the drift cadence reports a pin behind upstream. | Resolve upstream fork-drift end-to-end — run the drift guard, mechanically bump every auto-bumpable pin, open a PR, and land it on main once approved. The payload of the nightly drift-fix cadence. Step 1A first runs `scripts/himmel-update.sh` to catch THIS MACHINE up to what already landed on main — the staleness kind no `BEHIND` row can show — and step 2B confirms (a read, not a re-sync) that step 1A's advisory sweep already repaired the `mkt:*` marketplace rows the runbook used to ignore. Both are machine-local, produce no repo diff, and never open a PR. |
+| /fork-resync | Rebase a carried fork onto upstream. Use when a forked dependency falls behind its upstream. | Re-sync a carried FORK onto a newer upstream base — rebase the fork's additive delta and audit that it is still additive. An operator-run invocation may continue on to push the fork and move the pin; the nightly fork-resync cadence runs unattended and STOPS after the audit — it never pushes and never moves the pin. |
 | /upstream-file | File a verified finding upstream. | The report-upstream half of the fork-maintenance loop (the converge-to-vendor half is /fork-resync, its sibling). The dupe gate (search issues AND PRs, open AND closed, plus security advisories) runs FIRST — before any drafting, cloning, or building — since a competing PR burns tokens and maintainer goodwill. Every finding resolves to one of four filing forms — **issue** (fix needs maintainer judgment), **PR** (unambiguous fix + test), a drafted **private security advisory** (the operator chooses the channel, advisory or public issue and PR, and decides whether to submit; never auto-picked), **documented skip** (already covered by the repo's own automation) — plus two no-file outcomes (**dupe**, **already fixed at HEAD**) — plus a roster row on the tracking ticket. A mechanical leak grep runs on every commit message, title, body, and advisory draft before any push/create call. |
 | /end-session-wiki-setup | Pick the vault the end-session-wiki hook writes to. | Configure which Obsidian vault the end-session-wiki hook captures sessions into — writes env.LUNA_VAULT_PATH into ~/.claude/settings.json (global) or the .claude/end-session-wiki.json vault or vault_path key (this repo only). |
 | /stop | Halt a running /afk-shift. |  |
@@ -173,7 +174,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /skill-find | Find the right skill or agent. |  |
+| /skill-find | Find the right skill or agent. Use when unsure which skill or agent fits a task. |  |
 | /luna-backfill | Backfill old Claude transcripts into luna; costly. | Backfill old Claude session transcripts into the luna vault as structured session notes. TOKEN-INTENSIVE — warns before running and recommends --dry-run first. |
 | /luna-ingest (obsidian-triage) | Use when saving GitHub repos or issues, or bitbucket.org repos, issues or PRs, as structured luna notes. | Chain-following triage for a github repo URL. |
 | /telegram-clip (obsidian-triage) | Save Telegram text, links or forwards as general luna clips; use grow-feed-log for feeding records. | File a Telegram message (text / bare URL / forward) as a harvest-ready Web-Clipper-shaped clip note in the luna vault's Clippings/. |
@@ -250,11 +251,11 @@ The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core
 
 | Command | Description | Notes |
 |---|---|---|
-| /quiet-run | Run a noisy command quietly. |  |
-| /lanes | List the model lanes this machine can use; not live workers. | Print the delegation/critic/bulk lanes actually available on THIS machine (availability-aware, derived from scripts/lanes/lanes.json + machine state; the invariant delegation policy stays in CLAUDE.md). |
+| /quiet-run | Run a noisy command quietly. Use when a test or build floods the context with output. |  |
+| /lanes | List the model lanes this machine can use; not live workers. Use when choosing a dispatch lane. | Print the delegation/critic/bulk lanes actually available on THIS machine (availability-aware, derived from scripts/lanes/lanes.json + machine state; the invariant delegation policy stays in CLAUDE.md). |
 | /himmel-doctor (himmel-ops) | Diagnose common harness health problems (stale guardrail-hook node path, shadowed claude-obsidian, dirty single-writer luna vault, bitbucket-vs-gh, handover-registry gaps, PATH-fragile bare-interpreter MCP servers); severity-grouped report; `--fix` re-bakes the guardrail node wiring; `--file-issue` files ONE consolidated public GitHub issue. |  |
 | /himmel-report (himmel-ops) | Report a wrong refusal or review point: a redacted issue draft (sent only on your yes) plus a local lesson. | Drafts for the himmel issue tracker, lessons in your own known-findings. Counts feed `friction.py` as user-reported over-deny; see `docs/evals/user-reports.md`. |
 | /graph-publish | Publish the live graphify graph to graph-data. | Publish the station's live graphify graph to the graph-data branch by running graph-cadence.sh (no model call when the live graph is newer than the branch and carries a semantic layer); a repo that still tracks graphify-out/graph.json commits + opens/refreshes a PR instead. |
 | /graph-refresh | Rebuild the luna or himmel graphify graph. | One-shot operator refresh of the luna and/or himmel graphify graphs — fires refresh-graph-map.sh per corpus serially with the cadence's argument sets. |
-| /prose-audit | Find prose to turn into script calls. | Find mechanical prose in commands and skills that should be a script call, ranked by candidate size for inspection — flags files over a size threshold with a high fenced-code ratio; the session judges only the flagged set. |
+| /prose-audit | Find prose to turn into script calls. Use when a rule keeps drifting and may need a hook. | Find mechanical prose in commands and skills that should be a script call, ranked by candidate size for inspection — flags files over a size threshold with a high fenced-code ratio; the session judges only the flagged set. |
 | /plugin-eval | Run `claude plugin eval` on one suite. | Runs exactly one eval suite for one plugin — never "all suites", never CI/cadence-wired. Usage-preflights via `scripts/plugin-eval-preflight.sh` and checks the `claude` version floor (2.1.269) before shelling out; resolves the narrowest per-suite `--allow-tools` grant (this subcommand has no `--permission-mode` flag). |

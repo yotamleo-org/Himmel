@@ -37,7 +37,8 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp 
 HOLD_PID=""
 cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-T="$(cd "$T" && pwd -P)"
+REAL="$(cd "$T" && pwd -P)" || exit 1
+T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
@@ -390,14 +391,14 @@ check "14. holder = ancestor session pid + start time" "$(cat "$JD/j9201/.holder
 d="$(jd 9201 b)"; check "14. suffix dir" "$d" "$JD/j9201b"
 mkdir -p "$JD/j9210"; : > "$JD/j9210/evidence.md"; echo "$$ $(pstart $$)" > "$JD/j9210/.holder"
 d="$(jd 9210 2>/dev/null)"; rc=$?
-check "14. same live holder, dir with contents: refused" "$rc" 1
+check "14. same live holder, dir with contents: refused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the contents are untouched" "$([ -f "$JD/j9210/evidence.md" ] && echo kept)" kept
 mkdir -p "$JD/j9211"; echo "$$ $(pstart $$)" > "$JD/j9211/.holder"
 d="$(jd 9211 2>/dev/null)"; rc=$?
 check "14. same live holder, empty dir (only .holder): reusable" "$rc" 0
 : > "$JD/j9201/.verdict-written"; d="$(jd 9201 2>/dev/null)"; rc=$?
-check "14. a released dir (verdict marker) is not reused" "$rc" 1
+check "14. a released dir (verdict marker) is not reused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the marker is left in place" "$([ -f "$JD/j9201/.verdict-written" ] && echo kept)" kept
 d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
@@ -407,7 +408,7 @@ d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
 rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 3600 & OTHER=$!; D_PIDS="$D_PIDS $OTHER"
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
-d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
+d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 4; check "14. ... and prints no dir" "$d" ""
 check "14. ... holder file untouched" "$(cat "$JD/j9301/.holder")" "$OTHER $(pstart "$OTHER")"
 kill "$OTHER" 2>/dev/null; wait "$OTHER" 2>/dev/null
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a dead other holder is taken over" "$rc" 0
@@ -437,13 +438,13 @@ conc() {
     : > "$ROOT/cc/rel"; wait $pids 2>/dev/null
 }
 conc "$JDS" 9601 "" ""
-check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
 for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
-check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean
 conc "$JDS" 9604 a b "$NOFLOCK"
 check "14. no flock, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
@@ -640,6 +641,46 @@ exists "19. ... and reaps nothing" "$DK/run.macfree"
 out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap)"; rc=$?
 check "19. the same dry-run exits 0" "$rc" 0
 
+echo "== 19b. a session record with a macOS start time, and one that cannot be read =="
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$DST/ps"
+printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$DST/lsof"
+mac_records() {
+    rm -f "$SESS"/*.json
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$LIVE" > "$SESS/$$.json"
+    printf '{"pid":999999999,"sessionId":"%s","procStart":"Thu Dec 24 02:25:00 2026"}\n' "$DEAD" > "$SESS/999999999.json"
+}
+build_tree; mac_records
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin reap --apply)"; rc=$?
+check "19b. darwin apply rc 0" "$rc" 0
+exists "19b. darwin: a live session whose start time is a date is kept" "$CL/$LIVE"
+contains "19b. ... as a live session" "$out" "$CL/$LIVE (live session)"
+absent "19b. darwin: a dead session whose start time is a date is reaped" "$CL/$DEAD"
+build_tree; mac_records
+out="$(reap --apply)"; rc=$?
+check "19b. linux apply rc 0" "$rc" 0
+exists "19b. linux: a live session with an unreadable start time is kept" "$CL/$LIVE"
+contains "19b. ... with the reason" "$out" "$CL/$LIVE (session record cannot be read)"
+absent "19b. ... while an ended session with such a start time is reaped" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record, apply rc 0" "$rc" 0
+exists "19b. a broken record of a running process keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+contains "19b. ... and is named" "$out" "session record $SESS/$$.json cannot be read"
+build_tree
+printf '{"pid":%s,"sessionId":true,"procStart":"1"}\n' "$$" > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. a session id that is none, apply rc 0" "$rc" 0
+exists "19b. a running process's record with a session id that is none keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/999999999.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record of an ended process, apply rc 0" "$rc" 0
+exists "19b. a broken record of an ended process keeps a live session" "$CL/$LIVE"
+absent "19b. ... and a dead one is still reaped" "$CL/$DEAD"
+
 echo "== 20. a t3-* judge dir is kept while its T3 thread is unsettled =="
 t3h() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 fresh_disk
@@ -673,6 +714,8 @@ echo "== 21. extended disk families, git worktrees =="
 HM=HIMMEL
 WR="$T/wtrepo"; rm -rf "$WR"; mkdir -p "$WR"
 git -C "$WR" init -q && git -C "$WR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x || { echo "FATAL: cannot build the worktree fixture repo"; exit 1; }
+git -C "$WR" remote add origin "$WR" || { echo "FATAL: cannot give the fixture repo an origin"; exit 1; }
+mkdir -p "$T/gh-bin"; printf '#!/bin/sh\necho "[]"\n' > "$T/gh-bin/gh"; chmod +x "$T/gh-bin/gh"; export PATH="$T/gh-bin:$PATH"
 fresh_disk chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003 other-keep
 mkdir -p "$DK/$HM-9001"
 git -C "$WR" worktree add -q "$DK/$HM-9001/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
@@ -685,6 +728,19 @@ check "21. apply rc 0" "$rc" 0
 for n in chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003; do absent "21. old $n reaped" "$DK/$n"; done
 exists "21. a HIMMEL-* dir holding a registered worktree kept" "$DK/$HM-9001/wt"
 exists "21. a family himmel did not make kept" "$DK/other-keep"
+fresh_disk $HM-9007
+WL="$T/wtlink"; ln -sfn "$DK" "$WL"
+for n in 9005 9006; do
+    mkdir -p "$DK/$HM-$n"
+    git -C "$WR" worktree add -q --detach "$DK/$HM-$n/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
+done
+printf '%s/%s-9005/wt/.git\n' "$WL" "$HM" > "$(git -C "$DK/$HM-9005/wt" rev-parse --absolute-git-dir)/gitdir"
+contains "21. fixture: git lists the worktree through the link" "$(git -C "$WR" worktree list --porcelain)" "worktree $WL/$HM-9005/wt"
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} + 2>/dev/null
+out="$(HIMMEL_TMP_ROOT="$WL" TMP_REAP_REPO="$WR" dreap)"
+contains "21. linked root: a worktree registered through the link is kept" "$out" "KEEP temp-root $DK/$HM-9005 (registered git worktree"
+contains "21. linked root: a worktree registered by the real path is kept" "$out" "KEEP temp-root $DK/$HM-9006 (registered git worktree"
+contains "21. linked root control: a dir without a worktree is still listed" "$out" "REAP temp-root $DK/$HM-9007 ("
 fresh_disk $HM-9004 chief-route.g
 out="$(TMP_REAP_REPO="$T/no-such-repo" dreap --apply)"
 exists "21. an unreadable worktree list keeps the extended families" "$DK/$HM-9004"
@@ -793,7 +849,7 @@ mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
-dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
 absent "25. unused empty session dir reaped" "$DK/session.empty"
 exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
@@ -801,7 +857,7 @@ exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
 absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
-old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
+old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 

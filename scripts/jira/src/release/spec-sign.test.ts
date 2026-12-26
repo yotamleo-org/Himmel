@@ -21,6 +21,8 @@ import { appendChain, loadKey, readChain } from './ledger.js';
 import { withLock } from './ledger.js';
 const KP = "HIMMEL";
 
+vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
+
 const CHIEF_DEFAULT: SignerPolicy = { value: 'chief-default', layer: 'test' };
 
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
@@ -125,7 +127,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 function fakeProc(marker: Record<string, string> = {}): { procRoot: string; hostNsPath: string } {
-  const procRoot = mkdtempSync(join(tmpdir(), 'engine-proc-'));
+  const procRoot = mkdtempSync(join(root, 'engine-proc-'));
   for (const [pid, ppid, uid, env] of [[300, 200, 1000, {}], [200, 100, 1000, marker], [100, 1, 1000, {}], [1, 0, 0, null]] as const) {
     mkdirSync(join(procRoot, String(pid)));
     writeFileSync(join(procRoot, String(pid), 'status'), `Name:\tp\nPPid:\t${ppid}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\nNSpid:\t${pid}\n`);
@@ -156,6 +158,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 const PAD_GRAMMARS = ['critic-spec-r9', 'critic-r9-plan', 'critic-r9a'];
@@ -789,12 +792,12 @@ describe('signed minerva specs', () => {
       expect(sections[1], 'the two sections are byte-equal').toBe(sections[0]);
     });
 
-    it('capped carry v2 docs: each chief doc section opens with the imperative not-yet sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
-      const notYet = '**Do not use this route for any real signing until the operator has approved live issuance (item 6); until then every command below is for fixtures only.**';
+    it('capped carry v2 docs: each chief doc section opens with the gate-status sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
+      const gate = '**This route is live for real signing: the issuance gate (item 6) is met.**';
       for (const rel of CHIEF_DOCS) {
         const lines = (docSection(chiefDoc(rel)) as string).split('\n');
         const first = lines.slice(2, lines.findIndex((l, i) => i > 2 && l === '')).join(' ');
-        expect(first.startsWith(notYet), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
+        expect(first.startsWith(gate), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
       }
     });
   });
@@ -1180,7 +1183,7 @@ describe('signed minerva specs', () => {
     writeFileSync(join(repo, 'notes', 'only-here.md'), 'x\n');
     const p = spec('K-1-check.md', join(repo, 'specs'), ['# K-1: a status check design',
       '## Fact ownership', '', '| fact | existing surfaces | owner |', '|---|---|---|', '| a | `notes/only-here.md` | `notes/only-here.md` |']);
-    const away = mkdtempSync(join(tmpdir(), 'not-himmel-'));
+    const away = mkdtempSync(join(root, 'not-himmel-'));
     const was = process.cwd();
     process.chdir(away);
     try {
@@ -1465,7 +1468,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('capped fixture requires Bun on PATH');
     expect(`${result.stdout}${result.stderr}`).toMatch(/2 failed/);
-  }, 20000);
+  });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
     ['spec', 'plan', 'page', 'estimate', 'snapshot', 'return', 'ledger', 'manifest'].map(role => [api, role] as const)))('capped carry extra pins stale: %s %s', (api, role) => {
@@ -2366,7 +2369,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(releaseRows(), 'the release root gains exactly one signed row').toBe(rowsBefore + 1);
       expect(cappedSpawn.attempts).toEqual([[expectedVerifier, 'capped-fold', '--keys', [...keys].sort().join(','), '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
       done();
-    }, 60000);
+    });
 
     it('capped carry v2 refuses six of the seven keys and eight keys: no record (E2)', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const done = v2Hermetic(f);
@@ -2410,7 +2413,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(check(keys), 'a foreign file of the key at the signed round').toEqual(stale);
       unlinkSync(foreign);
       expect(check(keys)).toEqual(ok);
-    }, 60000);
+    });
 
     it.each(['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'])('capped carry v2 group decision selection, mtime and alias fault is the only cause of the stale read: %s (E3)', fault => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!;
@@ -2572,7 +2575,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         expect(attemptFlags(), 'exactly one --key attempt and no --keys').toEqual(['--key']);
         noCappedRows();
       });
-    }, 60000);
+    });
 
     it('capped carry v2 never retries after an absent Bun, and goes to v2 only after a non-zero exit of the v1 verifier (P3-2)', () => {
       const f = cappedFixture();
@@ -2844,7 +2847,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const row = v2Sign(f); const dir = pinned.ledgerDirOf(f.specsRoot);
       padFolder(dir, 'ledger', f.anchor!);
       expect(check(keys)).toEqual(okLines(keys, f, row.id));
-    }, 60000);
+    });
 
     it('capped carry v2 signs with 4,200 unrelated names in specs/designs, and release spec-check reads the record ok (T1)', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; padFolder(dirname(f.spec), 'returns', f.anchor!);

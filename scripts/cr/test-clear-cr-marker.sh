@@ -3206,6 +3206,17 @@ CLEAR_REVIEW_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 16 "9b reset beyond the boun
 if marker_exists "$tmp"; then pass; else fail "9b: marker must REMAIN"; fi
 if [ ! -s "$tmp/sleeps.log" ]; then pass; else fail "9b: must not sleep past the bound"; fi
 if grep -q 'reason=graphql-budget-exhausted' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "9b: audit line names graphql-budget-exhausted"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'under the floor of 500 points'; then pass; else fail "9b: the refusal names the floor of 500 gates stop at: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"; write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
+stub_check_ci "$tmp" 0; stub_budget "$tmp" ""
+rm -f "$tmp/scripts/lib/gh-quota.sh"
+run_clear "$tmp" 16 "9d the budget library does not load -> exit 16"
+if marker_exists "$tmp"; then pass; else fail "9d: marker must REMAIN"; fi
+if grep -q 'reason=graphql-budget-lib-unloadable' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "9d: audit line names graphql-budget-lib-unloadable"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'cannot load' && ! grepq "$LAST_CLEAR_OUT" -E 'budget exhausted|under the floor'; then pass; else fail "9d: the refusal names the library that did not load, not a spent budget: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -4064,6 +4075,39 @@ family_stamp t3:x gpt-6.2-sol
 family_stamp t3:x gemini-4-neon
 family_void t3:x gemini-4-neon
 family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+for d1_flag in 1 ""; do
+    family_repo 2020-01-01 "$d1_flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:antigravity gemini-4-neon
+    if [ "$d1_flag" = 1 ]; then
+        family_refuses "$tmp" "D1 antigravity-authored gemini branch, gemini critic (flag=1)" "reason=no-cross-model author=google"
+    else
+        family_clear "$tmp" 14 "D1 antigravity-authored gemini branch, gemini critic (flag unset) must not clear"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity claude-opus-5-5
+family_clears "$tmp" "D2 antigravity branch authored on a claude model clears via a gemini critic" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:codex gpt-6.2-sol
+d3_rows="$(grep -cF claude "$tmp/.git/cr-critic-scores.jsonl")"; d3_rc=$?
+if [ -s "$tmp/.git/cr-critic-scores.jsonl" ] && [ "$d3_rc" -eq 1 ] && [ "$d3_rows" = 0 ]; then pass; else fail "D3 fixture must be readable and hold no claude row"; fi
+family_clears "$tmp" "D3 codex-authored branch clears via a gemini critic with claude absent" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity gemini-4-neon
+family_stamp t3:codex gpt-6.2-sol
+family_refuses "$tmp" "D4 an antigravity google author stays a blocking author beside a codex author" "reason=no-cross-model author=google,openai"
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1

@@ -56,9 +56,12 @@ DISK_SESSION_IDLE_MIN=1440
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
 HERE_REAP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="${TMP_REAP_REPO:-$HERE_REAP/..}"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GH_REPO GH_HOST
+PILE_MAX="${TMP_REAP_PILE_MAX:-5000}"
+case "$PILE_MAX" in *[!0-9]*|??????????*) PILE_MAX=5000 ;; esac
 STATUS_FILE="${TMP_REAP_STATUS_FILE:-$HOME/.himmel/state/tmp-reap-last.json}"
 T3_BIN="${TMP_REAP_T3_BIN:-$HOME/.t3/bin/t3}"
-USED=0; REMAINING=0; KEPT=0
+USED=0; REMAINING=0; KEPT=0; STUCK=0
 budget() { [ -z "$MAX_REAP" ] || [ "$USED" -lt "$MAX_REAP" ]; }
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW"; }
@@ -80,13 +83,27 @@ proc_start() {
     echo "$1"
 }
 
-LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""
+LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
-        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || continue
-        set -f; set -- $row; set +f
-        [ "$#" -eq 3 ] || continue
+        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
+        sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
+        [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
+        case "$spid" in *[!0-9]*) spid="" ;; esac
+        [ "$DARWIN" = 1 ] || case "$sstart" in *[!0-9]*) sstart="" ;; esac
+        if [ -z "$sid" ]; then
+            fpid="${f##*/}"; fpid="${fpid%.json}"
+            case "$fpid" in *[!0-9]*) ;; *) kill -0 "$fpid" 2>/dev/null || continue ;; esac
+            UNREAD_ALL=1
+            echo "tmp-reap: session record $f cannot be read, every session folder is kept"
+            continue
+        fi
+        if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ] && [ -d "/proc/$spid" ]; }; then
+            UNREAD_IDS="$UNREAD_IDS
+$sid"; continue
+        fi
+        set -- "$sid" "$spid" "$sstart"
         if { [ "$DARWIN" = 1 ] && kill -0 "$2" 2>/dev/null; } || { [ "$DARWIN" = 0 ] && [ -d "/proc/$2" ] && [ "$(proc_start "$2")" = "$3" ]; }; then
             LIVE_IDS="$LIVE_IDS
 $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
@@ -97,6 +114,10 @@ $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
     done
 fi
 session_live() { case "$LIVE_IDS
+" in *"
+$1
+"*) return 0 ;; esac; return 1; }
+session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 " in *"
 $1
 "*) return 0 ;; esac; return 1; }
@@ -304,7 +325,10 @@ wt_protected() {
     if [ "$WT_READ" = 0 ]; then
         WT_READ=1
         if out="$(git -C "$REPO" worktree list --porcelain 2>/dev/null)"; then
-            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p')"
+            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p' | while IFS= read -r w; do
+                printf '%s\n' "$w"
+                (cd "$w" 2>/dev/null && pwd -P) || :
+            done)"
         else
             WT_UNKNOWN=1
         fi
@@ -320,6 +344,41 @@ wt_protected() {
 $WT_PATHS
 EOF
     return 1
+}
+
+TICKETS_READ=0; TICKETS_UNKNOWN=1; TICKET_REFS=""
+tickets_read() {
+    local tmo remote origin repo prs
+    TICKETS_READ=1
+    tmo="$(command -v timeout)" || tmo="$HERE_REAP/lib/shims/timeout"
+    origin="$(git -C "$REPO" remote get-url origin 2>/dev/null)" && [ -n "$origin" ] || return 0
+    remote="$(GIT_TERMINAL_PROMPT=0 "$tmo" 60 git -C "$REPO" ls-remote --heads origin 2>/dev/null </dev/null)" && [ -n "$remote" ] || return 0
+    TICKET_REFS="$(printf '%s\n' "$remote" | cut -f2)"
+    for repo in "" "$origin"; do
+        prs="$(cd "$REPO" && GH_PROMPT_DISABLED=1 "$tmo" 60 gh pr list ${repo:+-R "$repo"} --state open --limit 1000 --json title,headRefName 2>/dev/null </dev/null)" && [ -n "$prs" ] || return 0
+        printf '%s' "$prs" | jq -e 'type == "array" and length < 1000 and all(.[]; (.title | type) == "string" and (.headRefName | type) == "string")' >/dev/null 2>&1 || return 0
+        prs="$(printf '%s' "$prs" | jq -r '.[] | .title, .headRefName')" || return 0
+        TICKET_REFS="$TICKET_REFS
+$prs"
+    done
+    TICKETS_UNKNOWN=0
+}
+ticket_held() {
+    local rest="${1##*/}" n refs
+    case "$rest" in HIMMEL-[0-9]*) ;; HIMMEL-*) return 0 ;; *) return 1 ;; esac
+    [ "$TICKETS_READ" = 1 ] || tickets_read
+    [ "$TICKETS_UNKNOWN" = 0 ] && [ -n "$WT_PATHS" ] || return 0
+    refs="$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null)" && [ -n "$refs" ] || return 0
+    while :; do
+        case "$rest" in *HIMMEL-*) rest="${rest#*HIMMEL-}" ;; *) return 1 ;; esac
+        n="${rest%%[!0-9]*}"
+        [ -n "$n" ] || continue
+        case "
+$refs
+$TICKET_REFS
+$WT_PATHS
+" in *[!0-9]"$n"[!0-9]*) return 0 ;; esac
+    done
 }
 
 judge_holder() {
@@ -387,6 +446,7 @@ consider() {
         return 0
     fi
     if [ "$live" = 2 ]; then note_keep "$kind" "$path" "unsettled T3 thread"; return 0; fi
+    if [ "$live" = 3 ]; then note_keep "$kind" "$path" "session record cannot be read"; return 0; fi
     if in_use "$path"; then note_keep "$kind" "$path" "process cwd/fd under it"; return 0; fi
     age=$((NOW - $(mtime "$path")))
     if [ "$age" -lt "$min_age" ]; then note_keep "$kind" "$path" "younger than ${min_age}s"; return 0; fi
@@ -399,7 +459,8 @@ if [ -d "$CLAUDE_ROOT" ]; then
         id="${d##*/}"
         printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
-        live=0; session_live "$id" && live=1
+        live=0
+        if session_live "$id"; then live=1; elif session_unread "$id"; then live=3; fi
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
 fi
@@ -457,6 +518,11 @@ for fam in $FAMILIES; do
             printf 'REAP fixture  %s: %d entr(ies), %sK; %d kept\n' "$fam" "$n" "${kb:-0}" "$kept"
         else
             fix_failed=$((fix_failed + 1))
+            while IFS= read -r d; do
+                [ -z "$d" ] || { [ ! -e "$d" ] && [ ! -L "$d" ]; } || STUCK=$((STUCK + 1))
+            done <<EOF
+$list
+EOF
             printf 'SKIP fixture  %s: rm failed for some of %d entr(ies), not counted as reaped\n' "$fam" "$n"
         fi
     else
@@ -530,22 +596,21 @@ disk_reap() {
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
         elif [ ! -e "$1" ]; then printf 'REAP temp-root %s (already gone)\n' "$1"
         elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
-        else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); fi
+        else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
     elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
-    else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
+    else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
 }
 disk_entry() {
+    local idle_min="${2:-$DISK_AGE_MIN}"
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
-    if young "$1" "$DISK_AGE_MIN"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
-    disk_reap "$1" "unused ${DISK_AGE_MIN} min"
+    if young "$1" "$idle_min"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$idle_min"; return 0; fi
+    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
+    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
+    disk_reap "$1" "unused $idle_min min"
 }
-disk_family_entry() {
-    if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
-    if wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
-    disk_entry "$1"
-}
+disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     while IFS= read -r -d '' e; do
@@ -569,7 +634,7 @@ disk_sweep() {
                 if disk_named_dir "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$e"; continue; fi
                 for k in "${kids[@]}"; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
-                    disk_entry "$k"
+                    if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
                 done
                 ;;
             run.*|quiet-run-*) disk_entry "$e" ;;
@@ -591,16 +656,16 @@ while read -r tier kb kind id path; do
     fi
     if in_use "$path"; then
         printf 'SKIP %-8s %8sK %s (became active, kept)\n' "$kind" "$kb" "$path"
-        continue
+        STUCK=$((STUCK+1)); continue
     fi
     if [ "$kind" != fixture ] && ! preserve "$path" "$id"; then
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
-        failed=$((failed+1)); continue
+        failed=$((failed+1)); STUCK=$((STUCK+1)); continue
     fi
     if rm -rf -- "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
-        printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1))
+        printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1)); STUCK=$((STUCK+1))
     fi
 done <<EOF
 $SORTED
@@ -622,14 +687,20 @@ if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
 fi
 
 write_status() {
-    local prev="" drained="" now_iso
+    local prev="" drained="" now_iso left=$((KEPT + REMAINING + STUCK)) before="" alert=false
+    [ -f "$STATUS_FILE" ] && before="$(jq -r '.left // (.kept + .remaining) | numbers | floor' "$STATUS_FILE" 2>/dev/null)"
+    if [ "$left" -gt "$PILE_MAX" ] && [ -n "$before" ] && [ "$left" -gt "$before" ]; then
+        alert=true
+        echo "WARN tmp-reap: $left entries left, over the limit of $PILE_MAX and more than the $before of the run before" >&2
+    fi
     now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     [ -f "$STATUS_FILE" ] && drained="$(jq -r '.last_drained_at // empty' "$STATUS_FILE" 2>/dev/null)"
     [ "$REMAINING" -ne 0 ] || [ "$failed" -ne 0 ] || drained="$now_iso"
     prev="$(jq -cn --arg at "$now_iso" --argjson epoch "$NOW" --arg drained "$drained" --arg max "$MAX_REAP" \
         --argjson reaped "$reaped" --argjson failed "$failed" --argjson kept "$KEPT" --argjson remaining "$REMAINING" \
+        --argjson left "$left" --argjson alert "$alert" \
         '{last_run_at:$at, last_run_epoch:$epoch, last_drained_at:(if $drained == "" then null else $drained end),
-          max_reap:(if $max == "" then null else ($max | tonumber) end), reaped:$reaped, failed:$failed, kept:$kept, remaining:$remaining}')" || return 1
+          max_reap:(if $max == "" then null else ($max | tonumber) end), reaped:$reaped, failed:$failed, kept:$kept, remaining:$remaining, left:$left, pile_alert:$alert}')" || return 1
     mkdir -p "${STATUS_FILE%/*}" && printf '%s\n' "$prev" | atomic_write "$STATUS_FILE"
 }
 if [ "$APPLY" = 1 ]; then

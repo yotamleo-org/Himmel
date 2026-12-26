@@ -1,13 +1,16 @@
-// Promise: failing checks and conflicts come from GitHub, Needs you holds each open need once in plain words, and the bell names only a pull request that nobody has.
+// Promise: failing checks and conflicts come from GitHub, every operator item is ready, covered or not ready in exactly one place, and the bell names only a pull request that nobody has.
 // Covers status-github.ts and status-asks.ts over snapshots with the shapes of real answers (status-gh-prs.json, status-owed.jsonl).
 import { test, expect, afterEach } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
-import { openLedger, type OwedItem } from "../board";
+import CASES from "../../handover/chief-kit/operator-ready-cases.json";
+import REASONS from "../../handover/chief-kit/operator-reasons.json";
+import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
-import { asksOf, plainNeed } from "../status-asks";
+import { newAsks } from "../public/status-notes.js";
+import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
 import { ciOf, parsePrs, readGithub } from "../status-github";
 import { buildStatus, type Facts, type Issue } from "../status-model";
@@ -76,29 +79,144 @@ test("a ledger line becomes plain words and a day", () => {
 const FINDING: OwedItem = { actor: "operator", source: "operator-critical finding", key: "PROJ-7", title: "Keep reports for a year", act: "rule on each finding",
   ctx: "H12 (spend-grant) in spec round 4, a.critic-spec-r4.md; H12 (spend-grant) in spec round 5, a.critic-spec-r5.md; H12 (spend-grant) in plan round 4, a.critic-plan-r4.md" };
 
-test("Needs you holds each open need once, drops one whose source is closed, and adds the question that only Shift had", () => {
+const written = (rows: object[], tail = "") => {
   const dir = scratch();
-  copyFileSync(join(FIX, "status-owed.jsonl"), join(dir, "owed.jsonl"));
-  const chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-6" }, twice: OwedItem = { ...FINDING, source: "owed ledger", key: "PROJ-5" };
-  const asks = build({ owed: openLedger(dir), questions: [FINDING, chief, twice] }).asks;
-  expect(asks).toEqual([
-    { id: "o14", key: "PROJ-4", title: "Send the weekly report", text: "One real work order reaches the inbox and a test go code still held", due: "2026-01-02" },
-    { id: "o11", key: "PROJ-1", title: "Draw the month", text: "Operator restarts the calendar service so it runs the new code, then one live request shows REFUSED", due: "2026-01-08" },
-    { id: "o21", key: "PROJ-5", title: "Show a week view", text: "The month page shows a count for the newest day", due: "2026-01-14" },
-    { id: "o22", key: "PROJ-6", title: "Count events by month", text: "Live send proof of the screen", due: "2026-01-15" },
-    { id: "o12", key: "PROJ-2", title: "Import events from a file", text: "VM rows: a throwaway import merges with no refusal, plus one kept-refused shape" },
-    { id: "operator-critical finding: PROJ-7", key: "PROJ-7", title: "Keep reports for a year", text: "Rule on one open review finding: H12 (spend-grant)" },
+  writeFileSync(join(dir, "owed.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n" + tail);
+  return dir;
+};
+const items = (rows: object[], questions: OwedItem[] | null = [], titleOf = (_key: string): string | undefined => undefined) => operatorItems(readLedger(written(rows)).rows, questions, titleOf);
+type Items = ReturnType<typeof operatorItems>;
+const groupOf = (got: Items, id: string) => (got.ready.some((a) => a.id === id) ? "ready" : got.ready.some((a) => a.covers.includes(id)) ? "covered" : got.notReady.some((n) => n.id === id) ? "notReady" : "none");
+
+for (const c of CASES as { name: string; id: string; group: string; missing?: string; rows: object[] }[]) {
+  test(`13230 case: ${c.name}`, () => {
+    const got = items(c.rows);
+    expect([groupOf(got, c.id), got.notReady.find((n) => n.id === c.id)?.reason]).toEqual([c.group, c.missing]);
+  });
+}
+
+const step = (id: string, x = {}) => ({ op: "add", id, kind: "step", actor: "operator", action: "next-step", next_action: "Send the message", capability: "own-account", due: "2027-02-01", text: "Check it", ...x });
+const ruling = (id: string, x = {}) => ({ op: "add", id, kind: "ruling", actor: "operator", text: `Rule ${id}`, ...x });
+const notice = (id: string, source: string) => ({ op: "add", id, kind: "ruling", actor: "operator", action: "notify", source_id: source, text: `Notice ${id}` });
+const outsideAsk = (source: string, key: string | null, title: string): OwedItem => ({ actor: "operator", source: source as OwedItem["source"], key, title, ctx: title, act: "answer" });
+
+test("13230: a card holds the step, the reason and what else is open on its ticket", () => {
+  const rows = [ruling("o1"), step("o2", { key: "PROJ-7", answers: "o1" }), notice("o3", "o1"), notice("o4", "o2"), notice("o5", "PROJ-7"),
+    { op: "add", id: "o6", kind: "proof", actor: "chief", key: "PROJ-3", text: "Prove the import" }, notice("o7", "o6"), notice("o8", "o6")];
+  const finding = { ...FINDING, key: "PROJ-7" }, chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-4" };
+  const questions = [finding, chief, outsideAsk("unsigned spec", "PROJ-6", "Sign the week view"), outsideAsk("handoff", null, "Send the form"),
+    outsideAsk("pool hold", "PROJ-7", "Held on your words"), outsideAsk("owed ledger", "PROJ-5", "Counted already")];
+  const got = items(rows, questions, (key) => `Title of ${key}`);
+  expect(got.ready).toEqual([{ id: "o2", key: "PROJ-7", title: "Title of PROJ-7", text: "Check it", due: "2027-02-01", todo: "Send the message", why: REASONS["own-account"],
+    covers: ["o1", "PROJ-7", "operator-critical finding: PROJ-7"], also: ["Rule on one open review finding: H12 (spend-grant)"] }]);
+  expect(got.notReady).toEqual([
+    { id: "o6", key: "PROJ-3", text: "Prove the import", reason: "a step row" },
+    { id: "unsigned spec: PROJ-6", key: "PROJ-6", text: "Sign the week view", reason: "a step row" },
+    { id: "handoff: Send the form", key: null, text: "Send the form", reason: "a step row" },
   ]);
-  for (const a of asks) expect(a.text).not.toMatch(/owed (→|->)|waits on a|it is not launched|\bo\d+\b|PR #|\.md/);
+  expect(items(rows, null).notReady.map((n) => n.id)).toEqual(["o6"]);
 });
 
-test("two needs of one ticket share its line, and a digest that names a ticket goes to that ticket", () => {
-  const row = (id: string, text: string, x = {}) => ({ id, kind: "step", actor: "operator", key: "PROJ-1", text, ...x });
-  const digest = { id: "o9", kind: "ruling", actor: "operator", action: "notify", source_id: "PROJ-2", text: "PROJ-2 readiness decision: an act still owed" };
-  expect(asksOf([row("a", "Look at it", { due: "2026-01-09" }), row("b", "Try it", { due: "2026-01-02" }), row("c", "Look at it"), digest], [], () => undefined)).toEqual([
-    { id: "a", key: "PROJ-1", text: "Look at it · Try it", due: "2026-01-02" }, { id: "o9", key: "PROJ-2", text: "PROJ-2 readiness decision: an act still owed" },
-  ]);
+test("13230: two ready rows on one ticket are two cards, and the earlier one takes the other ask", () => {
+  const got = items([step("o1", { key: "PROJ-1", due: "2027-03-01" }), step("o2", { key: "PROJ-1", due: "2027-02-01" })], [outsideAsk("handoff", "PROJ-1", "Answer the reader")]);
+  expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["handoff: PROJ-1"]], ["o1", []]]);
+  expect(got.notReady).toEqual([]);
 });
+
+test("13230: what a named row covered moves to the card of the row that names it", () => {
+  const got = items([step("o1", { key: "PROJ-1" }), step("o2", { answers: "o1" }), notice("o3", "PROJ-1")]);
+  expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["o1", "PROJ-1"]]]);
+});
+
+test("13824: a notice of a closed ticket is dropped, one of an open ticket stays, and one naming no cause is counted apart", () => {
+  const rows = [{ op: "add", id: "o1", kind: "proof", key: "PROJ-1", text: "Prove it" }, notice("o2", "o1"),
+    { op: "add", id: "o3", kind: "proof", key: "PROJ-2", text: "Prove that" }, notice("o4", "o3"),
+    step("o5", { key: "PROJ-1" }), step("o6"), ruling("o7"), step("o8", { key: "PROJ-2", answers: "o7" }),
+    ruling("o9"), step("o10", { key: "PROJ-1", answers: "o9" }),
+    ruling("o11", { key: "PROJ-2" }), step("o12", { key: "PROJ-1", answers: "o11" })];
+  const got = liveRows(readLedger(written(rows)).rows, (key) => key === "PROJ-1");
+  expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
+});
+
+test("13230: a damaged line is counted, and a blank one is not", () => {
+  const good = [step("o1"), { op: "correct", ref: "o1", text: "x" }, { op: "close", ref: "o9" }];
+  for (const bad of ["[1]", '"o1"', "5", "null", "{}", '{"op":"edit","id":"o2"}', '{"op":"add","id":"o2"', "{} {}"]) {
+    expect([bad, readLedger(written(good, `${bad}\n`)).damaged]).toEqual([bad, 1]);
+  }
+  for (const blank of ["", "\n", "  \n\t"]) expect([blank, readLedger(written(good, blank)).damaged]).toEqual([blank, 0]);
+  const dir = written(good, "{ half");
+  expect(openLedger(dir)).toEqual(readLedger(dir).rows);
+  expect(openLedger(dir).map((r) => r.id)).toEqual(["o1"]);
+});
+
+test("13230: every operator item is in exactly one group", () => {
+  let seed = 13230;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  for (let ledger = 0; ledger < 500; ledger++) {
+    const { rows, questions, expected } = mixedLedger(rnd, pick);
+    const got = items(rows, questions);
+    const ids = [...got.ready.map((a) => a.id), ...got.ready.flatMap((a) => a.covers), ...got.notReady.map((n) => n.id)];
+    expect([ledger, ids.sort()]).toEqual([ledger, expected.sort()]);
+  }
+});
+
+test("13230: the bell never counts more than Needs you", () => {
+  let seed = 31;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const map = new Map<string, string>(), storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  let counted = 0;
+  for (let ledger = 0; ledger < 500; ledger++) {
+    const { rows, questions } = mixedLedger(rnd, pick);
+    const asks = items(rows, questions).ready, marks: Record<string, string> = {};
+    for (const a of asks) if (rnd() < 0.5) marks[a.id] = rnd() < 0.5 ? JSON.stringify([a.text, a.todo, a.due, true]) : "old";
+    storage.setItem("himmel-status-seen", JSON.stringify(marks));
+    const fresh = newAsks(asks, storage, Date.parse("2028-01-01T00:00:00Z")) as typeof asks;
+    expect(fresh.length).toBeLessThanOrEqual(asks.length);
+    expect(fresh.every((a) => asks.includes(a))).toBe(true);
+    counted += asks.length - fresh.length;
+  }
+  expect(counted).toBeGreaterThan(0);
+});
+
+function mixedLedger(rnd: () => number, pick: <T>(list: T[]) => T) {
+  const size = 1 + Math.floor(rnd() * 10), ids = Array.from({ length: size }, (_, i) => `o${i + 1}`), KEYS = ["PROJ-1", "PROJ-2", "PROJ-3"];
+  const rows: Record<string, unknown>[] = ids.map((id) => {
+    const action = pick(["next-step", "next-step", "next-step", "notify", undefined]);
+    return {
+      op: "add", id, kind: pick(["step", "step", "step", "ruling", "proof"]), actor: pick(["operator", "operator", "operator", "chief"]), action, text: `Row ${id}`,
+      key: pick([...KEYS, undefined]), next_action: pick(["Do it", "Do it", " ", undefined]), capability: pick(["own-account", "rule", "approval", undefined]),
+      due: pick(["2027-02-01", "2027-03-01", "soon", undefined]), answers: rnd() < 0.3 ? pick(ids) : undefined,
+      source_id: action === "notify" ? pick([...ids, ...KEYS, undefined]) : undefined,
+    };
+  });
+  const next = new Map<string, string | null>(), closes: Record<string, unknown>[] = [];
+  let extra = size;
+  for (const row of [...rows]) {
+    const how = rnd(), ref = row.id as string;
+    if (how >= 0.3) continue;
+    if (how < 0.1) { next.set(ref, null); closes.push({ op: "close", ref, key: "PROJ-9" }); continue; }
+    const id = `o${++extra}`;
+    rows.push({ ...row, id });
+    next.set(ref, id);
+    closes.push(how < 0.2 ? { op: "close", ref, key: id, superseded_by: id } : { op: "close", ref, key: `rewake:${id}` });
+  }
+  const now = (id: string): string | null => { let at: string | null = id; while (at && next.has(at)) at = next.get(at)!; return at; };
+  const open = new Map(rows.filter((r) => !next.has(r.id as string)).map((r) => [r.id as string, r]));
+  const want = new Set<string>();
+  for (const [id, r] of open) {
+    if (r.actor !== "operator") continue;
+    const source = r.action === "notify" ? (r.source_id as string | undefined) : undefined;
+    if (!source) { want.add(id); continue; }
+    if (!/^o\d+$/.test(source)) { want.add(source); continue; }
+    const at = now(source);
+    if (at && open.has(at) && (at === id || open.get(at)!.actor !== "operator")) want.add(at);
+  }
+  const questions = Array.from({ length: Math.floor(rnd() * 4) }, (_, i) => outsideAsk("handoff", pick([...KEYS, null]), `Line ${i}`));
+  for (const q of questions) want.add(`handoff: ${q.key ?? q.title}`);
+  return { rows: [...rows, ...closes], questions, expected: [...want] };
+}
 
 test("the bell names a pull request only when no ticket, no thread and no bot has it", () => {
   const note = (x: Partial<Facts> = {}) => build(x).notes.find((n) => n.id === "unowned-prs");
@@ -127,7 +245,12 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const model = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const model = async () => {
+    let m = await read();
+    for (let i = 0; i < 300 && m.owed.reading; i++) { await Bun.sleep(50); m = await read(); }
+    return m;
+  };
   const steps = (m: StatusModel) => ["PROJ-2", "PROJ-3", "PROJ-11"].map((k) => m.tickets.find((t) => t.key === k)!.step);
   const m = await model();
   expect(steps(m)).toEqual(["checks/failing", "review/conflict", "review/open"]);

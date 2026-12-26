@@ -2740,14 +2740,6 @@ _crontab_schedule() {
     fi
     local q_path
     q_path=$(printf '%q' "$_snap_path")
-    local self_clean="_scl=\$(crontab -l 2>/dev/null)
-_scr=\$?
-if [ \$_scr -eq 0 ]; then
-    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab -
-else
-    echo \"ERR arm-resume-runner: crontab -l failed (rc=\$_scr) at fire time -- refusing to self-clean or launch this tick; entry stays armed for the next one\" >&2
-    exit 1
-fi"
     local q_automerge=""
     if [ "$AUTOMERGE" -eq 1 ]; then
         if [ "$AUTOMERGE_GRANTS_MERGE_GATE" -eq 1 ]; then
@@ -2810,6 +2802,26 @@ $headed_launch_body"
     runner_dir="${ARM_RUNNER_DIR:-$HOME/.claude/handover/arm-runners}"
     runner_path="$runner_dir/$TASK_NAME.sh"
 
+    local q_fired
+    q_fired=$(printf '%q' "$runner_path.fired")
+    local self_clean="_scl=\$(crontab -l 2>/dev/null)
+_scr=\$?
+if [ \$_scr -eq 0 ]; then
+    if [ -e $q_fired ]; then
+        echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
+        exit 0
+    fi
+    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab - || {
+        : > $q_fired || {
+            echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry or write its .fired marker -- not launching; remove it with crontab -e\" | tee -a $q_log_file >&2
+            exit 1
+        }
+        echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry (on macOS grant cron Full Disk Access) -- it will not launch again; remove it with crontab -e\" | tee -a $q_log_file >&2
+    }
+else
+    echo \"ERR arm-resume-runner: crontab -l failed (rc=\$_scr) at fire time -- refusing to self-clean or launch this tick; entry stays armed for the next one\" >&2
+    exit 1
+fi"
     local term_app="" command_path="" q_commandfile=""
     if [ "$PLATFORM" = macos ] && [ "${ARM_TERMINAL_APP:-}" != "none" ]; then
         term_app="$(macos_resolve_term_app arm-resume)"
@@ -2884,8 +2896,9 @@ $launch_body"
         }
         chmod 700 "$command_path"
     fi
+    rm -f "$runner_path.fired"
     local _stale_path
-    for _stale_path in "$runner_dir"/HIMMEL-Resume-*.sh "$runner_dir"/HIMMEL-Resume-*.command; do
+    for _stale_path in "$runner_dir"/HIMMEL-Resume-*.sh "$runner_dir"/HIMMEL-Resume-*.command "$runner_dir"/HIMMEL-Resume-*.fired; do
         [ -f "$_stale_path" ] || continue
         find "$_stale_path" -type f -mtime +7 -exec rm -f {} \; 2>/dev/null || true
     done

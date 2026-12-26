@@ -5,7 +5,7 @@ import { esc } from "./render.js";
 
 const MARK = {
   counted: ["counted", "read from a ledger or the session's own usage"],
-  derived: ["derived", "a counted total split by phase with the last-tool rule"],
+  derived: ["derived", "a counted total split by phase with the last-tool rule, or T3 helper input split between new and cached like the turn's own input"],
   unpriced: ["no price yet", "a call's model has no price row; its dollars are not counted"],
   nocount: ["not countable yet", "no record splits it"],
   inphase: ["in the phase table", "T3's Claude sessions write transcripts the phase table already counts; tokens shown, dollars not added twice"],
@@ -48,7 +48,8 @@ function renderT3(t3) {
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;
   const more = t3.moreThreads ? `<p class="foot">${esc(tok(t3.moreThreads))} smaller threads are not listed.</p>` : "";
   return `<section class="card t3">${head}<span class="big">${usd(t3.usd)} ${mark(t3.mark)}</span></div>` +
-    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub basis">${esc(t3.basis)}</p>` +
+    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub">Full T3 total, with the Claude dollars the phase table already counts: ${usd(t3.full)} ${mark(t3.fullMark)}` +
+    `${t3.fullUnpriced > 0 ? ` · ${esc(tok(t3.fullUnpriced))} turn${t3.fullUnpriced === 1 ? " without a price row is" : "s without a price row are"} left out` : ""}</p><p class="sub basis">${esc(t3.basis)}</p>` +
     t3Table("By provider", "Provider", t3.providers) + t3Table("By vendor", "Vendor", t3.vendors || []) + t3Table("By model and plan", "Model · plan", t3.models) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
 }
 
@@ -112,9 +113,11 @@ export function renderCost(model, view = {}) {
   const unranked = model?.route?.unranked;
   const miss = model?.route?.haikuMiss;
   const unrankedLine = unranked > 0 ? `<p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p>` : "";
-  const missLine = miss?.asks > 0
-    ? `<p class="sub">Haiku misses: ${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} stepped up to a higher class (${pct(miss.rate * 100)})</p>`
-    : "";
+  const missLine = (miss?.asks > 0
+    ? `<p class="sub">${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} sent again as the same kind of job to a stronger model in the same session (${pct(miss.rate * 100)}); a redo under another kind isn't seen</p>`
+    : "") + (miss?.noSession > 0
+    ? `<p class="sub">${esc(tok(miss.noSession))} ask${miss.noSession === 1 ? " without a session is" : "s without a session are"} not counted; a relay launch also has a counted one</p>`
+    : "");
   const t3Opus = model?.route?.t3Opus || [];
   const t3NoRoute = model?.route?.t3NoRoute || 0;
   const t3NoRouteLine = t3NoRoute > 0 ? `<p class="sub">${esc(tok(t3NoRoute))} T3 launch${t3NoRoute === 1 ? "" : "es"} with no route</p>` : "";
@@ -146,7 +149,7 @@ function renderCostPhases(model, view) {
   const models = model.models.map((m) => `${esc(m.model)} ${usd(m.usd)}`).join(" · ");
   return `<section class="card"><div class="card-h"><h2>Cost by phase · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
-    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${basisNote(model)}` +
+    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : ""}${basisNote(model)}` +
     `<div class="tw"><table class="tbl ph" aria-label="Cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +

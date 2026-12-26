@@ -47,8 +47,8 @@ git -C "$T/pinsrc" add -A
 git -C "$T/pinsrc" -c user.name=t -c user.email=t@example.invalid commit -q -m pin || exit 1
 PIN="$(git -C "$T/pinsrc" rev-parse HEAD)"
 jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '{profiles:{
-  design:{fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
-  creative:{fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
+  design:{resolve:"addon",fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
+  creative:{resolve:"addon",fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
 
 mkdir -p "$CODEX_HOME/skills/.system/imagegen" "$CODEX_HOME/skills/userskill" "$CODEX_HOME/plugins/cache"
 printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml"
@@ -304,6 +304,8 @@ bash "$CP" --apply --profile design >/dev/null 2>"$T/sl.err"; rc=$?
 expect_eq "10 a skill holding a symlink exits 3" "$rc" 3
 expect_ok "10 the refusal names the symlink" grep -q "holds a symlink" "$T/sl.err"
 expect_ok "10 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
+out="$(bash "$CP" --check --profile design 2>/dev/null)"; rc=$?
+expect_eq "10 check of a never-applied profile with a symlinked skill is NOT OK, not a stop" "$rc:$out" "1:NOT OK codex_design; home missing"
 rm "$T/plug/a/skills/a1/link"
 
 fresh
@@ -377,7 +379,7 @@ expect_ok "15 apply leaves a skill with only an .in_use dir UNCHANGED" grep -qxF
 printf 'edited\n' >> "$H/skills/a1/SKILL.md"
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "15 check still fails on a real difference beside the .in_use dir" "$?" 1
 
-expect_ok "14 every shipped profile has a purpose and is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and .uiProfile == true)' "$HERE/codex-profiles.json"
+expect_ok "14 every shipped profile has a purpose, and every hand one is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and (.generated == true or .uiProfile == true))' "$HERE/codex-profiles.json"
 out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?
 expect_eq "14 --purposes exits 0" "$rc" 0
 expect_eq "14 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$HERE/codex-profiles.json")"
@@ -386,6 +388,87 @@ for bad_field in '.purpose = ""' '.purpose = "a|b"' '.uiProfile = "yes"'; do
     T3_CP_REGISTRY="$T/reg-purpose.json" bash "$CP" --purposes >/dev/null 2>&1
     expect_eq "14 --purposes refuses $bad_field" "$?" 2
 done
+
+FR="$T/repo"
+mkdir -p "$FR/scripts/codex" "$FR/scripts/t3/lib" "$FR/scripts/lanes"
+cp "$CP" "$FR/scripts/codex/"; cp -R "$HERE/profile-skills" "$FR/scripts/codex/"
+cp -R "$REPO/scripts/lib" "$FR/scripts/lib"; cp "$REPO/scripts/chokepoints.json" "$FR/scripts/"
+cp "$REPO/scripts/t3/antigravity-profiles.json" "$FR/scripts/t3/"
+cp "$REPO/scripts/t3/lib/profile-skills.sh" "$FR/scripts/t3/lib/"
+FCP="$FR/scripts/codex/codex-profiles.sh"
+mkdir -p "$T/plug/dna/.claude-plugin"; printf '{"name":"design-dna","skills":"./"}\n' > "$T/plug/dna/.claude-plugin/plugin.json"
+mkskill "$T/plug/dna"; sed -i.bak 's/^name: dna$/name: design-dna/' "$T/plug/dna/SKILL.md" && rm -f "$T/plug/dna/SKILL.md.bak"
+jq --arg r "$T/plug" '.plugins["design-dna@himmel"] = [{scope:"user",installPath:($r+"/dna"),version:"1"}]' "$T/installed-orig.json" > "$P/installed_plugins.json"
+cat > "$FR/scripts/lanes/plugin-profiles.json" <<'JSON'
+{"base":["a@mp"],"floor":[],"profiles":{"auditor":{"enable":["c@mp"]},"rooted":{"enable":["design-dna@himmel"]},"pinned":{"enable":[]}}}
+JSON
+jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '
+  def e($r): {generated:true,fromProfiles:[$r],resolve:"role",dropSkills:["gemini-prompting"],requireSkills:["gpt-prompting"],
+      localSkills:[{path:"scripts/codex/profile-skills/skills",include:["gpt-prompting"]}],mcpServers:{}};
+  {profiles:{
+    auditor:(e("auditor") + {skillAllow:["a1"],allowPluginSkills:["c@mp"],sandbox:"read-only"}),
+    rooted:e("rooted"),
+    pinned:(e("pinned") + {pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]})}}' > "$T/gen-reg.json"
+printf '#!/usr/bin/env bash\necho called >> "%s"\nexit 2\n' "$T/agy.calls" > "$T/agy-record.sh"
+export T3_CP_REGISTRY="$T/gen-reg.json" T3_CP_AGY_PROFILES="$T/agy-record.sh"
+rm -f "$T/agy.calls"
+
+fresh
+bash "$FCP" --apply --profile auditor >"$T/g.out" 2>"$T/g.err"; rc=$?
+expect_eq "20 fromProfiles without fromAgy applies" "$rc" 0
+H2="$HIMMEL_CODEX_PROFILE_ROOT/auditor"
+expect_eq "20 skills = the role set through skillAllow and allowPluginSkills, plus gpt-prompting" "$(names_in "$H2/skills")" "a1 gpt-prompting taste-skill "
+expect_ok "20 antigravity-profiles.sh is never called" test ! -e "$T/agy.calls"
+bash "$FCP" --check --profile auditor >/dev/null 2>"$T/g2.err"; expect_eq "20 check is OK after apply" "$?" 0
+expect_eq "20 no unbound variable under set -u" "$(cat "$T/g.err" "$T/g2.err" | grep -c 'unbound variable')" 0
+jq '.profiles.auditor.fromAgy = "design"' "$T/gen-reg.json" > "$T/gen-both.json"
+T3_CP_REGISTRY="$T/gen-both.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "20 both fromAgy and fromProfiles exits 2" "$?" 2
+jq 'del(.profiles.auditor.resolve)' "$T/gen-reg.json" > "$T/gen-nores.json"
+T3_CP_REGISTRY="$T/gen-nores.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "20 fromProfiles without resolve exits 2" "$?" 2
+expect_eq "21 read-only sandbox launch arg" "$(bash "$FCP" --instance auditor 2>/dev/null | jq -r .launchArgs)" "-c 'sandbox_mode=\"read-only\"'"
+jq '.profiles.auditor.sandbox = "danger-full-access"' "$T/gen-reg.json" > "$T/gen-bad.json"
+T3_CP_REGISTRY="$T/gen-bad.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "21 a sandbox other than read-only exits 2" "$?" 2
+jq '.profiles.auditor.mcpServers = {"himmel-bus":{command:"npm",args:["--prefix","${HIMMEL_REPO}/x"]}}' "$T/gen-reg.json" > "$T/gen-repo.json"
+expect_ok "21 the HIMMEL_REPO placeholder in an MCP arg is this checkout" grep -qF "[\"--prefix\",\"$FR/x\"]" <<<"$(T3_CP_REGISTRY="$T/gen-repo.json" bash "$FCP" --instance auditor 2>/dev/null | jq -r .launchArgs)"
+for q in auditor rooted pinned; do
+    expect_eq "22 no grant env in --instance $q" "$(bash "$FCP" --instance "$q" 2>/dev/null | jq -r 'has("environment") | tostring')" false
+done
+expect_eq "22 apply writes nothing under the checkout" "$(find "$FR" -path '*/auditor/*' | wc -l | tr -d ' ')" 0
+
+fresh
+out="$(bash "$FCP" --check --profile pinned 2>/dev/null)"; rc=$?
+expect_eq "23 check of an unfetched pin exits 1" "$rc" 1
+expect_ok "23 check names the Codex apply" grep -qF "pinned skill checkout not fetched (run: bash scripts/codex/codex-profiles.sh --apply --profile pinned)" <<<"$out"
+bash "$FCP" --apply --profile pinned >/dev/null 2>"$T/pin.err"; expect_eq "23 apply fetches the pin" "$?" 0
+expect_ok "23 the checkout is under the shared seam" test -d "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+bash "$FCP" --check --profile pinned >/dev/null 2>&1; expect_eq "23 the second check passes" "$?" 0
+fresh
+( unset HIMMEL_AGY_SKILL_CACHE; bash "$FCP" --apply --profile pinned >/dev/null 2>&1 )
+expect_ok "24 without the seam the cache is under HOME" test -d "$HOME/.himmel/cache/agy-skills/pinsrc@$PIN"
+expect_ok "24 the chokepoint registry lists HIMMEL_AGY_SKILL_CACHE on codex-profiles.sh" jq -e '."scripts/codex/codex-profiles.sh".seam_env_vars | index("HIMMEL_AGY_SKILL_CACHE") != null' "$REPO/scripts/chokepoints.json"
+
+fresh
+out="$(bash "$FCP" --check --profile rooted 2>&1)"
+expect_ok "25 a never-applied root-skill profile is not ready, not an error" grep -q '^NOT OK codex_rooted' <<<"$out"
+mkdir -p "$HIMMEL_CODEX_PROFILE_ROOT/rooted"
+out="$(bash "$FCP" --check --profile rooted 2>&1)"; rc=$?
+expect_eq "25 check before the link exits 1" "$rc" 1
+expect_ok "25 check names the root link" grep -qF "root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply --profile rooted)" <<<"$out"
+bash "$FCP" --apply --profile rooted >/dev/null 2>"$T/root.err"; expect_eq "25 apply exits 0" "$?" 0
+expect_ok "25 apply links the root skill" test -L "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/design-dna@himmel/design-dna"
+expect_ok "25 and stages it" test -f "$HIMMEL_CODEX_PROFILE_ROOT/rooted/skills/design-dna/SKILL.md"
+bash "$FCP" --check --profile rooted >/dev/null 2>&1; expect_eq "25 the second check passes" "$?" 0
+
+fresh
+mkskill "$HIMMEL_CODEX_PROFILE_ROOT/plugleak/skills/leak"
+jq --arg r "$HIMMEL_CODEX_PROFILE_ROOT/plugleak" '.plugins["c@mp"][0].installPath = $r' "$P/installed_plugins.json" > "$T/inst-fence.json"
+cp "$P/installed_plugins.json" "$T/installed-keep.json"; cp "$T/inst-fence.json" "$P/installed_plugins.json"
+bash "$FCP" --apply --profile auditor >/dev/null 2>"$T/fence.err"; expect_eq "26 the Codex fence still runs after sourcing the lib: rc 3" "$?" 3
+expect_ok "26 with the codex-profiles text" grep -q '^codex-profiles: REFUSED' "$T/fence.err"
+cp "$T/installed-keep.json" "$P/installed_plugins.json"
+
+expect_ok "27 the shipped hand entries keep fromAgy and carry no generated mark" jq -e '[.profiles.design, .profiles.creative] | all(.[]; has("fromAgy") and (has("generated") | not) and (has("fromProfiles") | not))' "$HERE/codex-profiles.json"
+expect_ok "27 the shipped auditor and lane-review are generated and read-only" jq -e '[.profiles.auditor, .profiles["lane-review"]] | all(.[]; .generated == true and .sandbox == "read-only")' "$HERE/codex-profiles.json"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

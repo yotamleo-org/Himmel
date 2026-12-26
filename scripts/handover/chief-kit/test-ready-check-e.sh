@@ -328,6 +328,7 @@ out_reset; out_unlist
 out="$(run_out)"
 contains "T1.46 an unlisted author with an unreadable CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
 notcontains "T1.46 an unreadable CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
+opt_read "check 16h, the CodeRabbit status" '/statuses' same run_out
 out="$(STUB_CR_STATUSES='[]' run_out)"
 contains "T1.46 an unlisted author with no CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is absent"
 notcontains "T1.46 a missing CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
@@ -410,6 +411,17 @@ contains "17a: the verdict is FAIL" "$R17_OUT" "READY-CHECK FAIL"
 R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: the docs follow in a later PR\n' run)" || R17_RC=$?
 check "17b a Remaining line passes: exit 0" "$R17_RC" "0"
 contains "17b: item 17 passes" "$R17_OUT" "[PASS] 17."
+BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../ci/fixtures/pr-body-ready.md")"
+R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
+check "a body the local check accepts: exit 0" "$R17_RC" "0"
+for BODY_ITEM in 7 13 17; do
+    contains "a body the local check accepts: item $BODY_ITEM passes" "$R17_OUT" "[PASS] $BODY_ITEM."
+done
+BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../../.github/pull_request_template.md")"
+R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
+check "the PR template with nothing filled in: exit 1" "$R17_RC" "1"
+contains "the PR template's comments are no RED-then-GREEN line" "$R17_OUT" "[FAIL] 13."
+contains "the PR template's comments are no remainder" "$R17_OUT" "[FAIL] 17."
 RUN_FLAGS="--contract yes --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
 check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"

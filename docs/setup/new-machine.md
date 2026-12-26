@@ -1475,11 +1475,10 @@ or verified, or a bulk `lean`/`full` had any write refused (floor) or failed;
 `2` usage error or a single `disable <spec>` refused by the floor.
 
 `plugin-profile.sh list` prints every on-demand plugin with its live state and what needs
-it (`neededBy`). Four have a toggle effect worth knowing:
+it (`neededBy`). Three have a toggle effect worth knowing:
 
-- Disabling `claude-obsidian@himmel` or `telegram-himmel@himmel` is what disables their
-  `obsidian-vault` / `telegram` MCP (behind `/obsidian-health`, `/telegram-clip` and the
-  Telegram connector parts).
+- Disabling `telegram-himmel@himmel` is what disables its `telegram` MCP (behind
+  `/telegram-clip` and the Telegram connector parts).
 - `codex@openai-codex` must be **installed**, never enabled: the codex worker lanes resolve
   its cached companion by glob.
 - `obsidian-triage@himmel` (`/luna-ingest` and the luna clip pipeline) need not be enabled
@@ -1818,11 +1817,10 @@ graphify section in `CLAUDE.md`.
 
 ### Optional integrations
 
-> **Skip** if you don't use the Luna vault or Atlassian (Jira/Confluence). Both entries here are optional integrations.
+> **Skip** if you don't use Atlassian (Jira/Confluence).
 
 Configure in Claude Code settings (`~/.claude/settings.json`):
 
-- **obsidian-vault** (on demand): `uvx mcp-obsidian` pointing to the Luna vault path. Put its spec in `~/.config/himmel/mcp-on-demand.json` (`{"mcpServers":{"obsidian-vault":{...}}}`, same shape as `~/.claude.json`), **not** in `~/.claude.json`, which every session loads. Launch with `node scripts/mcp/build-mcp-profiles.mjs`, then `claude --strict-mcp-config --mcp-config .claude/mcp-profiles/local.vault.json`. The Obsidian Local REST API plugin stays installed either way: the end-session-wiki hook writes session notes through it.
 - **atlassian**: Jira/Confluence MCP (requires token)
 
 ---

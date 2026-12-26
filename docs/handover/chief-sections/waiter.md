@@ -9,8 +9,10 @@ with Monitor `timeout_ms: 1800000`, `--workers-from <manifest>` and
 services pending READY/cleanup through worker-event between full ticks and
 continues while the chief is busy. It reconciles existing READY at startup;
 replay never authorizes a second GO. Ambiguous exact-head GO delivery requires
-chief reconciliation before any resend. Stream mode also needs `renudge_step`
-before it is switched on.
+chief reconciliation before any resend. The stream waiter does not yet send
+`WAKE worker-renudge` reminders. A start today prints
+`STREAM-REFUSED no-worker-wakes` and exits, so use the one-shot waiter. The
+stream supervisor's watchdog is a separate, detached process.
 
 `WAKE#<seq>` names the saved block in `out=`; service continues while you
 handle it. A WAKE may add an `absorbed since last wake:` wraps/merges line.
@@ -48,8 +50,9 @@ restart. A malformed wake row stays for reconciliation: its first supervisor fau
 emits REARM; a repeat within five minutes emits STOPPED reason=supervisor-repeat.
 Repair the persisted state before restarting after that stop; no row is discarded.
 
-Owed operator sends reuse a stable outbox identity for the chief, document,
-owed key and part number; conflicting content under that key is refused.
+An owed operator send is identified by the chat, the chief doc's folder (its real
+path, not the file name) and the owed key. Each part adds its number. Different text under the same
+identity is refused.
 The raw owed text binds its content hash; mirror titles cannot change the
 first enqueue's frozen parts. Only matching send receipts for every part
 permit `DELIVERED`; unrelated replies never count. Service passes enqueue or
@@ -58,6 +61,9 @@ pass (two-second helper timeout). Receipt-only checks run each pass even
 during send backoff. Ordinary in-flight delivery gets a 30-second grace
 (`CHIEF_WAIT_OPERATOR_GRACE_SEC`); after that, pending debt wakes/reminds on
 the existing notification cadence. Enqueueing alone never discharges debt.
+When every part has a receipt, the sender writes a `DELIVERED` bullet in the
+chief doc. The stream service then closes the operator row with
+`telegram-msg-<last part's message id>`.
 Part i waits for part i-1's receipt. Failed/corrupt requests retain their
 state for reconciliation while unrelated owed and ordinary replies proceed.
 Ordinary replies preserve their own order, with local completion markers
@@ -176,9 +182,9 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     housekeeping digest**, printing one block: `WAKE telegram` plus the operator's line(s), or
     `WAKE tick changed=<fields> usage=<verdict>` plus the tick line, or
     `WAKE budget-recovered from=<word> usage=PROCEED` once when the last decisive usage verdict flips from `SKIPPED-BANK` or `SKIPPED-FLEET` to `PROCEED`, a reset included (a `BANK-STALE` or `BANK-UNKNOWN` read in between counts for neither side); live workers on the `--workers-from` manifest were nudged, one token-free bus record each (`budget-nudge.sh`, one `BUS-NUDGE` / `BUS-NUDGE-FAIL` / `UNRESOLVED` line per worker under the wake): confirm each one resumed, and relaunch or message any that did not, or
-    `WAKE underfilled capacity=UNDERFILLED:<slack>` (with `dispatchable=<n> keys=<KEY>,...` when the count is above 0, on this wake and on `WAKE pool-unresolved` alike, and ` backlog=unread` when the second pass failed, which then never prints `dispatchable=0`; `dispatchable` is one meaning in the tick and the waiter: the LOCAL, CLOUD, RESUME and DESIGN rows of the pool and a series' tickets (`tick.sh --pool-dispositions` prints them as `# pool-dispatchable <KEY>`), so a pool of only RESUME rows reads above zero; parked rows stay in that count and are named by `# pool-parked <KEY>` (`# pool-chief-owed <KEY>` when the line names a proof, signature, critic round or go code), and the tick carries `pool-parked=<n>`, `chief-owed=<m>` and `supply=SHORT:<free>` beside `capacity=UNDERFILLED:<slack>` when fewer unparked rows than slots remain; a short pool runs the second pass only when no release is declared (no `# dropped from <version>:` line): a declared release offers no row of another version, and the wake prints `# rows left in <version>` with a `# pool-left-out <KEY> <reason>` line for every other open ticket of that version; a carried `pool-disposition:` line does not silence this wake while the pool lists a row: those keys are the set to dispatch or disposition from a fresh read, never a carried pool list; when the version's readiness record (`release/<version>/readiness.jsonl`) holds a live c or d row, this wake and `WAKE pool-unresolved` print `# readiness rows in <version>` after the unresolved lines, then one `# readiness-held c|d <KEY> blocker=<blocker|-> age=<age>` line per row, and no wake fires because of those lines; `next-dispatchable.sh --doc <doc> --workers-from <fleet manifest> --why` prints a `# why <KEY> listed <lane> tier <n>` line per key, and without `--priority-pool-only` it can list keys the wake lacks when more tickets qualify than free slots (it lists up to 50 rows when no `--top` is given); when you run it by hand, run it as one command, alone, with output to a file, and read its status in the same command line right after it (`bash .../next-dispatchable.sh ... > <file> 2>&1; echo "rc=$?"`), never through a pipe, because the station shell is zsh, where `${PIPESTATUS[0]}` is empty and a pipe's status is the last command's (the shape is the one in `docs/internals/enforcement.md`, "block-tail-pipe-on-gates.sh"); on the streak's first sample, and again once each time the pool's key set changes: it is re-probed every 30 min, `CHIEF_WAIT_UNDERFILL_REPOOL_SEC`, each probe cut at `CHIEF_WAIT_REPOOL_TIMEOUT` (120 s), and a pool that grows from empty counts, while a pool that empties or a failed probe does not wake (the one exception is a paused probe that carries stale rows, `<inbox>.wait.ghpausedrows`, `<inbox>.wait.ghpausedwake`, exit `wake-pool-ghpaused`, under "A paused pool wakes only on stale rows" below); plus the tick line and `next-dispatchable.sh --priority-pool-only`'s
-    ranked list (the pool: the `priority:` line in Live state, labels `ps3-blocker` / `must-<current version>` (the earliest unreleased version) / `operator-directed`, High+ bugs, security and data-integrity; per tier its `RESUME` rows, In Progress with no worker and no open PR, lead the To Do rows (up to half of the slots left when the tier starts, rounded up; the tier's other RESUME rows follow its To Do rows, before the next tier), only when a worker source (`--owners` / `--workers-from`) is given, and they are kept in `--priority-pool-only` by design (operator decision 29: drain In Progress work with no worker first): the waiter passes its own `--workers-from` file when it was started with one, and no `--owners`;
-    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then unblock collisions, draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
+    `WAKE underfilled capacity=UNDERFILLED:<slack>` (with `dispatchable=<n> keys=<KEY>,...` when the count is above 0, on this wake and on `WAKE pool-unresolved` alike, and ` backlog=unread` when the second pass failed, which then never prints `dispatchable=0`; `dispatchable` is one meaning in the tick and the waiter: the LOCAL, CLOUD, RESUME and DESIGN rows of the pool and a series' tickets (`tick.sh --pool-dispositions` prints them as `# pool-dispatchable <KEY>`), so a pool of only RESUME rows reads above zero; parked rows stay in that count and are named by `# pool-parked <KEY>` (`# pool-chief-owed <KEY>` when the line names a proof, signature, critic round or go code), and the tick carries `pool-parked=<n>`, `chief-owed=<m>` and `supply=SHORT:<free>` beside `capacity=UNDERFILLED:<slack>` when fewer unparked rows than slots remain; a short pool runs the second pass only when no release is declared (no `# dropped from <version>:` line): a declared release offers no row of another version, and the wake prints `# rows left in <version>` with a `# pool-left-out <KEY> <reason>` line for every other open ticket of that version; a carried `pool-disposition:` line does not silence this wake while the pool lists a row: those keys are the set to dispatch or disposition from a fresh read, never a carried pool list; when the version's readiness record (`release/<version>/readiness.jsonl`) holds a live c or d row, this wake and `WAKE pool-unresolved` print `# readiness rows in <version>` after the unresolved lines, then one `# readiness-held c|d <KEY> blocker=<blocker|-> age=<age>` line per row, and no wake fires because of those lines; `next-dispatchable.sh --doc <doc> --workers-from <fleet manifest> --why` prints a `# why <KEY> listed <lane> tier <n>` line per key, and without `--priority-pool-only` it can list keys the wake lacks when more tickets qualify than free slots (it lists up to 50 build rows when no `--top` is given, and proof rows can print past those 50 under a separate proof budget, `# proof=<k>/<P>`); when you run it by hand, run it as one command, alone, with output to a file, and read its status in the same command line right after it (`bash .../next-dispatchable.sh ... > <file> 2>&1; echo "rc=$?"`), never through a pipe, because the station shell is zsh, where `${PIPESTATUS[0]}` is empty and a pipe's status is the last command's (the shape is the one in `docs/internals/enforcement.md`, "block-tail-pipe-on-gates.sh"); on the streak's first sample, and again once each time the pool's key set changes: it is re-probed every 30 min, `CHIEF_WAIT_UNDERFILL_REPOOL_SEC`, each probe cut at `CHIEF_WAIT_REPOOL_TIMEOUT` (120 s), and a pool that grows from empty counts, while a pool that empties or a failed probe does not wake (the one exception is a paused probe that carries stale rows, `<inbox>.wait.ghpausedrows`, `<inbox>.wait.ghpausedwake`, exit `wake-pool-ghpaused`, under "A paused pool wakes only on stale rows" below); plus the tick line and `next-dispatchable.sh --priority-pool-only`'s
+    ranked list (the pool: the `priority:` line in Live state, labels `ps3-blocker` / `must-<current version>` (the earliest unreleased version) / `operator-directed`, High+ bugs, security and data-integrity; its fresh rows walk by band (Highest/High of the earliest unreleased version, then the rest of that version, then later or versionless work) and by tier inside a band; in the first band that has a To Do row, each tier's `RESUME` rows, In Progress with no worker and no open PR, lead the To Do rows (up to half of the slots left when the tier starts, rounded up; the tier's other RESUME rows follow its To Do rows, before the next tier; later bands list To Do rows only), only when a worker source (`--owners` / `--workers-from`) is given, and they are kept in `--priority-pool-only` by design (operator decision 29: drain In Progress work with no worker first): the waiter passes its own `--workers-from` file when it was started with one, and no `--owners`; proof rows (a `RESUME` row that writes nothing and whose only open item is a dated proof) follow the walk under `# proof=<k>/<P>`, and the closing `# pool=` count covers build rows only;
+    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
     `WAKE tick-usage rc=2 <line>` on the first sample whose tick exited 2, never batched: the status check
     refused a flag the command line carries, so fix the command line, then restart,
     `WAKE tick-fail samples=<n>` when 3 samples in a row failed (the tick or
@@ -476,7 +482,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
-    that worker's bullet, with no wake. The 240 s bound allows a slow close and
+    that worker's bullet, with no wake. The relay hands its end down: a merge check
+    stops 40 s before it, `go.sh` 30 s before it. The 240 s bound allows a slow close and
     refresh without exceeding heartbeat consumers' limits; tracker/focus work
     that exceeds it escalates. WRAPPED workers with a PR take the wrap path too.
     A Telegram line waits for at most one relay attempt (including a retryable
@@ -526,8 +533,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     call per pass, each up to 245 s. Third, the ticks that interleave between queued events: a due
     tick takes the next turn after a handler call, so a queue can meet a full sample after each
     handler. None of these is added up here, so 250 s is the sample's share of a wait, not the
-    whole path. Once the loop is back at its service pass an event waits one poll: 0.2 s while the
-    loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
+    whole path. Once the loop is back at its service pass an event waits one poll: 1 s, or
+    0.2 s in stream mode, while the loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
     poll) after `CHIEF_WAIT_IDLE_PASSES` (10) passes in a row that offered nothing, attempted
     nothing and ran no tick. The first pass that offers an event, attempts a relay or runs a tick
     goes back to the poll at once; the backoff is in stream mode only and only paces the loop. What a real sample takes is the
@@ -560,7 +567,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     is `READY <pr> <head40> GREEN` wakes you with one line:
     `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL> disposition=<ok|open:<n>|STALLED> out=<file>`,
     plus the tick line. Before waking, the waiter ran `ready-check.sh <pr> <head>`
-    (bounded 15 s above `READY_CHECK_DEADLINE`, 165 s by default), one bounded
+    (bounded at 165 s: the waiter gives it a limit of 150 s, and 15 s more), one bounded
     `gh pr checks` read (a failed read is `PENDING`, never `GREEN`; a rate-limit
     refusal is `PAUSED`: ready-check already judged CI) and `cr-disposition.sh check
     <pr> <head>` (read only; `open:?` = it could not evaluate); `coverage=` is
@@ -645,8 +652,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
       for a full `READY <pr> <head40> GREEN`. For `t3=ask`, answer through `t3-send.sh`,
       then record the keyed hold below and close it at the thread's next marker.
     - **`answer-owed`:** send a message the worker records with `RESOLVED` or a new marker.
-    - **A relaunch** from its RESUME doc: the reminders stop once the new session writes a
-      marker that changes the item.
+      On a `BLOCKED go-wait:` bullet the worker has ended its turn: judge the head and, if it
+      passes, merge the PR yourself (`merges.md`, non-native lanes). Relaunch from the resume
+      brief it names only if work is left.
+    - **A relaunch** from its RESUME doc: end the old session first, because its window may
+      still be open and a message can wake it. The reminders stop once the new session writes a
+      marker that changes the item; if the RESUME doc is a new file, also run
+      `fleet-manifest.sh remove "<manifest>" <old worker doc>`.
     - **`fleet-manifest.sh remove`** when you take the work over.
     - **A hold on purpose**, for example while the item waits on the operator: run
       `owe.sh add --bucket <dir> --chief <you> --kind ruling --text "<what it waits for>" --metadata '{"source_label":"<label>","source_id":"<hold id>"}'`.

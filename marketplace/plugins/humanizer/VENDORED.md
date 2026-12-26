@@ -6,7 +6,8 @@ skill version 4.0.0), MIT, (c) 2025 Siqi Chen.
 
 | path | upstream path | deviation |
 |---|---|---|
-| `skills/humanizer/SKILL.md` | `SKILL.md` | one frontmatter line added (`disable-model-invocation: true`) and one HTML-comment header under the frontmatter naming source, sha and deviation; body byte-identical |
+| `skills/humanizer/SKILL.md` | `SKILL.md` | one frontmatter line added (`disable-model-invocation: true`) and one HTML-comment header under the frontmatter naming source, sha and deviation; the pattern sections (§1-§26, upstream headings A-F) moved to `skills/humanizer/references/` with a `## Pattern catalog` index in their place; every other body line byte-identical |
+| `skills/humanizer/references/` (three files) | `SKILL.md` | the moved sections verbatim, each file under an added title and `## Contents` list |
 | `LICENSE` | `LICENSE` | none (verbatim) |
 
 Not vendored: upstream's `README.md`, `CHANGELOG.md`, `AGENTS.md`,
@@ -15,6 +16,7 @@ plugin manifests, and the GitHub templates and workflows. The manifest and
 README here are himmel's own.
 
 Re-sync: re-copy `SKILL.md` and `LICENSE` at a new commit, re-add the
-frontmatter line and header, update the sha here, in the header, in
+frontmatter line and header, redo the `references/` split (skill-lint
+caps the body at 20,000 bytes), update the sha here, in the header, in
 `scripts/docs/licence-records.md` and in
 `scripts/lanes/tests/humanizer-plugin.test.mjs`.

@@ -361,12 +361,55 @@ POOL
 POOL
     printf '%s\n' 'the open tickets with no version and not in Backlog, and the High or Highest tickets in a version later' > "$SCR/tk8-pool5.new"
     printf '%s\n' 'the open tickets with no version and no backlog label, and the High or Highest tickets in a version later' > "$SCR/tk8-pool5.old"
+    printf '%s\n' 'under its ghq_floor (gh-quota.sh) or a read was refused (remaining ? when unknown), and' > "$SCR/tk8-pool6.new"
+    printf '%s\n' 'under GHQ_SCAN_FLOOR (default 500) or a read was refused (remaining ? when unknown), and' > "$SCR/tk8-pool6.old"
+    printf '%s\n' 'quota_items=""' 'tick_reads_off() { export GH_READ_OFF=1; }' > "$SCR/tk8-pool7.new"
+    cat > "$SCR/tk8-pool7.old" <<'POOL'
+quota_items=""
+quota_floor="${GHQ_SCAN_FLOOR:-500}"
+case "$quota_floor" in '' | *[!0-9]*) quota_floor=500 ;; esac
+tick_reads_off() { export GH_READ_OFF=1; }
+POOL
+    cat > "$SCR/tk8-pool8.new" <<'POOL'
+                ok) if ghq_low "$q_bucket"; then
+                        quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"
+                    fi ;;
+POOL
+    cat > "$SCR/tk8-pool8.old" <<'POOL'
+                ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+POOL
+    cat > "$SCR/tk8-pool9.new" <<'POOL'
+versionless-done= and vmismatch=, and changes no board-fp input. TICK_NO_SCAN=1 (the station
+pulse's board step) starts neither next-dispatchable scan and serves the last snapshot; the
+two scans otherwise run one at a time. No probe spends more than a
+POOL
+    cat > "$SCR/tk8-pool9.old" <<'POOL'
+versionless-done= and vmismatch=, and changes no board-fp input. No probe spends more than a
+POOL
+    cat > "$SCR/tk8-pool10.new" <<'POOL'
+    [ "${TICK_NO_SCAN:-0}" = 1 ] || tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
+POOL
+    cat > "$SCR/tk8-pool10.old" <<'POOL'
+    tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
+POOL
+    cat > "$SCR/tk8-pool11.new" <<'POOL'
+    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
+POOL
+    cat > "$SCR/tk8-pool11.old" <<'POOL'
+    if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
+POOL
+    cat > "$SCR/tk8-pool12.new" <<'POOL'
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" flock -w 300 -E 75 "${ow_base:-$pd_base.resume}.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+POOL
+    cat > "$SCR/tk8-pool12.old" <<'POOL'
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in "12345":
+for n in map(str, range(1, 13)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
@@ -457,6 +500,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit inside the capped-pool-pass line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pool.sh" | grep -c '^@@')" 3
         sed 's/with no version and not in Backlog, and the High/with no version and in Backlog, and the High/' "$SUT" > "$SCR/tk8-mut-unplaced.sh"
         same 'TK8 another edit on the unplaced help line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-unplaced.sh" | grep -c '^@@')" 3
+        sed 's/ok) if ghq_low "\$q_bucket"; then/ok) if ghq_low core; then/' "$SUT" > "$SCR/tk8-mut-floor.sh"
+        same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
     else
@@ -511,8 +556,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer and the blackbox sandbox builder with its suite aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi

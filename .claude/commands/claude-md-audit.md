@@ -1,5 +1,5 @@
 ---
-description: Audit changed CLAUDE.md files (claude-md-improver rubric).
+description: Audit changed CLAUDE.md files (claude-md-improver rubric). Use before opening a PR that edits CLAUDE.md.
 ---
 
 Pre-ship quality gate for CLAUDE.md edits. Run this on a worktree
@@ -20,7 +20,7 @@ the `claude-md-management:claude-md-improver` skill. That plugin is a
 Claude-tooling dev plugin and is intentionally `false` in the adopter lean
 profile (`docs/setup/settings-template.json`), so on a lean/adopter machine the
 skill is simply not available. If it is not enabled in your active settings, do
-NOT attempt the step-3 invocation — it fails with an opaque plugin-not-found
+not attempt the step-3 invocation — it fails with an opaque plugin-not-found
 error. Report this one line and stop instead:
 
 > `claude-md-audit: needs the claude-md-management plugin, which is disabled in the lean profile — re-enable it (claude plugin install claude-md-management@claude-plugins-official --scope user) to run this audit.`
@@ -45,7 +45,7 @@ Steps:
    against the rubric (the 4 global rules — think-before-coding, simplicity,
    surgical changes, goal-driven — plus himmel's own conventions: state-not-prompt,
    every line paid per session, reference detail lives in `docs/internals/`).
-   Do NOT let the skill auto-apply edits; this command is audit-only.
+   Do not let the skill auto-apply edits; you apply them yourself in step 4.
 
 4. Surface the findings grouped by severity. Apply the clear, in-scope fixes
    yourself with Edit against the **worktree copy** (never the primary worktree on
@@ -71,7 +71,7 @@ the findings rather than reporting two scores without a verdict.
 | Give Claude rules | Let Claude use judgement |
 | Give Claude examples | Design interfaces (expressive params/enums) |
 | Put it all upfront | Progressive disclosure (skills, deferred tools, file trees) |
-| Repeat yourself | State it ONCE, in the place that acts on it |
+| Repeat yourself | State it once, in the place that acts on it |
 | Memory in CLAUDE.md | Auto-memory |
 | Simple specs | Rich references (code, test suites, rubrics) |
 
@@ -106,7 +106,7 @@ change is worth surfacing even while under budget.
 
 ### Do not credit verification scaffolding
 
-Per the Opus 5 guidance, explicit "verify your work" / "double-check" /
+Per Anthropic's prompting guides (Opus 5 onward), explicit "verify your work" / "double-check" /
 "re-read before answering" instructions cause **over**-verification, as do
 separate verification steps in harness scaffolding. If the file contains them,
 that is a finding to **remove** — never a strength to credit. Same for standing

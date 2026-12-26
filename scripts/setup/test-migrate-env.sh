@@ -75,8 +75,8 @@ if [ -z "$missing" ]; then pass "the report lists every .env key"; else fail "th
 has "a behaviour key goes to himmel.conf" "  HANDOVER_DIR  config  → ~/.himmel/himmel.conf" "$out"
 has "a policy key goes to config.json" "  CR_REQUIRE_CROSS_MODEL  config (policy)  → ~/.himmel/config.json .policy" "$out"
 if [ "$(uname -s)" = Darwin ]; then
-    has "a secret stays in .env: the keyring is unsupported on Darwin" "  JIRA_API_TOKEN  secret  stays (no keyring; read by " "$out"
-    has "the report warns the keyring is unsupported" "migrate-env: WARN no keyring backend (keyring: unsupported)" "$out"
+    has "a secret stays in .env: this HOME has no login Keychain" "  JIRA_API_TOKEN  secret  stays (no keyring; read by " "$out"
+    has "the report warns the Keychain is absent" "migrate-env: WARN no keyring backend (keyring: absent)" "$out"
 else
     has "a secret goes to the keyring" "  JIRA_API_TOKEN  secret  → keyring" "$out"
 fi
@@ -102,7 +102,7 @@ if ! mkdir -p "$FX/scripts/himmelctl/lib" || ! cp "$REPO/scripts/himmelctl/lib/c
 fi
 mkdir -p "$FX/scripts/guardrails" || fail "fixture mkdir of scripts/guardrails failed"
 if ! { cp "$REPO/scripts/himmelctl/lib/"{luna-config.js,provenance.js,operator-gate.js,helpers.js,graph-choices.js} "$FX/scripts/himmelctl/lib/" \
-    && cp "$REPO/scripts/lib/"{config-audit.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
+    && cp "$REPO/scripts/lib/"{config-audit.cjs,env-copy-scope.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
     && cp "$REPO/scripts/guardrails/guards.json" "$FX/scripts/guardrails/" \
     && cp "$REPO/scripts/chokepoints.json" "$FX/scripts/"; }; then
     fail "fixture copy of the config writer failed"
@@ -119,8 +119,65 @@ if ! node -e 'process.exit(typeof require("node:module").stripTypeScriptTypes ==
     [ "$FAILED" -eq 0 ] || { echo "test-migrate-env: $FAILED FAILED"; exit 1; }
     exit 0
 fi
+if [ "$(uname -s)" = Darwin ]; then
+    mkdir -p "$HOME/Library/Keychains" && : >"$HOME/Library/Keychains/login.keychain-db" || exit 1
+    cat >"$KBIN/security" <<'STUB' || fail "fixture write of the security stand-in failed"
+#!/usr/bin/env bash
+attrs() { case "$1" in himmel:project:*) printf 'service himmel key %s project %s' "$2" "${1#himmel:project:}" ;; *) printf 'service himmel key %s scope user' "$2" ;; esac; }
+verb="${1:-}"; shift
+case "$verb" in
+    show-keychain-info) [ "$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked)" != "b true" ] || exit 36 ;;
+    find-generic-password)
+        w=0
+        while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift ;; -a) key="$2"; shift ;; -w) w=1 ;; esac; shift; done
+        v=$(secret-tool lookup $(attrs "$svc" "$key")) || exit 44
+        [ "$w" = 0 ] || printf '%s\n' "$v" ;;
+    -i)
+        while IFS= read -r line; do
+            eval "set -- $line"
+            shift
+            while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift ;; -a) key="$2"; shift ;; -l) shift ;; -X) hex="$2"; shift ;; esac; shift; done
+            printf '%s' "$hex" | perl -ne 'print pack("H*", $_)' | secret-tool store --label "himmel: $key" $(attrs "$svc" "$key") || echo 'security: store failed' >&2
+        done ;;
+    dump-keychain)
+        secret-tool search --all service himmel 2>&1 >/dev/null | awk '
+            /^attribute\.key = / { k = $3 }
+            /^attribute\.(scope|project) = / { s = ($1 == "attribute.project") ? "himmel:project:" $3 : "himmel"
+                printf "class: \"genp\"\n    \"acct\"<blob>=\"%s\"\n    \"svce\"<blob>=\"%s\"\n", k, s }' ;;
+    *) exit 1 ;;
+esac
+STUB
+    cat >"$KBIN/script" <<'STUB' || fail "fixture write of the script stand-in failed"
+#!/usr/bin/env python3
+import os, pty, select, sys
+data = b"" if sys.stdin.isatty() else sys.stdin.buffer.read()
+pid, fd = pty.fork()
+if pid == 0:
+    shell = os.environ.get("SHELL", "/bin/sh")
+    os.execv(shell, [shell, "-c", sys.argv[2]])
+if data:
+    os.write(fd, data)
+done = 0
+while True:
+    if select.select([fd], [], [], 0.1)[0]:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            chunk = b""
+        if chunk:
+            sys.stdout.buffer.write(chunk)
+            continue
+    if done:
+        break
+    done, status = os.waitpid(pid, os.WNOHANG)
+sys.exit(128 + os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
+STUB
+    chmod +x "$KBIN/security" "$KBIN/script"
+    [ "$(command -v security)" = "$KBIN/security" ] || { echo "FAIL the security stand-in does not resolve first"; exit 1; }
+    script -qec true /dev/null >/dev/null 2>&1 || { echo "FAIL the script stand-in cannot run a command"; exit 1; }
+fi
 if ! script -qec true /dev/null >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
-    echo "SKIP apply rows: no util-linux script and timeout for a terminal"
+    echo "SKIP apply rows: no script and timeout for a terminal"
     [ "$FAILED" -eq 0 ] || { echo "test-migrate-env: $FAILED FAILED"; exit 1; }
     exit 0
 fi

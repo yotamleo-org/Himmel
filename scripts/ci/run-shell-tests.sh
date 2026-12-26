@@ -16,7 +16,7 @@
 # where the tool is absent — never dead weight in SKIP_LIST on hosts that DO
 # have the capability — and SUITE_TIER is a
 # declarative corpus-reduction table gated by env SUITE_TIER_MODE
-# (fast|extended|all|pr; unset = all = byte-identical to no filter;
+# (fast|extended|all|pr|daily|flow; unset = all = byte-identical to no filter;
 # pr reads scripts/ci/suite-tiers.tsv).
 #
 # Docs-only fast lane: an extension of the --changed-since
@@ -211,7 +211,7 @@ for _rst_a in "$@"; do
   if [ "$_rst_skip" -eq 1 ]; then _rst_skip=0; continue; fi
   case "$_rst_a" in
     --) break ;;
-    --list) _rst_list_mode=1; break ;;
+    --list|--print-jobs) _rst_list_mode=1; break ;;
     --skip-extra|--changed-since|--pr|--impacted|--only-list|--shard) _rst_skip=1 ;;
   esac
 done
@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-f].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-f].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -515,9 +515,9 @@ SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
 SUITE_TIER_MODE="${SUITE_TIER_MODE:-all}"
 case "$SUITE_TIER_MODE" in
-  fast|extended|all|pr|impacted|daily) ;;
+  fast|extended|all|pr|impacted|daily|flow) ;;
   *)
-    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, impacted, daily, or all.\n' \
+    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, impacted, daily, flow, or all.\n' \
       "$SUITE_TIER_MODE" >&2
     exit 2
     ;;
@@ -525,6 +525,18 @@ esac
 tiers_local_nl=""
 tiers_quarantine_nl=""
 tiers_daily_nl=""
+tiers_flow_nl=""
+if [ "$SUITE_TIER_MODE" = "flow" ]; then
+  SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
+  if [ ! -r "$SUITE_TIERS_TSV" ] \
+     || ! tiers_flow_nl=$(awk -F'\t' '!/^#/ && $2 == "flow" {print $1}' "$SUITE_TIERS_TSV"); then
+    printf 'ERROR: SUITE_TIER_MODE=flow could not read %s.\n' "$SUITE_TIERS_TSV" >&2
+    exit 2
+  fi
+  tiers_flow_nl="
+${tiers_flow_nl}
+"
+fi
 if [ "$SUITE_TIER_MODE" = "pr" ]; then
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
   if [ ! -r "$SUITE_TIERS_TSV" ] \
@@ -1474,6 +1486,7 @@ suite_lock_release() {
 }
 
 list_only=0
+print_jobs=0
 classify=0
 scan_repo_of_script=0
 scan=""
@@ -1496,6 +1509,10 @@ while [ "$#" -gt 0 ]; do
     --classify)
       list_only=1
       classify=1
+      shift
+      ;;
+    --print-jobs)
+      print_jobs=1
       shift
       ;;
     --skip-extra)
@@ -1573,6 +1590,7 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+[ "$print_jobs" -eq 0 ] || exec 6>&1 1>&2
 
 if [ "$scan_repo_of_script" -eq 0 ] && [ -n "$caller_top" ]; then
   _script_top=$(cd "$REPO_ROOT" && pwd -P)
@@ -2236,6 +2254,17 @@ ${_key#"$tier_repo_root"/}
       fi
       ;;
   esac
+  if [ "$SUITE_TIER_MODE" = "flow" ]; then
+    case "$tiers_flow_nl" in
+      *"
+${_key#"$tier_repo_root"/}
+"*) ;;
+      *)
+        _filter_reason="tier: not flow (SUITE_TIER_MODE=flow runs only flow-tier suites)"
+        return 0
+        ;;
+    esac
+  fi
   if [ "$SUITE_TIER_MODE" = "pr" ]; then
     if [ "$tiers_pr_full" -eq 0 ] && { [ "$impacted_active" -eq 0 ] || [ "$_not_impacted" -eq 1 ]; }; then
       case "$tiers_local_nl" in
@@ -2446,6 +2475,33 @@ _suite_parallel_denied() {
   done <<< "$parallel_deny"
   return 1
 }
+_suite_jobs_decide() {
+  if [ -n "${SUITE_JOBS:-}" ]; then
+    suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
+  elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
+    suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
+    suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
+    [ "$suite_jobs" -le 4 ] || suite_jobs=4
+  elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
+    suite_jobs=2
+    [ "$_ncpu" -lt 16 ] || suite_jobs=4
+  else
+    suite_jobs=1
+  fi
+  _deny_unknown=0
+  if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
+    _deny_unknown=1
+    if [ "$suite_jobs" -gt 1 ]; then
+      printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
+      suite_jobs=1
+    fi
+  fi
+}
+if [ "$print_jobs" -eq 1 ]; then
+  _suite_jobs_decide
+  printf '%s\n' "$suite_jobs" >&6
+  exit
+fi
 shard_assignment=""
 shard_binpack=0
 _shard_nl=$'\n'
@@ -2735,26 +2791,7 @@ if [ "$list_only" -eq 0 ]; then
   fi
 fi
 
-if [ -n "${SUITE_JOBS:-}" ]; then
-  suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
-elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
-  suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
-  suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
-  [ "$suite_jobs" -le 4 ] || suite_jobs=4
-elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
-  suite_jobs=2
-  [ "$_ncpu" -lt 16 ] || suite_jobs=4
-else
-  suite_jobs=1
-fi
-_deny_unknown=0
-if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
-  _deny_unknown=1
-  if [ "$suite_jobs" -gt 1 ]; then
-    printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
-    suite_jobs=1
-  fi
-fi
+_suite_jobs_decide
 _suites_longest_first() {
   [ -n "$1" ] || return 0
   local _sorted
@@ -2868,6 +2905,7 @@ _suite_attempts() {
       suite_tmp=''
     fi
   fi
+  [ -n "$suite_tmp" ] || printf '[NOT-STARTED] %s\n' "$suite"
   _lane_term_pending=0
   if [ -n "${_lane_live:-}" ]; then
     trap '_lane_term_pending=1' TERM
@@ -3161,6 +3199,9 @@ ${suite_key#"$manifest_root"/}
       failed_suites="${failed_suites}  ${suite} (rc=${rc})
 "
       printf '[FAIL] %s (rc=%s, %ss)\n' "$suite" "$rc" "$dur"
+      if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
+        printf '[RED-SKIP] %s\n' "$suite"
+      fi
       echo '----- last 100 lines -----'
     fi
     tail -n 100 "$log" | sed 's/^/    /'

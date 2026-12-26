@@ -285,7 +285,7 @@
 #                               branch-<name>, ref a head or unknown). No marker: only the directory
 #                               is read. A marker 24 h old is deleted with no line; while quota is
 #                               out there is no line. Quota is back when every bucket the marker names
-#                               reads state=ok at or above its ghq_floor on a token it rides,
+#                               reads state=ok at or above its ghq_floor on the token the gate reads next,
 #                               observed after its first_epoch; the first waiter to see that stamps
 #                               back_epoch. 7200 s with no good reading counts too, as quota=unknown.
 #                               The owner (the head is in its readywoke, a manifest worker's newest
@@ -3316,7 +3316,7 @@ r0_relay() {
         r0_attempted=1
         heartbeat sampling
         h0="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
-        out="$(printf '%s\n' "$line" | timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        out="$(printf '%s\n' "$line" | _CHIEF_RELAY_UNTIL=$(($(date +%s) + 240)) timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         h1="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
         r0_log_attempt "$label" "$marker" "$event_line" "$h0" "$h1" "$rc"
         out="$(printf '%s\n' "$out" | r0_scrub)"
@@ -3474,7 +3474,7 @@ ready_wake() {
         aq=""
         [ ! -s "$ready_hint_file" ] || aq="$(awk -v k="$pr $head" '$1 " " $2 == k { c = $3 } END { print c }' "$ready_hint_file")"
         heartbeat sampling
-        rc_out="$(cd "$GATE_DIR" && timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        rc_out="$(cd "$GATE_DIR" && READY_CHECK_DEADLINE="$rcd" timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         word="$(checks_word "$rc" "$rc_out")"
         if [ "$word" = pause ]; then return 1; fi
         outf="$inbox.wait.ready-$pr"
@@ -3536,14 +3536,21 @@ quota_field() {
     printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 quota_back() {
-    local b t ok floor buckets routes
-    buckets="$(quota_field "$1" buckets | tr ',' ' ')"; routes="$(quota_field "$1" routes | tr ',' ' ')"
-    [ -n "$buckets" ] && [ -n "$routes" ] || return 1
+    local b t ok buckets routes toks=""
+    buckets="$(quota_field "$1" buckets | tr ',' ' ')"; routes="$(quota_field "$1" routes)"
+    case ",$routes," in *,read,*) toks="read read2" ;; esac
+    case ",$routes," in *,main,*) toks="$toks main" ;; esac
+    [ -n "$buckets" ] && [ -n "$toks" ] || return 1
     for b in $buckets; do
-        ok="" floor=$(ghq_floor "$b")
-        for t in $routes; do
+        ok=""
+        for t in $toks; do
             ghq_read "$t" "$b" || continue
-            [ "$GHQ_STATE" = ok ] && [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -ge "$floor" ] && [ "$GHQ_OBSERVED" -gt "$2" ] && { ok=1; break; }
+            case "$GHQ_STATE" in
+                refused | unreadable) continue ;;
+                timed-out) return 1 ;;
+            esac
+            if ! ghq_low "$b" && [ "$GHQ_OBSERVED" -gt "$2" ]; then ok=1; break; fi
+            [ "$b" = core ] || return 1
         done
         [ -n "$ok" ] || return 1
     done

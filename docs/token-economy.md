@@ -73,7 +73,7 @@ same one (then pick the stronger and disable the loser).
 | Dev command output | **RTK (hooked)**, which keeps the boundary | a challenger clears invariant 2 (license) then beats RTK on a measured real-session delta (invariant 3) |
 | Conversational / verbose output | **unowned** | the boundary is deliberately empty: a candidate enters through invariant 2 (license) then invariant 3 (measured delta) |
 | MCP / tool output | **open; the MCP eval decides** (Headroom lead candidate, Apache-2.0) | adoption gate = measured token delta on a real himmel workday + outcome-per-session verdict |
-| Stable prefixes (prompt cache) | **owner = the operator** (as `/morning-report` reviewer), responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (baseline 2026-10-14: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own read-ratio was first measured 2026-09-29: 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
+| Stable prefixes (prompt cache) | **chief**, responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (baseline 2026-10-14: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own read-ratio was first measured 2026-09-29: 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
 | Context bloat | **CLAUDE.md hygiene** | with the Vercel passive-beats-on-demand caveat baked into its acceptance (always-on beat on-demand 100% vs 79% for general knowledge; don't blanket-move content out of always-on) |
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
@@ -234,7 +234,17 @@ cross-harness figure. Both are measured with the skill-cost harness
 `skill-description-cap` pre-commit hook over the staged frontmatter paths, and a
 `doc-invariants` CI step over the whole tracked set (`git ls-files`), because the
 pre-commit hook is blind to anything that arrived through a bypass. It names the
-offending file and its length and exits 1.
+offending file and its length, or the missing when clause, and exits 1.
+
+**The when rule (2026-12).** The flat 120 cap left no room to say when to use an
+entry, so the gate now splits by who invokes it. A model-invoked skill or command
+may run to 250 characters (`--model-max-desc`, default 250) and must carry a
+sentence starting `Use when`, `Use for` or `Use to` (the `WHEN_TAG` constant in
+`skill-cost.mjs` lists every joining word) with at least two words after it,
+matched as written and never judged.
+A manual-only entry (`disable-model-invocation: true`) and the `.agents/skills/`
+Codex mirror keep the 120 cap with no tag; a vendored file stays skipped unless a
+`VENDORED.md` `local=` line claims it.
 
 **No cap on `when_to_use`, and none needed:** himmel uses the field in zero
 entries; the audit's warning about it came from measuring other harnesses.

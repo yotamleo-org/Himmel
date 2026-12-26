@@ -46,6 +46,7 @@ gate-edge	scripts/cr/clear-review-marker.sh	require(e.FAMILY_DIR + "/../lib/mode
 gate-edge	scripts/cr/ledger-append.sh	. "$_ah_d/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
 gate-edge	scripts/cr/ledger-append.sh	require(e.AMEND_AUTH).sign(rec); }	scripts/cr/ledger-amend-auth.js	non-literal require()
 gate-edge	scripts/cr/ledger-append.sh	require(e.AMEND_AUTH);	scripts/cr/ledger-amend-auth.js	non-literal require()
+gate-edge	scripts/cr/ledger-append.sh	require(e.LINES); }catch(err){ if(err.code!=="MODULE_NOT_FOUND") throw err; }	scripts/cr/ledger-lines.js	non-literal require()
 gate-edge	scripts/cr/ledger-append.sh	require(e.FAMILY_MODULE);	scripts/lib/model-family.cjs	non-literal require()
 gate-edge	scripts/cr/note-polish.sh	"$GH_CMD"	-	variable or substitution in command position
 gate-edge	scripts/cr/note-polish.sh	"${jira_cmd[@]}"	scripts/jira/src/index.ts	variable or substitution in command position
@@ -73,6 +74,7 @@ gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const atHead
 gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const findings = new Map(), origSeverities = new Map();␤const pending = ... sha256:07acf11857462a45	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	node -e "$pending_list_js"	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	require(e.AMEND_AUTH).filterLines(lines)) {	scripts/cr/ledger-amend-auth.js	non-literal require()
+gate-edge	scripts/cr/review-round.sh	require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }	scripts/cr/ledger-lines.js	non-literal require()
 gate-edge	scripts/cr/review-round.sh	require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");	scripts/lib/model-family.cjs	non-literal require()
 gate-edge	scripts/cr/write-verdicts.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60}	-	variable or substitution in command position
 gate-edge	scripts/cr/write-verdicts.sh	. "$_ah_d/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
@@ -242,6 +244,8 @@ gate-edge	scripts/lib/forge.sh	"$fn"	-	variable or substitution in command posit
 gate-edge	scripts/lib/gh-quota.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-quota.sh	"$sleep_cmd"	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-read.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/lib/go-gate.sh	"$JIRA_CMD"	scripts/jira/src/index.ts	variable or substitution in command position
+gate-edge	scripts/lib/go-gate.sh	node "$(dirname "$common")/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/lib/go-gate.sh	"$gh_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	"$psc"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	. "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
@@ -378,6 +382,7 @@ gate-edge	scripts/lib/interaction-gate.sh	bash "$helper"	scripts/handover/chief-
 gate-edge	scripts/lib/jira-project.sh	. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/pair-scope.sh	"$node"	-	variable or substitution in command position
 gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/jira-cli-path.sh"	scripts/lib/jira-cli-path.sh	unresolved word
+gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/prim.sh"	scripts/lib/prim.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/qmd-bounded.sh	. "$(dirname "${BASH_SOURCE[0]}")/qmd-bin.sh"	scripts/lib/qmd-bin.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	python3 -I "$(dirname "${BASH_SOURCE[0]}")/../qmd/vocab-expand.py"	scripts/qmd/vocab-expand.py	unresolved word

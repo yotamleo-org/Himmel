@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SKILL="$REPO/marketplace/plugins/himmel-ops/skills/docs-reviewer"
 BATCH_MAX_USD=24
-out=""; model="claude-opus-5-5"; cap=6; canary_only=0; cases=()
+out=""; model="claude-opus-5-6"; cap=6; canary_only=0; cases=()
 
 while [ $# -gt 0 ]; do
     case "$1" in

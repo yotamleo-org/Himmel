@@ -355,10 +355,11 @@ REAL_TIMEOUT="$(command -v timeout)"; export REAL_TIMEOUT  # gnu-ok: Linux-only 
 mkdir -p "$WORK/tbin"
 printf '#!/usr/bin/env bash\ncase " $* " in *ready-check*) printf "%%s\\n" "$3" >> "%s/timeout-bounds" ;; esac\nexec "$REAL_TIMEOUT" "$@"\n' "$WORK" > "$WORK/tbin/timeout"
 chmod +x "$WORK/tbin/timeout"
-printf '#!/usr/bin/env bash\necho "[FAIL] 1 stub"; exit 1\n' > "$WORK/ready-check-fail.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${READY_CHECK_DEADLINE:-unset}" > "%s/told"\necho "[FAIL] 1 stub"; exit 1\n' "$WORK" > "$WORK/ready-check-fail.sh"
 fleet bound N1 "READY 77 $SHA GREEN"
 sample "$I" "$M" "$WORK/bound.out" PATH="$WORK/tbin:$PATH" CHIEF_WAIT_READY_CHECK="$WORK/ready-check-fail.sh"
 check "(bound) the outer timeout is READY_CHECK_DEADLINE + 15" "165" "$(head -n 1 "$WORK/timeout-bounds" 2>/dev/null)"
+check "(bound) 11402: ready-check is told the waiter's own 150 s" "150" "$(cat "$WORK/told" 2>/dev/null)"
 
 fleet i6 N1 "READY 77 $SHA GREEN"
 rm -rf "$Q/blocked"
@@ -429,6 +430,32 @@ for b in graphql core; do
     check "(floor) $b 499: quota is not back, as the gate still pauses" "out" "$(back_at "$b" 499)"
     check "(floor) $b 500: quota is back" "back" "$(back_at "$b" 500)"
 done
+
+back_rows() {
+    (
+        unset GH_BUDGET_FLOOR GHQ_SCAN_FLOOR
+        . "$ROOT/scripts/lib/gh-quota.sh"
+        eval "$(sed -n '/^quota_field() {/,/^}/p; /^quota_back() {/,/^}/p' "$WAIT")"
+        b="$1" routes="$2"; shift 2
+        : > "$Q/quota.tsv"
+        for r in "$@"; do
+            IFS=: read -r tok rem st at <<< "$r"
+            printf '%s\t%s\t%s\t5000\t%s\t%s\t%s\n' "$tok" "$b" "$rem" "$(($(now) + 600))" "${at:-$(now)}" "$st" >> "$Q/quota.tsv"
+        done
+        quota_back "$(printf 'buckets=%s\nroutes=%s\n' "$b" "$routes")" 1000 && echo back || echo out
+    )
+}
+check "(route) graphql: a low read token beside a healthy main is not back, as the gate's probe answers for read" "out" "$(back_rows graphql main,read main:4000:ok read:300:ok)"
+check "(route) graphql: a refused read token is retried on main, so a healthy main is back" "back" "$(back_rows graphql main,read main:4000:ok read:0:refused)"
+check "(route) graphql: a refused read token passes the probe to read2, and a low read2 is not back" "out" "$(back_rows graphql main,read main:4000:ok read:0:refused read2:300:ok)"
+check "(route) graphql: a healthy read token is back with main at 0" "back" "$(back_rows graphql main,read main:0:refused read:4000:ok)"
+check "(route) graphql: a timed-out read token is not back, as it is never retried on main" "out" "$(back_rows graphql main,read main:4000:ok read:-:timed-out)"
+check "(route) graphql: with no read token configured main decides" "back" "$(back_rows graphql main,read main:4000:ok)"
+check "(route) graphql: a read reading older than the refusal is not back" "out" "$(back_rows graphql main,read main:4000:ok read:4000:ok:900)"
+check "(route) core: a healthy read2 is back with main and read refused" "back" "$(back_rows core main,read main:0:refused read:0:refused read2:4000:ok)"
+check "(route) core: a low read token is parked, so a healthy main is back" "back" "$(back_rows core main,read main:4000:ok read:300:ok)"
+check "(route) core: every token low is not back" "out" "$(back_rows core main,read main:300:ok read:300:ok read2:300:ok)"
+check "(route) a main-only caller is not back on a healthy read token" "out" "$(back_rows core main main:300:ok read:4000:ok read2:4000:ok)"
 
 check "no row reached the live quota dir" "no" "$([ -d "$WORK/home/.himmel/state/quota" ] && echo yes || echo no)"
 

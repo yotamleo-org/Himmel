@@ -1240,9 +1240,10 @@ fi
 check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
 for which in base new; do
     if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
-    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" HIMMEL_FLOW_RUNS_LEDGER="$tmp/i6-tmp/flow-runs.jsonl" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
+rm -f "$tmp/i6-tmp/flow-runs.jsonl"
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
     print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
@@ -1613,6 +1614,15 @@ check "T11 a prompt line repeated after the echo is dropped from the tail" \
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/warn.err" --
 check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-variant'):$(cls "$CX/err")" "0:generic-rc-1"
 
+f5 | sed "s/^ERROR: stream disconnected\$/ERROR: You've hit your usage limit. Try again later./" > "$CX/dead.err"
+printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/clean"
+cx STUB_RC=1 STUB_OUT="$CX/clean" STUB_ERR="$CX/dead.err" --
+check "T52 a run that dies on the empty quota is no result, not the clean review it had begun" \
+    "$cx_rc:$(calls):$(wc -c < "$CX/out" | tr -d ' '):$(has "$CX/err" "codex: ERROR: You've hit your usage limit")" "1:3:0:yes"
+printf '%s\n' "You've hit your usage limit. Try again later." > "$CX/limit-only"
+cx STUB_OUT="$CX/limit-only" --
+check "T53 a zero exit that only says the quota is gone is no result either" "$cx_rc:$(wc -c < "$CX/out" | tr -d ' ')" "1:0"
+
 jwt="eyJ$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'b%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'c%.0s' 1 2 3 4 5 6 7 8 9 0 1 2)"
 ghp="ghp_$(printf 'Z%.0s' $(seq 1 36))"
 pem_b="-----BEGIN RSA PRIV""ATE KEY-----"
@@ -1811,6 +1821,30 @@ cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/quoted.err" --
 check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
     "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the quote'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
+
+T70="$tmp/t70"; mkdir -p "$T70/bin"
+printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) : > "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' "$T70/refused" "$(command -v mktemp)" > "$T70/bin/mktemp"
+chmod +x "$T70/bin/mktemp"
+t70() {
+    local _n="$1" _rc; shift
+    rm -rf "$T70/keep" "$T70/own" "$T70/refused"; mkdir -p "$T70/keep/dir" "$T70/own"
+    : > "$T70/keep/dir/f"
+    local _v="$T70/keep/dir/f"
+    [ "$_n" != _cx_base ] || _v="$T70/keep/dir"
+    printf '%s' "$DIFF" | env TMPDIR="$T70/own" "$@" "$_n=$_v" bash "$CFP" --model x/y --slug s --print-prompt >/dev/null 2>&1; _rc=$?
+    printf '%s:%s:%s:%s' "$_rc" "$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone)" "$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" \
+        "$([ -e "$T70/refused" ] && echo refused || echo allowed)"
+}
+for n in ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a normal exit" "$(t70 "$n")" "0:kept:0:allowed"
+done
+for n in headings_file newside_file ctx_ranges_file ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a failed mktemp" "$(t70 "$n" PATH="$T70/bin:$PATH")" "1:kept:0:refused"
+done
+rm -rf "$T70/keep" "$T70/own"; mkdir -p "$T70/keep/dir" "$T70/own"; : > "$T70/keep/dir/f"
+cx TMPDIR="$T70/own" _cx_base="$T70/keep/dir" ctx_snap="$T70/keep/dir/f" --
+check "T70 a codex run keeps inherited paths and removes its own folder" \
+    "$cx_rc:$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone):$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" "0:kept:0"
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"

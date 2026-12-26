@@ -1,18 +1,19 @@
 # Working in Himmel with Claude Code
 
 Apply the user's scope. Read local instructions when working in their directory.
-Use the active vault's own instructions for vault work.
+Vault work follows that vault's instructions.
 
 ## Changes and shipping
 
 Work in a worktree. Put the ticket ID in every conventional commit and PR, and
 the `Platforms tested:` and `Security reviewed:` trailers in the first commit.
-Use a follow-up commit for corrections.
+Correct in a follow-up commit.
+Small findings: fix or drop; ticket only user/safety risks.
 
 - Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]
 - T3's `pull_request_create`, `pull_request_review` and `pull_request_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: a chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`; its worker sends READY; else the operator merges. [enforced: guard-t3-thread-tools]
 
-Find impacted tests with `bash scripts/cr/impacted-suites.sh`.
+Impacted tests: `bash scripts/cr/impacted-suites.sh`.
 
 When working from a brief, follow its named chief, lane chief or sub-chief and Writes scope.
 Push and open the scoped PR after `/pr-check` when your grants allow it. Report
@@ -41,14 +42,14 @@ Any model may summon any model, any family, any tier: a call off the recommendat
 A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model and its effort option per `scripts/lanes/route.mjs` (decision 1618); a launch without them, or off the recommendation, passes only with a line `REASON: <why>`. [enforced: guard-t3-route]
 Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.
-Single-writer (many readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
+Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent, one writer per
+worktree and state file; the merge settles shared files. Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
 widens permissions (`docs/internals/retask-channel.md`).
 
 ## WORKFLOWS
 
-Use `/handover` for handover records.
+Handover records: `/handover`.
 
 - Operator reference docs → the owning repo's `docs/`; vault stays in luna. [prose]
 - Public decision records → `docs/decisions/` (context, decision,
@@ -59,14 +60,14 @@ On compaction,
 carry forward the ticket, branch, worktree, dirty or committed state, first-commit
 trailers, review owed, unresolved findings and remaining steps.
 
-For content lookup, run `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
-Batch independent searches and reads into one response. For structural
+Content lookup: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
+Batch independent searches and reads. For structural
 questions, use the graph instructions below. Extract only from scratchpad copies.
 
 For Jira, run `node <primary-checkout>/scripts/jira/dist/index.js <op>` with
 `JIRA_PROJECT_KEY` set. See `docs/internals/jira-plugin.md` for ticket shape.
-For a gate denial, use `himmel-ops:stuck-playbook`. See
-`docs/internals/claude-md-detail.md` for the full project rules.
+For a gate denial, use `himmel-ops:stuck-playbook`. Full rules:
+`docs/internals/claude-md-detail.md`.
 
 ## graphify
 
