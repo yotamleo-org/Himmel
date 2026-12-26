@@ -262,13 +262,28 @@ The Status page (`#/status`, first in the bar) shows one version at a time and w
 (`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. Four views draw the same data: **Breakdown**
+it conflicts; without it the page says "CI not known" instead of a zero.
+
+Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
+going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has or whose owner
+has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
+today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
+written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
+there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
+rows the page opens on Breakdown.
+
+Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
-line under the heading gives the age of the Jira copy.
+line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
+when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
+number that depends on it, and asks again after two seconds.
 
-**Needs you** (`#/status?view=needs`) holds one card for each item that is ready for you: an operator row of the owed
+**Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
+with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
+missing, that has hidden characters or that holds a masked secret gets none, and says why. The bar counts only the points under a heading that
+starts with "Now". Without that list it holds one card for each item that is ready for you: an operator row of the owed
 ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
 else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
