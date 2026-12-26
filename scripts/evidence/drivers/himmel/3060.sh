@@ -22,7 +22,7 @@ mkdir -p "$vault/Clippings" "$vault/Tech" "$w/bin" || fail "cannot build fixture
 
 cat > "$vault/Tech/aa.md" <<'EOF'
 ---
-source: https://github.com/new/aa
+source: https://github.com/newer/aa
 ---
 # aa
 EOF
@@ -58,7 +58,7 @@ PY
 cat > "$w/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$2" in
-  repos/old/aa) echo '{"full_name":"new/aa","stars":45000}'; exit 0 ;;
+  repos/old/aa) echo '{"full_name":"newer/aa","stars":45000}'; exit 0 ;;
   repos/aa/hot) echo '{"full_name":"aa/hot","stars":1200}'; exit 0 ;;
   repos/bb/win) echo '{"full_name":"bb/win","stars":80}'; exit 0 ;;
   *)            echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;

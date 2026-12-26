@@ -435,13 +435,13 @@ source: https://x.com/p5/status/1
 author: alice
 harvested_at: 2026-12-01
 ---
-Check https://github.com/old/name and https://github.com/new/name and https://github.com/gone/noted here.
+Check https://github.com/old/name and https://github.com/newer/name and https://github.com/gone/noted here.
 EOF
 cat >"$TMP/bin/gh-p5" <<'EOF'
 #!/usr/bin/env bash
 case "$2" in
-  repos/old/name)   echo '{"full_name":"new/name","stars":500}'; exit 0 ;;
-  repos/new/name)   echo '{"full_name":"new/name","stars":500}'; exit 0 ;;
+  repos/old/name)   echo '{"full_name":"newer/name","stars":500}'; exit 0 ;;
+  repos/newer/name) echo '{"full_name":"newer/name","stars":500}'; exit 0 ;;
   repos/gone/noted) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   *)                echo 'gh: HTTP 500 Internal Server Error' >&2; exit 1 ;;
 esac
@@ -451,7 +451,7 @@ out_p5="$(GH_BIN="$TMP/bin/gh-p5" python3 -I "$TOOL" "$V5" --extract-body-repos 
 rc_p5=$?
 check "noted repo resolves rename so old and new share existing bucket, and 404 for noted repo stays existing" \
     "$rc_p5|$(jq -r '(.missing | length | tostring) + "|" + (.not_found | length | tostring) + "|" + ([.existing | sort_by(.mentioned)[] | "\(.mentioned)->\(.canonical):\(.existing_note)"] | join(","))' <<<"$out_p5")" \
-    "0|0|0|gone/noted->gone/noted:Tech/GoneRepo.md,new/name->new/name:Tech/OldName.md,old/name->new/name:Tech/OldName.md"
+    "0|0|0|gone/noted->gone/noted:Tech/GoneRepo.md,newer/name->newer/name:Tech/OldName.md,old/name->newer/name:Tech/OldName.md"
 
 V6="$TMP/vault-p6"
 mkdir -p "$V6/Clippings"
