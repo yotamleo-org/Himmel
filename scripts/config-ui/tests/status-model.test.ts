@@ -240,7 +240,7 @@ test("notes hold one entry for each kind, with a count and the refs behind it", 
   expect(m.notReady).toEqual([{ id: "c", key: "PROJ-2", text: "Look at it", reason: "action next-step" }]);
 });
 
-test("13230: with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
+test("with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
   const row = (id: string, n: number, x = {}) => ({ id, kind: "step", actor: "operator", key: `PROJ-${n}`, text: `Need ${id}`, was: [], ...x });
   const written = (id: string, n: number, answers: string) => row(id, n, { action: "next-step", next_action: `Do ${id}`, capability: "own-account", due: "2026-01-20", answers });
   const outside = (source: OwedItem["source"], n: number, title: string): OwedItem => ({ actor: "operator", source, key: `PROJ-${n}`, title, ctx: title, act: "answer" });

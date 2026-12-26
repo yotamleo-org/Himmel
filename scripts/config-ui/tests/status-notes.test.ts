@@ -49,7 +49,7 @@ afterEach(() => { page.document = realDocument; });
 const lines = (el: El) => el.all("li").map((l) => l.textContent);
 const bell = (n: ReturnType<typeof needs> | null, storage: object | null = kept(), onChange = () => {}) => bellPanel(n, storage, onChange, () => NOW) as unknown as El;
 
-test("13230: a seen item leaves the bell, and comes back after a new title, step or date", () => {
+test("a seen item leaves the bell, and comes back after a new title, step or date", () => {
   const storage = kept(), one = ask("o1"), two = ask("o2");
   let changes = 0;
   const panel = bell(needs({ asks: [one, two] }), storage, () => { changes++; });
@@ -63,7 +63,7 @@ test("13230: a seen item leaves the bell, and comes back after a new title, step
   expect([...storage.map.keys()]).toEqual([SEEN]);
 });
 
-test("13230: a seen item comes back once when it becomes late", () => {
+test("a seen item comes back once when it becomes late", () => {
   const storage = kept(), one = ask("o1", { due: "2026-01-15" });
   bell(needs({ asks: [one] }), storage).press("Mark as seen");
   expect(newAsks([one], storage, NOW)).toEqual([]);
@@ -73,7 +73,7 @@ test("13230: a seen item comes back once when it becomes late", () => {
   expect(newAsks([one], storage, later + 5 * 86_400_000)).toEqual([]);
 });
 
-test("13230: without a readable record of seen items, every item is new", () => {
+test("without a readable record of seen items, every item is new", () => {
   const items = [ask("o1"), ask("o2")];
   const broken = (value: string | null) => ({ getItem: () => value });
   for (const s of [broken(null), broken("not json"), broken("null"), broken("7"), blocked, null]) expect(ids(newAsks(items, s, NOW))).toEqual(["o1", "o2"]);
@@ -82,7 +82,7 @@ test("13230: without a readable record of seen items, every item is new", () => 
   expect(lines(panel)).toHaveLength(2);
 });
 
-test("13230: the panel says in words what it could not read, and never that nothing is new", () => {
+test("the panel says in words what it could not read, and never that nothing is new", () => {
   expect(bell(needs()).textContent).toContain("Nothing new for you.");
   const unread = bell(null).textContent;
   expect(unread).toContain("Reading…");
@@ -96,7 +96,7 @@ test("13230: the panel says in words what it could not read, and never that noth
   for (const el of [bell(null), failed, partly, empty]) expect(el.textContent).not.toContain("Nothing new for you.");
 });
 
-test("13481: the panel holds no line about a missing ledger, items still being prepared or the last good read", () => {
+test("the panel holds no line about a missing ledger, items still being prepared or the last good read", () => {
   const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }];
   const absent = bell(needs({ notReady: left, owed: { state: "absent" } }));
   expect(absent.all("p").map((p) => p.textContent)).toEqual(["Nothing new for you.", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."]);
@@ -104,7 +104,7 @@ test("13481: the panel holds no line about a missing ledger, items still being p
   expect(failed).not.toMatch(/ledger|preparing|last good read/);
 });
 
-test("13230: a failed read gives a failed state, never an empty answer that looks read", async () => {
+test("a failed read gives a failed state, never an empty answer that looks read", async () => {
   const failed = { asks: [], notReady: [], notes: [], owed: { state: "failed" } };
   answer(() => Promise.reject(new TypeError("server unreachable")));
   expect(await loadNeeds("token")).toEqual(failed);
@@ -114,7 +114,7 @@ test("13230: a failed read gives a failed state, never an empty answer that look
   }
 });
 
-test("13230: a good read gives all four fields, with the token in a header only", async () => {
+test("a good read gives all four fields, with the token in a header only", async () => {
   const good = needs({ asks: [ask("o1")] }), asked = answer(async () => Response.json(good));
   expect(await loadNeeds("token")).toEqual(good);
   expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
@@ -122,7 +122,7 @@ test("13230: a good read gives all four fields, with the token in a header only"
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);
 
-test("13230: the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
+test("the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
   expect(numbers(barTools({ open: "?", asks: "?" }))).toEqual(["?", "?"]);
   expect(numbers(barTools({ open: null, asks: null }))).toEqual([null, null]);
   expect(numbers(barTools({ open: 0, asks: 2 }))).toEqual([null, "2"]);
@@ -144,7 +144,7 @@ function mountBar(storage: ReturnType<typeof kept>) {
   return { bar, tools, pop, bell, stop, press: (id: string) => click({ target: { closest: () => ({ id }) } }) };
 }
 
-test("13230: an open bell panel shows a seen item again when it becomes late, although the answer is the same", () => {
+test("an open bell panel shows a seen item again when it becomes late, although the answer is the same", () => {
   const realNow = Date.now, storage = kept(), given = needs({ asks: [ask("o1", { due: "2026-01-15" })] }), { bar, tools, pop, stop, press } = mountBar(storage);
   const shown = () => pop.children[0].all("li").map((li) => li.dataset.ask);
   try {
@@ -224,7 +224,7 @@ test("13271: the panel says when the browser cannot keep that an item was seen",
   expect(works.textContent).not.toContain(words);
 });
 
-test("13230: the bar counts from what it was given, and keeps the last good list over a failed read", () => {
+test("the bar counts from what it was given, and keeps the last good list over a failed read", () => {
   const storage = kept(), { bar, tools, pop, stop, press } = mountBar(storage);
   try {
     expect(numbers(tools.innerHTML)).toEqual([null, null]);
@@ -247,14 +247,14 @@ test("13230: the bar counts from what it was given, and keeps the last good list
   }
 });
 
-test("13230: no number stands beside the Status tab or the Shift link", () => {
+test("no number stands beside the Status tab or the Shift link", () => {
   const html = railMarkup({ token: "ab", current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
   expect(html).not.toContain("sh-badge");
 });
 
 const card = (n: ReturnType<typeof needs> | null, now = NOW) => needsPage(n, now) as unknown as El;
 
-test("13230: a card gives the title, the step, why it is you, the date and the ticket", () => {
+test("a card gives the title, the step, why it is you, the date and the ticket", () => {
   const p = card(needs({ asks: [ask("o1", { due: "2026-01-12" })] }));
   expect(p.all("article").map((a) => a.textContent)).toEqual(["Check o1What to doSend the messageWhy you: Only your own account can do it.Due 12 Jan, 3 days latePROJ-7"]);
   expect(p.all("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-7"]);
@@ -271,7 +271,7 @@ const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id:
 
 const point = (id: string, no: string, x = {}) => ({ ...ask(id), key: null, text: `Point ${id}`, due: "", why: "", todo: "", part: "Now, when awake", no, now: true, ...x });
 
-test("13885: the operator's own list keeps its order, its headings and its numbers, and a line to run has a copy button", async () => {
+test("the operator's own list keeps its order, its headings and its numbers, and a line to run has a copy button", async () => {
   const command = "cd ~/work &&\nrun --month", copied: string[] = [], nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const list = needs({ asks: [point("a", "1", { todo: `In a terminal: \`${command.replace("\n", "\u2424")}\`, then say what you see.\u2424It takes a minute.` }), point("b", "2"), point("c", "8a", { part: "Later", now: false })] });
   const el = card(list);
@@ -293,7 +293,7 @@ test("13885: the operator's own list keeps its order, its headings and its numbe
   expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
 });
 
-test("13885: a line whose end is missing, with hidden characters or with a masked secret has no copy button and says why", () => {
+test("a line whose end is missing, with hidden characters or with a masked secret has no copy button and says why", () => {
   const rows: [string, string, string][] = [
     ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],
     ["Type `ok --one` then `echo a \u202E;x mr\u202C \u200Bdone`", "echo a <U+202E>;x mr<U+202C> <U+200B>done", "This line has hidden characters"],
@@ -310,7 +310,7 @@ test("13885: a line whose end is missing, with hidden characters or with a maske
   }
 });
 
-test("13885: a line in double backticks has no copy button, so that no part of it passes for the whole", () => {
+test("a line in double backticks has no copy button, so that no part of it passes for the whole", () => {
   const todo = "Type ``echo `date` > stamp`` then stop";
   const el = card(needs({ asks: [point("a", "1", { todo })] }));
   expect(el.all("button")).toHaveLength(0);
@@ -318,7 +318,7 @@ test("13885: a line in double backticks has no copy button, so that no part of i
   expect(el.textContent).toContain("double backticks");
 });
 
-test("13885: only what can be done now is counted in the bar and shown in the bell", () => {
+test("only what can be done now is counted in the bar and shown in the bell", () => {
   const list = needs({ asks: [point("a", "1"), point("c", "9", { part: "Later", now: false })] }), { bar, tools, stop } = mountBar(kept());
   try {
     bar.set(list);
@@ -329,7 +329,7 @@ test("13885: only what can be done now is counted in the bar and shown in the be
   }
 });
 
-test("13481: with everything read and no card, the page says that nothing needs you, and no more", () => {
+test("with everything read and no card, the page says that nothing needs you, and no more", () => {
   for (const n of [needs(), needs({ notReady: left }), needs({ owed: { state: "absent" } }), needs({ notReady: left, owed: { state: "absent" } })]) {
     expect(card(n).textContent).toBe("Nothing needs you.");
     expect(card(n).all("a")).toEqual([]);
@@ -337,7 +337,7 @@ test("13481: with everything read and no card, the page says that nothing needs 
   expect(card(null).textContent).toBe("Reading…");
 });
 
-test("13481: a list that was not read, or not completely, gives one sentence with a link, and keeps its cards", () => {
+test("a list that was not read, or not completely, gives one sentence with a link, and keeps its cards", () => {
   const rows: [object, string][] = [
     [{ state: "failed", reason: "The server does not answer." }, "This list could not be read. See Fleet health"],
     [{ state: "ok", outsideMissing: true }, "Some places could not be read, so this list may be incomplete. See Fleet health"],
@@ -353,7 +353,7 @@ test("13481: a list that was not read, or not completely, gives one sentence wit
   }
 });
 
-test("13481: only the cards of a failed read are marked as old, and a ready item is shown as before", () => {
+test("only the cards of a failed read are marked as old, and a ready item is shown as before", () => {
   const marks = (owed: object) => card(needs({ asks: [ask("o1")], owed })).all("article").map((a) => a.dataset.old);
   expect(marks({ state: "failed" })).toEqual(["1"]);
   expect(marks({ state: "ok", outsideMissing: true })).toEqual([undefined]);
@@ -362,7 +362,7 @@ test("13481: only the cards of a failed read are marked as old, and a ready item
   expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "failed" } }))).toBe("");
 });
 
-test("13481: Fleet health says why the list was not read, so the link never opens on nothing", () => {
+test("Fleet health says why the list was not read, so the link never opens on nothing", () => {
   const rows: [object, string][] = [
     [{ state: "failed", reason: "1 line of the owed ledger cannot be read." }, "This list could not be read: 1 line of the owed ledger cannot be read."],
     [{ state: "failed" }, "This list could not be read."],
@@ -375,7 +375,7 @@ test("13481: Fleet health says why the list was not read, so the link never open
   }
 });
 
-test("13481: a missing ledger has its line in Fleet health", () => {
+test("a missing ledger has its line in Fleet health", () => {
   const box = health(needs({ owed: { state: "absent" } }));
   expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
   expect(lines(box)).toEqual(["There is no owed ledger on this machine.Chief acts"]);
@@ -385,7 +385,7 @@ const KINDS = ["failing-checks", "sources", "unowned-prs", "expired-holds", "chi
 const seven = KINDS.map((id) => ({ id, kind: id, tone: "warn", text: `Line of ${id}`, n: 2, refs: ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6"] }));
 const health = (n: ReturnType<typeof needs>) => fleetHealth(n) as unknown as El;
 
-test("13230: Fleet health is one closed line, and holds every bell line and the items that are not ready", () => {
+test("Fleet health is one closed line, and holds every bell line and the items that are not ready", () => {
   const left = [{ id: "a", key: "PROJ-8", text: "A", reason: "a step row" }, { id: "b", key: null, text: "Send the form", reason: "its question is closed" }];
   const box = health(needs({ notes: seven, notReady: left }));
   expect([box.tag, (box as unknown as { open?: boolean }).open]).toEqual(["details", undefined]);
@@ -400,7 +400,7 @@ test("13230: Fleet health is one closed line, and holds every bell line and the 
   expect(prs.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
 });
 
-test("13230: an empty Fleet health says so, and an incomplete one says that too", () => {
+test("an empty Fleet health says so, and an incomplete one says that too", () => {
   expect(health(needs()).textContent).toBe("Fleet health nothing to look at.");
   for (const owed of [{ state: "ok", outsideMissing: true }, { state: "failed" }]) expect(health(needs({ owed })).textContent).toContain("The list may be incomplete.");
 });
