@@ -275,6 +275,16 @@ for free.
 
 **Publishing (the one station).** The headers of `scripts/graphify/publish-graph-channel.sh` (the two fires that reach it, what it publishes, when it refuses, the scan, the alert, the unchanged-graph skip), `graph-data-status.sh` (the lag test) and `graph-cadence.sh` (the lag and held alerts, the promote-lock wait) say the rest. `/graph-publish` runs the same cadence by hand.
 
+**Size.** GitHub refuses a file above 100 MB (104857600 bytes). The published
+`graph.json` is written without the blanks after commas and colons; the data
+and its order are those of the source, which stays as it is. The host-path and
+secret scans read the published form. Before the push the publisher compares
+every file with the limit. Above it, nothing is pushed, the message and the
+alert name the file, its size and the limit, and the last published graph stays
+on the branch. From 90 MB (94371840 bytes) on it warns on stderr and still
+publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and `GRAPH_CHANNEL_SIZE_WARN` set other
+byte values for a test.
+
 **Fetching (every other station).** `himmel-update.sh` runs `sync_graph`
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
 `graph-data` and installs the graph only when all of these hold:
