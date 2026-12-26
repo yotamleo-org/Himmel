@@ -111,10 +111,10 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/
 { [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
   && ok "R1 a suite the runner classifies is wired" || no "R1 (rc=$rc): $out"
 
-R="$T/runner-bad"; mkrunnerrepo "$R" '    scripts/foo/test-y.sh)  # nightly only'
+R="$T/runner-bad"; mkrunnerrepo "$R" '    scripts/foo/test-y.sh)  # tier daily'
 rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/foo/test-y.sh 2>&1) || rc=$?
 { [ "$rc" -eq 1 ] && grep -q 'UNWIRED scripts/foo/test-y.sh (suite)' <<<"$out" && grep -q 'rc=2: .*unrecognised line' <<<"$out"; } \
-  && ok "R2 a helper error that says 'nightly only' is not read as wired, and its line is shown" || no "R2 (rc=$rc): $out"
+  && ok "R2 a helper error that says 'tier daily' is not read as wired, and its line is shown" || no "R2 (rc=$rc): $out"
 
 echo "== H test helpers: one definition with the ticket-key gate =="
 H=HIMMEL
