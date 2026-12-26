@@ -11,7 +11,11 @@ export HOME="$tmp/h" T3CODE_HOME="$tmp/t3" CLAUDE_DIR="$tmp/h/.claude" HIMMEL_PR
 export HIMMEL_STATE_DIR="$tmp/state" HIMMEL_DOCTOR_HARNESS_LINKS="$tmp/no-links.sh"
 unset DRY_RUN
 printf '#!/bin/sh\nexit 0\n' > "$tmp/no-links.sh"
-mkdir -p "$HOME/.claude" "$HOME/.codex" "$T3CODE_HOME"
+mkdir -p "$HOME/.claude" "$HOME/.codex" "$T3CODE_HOME" "$tmp/bin"
+for tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id cksum dd shasum sha256sum rmdir; do
+    found="$(command -v "$tool")" && ln -s "$found" "$tmp/bin/$tool"
+done
+PATH="$tmp/bin"
 bad=""
 
 doctor() { bash scripts/himmel-doctor.sh --only C123 --no-color --root "$PWD" 2>&1 | grep -A1 'C123-harness-sources: rules:'; }
