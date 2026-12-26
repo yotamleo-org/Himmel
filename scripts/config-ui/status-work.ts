@@ -33,6 +33,6 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   return {
     lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
     dropped: own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort(oldest), unstarted: kept("open"), running: kept("running"), waiting: kept("waiting"), merged,
-    faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r)),
+    faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r, r.state === "running" && r.body.who ? reason(r) : undefined)),
   };
 }

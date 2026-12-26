@@ -247,6 +247,14 @@ test("13885: a line whose end is missing, with hidden characters or with a maske
   }
 });
 
+test("13885: a line in double backticks has no copy button, so that no part of it passes for the whole", () => {
+  const todo = "Type ``echo `date` > stamp`` then stop";
+  const el = card(needs({ asks: [point("a", "1", { todo })] }));
+  expect(el.all("button")).toHaveLength(0);
+  expect(el.all("code").map((c) => c.textContent)).toEqual([todo]);
+  expect(el.textContent).toContain("double backticks");
+});
+
 test("13885: only what can be done now is counted in the bar and shown in the bell", () => {
   const list = needs({ asks: [point("a", "1"), point("c", "9", { part: "Later", now: false })] }), { bar, tools, stop } = mountBar(kept());
   try {

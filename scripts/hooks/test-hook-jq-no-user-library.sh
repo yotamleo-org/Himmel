@@ -64,6 +64,7 @@ marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
+scripts/cr/pr-check-offbox.sh	static:needs-live-state	-	-
 scripts/cr/pr-check-prepublish.sh	static:needs-live-state	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
@@ -217,6 +218,7 @@ scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
+scripts/vm/boat/boat-pool.sh	pending	-	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -233,6 +235,10 @@ scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create
 scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
+scripts/cr/pr-check-offbox.sh	run	scripts/cr/pr-check-prepublish.sh:748
+scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
+scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
+scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

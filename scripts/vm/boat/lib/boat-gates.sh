@@ -60,6 +60,7 @@ boat_plan_limits() {
         trial:) echo '{"minute":4,"hour":20,"day":60,"active":2}' ;;
         paid20: | paid100:A) echo '{"minute":9,"hour":48,"day":160,"active":6}' ;;
         paid100:B) echo '{"minute":26,"hour":184,"day":739,"active":16}' ;;
+        paid100:C) echo '{"minute":31,"hour":219,"day":877,"active":40,"share":0.95}' ;;
         *) return 1 ;;
     esac
 }
@@ -151,7 +152,7 @@ boat_oc3_timely() {
 boat_oc6() {
     local rec asked
     rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
-    jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B"))
+    jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B", "C"))
         and (.quote_ref | type) == "string" and (.quote_ref | test("[^[:space:]]"))' <<<"$rec" >/dev/null 2>&1 || return 1
     asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
     [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
