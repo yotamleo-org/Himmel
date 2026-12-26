@@ -413,11 +413,16 @@ responders: the marker is RETAINED per the review floor above and `SKIP_CR=1` is
 the bypass.
 
     panel_tmp=$(mktemp -t critic-panel-avail.XXXXXX)
-    panel_rc=0
-    panel_out=$(bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>' 2>"$panel_tmp") || panel_rc=$?
-    cat "$panel_tmp" >&2
+    out_tmp=$(mktemp -t critic-panel-out.XXXXXX)
+    rc_tmp=$(mktemp -t critic-panel-rc.XXXXXX)
+    # Both streams pass through as they come: the run may take over 10 minutes,
+    # so run this block in the background.
+    { { bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>' 2>&1 1>&3; echo $? > "$rc_tmp"; } | tee "$panel_tmp" >&2; } 3>&1 | tee "$out_tmp"
+    panel_rc=$(cat "$rc_tmp")
+    panel_rc=${panel_rc:-7}   # a status that could not be written counts as the STOP
+    panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
-    rm -f "$panel_tmp"
+    rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"
     # First stdout line is "captured diff base: <db> (<db_sha>)" — carry
     # $db_sha forward as a literal into step 3.5. The rest is the panel's
     # merged findings block, if any -- UNTRUSTED critic-authored text, which
@@ -430,7 +435,7 @@ the bypass.
     # fixed $2 would have read (codex-3).
     db_sha=$(printf '%s\n' "$panel_out" | sed -n '1p' | awk -F'[()]' '/^captured diff base:/{print $(NF-1)}')
     panel_out=$(printf '%s\n' "$panel_out" | sed '1d')
-    # PRINT both, in the block that computes them. The Codex
+    # PRINT what later blocks need, in the block that computes it. The Codex
     # harness runs each block as a SEPARATE PROCESS (proven by a two-block
     # probe skill run through `codex exec`: block 2 read back an empty string
     # for a canary block 1 had assigned), so nothing below can expand
@@ -440,7 +445,6 @@ the bypass.
     # literal <db_sha> — 40 hex chars, so it is left unquoted like <head>.
     printf 'pr-check: db_sha=%s\n' "$db_sha" >&2
     printf 'pr-check: panel_rc=%s\n' "$panel_rc" >&2
-    printf '%s\n' "$panel_out"
     # The exit-7 stale-input STOP lives HERE, in the same block that captured
     # the rc. It used to sit in a later block, where $panel_rc was empty and
     # `[ "$panel_rc" -eq 7 ]` raised "integer expression expected" instead of
@@ -468,10 +472,14 @@ As a fence of its own it read an unset variable, so `[ "$panel_rc" -eq 7 ]`
 raised "integer expression expected" and the STOP never fired. `panel_rc=` is
 also echoed to the transcript there, so this stop is auditable after the fact.
 
-## 3.5. CodeRabbit — the GitHub App, not a local pass
+## 3.5. CodeRabbit — local advice beside the panel, and the GitHub App
 
-**There is no CodeRabbit step in this lane.** CodeRabbit is the GitHub App
-and reviews the PR only after it exists, so nothing here invokes it. The CLI
+**The panel runner also starts the local CodeRabbit review**
+(`scripts/cr/coderabbit-local.mjs`) and prints one `coderabbit-local:` line
+after the panel report. It is advice: answer each point listed under
+`## CodeRabbit (advice)` in your report. It adds no ledger row, holds no marker
+and is never retried; `not reviewed` is not a clean review. The GitHub App still
+reviews the PR once it exists. The CLI
 wrapper (`scripts/cr/coderabbit-review.sh`) and the conserve-or-run gate
 (`scripts/cr/coderabbit-gate.sh`) that used to run in this slot are DELETED,
 along with `CODERABBIT_BIN`, `CODERABBIT_WSL`, `CODERABBIT_TIMEOUT_SECS` and

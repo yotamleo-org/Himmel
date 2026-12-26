@@ -44,6 +44,8 @@ The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDEN
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 
+A driver prints no web address, long path or generated name; it prints a short fixed word for it, such as `W` for its temporary folder. The publish scan refuses a run of 24 or more mixed characters without a space. In the script's own text it also refuses a name ending in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` whose value runs to 8 or more characters, counting text behind it: give it a line of its own with a short quoted value, such as `NAME="abc"`. It refuses a path with `/home/`, `.himmel` or `.env` in it too, also under a made-up home. Before asking for a recording, scan both with `node <primary checkout>/scripts/evidence/secret-scan.mjs`: `--driver <script>` for the script, `--raw <saved output>` for its output.
+
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -205,7 +205,22 @@ describe('the secret check child', () => {
 });
 
 describe('go-answer: the record', () => {
-  it('G0: a go-confirmed reply with no agent ancestor writes one decision row and returns its record', () => {
+  const agyFix = mkdtempSync(join(tmpdir(), 'agy-lane-'));
+  const agyGen = spawnSync('bash', [join(here, '..', '..', '..', 'lib', 'fixtures', 'agy-lane', 'gen.sh'), agyFix]);
+  afterAll(() => rmSync(agyFix, { recursive: true, force: true }));
+  const fixtureWalk = (name: string) => {
+    expect(agyGen.status).toBe(0);
+    const procRoot = temp('go-answer-fixture-');
+    cpSync(join(agyFix, name), procRoot, { recursive: true, verbatimSymlinks: true });
+    mkdirSync(join(procRoot, '100', 'ns'), { recursive: true });
+    symlinkSync('pid:[4026531836]', join(procRoot, '100', 'ns', 'pid'));
+    symlinkSync('user:[4026531837]', join(procRoot, '100', 'ns', 'user'));
+    const hostNsPath = join(procRoot, 'host-ns-ref');
+    writeFileSync(hostNsPath, 'pid:[4026531836] user:[4026531837]\n');
+    return { procRoot, hostNsPath, execArgv: [] as string[], env: {} as Record<string, string> };
+  };
+
+  it('G0:a go-confirmed reply with no agent ancestor writes one decision row and returns its record', () => {
     const args = writeArgs();
     const out = record(goAnswer(args, deps()));
     expect(decisions()).toHaveLength(1);
@@ -230,26 +245,16 @@ describe('go-answer: the record', () => {
     refused(/agent session/, writeArgs(), deps({ env: { ...env, CLAUDECODE: '1' } }));
   });
 
-  it('G1c: an agent ancestor by the shared detector is refused as an agent session', () => {
-    const FIX = temp('agy-lane-');
-    const gen = join(here, '..', '..', '..', 'lib', 'fixtures', 'agy-lane', 'gen.sh');
-    expect(spawnSync('bash', [gen, FIX]).status).toBe(0);
-    const fixtureWalk = (name: string) => {
-      const procRoot = temp('go-answer-fixture-');
-      cpSync(join(FIX, name), procRoot, { recursive: true, verbatimSymlinks: true });
-      mkdirSync(join(procRoot, '100', 'ns'), { recursive: true });
-      symlinkSync('pid:[4026531836]', join(procRoot, '100', 'ns', 'pid'));
-      symlinkSync('user:[4026531837]', join(procRoot, '100', 'ns', 'user'));
-      const hostNsPath = join(procRoot, 'host-ns-ref');
-      writeFileSync(hostNsPath, 'pid:[4026531836] user:[4026531837]\n');
-      return { procRoot, hostNsPath, execArgv: [] as string[], env: {} as Record<string, string> };
-    };
-    for (const name of ['agy-chief', 'exe-agy-comm-bash', 'claude-only', 'claude-node-comm']) {
-      refused(/agent session|Antigravity worker/, writeArgs(), deps({ walk: fixtureWalk(name) }));
-    }
+  it.each(['agy-chief', 'exe-agy-comm-bash', 'claude-only', 'claude-node-comm'])('G1c: an agent ancestor by the shared detector is refused as an agent session: %s', (name) => {
+    refused(/agent session|Antigravity worker/, writeArgs(), deps({ walk: fixtureWalk(name) }));
+  });
+
+  it('G1c: after those, an ancestor that runs claude is refused by the tree walk', () => {
     refused(/agent session.*runs claude/, writeArgs(), deps({ walk: tree({ 200: { cmdline: ['claude', '--bg'] } }) }));
-    refused(/agent session/, writeArgs(), deps({ walk: fixtureWalk('claude-node-comm') }));
-    refused(/agent session/, writeArgs(), deps({ walk: fixtureWalk('agy-chief') }));
+  });
+
+  it.each(['claude-node-comm', 'agy-chief'])('G1c: after the tree walk the detector still refuses: %s', (name) => {
+    refused(/agent session/, writeArgs(), deps({ walk: fixtureWalk(name) }));
   });
 
   it('G1b: an ancestor whose argv[0] is claude, with no CLAUDECODE, is refused', () => {
