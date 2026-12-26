@@ -1,33 +1,7 @@
 #!/usr/bin/env bash
-# scripts/cr/cr-scores.sh — per-critic scorecard: quality view, advice and pooled history
-# Usage: cr-scores.sh [--since ISO] [--until ISO] [--json] [--gating] [--window N] [--artifact kind] [--perspective on|off]
-#        cr-scores.sh --by-branch [<branch>]
-# Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl).
-#
-# First the quality view: scripts/eval/cr-ledger/cr_ledger_eval.py --summary over
-# --since..--until (default the trailing 14 days), one row per reviewer slug,
-# responding model, scope and verdict source, and advice from that same window.
-# Advice reads recorded dispositions only, says "insufficient evidence" under 30
-# decided findings or 10 PRs, and at worst "low author agreement; investigate"
-# (below CR_SCORES_DROP_BELOW %); it never removes a reviewer. --json prints the
-# quality view as JSON and nothing else. Then the history tables: all-time and
-# the last --window PRs, every verdict source pooled.
-#
-# --window N counts PRs: rows that carry a pr (the CodeRabbit rows that
-# cr-thread-recorder.sh writes, one per review thread) group by it, every other
-# row by the PR its head or branch maps to, else by its head.
-#
-# --by-branch: per-PR review SPEND. Every other table here is
-# per-model and cumulative, so "what did this PR cost the scarce reviewer?" was
-# unanswerable — the fix-then-re-review loop has no budget, no termination
-# policy, and no way to see the budget is nearly gone. #523 ran twelve rounds
-# before anyone could say how many CodeRabbit calls that had been.
-#
-# It needs no new record kind. `avail` already carries branch + model and is
-# written once per (head, model); every round produces a new head, so the ROW
-# COUNT for a (branch, model) pair IS the number of calls that lane made on
-# that PR, and the distinct heads are the rounds. Measurement only: it sets no
-# budget and blocks nothing — you cannot budget what you cannot yet measure.
+# scripts/cr/cr-scores.sh — per-critic scorecard: quality view, advice and pooled history. Usage: cr-scores.sh [--since ISO] [--until ISO] [--json] [--gating] [--window N] [--artifact kind] [--perspective on|off] [--suggestion-touch] | cr-scores.sh --by-branch [<branch>].
+# Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl) and sibling <stem>.*.jsonl.zst archives; --json prints quality view JSON; --by-branch prints per-PR review spend.
+# Exit: 0 success (incl. empty ledger), 2 usage error, missing zstd, or unreadable/empty archive or directory; CR_SCORES_DROP_BELOW (default 40) sets the low-agreement advice threshold.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -70,6 +44,99 @@ done
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AUTH="$here/ledger-amend-auth.js"
+read_ledger="$ledger"
+merged_ledger=""
+trap '[ -z "$merged_ledger" ] || rm -f "$merged_ledger"' EXIT
+if [ -n "$ledger" ]; then
+  merged_ledger="$(mktemp -t cr-scores-merged.XXXXXX)" || { echo "cr-scores.sh: mktemp failed" >&2; exit 2; } # prim-ok: standalone script, the template form is portable
+  # shellcheck disable=SC2016  # JS in single quotes
+  LEDGER="$ledger" MERGED="$merged_ledger" node -e '
+const fs = require("fs"), path = require("path"), cp = require("child_process");
+const lp = process.env.LEDGER, out = process.env.MERGED;
+const resolveDir = (p) => {
+  try { return fs.realpathSync(p); } catch (err) {
+    if (err && err.code === "ENOENT") return p;
+    console.error("cr-scores.sh: cannot resolve ledger directory: " + (err && err.message || err));
+    process.exit(2);
+  }
+};
+const stepPath = (baseDir, rel) => {
+  const parts = rel.split(path.sep);
+  let acc = path.isAbsolute(rel) ? path.parse(rel).root : resolveDir(baseDir);
+  for (let i = 0; i < parts.length - 1; i++) {
+    const seg = parts[i];
+    if (!seg || seg === ".") continue;
+    acc = seg === ".." ? path.dirname(resolveDir(acc)) : resolveDir(path.join(acc, seg));
+  }
+  const last = parts[parts.length - 1];
+  if (!last || last === ".") return acc;
+  return last === ".." ? path.dirname(resolveDir(acc)) : path.join(resolveDir(acc), last);
+};
+let cur = stepPath(process.cwd(), lp);
+for (let hop = 0; ; hop++) {
+  let st;
+  try { st = fs.lstatSync(cur); } catch (err) {
+    if (err && err.code === "ENOENT") break;
+    console.error("cr-scores.sh: cannot stat ledger path: " + (err && err.message || err));
+    process.exit(2);
+  }
+  if (!st.isSymbolicLink()) break;
+  if (hop >= 40) {
+    console.error("cr-scores.sh: too many symbolic links resolving ledger path");
+    process.exit(2);
+  }
+  let link;
+  try { link = fs.readlinkSync(cur); } catch (err) {
+    console.error("cr-scores.sh: cannot read ledger symlink: " + (err && err.message || err));
+    process.exit(2);
+  }
+  cur = stepPath(path.dirname(cur), link);
+}
+const dir = resolveDir(path.dirname(cur)), name = path.basename(cur);
+const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
+let archives = [];
+try {
+  archives = fs.readdirSync(dir).filter(n => n.startsWith(prefix) && n.slice(prefix.length).endsWith(".jsonl.zst")).sort().map(n => path.join(dir, n));
+} catch (err) {
+  if (err && err.code === "ENOENT") { archives = []; }
+  else { console.error("cr-scores.sh: cannot list ledger directory: " + (err && err.message || err)); process.exit(2); }
+}
+if (!archives.length) process.exit(3);
+const seen = new Set(), lines = [];
+const push = (text) => {
+  for (const l of text.split("\n")) {
+    if (!l.trim() || seen.has(l)) continue;
+    seen.add(l); lines.push(l);
+  }
+};
+for (const a of archives) {
+  const r = cp.spawnSync("zstd", ["-dcq", "--", a], { encoding: "utf8", maxBuffer: 1 << 29 });
+  if (r.error && r.error.code === "ENOENT") {
+    console.error("cr-scores.sh: zstd is not installed");
+    process.exit(2);
+  }
+  if (r.error || r.status !== 0) {
+    console.error("cr-scores.sh: cannot read ledger archive " + path.basename(a));
+    process.exit(2);
+  }
+  if (!(r.stdout || "").trim()) {
+    console.error("cr-scores.sh: ledger archive is empty " + path.basename(a));
+    process.exit(2);
+  }
+  push(r.stdout);
+}
+if (fs.existsSync(cur)) push(fs.readFileSync(cur, "utf8"));
+fs.writeFileSync(out, lines.length ? lines.join("\n") + "\n" : "", "utf8");
+'
+  merge_rc=$?
+  if [ "$merge_rc" -eq 0 ]; then
+    read_ledger="$merged_ledger"
+  elif [ "$merge_rc" -eq 3 ]; then
+    rm -f "$merged_ledger"; merged_ledger=""
+  else
+    exit "$merge_rc"
+  fi
+fi
 # shellcheck disable=SC2016  # JS in single quotes; the scorecard programs below start with it
 INC_JS='
 function incStats(lines, authPath, art, per) {
@@ -105,7 +172,7 @@ function incStats(lines, authPath, art, per) {
 }
 '
 crl="$(dirname "${BASH_SOURCE[0]}")/../eval/cr-ledger/cr_ledger_eval.py"
-crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
+crl_args=(--summary --ledger "$read_ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
 [ -n "$SINCE" ] && crl_args+=(--since "$SINCE")
 [ -n "$UNTIL" ] && crl_args+=(--until "$UNTIL")
 [ "$GATING" = 1 ] && crl_args+=(--gating)
@@ -113,7 +180,7 @@ crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW"
 [ -n "$FILTER_PERSPECTIVE" ] && crl_args+=(--perspective "$FILTER_PERSPECTIVE")
 
 if [ "$JSON" = 1 ]; then
-  if [ ! -f "$ledger" ]; then
+  if [ ! -f "$read_ledger" ]; then
     echo '{"rows": [], "advice": [], "exclusions": {}, "note": "no critic scores recorded yet"}'
     exit 0
   fi
@@ -123,7 +190,7 @@ if [ "$JSON" = 1 ]; then
   # shellcheck disable=SC2016  # JS in single quotes
   inc_win="$(printf '%s' "$qv_json" | python3 -I -c 'import json,sys
 d=json.load(sys.stdin); print((d.get("since") or "") + "|" + (d.get("until") or ""))')" || { echo "cr-scores.sh: cannot read the quality-view window" >&2; exit 2; }
-  inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
+  inc_json="$(LEDGER="$read_ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
 const lines = require("fs").readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean);
 const by = {}, lo = Date.parse(process.env.WIN_SINCE), hi = Date.parse(process.env.WIN_UNTIL);
 for (const x of incStats(lines, process.env.AUTH, process.env.FILTER_ARTIFACT, process.env.FILTER_PERSPECTIVE)) {
@@ -145,12 +212,12 @@ print(json.dumps(d, indent=2, sort_keys=True))' "$inc_json"
 fi
 
 if [ "$TOUCH" = 1 ]; then
-  if [ ! -s "$ledger" ]; then
+  if [ ! -s "$read_ledger" ]; then
     echo "no critic scores recorded yet (ledger: $ledger)"
     exit 0
   fi
   # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-  LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
+  LEDGER="$read_ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
 const fs = require("fs"), cp = require("child_process");
 const auth = require(process.env.AUTH);
 const since = Date.parse(process.env.SINCE || ""), until = Date.parse(process.env.UNTIL || "");
@@ -229,23 +296,23 @@ console.log("sug-fixed " + fixedSug);
   exit $?
 fi
 
-if [ -f "$ledger" ] && [ -s "$ledger" ]; then
-  _rows="$(grep -Evc '"kind":"(score|lineage)"' "$ledger" | tr -d ' ')"
-  _since="$(grep -Ev '"kind":"(score|lineage)"' "$ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
+if [ -f "$read_ledger" ] && [ -s "$read_ledger" ]; then
+  _rows="$(grep -Evc '"kind":"(score|lineage)"' "$read_ledger" | tr -d ' ')"
+  _since="$(grep -Ev '"kind":"(score|lineage)"' "$read_ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
   echo "NOTE: machine-local ledger, not backed up; other stations/clones and any pre-reclone history are NOT included."
   echo "      ledger: $ledger — ${_rows} row(s) since ${_since:-unknown}. Treat keep/drop calls from a short history as provisional."
 else
   echo "NOTE: machine-local ledger, not backed up; an empty scorecard may mean the history was lost, not that no review ran."
 fi
 
-if [ ! -f "$ledger" ] || [ ! -s "$ledger" ]; then
+if [ ! -f "$read_ledger" ] || [ ! -s "$read_ledger" ]; then
   echo "no critic scores recorded yet (ledger: $ledger)"
   exit 0
 fi
 
 if [ "$BY_BRANCH" = "1" ]; then
   # shellcheck disable=SC2016  # the $-refs below are JS inside a single-quoted node script, not shell
-  LEDGER="$ledger" BRANCH_FILTER="$BRANCH_FILTER" node -e '
+  LEDGER="$read_ledger" BRANCH_FILTER="$BRANCH_FILTER" node -e '
 const fs = require("fs");
 const ledger = process.env.LEDGER;
 const only   = process.env.BRANCH_FILTER || "";
@@ -253,7 +320,6 @@ const records = [];
 for (const l of fs.readFileSync(ledger, "utf8").split("\n").filter(Boolean)) {
   try { records.push(JSON.parse(l)); } catch (_) { /* skip malformed */ }
 }
-// calls[branch][model] = {ok, unavailable, est_total}; heads[branch] = Set
 const calls = Object.create(null), heads = Object.create(null), findings = Object.create(null);
 for (const r of records) {
   const b = r.branch;
@@ -287,13 +353,6 @@ for (const r of records) {
   const k = [r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
   amendsMap.set(k, Object.assign({}, amendsMap.get(k) || {}, r.set));
 }
-// Coalesced by (branch, finding_id, artifact, perspective) — NOT counted per
-// raw row. A legacy ledger can carry more than one raw finding row for the
-// same logical finding (pre-dedup-guard duplicates); every row considered
-// here already matched the latest head for its branch, so the LAST one
-// written is the current state. Counting rows independently let an old
-// empty-verdict row still count as unadjudicated after a newer row recorded
-// the decision.
 const unadjByKey = new Map();
 for (const r of records) {
   if (r.kind !== "finding") continue;
@@ -315,18 +374,9 @@ for (const v of unadjByKey.values()) {
 }
 
 const branches = Object.keys(calls).sort();
-// Union of `branches` (from avail/usage CALL records) and the keys of
-// unadjudicated itself: branches alone would
-// silently drop a branch that has finding records but no recorded call from
-// both the count and the denominator, even though it has real unadjudicated
-// findings — and this ticket exists precisely to backfill legacy ledger
-// data, where a finding-only branch (no matching avail row) is plausible.
 const allUnadjBranches = Array.from(new Set(branches.concat(Object.keys(unadjudicated))));
 const totalUnadjudicated = allUnadjBranches.reduce((s, b) => s + (unadjudicated[b] || 0), 0);
 if (!branches.length) {
-  // The empty-`branches` early return must not also swallow a real
-  // unadjudicated count for a finding-only branch — it
-  // ran BEFORE the union above previously, so this case never reached it.
   if (only) {
     console.log(unadjudicated[only]
       ? ("no review spend recorded for branch " + only + ", but "
@@ -361,8 +411,6 @@ for (const b of branches) {
                      first ? rounds : "", c.est_total || ""]));
     first = false;
   }
-  // Per-branch summary as prose, not a table row: findings and rounds are
-  // branch-level facts and would sit under the wrong column headers.
   console.log("    -> " + rounds + " round(s), " + branchCalls + " critic call(s), "
               + (findings[b] || 0) + " finding(s) recorded, "
               + (unadjudicated[b] || 0) + " unadjudicated at latest head");
@@ -391,7 +439,7 @@ else
 fi
 
 # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-WINDOW="$WINDOW" LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
+WINDOW="$WINDOW" LEDGER="$read_ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
 const fs = require("fs");
 const WINDOW_N  = Number(process.env.WINDOW);
 const ledger     = process.env.LEDGER;
@@ -411,12 +459,6 @@ const filteredRecords = records.filter(r => {
   return true;
 });
 
-// The window counts PRs. A row carries its PR in `pr`; a row without one
-// (the hand-written rows) joins the PR its head maps to, then the PR its branch
-// maps to, and only a row neither reaches stays its own head-sized unit. The maps
-// are built from every row, not the filtered ones (the recorder writes artifact
-// diff / perspective off, so a filter would hide the PR a row belongs to), and a
-// head or branch seen under two PRs (a reused branch) maps to neither.
 const headPrs = Object.create(null), branchPrs = Object.create(null);
 for (const r of records) {
   const n = Number(r.pr);
@@ -450,11 +492,6 @@ const windowNote = anyPr
   ? "window unit: PR (" + winPrs + " PR(s) + " + (windowUnits.size - winPrs) + " head-only unit(s): rows with no pr that map to none)"
   : "window unit: head (no row carries a pr field, so each distinct head counts)";
 
-// a finding row always carries an EMPTY verdict; the
-// real verdict arrives only as a later amend record keyed
-// on target_head. Same map shape as the unadjudicated block in the
-// --by-branch section above; built again here since that is a separate
-// node -e invocation with no shared state.
 const SEP = String.fromCharCode(31);
 const amendsMap = new Map();
 for (const r of filteredRecords) {
@@ -463,37 +500,23 @@ for (const r of filteredRecords) {
   amendsMap.set(k, Object.assign({}, amendsMap.get(k) || {}, r.set));
 }
 
-// Aggregate per model, all-time + windowed.
 function emptyStats() {
   return { total:0, agreed:0, disproved:0, conflict:0, unaddressed:0, avail_ok:0, avail_total:0, inc_in:0, inc_n:0 };
 }
 const all = {}, win = {};
-// usage: per-model ESTIMATED token tallies. Separate from all/win
-// so the finding/avail tables are untouched when no usage records exist.
 const usage = {};
 function emptyUsage() { return { est_prompt:0, est_completion:0, est_total:0, n:0 }; }
 for (const r of filteredRecords) {
   if (!r.model) continue;
   const inWin = windowUnits.has(unitOf(r));
-  // Only finding/avail kinds seed the score tables. A model that appears ONLY in
-  // usage records (e.g. a paid critic logged for cost) must NOT show as a phantom
-  // zero row in the finding/avail tables — usage is tracked in its own map below.
   if (r.kind === "finding" || r.kind === "avail") {
     if (!all[r.model]) all[r.model] = emptyStats();
     if (!win[r.model]) win[r.model] = emptyStats();
   }
   if (r.kind === "finding") {
-    // Tally the AMEND-MERGED verdict, not the raw (always-empty) row. The
-    // inWin gate stays keyed on the RAW head — unchanged denominator
-    // semantics — even when an amend re-keys the head via set.head;
-    // decoupling total from the verdict bucket would let a table per-verdict
-    // columns stop summing to its own total column.
     const k = [r.head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
     const eff = amendsMap.has(k) ? Object.assign({}, r, amendsMap.get(k)) : r;
     const effVerdict = typeof eff.verdict === "string" ? eff.verdict.trim() : eff.verdict;
-    // `fixed` is acceptance too (the code changed in response to
-    // the finding) — fold it into the same `agreed` bucket the agreed% column
-    // and drop-advice read, rather than a dynamic bucket neither ever sees.
     const bucket = effVerdict === "fixed" ? "agreed" : effVerdict;
     all[r.model].total++;
     all[r.model][bucket] = (all[r.model][bucket] || 0) + 1;
@@ -531,11 +554,8 @@ const incCell = (s) => s.inc_n ? pct(s.inc_in, s.inc_n) + " (" + s.inc_n + ")" :
 
 const models = Object.keys(all).sort();
 const usageModels = Object.keys(usage).sort();
-// Exit only when there is nothing of ANY kind to show. A ledger holding ONLY
-// usage records (no finding/avail) must still render the usage section.
 if (!models.length && !usageModels.length) { console.log("no critic scores recorded yet"); process.exit(0); }
 
-// ── Table ──────────────────────────────────────────────────────────────────
 const cols = ["model","total","accept%","dispr%","conflict","unadd","avail%","in_inc% (n)"];
 const W    = [22,     7,      8,        7,       9,        6,      7,       11];
 function row(cells) {
@@ -570,10 +590,6 @@ if (models.length) {
   tableFor(win, "=== History: Last-" + WINDOW_N + "-PRs (window) ===", windowNote);
 }
 
-// ── Usage (estimated tokens) ─────────────────────────────────────────────────
-// chars/4 estimate — NOT a billed figure (hermes does not expose
-// real usage through the one-shot chokepoint). Shown only when usage records
-// exist so the finding/avail output is byte-identical without them.
 if (usageModels.length) {
   const uCols = ["model","est_prompt","est_compl","est_total","records"];
   const UW    = [22,      11,          10,          11,         8];
@@ -590,13 +606,7 @@ if (usageModels.length) {
   console.log("cumulative: est_total=" + cumTotal + " over " + cumN + " critic call(s)");
 }
 
-// ── Unavailability breakdown ──────────────────────────────────
-// Per-model x reason counts, from `avail` records carrying a `reason` field
-// (only present when the emitting script recorded a failure classification —
-// additive capture). Rendered ONLY when >=1 such record exists,
-// so a reason-less ledger keeps BYTE-IDENTICAL output (same precedent as the
-// Usage section above).
-const reasonCounts = {}; // "model\treason" -> count
+const reasonCounts = {};
 let hasReasons = false;
 for (const r of filteredRecords) {
   if (r.kind === "avail" && r.model && r.reason) {
