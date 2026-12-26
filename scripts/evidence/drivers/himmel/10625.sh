@@ -39,7 +39,7 @@ first="$(pass)"
 printf 'first pass:\n%s\n' "$first"
 case "$first" in 'vault-stall: ok (1 staged'*) ;; *) fail "the first pass does not read ok" ;; esac
 record="$base/state/staged-seen.$(printf '%s' "$vault" | cksum | cut -d' ' -f1)"
-kept="$(tr '\0' '\n' <"$record" 2>/dev/null | grep -cE '^[0-9]+ note\.md$')"
+kept="$(tr '\0' '\n' 2>/dev/null <"$record" |grep -cE '^[0-9]+ note\.md$')"
 printf '%s %s\0' "$(($(date +%s) - 10800))" note.md >"$record" || setup_error record
 echo clip >"$vault/clip.md"
 git -C "$vault" add clip.md || setup_error clip
