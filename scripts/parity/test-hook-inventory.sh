@@ -272,7 +272,15 @@ fresh
 printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n%s\n' "echo 'run_mcp_gate \"srv\" \"tool\"'" >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
 run "${LIST[@]}"
 if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "a quoted mention of the gate is not a call"; else bad "a quoted mention of the gate is not a call"; fi
-printf '%s\n' "*_*) run_mcp_gate 'srv' 'tool' ;;" >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
+fresh || exit 1
+cat >> "$copy/scripts/hooks/antigravity-hook-adapter.sh" <<'EOF' || exit 1
+run_mcp_gate() {
+    chain=(demo-a.sh)
+}
+case "$tool" in
+    *_*) run_mcp_gate 'srv' 'tool' ;;
+esac
+EOF
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "a single-quoted call after a case label counts"; else bad "a single-quoted call after a case label counts"; fi
 
