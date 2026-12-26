@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-build-mcp-profiles.sh — the generated MCP profiles must not
 # carry secret env values; they live in 0600 files the launcher shim reads.
-# Platforms tested: linux
+# Platforms tested: linux, macos
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/build-mcp-profiles.XXXXXX")" || exit 1; trap 'rm -rf "$T"' EXIT
@@ -93,6 +93,172 @@ node "$HERE/build-mcp-profiles.mjs" >"$T/gen5.log" 2>&1; rc5=$?
 if [ "$rc5" -eq 0 ] && [ "$(own)" = "$before" ]; then ok "a user's own server entry, saved profile and secret stay byte-identical"; else bad "generator rc=$rc5 or it changed the user's own entry, profile or secret"; fi
 if lacks '[Oo]bsidian' "$T/gen5.log" && lacks 'local[.]vault' "$T/gen5.log"; then ok "the generator prints nothing about the user's own server"; else bad "generator output names the user's own server: $(grep -iE 'obsidian|local.vault' "$T/gen5.log" | tr '\n' ' ')"; fi
 if [ "$(runs)" = "$FAKE" ]; then ok "the user's saved profile still starts the server with its secret"; else bad "the user's saved profile no longer starts the server"; fi
+
+USERKEY="user-key-$$-not-real"
+OURKEY="our-key-$$-not-real"
+fresh() {
+  export HOME="$T/$1/home" USERPROFILE="$T/$1/home" HIMMEL_MCP_PROFILES_OUT="$T/$1/out"
+  R="$HOME/.config/himmel/mcp-secrets"; D="$R/onepassword"; L="$T/$1/gen.log"
+  mkdir -p "$HOME" "$HIMMEL_MCP_PROFILES_OUT"
+}
+ours() {
+  printf '{"mcpServers":{"onepassword":{"type":"stdio","command":"node","args":["-e","0"],"env":{%s}},"graphify":{"type":"stdio","command":"node","args":["-e","0"]}}}\n' "$1" >"$HOME/.claude.json"
+}
+userkey() { mkdir -p "$D"; printf '%s' "$USERKEY" >"$D/$1"; chmod 600 "$D/$1"; }
+userrun() { node "$HERE/secret-launch.mjs" onepassword node -e "process.stdout.write(process.env.$1||'')" 2>/dev/null; }
+gen() { node "$HERE/build-mcp-profiles.mjs" >"$L" 2>&1; }
+snap() {
+  node -e '
+const fs=require("fs"),path=require("path");
+const walk=(d)=>fs.readdirSync(d).sort().flatMap((n)=>{const f=path.join(d,n),s=fs.statSync(f);
+const at=f.startsWith(process.argv[1])?[s.ino,s.mtimeMs]:[];
+return s.isDirectory()?walk(f):[[f,s.mode,...at,fs.readFileSync(f,"utf8")].join(" ")]});
+process.stdout.write(process.argv.slice(1).flatMap(walk).join("\n"))' "$R" "$HIMMEL_MCP_PROFILES_OUT"
+}
+
+fresh other
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+userkey USER_OWN_TOKEN
+gen
+if [ "$(cat "$D/USER_OWN_TOKEN" 2>/dev/null)" = "$USERKEY" ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$OURKEY" ]; then ok "user key under another variable survives beside ours"; else bad "user key under another variable was removed"; fi
+if [ "$(userrun USER_OWN_TOKEN)" = "$USERKEY" ]; then ok "user profile on a shared server still finds its key"; else bad "user profile on a shared server lost its key"; fi
+
+fresh same
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+userkey OP_SERVICE_ACCOUNT_TOKEN
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "user key under the same variable stays"; else bad "user key under the same variable was replaced (rc=$rc)"; fi
+if [ "$(grep -c 'onepassword.*OP_SERVICE_ACCOUNT_TOKEN' "$L")" = "1" ] && lacks "$USERKEY" "$L" && lacks "$OURKEY" "$L"; then ok "one line names the server and variable, no value"; else bad "kept key not reported in one value-free line"; fi
+ours '"OP_HOST":"127.0.0.1"'
+gen
+if [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "user key stays when our entry drops the variable"; else bad "user key removed when our entry dropped the variable"; fi
+
+fresh stale
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\",\"OLD_TOKEN\":\"$OURKEY\""
+gen
+W="$R/.generator-written.json"
+wmode="$(stat -c %a "$W" 2>/dev/null || stat -f %Lp "$W" 2>/dev/null)" # gnu-ok: BSD stat -f fallback
+if [ "$wmode" = "600" ] && grep -q OLD_TOKEN "$W" && lacks "$OURKEY" "$W"; then ok "written list is 0600 and holds names only"; else bad "written list missing, not 0600 or holds a value (mode '$wmode')"; fi
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$USERKEY\""
+gen
+if [ ! -e "$D/OLD_TOKEN" ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "generator-written file is removed when unneeded and updated when changed"; else bad "generator-written files not removed or updated"; fi
+before="$(snap)"
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -n "$before" ] && [ "$(snap)" = "$before" ]; then ok "a second run changes nothing"; else bad "a second run failed or changed files (rc=$rc)"; fi
+
+fresh remote
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+gen
+printf '{"mcpServers":{"onepassword":{"type":"http","url":"http://127.0.0.1:9/mcp"},"graphify":{"type":"stdio","command":"node"}}}\n' >"$HOME/.claude.json"
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$D/OP_SERVICE_ACCOUNT_TOKEN" ]; then ok "our key file is removed when the server turns remote"; else bad "our key file stays after the server turned remote (rc=$rc)"; fi
+
+fresh unlisted
+userkey KEPT_TOKEN
+ours "\"OLD_TOKEN\":\"$OURKEY\",\"KEPT_TOKEN\":\"$OURKEY\""
+gen
+ours "\"KEPT_TOKEN\":\"$OURKEY\""
+gen; rc=$?
+gone=no; [ -e "$D/OLD_TOKEN" ] || gone=yes
+userkey OLD_TOKEN
+gen; rc2=$?
+if [ "$rc$rc2$gone" = 00yes ] && [ "$(cat "$D/OLD_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a removed name leaves the list when the remaining key is the user's"; else bad "a removed name stayed on the list and the user's new key was deleted"; fi
+
+fresh raced
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+cat >"$T/raced.cjs" <<'EOF'
+const fs = require("fs"), look = fs.lstatSync, write = fs.writeFileSync;
+fs.lstatSync = (f, ...a) => { const r = look(f, ...a); if (!r && String(f).endsWith("OP_SERVICE_ACCOUNT_TOKEN")) write(f, process.env.RACED_KEY); return r; };
+EOF
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/raced.cjs\"" gen; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
+
+fresh replaced
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+gen
+cat >"$T/replaced.cjs" <<'EOF'
+const fs = require("fs"), rm = fs.rmSync, write = fs.writeFileSync;
+fs.rmSync = (f, ...a) => { rm(f, ...a); if (String(f).endsWith("OP_SERVICE_ACCOUNT_TOKEN")) write(f, process.env.RACED_KEY, { mode: 0o600 }); };
+EOF
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"changed-$OURKEY\""
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/replaced.cjs\"" gen; rc=$?
+gen; rc2=$?
+if [ "$rc$rc2" = 00 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a user's file put where ours was being rewritten stays theirs"; else bad "a user's replacement was overwritten on the next run (rc=$rc,$rc2)"; fi
+
+fresh swapped
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+gen
+printf '%s' "$USERKEY" >"$T/swapped/shared"; chmod 600 "$T/swapped/shared"
+cat >"$T/swapped.cjs" <<'EOF'
+const fs = require("fs"), look = fs.lstatSync;
+let swapped = false;
+fs.lstatSync = (f, ...a) => {
+  const r = look(f, ...a);
+  if (!swapped && String(f).endsWith("OP_SERVICE_ACCOUNT_TOKEN")) { swapped = true; fs.rmSync(f); fs.symlinkSync(process.env.SHARED_KEY, f); }
+  return r;
+};
+EOF
+SHARED_KEY="$T/swapped/shared" NODE_OPTIONS="--require \"$T/swapped.cjs\"" gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$D/OP_SERVICE_ACCOUNT_TOKEN" ]; then ok "a link swapped in during the run is kept"; else bad "a link swapped in during the run was replaced (rc=$rc)"; fi
+
+fresh linked
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+gen
+S="$T/linked/shared"
+printf '%s' "$OURKEY" >"$S"; chmod 644 "$S"
+ln -sf "$S" "$D/OP_SERVICE_ACCOUNT_TOKEN"
+gen; rc=$?
+smode="$(stat -c %a "$S" 2>/dev/null || stat -f %Lp "$S" 2>/dev/null)" # gnu-ok: BSD stat -f fallback
+if [ "$rc" -eq 0 ] && [ "$smode" = "644" ]; then ok "a link put in place of our key file leaves its target's mode alone"; else bad "the target of a linked key file was changed (rc=$rc mode $smode)"; fi
+ours '"OP_HOST":"127.0.0.1"'
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$D/OP_SERVICE_ACCOUNT_TOKEN" ]; then ok "the link stays when our entry drops the variable"; else bad "the user's link was removed (rc=$rc)"; fi
+
+fresh loose
+userkey OP_SERVICE_ACCOUNT_TOKEN
+chmod 644 "$D/OP_SERVICE_ACCOUNT_TOKEN"
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$USERKEY\""
+gen; rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'OP_SERVICE_ACCOUNT_TOKEN.*chmod 600' "$L" && lacks "$USERKEY" "$L"; then ok "a kept key file that others can read is reported"; else bad "a kept key file the launcher refuses is not reported (rc=$rc)"; fi
+
+userkey OP_SERVICE_ACCOUNT_TOKEN
+chmod 644 "$D/OP_SERVICE_ACCOUNT_TOKEN"
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+gen; rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'OP_SERVICE_ACCOUNT_TOKEN.*chmod 600' "$L"; then ok "an open mode is reported for a kept key with another value too"; else bad "a kept key with another value and an open mode is not reported (rc=$rc)"; fi
+
+fresh cut
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+cat >"$T/cut.cjs" <<'EOF'
+const fs = require("fs"), write = fs.writeFileSync;
+fs.writeFileSync = (f, ...a) => { write(f, ...a); if (String(f).endsWith("OP_SERVICE_ACCOUNT_TOKEN")) process.exit(9); };
+EOF
+NODE_OPTIONS="--require \"$T/cut.cjs\"" gen
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$USERKEY\""
+gen
+if [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$OURKEY" ]; then ok "a key written by a run cut off before listing it is kept"; else bad "a key written by a run cut off before listing it is overwritten"; fi
+
+fresh cutbefore
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+cat >"$T/cutbefore.cjs" <<'EOF'
+const fs = require("fs"), write = fs.writeFileSync;
+fs.writeFileSync = (f, ...a) => { if (String(f).endsWith("OP_SERVICE_ACCOUNT_TOKEN")) process.exit(9); write(f, ...a); };
+EOF
+NODE_OPTIONS="--require \"$T/cutbefore.cjs\"" gen
+mkdir -p "$D" && printf '%s' "$USERKEY" >"$D/OP_SERVICE_ACCOUNT_TOKEN"
+gen
+if [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a hand-made key file after a run cut off before the write is kept"; else bad "a hand-made key file after a run cut off before the write is overwritten"; fi
+
+n=0
+for damaged in '{' 'null' '[]' '5' '{"onepassword":"OP_SERVICE_ACCOUNT_TOKEN"}' '{"onepassword":["../OTHER_TOKEN"]}' '{"onepassword":[["OLD_TOKEN"]]}'; do
+  n=$((n+1)); fresh "damaged$n"
+  ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+  gen
+  printf '%s' "$damaged" >"$R/.generator-written.json"
+  ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$USERKEY\""
+  gen; rc=$?
+  if [ "$rc" -ne 0 ] && grep -q '^build-mcp-profiles: cannot read .*generator-written' "$L" && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$OURKEY" ] && [ "$(cat "$R/.generator-written.json")" = "$damaged" ]; then ok "a list holding $damaged stops the run and leaves the key"; else bad "a list holding $damaged did not stop the run cleanly (rc=$rc)"; fi
+done
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
