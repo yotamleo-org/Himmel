@@ -392,7 +392,11 @@ commit named97 "feat(x): [${KP}-999] carries another fix (#147)
 Completes ticket: yes (${KP}-97)"
 commit lower98 "feat(x): [${KP}-999] carries a third fix (#148)
 
-closes $(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')-98"
+closes $(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')-98
+
+## Ticket coverage
+
+- the fix for ${KP}-98: done"
 commit mention99 "fix(x): [${KP}-99] documents the marker (#149)
 
 Document the \`completes-ticket: no\` marker."
@@ -449,8 +453,11 @@ has "I26 a key later in a verdict line leaves it cited-done" "$own" "$(cited ${K
 for n in 94 95; do
     has "I26 another merge's no verdict naming ${KP}-$n ends its candidate" "$own" "$(cited ${KP}-$n)another ticket's merge says it is not complete, check before closing"
 done
-has "I26 a Closes line with no coverage entry is listed" "$own" "$(line ${KP}-96)"
-has "I26 a named yes verdict with no coverage entry is listed" "$own" "$(line ${KP}-97)"
+for n in 96 97; do
+    lacks "I26 another merge's closing word with no coverage entry does not list ${KP}-$n" "$own" "$(line ${KP}-$n)"
+    lacks "I26 nor puts ${KP}-$n in cited-done" "$own" "$(cited ${KP}-$n)"
+    has "I26 ${KP}-$n is still offered for building" "$(rows "$own")" "LOCAL${TAB}${KP}-$n${TAB}"
+done
 has "I26 a lower-case Closes line is listed" "$own" "$(line ${KP}-98)"
 has "I26 a verdict quoted as code inside prose is no verdict" "$own" "$(line ${KP}-99)"
 has "I26 the last verdict wins over an earlier standalone yes" "$own" "$(cited ${KP}-100)its own merge says it is not complete, check before closing"

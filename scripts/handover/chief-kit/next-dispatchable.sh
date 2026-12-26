@@ -1376,11 +1376,10 @@ def git_main_citations():
                 cites[k]['own_sha'], cites[k]['says_no'] = '', 'its own' if k in subject_keys else "another ticket's"
             for k in (subject_keys | set(CITED_KEY_RE.findall(body)) | closed) & issues.keys():
                 done_cov = _reader.coverage_done(body, k)
-                closes_other = k in closed and k not in subject_keys
-                if k not in subject_keys and not done_cov and not closes_other:
+                if k not in subject_keys and not done_cov:
                     continue
                 completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
-                partial = not done_cov and not closes_other and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
+                partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
                 st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own_sha': '', 'remaining': False})
                 st['sha'], st['subject'] = sha, k in subject_keys
                 if partial:
