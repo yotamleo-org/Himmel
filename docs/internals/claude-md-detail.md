@@ -122,7 +122,8 @@ the main conversation's model, so a Haiku spawn can raise cost. A Haiku helper
 that should not spawn uses `haiku-worker` (`.claude/agents/haiku-worker.md`,
 Agent disallowed). Decision 2074 lifted the old guard deny. [prose]
 **Single-writer** — many readers,
-one writer, never fan parallel writes at one shared artifact. **salus dev/impl
+one writer per working tree and per state document. The same repo file in two
+worktrees is dealt with at the merge. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI

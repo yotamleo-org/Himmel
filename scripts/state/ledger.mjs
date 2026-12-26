@@ -86,7 +86,7 @@ export function backup(R) {
   return { file: final, pruned: old.length };
 }
 
-function leakCheck(R, rows) {
+export function leakCheck(R, rows) {
   const tmp = path.join(R.root, `export-check-${process.pid}.jsonl`);
   fs.writeFileSync(tmp, rows, { mode: 0o600 });
   try {
@@ -102,7 +102,16 @@ const goKey = (body) => `go-${body.step}-${body.number}-${body.head_sha}`;
 const goShape = (kind, body) => kind === 'pr.go_step' && typeof body.step === 'string' && /^[a-z][a-z-]{0,31}$/.test(body.step)
   && Number.isSafeInteger(body.number) && typeof body.head_sha === 'string' && /^[0-9a-f]{40}$/.test(body.head_sha);
 const goDerived = (r, body) => goShape(r.kind, body) && r.source_key === goKey(body);
-const goMarker = (k) => k !== null && typeof k === 'object' && Object.keys(k).join() === 'derived' && k.derived === 'go-step';
+const marker = (k, what) => k !== null && typeof k === 'object' && Object.keys(k).join() === 'derived' && k.derived === what;
+const rowShape = (kind, body) => /^row\.(open|claim|set|close)$/.test(kind) && typeof body.id === 'string' && /^[a-z]-[0-9]+$/.test(body.id)
+  && (kind === 'row.open' || (Number.isSafeInteger(body.prev) && typeof body.state === 'string' && /^[a-z]{1,16}$/.test(body.state)));
+const rowKeyOf = (kind, body) => D.rowKey(kind === 'row.open' ? { id: body.id, prev: 0, state: 'open' } : body);
+
+export function exportLine(r, schema) {
+  const body = JSON.parse(r.body);
+  const derived = goDerived(r, body) ? 'go-step' : rowShape(r.kind, body) && r.source_key === rowKeyOf(r.kind, body) ? 'row' : null;
+  return `${JSON.stringify({ v: 1, schema, ...r, ...(derived ? { source_key: { derived } } : {}), body })}\n`;
+}
 
 function withExportLock(R, fn) {
   const fd = fs.openSync(path.join(R.root, 'export.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
@@ -135,10 +144,7 @@ function exportLocked(R, dir) {
       prev = r.hash;
     }
     if (!rows.length) return { rows: 0, file: null };
-    const text = rows.map((r) => {
-      const body = JSON.parse(r.body);
-      return `${JSON.stringify({ v: 1, schema, ...r, ...(goDerived(r, body) ? { source_key: { derived: 'go-step' } } : {}), body })}\n`;
-    }).join('');
+    const text = rows.map((r) => exportLine(r, schema)).join('');
     leakCheck(R, text);
     const file = path.join(abs, `events-${D.now().slice(0, 10)}.jsonl`);
     const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants;
@@ -166,8 +172,9 @@ function readLedger(dir) {
       if (!COLS.every((k) => k in r) || r.body === null || typeof r.body !== 'object' || !Number.isInteger(r.schema)) throw fail('export-edited', `export row ${id} (${where}) is malformed`);
       if (r.prev !== prev) throw fail('export-edited', `export row ${id} (${where}): prev does not follow row ${id - 1}`);
       if (r.source_key !== null && typeof r.source_key !== 'string') {
-        if (!goMarker(r.source_key) || !goShape(r.kind, r.body)) throw fail('export-edited', `export row ${id} (${where}): source_key is not text or a GO step marker, the row was edited`);
-        r.source_key = goKey(r.body);
+        if (marker(r.source_key, 'go-step') && goShape(r.kind, r.body)) r.source_key = goKey(r.body);
+        else if (marker(r.source_key, 'row') && rowShape(r.kind, r.body)) r.source_key = rowKeyOf(r.kind, r.body);
+        else throw fail('export-edited', `export row ${id} (${where}): source_key is not text or a GO step marker or row marker, the row was edited`);
       }
       if (r.hash !== sha256(`${r.prev}\n${D.canonical(r)}`)) throw fail('export-edited', `export row ${id} (${where}): hash does not match its content, the row was edited`);
       prev = r.hash;
@@ -212,7 +219,7 @@ export function rebuild(R, dir) {
       for (const t of [...new Set([...owned, ...liveOwned])]) {
         if (!owned.includes(t) || !liveOwned.includes(t)) { out.tables.push({ table: t, rows: 0, differences: 1, note: `table only in the ${owned.includes(t) ? 'rebuilt' : 'live'} database` }); out.differences++; continue; }
         const l = dumpTable(live, t), r = dumpTable(fresh, t);
-        if (t === 'event_kinds' && version === 1) {
+        if (t === 'event_kinds') {
           for (const [metaKey, kind] of [['proof_kind_registered', 'ticket.proof_meta.set'], ['go_step_kind_registered', 'pr.go_step']]) {
             if (live.prepare('SELECT 1 FROM meta WHERE key=?').get(metaKey) ||
                 live.prepare('SELECT 1 FROM event_kinds WHERE kind=?').get(kind) ||

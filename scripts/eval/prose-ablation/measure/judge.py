@@ -1,7 +1,7 @@
 """Blinded judge. Each run's diff gets a random id; the judge model sees the task prompt and
 the diff only. Two passes per diff. The id -> run key is written apart from the scores.
 
-usage: judge.py <runs dir> <out dir> [--model claude-opus-5-5] [--passes 2] [--jobs 6]
+usage: judge.py <runs dir> <out dir> [--model claude-opus-5-6] [--passes 2] [--jobs 6]
 """
 import concurrent.futures as cf
 import json
@@ -16,7 +16,7 @@ if os.environ.get("HIMMEL_BILLED_OK") != "1":
     sys.exit("judge.py makes billed claude calls: set HIMMEL_BILLED_OK=1")
 RUNS, OUT = sys.argv[1:3]
 arg = lambda name, default: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
-MODEL, PASSES, JOBS = arg("--model", "claude-opus-5-5"), int(arg("--passes", "2")), int(arg("--jobs", "6"))
+MODEL, PASSES, JOBS = arg("--model", "claude-opus-5-6"), int(arg("--passes", "2")), int(arg("--jobs", "6"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(OUT, "blind"), exist_ok=True)
 os.makedirs(os.path.join(OUT, "cwd"), exist_ok=True)
