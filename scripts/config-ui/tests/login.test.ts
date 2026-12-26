@@ -45,13 +45,13 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   if (o.locked) env.KSTUB_LOCKED = "true";
   if (o.envLogin !== undefined) env[KEY] = o.envLogin;
   Object.assign(env, o.extra);
-  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, ...x });
+  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, fleetScript: "/bin/true", ...x });
   const s = start(), sessionsFile = join(home, ".himmel", "state", "ui-sessions");
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   /** What a server that starts now says to the cookie. */
-  const afterRestart = async (cookie: string, x: { readOnly?: boolean } = {}) => {
+  const afterRestart = async (cookie: string, x: { readOnly?: boolean } = {}, headers: Record<string, string> = {}) => {
     const next = start(x);
-    try { return (await fetch(`http://127.0.0.1:${next.port}/api/feed`, { headers: { cookie } })).status; } finally { next.stop(); }
+    try { return (await fetch(`http://127.0.0.1:${next.port}/api/feed`, { headers: { cookie, ...headers } })).status; } finally { next.stop(); }
   };
   const base = `http://127.0.0.1:${s.port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, {
@@ -64,6 +64,7 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   return { s, afterRestart, sessionsFile, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
 }
 
+const tabValue = expect.stringMatching(/^[0-9a-f]{64}$/);
 const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
 
 test("without a session or the token /api/ is 401, and a made-up cookie does not count", async () => {
@@ -88,19 +89,40 @@ test("the right password answers with an HttpOnly, SameSite=Strict cookie of at 
   expect((await b.feed({ cookie: cookieOf(r) })).status).toBe(200);
 });
 
-test("GET /api/fleet-token hands a token to a valid same-origin session only, never to the launch token alone, a made-up cookie or a foreign origin", async () => {
+test("GET /api/fleet-token answers a valid same-origin session only, never the launch token alone, a made-up cookie or a foreign origin", async () => {
   const b = boot();
   const ask = (headers: Record<string, string>) => fetch(b.base + "/api/fleet-token", { headers });
   for (const refused of [{}, { "x-himmel-token": TOKEN }, { cookie: "himmel_session=" + "a".repeat(64) }]) expect((await ask(refused)).status).toBe(401);
   const c = cookieOf(await b.login(USER, b.password));
   const r = await ask({ cookie: c });
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ token: TOKEN });
+  expect(await r.json()).toEqual({ token: tabValue });
   expect(r.headers.get("cache-control")).toBe("no-store");
   expect((await ask({ cookie: c, origin: "http://evil.example" })).status).toBe(403);
   expect((await fetch(b.base + "/api/fleet-token", { method: "POST", headers: { cookie: c, "content-type": "application/json", origin: b.base }, body: "{}" })).status).toBe(405);
   expect((await b.logout(c)).status).toBe(200);
   expect((await ask({ cookie: c })).status).toBe(401);
+});
+
+test("a new password ends every earlier sign-in, in an open tab too, also over a restart", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  const { token } = await (await fetch(b.base + "/api/fleet-token", { headers: { cookie: c } })).json();
+  const tab = { cookie: c, "x-himmel-token": token };
+  expect((await b.feed(tab)).status).toBe(200);
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  for (const headers of [tab, { cookie: c }, { "x-himmel-token": token }]) expect([Object.keys(headers), (await b.feed(headers)).status]).toEqual([Object.keys(headers), 401]);
+  expect(await b.afterRestart(c, {}, tab)).toBe(401);
+});
+
+test("Fleet works for a signed-in tab, also over a restart, and again after the next sign-in", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  const { token } = await (await fetch(b.base + "/api/fleet-token", { headers: { cookie: c } })).json();
+  const fleet = async (cookie: string) => (await fetch(b.base + "/api/agui/fleet", { headers: { cookie, "x-himmel-token": token } })).status;
+  expect(await fleet(c)).toBe(200);
+  expect(await b.afterRestart(c, {}, { "x-himmel-token": token })).toBe(200);
+  await b.logout(c);
+  expect(await fleet(c)).toBe(401);
+  expect(await fleet(cookieOf(await b.login(USER, b.password)))).toBe(200);
 });
 
 test("the launch token still opens /api/ next to the login", async () => {
@@ -770,7 +792,7 @@ test("a kept token the server no longer knows is replaced on load when the tab h
   await logIn(b, "", USER, s.password);
   b.spy.tabStorage.set("himmel.fleet-token", "stale0token");
   await onPage(b, "#/config", async () => {
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+    expect([...b.spy.tabStorage.values()]).toEqual([tabValue]);
   });
 });
 
@@ -780,10 +802,11 @@ test("a tab with no token and a valid session asks the server for one on load, k
   await logIn(b, "", USER, s.password);
   await onPage(b, "#/config", async (p) => {
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    const [value] = b.spy.tabStorage.values();
+    expect(value).toEqual(tabValue);
+    expect(p.fire("click", linkEvent(`/agui/#t=${value}`))).toBe(false);
+    expect(b.spy.urls.join("\n")).not.toContain(value);
   });
-  expect(b.spy.urls.join("\n")).not.toContain(TOKEN);
 });
 
 test("a token-less tab whose session began after it loaded gets a token on the Fleet click and goes to Fleet", async () => {
@@ -793,7 +816,7 @@ test("a token-less tab whose session began after it loaded gets a token on the F
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}`]);
+    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}$/)]);
   });
 });
 
@@ -802,7 +825,7 @@ test("Log out drops the tab's kept token: a reload then holds none, and the Flee
   const b = browser(s.base);
   await logIn(b, "", USER, s.password);
   await onPage(b, "#/config", async (p) => {
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+    expect([...b.spy.tabStorage.values()]).toEqual([tabValue]);
     p.fire("click", clickEvent("logout"));
     await b.quiet();
     expect(b.hasSession()).toBe(false);
@@ -823,7 +846,7 @@ test("a Fleet link that names a run keeps it when the tab's token is put in the 
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t=&run=r-1"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}&run=r-1`]);
+    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}&run=r-1$/)]);
   });
 });
 
