@@ -3665,6 +3665,17 @@ _bwimc_check_interp_body() {
             _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$((i+1)); break; }
             i=$((i+1))
         done
+        [ "$cidx" -lt 1 ] || t=$(_bwimc_unq "${toks[$((cidx-1))]}")
+        while [ "$cidx" -gt 0 ] && [ "$((cidx+1))" -lt "$n" ]; do
+            t2=$(_bwimc_unq "${toks[$cidx]}")
+            case "$t2" in
+                -|--) cidx=$((cidx+1)); break ;;
+                [-+]*) t=$t2 ;;
+                ''|*[!a-z0-9_]*) break ;;
+                *) case "$t" in *[oO]*) ;; *) break ;; esac ;;
+            esac
+            cidx=$((cidx+1))
+        done
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
             _bwimc_ib_note_quote "${toks[$cidx]}"
