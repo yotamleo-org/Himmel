@@ -723,7 +723,9 @@ still fires `HimmelHookChainLogUnreadable` (`warn`, `for: 10m`) rather than the
 page-level `HimmelHookChainBudgetDenials` NoData after 5m, and suppresses only
 the missing-`hook_chain_budget_events_recent` branch of
 `HimmelObservabilityDarkData` (a simultaneously missing `session_dead_total`
-still triggers dark data); a down exporter (`up == 0`)
+still triggers dark data). The exporter also leaves out `session_dead_total`
+when no session started in the 14-day window, so a fresh or idle station gets
+this warning too. A down exporter (`up == 0`)
 fires only `HimmelWatcherDown` without redundant NoData or dark-data noise. The expected
 per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
