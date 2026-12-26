@@ -98,7 +98,7 @@ read_red_main() {
     local out="$STATE_DIR/red.read" id sha conc text="" state="red"
     (cd "$REPO" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 5 "$(limit 60)" "$GH" run list --branch main --workflow ci.yml --status completed --limit 30 \
         --json databaseId,headSha,conclusion,event \
-        --jq '.[] | select(.event != "pull_request") | [(.databaseId // "" | tostring | if . == "" then "?" else . end), (.headSha // "" | if . == "" then "?" else . end), (.conclusion // "" | if . == "" then "?" else . end)] | @tsv') >"$out" </dev/null || return 1
+        --jq '.[] | select(.event != "pull_request") | [(.databaseId | select((. // "") != "") // "?"), (.headSha | select((. // "") != "") // "?"), (.conclusion | select((. // "") != "") // "?")] | @tsv') >"$out" </dev/null || return 1
     whole "$out" || return 1
     while IFS="$TAB" read -r id sha conc _; do
         case "$conc" in
@@ -246,7 +246,7 @@ read_machines() {
     shift
     [ -n "$gcloud" ] || gcloud="$(command -v gcloud)" || gcloud="$HOME/google-cloud-sdk/bin/gcloud"
     timeout -k 5 "$(limit 60)" "$gcloud" compute instances list --project="$project" --filter=status=RUNNING --format=json "$@" >"$out" </dev/null || return 1
-    jq -r '.[] | [(.name // "" | if . == "" then "?" else . end), ((.zone // "") | split("/") | last | if . == "" then "?" else . end), ([.lastStartTimestamp, .creationTimestamp] | map(select(type == "string" and length > 0)) | first // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | if . == "" then "no labels" else . end)] | @tsv' "$out" >"$rows" || return 1
+    jq -r '.[] | [(.name | select((. // "") != "") // "?"), ((.zone // "") | split("/") | last | select((. // "") != "") // "?"), ([.lastStartTimestamp, .creationTimestamp] | map(select(type == "string" and length > 0)) | first // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | select((. // "") != "") // "no labels")] | @tsv' "$out" >"$rows" || return 1
     whole "$rows" || return 1
     while IFS="$TAB" read -r name zone start labels; do
         [ -n "$name" ] || continue
