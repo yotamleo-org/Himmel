@@ -102,8 +102,8 @@ else
 fi
 
 echo "== Case G2: subagent rule keeps the independent-review exception =="
-subagent_rule=$(awk '/^### Subagent policy/ { on = 1; next } /^### / { on = 0 } on' "$REPO_ROOT/CLAUDE.md")
-if grep -q 'did not author' <<< "$subagent_rule"; then
+subagent_rule=$(awk '/^## (Dispatching|Claude Code sessions)$/ { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/CLAUDE.md")
+if grep -q "reviewing another's diff is independent" <<< "$(tr '\n' ' ' <<< "$subagent_rule")"; then
     pass "subagent policy keeps the independent-review exception"
 else
     fail "subagent policy lost the independent-review exception"
@@ -139,8 +139,9 @@ if grep -q 'it inherits nothing' <<< "$subagent_rule"; then
 else
     pass "subagent policy no longer says every child inherits nothing"
 fi
-inline_sentence=$'Inline\nimplementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]'
-if [[ "$subagent_rule" == *"$inline_sentence"* ]]; then
+inline_sentence="As a top-tier parent, don't implement inline."
+inline_tag="a chief's own code edits [enforced: orchestrator-inline-guard]"
+if [[ "$subagent_rule" == *"$inline_sentence"* && "$subagent_rule" == *"$inline_tag"* ]]; then
     pass "subagent policy keeps the inline-implementation sentence byte for byte"
 else
     fail "subagent policy changed the inline-implementation sentence"
