@@ -5627,8 +5627,14 @@ check_c118_sudo_chat() {
     n=$(printf '%s\n' "$out" | sed -n 's/^result=members .*count=\([0-9][0-9]*\)$/\1/p' | head -n 1)
     if [ -z "$n" ]; then
         emit WARN C118-sudo-chat "the sudo chat's member count could not be read (${out:-no answer from the helper})" "re-install afk-sudo as root so the helper has notice-chat-members: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+    elif [ "$n" -eq 3 ] && [[ $out != *$'\n'* ]] && [[ $out == "result=members chat="*" operator=yes sudo_bot=yes bridge_bot=yes count=3" ]]; then
+        emit OK C118-sudo-chat "the sudo chat has 3 members (you, the sudo bot and the bridge bot)"
+    elif [ "$n" -le 2 ] && [[ $out == *" operator="* && $out != *" operator=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members and Telegram does not confirm you as one of them, so who can read a nonce there is not known" "open the sudo asks group with your own account and remove everyone but yourself, the sudo bot and this station's bridge bot. If you are in it, make the sudo bot an administrator of the group, so Telegram answers for the other members"
+    elif [ "$n" -eq 2 ] && [[ $out == *" sudo_bot="* && $out != *" sudo_bot=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has 2 members and Telegram does not confirm the sudo bot as one of them" "open the sudo asks group with your own account, remove everyone but yourself, the sudo bot and this station's bridge bot, and add the sudo bot if it is missing"
     elif [ "$n" -gt 2 ]; then
-        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members: anyone there but you and the sudo bot can read a nonce" "remove every other member from the sudo asks group, the luna bot included"
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members, not confirmed as only you, the sudo bot and this station's bridge bot: anyone else there can read a nonce" "remove every other member from the sudo asks group. For the bridge bot to stay, set bridge_bot_id in $cfg to its numeric id and re-install afk-sudo: sudo bash scripts/lib/afk-sudo/install.sh $(id -un). If this still fails, make the sudo bot an administrator of the group, so Telegram answers for the other members"
     else
         emit OK C118-sudo-chat "the sudo chat has $n members (you and the sudo bot)"
     fi

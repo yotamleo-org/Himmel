@@ -1,37 +1,32 @@
 #!/usr/bin/env bash
-# evidence: The track check names an open ticket of a version that no fill-order track covers and exits 1.
-# verify: fix
-# mutate: scripts/handover/chief-kit/fill_order.py::print('no track:
-# not-shown: the live record and Jira mirror, or a scheduled caller of the check (https://www.atlassian.com/software/jira)
-set -uo pipefail
+# evidence: The model of the Status page, run by Bun (https://bun.com/docs/runtime), lists the rows of the recorded order of work in the record's order, each with the state the page can know, "waits" only for a ticket with an open blocker or a hold, and no state word for a ticket with no sign either way
+# not-shown: the record read from disk, the page drawn in a browser (the Playwright suite, https://playwright.dev, and the status suites prove those), and the live station sources
+# verify: feature
+# tools: bun
+# mutate: scripts/config-ui/status-model.ts::order: order ?? null,
+set -u
 
-cd "${EVIDENCE_REPO:-.}" || exit 2
-kit=scripts/handover/chief-kit
-[ -f "$kit/fill_order.py" ] || exit 2
-if ! python3 -I - "$kit" <<'PY'
-import json, os, pathlib, subprocess, sys, tempfile
-sys.path.insert(0, sys.argv[1])
-import fill_order
-record = dict(plan={'buckets': []}, overlay=None, tracks=[
-    dict(id='cost', title='Cost', kind='parallel', labels=['cost'])])
-record.update(rev=1, prev='', at='2026-12-21', by='fixture', words='place all', yes='yes',
-              decision=1, confirm=fill_order.confirm_code(0, record))
-with tempfile.TemporaryDirectory() as tmp:
-    tmp = pathlib.Path(tmp)
-    path = tmp / 'record'
-    path.write_text(json.dumps(record) + '\n')
-    for key, label in (('ACME-1', 'cost'), ('ACME-2', 'other')):
-        (tmp / (key + '.md')).write_text(
-            '---\nstatusCategory: "To Do"\nfixVersions: ["v1"]\nlabels: ["%s"]\n---\n' % label)
-    result = subprocess.run([sys.executable, '-I', fill_order.__file__, 'check-tracks', '--path', path,
-                             '--version', 'v1'], capture_output=True, text=True,
-                            env=dict(os.environ, HOLDS_MIRROR=str(tmp)))
-    print(result.returncode, result.stdout.strip())
-    assert result.returncode == 1
-    assert result.stdout.startswith('no track: ACME-2\n')
-PY
-then
-    echo 'EVIDENCE-CLAIM fails: the check did not report the ticket with no track'
-    exit 1
-fi
-echo 'EVIDENCE-CLAIM holds'
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+command -v bun >/dev/null || fail "bun is not installed"
+
+js="$(cat <<'JS'
+const { buildStatus } = await import(process.env.MODEL);
+const issue = (sn, cat, res, blockedBy = []) => ({ k: 0, p: "PROJ", sn, cat, res, fv: [], labels: [], sector: "", upd: "", title: sn, blockedBy, type: "Task", priority: "", parent: null, created: "" });
+const issues = new Map([["PROJ-1", issue("Done", "Done", "Done")], ["PROJ-2", issue("To Do", "To Do", "", ["PROJ-3"])], ["PROJ-3", issue("To Do", "To Do", "")], ["PROJ-4", issue("To Do", "To Do", "")]]);
+const rows = [["Third thing", ["PROJ-3"]], ["Blocked thing", ["PROJ-2"]], ["Held thing", ["PROJ-4"]],["Finished thing", ["PROJ-1"]]].map(([title, keys]) => ({ title, keys }));
+const src = { state: "ok" };
+const { model } = buildStatus({ jira: { issues, versions: [], current: null }, db: { prs: [], queue: [], holds: [{ ticket: "PROJ-4", kind: "operator" }], tickets: [], openSubtasks: new Map(), partial: new Set() },
+  git: null, t3: [], workers: null, promises: null, owed: null, github: null, order: { title: "Order", rows }, slug: null,
+  sources: Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((k) => [k, src])) }, null, 0);
+for (const r of model.order?.rows ?? []) console.log(`${r.title}: ${r.state ?? "no word"}`);
+JS
+)"
+got="$(MODEL="$PWD/scripts/config-ui/status-model.ts" bun -e "$js")" || fail "the model could not be run"
+echo "${got:-no order of work}"
+[ "$got" = "Third thing: no word
+Blocked thing: waits
+Held thing: waits
+Finished thing: merged" ] || fail "the order of work is not the record's rows with the states the page can know"
+echo "EVIDENCE-CLAIM holds"

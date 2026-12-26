@@ -48,6 +48,7 @@ n=$(( $(cat "$STUB/le.calls" 2>/dev/null || echo 0) + 1 ))
 sed -n 's/^hb=\([0-9]*\) .*/\1/p' "$HB_FILE" > "$STUB/le.hb.$n" 2>/dev/null
 echo "$n" > "$STUB/le.calls"
 printf '%s\n' "$*" > "$STUB/le.args"
+printf '%s\n' "$(( ${_CHIEF_RELAY_UNTIL:-0} - $(date +%s) ))" > "$STUB/le.left"
 cat > "$STUB/le.stdin"
 cp "$STUB/le.stdin" "$STUB/le.stdin.$n"
 [ -f "$STUB/le.sleep" ] && sleep "$(cat "$STUB/le.sleep")"
@@ -192,6 +193,8 @@ n=0
 while [ "$n" -lt 600 ] && [ ! -s "$I.wait.digest" ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 check "(r0k) the slow wrap finishes beyond the old bound" "HANDLED wrap-merged N1" "$(cat "$I.wait.le-N1" 2>/dev/null)"
 check "(r0k) WRAPPED is parsed and labelled, not an empty bullet" "N1 WRAPPED — done" "$(cat "$STUB/le.stdin" 2>/dev/null)"
+r0k_left="$(cat "$STUB/le.left" 2>/dev/null)"
+check "(r0k) 11402 F2: the relay hands down when it ends" "inside" "$([ "${r0k_left:-0}" -gt 200 ] && [ "${r0k_left:-0}" -le 240 ] && echo inside || echo "left $r0k_left")"
 check "(r0k) the completed wrap is recorded in the digest" "N1 wrap-merged 2566" "$(cat "$I.wait.digest" 2>/dev/null)"
 check "(r0k) no chief wake" "" "$(cat "$WORK/r0k.out")"
 stop_waiter
