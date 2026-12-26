@@ -5,7 +5,7 @@
 # Only a confirmed unpublished branch can lose its unbound marker before push.
 #
 # Gates (ALL must hold). Gates 4 to 4f report every gap in one run (15 if a
-# finding blocks, else 14), writing no ledger row; the floors refuse at once.
+# finding blocks, else 14), writing no ledger row; the floors refuse at once (--preflight lists them).
 #   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
 #      diff-base SHA; the endpoint ref's ACTUAL head (resolved via the endpoint,
@@ -89,11 +89,11 @@
 #      deleted; without the lane check a marker reminted docs-audit mid-gate
 #      cleared under the stale-marker fallback with no docs-audit refusal.
 #
-# Usage: clear-review-marker.sh [<branch>] [--dry-run | --pre-push [--pr-files <title-file> <body-file>]]
+# Usage: clear-review-marker.sh [<branch>] [--dry-run | --preflight | --pre-push [--pr-files <title-file> <body-file>]]
 #        clear-review-marker.sh --check-findings --tip <full-sha> [--assume-go] <branch>
 #   --pre-push verifies the checked-out tip. An older published head keeps its marker until a successful push and normal clear.
-#   --dry-run  run every gate without writing, report the verdict, then STOP
-#              (never clears). Gate 4c is read with `promote --check`.
+#   --dry-run  run every gate without writing, report the verdict, then STOP (never clears). Gate 4c is read with `promote --check`.
+#   --preflight  as --dry-run, minus the log; a remote-head, floor, 4-4f or gate-5 miss prints `preflight: MISSING reason=` and its fix, then the run goes on.
 #   --check-findings  the GO-time read of gates 4, 4b and 4c, for
 #              ready-check.sh. It runs this script's own ledger verdict, the
 #              review-head rule above and the same blocking predicate, at <tip>,
@@ -146,7 +146,7 @@
 #   16  the marker is unbound (no endpoint/base recorded — a legacy
 #       format), the marker-bound endpoint head is unreadable/different, a PR
 #       exists but its head is not the certified SHA, or its check-ci gate is
-#       not green; or the GraphQL budget is under its floor or its library fails
+#       not green; or the GraphQL budget is under its floor or its library fails. 75: that CI is still running (a wait).
 #
 # GATE INTEGRITY (mirrors merge-on-green.sh): the ledger path, `check-ci.sh`,
 # and `gh` are NOT environment-overridable here. ledger-append.sh honors a
@@ -183,6 +183,11 @@ fi
 
 branch=""
 DRY_RUN=0
+preflight=0
+blocking_gap=0
+prereq_gap=0
+pr_gap=0
+ci_wait=0
 pre_push=0
 pr_files=()
 check_sweeps=""
@@ -192,6 +197,7 @@ assume_go=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --preflight) preflight=1; shift ;;
         --pre-push) pre_push=1; shift ;;
         --pr-files)
             [ "$#" -ge 3 ] || { echo 'clear-cr-marker: --pr-files requires title and body files' >&2; exit 10; }
@@ -222,6 +228,10 @@ while [ $# -gt 0 ]; do
 done
 
 family_key=""
+if [ "$preflight" -eq 1 ] && { [ "$DRY_RUN" -eq 1 ] || [ "$pre_push" -eq 1 ] || [ "$check_findings" -eq 1 ] || [ -n "$check_sweeps" ] || [ -n "$check_tip" ] || [ "$assume_go" -eq 1 ] || [ "${pr_files[0]+set}" ]; }; then
+    echo 'clear-cr-marker: --preflight cannot be combined with another review mode' >&2
+    exit 10
+fi
 if [ "$pre_push" -eq 1 ]; then
     if [ "$DRY_RUN" -eq 1 ] || [ "$check_findings" -eq 1 ] || [ -n "$check_sweeps" ] || [ "$assume_go" -eq 1 ]; then
         echo 'clear-cr-marker: --pre-push cannot be combined with another review mode' >&2
@@ -254,6 +264,13 @@ command -v git >/dev/null 2>&1 || { echo "clear-cr-marker: required tool 'git' n
 audit() {
     local line ts logf
     [ "$check_findings" -eq 0 ] || return 0
+    if [ "$preflight" -eq 1 ]; then
+        case "$*" in
+            "REFUSED "*) echo "clear-cr-marker: preflight: MISSING ${*#REFUSED }" ;;
+            "WAIT "*) echo "clear-cr-marker: preflight: $*" ;;
+        esac
+        return 0
+    fi
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')
     line="$ts clear-cr-marker $*"
     echo "$line"
@@ -454,7 +471,8 @@ fi
 if [ "$remote_head" != "$tip" ]; then
     echo "clear-cr-marker: push endpoint '$marker_endpoint' ('$marker_remote') '$marker_remote_ref' is at ${remote_head:0:8}, but the ledger-certified local tip is ${tip:0:8} — refusing. Push this tip successfully, then re-run /pr-check." >&2
     audit "REFUSED reason=remote-head-mismatch branch=$branch remote=$marker_remote endpoint=$marker_endpoint remote_ref=$marker_remote_ref remote_head=$remote_head tip=$tip marker_sha=$marker_sha"
-    exit 16
+    [ "$preflight" -eq 1 ] || exit 16
+    pr_gap=1
 fi
 
 stale_marker=0
@@ -1336,21 +1354,28 @@ if [ "${malformed:-0}" -gt 0 ]; then
     exit 14
 fi
 
+floor_missed=0
+floor_gap() {
+    [ "$preflight" -eq 1 ] || exit 14
+    floor_missed=1
+}
+
+review_floors() {
 if [ "$certify_refused" != "0" ] && [ "$certify_refused" != "1" ]; then
     echo "clear-cr-marker: could not read the panel certify-refused flag from the ledger verdict — refusing (an unknown refusal state is not a clean one). Inspect $ledger." >&2
     audit "REFUSED reason=certify-refused-unreadable branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 if [ "$certify_refused" = "1" ]; then
     echo "clear-cr-marker: the critic panel recorded certify-refused at ${tip:0:8} (it could not certify the run and its rejected blocking evidence never reached the ledger) — another lane's 'avail ... ok' does not clear that. Fix the digest tooling (sha256sum/shasum) and re-run /pr-check on a new HEAD." >&2
     audit "REFUSED reason=panel-certify-refused branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 
 if [ "${responders:-0}" -lt 1 ]; then
     echo "clear-cr-marker: no critic responded at ${tip:0:8} (ledger records 0 'avail ... ok') — that is a MISSING review signal, not a clean one. Run /pr-check on this HEAD." >&2
     audit "REFUSED reason=no-responders branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 
 clear_basis=""
@@ -1359,44 +1384,52 @@ declared_single=0
 
 if [ "$sf_mode" = declared ]; then
     floor_provenance_why=""
+    sf_gap=0
     if ! floor_provenance_ok "$sf_family"; then
         echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
         audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
-        exit 14
+        floor_gap
+        sf_gap=1
     fi
     case " $floor_ok_models " in
         *" ${sf_family}-floor "*) ;;
         *)
             echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
             audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
-            exit 14 ;;
+            floor_gap
+            sf_gap=1 ;;
     esac
-    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
-    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
-    cleared_via_floor=1
     declared_single=1
-    clear_basis=" via=${sf_family}-floor same_model=1"
+    if [ "$sf_gap" = 0 ]; then
+        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+        audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+        cleared_via_floor=1
+        clear_basis=" via=${sf_family}-floor same_model=1"
+    fi
 elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
+    family_gap=0
     if [ "$family_mode" = family ]; then
         if [ "$cr_floor_fallback" != claude-only ] || [ "${floor_fallback_eligible:-0}" != 1 ]; then
             echo "clear-cr-marker: reason=no-cross-model author=$family_author_families — run a slot reviewer from another family." >&2
             audit "REFUSED reason=no-cross-model author=$family_author_families branch=$branch sha=$tip"
-            exit 14
-        fi
-        if [ "$family_floor_eligible" != 1 ]; then
+            floor_gap
+            family_gap=1
+        elif [ "$family_floor_eligible" != 1 ]; then
             echo "clear-cr-marker: reason=no-cross-family author=$family_author_families — the Claude floor requires an all-Anthropic author set." >&2
             audit "REFUSED reason=no-cross-family author=$family_author_families branch=$branch sha=$tip"
-            exit 14
+            floor_gap
+            family_gap=1
         fi
     fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
+    if [ "$family_gap" = 1 ]; then
+        :
+    elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
-        exit 14
-    fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
+        floor_gap
+    elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${tip:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
         audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=${exhausted_lanes:-none} responders=$responders same_model=1 context_free=1"
         cleared_via_floor=1
@@ -1404,7 +1437,7 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
     else
         echo "clear-cr-marker: CR_REQUIRE_CROSS_MODEL is set but no non-Claude 'avail ... ok' responder exists at ${tip:0:8} (${responders:-0} total responders, ${non_claude_responders:-0} non-Claude). This setup requires cross-model coverage — a codex/glm/CodeRabbit lane must actually review this SHA. Configure/retry an external critic, or unset CR_REQUIRE_CROSS_MODEL. If the diff is TRIVIAL (a one-liner or docs-only), the panel used to strip its only paid tier and leave exactly this refusal with no explanation — it now keeps ONE critic instead when this variable is set, so re-run the panel; CR_TRIVIALITY_OVERRIDE=full forces the whole panel. CR_FLOOR_FALLBACK=claude-only accepts a Claude-only floor ONLY once every configured non-Claude lane is verified quota/rate-limit exhausted (not merely absent or misconfigured) AND the floor is a context-free review by scripts/cr/claude-floor-review.sh (a session-written 'claude' row does not count)." >&2
         audit "REFUSED reason=no-cross-model branch=$branch sha=$tip responders=$responders non_claude=${non_claude_responders:-0}"
-        exit 14
+        floor_gap
     fi
 fi
 
@@ -1412,7 +1445,7 @@ case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;;
 if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
-    exit 14
+    floor_gap
 fi
 
 if [ "$family_mode" = family ]; then
@@ -1487,6 +1520,13 @@ pair_check() {
     pair_advisory=1
 }
 [ "$family_mode" != family ] || pair_check
+[ "$floor_missed" -eq 0 ]
+}
+if [ "$preflight" -eq 1 ]; then
+    ( review_floors ) || prereq_gap=1
+else
+    review_floors
+fi
 
 print_pair_advisory() {
     local side="$git_dir/cr-advisory/$branch.jsonl"
@@ -1527,8 +1567,6 @@ _path_in_diff() {
     return 1
 }
 
-blocking_gap=0
-prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
     case "$blocking" in
@@ -1717,8 +1755,10 @@ fi
 reported_ids=" $(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write([...(j.blockingFiles||[]),...(j.unadjudicated||[])].map(r=>r.id).join(" "))})' 2>/dev/null) "
 gate_4c --check || prereq_gap=1
 
-[ "$blocking_gap" -eq 0 ] || exit 15
-[ "$prereq_gap" -eq 0 ] || exit 14
+if [ "$preflight" -eq 0 ]; then
+    [ "$blocking_gap" -eq 0 ] || exit 15
+    [ "$prereq_gap" -eq 0 ] || exit 14
+fi
 
 if [ "$pre_push" -eq 1 ]; then
     if [ "$(git rev-parse --verify "refs/heads/$branch")" != "$tip" ]; then
@@ -1794,12 +1834,12 @@ write_clear_rows() {
         record_carry_row || return 1
     fi
 }
-if [ -n "$pr_num" ]; then
-    if [ "$pr_head" != "$tip" ]; then
-        echo "clear-cr-marker: PR #$pr_num is at ${pr_head:0:8} but the marker certifies ${tip:0:8} — the PR does not propose the reviewed code. Push this HEAD (or re-run /pr-check on the PR head). Refusing." >&2
-        audit "REFUSED reason=pr-head-mismatch branch=$branch pr=#$pr_num pr_head=$pr_head sha=$tip"
-        exit 16
-    fi
+if [ -n "$pr_num" ] && [ "$pr_head" != "$tip" ]; then
+    echo "clear-cr-marker: PR #$pr_num is at ${pr_head:0:8} but the marker certifies ${tip:0:8} — the PR does not propose the reviewed code. Push this HEAD (or re-run /pr-check on the PR head). Refusing." >&2
+    audit "REFUSED reason=pr-head-mismatch branch=$branch pr=#$pr_num pr_head=$pr_head sha=$tip"
+    [ "$preflight" -eq 1 ] || exit 16
+    pr_gap=1
+elif [ -n "$pr_num" ]; then
     if [ ! -f "$CHECK_CI" ]; then
         echo "clear-cr-marker: PR #$pr_num exists but check-ci.sh is missing at $CHECK_CI — cannot certify CI. Refusing." >&2
         audit "REFUSED reason=no-check-ci branch=$branch pr=#$pr_num"
@@ -1808,16 +1848,25 @@ if [ -n "$pr_num" ]; then
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
     if [ -n "$ci_capture" ]; then
-        bash "$CHECK_CI" "$pr_num" | tee "$ci_capture"
+        CHECK_CI_DISTINCT_DEADLINE=1 bash "$CHECK_CI" "$pr_num" | tee "$ci_capture"
         ci_rc=${PIPESTATUS[0]}
     else
-        bash "$CHECK_CI" "$pr_num" || ci_rc=$?
+        CHECK_CI_DISTINCT_DEADLINE=1 bash "$CHECK_CI" "$pr_num" || ci_rc=$?
     fi
     if [ "$ci_rc" -ne 0 ]; then
         [ -z "$ci_capture" ] || rm -f "$ci_capture"
+        ci_capture=""
+    fi
+    if [ "$ci_rc" -eq 7 ]; then
+        echo "clear-cr-marker: PR #$pr_num's CI is still running (check-ci DEADLINE-PENDING) — a wait, not a refusal. Re-run once it finishes." >&2
+        audit "WAIT reason=ci-pending branch=$branch pr=#$pr_num"
+        [ "$preflight" -eq 1 ] || exit 75
+        ci_wait=1
+    elif [ "$ci_rc" -ne 0 ]; then
         echo "clear-cr-marker: PR #$pr_num exists and its check-ci gate is not green (exit $ci_rc) — refusing. Address CI / unresolved threads, then re-run." >&2
         audit "REFUSED reason=ci-not-green branch=$branch pr=#$pr_num check_ci=$ci_rc"
-        exit 16
+        [ "$preflight" -eq 1 ] || exit 16
+        pr_gap=1
     fi
     if [ -n "$ci_capture" ]; then
         carry_line=$(grep -F 'check-ci: FRESHNESS panel carry stale_anchor=' "$ci_capture" | tail -1 || true)
@@ -1838,6 +1887,18 @@ if [ -n "$pr_num" ]; then
             fi
         fi
     fi
+fi
+
+if [ "$preflight" -eq 1 ]; then
+    if [ "$blocking_gap$prereq_gap$pr_gap$ci_wait" = 0000 ]; then
+        echo "clear-cr-marker: preflight: every floor holds — the clear would pass for $branch (${tip:0:8}). Nothing was written."
+        exit 0
+    fi
+    echo "clear-cr-marker: preflight: each MISSING or WAIT line above is a step still owed for $branch (${tip:0:8}), its fix printed beside it. Nothing was written." >&2
+    [ "$blocking_gap" -eq 0 ] || exit 15
+    [ "$prereq_gap" -eq 0 ] || exit 14
+    [ "$pr_gap" -eq 0 ] || exit 16
+    exit 75
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
