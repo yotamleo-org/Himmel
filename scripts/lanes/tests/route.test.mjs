@@ -1085,6 +1085,7 @@ test('a launch model verifies only as the table model or a prefix of its id; a l
   const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
   for (const same of ['sonnet', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-5-6[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
   for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
+  assert.equal(cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--instance', 'claudeAgent']).status, 1);
   assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
   assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);
 });
@@ -1584,6 +1585,9 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(v('ROUTE: design', 'claude-opus-5-6', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 0, 'Opus is ranked deep on the third-party pool (decision 2123)');
+  assert.equal(v('ROUTE: design', 'claude-sonnet-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1, 'Sonnet is ranked standard, not deep');
+  assert.equal(v('ROUTE: judge', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1, 'a third-party Claude model never judges');
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   for (const e of ['max', 'persistent']) {
@@ -1601,7 +1605,15 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
-  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the Claude pool is probed on its own group');
+  const split = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-EMPTY until=2026-12-09T00:00:00Z\n' : 'GEMINI-ADMIT\n'));
+  const t = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: split }) });
+  assert.equal(t.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  assert.equal(t.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'spent', 'an empty Claude pool refuses Claude models while the Gemini pool stays open');
+  const nativeSpent = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN.replace('opus funded', 'opus spent') : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-ADMIT\n' : 'GEMINI-ADMIT\n'));
+  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: nativeSpent }) });
+  assert.equal(u.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the third-party pool serves Opus while native Opus is spent');
+  assert.equal(u.lanes.opus.models['claude-opus-5-5'].bank, 'spent', 'the third-party pool verdict never relabels the native Opus lane open (same model id, separate banks)');
 });
 
 test('a build or a critic starts on Antigravity or Codex without a reason, and a weaker model or a lower effort still needs one', () => {
@@ -1670,6 +1682,31 @@ test('judge family constraints hold without lane discovery and conflicting pins 
 
 });
 
+test('exclude-family reads the model vendor, not the lane provider: a Claude model on antigravity-t3 is never cross-family (Carbon 1, decision 2123)', () => {
+  const forged = structuredClone(REGISTRY);
+  forged.judge_fallback = { order: [{ provider: 'gemini', model: 'claude-opus-5-5' }, { provider: 'gemini', model: 'gemini-4-neon' }] };
+  for (const lane of forged.lanes.filter((l) => l.id === 'antigravity-t3')) {
+    for (const m of lane.models) {
+      if (m.id === 'claude-opus-5-5') { delete m.denied_kinds; m.chains = ['api', 'impl', 'think', 'helper']; }
+      if (m.id === 'gemini-4-neon') m.chains = ['api', ...m.chains];
+    }
+  }
+  const live = snap({ lanes: { ...snap().lanes, 'antigravity-t3': lane({ models: {
+    'gemini-4-neon': { bank: 'spent' }, 'claude-opus-5-5': { bank: 'open' }, 'claude-sonnet-5-5': { bank: 'open' } } }) } });
+  const ask = { kind: 'judge', api: true, phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' };
+  const r = decideWith(loadTable(), live, ask, forged);
+  assert.notEqual(r.model, 'claude-opus-5-5', 'the Claude model is outranked by the family it is excluded from, whatever its lane provider says');
+  assert.equal(r.refusal, undefined);
+  assert.equal(r.model, 'gemini-4-neon');
+  const noGoogle = structuredClone(forged);
+  noGoogle.judge_fallback.order.pop();
+  const refused = decideWith(loadTable(), live, ask, noGoogle);
+  assert.equal(refused.refusal, 'no-lane');
+  assert.match(refused.next, /no open lane outside family anthropic on the api chain/);
+  const unflagged = decideWith(loadTable(), live, { ...ask, exclude_family: undefined }, noGoogle);
+  assert.equal(unflagged.model, 'claude-opus-5-5', 'without the exclusion the same registry serves the Claude model');
+});
+
 test('chief verification uses the active floor, admits top escalation and returns a usable correction', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-chief-')) };
   const verify = (kind, model, effort, instance) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance], env));
@@ -1700,6 +1737,7 @@ test('explicit instance profiles verify against their driver catalog', () => {
   for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
     assert.equal(verify(instance, 'claude-opus-5-6').ok, false, instance);
   }
+  assert.equal(verify('antigravity_worker', 'claude-opus-5-5').ok, true, 'the third-party pool serves Opus on the antigravity lane (decision 2123)');
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
   assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
   for (const instance of ['AGY', 'google-antigravity']) {

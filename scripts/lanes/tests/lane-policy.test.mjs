@@ -114,6 +114,13 @@ test('API-only roles and Claude order apply across lanes', () => {
   assert.equal(resolveJudgeTier('claude', 'mid').model, opus);
 });
 
+test('a third-party Claude model on the Antigravity lane never judges (decision 2123)', () => {
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    for (const effort of ['low', 'medium', 'high']) assert.equal(effectiveJudgeClass('gemini', model, effort), null, `${model} at ${effort}`);
+  }
+  assert.equal(effectiveJudgeClass('gemini', 'gemini-4-carbon', 'high'), 'deep');
+});
+
 test('paid OpenAI and Gemini seats require api when chains are overridden', () => {
   for (const seat of [sol, carbon]) {
     const policyFor = chains => ({ models: { [seat.model]: { chains } }, judge_fallback: { order: [seat] } });

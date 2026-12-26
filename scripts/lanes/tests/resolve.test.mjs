@@ -77,7 +77,7 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
-    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-helium'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
+    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', ...claudeIds].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
     assert.deepEqual(models[id].quota.accessPaths, [{ kind: 'subscription', windows: ['5h', 'weekly'] }], `${id} names its measured windows`);
   }
   for (const id of orchestratorIds) assert.equal(models[id].efforts, undefined, `${id} has a fixed effort: no efforts list`);
@@ -852,4 +852,80 @@ test('the lane list prints a route per kind of the routing table, each with its 
   assert.ok(kinds.length > 20);
   for (const kind of kinds) assert.match(text, new RegExp(`^- ${kind}: .*\\(rule [A-Z][0-9]`, 'm'), `no route line for ${kind}`);
   assert.match(text, /^- critic-spec: opus at high \(rule H7, pending class\)$/m);
+});
+
+test('antigravity pools: claude-opus-5-5 and claude-sonnet-5-5 resolve on antigravity-t3 with the Claude and GPT pool', () => {
+  const lane = resolveLanes(REG, ctx({ paths: ['agy'] })).find((l) => l.id === 'antigravity-t3');
+  assert.ok(lane, 'antigravity-t3 resolves with agy on PATH');
+  const byId = Object.fromEntries(lane.models.map((m) => [m.id, m]));
+  for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    assert.ok(byId[id], `${id} is offered on antigravity-t3`);
+    assert.equal(byId[id].quota.bank, 'antigravity-third-party');
+    assert.equal(byId[id].model_class, id === 'claude-opus-5-5' ? 'deep' : 'standard', `${id} is ranked by decision 2123`);
+    assert.equal(byId[id].evidence, 'decision 2123');
+    assert.deepEqual(byId[id].denied_kinds, ['judge'], `${id} never judges`);
+  }
+});
+
+const poolRun = (pools, calls = []) => (cmd, args, opts = {}) => {
+  if (cmd === 'bun') return 'opus funded measured weekly used=10% free=90%\n';
+  const group = opts.env?.GEMINI_QUOTA_GROUP;
+  calls.push(group);
+  const pool = pools[group];
+  if (pool === undefined) return '';
+  const prefix = group === 'Gemini Models' ? 'GEMINI' : 'THIRD-PARTY';
+  return `bucket=weekly remaining_fraction=0 state=ok\n${prefix}-${pool}\n`;
+};
+
+test('antigravity pools: runBankStatus reads each Antigravity pool separately: an empty pool refuses its models, a full pool admits', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const stateOf = (pools) => {
+    const s = runBankStatus('/repo', {}, REG, poolRun(pools), { probeGemini: true });
+    return Object.fromEntries(['gemini-4-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5', 'claude-sonnet-5-5'].map((id) => [id, s.get(id)?.guardState]));
+  };
+  assert.deepEqual(stateOf({ 'Gemini Models': 'EMPTY', 'Claude and GPT models': 'ADMIT' }), {
+    'gemini-4-neon': 'spent', 'gemini-pro-orchestrator': 'spent', 'claude-opus-5-5': 'funded', 'claude-sonnet-5-5': 'funded',
+  });
+  assert.deepEqual(stateOf({ 'Gemini Models': 'ADMIT', 'Claude and GPT models': 'EMPTY' }), {
+    'gemini-4-neon': 'funded', 'gemini-pro-orchestrator': 'funded', 'claude-opus-5-5': 'spent', 'claude-sonnet-5-5': 'spent',
+  });
+  assert.equal(stateOf({ 'Gemini Models': 'ADMIT' })['claude-opus-5-5'], 'unknown', 'an unreadable pool is unknown, not funded');
+});
+
+test('antigravity pools: a pool probed once serves every model that draws it', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const calls = [];
+  runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': 'ADMIT', 'Claude and GPT models': 'ADMIT' }, calls), { probeGemini: true });
+  assert.deepEqual([...calls].sort(), ['Claude and GPT models', 'Gemini Models']);
+});
+
+test('antigravity pools: a Gemini pool without a figure leaves the third-party pool readable', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  for (const [reason, claude, probes] of [['unreadable-usage-json', 'funded', 2], ['agy-not-signed-in', 'unknown', 1], ['probe-failed-or-timed-out', 'unknown', 1]]) {
+    const calls = [];
+    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': `UNKNOWN reason=${reason}`, 'Claude and GPT models': 'ADMIT' }, calls), { probeGemini: true });
+    assert.deepEqual([s.get('gemini-4-neon').guardState, s.get('claude-opus-5-5').guardState, calls.length], ['unknown', claude, probes], reason);
+  }
+});
+
+test('antigravity pools: when agy cannot be read the second pool is not probed and stays unknown', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const calls = [];
+  const s = runBankStatus('/repo', {}, REG, poolRun({}, calls), { probeGemini: true });
+  assert.equal(calls.length, 1);
+  assert.equal(s.get('claude-opus-5-5').guardState, 'unknown');
+  assert.equal(s.get('gemini-4-neon').guardState, 'unknown');
+});
+
+test('antigravity pools: the lane is open while either pool has headroom and each model keeps its own pool (decision 2123 failover)', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  const at = (gemini, third) => {
+    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': gemini, 'Claude and GPT models': third }), { probeGemini: true });
+    return [s.get('antigravity-t3').guardState, s.get('gemini-4-neon').guardState, s.get('claude-opus-5-5').guardState];
+  };
+  assert.deepEqual(at('EMPTY', 'ADMIT'), ['funded', 'spent', 'funded'], 'a spent Gemini pool fails over to the third-party pool');
+  assert.deepEqual(at('ADMIT', 'EMPTY'), ['funded', 'funded', 'spent'], 'a spent third-party pool leaves Gemini open');
+  assert.deepEqual(at('EMPTY', 'EMPTY'), ['spent', 'spent', 'spent'], 'both pools spent closes the lane');
+  assert.equal(at('ADMIT', undefined)[0], 'funded');
+  assert.equal(at('EMPTY', undefined)[0], 'unknown', 'a spent pool beside an unreadable one is not a closed lane');
 });
