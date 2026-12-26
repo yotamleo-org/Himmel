@@ -10,5 +10,12 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 [ -f scripts/t3/lost-runs.sh ] || fail "no script that finds lost runs"
 command -v python3 >/dev/null 2>&1 || { echo "setup: no python3"; exit 2; }
-bash scripts/t3/test-lost-runs.sh 2>&1 || fail "a check of test-lost-runs.sh does not hold"
+said="$(bash scripts/t3/lost-runs.sh --chief-thread 'not a thread' 2>&1)"
+case "$said" in *'--chief-thread is not a thread id'*) ;; *) fail "lost-runs.sh takes no chief who could be told" ;; esac
+if ! out="$(bash scripts/t3/test-lost-runs.sh 2>&1)"; then
+  fail "these checks of test-lost-runs.sh do not hold: $(printf '%s\n' "$out" | sed -n 's/^FAIL - \([^:]*\):.*/\1/p' | tr '\n' ';')"
+fi
+for row in "one look sends the chief one message" "the same wait is not told again"; do
+  case "$out" in *"ok - $row"*) ;; *) fail "test-lost-runs.sh has no check: $row" ;; esac
+done
 echo "EVIDENCE-CLAIM holds"
