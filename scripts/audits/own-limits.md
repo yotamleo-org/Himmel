@@ -19,7 +19,10 @@ Refresh origin/main before scanning. The output contains locations, line
 numbers and one-based rule indices. A changed file in a pull request is
 identified by its blob ID. Use the pull request's file list to look it up.
 A rule in a path causes the path to be withheld. No matching text is printed.
-Exit 0 means no matches, 1 means review the candidates and 2 means incomplete.
+Exit 0 means nothing new, 1 means review the candidates and 2 means incomplete.
+A match with the same place, rule and line content as in the last complete
+daily run stays in the report and raises no new warning. While a notice is
+undelivered, every match counts again.
 
 Coverage includes text on origin/main, main commit messages, open pull
 requests including their changed files, commits, discussion, reviews and

@@ -58,6 +58,19 @@ run_scan 1
 jq -e '.complete and .count == 9 and (.locations | tostring |
     contains("manual:2") and contains("PR #9 review 13") and contains("main commit") and
     contains("merged PR #5") and contains("PR #9 inline 12") and (contains("manual:1") | not))' "$tmp/out"
+previous="$HOME/.himmel/state/station-checks/nightly/own-limits.json"
+mkdir -p "${previous%/*}"
+jq '{report: .}' "$tmp/out" >"$previous"
+run_scan 0
+jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
+jq '{report: (.reported[0][3] = "other content")}' "$tmp/out" >"$tmp/edit"
+mv "$tmp/edit" "$previous"
+run_scan 1
+jq -e '.count == 1' "$tmp/out"
+: >"${previous%.json}.unsent"
+run_scan 1
+jq -e '.count == 9' "$tmp/out"
+rm "$previous" "${previous%.json}.unsent"
 SHORT=yes run_scan 2
 jq -e '.complete == false and (.unread | tostring | contains("short file"))' "$tmp/out"
 printf '%s\n' '[["absent word","876543"]]' >"$rules"

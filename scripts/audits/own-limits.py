@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Find private account facts without putting the rules in a forge query or report."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import sys
 
 RULES = Path.home() / ".himmel/own-limits-rules.json"
 GH = Path(__file__).resolve().parents[1] / "lib/gh-read.sh"
+PREVIOUS = Path.home() / ".himmel/state/station-checks/nightly/own-limits.json"
 REPO = "repos/{owner}/{repo}/"
 SHA = re.compile("[0-9a-f]{40}")
 ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, sp.SubprocessError)
@@ -66,7 +68,8 @@ class Scan:
             lowered = text.casefold()
             for number in self.terms if selected is None else selected:
                 if all(word in lowered for word in self.terms[number]):
-                    self.hits.add((where, line, number))
+                    content = hashlib.sha256(text.encode(errors="replace")).hexdigest()
+                    self.hits.add((where, line, number, content))
 
     def tree(self, main):
         patterns = "\n".join(max(row, key=len) for row in self.terms.values()).encode() + b"\n"
@@ -166,7 +169,7 @@ class Scan:
                     self.missing.append(f"PR #{number}")
         except ERRORS:
             self.missing.append("open pull requests")
-        selected = {i for _, _, i in self.hits}
+        selected = {hit[2] for hit in self.hits}
         if selected:
             try:
                 self.merged(selected)
@@ -186,6 +189,15 @@ def object_id(row):
     return row["sha"]
 
 
+def reported():
+    try:
+        if PREVIOUS.with_suffix(".unsent").exists():
+            return set()
+        return {tuple(hit) for hit in json.loads(PREVIOUS.read_text())["report"]["reported"]}
+    except ERRORS:
+        return set()
+
+
 def main():
     try:
         scan = Scan(rules())
@@ -194,9 +206,11 @@ def main():
                           "unread": ["missing or invalid private ~/.himmel/own-limits-rules.json"]}))
         return 2
     scan.run()
-    print(json.dumps({"count": len(scan.hits), "complete": not scan.missing, "unread": scan.missing,
-                      "locations": sorted(scan.hits)}))
-    return 2 if scan.missing else int(bool(scan.hits))
+    old = reported()
+    new = scan.hits - old
+    print(json.dumps({"count": len(new), "complete": not scan.missing, "unread": scan.missing,
+                      "locations": sorted(scan.hits), "reported": sorted(old if scan.missing else scan.hits)}))
+    return 2 if scan.missing else int(bool(new))
 
 
 if __name__ == "__main__":
