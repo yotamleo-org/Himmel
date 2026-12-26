@@ -8,7 +8,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 ROOT="${EVIDENCE_REPO:-$(pwd)}"
-[ -f "$ROOT/scripts/handover/merge-list.sh" ] || fail "there is no command that merges a list"
+src="$ROOT/scripts/handover"; [ -f "$src/merge-list.sh" ] || fail "there is no command that merges a list"
 w="$(mktemp -d "${TMPDIR:?}/ev-14180.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 export HOME="$w" STUB="$w" HANDOVER_DIR="$w/handover"
@@ -16,7 +16,7 @@ go="$HANDOVER_DIR/.locks/go"
 mkdir -p "$w/tree/scripts/handover" "$w/bin" "$go" || fail "no fixture tree"
 cp -R "$ROOT/scripts/lib" "$w/tree/scripts/lib" || fail "cannot copy the libraries"
 rm -f "$w/tree/scripts/lib/gh-read.sh"
-cp "$ROOT/scripts/handover/merge-list.sh" "$w/tree/scripts/handover/" || fail "cannot copy the command"
+cp "$src/merge-list.sh" "$w/tree/scripts/handover/" || fail "cannot copy the command"
 cat > "$w/tree/scripts/handover/merge-on-green.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "stand-in merge of PR $1"
