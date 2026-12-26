@@ -189,9 +189,9 @@ if [[ $cmd_lc =~ $_rmpos_text ]]; then
 fi
 _rm_at() { [[ $1 =~ $2 ]] || { [ -n "$RMPOS_FLAG" ] && [[ $1 =~ ${RMPOS_FLAG}${2:${#RMPOS}} ]]; }; }
 _ere() {
-    local rc=0
-    printf '%s' "$1" | { set +e; grep -E -e "$2"; } >/dev/null || rc=${PIPESTATUS[1]}
-    case $rc in 0|1) return "$rc" ;; esac
+    local rc=0 wr=0
+    printf '%s' "$1" | ( set +e; grep -E -e "$2" ) >/dev/null || wr=${PIPESTATUS[0]} rc=${PIPESTATUS[1]}
+    case $rc:$wr in 0:*) return 0 ;; 1:0) return 1 ;; 1:*) deny "the text for grep broke off with code $wr" ;; esac
     deny "grep ended with code $rc while searching"
 }
 _xwrap='(busybox(\.exe)?|command(\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\.exe)?|xargs\.exe([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*|((ba|da|k|mk|z|a)?sh|fish)(\.exe)?([[:space:]]+'"${CMDFLG}"'('"${CMDVAL}"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'

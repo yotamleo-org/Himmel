@@ -44,7 +44,7 @@ dg_rc() {
     jq -nc --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' | env ${1+"$@"} bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
     echo "$rc"
 }
-long="echo$(printf ' a%.0s' $(seq 1 4000))"
+long="echo$(printf ' a%.0s' {1..4000})"
 for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
     for c in \
         'rm -rf /tmp/x' 'rm --recursive /tmp/x' "rm -\$f /tmp/x" $'rm \\\n-rf /tmp/x' 'find /tmp/x -exec rm -rf {} ;' \
@@ -90,9 +90,15 @@ mkdir "$tmp/noexec"
 for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$tmp/noexec/$t"; done
 printf '#!/bin/sh\n' > "$tmp/noexec/grep"
 for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
-    want 2 "$(dg_rc "$c" PATH="$tmp/noexec")" "13189 a grep file without the execute bit refuses: $c"
+    rc=$(dg_rc "$c" PATH="$tmp/noexec")
+    grep -qF 'grep ended with code 126' "$tmp/dg.err" || rc="$rc for another reason"
+    want 2 "$rc" "13189 a grep file without the execute bit refuses: $c"
 done
 want 0 "$(dg_rc 'git status' PATH="$tmp/noexec")" "13189 the same folder, an ordinary command"
+rc=0
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | bash -c 'printf() { [ "${FUNCNAME[1]-}" != _ere ] || return 1; builtin printf "$@"; }; export -f printf; exec bash "$1"' _ "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+grep -qF 'broke off with code 1)' "$tmp/dg.err" || rc="$rc for another reason"
+want 2 "$rc" "13189 a text for grep that breaks off refuses"
 
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"

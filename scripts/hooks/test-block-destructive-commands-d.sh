@@ -501,7 +501,7 @@ _n1_script="mkdir -p \"\$HOME/himmel_tmp/n1lnk\" && ln -s /var \"\$HOME/himmel_t
 _rc=$(printf '%s' "$(j_bash 'rm -rf ~/himmel_tmp/n1lnk/away/x')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_n1_script" _ "$HOOK")
 assert_rc "N1 control: a symlinked component under himmel_tmp denies" 2 "$_rc"
 
-_long="echo$(printf ' a%.0s' $(seq 1 4000))"
+_long="echo$(printf ' a%.0s' {1..4000})"
 for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
     for c in \
         'fd -x rm' 'fd --exec-batch rm' 'find /srv/x -execdir sudo rm {} +' 'find /srv/x -okdir rm {} ;' 'ls | xargs -n 1 rm' \
@@ -552,13 +552,18 @@ done
 mkdir "$_fake/noexec"
 for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$_fake/noexec/$t"; done
 printf '#!/bin/sh\n' > "$_fake/noexec/grep"
-_noexec() { printf '%s' "$(j_bash "$1")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake/noexec" bash "$HOOK" >/dev/null 2>&1; }
+_noexec() { printf '%s' "$(j_bash "$1")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake/noexec" bash "$HOOK" >/dev/null; }
 for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
-    _rc=0; _noexec "$c" || _rc=$?
+    _rc=0; _msg=$(_noexec "$c" 2>&1) || _rc=$?
+    [[ $_msg == *"grep ended with code 126"* ]] || _rc="$_rc for another reason"
     assert_rc "13189 a grep file without the execute bit refuses: $c" 2 "$_rc"
 done
-_rc=0; _noexec 'git status' || _rc=$?
+_rc=0; _noexec 'git status' 2>/dev/null || _rc=$?
 assert_rc "13189 the same folder, an ordinary command" 0 "$_rc"
+_rc=0
+_msg=$(printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c 'printf() { [ "${FUNCNAME[1]-}" != _ere ] || return 1; builtin printf "$@"; }; export -f printf; exec bash "$1"' _ "$HOOK" 2>&1 >/dev/null) || _rc=$?
+[[ $_msg == *"broke off with code 1)"* ]] || _rc="$_rc for another reason"
+assert_rc "13189 a text for grep that breaks off refuses" 2 "$_rc"
 rm -rf "$_fake"
 
 _msg=$(printf '%s' "$(j_bash 'find /srv/x -exec rm -rf {} ;')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" 2>&1 >/dev/null)
