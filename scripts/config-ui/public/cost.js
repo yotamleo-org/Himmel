@@ -113,11 +113,12 @@ const dollars = (v) => `$${String(v).replace(/(\.\d\d)\d*$/, "$1")}`;
 const creditRow = (r) => r.state !== "ok"
   ? `<tr data-credit="${esc(r.account)}" data-state="${esc(r.state)}"><td>${esc(r.account)}</td><td colspan="5" class="mute">` +
     (r.state === "expired" ? `expired ${esc(r.expires_on)}` : `unknown (${esc(r.reason || "no grant reading")})`) + `</td></tr>`
-  : `<tr data-credit="${esc(r.account)}" data-state="${r.alert ? "alert" : "ok"}"><td>${esc(r.account)}</td><td class="n">${esc(dollars(r.remaining_usd))}</td>` +
-    `<td>${esc(r.expires_on)} (${esc(r.days_left)}d)</td><td class="n">${esc(dollars(r.burn_usd_per_day))}/d</td>` +
-    `<td class="n">${esc(dollars(r.projected_unused_usd))}</td><td>` +
+  : `<tr data-credit="${esc(r.account)}" data-state="${r.alert ? "alert" : "ok"}"><td>${esc(r.account)}</td><td>` +
     (r.alert ? '<span class="pill warn">spend before it lapses</span>' : '<span class="pill ok">on track</span>') +
-    (r.reading_age_days === undefined ? "" : ` <span class="pill">reading ${esc(r.reading_age_days)}d old</span>`) + `</td></tr>`;
+    (r.reading_age_days === undefined ? "" : ` <span class="pill">reading ${esc(r.reading_age_days)}d old</span>`) +
+    `</td><td class="n">${esc(dollars(r.remaining_usd))}</td>` +
+    `<td>${esc(r.expires_on)} (${esc(r.days_left)}d)</td><td class="n">${esc(dollars(r.burn_usd_per_day))}/d</td>` +
+    `<td class="n">${esc(dollars(r.projected_unused_usd))}</td></tr>`;
 
 function renderCredit(credit) {
   if (!credit) return "";
@@ -125,7 +126,7 @@ function renderCredit(credit) {
     return `<section class="card" data-credit-card><h2>API credit</h2><p class="sub">unknown (${esc(credit.reason)})</p></section>`;
   if (!credit.accounts.length) return "";
   return `<section class="card" data-credit-card><h2>API credit</h2><div class="tw"><table class="tbl" aria-label="API credit by account">` +
-    `<thead><tr><th>Account</th><th class="n">left</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th><th>state</th></tr></thead>` +
+    `<thead><tr><th>Account</th><th>state</th><th class="n">left</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th></tr></thead>` +
     `<tbody>${credit.accounts.map(creditRow).join("")}</tbody></table></div></section>`;
 }
 

@@ -37,7 +37,7 @@ test("cost route: an account expiring in 9 days with 40 percent unspent is an al
   const base = boot({ A: "0", C: "80.00" });
   const model = await (await fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } })).json();
   const html = renderCost(model, { open: [] });
-  expect(html).toMatch(/data-credit="C" data-state="alert"/);
+  expect(html).toMatch(/data-credit="C" data-state="alert"><td>C<\/td><td><span class="pill warn">/);
   expect(html).toMatch(/data-credit="A" data-state="ok"/);
   expect(html.match(/spend before it lapses/g)).toHaveLength(1);
 });
