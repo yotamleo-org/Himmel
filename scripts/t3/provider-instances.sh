@@ -260,15 +260,17 @@ done
 AGY_PURPOSES='{}'
 [ -z "$AGY_LIST" ] || AGY_PURPOSES="$(purposes "$AGY_SCRIPT" bash "$AGY_SCRIPT" --purposes)" || exit 2
 read_working() {
-    local dir
+    local dir answer
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     UNREAD=""
-    if ! BUSY="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
-        || ! printf '%s' "$BUSY" | jq -e '(.working | type == "number") and (.unnamed | type == "number") and (.instances | type == "object")
+    BUSY='{}'
+    if answer="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
+        && printf '%s' "$answer" | jq -e '(.working | type == "number") and (.unnamed | type == "number") and (.instances | type == "object")
             and (.working == 0 or .unnamed > 0 or ([.instances[] | select(. > 0)] | length) > 0)' >/dev/null 2>&1; then
-        UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
-        BUSY='{}'
+        BUSY="$answer"
+        return 0
     fi
+    UNREAD="$(printf '%s' "${answer:-no answer}" | tr '\n' ' ')"
 }
 codex_home_busy() {
     local homes h
@@ -302,7 +304,7 @@ for p in $CODEX_LIST; do
     codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
-    codex_home=""; codex_refreshed=0
+    codex_home=""; codex_refreshed=0; why=""
     if [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
         codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/inst.err" | jq -er '.homePath | strings')" \
             || { cat "$WORK/inst.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
@@ -312,7 +314,7 @@ for p in $CODEX_LIST; do
         && [ "$CLOSE" = 0 ] && codex_home_busy "$p" "$codex_home"; then
         why="a session of it works"
         [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
-        echo "provider-instances: codex_$p: the home refresh waits, because $why" >&2
+        echo "provider-instances: codex_$p: the home refresh waits, because $why. The next full update tries again" >&2
     elif [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
         bash "$CODEX_SCRIPT" --apply --profile "$p" >&2 || echo "provider-instances: codex_$p: the refresh failed" >&2
         codex_refreshed=1
@@ -328,6 +330,7 @@ for p in $CODEX_LIST; do
         ! named "codex_$p" || cat "$WORK/codex.err" >&2
         if [ "$codex_refreshed" = 1 ]; then
             echo "provider-instances: codex_$p: home is still stale after refresh ($codex_first)" >&2
+        elif [ -n "$why" ]; then :
         elif [ "$codex_have" = true ] || [ -n "$codex_home" ]; then
             echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
         else

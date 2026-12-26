@@ -426,7 +426,7 @@ codex_say_unseen() {
 }
 
 codex_waits() {
-    echo "    waiting: the Codex setup is left as it is, because $CODEX_WAIT. The next update tries again."
+    echo "    waiting: the Codex setup is left as it is, because $CODEX_WAIT. The next full update tries again. To apply it now all the same: bash scripts/codex/install-himmel-codex.sh"
     STATUS_codex_setup="waiting"; DETAIL_codex_setup="$CODEX_WAIT"
 }
 

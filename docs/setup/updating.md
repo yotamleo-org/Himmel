@@ -863,7 +863,9 @@ refuses every shell command until it is given. While a Codex session works, or
 when that cannot be told, the installer does not run and the `codex_setup` row
 reads `waiting`. A Codex session started outside T3 is not seen, and the step
 says so whenever it runs the installer. Nor is a session seen that starts after
-the step has asked and before the installer is done.
+the step has asked and before the installer is done. The pull itself does not
+wait: when it changes `.codex/hooks.json`, Codex may ask for the approval in a
+session that works in the checkout.
 
 `--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
 preview, under the same names, for example `--skip hermes,env_migration`. The
