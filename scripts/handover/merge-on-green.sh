@@ -76,8 +76,8 @@
 #                      A chief worker MUST pass it, so the merge command itself names
 #                      the review it relies on; it must be the file for THIS PR at
 #                      the certified head (else exit 17), and the verified evidence
-#                      (file, pr, head, trust id) is printed. The himmel clone needs
-#                      it from every caller; elsewhere any other caller may pass it.
+#                      (file, pr, head, trust id) is printed. Any other caller must
+#                      pass it for a himmel change and may for another; it is checked the same way.
 #   --worker-doc PATH     the worker's brief doc (else $HIMMEL_WORKER_SESSION_DOC); its
 #                      `> **Completes ticket:** yes|no` line above `## Results`
 #                      (any no wins; lines below Results are ignored) binds the merge:
@@ -168,8 +168,8 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in four cases: (1) HIMMEL_CONSOLE_LEG
-#       is truthy, or the target is (or may be) the himmel clone, and the chief's GO file for this PR at the certified head is
+#   17  policy-refused by the chief-GO gate, in five cases: (1) HIMMEL_CONSOLE_LEG
+#       is truthy and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
 #       passed --go and it fails the same checks; (2b) the GO is valid but a judge NO-GO for the PR at or after the
@@ -182,7 +182,7 @@
 #       another github.com repo) — checked after check-ci, before any merge
 #       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
 #       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
-#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later). Before
+#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later); (5) a himmel change without --go, whoever runs this. Before
 #       this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
@@ -1053,7 +1053,13 @@ if [ "$target_himmel" -eq 1 ] || [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_F
 else
     is_worker=0
 fi
-if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ] || [ "$target_himmel" -eq 1 ]; then
+if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && [ "$target_himmel" -eq 1 ]; then
+    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $pr_num $sha, then merge-on-green.sh $pr_num --go <GO file>." >&2
+    echo "merge-on-green: every caller needs a GO here: $target_why." >&2
+    audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
+fi
+if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -1100,7 +1106,7 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ] || [ "$target_himmel" -eq 1 ]; th
         if [ -n "$GO_FLAG" ]; then
             echo "merge-on-green: --go $GO_FLAG is not the GO for PR #$pr_num at $sha — pass --go $go_file" >&2
         else
-            echo "merge-on-green: $([ "$is_worker" -eq 1 ] && printf "a chief worker's merge" || printf 'a merge into the himmel clone') needs --go $go_file (the GO file for PR #$pr_num at $sha); add it so the merge command names the review it relies on" >&2
+            echo "merge-on-green: a chief worker's merge needs --go $go_file (the GO file for PR #$pr_num at $sha); add it so the merge command names the review it relies on" >&2
         fi
         audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
         exit 17

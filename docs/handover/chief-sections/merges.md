@@ -38,7 +38,7 @@ runs `merge-on-green.sh`. On that READY run, from
 the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
 judge or trust review the PR needs, then
 `bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
-`bash scripts/handover/merge-on-green.sh <pr> [--jira-transition] --worker-doc <worker doc> --go <GO file>`.
+`bash scripts/handover/merge-on-green.sh <pr> --go <GO file> [--jira-transition] --worker-doc <worker doc>`.
 `ready-check.sh` and `go.sh` read the himmel anchor (`HIMMEL_REPO`, else the
 primary checkout of the script's own tree), never the caller's cwd, so from any
 other directory (the luna bucket, `/tmp`) run them with `bash` before the absolute path
@@ -76,7 +76,7 @@ A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it
 `chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (bus #<n>)`
 after a `SENT`; otherwise it prints the worker message without a token: send it with
 the token. Re-running `go.sh` sends again. A chief worker's
-`merge-on-green.sh` exits 17 without `--go`, or with the file of another PR or
+`merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
 head, and prints the verified GO evidence, so the merge command shows the
 review it relies on (a merge with no visible review was denied as
 Merge Without Review, intermittently). A `--go` merge that resolves no open PR

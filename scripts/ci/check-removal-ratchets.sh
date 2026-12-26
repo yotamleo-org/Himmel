@@ -36,6 +36,10 @@ fi
 bad=0
 flag() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
 
+names="$(printf '%s\n' "$tracked" | LC_ALL=C grep -E "^$HELPERS|(^|/)test-no-[^/]*\.sh\$")" || [ $? -eq 1 ] || {
+  echo "check-removal-ratchets: cannot filter the file list in $root" >&2; exit 2
+}
+
 helpers=""
 while IFS= read -r p; do
   [ -n "$p" ] || continue
@@ -52,12 +56,12 @@ while IFS= read -r p; do
     test-no-*.sh) flag "removal ratchet named as a suite (test-no-*.sh): $p; move it to $HELPERS under another name, or delete it" ;;
   esac
 done <<EOF
-$tracked
+$names
 EOF
 
 tiers="$root/scripts/ci/suite-tiers.tsv"
 if [ -r "$tiers" ]; then
-  while IFS="$(printf '\t')" read -r p t _; do
+  while IFS=$'\t' read -r p t _; do
     case "$p" in
       "$HELPERS"*) flag "one-shot helper has a suite-tiers row (tier $t): $p" ;;
     esac
@@ -73,15 +77,40 @@ has() {
 }
 
 wired="$(printf '%s\n' "$tracked" | grep -E '^(\.pre-commit-config\.yaml|\.github/workflows/[^/]+\.ya?ml)$')"
+wired_paths=()
+while IFS= read -r w; do
+  [ -z "$w" ] || wired_paths+=("$root/$w")
+done <<EOF
+$wired
+EOF
+helper_paths=()
+while IFS= read -r p; do
+  [ -z "$p" ] || helper_paths+=("$root/$p")
+done <<EOF
+$helpers
+EOF
+
+nl='
+'
+listed() { case "$nl$1$nl" in *"$nl$2$nl"*) return 0 ;; esac; return 1; }
+scanned="" scan_rc=0
+if [ "${#helper_paths[@]}" -gt 0 ]; then
+  scanned="$(grep -lx -- '# selector: tree-scan' "${helper_paths[@]}" 2>/dev/null)"; scan_rc=$? # swallow-ok: rc above 1 asks has() per file, which reports
+fi
+
 while IFS= read -r p; do
   [ -n "$p" ] || continue
   b="${p##*/}"
-  if has x '# selector: tree-scan' "$root/$p"; then
+  if { [ "$scan_rc" -le 1 ] && listed "$scanned" "$root/$p"; } ||
+     { [ "$scan_rc" -gt 1 ] && has x '# selector: tree-scan' "$root/$p"; }; then
     flag "one-shot helper carries '# selector: tree-scan': $p"
   fi
+  [ "${#wired_paths[@]}" -gt 0 ] || continue
+  hits="$(grep -lF -- "$b" "${wired_paths[@]}" 2>/dev/null)"; hit_rc=$? # swallow-ok: rc above 1 asks has() per file, which reports
   while IFS= read -r w; do
     [ -n "$w" ] || continue
-    if has F "$b" "$root/$w"; then
+    if { [ "$hit_rc" -le 1 ] && listed "$hits" "$root/$w"; } ||
+       { [ "$hit_rc" -gt 1 ] && has F "$b" "$root/$w"; }; then
       flag "one-shot helper wired in $w: $p"
     fi
   done <<EOF

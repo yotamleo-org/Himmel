@@ -3316,7 +3316,7 @@ r0_relay() {
         r0_attempted=1
         heartbeat sampling
         h0="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
-        out="$(printf '%s\n' "$line" | timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        out="$(printf '%s\n' "$line" | _CHIEF_RELAY_UNTIL=$(($(date +%s) + 240)) timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         h1="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
         r0_log_attempt "$label" "$marker" "$event_line" "$h0" "$h1" "$rc"
         out="$(printf '%s\n' "$out" | r0_scrub)"
@@ -3474,7 +3474,7 @@ ready_wake() {
         aq=""
         [ ! -s "$ready_hint_file" ] || aq="$(awk -v k="$pr $head" '$1 " " $2 == k { c = $3 } END { print c }' "$ready_hint_file")"
         heartbeat sampling
-        rc_out="$(cd "$GATE_DIR" && timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        rc_out="$(cd "$GATE_DIR" && READY_CHECK_DEADLINE="$rcd" timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         word="$(checks_word "$rc" "$rc_out")"
         if [ "$word" = pause ]; then return 1; fi
         outf="$inbox.wait.ready-$pr"

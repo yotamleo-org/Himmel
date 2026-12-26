@@ -72,22 +72,21 @@ SHIM
     : > "$a/ig.calls"; : > "$a/ls.log"
     $g -C "$a" add -A && $g -C "$a" commit -qm "interaction fixture" && $g -C "$a" push -q origin HEAD:refs/heads/main || return 1
     MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
-    [ "${IC_SOLO:-0}" = 1 ] || ic_go "$MOG_SETUP_SHA" || return 1
     IC_SNAP="$($g -C "$a" for-each-ref | cksum)$($g -C "$a" count-objects -v | cksum)"
     printf '%s\n' "$IC_SNAP" > "$a/snap.before"
+    [ "${IC_GO:-1}" = 1 ] || return 0
+    mkdir -p "$HANDOVER_DIR/.locks/go" && printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$MOG_SETUP_SHA" \
+        "$(bash -c '. "$1"; go_key_ensure && go_mac 77 "$2" owner/repo "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_SETUP_SHA")" > "$HANDOVER_DIR/.locks/go/77.$MOG_SETUP_SHA"
 }
-ic_go() {
-    local mac
-    mac=$(bash -c '. "$1"; go_mac 77 "$2" "$3" "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$1" "${STUB_NWO:-owner/repo}") || return 1
-    mkdir -p "$HANDOVER_DIR/.locks/go" && printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$1" "$mac" > "$HANDOVER_DIR/.locks/go/77.$1"
-}
+ic_go() { "$@" --go "$HANDOVER_DIR/.locks/go/77.$MOG_SETUP_SHA"; }
 ic_run() {
+    local wrap=ic_go
+    [ "${IC_GO:-1}" = 1 ] || wrap=""
     rm -rf "$HANDOVER_DIR/.locks"
-    [ "${IC_SOLO:-0}" = 1 ] || set -- "$@" --go "$HANDOVER_DIR/.locks/go/77.@SHA@"
-    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=ic_setup STUB_PR_TITLE="$IC_TITLE" run_mog "$@"
+    MOG_WRAP=$wrap MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=ic_setup STUB_PR_TITLE="$IC_TITLE" run_mog "$@"
 }
-mkdir -p "$HOME/.config/himmel"
-[ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+IC_OTHER="$MOG_SUITE_TMP/other-repo"
+git init -q "$IC_OTHER" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
 
 eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got '$2', want '$3')"; fi; }
 gl_checks() { if [ -f "$IC_GL" ]; then cut -f5 "$IC_GL" | tr '\n' ' ' | sed 's/ $//'; fi; }
@@ -128,7 +127,7 @@ if [ -n "$a_i" ] && [ -n "$a_m" ] && [ "$a_i" -lt "$a_m" ]; then pass; else fail
 eq "MG3: helper called once" "$(ig_calls)" 1
 eq "MG3: one merge call" "$(merge_count)" 1
 
-STUB_NWO=other/repo ic_run 0 "MG4: adapter-repo PR skips the gate"
+IC_GO=0 MOG_CWD="$IC_OTHER" STUB_NWO=other/repo ic_run 0 "MG4: adapter-repo PR skips the gate"
 assert_audit_lacks "MG4: no INTERACTION audit" "INTERACTION"
 eq "MG4: one skip line" "$(gl_checks)" early
 eq "MG4: skip result" "$(gl_f early 10)" skip
@@ -144,7 +143,7 @@ for ph in shadow enforce; do
     assert_audit_has "MG5: gate missing ($ph) audited" "REFUSED reason=interaction:gate-unavailable phase=early"
     asrt_no_merge "MG5: gate missing ($ph)"
 done
-IC_SOLO=1 ic_run 0 "MG5: solo adopted control behaves as on base"
+IC_GO=0 IC_SOLO=1 ic_run 0 "MG5: solo adopted control behaves as on base"
 assert_audit_has "MG5: solo MERGING audit" "mode=solo"
 assert_audit_lacks "MG5: solo has no INTERACTION audit" "INTERACTION"
 eq "MG5: solo writes no gate log" "$(gl_checks)" ""

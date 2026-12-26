@@ -5,6 +5,7 @@ import { openReader, resolveRoot } from "../state/db.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
+export type DbRow = { id: string; type: string; state: string; owner: string | null; changed: string; body: Record<string, unknown> };
 export type DbFacts = {
   enabled: boolean; lastIngest: string | null;
   tickets: { key: string; state: string; malformed: boolean }[];
@@ -12,6 +13,7 @@ export type DbFacts = {
   queue: { repo: string; pr: number; state: "intent" | "in_flight" | "unknown" }[];
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
+  rows: DbRow[];
 };
 
 export function factsOf(db: Db): DbFacts {
@@ -27,6 +29,8 @@ export function factsOf(db: Db): DbFacts {
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
+      rows: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length
+        ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list') AND state <> 'done' ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };
   } finally {
