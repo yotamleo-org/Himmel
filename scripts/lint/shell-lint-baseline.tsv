@@ -15,7 +15,7 @@ marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-done	errexit
 marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-start	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/review-package	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-repo	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
-marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-workspace	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
+marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-workspace	errexit	1	vendored from obra/superpowers with one recorded deviation (VENDORED.md); run, never sourced
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-brief	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1

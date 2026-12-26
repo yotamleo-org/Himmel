@@ -1004,7 +1004,7 @@ function flush(    i, v) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
-FNR == 1 { flush(); cur = FILENAME + 0; N = 0; split("", V) }
+FNR == 1 { flush(); cur = (FILENAME "") + 0; N = 0; split("", V) }
 { t = strip($0); L[++N] = t }
 t ~ re {
     v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
@@ -1134,7 +1134,7 @@ FILENAME == ARGV[2] {
     } else { bad = 1; exit 1 }
     next
 }
-FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
+FNR == 1 { decide(); cur = (FILENAME "") + 0; N = 0 }
 cur in hit { L[++N] = $0 }
 END { if (bad) exit 1; decide() }
 EOF
@@ -1154,7 +1154,7 @@ read_blobs() {
     rm -rf "$dir"
     mkdir "$dir" || io_fail "creating the scratch tree of files to read"
     git cat-file --batch < "$dir.req" > "$dir.batch" || io_fail "reading files at ${head_sha}"
-    LC_ALL=C awk -v dir="$dir" -v want="$n" '
+    LC_ALL=C tr '\0' '\001' < "$dir.batch" | LC_ALL=C awk -v dir="$dir" -v want="$n" '
         !left {
             if ($0 !~ /^[0-9a-f]+ blob [0-9]+$/) { bad = 1; exit 1 }
             split($0, h, " "); left = h[3] + 1; file = dir "/" (++got)
@@ -1168,7 +1168,7 @@ read_blobs() {
             else { printf "%s", $0 > file; close(file) }
         }
         END { if (bad || left || got != want) exit 1 }
-    ' "$dir.batch" || io_fail "splitting the files read at ${head_sha}"
+    ' || io_fail "splitting the files read at ${head_sha}"
 }
 asg_keeps_edges() {
     local grc=0
