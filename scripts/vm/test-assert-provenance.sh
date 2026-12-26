@@ -47,7 +47,7 @@ export FAKE_CRON="$WORK/cron"
 sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 inv() {
     local l="$1" t="$2" p="$3" c="${4-x}"
-    printf '%s\t644\t1\t%s\t\n' "$t" "$p" >>"$INV/inv-$l/home.meta"
+    printf '%s\t644\t1\t%s\t%s\n' "$t" "$p" "${5:-}" >>"$INV/inv-$l/home.meta"
     [ "$t" != f ] || printf '%s  %s\n' "$(sha "$c")" "$p" >>"$INV/inv-$l/home.sha"
 }
 drop() {
@@ -348,7 +348,7 @@ QF="$H/.himmel/qmd-fork" QG="$H/.bun/install/global/node_modules/@tobilu/qmd"
 fresh
 inv B d "$QF"; inv C d "$QF"
 run_assert core 1 1
-has "--with-qmd, --purge-state: a leftover qmd-fork FAILs as residue" 'CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
+has "--with-qmd, --purge-state: a leftover qmd-fork with no uninstall log FAILs as residue" 'CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
 
 fresh
 inv B d "$QF"
@@ -367,7 +367,33 @@ hasnt "--with-qmd, plain uninstall: the bun global symlink is not flagged" 'CHEC
 fresh
 inv B l "$QG"; inv C l "$QG"
 run_assert core 1 1
-has "--with-qmd, --purge-state: a leftover bun global symlink FAILs" 'CHECK residue too-little FAIL left:~/\.bun/install/global '
+has "--with-qmd, --purge-state: a leftover bun global symlink with no uninstall log FAILs" 'CHECK residue too-little FAIL left:~/\.bun/install/global '
+
+LEFT_FORK='CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
+LEFT_LINK='CHECK residue too-little FAIL left:~/\.bun/install/global '
+NAMED_FORK="  kept: $QF (not confirmed). To remove the search tool yourself, delete this folder."
+NAMED_LINK="  kept: $QG (the qmd global symlink into the checkout, which was not removed)"
+kept_world() {
+    fresh
+    both "B C" d "$QF"; both "B C" f "$QF/dist/cli/qmd.js"; both "B C" l "$QG" x "$1"
+    shift
+    printf '%s\n' "$@" >"$LB/uninstall.log"
+    run_assert core 1 1
+}
+for target in "$QF" "$QF/"; do
+    kept_world "$target" "$NAMED_FORK" "$NAMED_LINK"
+    has "--with-qmd, --purge-state: a named qmd-fork and its named symlink to ${target#"$H/"} pass" 'CHECK residue too-little PASS left '
+done
+kept_world "$QF" "  kept: $QF/.himmel-build-ok (already-absent)" "$NAMED_LINK"
+has "--with-qmd, --purge-state: a kept qmd-fork the uninstall did not name FAILs" "$LEFT_FORK"
+has "--with-qmd, --purge-state: the symlink into a qmd-fork the uninstall did not name FAILs" "$LEFT_LINK"
+kept_world "$QF" "$NAMED_FORK"
+hasnt "--with-qmd, --purge-state: a named qmd-fork passes without its symlink" "$LEFT_FORK"
+has "--with-qmd, --purge-state: a symlink the uninstall did not name FAILs" "$LEFT_LINK"
+for target in "$H/elsewhere" "$QF/../elsewhere" "$QF-other"; do
+    kept_world "$target" "$NAMED_FORK" "$NAMED_LINK"
+    has "--with-qmd, --purge-state: a named symlink that points to ${target#"$H/"} FAILs" "$LEFT_LINK"
+done
 
 fresh
 inv B d "$QF"; inv C d "$QF"
