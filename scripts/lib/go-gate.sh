@@ -1358,9 +1358,22 @@ go_nogo_after() {
     [ -z "$sup" ] || printf '%s' "$sup"
 }
 
+go_clean_main_merge() (
+    local lib m
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$lib/git-clean.sh" || return 1
+    git_env_scrub
+    if ! cd "$1" || ! m=$(bash "$lib/../cr/review-round.sh" clean-merge-forward "$2" "$3" 2>/dev/null) || [ -z "$m" ]; then
+        printf '%s..%s is not a clean merge of main (or origin/main here is older than that merge: git fetch origin), so a judge must rule on %s itself\n' "${2:0:8}" "${3:0:8}" "${3:0:8}"
+        return 1
+    fi
+    printf '%s\n' "$m"
+)
+
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_noop_carry() (
-    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cscope sset sup="" judged name hdr carry_repo expected lib origin dc
+    local chain line why rc root="" rf rl drc real=0 cr=$'\r' cscope sset sup="" judged name hdr carry_repo expected lib origin dc mains=" " cm
     local -a root_files=()
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 2
     # shellcheck source=scripts/lib/git-clean.sh
@@ -1400,6 +1413,12 @@ go_noop_carry() (
                 printf 'the derivative hop %s has mismatched scope or delta evidence\n' "$root"
                 return 2
             fi
+            cm=$(sed -nE 's/^delta-main: ([0-9a-f]{40})$/\1/p' <<< "$hdr")
+            if [ "${#cm}" -ne 40 ]; then
+                printf 'the carry record %s names no main commit: it was written before a carry had to be a clean merge of main, so a judge must rule on %s itself\n' "$name" "${root:0:8}"
+                return 1
+            fi
+            mains="$mains$root=$cm "
         fi
         sset=""
         if [ -n "$cscope" ]; then
@@ -1442,134 +1461,18 @@ go_noop_carry() (
             printf 'the derivative delta from %s to %s classifies %s, not none\n' "$root" "$rf" "$dc"
             return 1
         fi
+        cm=$(go_clean_main_merge "$4" "$root" "$rf") || { printf '%s\n' "$cm"; return 1; }
+        case "$mains" in
+            *" $rf=$cm "*) ;;
+            *) printf 'the carry record at %s names another main commit than the merge holds (%s)\n' "${rf:0:8}" "${cm:0:8}"; return 1 ;;
+        esac
     done <<< "$chain"
     [ -z "$sup" ] || printf '%s' "$sup"
 )
 
-go_cf_manifest() {
-    local LC_ALL=C e name out="" sha
-    for e in "$1"/* "$1"/.[!.]*; do
-        [ -e "$e" ] || [ -L "$e" ] || continue
-        name=${e##*/}
-        if [ -L "$e" ] || [ ! -f "$e" ]; then
-            printf 'non-regular entry %s under the verdicts directory\n' "$name"
-            return 1
-        fi
-        case "$name" in *.md) ;; *) continue ;; esac
-        if ! go_verdict_snapshot "$e" || ! sha=$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256); then
-            printf 'cannot read the verdict %s whole\n' "$name"
-            return 1
-        fi
-        out="$out${name%.md} $sha"$'\n'
-    done
-    printf '%s' "$out" | sort
+go_carry_gate() {
+    go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" || return 1
 }
-
-# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-go_cf_noop_root() (
-    local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
-    local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
-    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj
-    case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
-    if ! scope=$(go_verdict_scope "$anchor" ""); then
-        printf 'cannot resolve the verdict scope\n'
-        return 1
-    fi
-    vdir="$root/$scope/verdicts"
-    qdir="$vdir/$cf_qd"
-    [ -d "$qdir" ] || { printf 'no verdicts directory for %s\n' "$cf_qd"; return 1; }
-    if ! m0=$(go_cf_manifest "$qdir"); then
-        printf '%s\n' "$m0"
-        return 1
-    fi
-    nname="delta-noop-$ghead"
-    nsha=$(printf '%s\n' "$m0" | awk -v n="$nname" '$1 == n { print $2 }')
-    [ -n "$nsha" ] || { printf 'no-op name does not match head: %s holds no %s\n' "$cf_qd" "$nname"; return 1; }
-    if ! go_verdict_snapshot "$qdir/$nname.md" || [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256)" != "$nsha" ]; then
-        printf 'evidence changed during the proof\n'
-        return 1
-    fi
-    snap=$GO_VERDICT_SNAP
-    if ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$nname"; then
-        printf 'the no-op record carries no valid mac\n'
-        return 1
-    fi
-    hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || { printf 'the no-op record header cannot be read\n'; return 1; }
-    rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { printf 'the no-op record verdict line cannot be read\n'; return 1; }
-    cj=$(printf '%s\n' "$hdr" | sed -nE 's/^delta-judged: ([0-9a-f]{40})$/\1/p')
-    if [ "$(sed -n '/^delta:/p' <<< "$hdr")" != 'delta: no-op' ] || [ -z "$cj" ] || [ "$cj" = "$ghead" ] \
-        || [ "$(sed -n '/^delta-class:/p' <<< "$hdr")" != 'delta-class: none' ] || [ "$(sed -n '/^pr:/p' <<< "$hdr")" != "pr: $pr" ] \
-        || grep -qE '^(branch|repo): ' <<< "$hdr"; then
-        printf 'non-canonical no-op: the record is not the writer'"'"'s canonical no-op schema\n'
-        return 1
-    fi
-    case "$rl" in '**GO** for head `'"$ghead"'`'|'**GO** for head `'"$ghead"'`.') ;; *) printf 'the no-op record is not GO for %s\n' "${ghead:0:8}"; return 1 ;; esac
-    if ! pol=$(go_trust_policy "$checkout"); then
-        printf '%s\n' "$pol"
-        return 1
-    fi
-    trap 'rm -f "$pol"' EXIT
-    if ! chain=$(go_noop_chain "$vdir" "$cf_qd" "$ghead"); then
-        printf '%s\n' "$chain"
-        return 1
-    fi
-    rhead=$(printf '%s\n' "$chain" | tail -n 1)
-    rhead=${rhead%% *}
-    while read -r cname csha; do
-        [ -n "$cname" ] && [ "$cname" != "$nname" ] || continue
-        go_verdict_snapshot "$qdir/$cname.md" || { printf 'evidence changed during the proof\n'; return 1; }
-        snap=$GO_VERDICT_SNAP
-        [ "$(printf '%s' "$snap" | go_record_sha256)" = "$csha" ] || { printf 'evidence changed during the proof\n'; return 1; }
-        rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || continue
-        case "$rl" in '**GO** for head `'"$rhead"'`'|'**GO** for head `'"$rhead"'`.') ;; *) continue ;; esac
-        grep -qE '^delta: no-op[[:space:]]*$' <<< "$snap" && continue
-        cand=$((cand + 1))
-        hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || hdr=""
-        sess=$(printf '%s' "$snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
-        route=$(go_verdict_route_id "$snap") || route=none
-        cbr=$(printf '%s\n' "$hdr" | sed -n 's/^branch: //p' | head -n 1)
-        cpr=$(printf '%s\n' "$hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
-        why=""
-        if grep -qE '^(delta-(scope|from)|bound-from): ' <<< "$snap"; then why='root is not a T3 writer record (a scope or bound record)'
-        elif [ "${sess#t3:}" = "$sess" ]; then why='root is not a T3 writer'
-        elif [ "$route" = none ]; then why='root carries no route id (none)'
-        elif [ -z "$cbr" ] || [ "$cbr" != "$cf_br" ]; then why='root is on another branch'
-        elif [ "$cpr" != "$pr" ]; then why='root names another PR'
-        elif ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$cname"; then why='root carries no valid mac'
-        else
-            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout"); then
-                why=""
-            else
-                why="root fails the cross-family check: ${why:-the route verifier refused without a reason}"
-            fi
-        fi
-        if [ -z "$why" ]; then
-            passes=$((passes + 1)); pname=$cname; psha=$csha
-        else
-            reasons="$reasons$why"$'\n'
-        fi
-    done <<< "$m0"
-    if [ "$passes" -gt 1 ]; then
-        printf 'ambiguous root: %s real GO records of %s at %s pass\n' "$passes" "$cf_qd" "${rhead:0:8}"
-        return 1
-    fi
-    if [ "$passes" -ne 1 ]; then
-        [ "$cand" -gt 0 ] || reasons="no real GO of $cf_qd at the chain root ${rhead:0:8}"$'\n'
-        printf '%s' "$reasons"
-        return 1
-    fi
-    crc=0
-    cout=$(go_noop_carry "$vdir" "$cf_qd" "$pr" "$checkout" "$ghead" "$root" "$anchor" "" "$pol") || crc=$?
-    if ! m1=$(go_cf_manifest "$qdir") || [ "$m1" != "$m0" ]; then
-        printf 'evidence changed during the proof\n'
-        return 1
-    fi
-    if [ "$crc" -ne 0 ]; then
-        printf '%s\n' "$cout"
-        return 1
-    fi
-    printf '%s %s %s %s %s %s\n' "$cf_qd" "$nsha" "$pname" "$psha" "$rhead" "$(printf '%s\n' "$m0" | go_record_sha256)"
-)
 
 go_stop_file() {
     local dir="${HOME:-}" n part

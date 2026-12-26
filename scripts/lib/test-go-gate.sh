@@ -682,7 +682,11 @@ lg -C "$NG" commit -q -m p; P12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" update-ref refs/remotes/origin/main "$P12"
 : > "$NG/.git/cr-critic-scores.jsonl"
 lg -C "$NG" commit -q --allow-empty -m a; A12=$(lg -C "$NG" rev-parse HEAD)
-lg -C "$NG" commit -q --allow-empty -m b; B12=$(lg -C "$NG" rev-parse HEAD)
+lg -C "$NG" checkout -q -b m12 "$P12"
+printf 'm\n' > "$NG/main.txt"; lg -C "$NG" add main.txt; lg -C "$NG" commit -q -m m; M12=$(lg -C "$NG" rev-parse HEAD)
+lg -C "$NG" update-ref refs/remotes/origin/main "$M12"
+lg -C "$NG" checkout -q -
+lg -C "$NG" merge -q --no-ff --no-edit m12; B12=$(lg -C "$NG" rev-parse HEAD)
 lg -C "$NG" checkout -q -b s12 "$P12"
 lg -C "$NG" commit -q --allow-empty -m s; S12=$(lg -C "$NG" rev-parse HEAD)
 DEAD12=dead00000000000000000000000000000000beef
@@ -970,7 +974,7 @@ cut12 nocutoff "$A12" "$T1" "" "$A12" 1
 
 SC12=$(USER_SLUG=u gg12 go_verdict_scope "$NG"); SC12=${SC12#0|}
 R12="$ROOT/r12"; NC12="$R12/$SC12/verdicts"
-rec12h "$NC12" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'delta-class:\ none "no-op"
+rec12h "$NC12" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'"delta-class: none"$'\n'"delta-main: $M12" "no-op"
 sign12 "$NC12" J "delta-noop-$B12" "$SC12"
 got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$NC12" J 93 "$NG" "$B12" "$R12" "$NG")
 [ "${got%%|*}" = 1 ] || fail "12 carry: a chain whose root holds no real GO is rc 1: $got"
@@ -986,7 +990,7 @@ carry12() {
     rec12h "$v" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$v" K judge "$SC12"
     ks=$(sha12 "$v/K/judge.md")
     rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-5"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
-    rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'delta-class:\ none "no-op"
+    rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'"delta-class: none"$'\n'"delta-main: $M12" "no-op"
     sign12 "$v" J "delta-noop-$B12" "$SC12"
 }
 carry12 "$ROOT/cy12" "supersedes: K/judge:@KSHA@"
@@ -1206,9 +1210,11 @@ A="$T/fx"
 g() { git -C "$A" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 g init -q
 printf '^scripts/ci/\n' > "$A/scripts/ci/ci-trust-paths.txt"; g add -A; g commit -qm base
-g update-ref refs/remotes/origin/main HEAD
 c() { printf '%s\n' "$1" >> "$A/docs/$1.md"; g add -A; g commit -qm "$1"; g rev-parse HEAD; }
-J=$(c j); X=$(c x); Z=$(c z); Y=$(c y); W=$(c w)
+mg() { g merge -q --no-ff -m merge-main "$1" && g rev-parse HEAD; }
+g checkout -q -b mainline; M1=$(c m1); M2=$(c m2); M3=$(c m3); M4=$(c m4); g checkout -q -; mkdir -p "$A/docs"
+g update-ref refs/remotes/origin/main "$M4"
+J=$(c j); X=$(mg "$M1"); Z=$(mg "$M2"); Y=$(mg "$M3"); W=$(mg "$M4")
 g checkout -q -b side "$J"; O=$(c o)
 : > "$A/.git/cr-critic-scores.jsonl"
 MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
@@ -1226,7 +1232,11 @@ v() {
     # read-sink-ok: this helper just wrote the verdict under the test root
     [ "${5:-}" = nosign ] || printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "${8:-judge-$1}" < "$f")" >> "$f"
 }
-noop() { v "$1" GO "$3" "" "" 77 $'delta: no-op\ndelta-judged: '"$2"$'\ndelta-class: none' "delta-noop-$3"; }
+noop() {
+    local d=$'delta: no-op\ndelta-judged: '"$2"$'\ndelta-class: none'
+    if g rev-parse -q --verify "$3^2" >/dev/null; then d+=$'\ndelta-main: '"$(g rev-parse "$3^2")"; fi
+    v "$1" GO "$3" "" "" 77 "$d" "delta-noop-$3"
+}
 row() {
     local n="$1" w="$2" t="$3" o r=0; shift 3
     o=$("$@" 2>&1) || r=$?
@@ -1799,61 +1809,6 @@ out=$(gsnap go_check_verdict_route "$VNAT" "$REAL" "$HF" dah-nat cross-family "$
 d_no "DA11b: the cross-family standard verdict stays refused" "$rc" "$out"
 out=$(gsnap go_check_verdict_route "$VNAT" "$REAL" "$HF" dah-nat "" "$CHK"); rc=$?
 d_ok "DA12: the same anchor in plain mode admits the standard verdict" "$rc" "$out | anchor: $(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK") | native: $(gsnap go_check_verdict_route "$(vpath daqn anchor)" "$REAL" "$J" daqn "" "$CHK")"
-
-lg -C "$CHK" checkout -q -b da-nc "$BASE"; R0=$(dcommit app.sh r0); NF1=$(dcommit notes2.txt a); NF2=$(dcommit notes2.txt b); lg -C "$CHK" checkout -q feat/da
-newrid; ask_row "$RID" deep first trust "$R0"; RJ2=$RID
-t3v nq1 GO "$R0" "$RJ2" claudeAgent claude-opus-5-5 high claude-t3 root || dfail "fixture: nc root"
-NEV="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" p)/ev-$NF1.md"; printf 'no-op over %s\n' "$R0" > "$NEV"
-(cd "$CHK" && bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" nq1 GO "$NF1" --pr "$PRN" --delta-noop "$R0" --evidence-file "$NEV" --model claude-opus-5-5 --effort high >/dev/null 2>"$D/noop.err") \
-    || dfail "fixture: no-op $NF1: $(cat "$D/noop.err")"
-NQ1="$HR/$SC/verdicts/nq1"
-resign "$NQ1/delta-noop-$NF1.md" nq1 "delta-noop-$NF2" "s/for head \`$NF1\`/for head \`$NF2\`/;s/^delta-judged: .*/delta-judged: $NF1/"
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-out=$(gg go_cf_noop_root "$HR" nq1 "$PRN" "$BR" "$CHK" "$NF2" "$REAL"); rc=$?
-d_ok "NC3: a valid chain prints the six-field line" "$rc" "$out"
-read -ra nc3_f <<< "$out"; set -- "${nc3_f[@]}"
-[ "$#" -eq 6 ] || dfail "NC3: not six fields: $out"
-[ "${1:-}" = nq1 ] && [ "${2:-}" = "$(sha "$NQ1/delta-noop-$NF2.md")" ] && [ "${3:-}" = root ] && [ "${4:-}" = "$(sha "$NQ1/root.md")" ] && [ "${5:-}" = "$R0" ] \
-    || dfail "NC3: fields differ from sha256sum of the files: $out"
-out=$(gg go_trust_verdict "$HR" nq1 "$NF2" "$REAL" "$PRN" "" "$CHK"); rc=$?
-d_ok "NC1: the go.sh carry through go_trust_verdict with a checkout and no policy still admits" "$rc" "$out"
-
-ncq() {
-    local f
-    for f in "$NQ1"/*.md; do
-        if [ "${f##*/}" = root.md ]; then resign "$f" "nq-$1" root "${2:-}"; else resign "$f" "nq-$1" "$(basename "${f%.md}")"; fi
-    done
-}
-nc_refuse() {
-    out=$(gg go_cf_noop_root "$HR" "nq-$1" "$PRN" "$BR" "$CHK" "$NF2" "$REAL"); rc=$?
-    d_no "NC2/NC6: $1 refused" "$rc" "$out"; d_has "NC2/NC6: $1 reason" "$out" "$2"
-}
-ncq not-t3 's/^writer-session: t3:.*/writer-session: native-xyz/'; nc_refuse not-t3 "root is not a T3 writer"
-ncq route-none 's/^route_id: .*/route_id: none/'; nc_refuse route-none "no route id"
-ncq other-branch 's/^branch: .*/branch: feat\/other/'; nc_refuse other-branch "root is on another branch"
-ncq same-family 's/^model: .*/model: gemini-4-neon/;s/^provider: .*/provider: antigravity/'; nc_refuse same-family "cross-family"
-ncq amb ''; resign "$NQ1/root.md" nq-amb root2 ''; nc_refuse amb "ambiguous root"
-ncq badmac ''; printf 'tamper\n' >> "$HR/$SC/verdicts/nq-badmac/delta-noop-$NF1.md"; nc_refuse badmac "no valid mac"
-ncq cyc ''; resign "$NQ1/delta-noop-$NF1.md" nq-cyc "delta-noop-$NF1" "s/^delta-judged: .*/delta-judged: $NF2/"; nc_refuse cyc "cycle"
-
-ncq both ''; resign "$NQ1/root.md" nq-both real2 "s/for head \`$R0\`/for head \`$NF2\`/"
-: > "$D/nc-count"
-out=$(cd "$CHK" && NC_COUNT="$D/nc-count" bash -c '. "$1"; . "${1%/*}/handover-path.sh"; eval "$(declare -f go_noop_carry | sed "1s/go_noop_carry/orig_noop_carry/")"
-    go_noop_carry() { printf x >> "$NC_COUNT"; orig_noop_carry "$@"; }
-    go_cf_noop_root "$2" nq-both "$3" "$4" "$5" "$6" "$7" >/dev/null' _ "$GG" "$HR" "$PRN" "$BR" "$CHK" "$NF2" "$REAL" 2>&1)
-[ "$(wc -c < "$D/nc-count" | tr -d ' ')" -ge 1 ] || dfail "NC4: go_noop_carry was not called with a real GO and a no-op at H ($out)"
-
-resign "$NQ1/delta-noop-$NF2.md" daq2 "delta-noop-$HF2" "s/for head \`$NF2\`/for head \`$HF2\`/;s/^delta-judged: .*/delta-judged: $HF/"
-out=$(gg go_cf_noop_root "$HR" daq2 "$PRN" "$BR" "$CHK" "$HF2" "$REAL"); rc=$?
-d_ok "NC5: a no-op rooted at a verified standard-class finding judge GO is admitted" "$rc" "$out"
-
-ncq wrap ''
-out=$(cd "$CHK" && NC_VICTIM="$HR/$SC/verdicts/nq-wrap/root.md" bash -c '. "$1"; . "${1%/*}/handover-path.sh"; eval "$(declare -f go_noop_carry | sed "1s/go_noop_carry/orig_noop_carry/")"
-    go_noop_carry() { printf "\n" >> "$NC_VICTIM"; orig_noop_carry "$@"; }
-    go_cf_noop_root "$2" nq-wrap "$3" "$4" "$5" "$6" "$7"' _ "$GG" "$HR" "$PRN" "$BR" "$CHK" "$NF2" "$REAL" 2>&1); rc=$?
-d_no "NC7: a rewritten record" "$rc" "$out"; d_has "NC7: reason" "$out" "evidence changed during the proof"
-
-ncq sym ''; ln -s "$NQ1/root.md" "$HR/$SC/verdicts/nq-sym/link.md"; nc_refuse sym "non-regular entry"
 
 exit "$DAF"
 ) || FAIL=1

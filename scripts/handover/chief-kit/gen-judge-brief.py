@@ -74,8 +74,8 @@ The delta is classified here. For a spec with pr and head, the generator finds t
 real judge record on another head in the harness bucket's verdicts (no-op and chief-go records
 skipped; latest written-at wins) and runs delta-class.sh --qid <its qid> <that head> <head> in
 the current checkout. A delta after a NO-GO that prints none counts as finding: a NO-GO head
-cannot carry a no-op. With no delta_class key the printed class is used; none is refused with
-the no-op write-verdict.sh line to run instead. A delta_class of finding that the classifier
+cannot carry a no-op. With no delta_class key the printed class is used; a none that only merges main
+cleanly is refused with the no-op write-verdict.sh line to run instead, any other none is dispatched. A delta_class of finding that the classifier
 prints as trust is refused, and so is none against trust or finding. When the records cannot be
 read the spec is used as given (a first judge keeps Opus).
 
@@ -167,7 +167,7 @@ def validate(s, in_process=False):
     dc = s.get('delta_class')
     if dc is not None:
         if dc not in ('trust', 'finding', 'none'):
-            die('delta_class must be trust, finding or none (none only when the delta: no-op write was refused), '
+            die('delta_class must be trust, finding or none, '
                 'got %r' % (dc,))
         if dc == 'finding':
             if not (s.get('pr') and s.get('head')):
@@ -500,6 +500,14 @@ def head_gate(s):
         % (s['pr'], s['head'], ', '.join(found)))
 
 
+def clean_main_merge(judged, head):
+    try:
+        return subprocess.run(['bash', os.path.join(HERE, '..', '..', 'cr', 'review-round.sh'), 'clean-merge-forward', judged, head],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def classify_delta(s):
     if not (str(s.get('pr') or '').isdigit() and re.fullmatch(r'[0-9a-f]{40}', str(s.get('head') or ''))):
         return
@@ -525,8 +533,8 @@ def classify_delta(s):
     print('gen-judge-brief: delta: %s against %s at %s (%s, qid %s)' % (c, s['pr'], judged, word, qid), file=sys.stderr)
     dc = s.get('delta_class')
     if dc is None:
-        if c == 'none':
-            die('delta none: PR %s head %s touches no trust path and no judged finding since the GO at %s, so it needs '
+        if c == 'none' and clean_main_merge(judged, s['head']):
+            die('delta none: PR %s head %s only merges main cleanly since the GO at %s, so it needs '
                 'no judge. Record the no-op instead: bash scripts/handover/chief-kit/write-verdict.sh %s GO %s --pr %s '
                 '--evidence-file <path> --delta-noop %s --model <m> --effort <e> (docs/handover/chief-sections/judge.md). '
                 'Only if that write is refused, set "delta_class": "none" to dispatch an Opus judge.'

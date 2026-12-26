@@ -13,7 +13,17 @@ mkdir -p "$cf_hd/tester/tp-anchor/verdicts" || exit 1
 : > "$tmp/cf-not-a-dir" || exit 1
 reset_stubs
 
-rc_reviewed=1111111111111111111111111111111111111111
+rc_main0=$(git -C "$REPO" rev-parse "$SHA^")
+rc_commit() { git -C "$REPO" commit-tree "$@" </dev/null; }
+rc_blob=$(printf 'main\n' | git -C "$REPO" hash-object -w --stdin)
+rc_main=$(rc_commit -m "chore: main moves on" -p "$rc_main0" "$(printf '100644 blob %s\tmain-side.txt\n' "$rc_blob" | git -C "$REPO" mktree)")
+rc_onto_main() { git -C "$REPO" push -qf origin "$1:refs/heads/main" && git -C "$REPO" update-ref refs/remotes/origin/main "$1"; }
+rc_reviewed="$SHA"
+rc_merge=$(rc_commit -m "Merge main" -p "$rc_reviewed" -p "$rc_main" "$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_main")")
+rc_tests_tree=$(printf '%s\n100755 blob %s\ttest-x.sh\n' "$(git -C "$REPO" ls-tree "$rc_reviewed")" "$rc_blob" | git -C "$REPO" mktree)
+rc_tests=$(rc_commit -m "test: one more row" -p "$rc_reviewed" "$rc_tests_tree")
+rc_onto_main "$rc_main"
+SHA="$rc_merge"
 carry_row() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "$1" "$SHA" "$rc_reviewed"; }
 { printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/"$kp"-100-thing; } > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
@@ -27,6 +37,14 @@ contains "carry-row-unreviewed: check 4 fails" "$out" "[FAIL] 4."
 rc=0; out="$(run)" || rc=$?
 check "carry-row-other-branch: exit 1" "$rc" "1"
 contains "carry-row-other-branch: check 4 fails" "$out" "[FAIL] 4."
+SHA="$rc_tests"
+{ printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/"$kp"-100-thing; } > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "13392 carry-row over a test-only commit: exit 1" "$rc" "1"
+contains "13392 carry-row over a test-only commit: check 4 fails" "$out" "[FAIL] 4."
+contains "13392 ...and names the way on" "$out" "is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
+SHA="$rc_reviewed"
+rc_onto_main "$rc_main0"
 seed_ledger_ok
 
 reset_stubs

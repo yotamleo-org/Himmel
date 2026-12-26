@@ -148,8 +148,6 @@ rn_commit() {
 }
 rn_J=$(rn_commit a.txt append j)
 rn_H1=$(rn_commit a.txt first base1)
-rn_g -C "$rn_repo" checkout -q -b cn-trust "$rn_J"; rn_HT=$(rn_commit trusted/x.txt append t)
-rn_g -C "$rn_repo" checkout -q feat/cn-demo
 rn_led="$rn_repo/.git/cr-critic-scores.jsonl"
 rn_x() {
     ( cd "$rn_repo" && env PATH="$rn_tmp/bin:$PATH" HOME="$rn_tmp/home" HANDOVER_DIR="$rn_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$rn_tmp/disktmp" \
@@ -209,11 +207,6 @@ rn_resign() {
     mac="$(rn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_mac "$2" "$3" "$4"' _ "$rn_own/scripts/lib/go-gate.sh" "$rn_SC" "$2" "$3" < "$rn_tmp/rs.tmp")" || return 1
     { cat "$rn_tmp/rs.tmp"; printf 'mac: %s\n' "$mac"; } > "$dst"
 }
-rn_noop() {
-    local jd; jd="$(rn_x bash "$rn_real/scripts/judge-dir.sh" 77 p)" || return 1
-    printf 'no-op over %s\n' "$3" > "$jd/ev.md"
-    rn_x bash "$rn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 77 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
-}
 rn_check4() {
     local PR=77 SHA="$1" NWO=acme/himmel
     RUN_CWD="$rn_repo" RUN_SCRIPT="$rn_own/scripts/handover/chief-kit/ready-check.sh" READY_CHECK_ANCHOR="$rn_own" RUN_HOME="$rn_tmp/home" \
@@ -229,50 +222,20 @@ rn_row() {
 rn_newrid; rn_ask "$rn_RID" deep first trust "$rn_J"
 rn_t3v rn1 GO "$rn_J" "$rn_RID" root || { echo "FAIL - RC.N fixture: root"; exit 1; }
 rn_nq1="$rn_HR/$rn_SC/verdicts/rn1"
-rn_noop rn1 "$rn_H1" "$rn_J" || { echo "FAIL - RC.N fixture: no-op"; exit 1; }
 rn_nfile="$rn_nq1/delta-noop-$rn_H1.md"
-[ -f "$rn_nfile" ] || { echo "FAIL - RC.N fixture: the no-op record is missing"; exit 1; }
-rn_proof="$(rn_gg go_cf_noop_root "$rn_HR" rn1 77 feat/cn-demo "$rn_repo" "$rn_H1" "$rn_own")" || { echo "FAIL - RC.N fixture: proof"; exit 1; }
-read -r _ rn_p_n rn_p_rn rn_p_rs rn_p_rh _ <<< "$rn_proof"
-rn_good_row="$(rn_row "$rn_H1" "delta-noop-$rn_H1" "$rn_p_n" "$rn_p_rn" "$rn_p_rs" "$rn_p_rh")"
+rn_resign "$rn_nq1/root.md" rn1 "delta-noop-$rn_H1" "s/for head \`$rn_J\`/for head \`$rn_H1\`/;s/^(pr: 77)\$/\\1\\ndelta: no-op\\ndelta-judged: $rn_J\\ndelta-class: none\\ndelta-main: $rn_base/;/^branch: /d" \
+    || { echo "FAIL - RC.N fixture: no-op"; exit 1; }
 
-rn_setled "$rn_good_row"
+rn_setled "$(rn_row "$rn_H1" "delta-noop-$rn_H1" "$(rn_gg go_record_sha256 < "$rn_nfile")" root "$(rn_gg go_record_sha256 < "$rn_nq1/root.md")" "$rn_J")"
 rn_out="$(rn_check4 "$rn_H1")"
-contains "RC.N1 a valid no-op row passes check 4" "$rn_out" "[PASS] 4."
-
-cp "$rn_nfile" "$rn_tmp/noop.orig"
-rn_resign "$rn_nfile" rn1 "delta-noop-$rn_H1" 's/^written-at: .*/written-at: 2026-01-02T00:00:00Z/'
-rn_out="$(rn_check4 "$rn_H1")"
-contains "RC.N2 a no-op record changed after the row was written fails check 4" "$rn_out" "[FAIL] 4."
-contains "RC.N2 names the digest" "$rn_out" "no-op digest differs"
-cp "$rn_tmp/noop.orig" "$rn_nfile"
-
-rn_resign "$rn_nfile" rn1 "delta-noop-$rn_HT" "s/for head \`$rn_H1\`/for head \`$rn_HT\`/"
-rn_ht_digest="$(rn_gg go_record_sha256 < "$rn_nq1/delta-noop-$rn_HT.md")"
-rn_setled "$(rn_row "$rn_HT" "delta-noop-$rn_HT" "$rn_ht_digest" "$rn_p_rn" "$rn_p_rs" "$rn_p_rh")"
-rn_out="$(rn_check4 "$rn_HT")"
-contains "RC.N3 a trust file in root..H fails check 4" "$rn_out" "[FAIL] 4."
-contains "RC.N3 names the carry's trust reason" "$rn_out" "classifies trust"
-
-for rn_tamper in "name:other-root:$rn_p_rs:$rn_p_rh" "digest:$rn_p_rn:$(printf '0%.0s' $(seq 1 64)):$rn_p_rh" "head:$rn_p_rn:$rn_p_rs:$rn_H1"; do
-    IFS=: read -r rn_lbl rn_tn rn_td rn_th <<< "$rn_tamper"
-    rn_setled "$(rn_row "$rn_H1" "delta-noop-$rn_H1" "$rn_p_n" "$rn_tn" "$rn_td" "$rn_th")"
-    rn_out="$(rn_check4 "$rn_H1")"
-    contains "RC.N4 a differing root $rn_lbl fails check 4" "$rn_out" "[FAIL] 4."
-    contains "RC.N4 a differing root $rn_lbl names the binding" "$rn_out" "root binding differs"
-done
+contains "RC.N1 a no-op row stands in for no critic: check 4 fails" "$rn_out" "[FAIL] 4."
 
 rn_setled
 rn_rr_out="$(RN_SHA="$rn_H1" rn_x bash "$rn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 77 --branch feat/cn-demo --head "$rn_H1" --verdict "$rn_nfile" 2>&1)"; rn_rr_rc=$?
-check "RC.N5 the real review-round admits the no-op chain (rc 0: $rn_rr_out)" "$rn_rr_rc" "0"
+check "RC.N5 the real review-round refuses a no-op record (rc 8: $rn_rr_out)" "$rn_rr_rc" "8"
+contains "RC.N5 names the carry record" "$rn_rr_out" "is a carry record, not a review"
 rn_out="$(rn_check4 "$rn_H1")"
-contains "RC.N5 the real ready-check consumes the row review-round wrote" "$rn_out" "[PASS] 4."
-
-rn_newrid; rn_ask "$rn_RID" deep first trust "$rn_H1"
-rn_t3v rn6 NO-GO "$rn_H1" "$rn_RID" veto || { echo "FAIL - RC.N fixture: NO-GO"; exit 1; }
-rn_out="$(rn_check4 "$rn_H1")"
-contains "RC.N6 a NO-GO written after the row fails check 4" "$rn_out" "[FAIL] 4."
-contains "RC.N6 names the NO-GO" "$rn_out" "NO-GO"
+contains "RC.N5 the real ready-check finds no row" "$rn_out" "[FAIL] 4."
 [ "$fails" -eq "$rn_f0" ]
 ) || fails=$((fails + 1))
 
@@ -427,20 +390,31 @@ check "its marker is gone" "$(find "$rs_git/cr-station.readers" -type f | wc -l 
 rs_import p.bundle; check "and the import then succeeds" "$?" "0"
 
 rs_clear
-rs_anc=1111111111111111111111111111111111111111
+rc_main0=$(git -C "$REPO" rev-parse "$SHA^")
+rc_commit() { git -C "$REPO" commit-tree "$@" </dev/null; }
+rc_blob=$(printf 'main\n' | git -C "$REPO" hash-object -w --stdin)
+rc_main=$(rc_commit -m "chore: main moves on" -p "$rc_main0" "$(printf '100644 blob %s\tmain-side.txt\n' "$rc_blob" | git -C "$REPO" mktree)")
+rc_onto_main() { git -C "$REPO" push -qf origin "$1:refs/heads/main" && git -C "$REPO" update-ref refs/remotes/origin/main "$1"; }
+rc_reviewed="$SHA"
+rc_merge=$(rc_commit -m "Merge main" -p "$rc_reviewed" -p "$rc_main" "$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_main")")
+rs_anc="$SHA"
+rc_onto_main "$rc_main"
+SHA="$rc_merge"
 rs_carry() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"%s}\n' "$BR" "$SHA" "$1" "${2:+,\"station_id\":\"$2\"}"; }
 for pair in ":" "overlord:overlord" "overlord:"; do
     { rs_row "$BR" "$rs_anc" codex "${pair#*:}"; rs_carry "$rs_anc" "${pair%:*}"; } > "$LEDGER"
     rc=0; out="$(run)" || rc=$?
-    contains "trivial descendant ($pair) passes and names the local station" "$out" "; stations: overlord (via reviewed ancestor 11111111)"
+    contains "trivial descendant ($pair) passes and names the local station" "$out" "; stations: overlord (via reviewed ancestor ${rs_anc:0:8})"
 done
 { rs_row b "$rs_anc" codex mac-mini; rs_carry "$rs_anc" overlord; } > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 contains "a foreign ancestor review is not counted" "$out" "[FAIL] 4."
-rs_anc2=2222222222222222222222222222222222222222
+rs_anc2="$rs_anc" rs_anc=2222222222222222222222222222222222222222
 { rs_row b "$rs_anc2" codex overlord; rs_carry "$rs_anc" overlord; rs_carry "$rs_anc2" overlord; } > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
-contains "two carries, one reviewed: count 1 and its prefix" "$out" "1 row(s) for $SHA with status=ok; stations: overlord (via reviewed ancestor 22222222)"
+contains "two carries, one reviewed: count 1 and its prefix" "$out" "1 row(s) for $SHA with status=ok; stations: overlord (via reviewed ancestor ${rs_anc2:0:8})"
+SHA="$rs_anc2"
+rc_onto_main "$rc_main0"
 
 rs_clear
 rs_art() {

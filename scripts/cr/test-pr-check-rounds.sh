@@ -255,6 +255,15 @@ write_real_marker() {
         "$marker_sha" "$marker_branch" "$tmp/origin.git" "$marker_base" \
         > "$git_dir/cr-pending/$marker_branch"
 }
+main_commit() {
+    mm_back="$(git -C "$repo" branch --show-current)"
+    git -C "$repo" checkout -q main
+    printf '%s\n' "$2" > "$repo/$1"
+    git -C "$repo" add "$1"
+    git -C "$repo" commit -q -m "main $1"
+    git -C "$repo" push -q origin main
+    git -C "$repo" checkout -q "$mm_back"
+}
 if _rounds_part a; then
 
 install_clear_stub
@@ -1379,34 +1388,6 @@ CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.s
 idem_out3="$(cd "$repo" && bash "$RR" start --branch idem --head "$(git -C "$repo" rev-parse idem)" 2>&1)"
 assert_eq "$idem_out3" "2" "5233 a new head still counts the next round"
 
-three_rounds evid clean
-evid_ledger="$git_dir/cr-critic-scores.jsonl"
-printf 'echo t\n' > "$repo/test-evid.sh"
-git -C "$repo" add test-evid.sh
-git -C "$repo" commit -q -m "evid test-only"
-evid_head="$(git -C "$repo" rev-parse evid)"
-evid_out="$(cd "$repo" && bash "$RR" evidence --branch evid --head "$evid_head" 2>&1)"; evid_rc=$?
-assert_eq "$evid_rc" "0" "5233 evidence records a test-only descendant of a reviewed head ($evid_out)"
-assert_has "$(cat "$evid_ledger")" "\"kind\":\"evidence\",\"ts\":\"" "5233 evidence appends an evidence row"
-assert_has "$(grep '"kind":"evidence"' "$evid_ledger")" "\"head\":\"$evid_head\",\"status\":\"ok\"" "5233 the evidence row is ok at the head"
-assert_has "$(grep '"kind":"evidence"' "$evid_ledger")" "\"branch\":\"evid\",\"head\":\"$evid_head\"" "5233 the evidence row names its branch"
-(cd "$repo" && bash "$RR" evidence --branch evid --head "$evid_head" >/dev/null 2>&1)
-assert_eq "$(grep -c "\"head\":\"$evid_head\",\"status\":\"ok\",\"source\":\"evidence" "$evid_ledger")" "1" "5233 a repeated evidence call adds no second row"
-assert_eq "$(cat "$git_dir/cr-review-rounds/evid.round")" "3" "5233 evidence spends no round"
-printf 'code\n' >> "$repo/evid.txt"
-git -C "$repo" commit -q -am "evid code"
-evid_code_head="$(git -C "$repo" rev-parse evid)"
-(cd "$repo" && bash "$RR" evidence --branch evid --head "$evid_code_head" >/dev/null 2>&1); evid_rc2=$?
-assert_eq "$evid_rc2" "8" "5233 evidence refuses a head that changes code"
-assert_lacks "$(cat "$evid_ledger")" "$evid_code_head\",\"status\":\"ok\",\"source\":\"evidence" "5233 a refused evidence head gets no row"
-
-three_rounds evidc clean
-printf '# looks like a comment\n' >> "$repo/evidc.txt"
-git -C "$repo" commit -q -am "evidc comment line"
-evidc_head="$(git -C "$repo" rev-parse evidc)"
-(cd "$repo" && bash "$RR" evidence --branch evidc --head "$evidc_head" >/dev/null 2>&1); evidc_rc=$?
-assert_eq "$evidc_rc" "8" "5233 evidence refuses a comment-prefixed line in a non-test file"
-assert_lacks "$(cat "$evid_ledger")" "$evidc_head\",\"status\":\"ok\",\"source\":\"evidence" "5233 a comment-line head gets no evidence row"
 three_rounds evide clean
 evide_rev="$(git -C "$repo" rev-parse evide)"
 git -C "$repo" commit -q --allow-empty -m "evide empty"
@@ -1415,9 +1396,6 @@ evide_head="$(git -C "$repo" rev-parse evide)"
 assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial with --tests-only"
 (cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_head" >/dev/null 2>&1); evide_rc=$?
 assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial without --tests-only"
-(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_head" >/dev/null 2>&1); evide_rc=$?
-assert_eq "$evide_rc" "0" "12483 evidence accepts an empty descendant of a reviewed head"
-assert_has "$(cat "$evid_ledger")" "\"branch\":\"evide\",\"head\":\"$evide_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 an empty descendant gets its evidence row"
 (cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
 assert_eq "$evide_rc" "1" "12483 the same sha is still refused with --tests-only"
 (cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
@@ -1427,9 +1405,6 @@ git -C "$repo" commit -q -am "evide code"
 evide_code_head="$(git -C "$repo" rev-parse evide)"
 (cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
 assert_eq "$evide_rc" "1" "12483 an empty child followed by a code change is refused"
-(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
-assert_eq "$evide_rc" "8" "12483 evidence refuses an empty child followed by a code change"
-assert_lacks "$(cat "$evid_ledger")" "$evide_code_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 the code-change head gets no evidence row"
 three_rounds evidm clean
 evidm_rev="$(git -C "$repo" rev-parse evidm)"
 git -C "$repo" checkout -q -b evidm-side main
@@ -1451,46 +1426,17 @@ git -C "$repo" commit -q -m "evids gitlink"
 evids_head="$(git -C "$repo" rev-parse evids)"
 (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.ignoreSubmodules GIT_CONFIG_VALUE_0=all bash "$RR" trivial-descendant --tests-only "$evids_rev" "$evids_head" >/dev/null 2>&1); evids_rc=$?
 assert_eq "$evids_rc" "1" "12483 a gitlink change is not an empty descendant under diff.ignoreSubmodules=all"
-(cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.ignoreSubmodules GIT_CONFIG_VALUE_0=all bash "$RR" evidence --branch evids --head "$evids_head" >/dev/null 2>&1); evids_rc=$?
-assert_eq "$evids_rc" "8" "12483 evidence refuses a gitlink change under diff.ignoreSubmodules=all"
-three_rounds evidh clean
-printf 'echo t\n' > "$repo/test-evidh.sh"
-git -C "$repo" add test-evidh.sh
-git -C "$repo" commit -q -m "evidh test-only"
-evidh_head="$(git -C "$repo" rev-parse evidh)"
-printf 'not-a-sha\n' > "$git_dir/cr-review-rounds/evidh.head"
-(cd "$repo" && bash "$RR" evidence --branch evidh --head "$evidh_head" >/dev/null 2>&1); evidh_rc=$?
-assert_eq "$evidh_rc" "8" "5233 evidence refuses a .head that is not a full hex sha"
-
-git -C "$repo" update-ref refs/heads/reviewed-evidh "$cap_r3_head"
-for sidecar in reviewed-evidh "${cap_r3_head:0:12}"; do
-    printf '%s\n' "$sidecar" > "$git_dir/cr-review-rounds/evidh.head"
-    evidh_rc=0
-    (cd "$repo" && bash "$RR" evidence --branch evidh --head "$evidh_head" >/dev/null 2>&1) || evidh_rc=$?
-    assert_eq "$evidh_rc" 8 "evidence refuses resolvable sidecar $sidecar"
-done
-printf '%s\n' "$cap_r3_head" > "$tmp/evidh-reviewed-head"
-rm -f "$git_dir/cr-review-rounds/evidh.head"
-ln -s "$tmp/evidh-reviewed-head" "$git_dir/cr-review-rounds/evidh.head"
-evidh_rc=0
-(cd "$repo" && bash "$RR" evidence --branch evidh --head "$evidh_head" >/dev/null 2>&1) || evidh_rc=$?
-assert_eq "$evidh_rc" 8 "evidence refuses a symlinked full-SHA sidecar"
-rm -f "$git_dir/cr-review-rounds/evidh.head"
-printf '%s\n' "$cap_r3_head" > "$git_dir/cr-review-rounds/evidh.head"
-
 three_rounds evidfallback clean
-printf 'echo t\n' > "$repo/test-evidfallback.sh"
-git -C "$repo" add test-evidfallback.sh
-git -C "$repo" commit -q -m "evidence fallback test-only"
+main_commit evidfallback-main.txt "newer main"
+git -C "$repo" merge -q --no-edit main || fail "evidfallback merge"
 evidfallback_head="$(git -C "$repo" rev-parse HEAD)"
-(cd "$repo" && bash "$RR" evidence --branch evidfallback --head "$evidfallback_head" >/dev/null 2>&1) || fail "evidence fallback fixture records evidence"
 git -C "$repo" push -q -u origin evidfallback
 write_real_marker evidfallback "$evidfallback_head"
 evidfallback_rc=0
 evidfallback_out="$(cd "$repo" && bash "$fx/scripts/cr/clear-review-marker.sh" evidfallback 2>&1)" || evidfallback_rc=$?
-assert_eq "$evidfallback_rc" 0 "an evidence-only tip clears through the reviewed-head fallback ($evidfallback_out)"
-assert_has "$evidfallback_out" "gating on the reviewed head" "an evidence-only tip uses its critic-reviewed ancestor"
-if [ -e "$git_dir/cr-pending/evidfallback" ]; then fail "evidence-only fallback removes the marker"; else pass "evidence-only fallback removes the marker"; fi
+assert_eq "$evidfallback_rc" 0 "a tip that only merges main clears through the reviewed-head fallback ($evidfallback_out)"
+assert_has "$evidfallback_out" "gating on the reviewed head" "a tip that only merges main uses its critic-reviewed ancestor"
+if [ -e "$git_dir/cr-pending/evidfallback" ]; then fail "the reviewed-head fallback removes the marker"; else pass "the reviewed-head fallback removes the marker"; fi
 
 three_rounds evidreplace clean
 replace_from="$cap_r3_head"
@@ -1504,9 +1450,6 @@ replace_tip="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" replace "$replace_tip" "$replace_decoy"
 assert_eq "$?" 0 "replacement fixture installs successfully"
 assert_eq "$(git -C "$repo" cat-file commit "$replace_tip")" "$(git -C "$repo" cat-file commit "$replace_decoy")" "replacement fixture makes Git read the decoy commit"
-replace_rc=0
-(cd "$repo" && bash "$RR" evidence --branch evidreplace --head "$replace_tip" >/dev/null 2>&1) || replace_rc=$?
-assert_eq "$replace_rc" 8 "replacement objects cannot disguise a code delta as evidence"
 replace_rc=0
 (cd "$repo" && bash "$RR" trivial-descendant --tests-only "$replace_from" "$replace_tip" >/dev/null 2>&1) || replace_rc=$?
 assert_eq "$replace_rc" 1 "trivial-descendant ignores replacement objects"
@@ -1543,12 +1486,6 @@ tvb_rc() {
 }
 tvb_commit tvb-ok 0.1.1 fixture test-tvb.sh
 tvb_rc 0 "7266 a test file plus a version-only plugin.json bump is tests-only"
-git -C "$repo" checkout -q tvb
-git -C "$repo" merge -q --ff-only tvb-ok
-tvb_ev_rc=0
-(cd "$repo" && bash "$RR" evidence --branch tvb --head "$tvb_to" >/dev/null 2>&1) || tvb_ev_rc=$?
-assert_eq "$tvb_ev_rc" 0 "7266 evidence accepts a test file plus a version-only bump"
-assert_has "$(cat "$git_dir/cr-critic-scores.jsonl")" "\"branch\":\"tvb\",\"head\":\"$tvb_to\",\"status\":\"ok\",\"source\":\"evidence\"" "7266 evidence records its ledger row"
 tvb_commit tvb-field 0.1.1 other test-tvb.sh
 tvb_rc 1 "7266 a plugin.json change beyond the version stays refused"
 tvb_commit tvb-code 0.1.1 fixture test-tvb.sh tvb-code.txt
@@ -1576,14 +1513,6 @@ if [ "${1:-}" = --ledger-hardening-only ]; then
     [ "$fails" -eq 0 ]
     exit $?
 fi
-
-three_rounds evidf suggestion
-printf 'echo t\n' > "$repo/test-evidf.sh"
-git -C "$repo" add test-evidf.sh
-git -C "$repo" commit -q -m "evidf test-only"
-evidf_head="$(git -C "$repo" rev-parse evidf)"
-(cd "$repo" && bash "$RR" evidence --branch evidf --head "$evidf_head" >/dev/null 2>&1); evidf_rc=$?
-assert_eq "$evidf_rc" "8" "5233 evidence refused while the reviewed head has an open finding"
 
 three_rounds fixpath suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
@@ -2712,12 +2641,17 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
                     cc_tc="$(git -C "$repo" commit-tree "$cc_tree" -p "$cc_om" -m "trust list")"
                     git -C "$repo" update-ref refs/remotes/origin/main "$cc_tc"
                     rm -f "$tmp/noop-index"
+                    cc_noop="$vscope/$class_case-next/delta-noop-$cc_fourth.md" cc_nrc=0
                     (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$repo" CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
                         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$class_case-next" GO "$cc_fourth" \
                         --pr 1 --evidence-file "$jev/judge-evidence.md" --delta-noop "$cc_third") \
-                        >/dev/null 2>"$tmp/judge-$class_case-noop.err" || fail "judge writes the $class_case no-op GO: $(cat "$tmp/judge-$class_case-noop.err")"
+                        >/dev/null 2>"$tmp/judge-$class_case-noop.err" || cc_nrc=$?
+                    assert_eq "$cc_nrc" "2" "13392 $class_case: the writer signs no carry over a commit of its own"
+                    assert_has "$(cat "$tmp/judge-$class_case-noop.err")" "a judge must rule on" "13392 $class_case: the writer names the way on"
                     git -C "$repo" update-ref refs/remotes/origin/main "$cc_om"
-                    [ -f "$vscope/$class_case-next/delta-noop-$cc_fourth.md" ] || fail "$class_case: the writer left no no-op GO"
+                    awk -v t="$cc_third" -v f="$cc_fourth" -v l="$cc_L" '{ gsub(t, f) } NR == 1 { sub("judge-" f, "delta-noop-" f) } $0 == "the next fix holds" { $0 = l } { print } /^route_id: / { print "delta: no-op"; print "delta-judged: " t; print "delta-class: none" }' "$cc_gofile" > "$cc_noop"
+                    assert_eq "$(grep -cxF -e "$cc_L" -e "delta: no-op" -e "# VERDICT $class_case-next - delta-noop-$cc_fourth" "$cc_noop")" "3" "$class_case: an old signed no-op GO with a layer-decision stands there"
+                    resign "$class_case-next" "$cc_noop"
                     cc_round="$cc_fourth" ;;
             esac ;;
     esac
@@ -3418,15 +3352,6 @@ assert_has "$(cat "$git_dir/cr-review-rounds/scopelint.delta")" "scope:sl-1" "th
 
 
 fi
-main_commit() {
-    mm_back="$(git -C "$repo" branch --show-current)"
-    git -C "$repo" checkout -q main
-    printf '%s\n' "$2" > "$repo/$1"
-    git -C "$repo" add "$1"
-    git -C "$repo" commit -q -m "main $1"
-    git -C "$repo" push -q origin main
-    git -C "$repo" checkout -q "$mm_back"
-}
 if _rounds_part b; then
 
 three_rounds cmok clean
@@ -3588,8 +3513,8 @@ for mfs_case in swap stale fork; do
         if [ "$mfs_case" = stale ]; then
             assert_eq "$mfs_rc" "8" "$mfs_case/$mfs_delta: a resolving merge without a record gets no round"
         elif [ "$mfs_case" = swap ]; then
-            assert_eq "$mfs_rc" "0" "$mfs_case/$mfs_delta: a merge with a swapped second parent whose tree is the clean merge is carried"
-            assert_has "$mfs_out" "carried on mfs-$mfs_case-$mfs_delta" "$mfs_case/$mfs_delta: the swapped merge is classed carried"
+            assert_eq "$mfs_rc" "8" "13392 $mfs_case/$mfs_delta: a merge whose first parent is main is no clean merge of main"
+            assert_has "$mfs_out" "is not a clean merge of main - no delta round to run; ask the chief for a judge GO at" "13392 $mfs_case/$mfs_delta: the refusal says why and names the way on"
             assert_eq "$(wc -l < "$PANEL_CALLS" | tr -d ' ')" "$mfs_calls" "$mfs_case/$mfs_delta: the swapped merge runs no panel"
             assert_eq "$(cat "$git_dir/cr-review-rounds/mfs-$mfs_case-$mfs_delta.round")" "$mfs_round0" "$mfs_case/$mfs_delta: .round is unchanged"
         else
@@ -4305,6 +4230,16 @@ jg77_out="$(cd "$repo" && bash "$RR" abort --branch jg77 --head "$jg77_fix" 2>&1
 assert_eq "$jg77_rc" "0" "7753 (b) abort repairs a stranded .head by hand ($jg77_out)"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jg77.head")" "$jg77_r3" "7753 (b) .head is back on the reviewed round-3 head"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jg77.round")" "3" "10578 7753 (b) the restore gives the delta round's count back"
+git -C "$repo" update-ref refs/heads/reviewed-jg77 "$jg77_r3"
+printf '%s\n' "$jg77_r3" > "$tmp/jg77-reviewed-head"
+for sidecar in not-a-sha reviewed-jg77 "${jg77_r3:0:12}" symlink; do
+    rm -f "$git_dir/cr-review-rounds/jg77.head"
+    if [ "$sidecar" = symlink ]; then ln -s "$tmp/jg77-reviewed-head" "$git_dir/cr-review-rounds/jg77.head"; else printf '%s\n' "$sidecar" > "$git_dir/cr-review-rounds/jg77.head"; fi
+    jgo_out="$(jgo_verb jg77 "$jg77_fix")"; jgo_vrc=$?
+    assert_eq "$jgo_vrc" "8" "5233 a round head record that is no full SHA in a plain file ($sidecar) names no reviewed head ($jgo_out)"
+done
+rm -f "$git_dir/cr-review-rounds/jg77.head"
+printf '%s\n' "$jg77_r3" > "$git_dir/cr-review-rounds/jg77.head"
 jgo_clear jg77; jgo_rc=$?
 assert_eq "$jgo_rc" "0" "7753 (b) the judge GO then clears the marker ($(cat "$tmp/jg77-clear.out"))"
 
@@ -4319,15 +4254,6 @@ jg77n_head="$(git -C "$repo" rev-parse jg77n)"
 judge jg77n-1 GO "$jg77n_head"
 jgo_out="$(jgo_verb jg77n "$jg77n_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "8" "7753 (d) with no critic-reviewed ancestor the GO is still refused ($jgo_out)"
-
-git -C "$repo" checkout -q -b ev77 main
-printf 'ev77\n' > "$repo/ev77.txt"; git -C "$repo" add ev77.txt; git -C "$repo" commit -q -m ev77
-(cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$(git -C "$repo" rev-parse ev77)" --branch ev77 >/dev/null 2>"$tmp/ev77-1.err") || fail "ev77 fixture round 1"
-printf 'echo t\n' > "$repo/test-ev77.sh"; git -C "$repo" add test-ev77.sh; git -C "$repo" commit -q -m "ev77 tests"
-ev77_head="$(git -C "$repo" rev-parse ev77)"
-(cd "$repo" && bash "$RR" start --branch ev77 --head "$ev77_head" >/dev/null 2>&1) || fail "ev77 fixture round 2 start"
-ev77_out="$(cd "$repo" && bash "$RR" evidence --branch ev77 --head "$ev77_head" 2>&1)"; ev77_rc=$?
-assert_eq "$ev77_rc" "0" "7753 (e) evidence scopes from the reviewed head after an aborted round ($ev77_out)"
 
 fr_b=feat/fr84
 fr_state="$git_dir/cr-review-rounds/$fr_b"
@@ -4598,8 +4524,13 @@ for mcc in next own rename pick; do
     git -C "$repo" merge -q --no-edit main || fail "mcc$mcc merge"
     mcc_calls="$(panel_calls)"
     mcc_out="$(start_round "$(git -C "$repo" rev-parse "mcc$mcc")" clean "mcc$mcc")"; mcc_rc=$?
-    assert_eq "$mcc_rc" "0" "10578 merge-carried-cases ($mcc): admitted ($mcc_out)"
-    assert_has "$mcc_out" "carried on mcc$mcc" "10578 merge-carried-cases ($mcc): carried"
+    if [ "$mcc" = pick ]; then
+        assert_eq "$mcc_rc" "8" "13392 merge-pick: a cherry-pick after the reviewed head is no clean merge of main ($mcc_out)"
+        assert_has "$mcc_out" "is not a clean merge of main - no delta round to run; ask the chief for a judge GO at" "13392 merge-pick: the refusal says why and names the way on"
+    else
+        assert_eq "$mcc_rc" "0" "10578 merge-carried-cases ($mcc): admitted ($mcc_out)"
+        assert_has "$mcc_out" "carried on mcc$mcc" "10578 merge-carried-cases ($mcc): carried"
+    fi
     assert_eq "$(rr_file "mcc$mcc" delta)" "absent" "10578 merge-carried-cases ($mcc): the delta slot is not spent"
     assert_eq "$(rr_file "mcc$mcc" round)" "3" "10578 merge-carried-cases ($mcc): .round stays 3"
     assert_eq "$(panel_calls)" "$mcc_calls" "10578 merge-carried-cases ($mcc): no panel runs"
@@ -4611,9 +4542,22 @@ on_main git -C "$repo" rm -q mko.txt
 git -C "$repo" merge -q --no-edit main >/dev/null 2>&1
 { git -C "$repo" add mko.txt && git -C "$repo" commit -q --no-edit; } || fail "mko keep ours"
 mko_out="$(start_round "$(git -C "$repo" rev-parse mko)" clean mko)"; mko_rc=$?
-assert_eq "$mko_rc" "0" "10578 merge-carried-keep-ours: admitted ($mko_out)"
-assert_has "$mko_out" "carried on mko" "10578 merge-carried-keep-ours: a modify/delete kept whole is carried"
-assert_eq "$(rr_file mko delta)" "absent" "10578 merge-carried-keep-ours: the delta slot is not spent"
+assert_eq "$mko_rc" "8" "13392 merge-keep-ours: a modify/delete resolved by hand is no clean merge of main ($mko_out)"
+assert_has "$mko_out" "is not a clean merge of main" "13392 merge-keep-ours: the refusal says why"
+assert_has "$mko_out" "ask the chief for a judge GO at" "13392 merge-keep-ours: the refusal names the way on"
+assert_lacks "$mko_out" "carried on mko" "13392 merge-keep-ours: nothing is carried"
+assert_eq "$(rr_file mko delta)" "absent" "13392 merge-keep-ours: the delta slot is not spent"
+
+inc_shared mke.txt 10
+sn_branch mke
+start_round "$sn_h2" clean mke >/dev/null || fail "mke round 2"
+on_main git -C "$repo" rm -q mke.txt
+git -C "$repo" merge -q --no-edit main >/dev/null 2>&1
+{ git -C "$repo" add mke.txt && git -C "$repo" commit -q --no-edit; } || fail "mke keep ours"
+mke_out="$(start_round "$(git -C "$repo" rev-parse mke)" clean mke)"; mke_rc=$?
+assert_eq "$mke_rc" "0" "13392 merge-keep-ours-below-cap: the round runs ($mke_out)"
+assert_has "$mke_out" "pr-check: round 3 of 3 on mke" "13392 merge-keep-ours-below-cap: it is a counted round"
+assert_lacks "$mke_out" "increment from" "13392 merge-keep-ours-below-cap: it reviews the whole PR"
 
 inc_shared kneg.txt 10
 inc_three kneg kneg.txt
@@ -4807,6 +4751,8 @@ git -C "$repo" commit -q --allow-empty -m "ecp empty"
 ecp_out="$(start_round "$(git -C "$repo" rev-parse ecp)" clean ecp)"; ecp_rc=$?
 assert_eq "$ecp_rc" "8" "10578 empty-commit: past the cap an empty commit is refused"
 assert_has "$ecp_out" "changes nothing" "10578 empty-commit: the refusal says it changes nothing"
+assert_lacks "$ecp_out" "beside a merge" "13392 empty-commit: the refusal names no merge that never was"
+assert_has "$ecp_out" "ask the chief for a judge GO at" "13392 empty-commit: the refusal names the way on"
 
 three_rounds rni clean
 git -C "$repo" reset -q --hard main
@@ -4939,14 +4885,14 @@ printf 'echo t\n' > "$repo/test-atw.sh"; git -C "$repo" add test-atw.sh; git -C 
 atw_h="$(git -C "$repo" rev-parse atw)"
 atw_calls="$(panel_calls)"
 atw_out="$(start_round "$atw_h" clean atw)"; atw_rc=$?
-atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$(git rev-parse main)" "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
+atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
 rm -f "$git_dir/info/attributes"
 assert_eq "$atw_rc" "0" "10578 attr-info-below-cap: below the cap the round runs ($atw_out)"
 assert_has "$atw_out" "pr-check: round 3 of 3 on atw" "10578 attr-info-below-cap: it is a counted full round"
 assert_lacks "$atw_out" "increment from" "10578 attr-info-below-cap: it reviews the whole PR, with no increment base"
 assert_eq "$(( $(panel_calls) - atw_calls ))" "1" "10578 attr-info-below-cap: the panel runs once"
 assert_eq "$atw_cmf" "1" "10578 attr-info-carry: clean-merge-forward refuses a clean merge while info/attributes is set"
-atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$(git rev-parse main)" "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
+atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
 assert_eq "$atw_cmf" "0" "10578 attr-info-carry: the same merge is carried once info/attributes is empty"
 
 s3_seed() { printf '%s %s postcap-fixed\n' "$cap_r3_head" "$cap_r3_head" > "$git_dir/cr-review-rounds/$1.delta"; }
