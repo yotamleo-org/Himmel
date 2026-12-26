@@ -6,8 +6,10 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SRC/../lib/prim.sh" || exit 1
 T=$(tmpdir) || exit 1
 trap 'rm -rf "$T"' EXIT
-export HOME="$T/home" HANDOVER_DIR="$T/root" CP_STATE_DIR="$T/cp"
-mkdir -p "$T/tree/scripts/handover" "$T/tree/scripts/t3" "$T/tree/scripts/lib" "$T/bin" "$HOME" "$HANDOVER_DIR/.locks/go" "$CP_STATE_DIR"
+export HOME="$T/home" HANDOVER_DIR="$T/root" CP_STATE_DIR="$T/cp" GH_READ_ENV_ROOT="$T/tokens" READTOK=ghp_READTOKEN0123456789
+unset GH_TOKEN GITHUB_TOKEN HIMMEL_QUOTA_DIR GH_READ_ENV_KEYRING GH_READ_TIMEOUT GH_READ_OFF GH_READ_NO_MAIN_FALLBACK GH_READ_REFUSED_FILE GH_READ_USED_FILE
+mkdir -p "$T/tree/scripts/handover" "$T/tree/scripts/t3" "$T/tree/scripts/lib" "$T/bin" "$HOME" "$HANDOVER_DIR/.locks/go" "$CP_STATE_DIR" "$GH_READ_ENV_ROOT"
+printf 'himmel_github_token_vm2=%s\n' "$READTOK" >"$GH_READ_ENV_ROOT/.env"
 cp "$SRC/unrecorded-merges.sh" "$T/tree/scripts/handover/"
 cp "$SRC"/../lib/*.sh "$T/tree/scripts/lib/"
 cat >"$T/tree/scripts/t3/t3-send.sh" <<EOF
@@ -18,9 +20,15 @@ EOF
 export T
 cat >"$T/bin/gh" <<'EOF' || exit 1
 #!/usr/bin/env bash
+who=main id=1
+[ "${GH_TOKEN:-}" != "$READTOK" ] || who=read id=2
+if [ "$*" = 'api -i user' ]; then echo "{\"id\": $id}"; exit 0; fi
+echo "$who $*" >>"$T/asked"
+if [ -e "$T/refuse" ] && grep -qEf "$T/refuse" <<<"$who $*"; then echo 'gh: HTTP 403: API rate limit exceeded' >&2; exit 1; fi
 case "$*" in
-    'repo view'*) echo 'owner/repo main' ;;
+    'repo view'*) if [ -e "$T/private" ]; then echo 'owner/repo main true'; else echo 'owner/repo main false'; fi ;;
     'pr list'*)
+        if [ -e "$T/private" ] && [ "$who" = read ]; then echo '[]'; exit 0; fi
         echo "$*" >>"$T/listed"
         while [ "$#" -gt 0 ]; do
             case "$1" in
@@ -59,7 +67,7 @@ merged() {
         {number:$i, headRefOid:([$a,$b][$i-1]), mergedAt:$at, updatedAt:$at, changedFiles:1}]' >"$T/list.json" || exit 1
 }
 record() { printf 'pr=%s\nhead=%s\n%s' "$1" "$2" "${3:-}" >"$HANDOVER_DIR/.locks/go/$1.$2"; }
-fresh() { rm -f "$T/sent" "$T/listed" "$T/send.fail" "$T/files.fail" "$CP_STATE_DIR/unrecorded-merges.state" "$HANDOVER_DIR"/.locks/go/*; merged; printf 'docs/a.md\t\n' >"$T/files"; }
+fresh() { rm -f "$T/sent" "$T/listed" "$T/asked" "$T/refuse" "$T/private" "$T/send.fail" "$T/files.fail" "$CP_STATE_DIR/unrecorded-merges.state" "$HANDOVER_DIR"/.locks/go/*; merged; printf 'docs/a.md\t\n' >"$T/files"; }
 FAIL=0
 run() { out=$(bash "$T/tree/scripts/handover/unrecorded-merges.sh" "$@" 2>&1); rc=$?; }
 want() { if [ "$rc" -eq "$1" ]; then return 0; fi; FAIL=1; echo "FAIL: $2: want rc $1, got $rc: $out" >&2; }
@@ -68,6 +76,23 @@ sends() { local n=0; [ ! -e "$T/sent" ] || n=$(grep -c . "$T/sent"); [ "$n" -eq 
 
 fresh; record 1 "$A"; record 2 "$B"; run
 want 0 "all recorded"; sends 0 "all recorded"
+for kind in 'repo view' 'pr list' 'api .*contents/' 'api .*pulls/2/files'; do
+    grep -qE "^read $kind" "$T/asked" || { FAIL=1; echo "FAIL: '$kind' was not asked on the read token" >&2; }
+done
+if grep '^main ' "$T/asked" >&2; then FAIL=1; echo "FAIL: a read went to the main account while the read token answers" >&2; fi
+
+for kind in 'repo view' 'pr list' 'api .*contents/' 'api .*pulls/'; do
+    fresh; record 1 "$A"; record 2 "$B"; echo "$kind" >"$T/refuse"; run
+    want 2 "refused: $kind"; sends 0 "refused: $kind"
+    grep -qi 'not checked: ' <<<"$out" || { FAIL=1; echo "FAIL: refused: $kind: not named: $out" >&2; }
+    if grep -q '^cursor ' "$CP_STATE_DIR/unrecorded-merges.state" 2>/dev/null; then FAIL=1; echo "FAIL: refused: $kind: the time was saved" >&2; fi
+done
+
+fresh; record 1 "$A"; echo '^read ' >"$T/refuse"; run
+want 1 "a refused read token passes the read to the main account"; sends 1 "a refused read token"
+
+fresh; record 1 "$A"; : >"$T/private"; run
+want 1 "a private repository is searched on the main account"; sends 1 "a private repository"
 
 fresh; record 1 "$A"; record 2 "$A"; run
 want 1 "no record for the merged head"; sends 1 "one miss"
@@ -148,6 +173,15 @@ grep -qxF "cursor $saved" "$state" || { FAIL=1; echo "FAIL: full search moved th
 
 fresh; echo 'cursor broken' >"$CP_STATE_DIR/unrecorded-merges.state"; run --last 2
 want 2 "a broken cursor with --last"; sends 0 "a broken cursor sends nothing"
+
+fresh; record 1 "$A"; record 2 "$B"; echo 'cursor 2999-01-01T00:00:00Z' >"$state"; run
+want 2 "a saved time after now"; has "$out" "NOT CHECKED" "a saved time after now"; has "$out" "run --last <n> by hand" "a saved time after now"
+grep -qxF 'cursor 2999-01-01T00:00:00Z' "$state" || { FAIL=1; echo "FAIL: the refusal changed the saved time" >&2; }
+: >"$T/files.fail"; run --last 2; want 2 "--last with unreadable files after a saved time after now"
+grep -qxF 'cursor 2999-01-01T00:00:00Z' "$state" || { FAIL=1; echo "FAIL: an incomplete --last changed the saved time" >&2; }
+rm -f "$T/files.fail"; run --last 2; want 0 "--last after a saved time after now"
+if ! grep -q '^cursor 2' "$state" || grep -q '^cursor 2999' "$state"; then FAIL=1; echo "FAIL: --last did not set the saved time right" >&2; fi
+run; want 0 "the next run after --last"
 
 fresh; run --last 251
 want 2 "--last over the search limit"; has "$out" "at most 250" "--last over the search limit"

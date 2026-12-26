@@ -8,7 +8,7 @@ REPO="$(cd "$HERE/../.." && pwd -P)"
 CP_DIR="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
 STATE="$CP_DIR/unrecorded-merges.state"
 TRUST_LIST=scripts/ci/ci-trust-paths.txt
-GH_BIN=gh
+GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"
 last="" dry=0
 
 not_checked() { echo "unrecorded-merges: NOT CHECKED: $1" >&2; exit 2; }
@@ -35,13 +35,14 @@ root=$(go_resolve_root "$REPO") || not_checked "cannot resolve the handover root
 go_dir="$root/.locks/go"
 [ -d "$go_dir" ] && [ -r "$go_dir" ] && [ -x "$go_dir" ] || not_checked "cannot read $go_dir"
 
-meta=$("$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWithOwner + " " + .defaultBranchRef.name') \
+meta=$("$GH_READ_BIN" repo view --json nameWithOwner,defaultBranchRef,isPrivate --jq '.nameWithOwner + " " + .defaultBranchRef.name + " " + (.isPrivate | tostring)') \
     || not_checked "cannot read the repository"
-read -r nwo base <<<"$meta"
+read -r nwo base private <<<"$meta"
 [ -n "$nwo" ] && [ -n "$base" ] || not_checked "cannot read the repository"
+[ "$private" = false ] || GH_READ_BIN=gh  # gh-main-ok: another account gets an empty merge search for a private repository, not a refusal
 
 list_merges() {
-    "$GH_BIN" pr list --state merged --base "$base" --limit "$1" --search "$2" \
+    "$GH_READ_BIN" pr list --state merged --base "$base" --limit "$1" --search "$2" \
         --json number,headRefOid,mergedAt,updatedAt,changedFiles </dev/null
 }
 
@@ -56,7 +57,7 @@ daily_merges() {
 }
 
 scan() {
-cursor="" reported="" since=""
+cursor="" reported="" since="" ahead=""
 if [ -e "$STATE" ]; then
     state=$(cat "$STATE") || not_checked "cannot read $STATE"
     cursor=$(sed -n 's/^cursor //p' <<<"$state")
@@ -64,6 +65,8 @@ if [ -e "$STATE" ]; then
 fi
 started=$(jq -rn 'now | todate') || not_checked "jq failed"
 [ -z "$cursor" ] || since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
+[[ ! "$cursor" > "$started" ]] || ahead=1
+[ -z "$ahead" ] || [ -n "$last" ] || not_checked "the saved time $cursor lies after now; run --last <n> by hand, with n back to the last good run, and it sets the time right"
 
 if [ -z "$last" ] && [ -n "$cursor" ]; then
     list=$(jq -rn --arg start "$since" --arg until_utc "$started" '
@@ -86,7 +89,7 @@ rows=$(jq -r --arg n "$last" 'sort_by(.mergedAt)
     | .[] | "\(.number) \(.headRefOid) \(.mergedAt) \(.changedFiles)"' <<<"$list") \
     || not_checked "cannot parse the list of merged pull requests"
 
-patterns=$("$GH_BIN" api -H 'Accept: application/vnd.github.raw' "repos/$nwo/contents/$TRUST_LIST?ref=$base") \
+patterns=$("$GH_READ_BIN" api -H 'Accept: application/vnd.github.raw' "repos/$nwo/contents/$TRUST_LIST?ref=$base") \
     || not_checked "cannot read $TRUST_LIST"
 patterns=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /^#/d' <<<"$patterns")
 [ -n "$patterns" ] || not_checked "$TRUST_LIST is empty"
@@ -110,7 +113,7 @@ while read -r pr head at changed <&3; do
     elif ! grep -qxF "head=$head" <<<"$body"; then
         why="the approval file does not name the merged head"
     elif ! grep -q '^trust-reviewed=.*[^[:space:]]' <<<"$body"; then
-        if ! files=$("$GH_BIN" api --paginate "repos/$nwo/pulls/$pr/files" --jq '.[] | [.filename, .previous_filename // ""] | @tsv') \
+        if ! files=$("$GH_READ_BIN" api --paginate "repos/$nwo/pulls/$pr/files" --jq '.[] | [.filename, .previous_filename // ""] | @tsv') \
             || [ "$(grep -c . <<<"$files")" -ne "$changed" ]; then
             echo "not checked: #$pr: cannot read its changed files"; unchecked=$((unchecked + 1)); continue
         fi
@@ -139,7 +142,7 @@ done 3<<<"$rows"
 
 echo "unrecorded-merges: $checked checked, $missed without a recorded approval, $unchecked not checked"
 if [ "$dry" -eq 0 ]; then
-    if [ "$unchecked" -eq 0 ] && { [ -z "$last" ] || [ -z "$cursor" ]; }; then
+    if [ "$unchecked" -eq 0 ] && { [ -z "$last" ] || [ -z "$cursor" ] || [ -n "$ahead" ]; }; then
         cursor=$started
     fi
     body=$(grep '^reported ' <<<"$reported")
