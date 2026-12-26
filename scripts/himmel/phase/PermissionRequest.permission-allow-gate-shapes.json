@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PermissionRequest:1",
+      "event": "PermissionRequest",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/permission-allow-gate-shapes.sh",
+          "guard": "permission-allow-gate-shapes",
+          "order": 0,
+          "timeout_ms": 2500
+        }
+      ]
+    }
+  ]
+}
