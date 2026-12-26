@@ -109,6 +109,9 @@ make_tip() {
     GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git commit-tree "$tip_tree" -p "$held" -p trunk -m "$2"
 }
 base="$(make_tip 2000-01-01T00:00:00Z 'review-round increment base')"
+offset_base="$(make_tip 2000-01-01T01:00:00+01:00 'review-round increment base')"
+git_version="$(git --version)"
+echo "$git_version, review base $(git log -1 --format=%cI "$base")"
 other_date="$(make_tip 2000-01-02T00:00:00Z 'review-round increment base')"
 other_title="$(make_tip 2000-01-01T00:00:00Z 'review-round increment base revised')"
 next_check() {
@@ -123,7 +126,7 @@ all="${report%.json}-all.txt"
 jq -e '.count == 34 and .report.kinds["missing work"].count == 1 and
     .report.kinds["unreferenced commits"].new == 2 and .report.kinds.unowned.new == 25' "$report"
 grep -q '34 findings, 27 new: 25 unowned, 2 unreferenced commits on' "$tmp/sends"
-if grep -q "$base" "$all"; then echo 'FAIL counted review base'; red=1; fi
+if grep -q -e "$base" -e "$offset_base" "$all"; then echo "FAIL counted review base ($git_version)"; red=1; fi
 grep -q "^unreferenced commits.*@$other_date" "$all"
 grep -q "^unreferenced commits.*@$other_title" "$all"
 cp "$all" "$tmp/baseline"

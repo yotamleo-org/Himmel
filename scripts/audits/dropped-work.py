@@ -59,10 +59,10 @@ def dangling(repo):
     if not heads:
         return
     log = git(repo, "log", "--no-walk=unsorted", "--no-show-signature", "--no-notes",
-              "--format=%H %cI %s", "--stdin", stdin="".join(h + "\n" for h in heads))
+              "--format=%H %ct %s", "--stdin", stdin="".join(h + "\n" for h in heads))
     for line in log.rstrip("\n").split("\n"):
         head, stamp, subject = line.split(" ", 2)
-        if (stamp, subject) != ("2000-01-01T00:00:00+00:00", "review-round increment base"):
+        if (stamp, subject) != ("946684800", "review-round increment base"):
             yield head
 
 
