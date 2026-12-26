@@ -56,7 +56,7 @@ run_one() {
     case $spec in *,*,*,*,*) mutate=${spec#*,*,*,*,} ;; *) mutate= ;; esac
     case "$side" in before|after|mutant) ;; *) return 2 ;; esac
     d="$out_root/$side"
-    rm -rf "$d"
+    rm -f "$d/out/side.json" "$d/rc"
     mkdir -p "$d" || return 2
     local args=(--mode verify --ticket "$ticket" --side "$side" --ref "$ref" --driver-ref "$driver_ref" --expect "$expect" --out "$d/out")
     [ -z "$pin_ref" ] || args+=(--pin-ref "$pin_ref")
@@ -75,6 +75,22 @@ for spec in "${specs[@]}"; do
     side="${spec%%,*}"
     case "$seen_sides" in *" $side "*) echo "record-sides: duplicate side '$side'" >&2; exit 2 ;; esac
     seen_sides="$seen_sides$side "
+done
+
+repo="$(dirname "$record")"
+for spec in "${specs[@]}"; do
+    IFS=, read -r side _ ref base _ <<<"$spec"
+    [ "$side" = mutant ] || base="$driver_ref"
+    for c in "$driver_ref" "$ref" "$base"; do
+        if ! [[ $c =~ ^[0-9a-f]{40}$ ]] || ! git -C "$repo" cat-file -e "$c^{commit}" 2>/dev/null; then
+            echo "record-sides: not a commit: '$c'" >&2
+            exit 2
+        fi
+    done
+    if [ -L "$out_root/$side" ] || [ -L "$out_root/$side/out" ]; then
+        echo "record-sides: the folder of side '$side' is a symlink" >&2
+        exit 2
+    fi
 done
 
 i=0
