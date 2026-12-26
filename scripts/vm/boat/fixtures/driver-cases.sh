@@ -7,7 +7,7 @@ CASE="$1" NAME="$2"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BOAT="$HERE/.."
 RUN_SH="$BOAT/boat-run.sh"
-KEY="boat""_0123456789abcdefghijklmnop"
+KEY="boat_$(printf %s {0..9} {a..p})"
 KEY_SHA="$(printf %s "$KEY" | sha256sum | cut -d' ' -f1)"
 ACCT=acct_1
 T0=1797768000
@@ -120,7 +120,7 @@ seed_intent() {
         attempts: [{send_at: $t}], reservation: .entries[0].reservation}' "$CASE/state/runs/run1.json")"
     fake '.sandboxes = []'
 }
-SKEY="boat""_successor0123456789abcdef"
+SKEY="boat_successor$(printf %s {0..9} {a..f})"
 successor() {
     local filter="${1:-.}" sexp="${2:-2027-03-01T00:00:00Z}" proof sha
     sha="$(printf %s "$SKEY" | sha256sum | cut -d' ' -f1)"
@@ -210,7 +210,7 @@ JS
 env | cut -d= -f1 >"$CASE/proxy-env"
 while [ "\$1" != "--" ]; do shift; done
 shift
-export OPENROUTER_TEST_API_KEY="sk-""or-v1-0123456789abcdefghij"
+export OPENROUTER_TEST_API_KEY="sk-or-v1-$(printf %s {0..9} {a..j})"
 exec "\$@"
 EOF
     chmod +x "$CASE/secrets-stub"
@@ -286,7 +286,7 @@ run-option-value-and-optin-refused)
     ok "opt-in named" said "--billed"
     ok "no request" no_requests ;;
 key-shaped-arg-refused)
-    boat teardown --run "sk-""or-v1-abc"
+    boat teardown --run "sk-or-v1-abc"
     ok "exit 2" rc_is 2
     ok "reason" said "key-shaped" ;;
 boat-key-shape-arg-refused)
@@ -444,12 +444,12 @@ resolver-missing-key-exit2)
     ok "exit 2" rc_is 2
     ok "no request" no_requests ;;
 key-digest-mismatch-no-request)
-    printf %s "boat""_zzzzzzzzzzzzzzzzzzzzzzzz" >"$CASE/keyring/user.BOAT_API_KEY"
+    printf %s "boat_$(printf 'z%.0s' {1..24})" >"$CASE/keyring/user.BOAT_API_KEY"
     boat enroll
     ok "exit 2" rc_is 2
     ok "no request" no_requests ;;
 key-project-scope-preferred-refused)
-    printf %s "boat""_projectprojectproject00" >"$CASE/keyring/project.BOAT_API_KEY"
+    printf %s "boat_$(printf 'project%.0s' 1 2 3)00" >"$CASE/keyring/project.BOAT_API_KEY"
     boat enroll
     ok "exit 2" rc_is 2
     ok "no request" no_requests ;;
@@ -459,7 +459,7 @@ enroll-key-local-only)
     ok "exit 0" rc_is 0
     ok "digest only" test "$(cat "$CASE/out")" = "key_sha256 $KEY_SHA"
     ok "no request" no_requests
-    printf %s "boat""_projectprojectproject00" >"$CASE/keyring/project.BOAT_API_KEY"
+    printf %s "boat_$(printf 'project%.0s' 1 2 3)00" >"$CASE/keyring/project.BOAT_API_KEY"
     printf '%s\n' "$KEY" | bash "$RUN_SH" enroll-key >"$CASE/out" 2>"$CASE/err"; rc=$?
     ok "shadowing project key: exit 2" rc_is 2 ;;
 enroll-needs-oc4-and-oc5)
@@ -969,7 +969,7 @@ run-start-refused-names-code)
     ok "exit 5" rc_is 5
     ok "code named" said "HTTP 400 (unknown_environment)"
     ok "void and clear" jq -e '.entries[0].state == "void" and .inventory == "clear"' "$CASE"/state/runs/*.json
-    fake '.faults[0].body.error.code = "boat_" + "code_0123456789abcdef"'
+    fake ".faults[0].body.error.code = \"boat_code_$(printf %s {0..9} {a..f})\""
     boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
     ok "a key-shaped code is not printed" said "HTTP 400 (no readable code)" ;;
 run-waits-through-init)
@@ -979,7 +979,7 @@ run-waits-through-init)
     ok "exit 5" rc_is 5
     ok "init is polled until the deadline" test "$(count_req 'GET /sandboxes/sbx_000001?include')" -gt 10
     ok "state named" said "state init, mismatched fields: not compared"
-    fake '.create_overrides = {state: ("boat_" + "abcdefghijklmnopqrstuv")}'
+    fake ".create_overrides = {state: \"boat_$(printf %s {a..v})\"}"
     boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
     ok "a key-shaped state is not printed" said "state unreadable"
     ok "nor written anywhere" test "$(cat "$CASE/out" "$CASE/err" "$CASE/run2.log" | grep -c abcdefghijklmnopqrstuv)" = 0
@@ -1233,7 +1233,7 @@ evidence-claims)
     echo "exit $rc: $(first "$CASE/err")"
     ok "claim-1: a forbidden variable is refused before any call" test "$rc:$(requests)" = 2:
     echo '$ boat-run.sh teardown --run <openrouter-shaped key>'
-    boat teardown --run "sk-""or-v1-0123456789abcdefghij"
+    boat teardown --run "sk-or-v1-$(printf %s {0..9} {a..j})"
     echo "exit $rc: $(first "$CASE/err")"
     ok "claim-2: a key-shaped argument is refused before any call" test "$rc:$(requests)" = 2:
     fake '.create_overrides = {holdsCreatorLogins: false}'
@@ -1245,7 +1245,7 @@ evidence-claims)
     echo "EVIDENCE-OBSERVED create=$creates fork=$forks"
     ok "claim-3: noEnv true and no env on every create and fork" test true = "$(jq -s '[.[] | select(.method == "POST" and (.path == "/sandboxes" or (.path | endswith("/fork"))))]
         | length >= 2 and all(.[]; .body.noEnv == true and (.body.keys | index("env") | not))' "$CASE/requests.jsonl")"
-    leak="sk-""or-v1-abcdefghijklmnopqrstuvwxyz012345"
+    leak="sk-or-v1-$(printf %s {a..z} {0..5})"
     fake ".guest = {inventory: {stdout: \"env $leak\\n\"}}"
     echo '$ boat-run.sh run ... (a sandbox returns a key-shaped line)'
     boat run --plan trial --waves 2 --billed --log "$CASE/run2.log"
@@ -1346,7 +1346,7 @@ model-receipt-acceptance)
     ok "model-missing-receipt-fails" test "$(rm -f "$CASE/r.jsonl"; accept "$guest_out" 2>/dev/null)" = receipt-withheld
     printf '%s\n%s\n' "$line" "$exitline" >"$CASE/r.jsonl"
     ok "model-case-mismatch-fails" test "$(accept "$(jq -c '.stdout |= sub("json-structured-output"; "other-case")' <<<"$guest_out")")" = artifact-mismatch
-    printf '%s\n%s\n' "$(jq -c '. + {err: ("sk-" + "or-v1-0123456789abcdefghijklmnop")}' <<<"$line")" "$exitline" >"$CASE/r.jsonl"
+    printf '%s\n%s\n' "$(jq -c --arg made "$(printf %s {0..9} {a..p})" '. + {err: ("sk-or-v1-" + $made)}' <<<"$line")" "$exitline" >"$CASE/r.jsonl"
     ok "scan-receipt-scanned" test "$(accept "$guest_out" 2>/dev/null)" = receipt-withheld ;;
 model-address-parsing)
     . "$BOAT/lib/boat-model.sh"

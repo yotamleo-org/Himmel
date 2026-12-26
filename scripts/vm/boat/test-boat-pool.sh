@@ -123,7 +123,7 @@ check "no opt-in: named" said "--billed or HIMMEL_BILLED_OK=1"
 EXTRA_ENV="GH_TOKEN=x" run -- true
 check "a station token in the environment: exit 2" rc_is 2
 check "a station token in the environment: named" said "refused environment variable GH_TOKEN"
-run -- echo "ghp""_0123456789abcdefghijklmnopqrstuvwxyz"
+run -- echo "ghp_$(printf %s {0..9} {a..z})"
 check "a key-shaped argument: exit 2" rc_is 2
 env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_BIN="$CASE/bin/boat" bash "$POOL_SH" status >"$CASE/out" 2>"$CASE/err"; rc=$?
 check "a test seam outside test mode: exit 2" rc_is 2

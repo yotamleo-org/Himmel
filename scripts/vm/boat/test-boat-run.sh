@@ -26,8 +26,8 @@ check() {
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
-OR_KEY="sk-""or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
-BOAT_KEY="boat""_0123456789abcdefghijklmnop"
+OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
+BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
 TOKEN="job-token-4f2c9a7e1b"
 
 scan() {
