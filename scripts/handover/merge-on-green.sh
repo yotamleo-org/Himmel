@@ -76,8 +76,8 @@
 #                      A chief worker MUST pass it, so the merge command itself names
 #                      the review it relies on; it must be the file for THIS PR at
 #                      the certified head (else exit 17), and the verified evidence
-#                      (file, pr, head, trust id) is printed. Any other caller may
-#                      pass it, and then it is checked the same way.
+#                      (file, pr, head, trust id) is printed. Any other caller must
+#                      pass it for a himmel change and may for another; it is checked the same way.
 #   --worker-doc PATH     the worker's brief doc (else $HIMMEL_WORKER_SESSION_DOC); its
 #                      `> **Completes ticket:** yes|no` line above `## Results`
 #                      (any no wins; lines below Results are ignored) binds the merge:
@@ -168,21 +168,21 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in four cases: (1) HIMMEL_CONSOLE_LEG
+#   17  policy-refused by the chief-GO gate, in five cases: (1) HIMMEL_CONSOLE_LEG
 #       is truthy and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
-#       passed --go and it fails the same checks; (2b) the GO is valid but a judge
-#       NO-GO for the PR at or after the head stands (go-head-nogo.sh's
-#       go_head_nogo), or its verdict scope or a verdict cannot be read, also read again
-#       before the retry of a merge refused while a required check restarted; (3) solo mode (git config
-#       himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
+#       passed --go and it fails the same checks; (2b) the GO is valid but a judge NO-GO for the PR at or after the
+#       head stands (go-head-nogo.sh's go_head_nogo), or an uncovered NO-GO stands at another head of the PR
+#       (go-gate.sh's go_earlier_nogo), or a NO-GO names a commit missing from the checkout, or its verdict scope or a
+#       verdict cannot be read, also read again before the retry of a merge refused while a required check restarted;
+#       (3) solo mode (git config himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
 #       another github.com repo) — checked after check-ci, before any merge
 #       call, on --dry-run too (see the solo-mode and chief-GO gates below); (4) the verified GO's contract=
 #       cannot be read, is contract=no while --jira-transition is passed, or is absent (a legacy GO) from
-#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later). Before
+#       2026-12-13 (MOG_LEGACY_GO_SUNSET_EPOCH; MERGE_ON_GREEN_NOW_EPOCH can only move the clock later); (5) a himmel change without --go, whoever runs this. Before
 #       this code also carried the GitHub-blocked refusals now reported as 18.
 #   18  GitHub-blocked — alerted once, and the merge is retried only once, at
 #       the same head, when a required check restarted at the merge call:
@@ -939,7 +939,7 @@ if [ "$ci_rc" -ne 0 ]; then
 fi
 GATE_GREEN_EPOCH=$(date -u +%s)
 
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$himmel_repo/scripts/lib/go-gate.sh" ] && . "$himmel_repo/scripts/lib/go-gate.sh"; } 2>/dev/null; then
@@ -952,6 +952,22 @@ if ! declare -F agy_lane_role >/dev/null 2>&1; then
     audit "REFUSED reason=policy-refused phase=chief-go-symbol-missing repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
 fi
+
+for_himmel() {
+    local origin
+    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
+    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
+    origin=${origin%/}; origin=${origin%.git}
+    case "$origin" in
+        https://github.com/*) origin=${origin#https://github.com/} ;;
+        ssh://git@github.com/*) origin=${origin#ssh://git@github.com/} ;;
+        git@github.com:*) origin=${origin#git@github.com:} ;;
+        *) origin="" ;;
+    esac
+    case "$origin" in */*/*|*[!A-Za-z0-9._/-]*) origin="" ;; ?*/?*) ;; *) origin="" ;; esac
+    [ -z "$origin" ] || [ "$(printf '%s' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
 
 SOLO_TAG=""
 solo_cfg=""
@@ -970,28 +986,14 @@ if [ "$solo_set" = 1 ]; then
     }
     [ "$solo_cfg" = solo ] || solo_refuse solo-invalid-mode "git config himmel.mergeMode is '$solo_cfg' (only 'solo' is a mode)"
     if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ "$(agy_lane_role)" = worker ]; then
-        unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+        unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
         # shellcheck source=scripts/lib/go-gate.sh
         # shellcheck disable=SC1091
         { . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null && declare -F chief_worker >/dev/null 2>&1; } \
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || solo_refuse solo-himmel-clone "the himmel clone merges only on a GO"
-    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ]; then
-        solo_origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || solo_origin=""
-        solo_origin=${solo_origin%/}; solo_origin=${solo_origin%.git}
-        case "$solo_origin" in
-            https://github.com/*) solo_origin=${solo_origin#https://github.com/} ;;
-            ssh://git@github.com/*) solo_origin=${solo_origin#ssh://git@github.com/} ;;
-            git@github.com:*) solo_origin=${solo_origin#git@github.com:} ;;
-            *) solo_origin="" ;;
-        esac
-        case "$solo_origin" in */*/*|*[!A-Za-z0-9._/-]*) solo_origin="" ;; ?*/?*) ;; *) solo_origin="" ;; esac
-        [ -n "$solo_origin" ] \
-            && [ "$(printf '%s' "$solo_origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ] \
-            || solo_refuse solo-himmel-clone "the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
-    fi
+    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries chief-kit/go.sh, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -1000,7 +1002,7 @@ MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
@@ -1011,6 +1013,11 @@ if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)"
     chief_worker || is_worker=0
 else
     is_worker=0
+fi
+if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && for_himmel; then
+    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $pr_num $sha, then merge-on-green.sh $pr_num --go <GO file>." >&2
+    audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
 fi
 if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     go_root=""
@@ -1060,15 +1067,17 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
         exit 17
     fi
-    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0
+    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
     unset -f go_head_nogo 2>/dev/null || true
     # shellcheck source=scripts/lib/go-head-nogo.sh
     # shellcheck disable=SC1091
     if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
+            || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
             || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
         nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
+        nogo_nwo=$nwo
         nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
     else
         nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
@@ -1077,7 +1086,7 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     fi
-    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
+    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
     nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
     [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
     if [ "$nogo_rc" -ne 0 ]; then
@@ -1116,7 +1125,7 @@ trust_refuse() {
     audit "REFUSED reason=trust-path phase=$1 repo=$nwo pr=#$pr_num sha=$sha"
     exit 21
 }
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify go_trust_gate go_trust_id_ok trust_path_check chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_stop_file pr_files 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify go_trust_gate go_trust_id_ok trust_path_check chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_stop_file pr_files go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F trust_path_check >/dev/null 2>&1 \
@@ -1913,11 +1922,12 @@ fi
 _late_nogo_gate() {
     [ -n "${nogo_scope:-}" ] || return 0
     nogo_rc=0
-    if ! declare -F go_head_nogo >/dev/null 2>&1; then
-        nogo_why="go_head_nogo is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
+    if ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F go_earlier_nogo >/dev/null 2>&1 \
+            || ! declare -F go_nogo_pair >/dev/null 2>&1; then
+        nogo_why="go_head_nogo, go_earlier_nogo or go_nogo_pair is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     else
-        nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
+        nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
     fi
     nogo_do="checked again just before the merge; send READY to your chief for a new judge round"
     [ "$nogo_rc" -eq 1 ] || nogo_do="checked again just before the merge, but the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
@@ -2120,26 +2130,32 @@ prune_merged_worktree() {
     [ -n "$here" ] && here=$(cd "$here" 2>/dev/null && pwd)
     if [ -n "$here" ] && [ "$here" = "$path_norm" ]; then
         PRUNE_RESULT="own-cwd-deferred"
-        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Prune it from the primary checkout with: git -C '$primary' worktree remove '$path_norm' && git -C '$primary' branch -D '$branch'   (or just run: bash '$primary/scripts/clean.sh')"
+        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Its maker removes this one worktree: '$path_norm'"
         return 0
     fi
 
     if worktree_has_live_suite_run "$path_norm"; then
         PRUNE_RESULT="suite-running-kept"
-        echo "merge-on-green: merged worktree '$path_norm' is running a shell-test suite ($SUITE_RUN_CMD, pid $SUITE_RUN_PID — 'ps -p $SUITE_RUN_PID' for its full command) — NOT pruned; the merge itself is unaffected. Run scripts/clean.sh once that run has finished." >&2
+        echo "merge-on-green: merged worktree '$path_norm' is running a shell-test suite ($SUITE_RUN_CMD, pid $SUITE_RUN_PID — 'ps -p $SUITE_RUN_PID' for its full command) — NOT pruned; the merge itself is unaffected. Once that run has finished, its maker removes this one worktree: '$path_norm'" >&2
         return 0
     fi
 
     if worktree_in_use "$path_norm"; then
         PRUNE_RESULT="$WORKTREE_INUSE_RESULT"
-        echo "merge-on-green: merged worktree '$path_norm' could not be safely removed (likely in use by a live process) — skipped. $WORKTREE_INUSE_DETAIL Run scripts/clean.sh once nothing is running in it." >&2
+        echo "merge-on-green: merged worktree '$path_norm' could not be safely removed (likely in use by a live process) — skipped. $WORKTREE_INUSE_DETAIL Once nothing is running in it, its maker removes this one worktree: '$path_norm'" >&2
         return 0
     fi
 
-    if ! git -C "$primary" worktree remove "$path_norm" >/dev/null 2>&1; then
+    if worktree_keep_reason "$path_norm"; then
+        PRUNE_RESULT="keep-rule-kept"
+        echo "merge-on-green: merged worktree '$path_norm' was KEPT ($WORKTREE_KEEP_REASON) — NOT pruned; the merge itself is unaffected." >&2
+        return 0
+    fi
+
+    if ! git -C "$primary" -c status.showUntrackedFiles=all worktree remove "$path_norm" >/dev/null 2>&1; then
         if worktree_intact "$primary" "$path_norm"; then
             PRUNE_RESULT="dirty-kept"
-            echo "merge-on-green: merged worktree '$path_norm' was not removed (uncommitted work or untracked files) — git refused the removal; the worktree is still registered with its .git link present. Run scripts/clean.sh once it is clean." >&2
+            echo "merge-on-green: merged worktree '$path_norm' was not removed (uncommitted work or untracked files) — git refused the removal; the worktree is still registered with its .git link present. Once it is clean, its maker removes this one worktree: '$path_norm'" >&2
         else
             PRUNE_RESULT="gutted"
             echo "merge-on-green: removal of merged worktree '$path_norm' FAILED PARTWAY — the tree may be GUTTED (its .git link and/or its 'git worktree list' entry is gone). Do NOT trust anything measured inside it: git commands there report an empty repo. Recover from the primary checkout, in order: 1) git -C '$primary' worktree prune  2) make sure '$path_norm' is empty or removed -- 'git worktree add' refuses a non-empty destination, and remnants can survive exactly this partial-remove case  3) git -C '$primary' worktree add '$path_norm' '$branch'" >&2

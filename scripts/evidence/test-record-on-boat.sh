@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Promise: record-on-boat.sh starts one recording command on a sandbox of its own, deletes the sandbox only after Boat's record and the fetched files agree, and takes none for a change that may not go to Boat.
+# Layer: shell CLI over a fixture repo with stand-ins for boat, gh, the sandbox pool and the never-to-Boat list; nothing reaches a sandbox and no proof script starts.
+# Nearest test: test-compose.sh judges Boat's record when a bundle is built; it never takes, asks or deletes a sandbox.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+P=0
+FAILN=0
+pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
+bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
+
+# shellcheck source=../lib/himmel-tmp.sh
+. "$ROOT/scripts/lib/himmel-tmp.sh"
+SUITE="$(himmel_tmp_mkdir test-record-on-boat)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
+trap 'rm -rf "$SUITE"' EXIT
+SUITE="$(cd "$SUITE" && pwd -P)"
+export TMPDIR="$SUITE" HOME="$SUITE/home" SUITE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+mkdir -p "$HOME" "$SUITE/bin"
+
+FIX="$SUITE/fixture"
+fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
+mkdir -p "$FIX/scripts/evidence/drivers/test" "$FIX/scripts/vm/boat" "$FIX/scripts/vm/google"
+git -C "$FIX" init -q -b main
+for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs; do
+    [ -f "$ROOT/$p" ] && cp "$ROOT/$p" "$FIX/$p"
+done
+cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'pool %s\n' "$*" >> "$SUITE/calls"
+case "$1" in
+    acquire) echo bx_t1 ;;
+    drain) echo drained ;;
+esac
+SH
+GL_SHA="$(printf 'a%.0s' $(seq 64))"
+mkdir -p "$FIX/scripts/vm/ci-runner"
+printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\n' "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
+cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
+exit 125
+SH
+printf 'v1\n' > "$FIX/app.txt"
+fg add -A && fg commit -q -m base
+BASE40="$(fg rev-parse HEAD)"
+fg update-ref refs/remotes/origin/main "$BASE40"
+fg checkout -q -b feat/fixture
+printf '#!/usr/bin/env bash\n# evidence: fixture\n# not-shown: nothing else\n# mutate: app.txt::v2\necho fixture\n' > "$FIX/scripts/evidence/drivers/test/1.sh"
+printf 'v2\n' > "$FIX/app.txt"
+fg add -A && fg commit -q -m change
+HEAD40="$(fg rev-parse HEAD)"
+
+cat > "$SUITE/bin/gh" <<'SH'
+#!/usr/bin/env bash
+slug=""
+while [ $# -gt 0 ]; do
+    case "$1" in --repo) slug="$2"; shift ;; esac
+    shift
+done
+echo gh >> "$SUITE/ghcalls"
+printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","title":"%s","commits":[{"oid":"%s","messageHeadline":"%s"}]}\n' \
+    "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/title")" "$(cat "$SUITE/last")" "$(cat "$SUITE/subject")"
+SH
+cat > "$SUITE/bin/boat" <<'SH'
+#!/usr/bin/env bash
+mode="$(cat "$SUITE/mode")"
+verb="$1"; shift
+case "$verb" in
+    push) echo push >> "$SUITE/calls" ;;
+    exec)
+        for a; do last="$a"; done
+        case "$last" in
+            *': himmel-record '*)
+                echo run >> "$SUITE/calls"
+                printf '%s' "$last" > "$SUITE/command"
+                q="'\\''"
+                : > "$SUITE/stored"
+                [ "$#" != 8 ] || [ "$6 $7" != "bash -c" ] || printf "bash -c '%s'" "${last//\'/$q}" > "$SUITE/stored"
+                if [ "$mode" = stop ]; then kill -TERM "$PPID"; exit 1; fi
+                rm -rf "$SUITE/remote"
+                : > "$SUITE/out"
+                for n in before after mutant; do
+                    d="$SUITE/remote/$n"
+                    mkdir -p "$d/frames"
+                    for f in transcript.txt screenshot.png recording.mp4 final.txt frames/00000.txt; do printf '%s\n' "$n" > "$d/$f"; done
+                    h="$(sha256sum < "$d/final.txt" | cut -c1-64)"
+                    mp4="\"$h\""; [ "$mode $n" != 'nullmedia after' ] || mp4=null
+                    printf '{"side":"%s","files":{"transcript.txt":"%s","screenshot.png":"%s","recording.mp4":%s},"text_hashes":{"final.txt":"%s","frames":{"00000.txt":"%s"}}}\n' "$n" "$h" "$h" "$mp4" "$h" "$h" > "$d/side.json"
+                    printf '%s 0 %s\n' "$n" "$(sha256sum < "$d/side.json" | cut -c1-64)" >> "$SUITE/out"
+                done
+                [ "$mode" != sum ] || printf 'x\n' >> "$SUITE/remote/after/side.json"
+                [ "$mode" != media ] || printf 'x\n' >> "$SUITE/remote/after/recording.mp4"
+                [ "$mode" != nomutant ] || rm -rf "$SUITE/remote/mutant"
+                [ "$mode" != rc ] || { printf '{"exitCode":1}\n'; exit 1; }
+                printf '{"exitCode":0}\n' ;;
+            *) echo setup >> "$SUITE/calls"; printf '%s' "$last" > "$SUITE/setup";printf '{"exitCode":0}\n' ;;
+        esac ;;
+    info) echo ask >> "$SUITE/calls"; printf '{"sandbox":{"id":"bx_t1","state":"idle"}}\n' ;;
+    history)
+        echo ask >> "$SUITE/calls"
+        [ "$mode" != norecord ] || { echo 'not found (404)' >&2; exit 1; }
+        rc=0; [ "$mode" != rc ] || rc=1
+        case "${2:-}" in
+            cmd_*) jq -cn --rawfile d "$SUITE/out" '{commandId: "cmd_t1", data: $d, done: true, offset: 0, nextOffset: ($d | length), size: ($d | length), stream: "stdout"}' ;;
+            *) jq -cn --rawfile c "$SUITE/stored" --argjson rc "$rc" '{commands: [{commandId: "cmd_t1", sandboxId: "bx_t1", status: "exited", startedAt: "2026-12-25T10:00:00Z", finishedAt: "2026-12-25T10:01:00Z", exitCode: $rc,outputTruncated: false, command: $c}]}' ;;
+        esac ;;
+    scp)
+        echo fetch >> "$SUITE/calls"
+        for a; do last="$a"; done
+        cp -r "$SUITE/remote" "$last" ;;
+esac
+SH
+chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat"
+export PATH="$SUITE/bin:$PATH"
+
+NUM=100
+reset() {
+    rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command"
+    : > "$SUITE/calls"
+    unset SLUG PINREF
+    printf 'OPEN' > "$SUITE/state"
+    printf '%s' "$HEAD40" > "$SUITE/last"
+    printf '%s' "${1:-ok}" > "$SUITE/mode"
+    printf 'feat/himmel-%s-fixture' "$NUM" > "$SUITE/branch"
+    printf 'feat: [HIMMEL-%s] fixture' "$NUM" > "$SUITE/subject"
+    cp "$SUITE/subject" "$SUITE/title"
+    printf 'false' > "$SUITE/fork"
+    printf '%s' "$BASE40" > "$SUITE/base"
+    printf '%s' "$HEAD40" > "$SUITE/head"
+    printf '999\n' > "$HOME/never-boat"
+}
+run() {
+    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} 2>&1)"; RC=$?
+}
+steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; last = s }' "$SUITE/calls"; }
+head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
+
+reset; run
+if [ "$RC" -eq 0 ] && [ "$(steps)" = "acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && [ -f "$SUITE/rec/after/side.json" ]; then pass "14032 S1 all right: run, ask, fetch, compare, delete"; else bad "14032 S1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side mutant' "$SUITE/command" && head -n 1 "$SUITE/command" | grep -qE "^: himmel-record [0-9a-f]{32} $BASE40 $HEAD40 $BASE40 [0-9a-f]{64}\$" \
+    && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
+grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
+    && pass "14032 S1 the sandbox gets the pinned secret scanner, checked by its sum" || bad "14032 S1 secret scanner"
+! grep -q 'git clone' "$SUITE/setup" && grep -qF "git fetch -q --no-tags origin $BASE40 $HEAD40 $BASE40" "$SUITE/setup" \
+    && pass "14032 S1 the sandbox gets the named commits and no other branch" || bad "14032 S1 named commits"
+[ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
+[ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,title,url ] \
+    && pass "14032 S1 the data file holds the eight fields" || bad "14032 S1 data file"
+reset; PINREF=refs/remotes/origin/main; run
+[ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
+
+for m in sum norecord rc media nomutant nullmedia; do
+    reset "$m"; run
+    if [ "$RC" -ne 0 ] && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14032 S2 $m: no record that passes, the sandbox stays and is named"; else bad "14032 S2 $m (rc=$RC; steps: $(steps); got: $(head3))"; fi
+done
+
+refused_before() {
+    run
+    if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls"; then pass "$1"; else bad "$1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+}
+reset; printf '999\n%s\n' "$NUM" > "$HOME/never-boat"; refused_before "14032 S3 a ticket on the list is refused before a sandbox is made" never-boat
+LISTED=999
+reset; printf 'feat/himmel-%s' "$LISTED" > "$SUITE/branch"; printf 'feat: %s' "$(seq -s ' ' 1000 20000)" > "$SUITE/subject"
+trap '' PIPE; refused_before "14032 S3 a listed number with much text behind it is refused while SIGPIPE is ignored" never-boat; trap - PIPE
+reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUITE/subject"; cp "$SUITE/subject" "$SUITE/title"; refused_before "14032 S3 a ticket that can't be told is refused" never-boat
+reset; printf 'feat: [HIMMEL-%s] fixture' "$LISTED" > "$SUITE/title"; refused_before "14032 S3 a listed ticket that only the title names is refused" never-boat
+reset; rm -f "$HOME/never-boat"; refused_before "14032 S3 a missing list is refused" never-boat
+reset; printf 'true' > "$SUITE/fork"; refused_before "14032 S3 a fork is refused" fork-pr
+reset; : > "$SUITE/state"; refused_before "14032 S3 a state that cannot be read is refused" pr-metadata-unavailable
+reset; printf 'CLOSED' > "$SUITE/state"; refused_before "14032 S3 a closed pull request is refused" pr-closed
+reset; printf '%s' "$BASE40" > "$SUITE/last"; refused_before "14032 S3 a commit list that does not reach the head is refused" never-boat
+reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$LISTED] pinned")"
+refused_before "14032 S3 a listed commit that only the pin brings is refused" never-boat
+
+reset stop; run
+if [ "$RC" -ne 0 ] && grep -q 'bx_t1' <<<"$OUT" && ! grep -q '^pool drain' "$SUITE/calls"; then pass "14032 S4 stopped half way: the sandbox is named"; else bad "14032 S4 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+
+reset; SLUG="fixture-org/$(printf 'r%.0s' $(seq 4100))" refused_before "14032 S5 a command Boat would cut is refused before a sandbox is made" command-too-long
+
+printf '%s passed, %s failed, 0 skipped\n' "$P" "$FAILN"
+[ "$FAILN" -eq 0 ] && [ "$P" -gt 1 ]

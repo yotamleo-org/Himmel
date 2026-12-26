@@ -22,7 +22,7 @@
 #                              monotonic re-pin heals each session's
 #                              hook-integrity pin once its hooks equal the tip
 #   launch-worker        <N-label> <bypass|->
-#                              launch ONE worker of the current chief's fleet in
+#                              ask the chief's T3 thread to launch ONE worker in
 #                              its own linked worktree (resume a manifest worker, or
 #                              start a fresh one from the chief-written
 #                              launch-<label>.sh whose sha256 the chief
@@ -33,8 +33,8 @@
 #   close-wrapped     <N-label|-> chief-kit/close-wrapped-worker.sh on that worker,
 #                              or on every fleet worker (it refuses unless the
 #                              lock is free and the tail is WRAPPED)
-#   relaunch-chief  <name>   `chief.sh next --arm --name <name>` from the
-#                              primary, every *_OK scrubbed (no bypass flag)
+#   relaunch-chief  <name>   `chief.sh next --name <name>` (no --arm), then wake
+#                              the chief's thread; *_OK scrubbed (no bypass flag)
 #   restart-bridge    -        restart telegram-bridge.service 3 s from now, so
 #                              the reply and audit line land first
 #   allow-rule        <id>     add ONE permission allow rule to the
@@ -63,8 +63,8 @@
 #
 # Seams (tests): BREAK_GLASS_PRIMARY (primary checkout), BREAK_GLASS_GH (gh),
 # BREAK_GLASS_SYSTEMCTL (systemctl), BREAK_GLASS_RESTART_CMD,
-# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_WORKER_CMD, BREAK_GLASS_BANK_CMD,
-# BREAK_GLASS_FLEET (fleet manifest), BREAK_GLASS_STATE (launch logs),
+# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_BANK_CMD,
+# BREAK_GLASS_FLEET (fleet manifest), BREAK_GLASS_STATE (wake messages),
 # BREAK_GLASS_MERGE_TRIES / BREAK_GLASS_MERGE_SLEEP, BREAK_GLASS_ALLOW_REGISTRY
 # (registry file), BREAK_GLASS_ALLOW_TARGET (file allow-rule writes).
 set -uo pipefail
@@ -281,6 +281,36 @@ have_detach() {
     return 1
 }
 
+chief_thread() {
+    local cmd="${BREAK_GLASS_THREAD_CMD:-bash $PRIMARY/scripts/t3/chief-thread.sh}" t
+    # shellcheck disable=SC2086 # the seam is a command line by design
+    t="$($cmd "$@" 2>/dev/null)" || return 1
+    [ -n "$t" ] || return 1
+    printf '%s\n' "$t"
+}
+
+chief_send() {
+    local cmd="${BREAK_GLASS_SEND_CMD:-bash $PRIMARY/scripts/t3/t3-send.sh}" out rc=0
+    SEND_WHY="" SEND_NEXT=""
+    # shellcheck disable=SC2086 # the seam is a command line by design
+    out="$($cmd --refuse-settled "$1" "$2" 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        case $'\n'$out in *$'\n'"sent $1 "*|*$'\n'"ALREADY_SENT $1 "*) return 0 ;; esac
+        SEND_WHY="the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat"
+        return 1
+    fi
+    case "$rc:$out" in
+        6:*) SEND_WHY="the chief thread is settled; nothing sent" SEND_NEXT=". Unsettle it in T3 Code or register a new chief thread, then send this again" ;;
+        12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) SEND_WHY="the message to the chief thread may have been sent; look at the thread before you repeat" ;;
+        *) SEND_WHY="nothing sent to the chief thread: $(printf '%s' "$out" | tail -n 1)" ;;
+    esac
+    return 1
+}
+
+relaunch_failed() {
+    echo "ERR break-glass: successor doc $1 is made, do not run /relaunch-chief again; open the $2 chief's thread in T3 Code (or a new one registered as $2) and tell it to load that doc. Cause: $3" >&2
+}
+
 valid_label() {
     case "$1" in N[0-9]*) ;; *) return 1 ;; esac
     case "$1" in *[!A-Za-z0-9]*) return 1 ;; esac
@@ -311,7 +341,7 @@ launch_from_launcher() {
 }
 
 op_launch_worker() {
-    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state now log launcher
+    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread msg
     valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
     case "$bypass" in bypass|-) ;; *) echo "ERR break-glass: bad bypass flag: '$bypass'" >&2; return 1 ;; esac
     fleet="$(fleet_manifest)" || return 23
@@ -345,25 +375,12 @@ op_launch_worker() {
     [ -n "$model" ] || { echo "ERR break-glass: no model named in $(basename "$doc")" >&2; return 23; }
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
-    now="$(date +%s)"
-    : > "$state/$label.signal"
-    log="$state/$label-$now.log"
-    launcher="${BREAK_GLASS_WORKER_CMD:-bash $PRIMARY/scripts/handover/chief-kit/headed-arm-worker.sh}"
-    # shellcheck disable=SC2086 # the seam is a command line by design
-    set -- $launcher
-    if ! command -v "$1" >/dev/null 2>&1 || { [ "$1" = bash ] && [ ! -f "$2" ]; }; then
-        echo "ERR break-glass: worker launcher not found: $launcher" >&2
-        return 23
-    fi
-    have_detach || return 23
+    thread="$(chief_thread --doc "${fleet%.fleet.json}.md")" || { echo "ERR break-glass: no active T3 chief thread for $(basename "$fleet")" >&2; return 23; }
+    msg="$(mktemp "$state/wake-$label.XXXXXX")" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
+    printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     scrub_env
-    [ "$bypass" = "bypass" ] && export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1
-    export WORKER_SESSION_REPO="$wt"
-    # shellcheck disable=SC2086 # the seam is a command line by design
-    setsid nohup $launcher --profile worker-impl --fleet "$fleet" --chief "$(basename "${fleet%.fleet.json}")" \
-        "$(basename "${doc%.md}")" "$doc" "$state/$label.signal" "$now" "$log" "$model" \
-        >/dev/null 2>&1 &
-    echo "launching $label in $wt (model $model, $bypass, pid $!); log $log"
+    chief_send "$thread" "$msg" || { echo "ERR break-glass: $SEND_WHY$SEND_NEXT" >&2; return 23; }
+    echo "asked chief thread $thread to launch $label in $wt (model $model)"
     return 0
 }
 
@@ -406,16 +423,28 @@ op_close_wrapped() {
 }
 
 op_relaunch_chief() {
-    local name="$ARG" cmd
+    local name="$ARG" cmd out rc=0 doc thread state msg
     [ "$name" = "-" ] && name="console"
     if ! [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
         echo "ERR break-glass: bad chief name: '$name'" >&2
         return 1
     fi
     cmd="${BREAK_GLASS_CHIEF_CMD:-bash $PRIMARY/scripts/handover/chief/chief.sh}"
+    chief_thread --name "$name" >/dev/null || { echo "ERR break-glass: no active T3 chief thread registered as $name" >&2; return 23; }
     scrub_env
     # shellcheck disable=SC2086 # the seam is a command line by design
-    (cd "$PRIMARY" && $cmd next --arm --name "$name")
+    out="$(cd "$PRIMARY" && $cmd next --name "$name" 2>&1)" || rc=$?
+    [ "$rc" -eq 0 ] || { printf '%s\n' "$out" >&2; return "$rc"; }
+    printf '%s\n' "$out"
+    doc="$(printf '%s\n' "$out" | sed -n 's/^doc: //p' | sed -n 1p)"
+    [ -n "$doc" ] || { echo "ERR break-glass: next printed no successor doc line" >&2; return 23; }
+    thread="$(chief_thread --name "$name")" || { relaunch_failed "$doc" "$name" "no active T3 chief thread is registered as $name; nothing sent"; return 23; }
+    state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
+    mkdir -p "$state" 2>/dev/null && chmod 700 "$state" 2>/dev/null
+    msg="$(mktemp "$state/relaunch-$name.XXXXXX" 2>/dev/null)" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    { printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg"; } 2>/dev/null || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    chief_send "$thread" "$msg" || { relaunch_failed "$doc" "$name" "$SEND_WHY"; return 23; }
+    echo "woke chief thread $thread onto $doc"
 }
 
 op_restart_bridge() {

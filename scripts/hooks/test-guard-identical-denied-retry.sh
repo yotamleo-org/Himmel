@@ -25,8 +25,9 @@ ok() { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1"; fail=$((fail + 1)); }
 
 EXTRA='{}'
-tu() { jq -nc --arg id "$1" --arg c "$2" --argjson x "$EXTRA" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$id,name:"Bash",input:($x + {command:$c})}]}}'; }
-res() { jq -nc --arg id "$1" --argjson e "$2" --arg t "$3" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,content:$t,is_error:$e}]}}'; }
+CWD=''
+tu() { jq -nc --arg id "$1" --arg c "$2" --argjson x "$EXTRA" --arg w "$CWD" '(if $w == "" then {} else {cwd:$w} end) + {type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$id,name:"Bash",input:($x + {command:$c})}]}}'; }
+res() { jq -nc --arg id "$1" --argjson e "$2" --arg t "$3" --arg w "$CWD" '(if $w == "" then {} else {cwd:$w} end) + {type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,content:$t,is_error:$e}]}}'; }
 
 denied_n() {
     local f="$1" k="$2" c="$3" i
@@ -39,8 +40,8 @@ denied_n() {
 
 run() {
     local tr="$1" cmd="$2" tool="${3:-Bash}" pf="$TMP/payload.$$.json"
-    jq -nc --arg tp "$tr" --arg c "$cmd" --arg t "$tool" --argjson x "$EXTRA" \
-        '{session_id:"s1",transcript_path:$tp,tool_name:$t,tool_input:($x + {command:$c})}' >"$pf"
+    jq -nc --arg tp "$tr" --arg c "$cmd" --arg t "$tool" --argjson x "$EXTRA" --arg w "$CWD" \
+        '(if $w == "" then {} else {cwd:$w} end) + {session_id:"s1",transcript_path:$tp,tool_name:$t,tool_input:($x + {command:$c})}' >"$pf"
     OUT=$(bash "$HOOK" <"$pf" 2>"$TMP/stderr")
     RC=$?
 }
@@ -70,6 +71,22 @@ case "$OUT" in *"3 times"*) ok "count follows the transcript (3)";; *) bad "coun
 echo "== allow path =="
 f="$TMP/t2.jsonl"; : >"$f"; denied_n "$f" 1 "$C"
 run "$f" "$C"; expect_allow "one earlier denial then the same command is allowed"
+
+f="$TMP/t2b.jsonl"; : >"$f"; denied_n "$f" 1 "$C"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"; cat "$TMP/copies" >>"$f"
+run "$f" "$C"; expect_allow "one denial that the transcript holds twice counts once"
+denied_n "$f" 1 "$C"
+run "$f" "$C"; expect_deny "a second denial beside such copies is DENIED"
+
+f="$TMP/t2c.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"
+run "$TMP/copies" "$C"; expect_deny "two denials of which only the copies are left are DENIED"
+
+f="$TMP/t2d.jsonl"; : >"$f"; n=$((n + 1)); tu "t$n" "$C" >>"$f"; res "t$n" false "ran" >>"$f"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"; denied_n "$f" 2 "$C"; cat "$TMP/copies" >>"$f"
+run "$f" "$C"; expect_deny "a late copy of an earlier run does not reset the count"
+tail -n +3 "$f" >"$TMP/cut.jsonl"
+run "$TMP/cut.jsonl" "$C"; expect_deny "nor does it when only that copy of the run is left"
 
 f="$TMP/t3.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 run "$f" "echo different"; expect_allow "two denials then a different command is allowed"
@@ -234,6 +251,30 @@ for b in bash cat head tail tr grep sed awk dirname printf; do
 done
 pf="$TMP/payload.nojq.json"; printf '{"tool_name":"Bash","transcript_path":"%s","tool_input":{"command":"%s"}}' "$TMP/t1.jsonl" "$C" >"$pf"
 OUT=$(env PATH="$TMP/nojq" "$TMP/nojq/bash" "$HOOK" <"$pf" 2>/dev/null); RC=$?; expect_allow "jq absent from PATH"
+
+echo "== a denial counts in its own folder =="
+copies() { jq -c '.type = "api-request-blob" | del(.cwd)' "$1"; }
+f="$TMP/w1.jsonl"; : >"$f"; CWD=/work/a; denied_n "$f" 2 "$C"
+run "$f" "$C"; expect_deny "6150 R3 third try in the same folder refused"
+CWD=/work/b; run "$f" "$C"; expect_allow "6150 R1 two refusals in A, allowed in B"
+copies "$f" >"$TMP/copies"; cat "$TMP/copies" >>"$f"
+run "$f" "$C"; expect_allow "6150 R2 the same with copies in the window, allowed in B"
+run "$TMP/copies" "$C"; expect_deny "6150 R5 only copies left: refused"
+CWD=''; run "$f" "$C"; expect_deny "6150 R4 no folder: counted by the command (payload)"
+f="$TMP/w4.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
+CWD=/work/a; run "$f" "$C"; expect_deny "6150 R4 no folder: counted by the command (rows)"
+
+f="$TMP/w7.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
+CWD=/work/b; n=$((n + 1)); tu "t$n" "$C" >>"$f"; res "t$n" false "ok" >>"$f"
+CWD=/work/a; run "$f" "$C"; expect_allow "6150 R7 it ran in B, allowed in A"
+
+f="$TMP/w8.jsonl"; : >"$f"
+for _ in 1 2; do
+    n=$((n + 1)); CWD=/work/a; tu "t$n" "$C" >>"$f"; CWD=/work/b; res "t$n" true "$DENY_MSG" >>"$f"
+done
+CWD=/work/a; run "$f" "$C"; expect_allow "6150 R8 result rows name B: allowed in A"
+CWD=/work/b; run "$f" "$C"; expect_deny "6150 R8 result rows name B: refused in B"
+CWD=''
 
 echo "== cost on a ~20 MB transcript =="
 f="$TMP/20mb.jsonl"; : >"$f"

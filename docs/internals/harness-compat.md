@@ -76,7 +76,7 @@ for them records what the harness does, not a tier.
    every harness** — the safety net.
 
 **Prioritization (operator, 2026-06-21).** **Codex is primary** (operator has
-Codex-primary users; free OAuth usage via hermes). **Cursor** is a reasonable
+Codex-primary users; free OAuth usage via hermes). **Grok Build** is a reasonable
 second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
@@ -240,17 +240,20 @@ which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
 for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
-**Non-exit-2 outcomes are swallowed, not passed through:**
+**A guardrail that gives no verdict refuses the call too:** before a tool call
+or a permission request, any exit code other than 0 and 2 becomes the same deny
+JSON, after the rest of the chain has run. The reason names the guardrail ("no
+verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
+that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
+`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+**An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
 forwards guardrail stdout to Codex's stdout — an allow, a warn-only message, or empty
 output is captured and re-emitted only on the adapter's OWN stderr, and
-execution proceeds. The adapter always exits 0 on this path: the
-guardrail's own non-2 exit code is deliberately NOT propagated, because Codex
-renders any nonzero non-deny hook as a "failed" banner even though the tool
-call still proceeds regardless — spurious noise for a guardrail that simply
-exited nonzero. Only a BLOCK — a guardrail exit 2, or an explicit stdout
-`permissionDecision:"deny"` — reaches Codex, as deny JSON.
+execution proceeds. The adapter always exits 0: the guardrail's own exit code is
+never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
+as deny JSON like an exit 2.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
@@ -452,7 +455,7 @@ crystallization to a separate run. They use `python3` to serialize captures
 for the same session.
 
 **Backfill (`scripts/luna/backfill-sessions.sh`).** `--source` accepts
-`claude` (default), `codex`, `antigravity`, `hermes`, or `all` (comma-separated or
+`claude` (default), `codex`, `antigravity`, or `all` (comma-separated or
 repeatable) and prints per-harness counts (`backfill[<harness>]: ...`) plus the
 aggregate summary on both `--dry-run` and real runs. Every harness shares
 `scripts/lib/session-transcript.sh`, the same note path rules, the same
@@ -464,13 +467,6 @@ already-in-vault `session_id` dedup, and the same ledger (`source:` is
 | **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
 | **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
 | **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
-| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `sessions.id` | last persisted assistant reply at `on_session_finalize` or from ended sessions with `--source hermes` |
-
-Set the finalize shell-hook command to `bash /path/to/himmel/scripts/luna/backfill-sessions.sh --hermes-finalize --hermes-profile himmel_agent` for an approved `himmel_agent` profile. Use `--hermes-dir` for a non-default store root and provide the normal Luna vault configuration. The adapter checks the event's profile against Hermes' routed `HERMES_HOME` and uses the stored session folder for scope checks. On CLI `/new`, Hermes can fire finalize before flushing an interrupted turn, so capture uses the latest eligible reply it has already persisted.
-
-For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. Both routes use the shared note writer and ledger and produce mechanical notes.
-
-Hermes store reads require POSIX directory-relative, no-follow opens (Linux and macOS). Each capture copies the approved database and WAL to private scratch within the Hermes shell-hook timeout. The snapshot rejects detected changes during the copy and skips stores with a retained rollback journal, including SQLite PERSIST and TRUNCATE journals. Scratch is removed on normal exit. A forced kill can leave a private copy of the profile store, including rows later excluded by folder checks.
 
 The scope check runs first and fails closed (`scope-skip`): any session whose
 folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
@@ -588,7 +584,6 @@ What is wired now, and what is deliberately not:
 | `telegram-session-end.sh` | **wired** (`on_session_finalize`) | the operator-reaching relay; the same script Claude `SessionEnd` runs. `on_session_end` would relay every turn — see below |
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
-| Vault session notes | available for operator wiring (`on_session_finalize`) | the Hermes adapter looks up the session ID in the routed profile store and writes through the shared Luna note path |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
 | `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |

@@ -516,7 +516,15 @@ next manual install. The template ships `helper_update` off with an empty `repo`
 closed until both are set. The one-time station step, after the op's VM proof has passed: run
 `sudoedit /etc/himmel/afk-sudo.json` and set `helper_update.repo` to the himmel repo's `<owner>/<name>`,
 `helper_update.checkout` to the station checkout's absolute path, and `helper_update.enabled` to `true`. A release
-that changes `never_remote.py` or a sudoers file still needs this command at a terminal. A run that is killed is
+that changes `never_remote.py` or a sudoers file still needs this command at a terminal.
+
+`helper_update.checkout` also names the one checkout whose `scripts/handover/chief-kit/brief-lint.sh` the
+`guards-off` rule treats as a reader of its brief. `helper_update.lint_sha256` pins that script's bytes:
+`install.sh` writes it from the checkout it runs from, replacing the previous value. If that checkout has no
+`brief-lint.sh`, the old value stays, and a missing script never matches it. The exception applies only to a
+single-line command that runs that script on one brief, with both fields set and the bound script matching the pin. In
+every other case the request is judged by the whole-word rule. Re-run `install.sh` after `brief-lint.sh` changes;
+a `helper-update` carries no copy of it and leaves the pin as it was. A run that is killed is
 restored by the next call of the op, unless someone has installed since: a terminal re-install more than 305 s after the run started is never rolled back, and the op tells installs apart by file change time, so one inside that window is restored over.
 
 ## Turning it off
@@ -583,7 +591,22 @@ dropped, no new privileges, no capabilities, a fixed environment with that user'
 operator user (not root)"; `"wants_session": true` appends `--session <the requesting session>` after the
 parameters, and `"not_session": "<param>"` makes the helper refuse (`result=self-restart`, a ledger row, before any
 notice, and again at approval) a request whose session equals that parameter. `chief-restart` sets all three, and its script
-refuses a self-restart as well.
+refuses a self-restart as well, by the chief's name or its thread id. The session label is typed by the caller, so
+this guards against mistakes; the operator's code is what protects.
+
+`chief-restart` sends the registered T3 chief thread a message to reload its handover doc. It stops nothing, starts no
+session and does not revive a settled thread. Its `--check`, run at the request and before the code is entered,
+already runs `scripts/t3/chief-thread.sh` from the named checkout as the operator user; the send also runs
+`scripts/t3/t3-send.sh` from that checkout. A hung chief keeps the message queued: stop the thread by hand in T3
+Code, then give the command again. A dead or full thread: open a new one in T3 Code and register it as chief. After a
+computer restart, `recover.sh` sends the same kind of message to the one chief registered with the armed doc, and
+starts no T3 Code: unless T3 Code is open, the status says to open it and give `/op chief-restart`. An arming is used
+once, also when nothing was sent. To arm the same doc again, disarm first, then arm. Arm again after a chief handover,
+because the marker still names the old chief's doc.
+
+These two ops run from the installed copy, `recover.sh` from the checkout. After a merge that changes them, update the
+checkout and reinstall (`sudo bash <checkout>/scripts/lib/afk-sudo/install.sh --user <operator user>`). Between the
+merge and the reinstall, do not arm reboot recovery and do not use `chief-restart`.
 
 ```text
 afk-sudo op-request --session S --ticket T NAME key=value...     (or /op NAME key=value... from the operator's DM)

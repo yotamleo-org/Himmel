@@ -1,8 +1,16 @@
-import { afterAll, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeEach, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { recordLiveConfigDir } from './live/project-guard.js';
+
+if (!process.versions.bun) {
+  beforeEach(({ onTestFailed }) => {
+    onTestFailed(({ task }) => {
+      for (const e of task.result?.errors ?? []) writeSync(2, `\nFAILED NOW ${task.fullTestName}\n${e.stack ?? e.message}\n`);
+    });
+  });
+}
 
 const madeRoots: string[] = [];
 const mkRoot = (prefix: string): string => {
@@ -35,6 +43,7 @@ delete process.env.JIRA_READINESS_TIMEOUT_MS;
 delete process.env.HIMMEL_JIRA_MIRROR;
 
 process.env.HIMMEL_SECRETS_KEYRING = "off";
+if (process.env.JIRA_LIVE_TEST !== '1') process.env.JIRA_TEST_NO_INSTALL_ENV = '1';
 
 if (!process.versions.bun) {
   const procRoot = mkRoot('jira-test-proc-');

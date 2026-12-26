@@ -36,11 +36,13 @@ systemctl --user is-active himmel-merge-runner.timer
 bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --dry-run --pr <n> --state ~/.himmel/state/cp/merge-runner.log
 ```
 
-End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, create `off.pr-<n>` before you sign and remove it when you press.
+End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, run `bash scripts/handover/chief-kit/stop.sh pr <n> "<reason>"` before you sign and `bash scripts/handover/chief-kit/stop.sh off pr <n> "<reason>"` when you press.
 
 **Classes.** The live list is `MERGE_CLASSES` in `scripts/lib/go-gate.sh`, now `tests`: every changed file is test material and none is under `docs/`.
 
-**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts):
+**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts). Set and lift a merge or PR stop with `bash scripts/handover/chief-kit/stop.sh` (`merge`, `pr <n>`, `ticket <KEY>`, `status`, `off`).
+A `merge` stop tells running and waiting threads and the `--tell` targets and names the other open ones; a thread that waits for an answer to a question or an approval is never written to; threads started by other threads (sub-chiefs, workers) are not listed and not told.
+The stop holds `merge-on-green.sh` and the merge runner. It does not hold `dependabot-go.sh --sweep`, `pr-merge.sh` or `merge-fork-pr.sh`:
 
 | To stop | Use |
 |---|---|
@@ -67,3 +69,5 @@ To merge a held PR, remove the hold, then press. Lift another chief's hold only 
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
 line in the CI manifests (`docs/internals/validation-gates.md`). Read each ruled SKIP the
 PASS line names before a hand GO (`auto-go.sh` does not stop on one). No row: run pr-check step 3.6 for that head yourself.
+A list that grew after the final check through a new `scripts/ci/tree-invariant-suites.txt` row
+is read live here, and a listed suite with neither local proof nor a CI run refuses the merge.

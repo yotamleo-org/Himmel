@@ -291,8 +291,9 @@ not a support tier. The [README support matrix](../../README.md#support-matrix)
 names Claude Code as the built-for agent and Codex CLI as guarded through hooks
 and `AGENTS.md`; it does not list Antigravity. This table lists every capability
 once, with one cell per lane, so a difference is a row that says why. `scripts/lanes/lane-parity-check.sh` reads it and fails when a
-lane lacks a guard another lane has and the table records no reason; its suite is
-`scripts/lanes/test-lane-parity-check.sh`.
+lane lacks a guard another lane has and the table records no reason. CI runs it on the real tree through its suite,
+`scripts/lanes/test-lane-parity-check.sh`, on any pull request that changes a lane's hook wiring or this table: the
+suite names each of those files, so `scripts/cr/impacted-suites.sh` selects it.
 
 Each lane cell is one of:
 
@@ -338,7 +339,7 @@ record never taints them.
 | capability | claude | codex | antigravity |
 |---|---|---|---|
 | launcher | has: scripts/lanes/worker-claude-launcher.sh under headed-arm | has: the codex CLI with the himmel plugin set from scripts/codex/install-himmel-codex.sh; headless through scripts/codex/dispatch-codex-exec.sh | has: agy in a guarded T3 thread (lane antigravity-t3 in scripts/lanes/lanes.json); a headless agy call needs a headless-gemini-ok reason |
-| role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | gap-ticketed: no Codex consumer reads scripts/lanes/plugin-profiles.json: a launcher edit under scripts/codex/ owes a role profile; the design and creative T3 profiles are the codex-t3-design and codex-t3-creative rows (instances codex_design, codex_creative) in scripts/lanes/lanes.json | has: generated from scripts/lanes/profile-matrix.json into T3 instances, see docs/profiles-matrix.md; live proof view: node scripts/lanes/profile-matrix.mjs --status |
+| role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | has: generated from scripts/lanes/profile-matrix.json; see docs/profiles-matrix.md; live proof view: profile-matrix.mjs --status | has: generated from scripts/lanes/profile-matrix.json into T3 instances, see docs/profiles-matrix.md; live proof view: node scripts/lanes/profile-matrix.mjs --status |
 | instruction projection | has: CLAUDE.md read natively | has: authored AGENTS.md | has: AGENTS.md plus GEMINI.md |
 | hook wiring | has: .claude/settings.json and the himmel-ops plugin hooks.json | has: .codex/hooks.json through .codex/run-hook.sh | has: .agents/hooks.json through scripts/hooks/antigravity-hook-adapter.sh |
 | deny bridge | has: a guard exits 2 to block | has: codex-hook-adapter.sh turns exit 2 into a JSON deny | has: the adapter emits a JSON deny and fails closed on error, timeout or a missing tool name |
@@ -429,7 +430,7 @@ record never taints them.
 | `guard:record-subagent-state.sh` | has | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions |
 | `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, add the walled-host redirect when it lands |
 | `guard:require-quiet-run.sh` | has | has | has |
-| `guard:steer-t3-tool-calls.sh` | has | gap-ticketed: .codex/hooks.json: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) |
+| `guard:steer-t3-tool-calls.sh` | has | structural: the refused ids are Claude Code's own background task ids | structural: the refused ids are Claude Code's own background task ids |
 
 <!-- END cli-lane-parity -->
 
@@ -441,10 +442,9 @@ Reading the gaps:
   `guard-merge-compound` and `block-unresolved-cr-merge`). The exceptions are the salus egress floor, which
   the Codex lane's salus work owns, and the capability rows (role profile,
   Minerva), which need launcher or skill work rather than a hook edit.
-- **Codex role profiles in T3.** The `codex_design` and `codex_creative` instances carry a design or
-  creative skill set through a per-profile `homePath` (`docs/internals/codex-profiles.md`). They do not
-  read `scripts/lanes/plugin-profiles.json`, so the "role profile" cell above stays `gap-ticketed`; the
-  cell changes with the next edit of `scripts/lanes/lanes.json`, which another change owns. The profile home has no hooks
+- **Codex role profiles in T3.** The `codex_<profile>` instances carry a role or add-on skill set through a
+  per-profile `homePath` (`docs/internals/codex-profiles.md`); the generated ones resolve from
+  `scripts/lanes/plugin-profiles.json`. The profile home has no hooks
   of its own: the project `.codex/hooks.json` guards and the shared hook trust apply to a profile thread, and the
   shadow `auth.json` stays denied to reads by `block-read-secrets.sh`.
 - **Antigravity** wires `guard-t3-route.sh` on T3 launch tools and `invoke_subagent`. It blocks `gemini-helium-low` / `-tiered-low` callers unconditionally and `gemini-helium` at `medium` only when `HIMMEL_SESSION_CLASS=leaf` or the session's opening `USER_INPUT` in `transcriptPath` carries an unstepped leaf `ROUTE:` (the `leaf` rows of `scripts/lanes/routing-table.json`). Without `HIMMEL_SESSION_CLASS=leaf`, a `standard` route (for example `research` or `browser-check`) and an unrouted interactive chat stay open at Helium `medium`, and the adapter does not inspect the target `Model` of `invoke_subagent`.

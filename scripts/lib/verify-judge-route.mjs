@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { aliasOfModel, classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
 import { effectiveJudgeClass, LanePolicyError, loadLanesRegistry } from './judge-calibration.mjs';
 
@@ -27,6 +28,20 @@ const API_RECORD_KEYS = ['lane', 'role', 'session_id', 'route_id', 'model', 'ask
 const API_RECORD_V2_KEYS = [...API_RECORD_KEYS.slice(0, 7), 'repo', 'scope', 'pr', 'head', 'branch', 'base',
   'qid', 'verdict', 'verdict_sha256', 'artifact_sha256', 'question_sha256', 'lane_verdict', 'lane_sha256'];
 const QID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const BOUND_FROM = /^([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)\.md$/;
+const READ_SIGNED = String.raw`
+. "$1/scripts/lib/handover-path.sh" && . "$1/scripts/lib/go-gate.sh" || exit 3
+root=$(go_resolve_root "$1") && scope=$(go_verdict_scope "$1" "") || exit 3
+dir="$root/$scope/verdicts/$2" file="$root/$scope/verdicts/$2/$3.md"
+if [ -L "$dir" ] || [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then exit 6; fi
+go_verdict_snapshot "$file" || exit 4
+go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "$2" "$3" || exit 5
+printf '%s' "$GO_VERDICT_SNAP"
+`;
+const PLAIN_BRANCH_GO = /^branch: .+\n(origin: .+\n)?(base: .+\n)?(prior: .+\nflipped: .+\n)?model: .+\neffort: .+\nprovider: .+\nroute_id: .+(\ntests-by-github: yes)?$/;
+const NARROWED = /^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:/im;
+const BARE_T3_JUDGES = ['claudeAgent', 'codex'];
+const WHOLE_REVIEW = new Set(['trust', 'non-trust']);
 const DEEP_EFFORTS =new Set(['high', 'xhigh']);
 const STANDARD_EFFORTS = new Set(['medium', 'high', 'xhigh']);
 
@@ -67,6 +82,10 @@ function parseCli(argv) {
 
 function isFindingAsk(row) {
   return row.asked?.kind === 'judge' && row.asked.phase === 're-judge' && row.asked.delta_class === 'finding';
+}
+
+function readsWholeBranch(row) {
+  return row.asked.phase === 'first' && WHOLE_REVIEW.has(row.asked.delta_class);
 }
 
 function deltaAnchor(asks, head) {
@@ -125,7 +144,43 @@ function nativeJudgeSessions(route) {
   return sessions;
 }
 
-function t3JudgeLaunches(route, head, branchOpt, prOpt) {
+function readGo(text) {
+  const all = text.replaceAll('\r', '').split('\n');
+  const at = all.findIndex(l => /^## Verdict\s*$/.test(l));
+  const first = all.findIndex((l, i) => i > at && l.trim());
+  if (at < 0 || first < 0) throw new RouteRefusal('the source record has no verdict line');
+  const end = all.findIndex((l, i) => i > first + 1 && !l.trim());
+  const header = all.slice(first + 2, end < 0 ? undefined : end);
+  const field = (name, from = header) => from.filter(l => l.startsWith(`${name}: `)).map(l => l.slice(name.length + 2));
+  return { text, line: all[first], header: header.join('\n'),
+    'writer-session': field('writer-session', all.slice(0, at))[0],
+    ...Object.fromEntries(['branch', 'origin', 'model', 'effort', 'provider', 'route_id'].map(k => [k, field(k)[0]])) };
+}
+
+function signedBranchGo(from, head, repo) {
+  const m = from.match(BOUND_FROM);
+  if (!m) throw new RouteRefusal('bound-from does not name a verdict record');
+  let out;
+  try {
+    out = execFileSync('bash', ['-c', READ_SIGNED, 'read-signed', fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, ''),
+      m[1], m[2]], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 });
+  } catch (error) {
+    const why = { 4: 'is missing or unreadable in the verdict folder of this repository', 5: 'carries no valid mac', 6: 'is a link or no regular file' }[error.status] ?? 'cannot be checked';
+    throw new RouteRefusal(`the branch GO ${from} ${why}`);
+  }
+  const go = readGo(out);
+  if (go.line !== `**GO** for head \`${head}\`.`) {
+    throw new RouteRefusal(`${from} is no GO for head ${head}`);
+  }
+  if (!PLAIN_BRANCH_GO.test(go.header) || NARROWED.test(out.replaceAll('\r', ''))) {
+    throw new RouteRefusal(`${from} is no plain branch GO`);
+  }
+  if (!go.origin) throw new RouteRefusal(`the branch GO ${from} names no origin, so its judge must sign it again`);
+  if (go.origin !== repo?.toLowerCase()) throw new RouteRefusal(`the branch GO ${from} is no proof for another repository`);
+  return go;
+}
+
+function t3JudgeLaunches(route, head, branchOpt, prOpt, boundFrom) {
   const launches = new Map();
   for (const log of readdirSync(launchLogs).filter(name => name.endsWith('.log'))) {
     for (const line of lines(join(launchLogs, log))) {
@@ -151,7 +206,10 @@ function t3JudgeLaunches(route, head, branchOpt, prOpt) {
       if (branchOpt && launchBranch !== branchOpt) {
         throw new RouteRefusal(`launch binding branch ${launchBranch} does not match verdict branch ${branchOpt}`);
       }
-      if ((launchPr !== null && !/^[1-9][0-9]*$/.test(launchPr)) || (prOpt && launchPr !== prOpt)) {
+      if (launchPr === null && prOpt && !boundFrom) {
+        throw new RouteRefusal('launch binding PR is missing, which only the bind of a signed trust GO allows');
+      }
+      if (launchPr !== null && (!/^[1-9][0-9]*$/.test(launchPr) || (prOpt && launchPr !== prOpt))) {
         throw new RouteRefusal('launch binding PR does not match verdict PR');
       }
       const existing = launches.get(sid);
@@ -367,7 +425,7 @@ function checkJudgeFamily(registry, opts, authorInfo, family, asks, model, artif
 }
 
 function verifyT3(table, registry, rank, required, deep, asks, route, head, writer, threadId, opts) {
-  const launches = t3JudgeLaunches(route, head, opts.branch, opts.pr);
+  const launches = t3JudgeLaunches(route, head, opts.branch, opts.pr, opts['bound-from']);
   if (launches.size === 0) {
     throw new RouteRefusal('the route has no authoritative T3 launch binding for this judge thread');
   }
@@ -377,6 +435,25 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   const writerLaunch = launches.get(writer);
   if (!writerLaunch) {
     throw new RouteRefusal('the route has no authoritative T3 launch binding for this judge thread');
+  }
+  const configured = (table.claude_instances?.judge ?? []).includes(writerLaunch.provider);
+  if (opts['bound-from'] && !configured &&
+      !(writerLaunch.pr !== null && BARE_T3_JUDGES.includes(writerLaunch.provider))) {
+    throw new RouteRefusal(`${writerLaunch.provider} is no configured judge instance for this bind`);
+  }
+  if (opts.pr && (writerLaunch.pr === null || (opts['bound-from'] && configured))) {
+    if (writerLaunch.pr === null && !asks.every(readsWholeBranch)) {
+      throw new RouteRefusal('a launch that names no PR counts only for a judge asked with --phase first and --delta-class trust or non-trust');
+    }
+    const source = signedBranchGo(opts['bound-from'], head, opts.repo);
+    if (opts.signed && opts.signed !== source.text) {
+      throw new RouteRefusal(`the branch GO ${opts['bound-from']} is not the one in the verdict folder of this repository`);
+    }
+    const want = { 'writer-session': writer, branch: writerLaunch.branch, model: writerLaunch.model,
+      effort: writerLaunch.effort, provider: writerLaunch.provider, route_id: route };
+    for (const [key, value] of Object.entries(want)) {
+      if (source[key] !== value) throw new RouteRefusal(`the branch GO ${opts['bound-from']} ${key} does not match the launch binding`);
+    }
   }
   for (const row of asks) {
     if (row.tool_use_id) {
@@ -528,9 +605,20 @@ function verifyApiScope(record, opts, verdict) {
 function bindCheck(argv) {
   const [, route, head, pr, repo, branch, base, source, flag] = argv;
   if (!(argv.length === 8 || (argv.length === 9 && flag === '--lane')) || !/^[1-9][0-9]*$/.test(pr) || !repo || !base) {
-    throw new RouteRefusal('invalid API bind arguments');
+    throw new RouteRefusal('invalid bind arguments');
   }
   const launches = routeLaunchLines(route);
+  if (!launches.some(isApiLaunch)) {
+    const go = readGo(readFileSync(source, 'utf8'));
+    const t3Match = matchT3Session(go['writer-session']);
+    if (!t3Match) throw new RouteRefusal('the signed GO names no T3 judge session, and its route has no other launch record that binds');
+    if (flag && !BARE_T3_JUDGES.includes(go.provider)) throw new RouteRefusal('a lane GO of this T3 judge cannot be bound');
+    const { table, registry, rank, required, deep, asks } = routeRequirement(route, head);
+    verifyT3(table, registry, rank, required, deep, asks, route, head, go['writer-session'], t3Match[1],
+      { pr, repo, branch, model: go.model, provider: go.provider, effort: go.effort, signed: go.text,
+        'bound-from': `${basename(dirname(source))}/${basename(source)}` });
+    return;
+  }
   if (launches.length !== 1) throw new RouteRefusal('the route must bind to exactly one API judge launch record');
   const record = parseApiRecord(launches[0]);
   if (record.scope !== 'branch') throw new RouteRefusal('binding requires a branch API judge record');
