@@ -1687,11 +1687,25 @@ no resident poller and no tokens. Pure bash + `gh` +
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
-  — every 15 min, catches a vault auto-commit stall (staged paths
-  plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
-  reproduces the refusal with `git hook run pre-commit` (the content fixers
-  are SKIP-ed, so nothing is rewritten). It remediates only two classes, and
-  only under `handovers/`. A shellcheck or check-json finding gets the
+  — every 15 min, catches a vault auto-commit stall: staged paths, and
+  either a last commit older than `VAULT_STALL_MIN` (default 25 min) or a stuck
+  path, so another writer's commit does not hide a refused sync. Each pass
+  records when it first saw every staged path
+  (`~/.himmel/state/vault-stall/staged-seen.<cksum of the vault path>`); a path
+  that is no longer staged leaves the record, and one a commit has held since
+  then starts again. A path is stuck when the later of that time and the
+  cadence's own last repair commit is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
+  number of stuck paths and the age of the oldest. `--dry-run` writes no record;
+  a half-written one counts as nothing seen. When this check cannot be made
+  (no scratch folder, or the index, history or record cannot be read, or the
+  record cannot be written) the pass alerts `stuck-check-failed`, prints no
+  `ok` and clears no alert. The cadence
+  reproduces the refusal with `git hook run pre-commit` in a scratch copy of
+  the staged blobs, content fixers included, so they rewrite only the copy.
+  The hook run that checks a repair in the vault skips `trailing-whitespace`
+  and `end-of-file-fixer` (only the first when the repair is for the second),
+  and the repair commit skips both. It remediates only shellcheck, check-json,
+  end-of-file-fixer and gitleaks findings, and only under `handovers/`. A shellcheck, check-json or end-of-file-fixer finding gets the
   canonical `^handovers/` exclude. A gitleaks finding whose secret fully
   matches one entry of a CLOSED shape list (lock token, 40-hex sha, revision
   token, the template's own regexes) gets that regex in `.gitleaks.toml`.
