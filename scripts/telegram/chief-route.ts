@@ -19,6 +19,7 @@ import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
+import { parseHeartbeat } from "./chief-heartbeat-watch";
 
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
 export type ConsoleRouteGate = {
@@ -51,17 +52,16 @@ export async function armedConsoles(root: string, now = Date.now()): Promise<Arm
     if (!inbox) continue;
     let raw: string;
     try { raw = await readFile(inbox + ".wait", "utf8"); } catch { continue; }
-    const match = /^hb=(\d+) pid=\d+ key=\S+ tick=(?:ok|fail|-) state=(waiting|sampling|exited)(?: exit=(\S+))?$/.exec(raw.trim());
-    if (!match) continue;
-    const hb = Number(match[1]);
-    const age = now - hb * 1000;
-    if (!Number.isSafeInteger(hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
-    const exited = match[2] === "exited";
-    if (exited && !match[3]?.startsWith("wake-")) continue;
+    const beat = parseHeartbeat(raw);
+    if (!beat) continue;
+    const age = now - beat.hb * 1000;
+    if (!Number.isSafeInteger(beat.hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
+    const exited = beat.state === "exited";
+    if (exited && !beat.reason?.startsWith("wake-")) continue;
     try { if (!(await stat(inbox)).isFile()) continue; } catch { continue; }
     let meta: { bucket?: string; project?: string } = {};
     try { meta = JSON.parse(await readFile(inbox + ".meta.json", "utf8")); } catch {}
-    live.push({ name, hb, busy: exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
+    live.push({ name, hb: beat.hb, busy:exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
   }
   return live;
 }
