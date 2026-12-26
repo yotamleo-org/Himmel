@@ -194,6 +194,30 @@ grep -v '^ok ' "$WORK/out"
 check "ledger-identity: every case holds" rc_is 0
 check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
 
+echo "== own limits and price, without namespaces =="
+ol="$WORK/own"
+mkdir -p "$ol/state/runs" "$ol/gates"
+: >"$ol/state/starts.jsonl"
+echo '{"gate":"oc3","decision":"yes","account_id":"acct_1","plan":"paid20","plan_key":"plan_mid","date":"2026-12-19T09:00:00Z","recorded_by":"operator"}' >"$ol/gates/oc3.json"
+own() {
+    env BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+        bash -c '. "$0/boat-gates.sh" && . "$0/boat-ledger.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+answered() { [ "$rc:$(cat "$WORK/out")" = "$1" ]; }
+admit() { own boat_admission "$1" '{}' 1797768000 '{}' '{}' '{}'; }
+echo '{"trial":{"share":1,"active":3,"usd_hour":0.1},"plan_mid":{"share":1,"active":7,"usd_hour":0.2}}' >"$ol/boat-limits.json"
+own boat_price trial; check "own-limits: the price is the plan's own" answered "0:0.1"
+own boat_price paid20; check "own-limits: the smaller paid plan's price is under the key of its yes" answered "0:0.2"
+own boat_reservation 3600 0.5 0.1; check "own-limits: the reservation is priced by it" jq -e '.usd == 0.05' "$WORK/out"
+echo '{"trial":{"share":1,"active":3}}' >"$ol/boat-limits.json"
+own boat_price trial; check "own-limits: no price is refused, the file and the field named" answered "1:own-limits: $ol/boat-limits.json has no usd_hour for trial"
+echo '{}' >"$ol/boat-limits.json"
+admit trial; check "own-limits: a trial with no entry is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
+admit paid20; check "own-limits: a smaller paid plan with no entry is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for plan_mid"
+rm "$ol/boat-limits.json"
+admit trial; check "own-limits: a trial with no settings file is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
+
 echo "== guard-proof preflight =="
 gp="$WORK/gp"
 mkdir -p "$gp/state" "$gp/evidence" "$gp/inputs"

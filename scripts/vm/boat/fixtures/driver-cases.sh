@@ -540,7 +540,7 @@ admission)
     echo '{}' >"$CASE/boat-limits.json"
     adm; ok "a trial with no entry is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial"
     boat_admission paid20 "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?
-    ok "a smaller paid plan with no entry is refused" test"$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for plan_mid"
+    ok "a smaller paid plan with no entry is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for plan_mid"
     rm "$CASE/boat-limits.json"
     adm; ok "a trial with no settings file is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial" ;;
 price-missing)

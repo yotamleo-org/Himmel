@@ -1241,7 +1241,7 @@ SH
 }
 
 paid100_limits() {
-    local set row change text at below i n=0
+    local set row change text at below i=0 n=0
     echo "== paid100: limits and hours =="
     for set in A B C; do
         paid100_case "b8-$set" "$set"
@@ -1519,14 +1519,17 @@ paid100_day() {
     paid_limits plan_A 7 100
     own_pool p
     check "b12: all five yeses: it starts" rc_is 0
-    pool drain
+    pool drain --pool p
+    : >"$F/calls.log"
     paid_limits plan_new 11 100
     own_pool p
     refused "b12: a plan nobody recorded" "plan-mismatch plan_new"
+    check "b12: a plan nobody recorded: no start" not_called new
     record y-oc6 '.plan_key = "plan_new" | .price_dollars = 11 | .date = "2026-12-19T11:30:00Z"'
     record y-oc1 '.date = "2026-12-19T11:45:00Z"'
     own_pool p
     check "b12: the plan the new yes names: it starts" rc_is 0
+    check "b12: the plan the new yes names: one start is sent" calls_are new 1
     check "b12: a plan without own settings: it says so" said "using the careful default"
 
     paid100_case b13-hang
