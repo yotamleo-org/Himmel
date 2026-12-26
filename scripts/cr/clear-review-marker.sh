@@ -112,7 +112,7 @@ finding blocks, else 14), writing no ledger row; the floors refuse at once.
      row at a commit this branch added. The docs-audit lane and a branch whose
      first such row predates the gate are exempt (reason=missing-preflight).
   4f. A lane=full marker whose diff changes a non-test guard or gate file
-     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh,
+     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh, scripts/cr/critics.json,
      scripts/testing/check-*, chief-kit
      ready-check.sh) needs a `blast` row stamped with this branch at any
      head: the blast-radius pass ran, or an `off` row with a reason (audited
@@ -1454,15 +1454,15 @@ pair_check() {
         case "$line" in *$'\n'*) line="" ;; esac
         grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<<"$line" || line=""
     }
-    local pair_head="$tip"
+    local carry="" carry_scope="" tip_scope
     pair_scope_line "$tip"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     if [ "$review_head" != "$tip" ] && [[ "$line" =~ ^pair\ (blast|trust)\  ]]; then
-        local own_rc=0
-        node -e 'const [f, b, h] = process.argv.slice(1); const found = require("fs").readFileSync(f, "utf8").split("\n").some((l) => { try { const o = JSON.parse(l); return o.kind === "pair" && o.branch === b && o.head === h; } catch { return false; } }); process.exit(found ? 3 : 4);' "$ledger" "$branch" "$tip" 2>/dev/null || own_rc=$?
-        if [ "$own_rc" -eq 4 ]; then
-            pair_head=$(git rev-parse --verify -q "$review_head^{commit}") || pair_head="$tip"
-            pair_scope_line "$pair_head"
+        if carry=$(git rev-parse --verify -q "$review_head^{commit}"); then
+            tip_scope="$line"
+            pair_scope_line "$carry"
+            carry_scope="$line"
+            line="$tip_scope"
         fi
     fi
     case "$line" in
@@ -1480,9 +1480,9 @@ pair_check() {
     if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
     got=""
     if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
-        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$pair_head" \
+        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
             --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
             node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
               const fam = (m) => (m && m.family) || "-";
               process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""

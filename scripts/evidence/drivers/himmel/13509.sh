@@ -21,7 +21,7 @@ export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:
 mkdir -p "$HOME/.config/himmel" "$w/bin"
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 
-cat > "$w/bin/gh" <<'EOF'
+cat > "$w/bin/gh" <<'EOF' || exit 2
 #!/usr/bin/env bash
 case "$*" in
     *--head*) exit 0 ;;
@@ -29,8 +29,9 @@ case "$*" in
     *) exit 1 ;;
 esac
 EOF
-chmod +x "$w/bin/gh"
+chmod +x "$w/bin/gh" || exit 2
 export PATH="$w/bin:$PATH"
+[ "$(command -v gh)" = "$w/bin/gh" ] || { echo "setup: gh stub unavailable"; exit 2; }
 
 reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
 nwo="$(reg gemini-api origin_nwo)" || { echo "setup: no single gemini-api repository in the registry"; exit 2; }
@@ -118,6 +119,7 @@ mkdir -p .git/cr-review-rounds/feat
 printf '%s\n' "$head" > .git/cr-review-rounds/feat/x.head
 gate
 has "$out" "NOTE: k=2 met (google,openai)" || bad="$bad pair-not-noted"
+[ "$rc" -eq 0 ] || bad="$bad reviewed-gate-exit-$rc"
 
 echo "== 2. main moves and is merged in without a hand edit"
 { git checkout -q main && printf 'moved\n' > moved.txt && git add moved.txt && git commit -q -m moved \
@@ -136,6 +138,9 @@ echo "== 3. control: a real edit after the merge"
 printf 'guard_three() { return 1; }\n' >> scripts/hooks/guard.sh
 { git commit -q -a -m edit && git push -q origin feat/x; } || { echo "setup: no edit"; exit 2; }
 head="$(git rev-parse HEAD)"
+gate
+has "$out" "HOLD: k=2 pair not met" || bad="$bad edit-carried-old-pair"
+[ "$rc" -eq 1 ] || bad="$bad unreviewed-edit-gate-exit-$rc"
 accepted codex "$codex_model"
 gate
 has "$out" "HOLD: k=2 pair not met" || bad="$bad edit-gate-does-not-hold"

@@ -4624,6 +4624,7 @@ rm -rf "$tmp"
 pair_reviewed CM2
 pair_merge_main
 pair_edit
+pair_merge_has "CM2 the edit alone stops automatic carry" "HOLD: k=2 pair not met"
 pair_codex_only
 pair_merge_has "CM2 a real edit after the merge holds the merge" "HOLD: k=2 pair not met"
 pair_refuses "CM2 a real edit after the merge asks for two reviews again" "state=missing"
@@ -4641,7 +4642,36 @@ pair_reviewed CM4
 pair_merge_main
 printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"members-timeout"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
 pair_merge_has "CM4 a failed pair at the merged head is not replaced by the older one" "HOLD: k=2 pair not met"
+pair_clear 14 "CM4 the failed pair prevents marker clearance"
+if marker_exists "$tmp"; then pass; else fail "CM4 the marker must remain"; fi
 rm -rf "$tmp"
+
+for late in incomplete truncated; do
+    pair_reviewed "CM5 $late"
+    pair_merge_main
+    late_row='{"kind":"pair","branch":"feat/x","head":"'"$sha"'","result":'
+    if [ "$late" = incomplete ]; then
+        late_row=$late_row'"incomplete","reason":"members-timeout"}'
+        why=members-timeout
+    else
+        why=config-error
+    fi
+    printf '%s\n' "$late_row" > "$tmp/.git/late-pair"
+    cat >> "$tmp/scripts/cr/critic-pair.cjs" <<'JS'
+if (require.main === module && process.argv[2] === "context") {
+  fs.appendFileSync(".git/cr-critic-scores.jsonl", fs.readFileSync(".git/late-pair"));
+}
+JS
+    late_ledger="$tmp/.git/cr-critic-scores.jsonl"
+    cp "$late_ledger" "$tmp/.git/before-pair" || exit 1
+    pair_merge_has "CM5 $late during merge" "state incomplete: $why"
+    if [ "$MERGE_RC" = 1 ]; then pass; else fail "CM5 $late merge exit $MERGE_RC"; fi
+    if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late merge injection"; fi
+    cp "$tmp/.git/before-pair" "$late_ledger" || exit 1
+    pair_refuses "CM5 $late during clear" "state=incomplete why=$why"
+    if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late clear injection"; fi
+    rm -rf "$tmp"
+done
 unset MG_BASE
 
 CM_ANCHOR_SELF=1

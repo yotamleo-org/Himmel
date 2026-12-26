@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# review-merge-gate.sh — shared predicate for the CR merge gate.
-#
 # cr_merge_gate <pr-selector> [<owner/repo>]
+# rc 0 allows, rc 2 blocks with the reason on stdout. On rc 3 the selector
+# did not resolve. Retry a guessed selector once with the current branch before allowing.
 
 _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 
@@ -454,7 +454,8 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" pair_head="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local carry="" carry_scope="" tip_scope
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
         case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
@@ -474,13 +475,11 @@ _crg_pair() {
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
     if [ -n "$carried" ] && [ "$ask" = "$head" ] && [[ "$line" =~ ^pair\ (blast|trust)\  ]]; then
-        local own_rc=0
-        node=$(_ccfg_node) || node=""
-        [ -z "$node" ] || "$node" -e 'const [f, b, h] = process.argv.slice(1); const found = require("fs").readFileSync(f, "utf8").split("\n").some((l) => { try { const o = JSON.parse(l); return o.kind === "pair" && o.branch === b && o.head === h; } catch { return false; } }); process.exit(found ? 3 : 4);' "$common/cr-critic-scores.jsonl" "$_CRG_PAIR_BRANCH" "$head" 2>/dev/null || own_rc=$?
-        if [ "$own_rc" -eq 4 ]; then
-            pair_head="$carried"
-            _crg_pair_scope_line "$pair_head"
-        fi
+        carry="$carried"
+        tip_scope="$line"
+        _crg_pair_scope_line "$carry"
+        carry_scope="$line"
+        line="$tip_scope"
     fi
     state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
     if [ -n "$line" ]; then
@@ -491,9 +490,9 @@ _crg_pair() {
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$pair_head" \
+            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""

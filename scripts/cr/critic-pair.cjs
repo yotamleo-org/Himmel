@@ -506,9 +506,15 @@ function parseVerdicts(text, ids) {
 }
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, "utf8")); }
-function readLedger(file) {
+function readLedger(file, strict = false) {
   try {
-    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+    if (strict) {
+      const rows = lines.map(JSON.parse);
+      if (!rows.every(isObj)) throw new ConfigError("invalid ledger row");
+      return rows;
+    }
+    return lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -567,11 +573,14 @@ function main(argv) {
       return 0;
     }
     case "state": {
-      const o = opts(rest, ["context", "scope"]);
+      const o = opts(rest, ["context", "scope", "carry", "carry-scope"]);
       need(o, "context", "scope");
       const ctx = readJson(o.context);
       try { ctx.single_family = declaredSingleFamily(); } catch { ctx.single_family_error = true; }
-      print(pairState(readLedger(ledgerPath(ctx)), ctx, o.scope));
+      const rows = readLedger(ledgerPath(ctx), true);
+      const carry = o.carry && !rows.some((r) => r.kind === "pair" && r.branch === ctx.branch && r.head === ctx.head);
+      if (carry) need(o, "carry-scope");
+      print(carry ? pairState(rows, { ...ctx, head: o.carry }, o["carry-scope"]) : pairState(rows, ctx, o.scope));
       return 0;
     }
     case "split": {
