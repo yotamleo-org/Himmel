@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: run-shell-tests.sh --list plans the suites without taking the cgroup-run.sh suite re-exec (and so without waiting for a suite slot), while a real run, a --list that is the value of --skip-extra, and a --list after -- are still wrapped.
 # verify: refactor
-# mutate: scripts/ci/run-shell-tests.sh:213
+# mutate: scripts/ci/run-shell-tests.sh::_rst_list_mode=1
 # not-shown: live systemd cgroup, the real suite semaphore and a fleet at capacity (https://systemd.io/)
 set -u
 
