@@ -517,7 +517,7 @@ mkdir -p "$T/mh-on"
 MPW="$T/mh-p3w.json"; printf '{"providerInstances":{}}' > "$MPW"
 MH_HD="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
 expect_eq "P3 with the context defaults on: --maintainer-hooks --apply exits 0" "$rc" 0
-expect_eq "P3 the maintainer entry carries the 400K window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '["CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"]'
+expect_eq "P3 the maintainer entry carries no window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '[]'
 
 MP11="$T/mh-p11.json"
 jq -c --arg id "$MID" '.providerInstances |= ({($id): .[$id]} + del(.[$id]))' "$MP" > "$MP11"

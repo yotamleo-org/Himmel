@@ -135,7 +135,7 @@ sess_out="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
 ')"
 sess_lines="$(printf '%s\n' "$sess_out" | grep -c .)"
 if [ "$sess_lines" -eq 2 ]; then pass 'claude_sessions prints exactly two rows'; else fail "claude_sessions prints exactly two rows (got $sess_lines)"; fi
-contains 'claude_sessions row for the pinned worker' "$sess_out" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\tauto'
+contains 'claude_sessions row for the pinned worker' "$sess_out" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\t850000'
 contains 'claude_sessions row for the chief' "$sess_out" $'HIMMEL-nextleg-2026-09-13B-chief\tclaude-fable-5-1\tauto'
 
 mkcmdline 109 claude --model claude-sonnet-5 --autocompact 850000 -n ACME-666-legN80-2026-09-13-worker \
@@ -262,7 +262,7 @@ case "$sess_out_r" in
     *$'115\t'*) fail 'a read-fails-after-precheck pid does not print a data row' ;;
     *) pass 'a read-fails-after-precheck pid does not print a data row' ;;
 esac
-contains 'a read-fails-after-precheck scan still prints the other readable row' "$sess_out_r" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\tauto'
+contains 'a read-fails-after-precheck scan still prints the other readable row' "$sess_out_r" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\t850000'
 out_r="$(run_primary)"
 contains 'ceiling-conformance.sh surfaces the read-fails pid as scan-degraded' "$out_r" 'scan-degraded:115'
 contains 'ceiling-conformance.sh reports ceiling=? over a read-fails pid' "$out_r" 'ceiling=?'
@@ -297,14 +297,14 @@ case "$sess_out_t" in
     *$'117\t'*) fail 'a partial-read pid does not print a truncated data row' ;;
     *) pass 'a partial-read pid does not print a truncated data row' ;;
 esac
-contains 'a partial-read scan still prints the other readable row' "$sess_out_t" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\tauto'
+contains 'a partial-read scan still prints the other readable row' "$sess_out_t" $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\t850000'
 
 pgrep_x_stub 108
 sess_out_u="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
     . "'"$HERE"'/lib/claude-sessions.sh"
     claude_sessions
 ')"
-if [ "$sess_out_u" = $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\tauto' ]; then
+if [ "$sess_out_u" = $'108\tACME-555-legN70-2026-09-13-worker\tclaude-sonnet-5\t850000' ]; then
     pass 'the readable case row is byte-identical to the pre-fix format'
 else
     fail "the readable case row is byte-identical to the pre-fix format (got '$sess_out_u')"

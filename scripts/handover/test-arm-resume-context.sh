@@ -320,7 +320,7 @@ HO_H2=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H2" --tier worker --context 1m --dry-run 2>&1)
 rc=$?
 assert_rc "h2: --tier worker + 1m refuses with exit 2" 2 "$rc"
-assert_contains "h2: refusal names the required argv pair" '--autocompact auto' "$out"
+assert_contains "h2: refusal names what a worker requires" 'requires the standard context' "$out"
 assert_contains "h2: refusal points to the standard context choice" '--context standard' "$out"
 
 HO_H3=$(make_handover)
