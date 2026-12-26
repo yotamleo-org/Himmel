@@ -47,6 +47,7 @@ case "$n" in
     else
       echo "pr-check: round 1 of 3 on feat/x"; echo "[codex-1] Important: example"
     fi
+    [ -z "${STUB_PANEL_ADVICE:-}" ] || printf '## CodeRabbit (advice)\n- major f.txt:2 planted\n'
     if [ -n "${STUB_PANEL_HOLD:-}" ]; then
       (sleep 60 & echo $! > "$PANEL_GC_FILE"; wait) &
       wait
@@ -326,5 +327,22 @@ new_repo
 rm -f "$MARKER"
 STUB_PANEL_CLEAN=1 STUB_RC_impacted_suites=4 run_collect --prepublish --auto-finish-clean
 assert_eq "auto-finish skip: first nonzero rc relayed" 4 "$RC"
+
+new_repo
+rm -f "$MARKER"
+STUB_PANEL_CLEAN=1 STUB_PANEL_ADVICE=1 run_collect --prepublish --auto-finish-clean
+assert_has "advice: an advice point skips the finish" "$OUT" "auto_finish=skipped (coderabbit-advice)"
+assert_lacks "advice: finish not called" "$(cat "$LOG")" "pr-check-finish"
+
+new_repo
+rm -f "$MARKER" "$PANEL_GC_FILE"
+(cd "$TMP/work" && STUB_PANEL_HOLD=1 PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" exec bash "$SCRIPT" --prepublish >"$TMP/live.out" 2>&1) &
+collect_pid=$!
+for _ in $(seq 1 100); do [ -s "$PANEL_GC_FILE" ] && grep -q "round 1 of 3" "$TMP/live.out" && break; sleep 0.1; done
+assert_has "live: the report is out while the runner still runs" "$(cat "$TMP/live.out")" "pr-check: round 1 of 3 on feat/x"
+kill -TERM "$collect_pid" 2>/dev/null
+wait "$collect_pid" 2>/dev/null
+assert_has "live: the report stays when collect is ended" "$(cat "$TMP/live.out")" "pr-check: round 1 of 3 on feat/x"
+kill "$(cat "$PANEL_GC_FILE")" 2>/dev/null
 
 exit $((FAILED > 0 ? 1 : 0))
