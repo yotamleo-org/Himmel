@@ -3894,11 +3894,12 @@ s17_carry() (
 )
 s17_github_fits() {
     local d="$1" mb
-    [ "$TRUST_PATH" = no ] || return 1
+    case "$TRUST_PATH" in yes | no) ;; *) return 1 ;; esac
     # shellcheck source=../../lib/tests-github.sh
     . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
     mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
-    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" > "$d/gh.why" 2> "$d/gh.err"
+    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
+        { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
 }
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
@@ -3984,7 +3985,7 @@ s17_body() {
             n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
         elif grep -Fxq -- "$s" "$d/files"; then
             if [ -z "$gh_fits" ]; then
-                if s17_github_fits "$d"; then gh_fits=yes; else gh_fits=no; fi
+                if s17_github_fits "$d" "$branch"; then gh_fits=yes; else gh_fits=no; fi
             fi
             if [ "$gh_fits" = yes ]; then
                 printf '%s\n' "$s" >> "$d/touched"
