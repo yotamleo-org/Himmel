@@ -455,6 +455,7 @@ cmd_status() {
         exit 2
     }
     cron_read
+    CRON_TAB="$(printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' || true)"
     echo "drift-fix-cadence status:"
     local worker slug entry sched n_entries dup
     for worker in "$WORKER_SESSION_DRIFT" "$WORKER_SESSION_RESYNC"; do

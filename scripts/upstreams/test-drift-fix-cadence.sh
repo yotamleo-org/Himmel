@@ -336,6 +336,11 @@ cp "$state/tab" "$state/tab.single"
 grep -F "# HIMMEL-DriftFix" "$state/tab.single" | head -1 >>"$state/tab"
 out=$(cron_env bash "$CADENCE" status 2>&1)
 assert_has "$out" "[DUPLICATE: 2 cron entries]" "status flags a doubled drift worker with its count"
+sed '/# HIMMEL-DriftFix/s/^/#/' "$state/tab.single" >"$state/tab"
+out=$(cron_env bash "$CADENCE" status 2>&1)
+assert_has "$out" "not armed  HIMMEL-DriftFix" "a commented-out drift entry reads as not armed"
+assert_has "$out" "ARMED      HIMMEL-ForkResync" "the live entry beside it still reads as armed"
+assert_rc 3 "arm without --force does not switch a commented-out entry back on" cron_env bash "$CADENCE" arm
 cp "$state/tab.single" "$state/tab"
 out=$(cron_env bash "$CADENCE" disarm --dry-run 2>&1)
 assert_has "$out" "DRY" "disarm --dry-run is a preview"

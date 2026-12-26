@@ -450,6 +450,10 @@ grep -F '# HIMMEL-Doctor' "$FAKE_CRON.single" | head -1 >> "$FAKE_CRON"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in *'[DUPLICATE: 2 cron entries]'*) pass "a doubled entry is flagged with its count" ;; *) fail "a doubled entry is flagged with its count ($st)" ;; esac
 check "a doubled entry prints one ARMED line" 1 "$(printf '%s\n' "$st" | grep -c '^ARMED')"
+sed 's/^/#paused# /' "$FAKE_CRON.single" > "$FAKE_CRON"
+st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
+case "$st" in "not armed  HIMMEL-Doctor"*) pass "a commented-out entry reads as not armed" ;; *) fail "a commented-out entry reads as not armed ($st)" ;; esac
+bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; check "arm without --force does not switch a commented-out entry back on (rc 3)" 3 $?
 cp "$FAKE_CRON.single" "$FAKE_CRON"
 doctor_out "" ""
 "$W/runner/doctor-cadence.sh" >/dev/null 2>&1; check "the generated runner exits 0 on a clean doctor" 0 $?

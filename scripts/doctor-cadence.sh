@@ -350,6 +350,7 @@ status_log() {
 cmd_status() {
     local m stamp="" entry n_entries dup=""
     cron_read || return 1
+    CRON_TAB="$(printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' || true)"
     entry="$(cron_entry | head -1)"
     if [ -n "$entry" ]; then
         n_entries="$(cron_entry | grep -c . || true)"
