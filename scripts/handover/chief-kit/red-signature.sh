@@ -1,27 +1,34 @@
 #!/usr/bin/env bash
-# red-signature.sh <job-id> [--against <job-id>]
+# red-signature.sh <job-id> [--against <job-id>] | --tell [--end] <part> <link> ...
 set -u
 
 usage() {
   echo "usage: red-signature.sh <job-id> [--against <job-id>]  (exit 0 read or same, 1 different, 2 unknown)" >&2
+  echo "       red-signature.sh --tell [--end] <part> <link> [<part> <link> ...]  (exit 0 message, 2 unreadable, 3 nothing to send)" >&2
   exit 2
 }
 
-case $# in
-  1) ids=("$1") ;;
-  3) [ "$2" = --against ] || usage
-     ids=("$1" "$3") ;;
-  *) usage ;;
-esac
-for id in "${ids[@]}"; do
-  case "$id" in ''|*[!0-9]*) usage ;; esac
-done
+if [ "${1:-}" = --tell ]; then
+  ids=("$@")
+else
+  case $# in
+    1) ids=("$1") ;;
+    3) [ "$2" = --against ] || usage
+       ids=("$1" "$3") ;;
+    *) usage ;;
+  esac
+  for id in "${ids[@]}"; do
+    case "$id" in ''|*[!0-9]*) usage ;; esac
+  done
+fi
 
 command -v python3 >/dev/null 2>&1 || { echo "unreadable: python3 is not installed" >&2; exit 2; }
 
 python3 -I - "${ids[@]}" <<'PY'
 import hashlib
 import itertools
+import json
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +50,9 @@ RETRY = re.compile(r'^\[RETRY\] (\S+) (?:failed \(rc=(\d+)\)|exceeded its \d+s c
 OUTSIDE = re.compile(r'\[LIVE-STATE\] (?!WARN )|home-canary: FAIL (?!runner exited)')
 NAMED = re.compile(r'home-canary: FAIL (?!runner exited).*?(?=\s+==>\s|$)')
 RANDOM = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
+LINK = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/(\d+)/job/(\d+)(?:[?#]\S*)?')
+OVER = r'(?:exceeded the maximum execution time|has timed out after \d+ minutes)'
+LIMIT = re.compile(r'^##\[error\].*' + OVER)
 
 
 def clean(line):
@@ -67,7 +77,6 @@ def compared(body):
 
 
 def sign(kind, rest, body, full):
-    # (case, fail line, compared lines); None when not all of it is there
     rows = [i for i, l in enumerate(body) if ROW.match(l) and not COUNT.match(l)]
     declared = max([int(m.group(1)) for m in map(COUNT.match, body) if m], default=0)
     cases, heads = [], []
@@ -94,7 +103,6 @@ def sign(kind, rest, body, full):
 
 
 def block(log, i):
-    # the runner indents a dump by four; an unindented line in it is another stream's and is marked
     end = i
     while end < len(log) and log[end] != '-' * 26:
         end += 1
@@ -102,8 +110,8 @@ def block(log, i):
     return (body if end < len(log) else None), end
 
 
-def fetch(job):
-    url = 'repos/{owner}/{repo}/actions/jobs/%s/logs' % job
+def fetch(job, what='actions/jobs/%s/logs'):
+    url = 'repos/{owner}/{repo}/' + what % job
     try:
         got = subprocess.run(['gh', 'api', '--allow-escape-sequences', url],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -159,7 +167,6 @@ def read(text):
     for suite in set(found) | set(listed or []):
         signatures = found.get(suite, [None])
         signature = signatures[0] if all(s == signatures[0] for s in signatures) else None
-        # what the first attempt's short tail shows must also be in the last dump
         if signature and not all(rc == finals[suite][0] and seen <= finals[suite][1]
                                  for rc, seen in firsts.get(suite, [])):
             signature = None
@@ -184,7 +191,6 @@ def show(job, suites):
             continue
         digest = hashlib.sha256('\n'.join(sig[:2] + sig[2]).encode('utf-8', 'replace')).hexdigest()
         fields = [job, suite, clip(sig[0]), clip(sig[1]), '#' + digest[:12]]
-        # shown only: the line compared can be too long to reach its canary text
         named = dict.fromkeys(found for line in sig[2] for found in NAMED.findall(line))
         print('\t'.join(fields + ([clip(' + '.join(named))] if named else [])))
 
@@ -196,7 +202,77 @@ def first_difference(x, y):
     return ('case', 'line', 'detail')[min(n, 2)], clip(p, at), clip(q, at)
 
 
+def stopped_at_limit(job):
+    notes = fetch(job, 'check-runs/%s/annotations')
+    return notes is not None and any(re.search(OVER, note.get('message') or '') for note in json.loads(notes))
+
+
+def told_of(job, part):
+    cancelled = part.endswith('(cancelled)')
+    limit = cancelled and stopped_at_limit(job)
+    if cancelled and not limit:
+        return None
+    text = fetch(job)
+    over = ['  out of time: the part reached its own limit']
+    if text is None:
+        return (over if limit else []) + ['  test and line not read: the log could not be fetched'], False
+    log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
+    limit = limit or any(LIMIT.match(l) for l in log)
+    late = {m.group(2) for m in map(HEADER.match, log)
+            if m and (m.group(1) == 'CAP EXCEEDED' or re.search(r'\brc=124\b', m.group(3)))}
+    lines = ['  %s: %s%s' % (suite, 'out of time, ' if suite in late else '',
+                             clip(sig[1]) if sig else 'line not read')
+             for suite, sig in sorted(read(text)[0].items())]
+    if not lines:
+        rows = [l for l in log if ROW.match(l) and not COUNT.match(l)]
+        errors = [l for l in log if l.startswith('##[error]') and 'Process completed with exit code' not in l]
+        lines = ['  ' + clip(l.strip()) for l in rows[:3] or errors[:1]] or ['  test and line not read']
+    return (over if limit else []) + lines, True
+
+
+def tell(argv):
+    end = argv[:1] == ['--end']
+    argv = argv[1:] if end else argv
+    if not argv or len(argv) % 2:
+        print('unreadable: --tell takes pairs of part and link', file=sys.stderr)
+        return 2
+    runs, code = {}, 3
+    for part, link in zip(argv[::2], argv[1::2]):
+        found = LINK.fullmatch(link)
+        if found:
+            runs.setdefault(found.group(1), {})[found.group(2)] = (clean(part), clean(link))
+        else:
+            print('not read, not a part of a run: %s' % clean(link))
+            code = 0
+    state = os.environ.get('RED_PART_STATE') or os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'red-part')
+    os.makedirs(state, exist_ok=True)
+    for run, parts in runs.items():
+        mark = os.path.join(state, run)
+        before, known = os.path.exists(mark), set()
+        if before:
+            if not end:
+                continue
+            with open(mark) as f:
+                known = set(f.read().split())
+        out, done = [], []
+        for job, (part, link) in parts.items():
+            told = None if job in known else told_of(job, part)
+            if told is not None:
+                out += ['%s  %s' % (part, link)] + told[0]
+                done += [job] if told[1] or end else []
+        if out:
+            print('RED on GitHub, run %s%s:' % (run, ', further parts' if before else ''))
+            print('\n'.join(out))
+            sys.stdout.flush()
+            with open(mark, 'a') as f:
+                f.write(''.join(job + '\n' for job in done))
+            code = 0
+    return code
+
+
 def main(argv):
+    if argv[:1] == ['--tell']:
+        return tell(argv[1:])
     jobs = []
     for job in argv:
         text = fetch(job)

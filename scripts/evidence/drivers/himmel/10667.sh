@@ -17,7 +17,7 @@ git config --global user.name t
 git config --global user.email t
 git config --global init.defaultBranch main
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
-printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = plugin ] && [ \"\$2\" = list ]; then jq -r '.enabledPlugins | keys[]' '$src/docs/setup/settings-template.json'; fi" 'exit 0' > "$w/bin/claude"
+printf '%s\n' '#!/usr/bin/env bash' "[ \"\$1\" != --version ] || echo '2.1.357 (Claude Code)'" "if [ \"\$1\" = plugin ] && [ \"\$2\" = list ]; then jq -r '.enabledPlugins | keys[]' '$src/docs/setup/settings-template.json'; fi" 'exit 0' > "$w/bin/claude"
 chmod +x "$w/bin/claude"
 export PATH="$w/bin:$PATH"
 
