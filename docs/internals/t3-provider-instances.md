@@ -139,8 +139,8 @@ the Claude entries go ahead.
   profile change waits until the operator fixes the Antigravity cause the report names.
 - **Environments.** `antigravity_chief` is written with
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
-  Antigravity instance, an existing one included, gets the entry of "Worker mark" when it is missing; that and
-  its `TMPDIR` are the only edits an existing entry receives. An existing `antigravity_chief`
+  Antigravity instance, an existing one with no `environment` key (or `null`) included, gets the entry of "Worker mark" when it is missing; that and
+  its `TMPDIR` are the only edits an existing entry receives. An existing Antigravity worker carrying `environment: []` or only `TMPDIR` is refused (rc 3). An existing `antigravity_chief`
   whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
   `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check

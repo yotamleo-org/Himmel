@@ -255,13 +255,22 @@ MARK_JQ='def arg_step($c):
     else .word += $c | .open = true end;
   def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
       if .escape then .escape = false
-        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\\\\\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
       else arg_step($c) end)
     | if .escape then .word += "\\" else . end
     | if .open then .words + [.word] else .words end;
+  def value_flag: IN("--settings", "--mcp-config", "--system-prompt", "--append-system-prompt",
+    "--system-prompt-file", "--append-system-prompt-file", "--model", "--fallback-model",
+    "--agent", "--agents", "--add-dir", "--plugin-dir", "--allowedTools", "--allowed-tools",
+    "--disallowedTools", "--disallowed-tools", "--tools", "--permission-mode", "--effort",
+    "--output-format", "--input-format", "--json-schema", "--session-id",
+    "--name", "--setting-sources", "--permission-prompt-tool", "--debug-file", "--file",
+    "--max-turns", "--max-budget-usd", "--betas", "--teammate-mode", "--autocompact",
+    "--environment", "--permission-prompts", "--plugin-url",
+    "--remote-control-session-name-prefix", "--system-prompt-snapshot");
   def settings_arg: reduce arg_words[] as $w ({};
       if .done then .
-      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif .flag and (($w | startswith("--") | not) or (.flag | value_flag)) then (if .flag == "--settings" then .value = $w else . end) | .flag = null
       elif $w == "--" then .done = true
       elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
       elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)

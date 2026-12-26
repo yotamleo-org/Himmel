@@ -4535,10 +4535,19 @@ for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_
 bt_git add -A
 bt_git commit -q -m odd
 bt_change
-bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
-for bt_odd in latin nul; do
-    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+bt_utf8=""
+for bt_l in C.UTF-8 en_US.UTF-8; do
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
+if [ -z "$bt_utf8" ]; then
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+else
+    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
+    pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
+    for bt_odd in latin nul; do
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+    done
+fi
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/test-station-sync.sh - suite for station-sync.sh,
-# the post-merge step that brings the station back to main. Hermetic:
-# himmel-update.sh, the template upgrader and the qmd clone are stubs (the
-# SS_UPDATE / SS_UPGRADE / SS_QMD_CLONE seams); nothing here runs a real update.
-#
-# Cases:
-#   1. usage: no source / both sources                        -> rc 2
-#   2. a merged diff touching marketplace/                    -> --only marketplace and --only bypass_daemon, nothing else
-#   3. jira / config-ui / qmd pin / graphify pin / unrelated paths -> the mapped steps and --only bypass_daemon only; --versions always
-#   4. a behind row                                           -> STATION=BEHIND:<components> + state file
-#   5. non-comment local template hunk                        -> luna_template NOT applied, hunk named
-#   6. comment-only local template hunk                       -> luna_template applied
-#   7. withheld edit with no diff (snapshot baseline)         -> refused, fail-closed
-#   8. tracked edit in the qmd fork clone                     -> reported, never discarded
-#
+# scripts/handover/chief-kit/test-station-sync.sh - hermetic suite for station-sync.sh.
+# himmel-update.sh, the template upgrader and the qmd clone are stubs (SS_UPDATE, SS_UPGRADE, SS_QMD_CLONE).
 # Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
@@ -406,6 +393,22 @@ pcommit scripts/lib/unnamed.sh
 sync_again
 check "a7 the merge has arrived: one restart" "$(restarts)" 1
 check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge; phead > "$REC"
+gh_merge main "" scripts/lib/unnamed.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
+check "a7b empty merge commit does not store unnamed" "$(sed -n 3p "$REC")" ""
+sync_again
+check "a7b without unnamed, a checkout already matching the record clears the marker" "$(cat "$SS_STATE")" "ok"
+check "a7b and does not restart on the same commit" "$(restarts)" 0
+
+fresh_bridge
+pahead scripts/lib/norec.sh
+sync_again scripts/lib/norec.sh
+check "a2b with no record yet, merge-not-in-checkout does not write HEAD as loaded" "$(remembered)" ""
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a2b and once merged it still restarts" "$(restarts)" 1
 
 fresh_bridge
 pcommit docs/before.md
