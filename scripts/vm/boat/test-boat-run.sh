@@ -265,9 +265,11 @@ check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")"
 echo "== driver cases =="
 JOBS="$(nproc)"
 [ "$JOBS" -le 8 ] || JOBS=8
-names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
+other=-v
+[ "${1:-}" != paid ] || other=--
+names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n' | grep $other paid)"
 check "driver cases: the list is not empty" test -n "$names"
-for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
+for name in ${BOAT_CASES:-$names}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
     (
         dir="$WORK/c-$name"
