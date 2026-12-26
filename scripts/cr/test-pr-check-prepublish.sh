@@ -1981,7 +1981,8 @@ fi
     echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
     echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
     echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
-    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
+    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"sha256":[{"path":"scripts/qa/models/m.tla","sha256":"0"}],"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
+    mkdir -p scripts/qa/models && echo old > scripts/qa/models/m.tla
     owed='ran owed model-replay m: the merge waits for the run on Boat'
     printf 'scripts/sample/test-mapped.sh\t^scripts/model/covered\\.sh$\n' > scripts/ci/tree-invariant-suites.txt
     echo "$registry" > scripts/qa/model-registry.json
@@ -2297,6 +2298,47 @@ fi
     wb_row "MR5 the done line taken out: verify refuses"
     cp "$wb/edited" "$wcert" && printf '%s\n%s\n' "$done_line" "$owed" >> "$wcert" && { mr_verify; [ "$rc" != 0 ]; }
     wb_row "MR5 both lines: verify refuses"
+    cp "$wb/anchor/scripts/cr/pr-check-offbox.sh" "$wb/offbox.saved"
+    cat > "$wb/anchor/scripts/cr/pr-check-offbox.sh" <<'BOAT'
+case "$1" in left-out) echo "${MR_LEFT-boat}"; exit 0 ;; place) echo "${MR_PLACE:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --order) order=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
+echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
+[ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
+mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
+cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
+grep -q '^replay' "$jobs" || exit 0
+jq -n --arg h "$head" --arg b "$base" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
+    '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
+BOAT
+    mr_covered() { wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && rm -rf .git/qa-replay && : > "$LOG"; }
+    mr_sent() { [ "$(grep -c '^sent ' "$LOG")" = "$1" ]; }
+    mr_owed() { wb_certified && grep -Fxq "$owed" "$wcert" && [[ "$out" == *"SKIP model-replay owed: m: $1"*'the merge waits for it'* ]] && [[ "$out" != *'PASS model-replay'* ]]; }
+    mr_covered && mr_done && mr_sent 1 && grep -Fxq 'sent boat model-replay ' "$LOG" &&
+        jq -e '.models[0].id == "m" and (.tree_commit | length) == 40 and (.key | length) == 40' ".git/qa-replay/$(git rev-parse HEAD).json" > /dev/null
+    wb_row "R8 no open suite: one start with only the model run, the result is kept, the done line, and verify accepts it"
+    : > "$LOG" && mr_done && mr_sent 0
+    wb_row "R8 a second check of the same version: no start, the same line"
+    jq '.models[0].started = false' ".git/qa-replay/$(git rev-parse HEAD).json" > "$wb/edited" && cp "$wb/edited" ".git/qa-replay/$(git rev-parse HEAD).json" && : > "$LOG" && mr_done && mr_sent 1
+    wb_row "R8 a kept result that does not count: Boat is asked again"
+    wb_new && echo new > scripts/qa/models/m.tla && commit model && rm -rf .git/qa-replay && : > "$LOG" && mr_done && mr_sent 1
+    wb_row "R3 R8 a change of only a model file under scripts/qa/models: Boat is asked and the certificate has the line"
+    mr_covered && MR_INFRA=java-absent wb_anchored check --tests github && mr_owed 'it did not run: java-absent' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R3 an answer of Boat that does not count: the owed line with the reason"
+    mr_covered && { MR_SAID=CONFIRMED wb_anchored check --tests github; [ "$rc" = 1 ]; } && [ ! -e "$wcert" ] && [[ "$out" == *'FAIL model-replay: m: made-up reason'* ]] &&
+        { MR_SAID=CONFIRMED wb_anchored check --tests github; [ "$rc" = 1 ]; } && mr_sent 2
+    wb_row "R8 CONFIRMED: exit 1, no certificate, the model is named, and the next check asks Boat again"
+    mr_covered && MR_LEFT=off wb_anchored check --tests github && mr_owed 'PREPUBLISH_LEFT_OUT is not on boat' && mr_sent 0
+    wb_row "R8 PREPUBLISH_LEFT_OUT off: the owed line and the reason, nothing is sent"
+    mr_covered && MR_RC=76 MR_WHY='no result from a test machine (boat: only busy)' wb_anchored check --tests github && mr_owed 'no result from a test machine (boat: only busy)'
+    wb_row "R8 Boat busy: the owed line and the reason"
+    mr_covered && MR_RC=75 MR_WHY='no result from a test machine (boat: no machine is left)' wb_anchored check --tests github && mr_owed 'no result from a test machine (boat: no machine is left)'
+    wb_row "R8 no answer: the owed line and the reason"
+    mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
+    wb_row "R8 a fenced path: the owed line and the reason"
+    mr_covered && MR_PLACE=boat-google wb_anchored check && [ "$rc" = 0 ] && grep -Fxq 'sent boat model-replay ' "$LOG" &&
+        ! grep '^sent boat-google ' "$LOG" | grep -q model-replay && grep -Fxq 'ran boat model-replay m' "$wcert"
+    wb_row "R8 boat-google: the check's own start has no model job, one start more has the order boat"
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
     fi
 
     pg=$wb/own/himmel
@@ -2305,12 +2347,13 @@ fi
     cp -R "$HIMMEL_REPO/." "$pg/"
     : > "$pg/scripts/ci/suite-reasons.tsv"
     cat > "$pg/scripts/cr/pr-check-offbox.sh" <<'PLACE'
-case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; run) ;; *) exit 3 ;; esac
-while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; esac; shift; done
+case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; left-out) echo "${PG_LEFT:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 echo "sent $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${PG_RC:-}" ] || exit "$PG_RC"
 mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log"
 cut -f 2 "$jobs" | while read -r s; do printf '%s\t%b\n' "$s" "${PG_ANSWER:-pass\t0\t1\t-}"; done > "$to/verdicts"
+! grep -q '^replay' "$jobs" || jq -n --arg h "$head" --arg b "$base" '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
 PLACE
     printf '%s\n' '#!/usr/bin/env bash' 'set -- ${!#}' 'exec git "${1#git-}" "$WB_ORIGIN"' > "$wb/ssh/ssh"
     chmod +x "$wb/ssh/ssh"
@@ -2540,6 +2583,11 @@ PLACE
     rs_change rm1 && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" && grep -Fxq "ran boat $far" "$wcert" &&
         grep -Fxq "ran github $near" "$wcert" && pg_verified && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ]
     wb_row "RM1 no protected file: only the suite GitHub leaves out goes to a test machine, once, and verify accepts it"
+    rs_change r74 scripts/model/covered.sh && PG_LEFT=boat PG_PLACE=boat wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far model-replay " "$LOG" &&
+        grep -Fxq 'ran boat model-replay m' "$wcert" && PG_LEFT=boat pg_verified
+    wb_row "R8 a covered change with a suite GitHub leaves out: one start with both jobs, the done line, and verify accepts it"
+    rs_change r83 scripts/model/covered.sh && PG_PLACE='' wb_check && [ "$rc" != 0 ] && [[ "$out" == *'SKIP model-replay earlier-failure'* ]] && ! grep -q '^sent ' "$LOG"
+    wb_row "R8 control: a red suite, no start for the model run"
     for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here'; do
         rs_change "rm2 ${answer%%\\*}" && PG_ANSWER=$answer pg_left "no pass from a test machine"
         wb_row "RM2 no protected file, the suite comes back ${answer%%\\*}: refused and named"

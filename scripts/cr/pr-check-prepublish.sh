@@ -39,7 +39,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
+way="" order="" trial=0 store=cr-prepublish replay_told=0away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -482,7 +482,61 @@ away_jobs() {
             printf 'fast\tfast-local\n' >> "$tmp/jobs" || return 1
         fi
     fi
-    [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs"
+    [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs" || return 1
+    replay_job
+}
+replay_job() {
+    local models gaps
+    [ "$tests_github" = 1 ] && [ "$order" = boat ] || return 0
+    models=$(replay_models) || return 1
+    [ -n "$models" ] || return 0
+    gaps=$(replay_gaps "$models") || return 1
+    [ -z "$gaps" ] || printf 'replay\tmodel-replay\n' >> "$tmp/jobs"
+}
+replay_take() {
+    local from=$1 dir=$common/qa-replay kept=$common/qa-replay/$tip.$$.$RANDOM key
+    key=$(git rev-parse --verify --quiet "$base:scripts/qa/model-registry.json") && [ -f "$from/replay.json" ] &&
+        [ ! -L "$dir" ] && mkdir -p "$dir" && mkdir "$kept" && { [ ! -d "$from/replay" ] || cp -R "$from/replay/." "$kept/"; } &&
+        jq --arg d "$kept" --arg k "$key" --arg h "$tip" '.tree_commit = .head | .head = $h | .key = $k | .out = $d | .models |= map(.bundle = "\($d)/\(.id)/bundle.json")' \
+            "$from/replay.json" > "$tmp/replay-kept.json" && atomic_write "$dir/$tip.json" < "$tmp/replay-kept.json"
+}
+replay_came() {
+    local from=$1 verdict=$2 why=$3 models gaps
+    replay_told=1
+    if ! models=$(replay_models); then
+        fail model-replay "the model registry of main cannot be read" "read the error above and rerun check"
+    elif [ "$verdict" != pass ] || ! replay_take "$from"; then
+        replay_owed_said "$models" "${why:-the answer of Boat cannot be kept}"
+    elif ! gaps=$(replay_gaps "$models"); then
+        replay_owed_said "$models" "the kept result cannot be read"
+    elif [ -z "$gaps" ] || grep -q $'\tconfirmed\t' <<< "$gaps"; then
+        replay_report "$common/qa-replay/$tip.json"
+    else
+        replay_owed_said "$models" "$(cut -f 3 <<< "$gaps" | awk 'NR == 1')"
+    fi
+}
+replay_ask() {
+    local models=$1 rc=0 verdict="" reason="" why
+    if [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ]; then
+        replay_owed_said "$models" "PREPUBLISH_LEFT_OUT is not on boat"
+        return
+    fi
+    if ! printf 'replay\tmodel-replay\n' > "$tmp/replay-jobs"; then
+        replay_owed_said "$models" "the job cannot be written"
+        return
+    fi
+    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --jobs-file "$tmp/replay-jobs" --jobs 1 --js-jobs 1 --out "$tmp/replay-away" 2> "$tmp/replay-away.err" || rc=$?
+    cat "$tmp/replay-away.err" >&2
+    if [ "$rc" != 0 ]; then
+        why=$(sed -n 's/^OFFBOX none: //p' "$tmp/replay-away.err" | tail -n 1)
+        replay_owed_said "$models" "${why:-Boat gave no result, exit $rc}"
+        return
+    fi
+    if ! IFS=$'\t' read -r _ verdict _ _ reason < "$tmp/replay-away/verdicts"; then
+        replay_owed_said "$models" "the answer of Boat cannot be read"
+        return
+    fi
+    replay_came "$tmp/replay-away" "$verdict" "$reason"
 }
 away_red() {
     local suite=$1 reason=$2 log
@@ -539,6 +593,9 @@ away() {
     mkdir -p "${away_log%/*}" || return 1
     while IFS=$'\t' read -r suite verdict code _ reason; do
         case "$suite:$verdict" in
+            model-replay:*)
+                replay_came "$tmp/away" "$verdict" "$reason"
+                continue ;;
             fast-local:*)
                 fast_place=$place
                 if [ "$verdict" != pass ] || ! away_fast; then
@@ -635,6 +692,7 @@ replay_owed_said() {
 }
 replay_step() {
     local models gaps=""
+    [ "$replay_told" = 0 ] || return 0
     if ! models=$(replay_models) || ! { [ -z "$models" ] || gaps=$(replay_gaps "$models"); }; then
         fail model-replay "the model registry of main cannot be read" "read the error above and rerun check"
     elif [ -z "$models" ]; then
@@ -642,8 +700,10 @@ replay_step() {
     elif [ -z "$gaps" ]; then
         echo "[REUSED] model replay for ${tip:0:12}"
         replay_report "$common/qa-replay/$tip.json"
+    elif [ "$failed" != 0 ]; then
+        skip model-replay earlier-failure
     else
-        replay_owed_said "$models" "$(cut -f 3 <<< "$gaps" | awk 'NR == 1')"
+        replay_ask "$models"
     fi
 }
 ran_last() {
