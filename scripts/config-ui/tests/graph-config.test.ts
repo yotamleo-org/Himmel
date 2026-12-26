@@ -1,7 +1,7 @@
 // HIMMEL_LUNA_CONFIG_PATH names the same file as HIMMEL_CONFIG_DIR: bun's os.homedir() does not follow a HOME set at
 // run time, so without it luna-config.js would save to the real home while graph-choices.js reads the fixture.
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -22,7 +22,7 @@ let stop: (() => void) | null = null;
 
 beforeEach(() => {
   saved = Object.fromEntries(SEAMS.map((k) => [k, process.env[k]]));
-  dir = mkdtempSync(join(tmpdir(), "graph-config-"));
+  dir = mkdtempSync(join(realpathSync(tmpdir()), "graph-config-"));
   home = join(dir, "home"); station = join(home, ".himmel"); credit = join(dir, "credit"); dedupe = join(dir, "dedupe");
   for (const d of [home, station, credit, dedupe]) mkdirSync(d, { recursive: true });
   writeFileSync(join(dir, "fixture.env"), `ANTHROPIC_API_KEY=${PLANTED}\n`);
