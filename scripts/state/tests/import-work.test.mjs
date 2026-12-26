@@ -230,6 +230,7 @@ test('a ledger row brings the pieces it names, and a closed one is kept with its
   const s = audited([
     piece('L1', { piece: named, main: 'part' }), piece('L2', { state: 'done', piece: `${AUDIT}#A`, next: 'merged as PR 12' }), piece('L3', { state: 'done', piece: `${AUDIT}#B`, where: 'commit 1234567' }),
     piece('L4', { state: 'done', piece: `${AUDIT}#C`, next: 'looks fine' }), piece('L5', { state: 'letgo', piece: `${AUDIT}#D`, next: 'the phone does it' }), piece('L6', { state: 'done' }),
+    piece('L7', { state: 'done', piece: `${AUDIT}#E`, where: 'feat/made-up@1a2b3c4d5e6f', next: 'overtaken' }),
   ], ...LINES);
   assert.deepEqual(workData(s), [
     ['ledger:L1', 'running', [`${AUDIT}#PROJ-31`, `${AUDIT}#made-up branch`], 'part', undefined, undefined, undefined],
@@ -237,6 +238,7 @@ test('a ledger row brings the pieces it names, and a closed one is kept with its
     ['ledger:L3', 'done', [`${AUDIT}#B`], undefined, 'done', 'commit 1234567', 'build it'],
     ['ledger:L4', 'done', [`${AUDIT}#C`], undefined, 'done', '', 'looks fine'],
     ['ledger:L5', 'done', [`${AUDIT}#D`], undefined, 'letgo', '', 'the phone does it'],
+    ['ledger:L7', 'done', [`${AUDIT}#E`], undefined, 'done', '', 'overtaken'],
   ]);
   assert.match(s.run().stdout, /, 0 written/);
 });
