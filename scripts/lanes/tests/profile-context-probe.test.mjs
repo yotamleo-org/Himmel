@@ -617,7 +617,10 @@ function runStubbedProbe(args) {
   const root = mkdtempSync(join(tmpdir(), 'probe-billed-'));
   try {
     const scripts = join(HERE, '..', '..');
-    for (const dir of ['lanes', 'lib']) cpSync(join(scripts, dir), join(root, 'scripts', dir), { recursive: true });
+    for (const dir of ['lanes', 'lib', 'models']) cpSync(join(scripts, dir), join(root, 'scripts', dir), { recursive: true });
+    const guardrails = join(root, 'scripts', 'guardrails');
+    mkdirSync(guardrails, { recursive: true });
+    for (const file of ['egress-matrix-eval.mjs', 'egress-matrix.json']) cpSync(join(scripts, 'guardrails', file), join(guardrails, file));
     mkdirSync(join(root, 'scripts', 'hooks'), { recursive: true });
     for (const f of ['run-hook-with-bash.js', 'hook-integrity.js']) cpSync(join(scripts, 'hooks', f), join(root, 'scripts', 'hooks', f));
     writeFileSync(join(root, 'scripts', 'lib', 'usage-preflight.sh'), 'echo PROCEED\n');
@@ -626,7 +629,10 @@ function runStubbedProbe(args) {
     mkdirSync(bin);
     writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho called >> "${calls}"\n`);
     chmodSync(join(bin, 'claude'), 0o755);
-    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: root };
+    const env = {
+      PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: root,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(root, 'lane-policy.json'),
+    };
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'lanes', 'profile-context-probe.mjs'), ...args], { env, encoding: 'utf8', timeout: 60_000 });
     let called = 0;
     try { called = readFileSync(calls, 'utf8').trim().split('\n').length; } catch (e) { if (e.code !== 'ENOENT') throw e; }
