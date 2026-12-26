@@ -98,15 +98,23 @@ def main(argv):
             rows.append(json.loads(ln))
         except ValueError:
             rows.append(None)
+    settles, settled = {}, {}
+    for i in range(len(rows) - 1, -1, -1):
+        r = rows[i]
+        if not is_merge(r):
+            continue
+        row_id = tuple(str(r.get(f, '')) for f in ('key', 'pr', 'head'))
+        if is_pre_merge(r):
+            settles[i] = settled.get(row_id)
+        elif 'contract' in r or r.get('result') == 'not-merged':
+            settled[row_id] = r
     cache = {}
     warned = set()
     out = []
     for i, r in enumerate(rows):
         if is_pre_merge(r):
-            key, pr, head, repo = (str(r.get(f, '')) for f in ('key', 'pr', 'head', 'repo'))
-            later = next((x for x in rows[i + 1:] if is_merge(x) and not is_pre_merge(x) and str(x.get('key', '')) == key
-                          and str(x.get('pr', '')) == pr and str(x.get('head', '')) == head
-                          and ('contract' in x or x.get('result') == 'not-merged')), None)
+            pr, head, repo = (str(r.get(f, '')) for f in ('pr', 'head', 'repo'))
+            later = settles[i]
             if later is not None:
                 keep = later.get('result') != 'not-merged'
             elif pr.isdigit():

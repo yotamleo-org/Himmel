@@ -930,6 +930,18 @@ check "9479 T11: ticket-status's merge-rows read, rate-limited on the read token
         bash "$tmp/mrts.sh" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"')" 0
 check "9479 T11: and is not retried on main" "$(grep -c '^main ' "$tmp/mrtok.log")" 0
 
+mrow() { printf '{"event":"merge","key":"ACME-1","pr":"%s","head":"%s","n":%s,%s}\n' "$1" "$2" "$3" "$4"; }
+pre='"result":"pending","stage":"pre-merge"' no='"result":"not-merged"' yes='"contract":"yes","result":"moved"'
+{
+    mrow 1 a 1 "$pre"; mrow 2 a 2 "$pre"; mrow 1 a 3 "$no"; mrow 1 a 4 "$pre"; mrow 2 a 5 "$yes"
+    mrow 1 a 6 '"result":"moved"'; mrow 1 a 7 "$pre"; mrow 1 b 8 "$yes"
+    mrow 3 a 9 "$pre"; mrow 3 a 10 "$no"; mrow 3 a 11 "$yes"
+    mrow 4 a 12 "$pre"; mrow 4 a 13 "$yes"; mrow 4 a 14 "$no"
+} > "$tmp/mrnear.jsonl"
+check "13888: each pre-merge row is settled by the nearest later row of its own ticket, PR and head" \
+    "$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrnear.jsonl" 2>/dev/null | grep -o '"n":[0-9]*' | cut -d: -f2 | paste -sd' ')" \
+    "2 3 5 6 8 10 11 12 13 14"
+
 u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
 printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"
 printf -- '- 10:00 WRAPPED — ended\n' > "$tmp/u8-wrapped.md"
