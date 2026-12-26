@@ -14,6 +14,7 @@
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
 set -euo pipefail
+unset GREP_OPTIONS
 
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
@@ -181,11 +182,18 @@ fi
 guard_cmdpos_grammar
 _rmpos_flag='[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+'"${CMDPOS_PFX_X}"
 _rmpos_text='^[[:space:]]*(echo|printf|:)([[:space:]][^];&|<>(){}`$\"*?[!#~'"'"']*)?$'
+RMPOS="(${CMDPOS})"
+RMPOS_FLAG="(${_rmpos_flag})"
 if [[ $cmd_lc =~ $_rmpos_text ]]; then
-    RMPOS="(${CMDPOS})"
-else
-    RMPOS="(${CMDPOS}|${_rmpos_flag})"
+    RMPOS_FLAG=
 fi
+_rm_at() { [[ $1 =~ ${RMPOS}$2 ]] || { [ -n "$RMPOS_FLAG" ] && [[ $1 =~ ${RMPOS_FLAG}$2 ]]; }; }
+_ere() {
+    local rc=0
+    printf '%s' "$1" | grep -E -e "$2" >/dev/null || rc=${PIPESTATUS[1]}
+    case $rc in 0|1) return "$rc" ;; esac
+    deny "grep ended with code $rc while searching"
+}
 _xwrap='(busybox(\.exe)?|command(\.exe)?([[:space:]]+-[-[:alnum:]]*)*|eval(\.exe)?|xargs\.exe([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*|((ba|da|k|mk|z|a)?sh|fish)(\.exe)?([[:space:]]+'"${CMDFLG}"'('"${CMDVAL}"')?)*[[:space:]]+-[[:alnum:]]*c[[:alnum:]]*)[[:space:]]+'
 MASS_PFX="${CMDPOS_PFX_X}(${_xwrap}${CMDPOS_PFX_X})*"
 MASS_CMDPOS="${CMDPOS}(${_xwrap}${CMDPOS_PFX_X})*"
@@ -199,9 +207,12 @@ _find_delete() {
         [ "${#pre}" -lt "${#s}" ] || return 1
         pre="$pre "
     fi
-    [[ $pre =~ $FIND_VERB_PAT ]]
+    _ere "$pre" "$FIND_VERB_PAT"
 }
 FIND_RM_PAT='[[:space:]]-(exec|execdir|ok|okdir|x|-exec|-exec-batch)[[:space:]]+'"${MASS_PFX}"'rm(\.exe)?([^[:alnum:]_.-]|$)'
+_find_rm() {
+    case $1 in *-exec*rm*|*-ok*rm*|*-x*rm*) _ere "$1" "$FIND_RM_PAT" ;; *) return 1 ;; esac
+}
 XARGS_RM_PAT="${MASS_CMDPOS}"'xargs(\.exe)?([[:space:]]+(-[adeilnps]'"${CMDVAL}"'|--[admp][a-z-]*'"${CMDVAL}"'|'"${CMDFLG}"'))*[[:space:]]+'"${MASS_PFX}"'rm(\.exe)?([^[:alnum:]_.-]|$)'
 _hd_carried_clean() {
     local s=$1 i=0 n st=N c p=$'\n' o cl d
@@ -344,13 +355,13 @@ if [[ $rm_scrub_raw == *'<<'* ]]; then
 fi
 rm_scrub="${rm_scrub_raw//$'\n'/;}"
 fi
-RM_R_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
-if [[ $rm_scrub =~ $RM_R_PAT ]]; then
+RM_R_PAT='rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
+if _rm_at "$rm_scrub" "$RM_R_PAT"; then
     deny "recursive rm"
 fi
-RM_RECURSIVE_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
+RM_RECURSIVE_PAT='rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
 _rm_long_hit=0
-if [[ $rm_scrub =~ $RM_RECURSIVE_PAT ]]; then
+if _rm_at "$rm_scrub" "$RM_RECURSIVE_PAT"; then
     _rm_long_hit=1
 fi
 rm_join="$rm_scrub"
@@ -373,7 +384,7 @@ if [[ $rm_join == *'$'* ]]; then
 fi
 _sq="'"
 RM_ANSIC_ESC_PAT="(^|[^[:alnum:]_.-])rm(\\.exe)?([^|;&]*)\\\$${_sq}[^${_sq}]*\\\\"
-RM_OPT_DOLLAR_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
+RM_OPT_DOLLAR_PAT='rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
 for _rm_src in "${_rm_srcs[@]}"; do
 if [[ $_rm_src =~ $RM_ANSIC_ESC_PAT ]]; then
     deny "recursive rm (ANSI-C escape in rm argument)"
@@ -387,23 +398,23 @@ _cmd_n=8
 while (( _cmd_n-- > 0 )) && [[ $rm_norm =~ $_cmd_pat ]]; do
     rm_norm="${rm_norm/"${BASH_REMATCH[0]}"/rm}"
 done
-if [[ $rm_norm =~ $RM_R_PAT ]] || [[ $rm_norm =~ $RM_OPT_DOLLAR_PAT ]]; then
+if _rm_at "$rm_norm" "$RM_R_PAT" || _rm_at "$rm_norm" "$RM_OPT_DOLLAR_PAT"; then
     deny "recursive rm (quote/escape-normalised)"
 fi
-if [[ $rm_norm =~ $RM_RECURSIVE_PAT ]]; then _rm_long_hit=1; fi
+if _rm_at "$rm_norm" "$RM_RECURSIVE_PAT"; then _rm_long_hit=1; fi
 if _find_delete "$rm_norm" || _find_delete "$_rm_src"; then
     deny "recursive delete (find -delete)"
 fi
-if [[ ! $cmd_lc =~ $_rmpos_text ]] && { [[ $rm_norm =~ $FIND_RM_PAT ]] || [[ $_rm_src =~ $FIND_RM_PAT ]]; }; then
+if [[ ! $cmd_lc =~ $_rmpos_text ]] && { _find_rm "$rm_norm" || _find_rm "$_rm_src"; }; then
     deny "mass delete (find/fd running rm)"
 fi
-if [[ $rm_norm == *xargs*rm* ]] && { [[ $rm_norm =~ $XARGS_RM_PAT ]] || [[ $_rm_src =~ $XARGS_RM_PAT ]]; }; then
+if [[ $rm_norm == *xargs*rm* ]] && { _ere "$rm_norm" "$XARGS_RM_PAT" || _ere "$_rm_src" "$XARGS_RM_PAT"; }; then
     deny "mass delete (xargs rm)"
 fi
 done
-RM_CONT_PAT="${RMPOS}"'rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
+RM_CONT_PAT='rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
 for _rm_src in "${_rm_srcs[@]}"; do
-if [[ $_rm_src =~ $RM_CONT_PAT ]]; then
+if _rm_at "$_rm_src" "$RM_CONT_PAT"; then
     deny "recursive rm (line continuation)"
 fi
 done

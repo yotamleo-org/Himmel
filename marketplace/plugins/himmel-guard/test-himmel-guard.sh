@@ -37,6 +37,56 @@ for pair in \
     if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
 done
 
+dg="$GUARD/hooks/block-destructive-commands.sh"
+dg_rc() {
+    local c=$1 rc=0
+    shift
+    jq -nc --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' | env ${1+"$@"} bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+    echo "$rc"
+}
+long="echo$(printf ' a%.0s' $(seq 1 4000))"
+for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
+    for c in \
+        'rm -rf /tmp/x' 'rm --recursive /tmp/x' "rm -\$f /tmp/x" $'rm \\\n-rf /tmp/x' 'find /tmp/x -exec rm -rf {} ;' \
+        'find /tmp/x -delete' 'find /tmp/x -exec rm {} ;' 'ls | xargs rm' \
+        'fd -x rm' 'fd --exec-batch rm' 'find /tmp/x -execdir sudo rm {} +' 'find /tmp/x -okdir rm {} ;' 'ls | xargs -n 1 rm' \
+        $'ls\nfind /tmp/x -exec rm {} ;' $'ls |\nxargs rm' $'ls\r\nfind /tmp/x -delete' $'find /tmp/x\r -delete' \
+        'find /tmp/ümläut -exec rm {} ;' "$long; ls | xargs rm" "$long; find /tmp/x -delete"; do
+        want 2 "$(dg_rc "$c" "$l")" "13189 deny $l: ${c:0:60}"
+    done
+    for c in \
+        '' "$long" 'echo ümläut' 'find /tmp/x -exec ls {} ;' 'ls | xargs grep rm' \
+        $'find /tmp/x\n-exec rm {} ;' $'find /tmp/x -exec\r\nrm {} ;' $'xargs\nrm'; do
+        want 0 "$(dg_rc "$c" "$l")" "13189 allow $l: ${c:0:60}"
+    done
+done
+rc=0
+printf '{"tool_name":"Bash","tool_input":{"command":"find /tmp/\377 -exec rm {} ;"}}' | bash "$dg" >/dev/null 2>&1 || rc=$?
+want 2 "$rc" "13189 deny: a byte that is not valid UTF-8"
+mkdir "$tmp/fake"
+real_grep=$(command -v grep)
+cat > "$tmp/fake/grep" <<EOF
+#!/bin/sh
+[ "\$1 \$2" = "-E -e" ] && exit 2
+exec "$real_grep" "\$@"
+EOF
+chmod +x "$tmp/fake/grep"
+for c in 'ls | xargs rm' 'find /tmp/x -exec ls rm' 'find /tmp/x -delete'; do
+    want 2 "$(dg_rc "$c" PATH="$tmp/fake:$PATH")" "13189 a failing grep refuses: $c"
+    if grep -qF 'grep ended with code 2' "$tmp/dg.err"; then ok "13189 the refusal names grep and its code: $c"; else bad "13189 the refusal names grep and its code: $c"; fi
+done
+for c in 'ls -la /tmp/x' 'rm /tmp/x/file' 'git status'; do
+    want 0 "$(dg_rc "$c" PATH="$tmp/fake:$PATH")" "13189 an ordinary command starts no search program: $c"
+done
+cat > "$tmp/fake/grep" <<EOF
+#!/bin/sh
+case " \${GREP_OPTIONS-} " in *" -v "*) [ "\$1 \$2" = "-E -e" ] && exit 1 ;; esac
+exec "$real_grep" "\$@"
+EOF
+for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
+    want 2 "$(dg_rc "$c" PATH="$tmp/fake:$PATH" GREP_OPTIONS=-v)" "13189 GREP_OPTIONS=-v still refuses: $c"
+done
+
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
