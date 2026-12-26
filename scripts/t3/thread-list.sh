@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told)
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite)
 #   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
 #   --project   print the project path the list would use and exit 0, with no T3 call
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
@@ -24,14 +24,15 @@
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
-NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""
+NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0
 case "${1:-}" in
     "") ;;
     --no-procs) NOPROCS=1 ;;
     --project) PRINT_PROJECT=1 ;;
     --census) CENSUS=1; NOPROCS=1
         if [ "$#" -eq 3 ] && [ "$2" = --also ]; then ALSO="$3"; set -- --census; fi ;;
-    --working) if [ "$#" -eq 2 ]; then WORKING="$2"; fi
+    --working|--guard) [ "$1" != --guard ] || GUARD=1
+        if [ "$#" -eq 2 ]; then WORKING="$2"; fi
         [ -n "$WORKING" ] || { echo "thread-list: --working needs T3's userdata folder" >&2; exit 2; }
         set -- --working ;;
     *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>]" >&2; exit 2 ;;
@@ -60,7 +61,10 @@ case "$SHOW_JOBS" in ''|*[!0-9]*|0*) SHOW_JOBS=6 ;; esac
 die() { echo "thread-list: $(redact_high "$2")" >&2; exit "$1"; }
 
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
-command -v jq >/dev/null 2>&1 || die 2 "jq is required"
+if [ "$GUARD" = 1 ] && [ ! -e "$WORKING/statev2.sqlite" ] && [ ! -L "$WORKING/statev2.sqlite" ]; then
+    echo '{"working":0,"unnamed":0,"instances":{}}'; exit 0
+fi
+[ -n "$WORKING" ] || command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 if [ "$NOPROCS" = 1 ] && ! command -v "$BIN" >/dev/null 2>&1; then die 3 "the T3 CLI is not installed"; fi
 list_threads() { "${T3CMD[@]}" thread list --json --project "$PROJECT" "$@" 2>&1; }
 census_db() {

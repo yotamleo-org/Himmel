@@ -693,8 +693,7 @@ BUSY='{}'
 hold_back() {
     local dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
-    [ -e "$dir/statev2.sqlite" ] || [ -L "$dir/statev2.sqlite" ] || return 0
-    if ! BUSY="$(bash "$HERE/thread-list.sh" --working "$dir" 2>&1)" \
+    if ! BUSY="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
         || ! printf '%s' "$BUSY" | jq -e '(.unnamed | type == "number") and (.instances | type == "object")' >/dev/null 2>&1; then
         UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
         BUSY='{}'

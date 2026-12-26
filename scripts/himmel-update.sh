@@ -396,6 +396,39 @@ restart_hermes_gateways() {
     return 0
 }
 
+codex_must_wait() {
+    local t3="${T3CODE_HOME:-$HOME/.t3}/userdata" busy names settings='{}'
+    CODEX_WAIT=""
+    if ! busy="$(bash "$ROOT/scripts/t3/thread-list.sh" --guard "$t3" 2>&1)" || [ -z "$busy" ]; then
+        CODEX_WAIT="it cannot be told whether a Codex session is working (${busy:-no answer})"
+        return 0
+    fi
+    [ "$busy" != '{"working":0,"unnamed":0,"instances":{}}' ] || { codex_say_unseen; return 1; }
+    [ ! -e "$t3/settings.json" ] || settings="$(cat "$t3/settings.json" 2>/dev/null)"
+    if ! names="$(printf '%s' "$busy" | jq -r --argjson s "${settings:-null}" '
+            if ($s | type) != "object" or (.unnamed | type) != "number" or (.instances | type) != "object" then error("unread") else . end
+            | ([.instances | to_entries[] | select(.value > 0) | .key
+                | . as $id
+                | select((($s.providerInstances[$id].driver?) // ($id | capture("^(?<d>claudeAgent|antigravity)(_|$)").d) // "codex")
+                    | . != "claudeAgent" and . != "antigravity")]
+               + (if .unnamed > 0 then ["a session that names no profile"] else [] end)) | join(", ")' 2>/dev/null)"; then
+        CODEX_WAIT="it cannot be told whether a Codex session is working (unreadable answer or T3 settings)"
+        return 0
+    fi
+    [ -n "$names" ] || { codex_say_unseen; return 1; }
+    CODEX_WAIT="a session works: $names"
+    return 0
+}
+
+codex_say_unseen() {
+    echo "    WARNING: only Codex sessions inside T3 are looked for. One started outside T3 is not seen: if hooks change, it refuses shell commands until you approve them."
+}
+
+codex_waits() {
+    echo "    waiting: the Codex setup is left as it is, because $CODEX_WAIT. The next update tries again."
+    STATUS_codex_setup="waiting"; DETAIL_codex_setup="$CODEX_WAIT"
+}
+
 update_codex() {
     local mode="$1"
     echo ""
@@ -421,6 +454,10 @@ update_codex() {
     fi
     if [ "$mode" = "check" ]; then
         echo "    codex provisioned — /himmel-ops:himmel-update (no --check) will re-sync plugins."
+        return 0
+    fi
+    if codex_must_wait; then
+        codex_waits
         return 0
     fi
     if ! bash "$installer"; then
@@ -1024,6 +1061,11 @@ EOF
     elif [ "$hrc" -eq 0 ]; then
         if [ "$mode" = "check" ]; then
             echo "    would run scripts/codex/install-himmel-codex.sh (codex plugin-unregistered)"
+        elif skipped codex; then
+            _drift_add "codex plugin-unregistered, left as it is: asked for with --skip codex" "bash scripts/codex/install-himmel-codex.sh, then restart codex"
+        elif codex_must_wait; then
+            codex_waits
+            _drift_add "codex plugin-unregistered, left as it is: $CODEX_WAIT" "the next update tries again"
         else
             echo "    codex plugin-unregistered — running scripts/codex/install-himmel-codex.sh"
             if [ -f "$cinstaller" ]; then bash "$cinstaller" >/dev/null 2>&1 || true; fi
@@ -1583,6 +1625,7 @@ STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
+STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
@@ -2338,6 +2381,9 @@ EOF
     fi
     if [ -n "$STATUS_statechart" ]; then
         printf '    %-14s %-14s %s\n' "statechart" "$STATUS_statechart" "$DETAIL_statechart"
+    fi
+    if [ -n "$STATUS_codex_setup" ]; then
+        printf '    %-14s %-14s %s\n' "codex_setup" "$STATUS_codex_setup" "$DETAIL_codex_setup"
     fi
     if [ -n "$STATUS_luna_mcp" ]; then
         printf '    %-14s %-14s %s\n' "luna_mcp" "$STATUS_luna_mcp" "$DETAIL_luna_mcp"
@@ -3762,7 +3808,9 @@ USAGE
 Options (any position):
   --skip <name>[,<name>]
                       full update and --check only: leave these steps out
-                      (the --only names, e.g. --skip hermes,env_migration);
+                      (the --only names, e.g. --skip hermes,env_migration,
+                      and codex = the Codex setup, luna_mcp = the Luna search
+                      server, which have no --only form);
                       the status table shows each as left out
   -v, -vv, -vvv, --verbose
                       print the full step-by-step output; the default shows
@@ -4055,6 +4103,7 @@ case "${1:-}" in
 esac
 
 UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
+UPD_SKIP_MORE="codex luna_mcp"
 
 if [ -n "$upd_skip_given" ]; then
     case "${1:-}" in
@@ -4066,15 +4115,15 @@ if [ -n "$upd_skip_given" ]; then
     IFS=', ' read -r -a upd_names <<< "${upd_skip_given//$'\n'/ }"
     for upd_a in ${upd_names[@]+"${upd_names[@]}"}; do
         [ -n "$upd_a" ] || continue
-        case " $UPD_ITEMS " in
+        case " $UPD_ITEMS $UPD_SKIP_MORE " in
             *" $upd_a "*) case " $UPD_SKIP " in *" $upd_a "*) ;; *) UPD_SKIP="${UPD_SKIP:+$UPD_SKIP }$upd_a" ;; esac ;;
             *)
-                echo "update --skip: unknown item '$upd_a' — nothing was run. One of: $UPD_ITEMS" >&2
+                echo "update --skip: unknown item '$upd_a' — nothing was run. One of: $UPD_ITEMS $UPD_SKIP_MORE" >&2
                 exit 2 ;;
         esac
     done
     if [ -n "$upd_skip_next" ] || [ -z "$UPD_SKIP" ]; then
-        echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS" >&2
+        echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS $UPD_SKIP_MORE" >&2
         exit 2
     fi
 fi
@@ -4254,7 +4303,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step telegram update_telegram_bridge check || true
     step qmd_fork update_qmd_fork check || true
     step hermes run_hermes_step check || true
-    update_codex check || true
+    step codex update_codex check || true
     update_antigravity_backstop check || true
     step clis sync_agent_clis check || true
     step luna_template update_luna_template check || true
@@ -4413,7 +4462,7 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-update_codex apply
+step codex update_codex apply
 update_antigravity_backstop apply
 step clis sync_agent_clis apply || true
 rewire_statusline
@@ -4422,7 +4471,7 @@ step graphify sync_graphify
 step graph sync_graph apply || true
 step config_ui update_config_ui apply || true
 step statechart update_statechart_renderer apply || true
-update_luna_mcp || true
+step luna_mcp update_luna_mcp || true
 step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 step telegram update_telegram_bridge apply || true
 step marketplaces sync_marketplaces

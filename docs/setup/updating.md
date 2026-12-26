@@ -858,6 +858,12 @@ advisory step of a full update, and skips with one line when T3 is not installed
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
 
+The Codex setup waits the same way: changed hooks need an approval, and Codex
+refuses every shell command until it is given. While a Codex session works, or
+when that cannot be told, the installer does not run and the `codex_setup` row
+reads `waiting`. A Codex session started outside T3 is not seen, and the step
+says so whenever it runs the installer.
+
 `--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
 preview, under the same names, for example `--skip hermes,env_migration`. The
 status table shows each one as `left out`. An unknown name ends with exit 2
@@ -865,8 +871,10 @@ before anything runs. With `hermes` on the list, the installer drift step also
 leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
-the drift repair follows `drift` only. Steps without a name (among them the
-plugin install and update pass and the codex sync) cannot be left out; the cron
+the drift repair follows `drift` only. `codex` (the Codex setup, including the
+installer the drift repair runs) and `luna_mcp` (the Luna search server) work
+with `--skip` only; `--only` does not take them. Steps without a name (among them
+the plugin install and update pass) cannot be left out; the cron
 runner migration runs unless an earlier chain step failed, and a failed `hermes`
 step does not stop it. With `pull` on the list a full update still checks the
 Claude Code version, and if that check refuses it the `pull` row says `failed`.
