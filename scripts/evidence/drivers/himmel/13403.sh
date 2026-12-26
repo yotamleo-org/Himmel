@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The updater's version-report test passes when the package registry cannot be reached, and the npm stand-in the other updater suites source answers its lookup there (https://github.com/yotamleo-org/Himmel).
+# evidence: The updater's plugin-update test passes without asking the package registry for a version (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/lib/testlib-npm-view-stub.sh::export PATH="$dir:$PATH"
 # tools: bun
@@ -14,26 +14,20 @@ TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" USERPROFILE=''
 mkdir -p "$HOME" "$TMP/bin"
-cat > "$TMP/bin/npm" <<'EOF' || fail "cannot write the npm stand-in"
+cat > "$TMP/bin/npm" <<EOF || fail "cannot write the npm stand-in"
 #!/bin/sh
-[ "$1" = view ] && exit 1
-[ "$1" = --version ] && echo 11.0.0
+[ "\$1" = view ] && { echo asked >> "$TMP/asked"; exit 1; }
+[ "\$1" = --version ] && echo 11.0.0
 exit 0
 EOF
+: > "$TMP/asked"
 printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' > "$TMP/bin/claude"
 chmod +x "$TMP/bin/npm" "$TMP/bin/claude" || fail "cannot enable the stand-ins"
 
-echo "the registry lookup fails; run the version-report test"
+echo "every registry lookup fails and is counted; run the updater's plugin-update test"
 rc=0
-PATH="$TMP/bin:$PATH" CLAUDE_BIN="$TMP/bin/claude" bash scripts/test-himmel-update-versions.sh >"$TMP/out" 2>&1 || rc=$?
-grep -E 'FAIL: current: rc|FAIL: claude' "$TMP/out" | head -5
-[ "$rc" -eq 0 ] || fail "the version-report test did not pass"
-echo "the version-report test passed"
-
-echo "the npm stand-in of the other updater suites answers the same failing lookup"
-got=$(PATH="$TMP/bin:$PATH"
-    . scripts/lib/testlib-npm-view-stub.sh && npm_view_stub "$TMP/helper" && npm view @openai/codex version) ||
-    fail "the updater suites' npm stand-in did not answer npm view"
-[ "$got" = 0.0.1 ] || fail "the updater suites' npm stand-in answered '$got'"
-echo "it answered $got"
+PATH="$TMP/bin:$PATH" CLAUDE_BIN="$TMP/bin/claude" bash scripts/test-himmel-update-plugin-update.sh >"$TMP/out" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] || fail "the plugin-update test did not pass"
+[ ! -s "$TMP/asked" ] || fail "the test asked the package registry for a version"
+echo "the test passed and never asked the registry"
 echo "EVIDENCE-CLAIM holds"
