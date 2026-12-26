@@ -33,7 +33,8 @@ for n in one two three four five; do
     heads+=("$(git rev-parse HEAD)")
 done
 tip="${heads[4]}"
-row() { HOME="$w" HIMMEL_CONFIG_DIR="$w/config" HIMMEL_SECRETS_KEYRING=off CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$ROOT/scripts/cr/ledger-append.sh" "$1" --branch demo-old --head "$2" --model codex "${@:3}" >/dev/null || fail "no ledger row"; }
+export HIMMEL_SECRETS_KEYRING=off
+row() { HOME="$w" HIMMEL_CONFIG_DIR="$w/config" CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$ROOT/scripts/cr/ledger-append.sh" "$1" --branch demo-old --head "$2" --model codex "${@:3}" >/dev/null || fail "no ledger row"; }
 for h in "${heads[@]:0:3}"; do
     row avail "$h" --status ok
 done
