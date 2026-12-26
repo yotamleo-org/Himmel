@@ -347,7 +347,7 @@ jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enable
 check_eq  "the old size is planted" 400000 "$(jq -r '.providerInstances["claudeAgent_worker-impl"].environment[0].value' "$T3S")"
 run --only t3_providers
 check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent_worker-impl")' "$T3S")"
-check_eq  "the old size is gone" 0"$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
+check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
 check_eq  "and a new instance gets none" "" "$(win)"
 
 echo "usage and unknown-item texts name t3_providers"

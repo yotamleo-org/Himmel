@@ -269,12 +269,12 @@ check "not_contains reports a grep error as a failure, not as absence" "$nc_prob
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run WORKER_SESSION_CONTEXT=1m: refused with exit 2" "$rc" "2"
-contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal names the required ceiling" "$out" "--autocompact auto"
+contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal names the refused context" "$out" "(got context=1m)"
 contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal points to the standard worker setting" "$out" "unset WORKER_SESSION_CONTEXT"
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-fable-5-1 2>&1)" || rc=$?
 check "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: refused with exit 2" "$rc" "2"
-contains "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: still checks autocompact, not the model suffix" "$out" "--autocompact auto"
+contains "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: still checks the context, not the model suffix" "$out" "(got context=1m)"
 
 doc_context_none="$tmp/context-doc-none.md"
 fx_brief '# fixture brief, no Context line at all' > "$doc_context_none"
