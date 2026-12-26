@@ -24,6 +24,8 @@ test("13420: a path is hidden whole when a folder or file name in it has a space
     ["Read /Volumes/Backup (2)/Finance/payroll.pdf", "Read (file)"],
     ["Read /Volumes/Backup [old]/Finance/payroll.pdf", "Read (file)"],
     ["Read /Volumes/Backup, old/Finance/payroll.pdf", "Read (file)"],
+    ["Open /Volumes/This is Mine/Finance", "Open (file)"],
+    ["Open /Volumes/Backup.zip SSD/Finance/payroll.pdf", "Open (file)"],
   ]);
   for (const end of ["(", "[", "{", "<", "=", "|"]) each([[`Read /Volumes/Backup SSD${end}/Finance/payroll.pdf now`, "Read (file) now"]]);
 });
@@ -41,8 +43,19 @@ test("13420: a route, a quoted path and the words after a file stay (control)", 
   ]);
 });
 
-test("13420: a sentence about a disk keeps its words", () => {
-  each([["/Volumes/Disk is 95% full and CPU/RAM is high", "(file) is 95% full and CPU/RAM is high"]]);
+test("13420: a sentence about a folder keeps its words, one about a disk is hidden up to its next slash word", () => {
+  each([
+    ["Open /home/me/notes is full and CPU/RAM", "Open (file) is full and CPU/RAM"],
+    ["/Volumes/Disk is 95% full and CPU/RAM is high", "(file) is high"],
+  ]);
+});
+
+test("13420: a web address that ends in a file name stays, and a path beside or inside it is hidden", () => {
+  each([
+    ["Read https://github.com/acme/project/blob/main/README.md", "Read https://github.com/acme/project/blob/main/README.md"],
+    ["Read https://docs.my-site.example:8080/a-b/plan.md, then docs/plan.md", "Read https://docs.my-site.example:8080/a-b/plan.md, then (file)"],
+    ["Open https://x.example/?f=docs/plan.md or https://x.example/?f=/home/me/plan.md", "Open https://x.example/?f=(file) or https://x.example/?f=(file)"],
+  ]);
 });
 
 test("13420: one form is left to a follow-up", () => {
@@ -57,8 +70,6 @@ test("13420: another form is left to a follow-up", () => {
   each([
     ["Open /home/me/a.txt old/b.pdf", "Open (file) old/b.pdf"],
     ["Open /home/me/This is Mine/Old", "Open (file) is Mine/Old"],
-    ["Open /Volumes/This is Mine/Finance", "Open (file) is Mine/Finance"],
-    ["Open /Volumes/Backup.zip SSD/Finance/payroll.pdf", "Open (file) SSD/Finance/payroll.pdf"],
   ]);
 });
 
