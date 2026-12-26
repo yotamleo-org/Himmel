@@ -69,6 +69,13 @@ describe('signer precedence (I5, I7, I11, I12, I18)', () => {
     expect(effectiveSigner('K-1', T2, s)).toEqual({ signer: 'operator', governing: station });
   });
 
+  it('a time without milliseconds is the start of its second, both ways round', () => {
+    const plain = rec('ST', '2026-11-02T00:00:00Z', 'operator', '1100');
+    expect(effectiveSigner('K-1', '2026-11-02T00:00:00.500Z', state([plain]))).toEqual({ signer: 'operator', governing: plain });
+    const late = rec('ST', '2026-11-02T00:00:00.500Z', 'operator', '1100');
+    expect(effectiveSigner('K-1', '2026-11-02T00:00:00Z', state([late]))).toEqual({ signer: 'chief', governing: 'default' });
+  });
+
   it('a mark governs earlier rows of its ticket too', () => {
     const mark = rec('M-K', T2, 'operator', '1170', ['K-1']);
     expect(effectiveSigner('K-1', T0, state([mark]))).toEqual({ signer: 'operator', governing: mark });

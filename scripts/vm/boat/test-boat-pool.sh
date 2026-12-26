@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # test-boat-pool.sh — offline self-test for boat-pool.sh against a fake boat CLI.
 # Promise: a warm sandbox is reused without a start, no secret path is pushed, an idle sandbox is deleted, and a refused start or a malformed state stops the pool.
+# Three suites run it: this file alone has every row but the paid100 groups; its -paid100-a and -paid100-b files ask for those.
 # shellcheck disable=SC2012,SC2015,SC2016
 set -uo pipefail
+case "${1:-}" in
+    "") groups="" ;;
+    paid100-a) groups="yeses answers" ;;
+    paid100-b) groups="limits day waits" ;;
+    *) echo "unknown part: $1" >&2; exit 2 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -107,6 +114,7 @@ held_ends() {
 }
 gone() { [ ! -d "$F/sandboxes/$1" ] && grep -qx "delete $1" "$F/ended.log"; }
 
+if [ -z "$groups" ]; then
 echo "== refusals before any CLI call =="
 new_case refuse
 pool run --worktree "$WT" -- true
@@ -136,6 +144,14 @@ gate oc5 oc5 both yes 2026-12-20T12:30:00+01:00
 check "none of the refusals reached the CLI" no_calls
 run -- true
 check "a gate date with a UTC offset is read on this host" rc_is 0
+
+echo "== the synced checkout is at rest =="
+new_case rest
+git config -f "$CASE/home/.gitconfig" trace2.normalTarget "$CASE/git-trace"
+run -- cat a.txt
+check "the sync commit is made" grep -q "start git .*commit" "$CASE/git-trace"
+check "the sync commit starts no clean-up beside the command" bash -c '! grep -qE "maintenance run|gc --auto" "$0"' "$CASE/git-trace"
+fi
 
 core() {
     echo "== scale-up, warm reuse and the secret fence ($SHELL_UNDER_TEST) =="
@@ -200,6 +216,7 @@ core() {
     run --type default -- true
     check "another sandbox type is never served by a warm small sandbox" calls_are new $((starts + 1))
 }
+if [ -z "$groups" ]; then
 core default
 
 echo "== admission fails closed =="
@@ -459,6 +476,7 @@ run -- true
 check "a checkout that cannot be recorded: exit 125" rc_is 125
 check "a checkout that cannot be recorded: named" said "cannot record the synced checkout"
 check "a checkout that cannot be recorded: both sandboxes deleted" test "$(grep -c '^delete ' "$F/ended.log")" = 2
+fi
 
 tree_of() (
     cd "$F/sandboxes/$1/root/home/user/himmel-wt" && find . -path ./.git -prune -o -print | sort | while IFS= read -r p; do
@@ -657,9 +675,11 @@ SH
     check "a difference the compare finds: named" said "differs from a full copy"
     check "a difference the compare finds: the full copy runs" rc_is 0
 }
+if [ -z "$groups" ]; then
 differences default
 compare_faults default
 swapped_folders default
+fi
 
 payloads() {
     local code
@@ -782,13 +802,14 @@ payloads() {
     held_ends
     check "expired-lease-is-reaped: the late holder leaves the new sandbox alone" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake2","warm"]'
 }
-payloads default
+[ -n "$groups" ] || payloads default
 
 not_called() {
     [ -e "$F/calls.log" ] || return 0
     grep -qE -- "^($1)( |\$)" "$F/calls.log"
     [ "$?" = 1 ]
 }
+if [ -z "$groups" ]; then
 new_case call-log
 check "call log: none yet: nothing was called" not_called new
 echo 'extend bx_fake1' >"$F/calls.log"
@@ -796,6 +817,7 @@ check "call log: another call is no start" not_called new
 rm "$F/calls.log"
 mkdir "$F/calls.log"
 check "call log: one that cannot be read proves nothing" test "$(not_called new 2>/dev/null && echo proved)" = ""
+fi
 yes_for() {
     local file="$1" kind="$2" plan="$3" date="$4" extra="${5-}"
     [ -n "$extra" ] || extra='{}'
@@ -1049,7 +1071,7 @@ a blank quote_ref|.quote_ref = " "
 a quote_ref of tabs|.quote_ref = "\t\t"
 a quote_ref of line ends|.quote_ref = "\n\r\n"
 no set|del(.limits_set)
-set C|.limits_set = "C"
+set D|.limits_set = "D"
 ROWS
     check "b4: Boat got no call" no_calls
 
@@ -1217,7 +1239,7 @@ SH
 paid100_limits() {
     local set row change text at below i n=0
     echo "== paid100: limits and hours =="
-    for set in A B; do
+    for set in A B C; do
         paid100_case "b8-$set" "$set"
         while read -r row text at; do
             [ "$row" = "$set" ] || continue
@@ -1226,7 +1248,7 @@ paid100_limits() {
             fake "$change = $at"
             own_pool "p$at"
             refused "b8: set $set, $text at $at" "$text"
-            fake "$change = $below"
+            fake "$change = $below | .planIncluded.vmHoursRemaining = 200"
             own_pool "p$at"
             check "b8: set $set, $text at $below: it starts" rc_is 0
             good_limits
@@ -1239,8 +1261,13 @@ B active-cap 16
 B remote-window-minute 26
 B remote-window-hour 184
 B remote-window-day 739
+C active-cap 40
+C remote-window-minute 31
+C remote-window-hour 219
+C remote-window-day 877
 ROWS
     done
+    paid100_case b8-own B
     fake '.maxActiveSandboxes = 3 | .activeSandboxes = 3'
     own_pool own
     refused "b8: Boat's own machine limit" active-cap
@@ -1248,6 +1275,13 @@ ROWS
     fake '.starts.minute = {limit: 10, used: 8}'
     own_pool own
     refused "b8: 80 percent of Boat's own window" remote-window-minute
+    paid100_case b8-share C
+    fake '.starts.minute = {limit: 20, used: 19}'
+    own_pool own
+    refused "b8: set C, 95 percent of Boat's own window" remote-window-minute
+    fake '.starts.minute = {limit: 20, used: 18}'
+    own_pool own
+    check "b8: set C, one below that: it starts" rc_is 0
 
     paid100_case b8-other
     fake '.activeSandboxes = 5'
@@ -1648,8 +1682,9 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
-if command -v flock >/dev/null 2>&1; then
-    groups="yeses answers limits day waits"
+if [ -z "$groups" ]; then
+    paid20_rows
+elif command -v flock >/dev/null 2>&1; then
     for group in $groups; do
         ("paid100_$group"; echo END) >"$WORK/$group.rows" 2>&1 &
     done
@@ -1663,9 +1698,8 @@ if command -v flock >/dev/null 2>&1; then
 else
     echo "  [SKIP] paid100 rows: no flock here"
 fi
-paid20_rows
 
-if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
+if [ -z "$groups" ] && [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash
     core bash3
     differences bash3
