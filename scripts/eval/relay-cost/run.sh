@@ -235,7 +235,7 @@ os.replace(tmp, sys.argv[3])' "$to" "$d/$id.msg" "$d/$id.delivery.json" || retur
 rcode=0
 for a in ${arms//,/ }; do
     case "$a" in
-        sonnet) model_arm sonnet claude-sonnet-5-5 || rcode=$? ;;
+        sonnet) model_arm sonnet claude-sonnet-5-6 || rcode=$? ;;
         haiku) model_arm haiku claude-haiku-5-5 || rcode=$? ;;
         script) script_arm || rcode=$? ;;
         path) path_arm || rcode=$? ;;

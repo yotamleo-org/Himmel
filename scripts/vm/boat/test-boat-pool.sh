@@ -137,6 +137,13 @@ check "none of the refusals reached the CLI" no_calls
 run -- true
 check "a gate date with a UTC offset is read on this host" rc_is 0
 
+echo "== the synced checkout is at rest =="
+new_case rest
+git config -f "$CASE/home/.gitconfig" trace2.normalTarget "$CASE/git-trace"
+run -- cat a.txt
+check "the sync commit is made" grep -q "start git .*commit" "$CASE/git-trace"
+check "the sync commit starts no clean-up beside the command" bash -c '! grep -qE "maintenance run|gc --auto" "$0"' "$CASE/git-trace"
+
 core() {
     echo "== scale-up, warm reuse and the secret fence ($SHELL_UNDER_TEST) =="
     new_case "core-$1"
@@ -1049,7 +1056,7 @@ a blank quote_ref|.quote_ref = " "
 a quote_ref of tabs|.quote_ref = "\t\t"
 a quote_ref of line ends|.quote_ref = "\n\r\n"
 no set|del(.limits_set)
-set C|.limits_set = "C"
+set D|.limits_set = "D"
 ROWS
     check "b4: Boat got no call" no_calls
 
@@ -1217,7 +1224,7 @@ SH
 paid100_limits() {
     local set row change text at below i n=0
     echo "== paid100: limits and hours =="
-    for set in A B; do
+    for set in A B C; do
         paid100_case "b8-$set" "$set"
         while read -r row text at; do
             [ "$row" = "$set" ] || continue
@@ -1226,7 +1233,7 @@ paid100_limits() {
             fake "$change = $at"
             own_pool "p$at"
             refused "b8: set $set, $text at $at" "$text"
-            fake "$change = $below"
+            fake "$change = $below | .planIncluded.vmHoursRemaining = 200"
             own_pool "p$at"
             check "b8: set $set, $text at $below: it starts" rc_is 0
             good_limits
@@ -1239,8 +1246,13 @@ B active-cap 16
 B remote-window-minute 26
 B remote-window-hour 184
 B remote-window-day 739
+C active-cap 40
+C remote-window-minute 31
+C remote-window-hour 219
+C remote-window-day 877
 ROWS
     done
+    paid100_case b8-own B
     fake '.maxActiveSandboxes = 3 | .activeSandboxes = 3'
     own_pool own
     refused "b8: Boat's own machine limit" active-cap
@@ -1248,6 +1260,13 @@ ROWS
     fake '.starts.minute = {limit: 10, used: 8}'
     own_pool own
     refused "b8: 80 percent of Boat's own window" remote-window-minute
+    paid100_case b8-share C
+    fake '.starts.minute = {limit: 20, used: 19}'
+    own_pool own
+    refused "b8: set C, 95 percent of Boat's own window" remote-window-minute
+    fake '.starts.minute = {limit: 20, used: 18}'
+    own_pool own
+    check "b8: set C, one below that: it starts" rc_is 0
 
     paid100_case b8-other
     fake '.activeSandboxes = 5'
