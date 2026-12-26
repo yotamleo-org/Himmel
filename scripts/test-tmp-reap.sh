@@ -133,8 +133,8 @@ contains "0a. control: ... the record is named" "$out" "session record $BS/$BP.j
 broken_tree; broken_rec "$BP" 200006010000
 out="$(STUB_CWD=/own/proj breap)"; rc=$?
 check "0b. old record of a living process, rc 0" "$rc" 0
-exists "0b. the idle folder of the session with the broken record stays" "$OWN"
-check "0b. ten finished sessions of another project are removed" "$(finished_left)" 0
+exists "0b. the idle folder of another project stays" "$OWN"
+check "0b. ... every finished folder stays" "$(finished_left)" 10
 broken_keeps_listed "0b. control"
 contains "0b. ... and its row gives the reason" "$out" "$OWN (session record cannot be read)"
 contains "0b. the old record is named with what it keeps" "$out" "session record $BS/$BP.json cannot be read and its process runs"
@@ -144,12 +144,6 @@ out="$(STUB_CWD=/own/proj STUB_ETIME=00:05 breap)"; rc=$?
 check "0n. a process started after the record was written, rc 0" "$rc" 0
 check "0n. control: ... ten finished sessions are removed" "$(finished_left)" 0
 absent "0n. ... and the record holds no folder" "$OWN"
-
-broken_tree; broken_rec "$BP" 200006010000
-out="$(breap)"; rc=$?
-check "0o. the project of the process cannot be read, rc 0" "$rc" 0
-check "0o. ... every finished folder stays" "$(finished_left)" 10
-exists "0o. ... also those of another project" "$OWN"
 
 broken_tree; broken_rec 999999999
 out="$(breap)"; rc=$?
