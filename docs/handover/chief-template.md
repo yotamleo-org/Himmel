@@ -120,6 +120,9 @@ rule; batch rulings per decision point.
 ## Standing rules
 
 - **Operator messages are additive**; pivot only on a halt or redirect. [prose]
+- **Start work when its event happens**, never at a time of day. [prose]
+- **A new top priority comes on top with its own people**; running work is not parked for it. [prose]
+- **Try a command that changes a computer's setup on a test machine first.** [prose]
 - **Before idling**, disposition every listed/dropped key: dispatch, slice, close or
   question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]` (target: key, PR n, decision n; a date holds nothing). [prose]
 - **A worker's BLOCKED, permission prompt, or question comes to the chief first** —
