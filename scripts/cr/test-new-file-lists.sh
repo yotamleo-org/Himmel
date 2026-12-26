@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Promise: a builder sees both missing entries for a staged sender before making a commit.
+# shellcheck disable=SC2016  # Markdown rows and sender source must stay literal
+set -uo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
+# shellcheck source=../lib/prim.sh
+# shellcheck disable=SC1091
+. "$root/scripts/lib/prim.sh" || exit 1
+# shellcheck source=../lib/fixture-tempdir.sh
+# shellcheck disable=SC1091
+. "$root/scripts/lib/fixture-tempdir.sh" || exit 1
+scratch="$(tmpdir)" || exit 1
+trap 'rm -rf "$scratch"' EXIT
+fixture_enter_git_init_dir "$scratch" || exit 1
+git init -q || exit 1
+git config user.name Fixture || exit 1
+git config user.email fixture@example.invalid || exit 1
+mkdir -p scripts/telegram scripts/lint docs/internals site || exit 1
+table=scripts/telegram/message-classes.json
+bridge=docs/internals/telegram-bridge.md
+allow=scripts/lint/no-tmp-literal-allow.tsv
+printf '%s\n' '{"cap":400,"kinds":[]}' > "$table" || exit 1
+printf '%s\n' '| Kind | Class | Sender | Message |' > "$bridge" || exit 1
+cp "$root/$allow" "$allow" || exit 1
+printf '%s\n' "export default [{slug: 'guide/notes'}]" > site/astro.config.mjs || exit 1
+printf '%s\n' 'README.md' > site/allowlist.txt || exit 1
+git add . || exit 1
+git commit -qm base || exit 1
+
+fail() { printf 'FAIL - %s\n%s\n' "$1" "$out" >&2; exit 1; }
+has() { grep -Fq -- "$1" <<< "$out" || fail "missing $1"; }
+report() {
+    local want="$1" rc=0
+    shift
+    out="$(node "$root/scripts/new-file-lists.mjs" "$@" 2>&1)" || rc=$?
+    [ "$rc" -eq "$want" ] || fail "expected status $want, got $rc"
+}
+clean() {
+    report 0
+    [ "$out" = 'No missing list entries.' ] || fail "expected one clean line"
+}
+
+sender='scripts/notify user.sh'
+printf '%s\n' 'bash scripts/telegram/chief-route.ts reply --kind build-ready operator ready' > "$sender" || exit 1
+git add "$sender" || exit 1
+printf '%s\n' true > "$sender" || exit 1
+before="$(git write-tree)" || exit 1
+report 1
+has "$table [protected"
+has '"kind":"build-ready","class":"escalate","group":"needs-you","sender":"scripts/notify user.sh"'
+has "$bridge"
+has '| `build-ready` | escalate | `scripts/notify user.sh` |'
+[ "$(git write-tree)" = "$before" ] || fail "the report changed the index"
+git diff --quiet -- "$table" "$bridge" || fail "the report changed a list"
+[ "$(cat "$sender")" = true ] || fail "the report changed the working copy"
+staged="$out"
+git commit -qm sender || exit 1
+report 1 --range HEAD~1 --tip HEAD
+[ "$out" = "$staged" ] || fail "a committed change and the same index disagree"
+echo 'ok - one staged sender, two entries, unchanged data and the same result on a range'
+
+printf '%s\n' '{"cap":400,"kinds":[{"kind":"build-ready","class":"silent","sender":"scripts/notify user.sh"}]}' > "$table" || exit 1
+git add "$table" || exit 1
+report 1
+has '| `build-ready` | silent | `scripts/notify user.sh` |'
+printf '%s\n' '| `build-ready` | silent | `scripts/notify user.sh` | handled locally |' >> "$bridge" || exit 1
+git add "$bridge" || exit 1
+printf '%s\n' '{}' > "$table" || exit 1
+clean
+echo 'ok - the staged class decides the row even when the working table differs'
+
+mkdir -p docs/guide/notes || exit 1
+printf '%s\n' '# Notes' > docs/guide/notes/README.md || exit 1
+printf '%s\n' 'const versions = issue.fields.fixVersions;' > scripts/reader.ts || exit 1
+printf '%s\n' 'await setFixVersion(key, op, version);' > scripts/writer.ts || exit 1
+printf '%s\n' 'echo entry >> "$CR_LEDGER"' > scripts/record.sh || exit 1
+printf 'scratch=/%s/job\n' tmp > scripts/scratch.sh || exit 1
+git add docs/guide scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh || exit 1
+report 1
+has 'site/allowlist.txt'
+has 'guide/notes/README.md'
+has 'scripts/jira/src/release/version-writes.test.ts [protected'
+has "'scripts/reader.ts',"
+has 'scripts/jira/src/release/version-writes.ts [protected'
+has "{ site: 'scripts/writer.ts', mechanism: 'hand', machine: false },"
+has 'scripts/cr/test-pr-check-run.sh'
+has 'scripts/record.sh'
+has 'bash scripts/cr/ledger-append.sh batch --ops-file "$ops"'
+has "$allow"
+has '^scripts/scratch\.sh$'
+echo 'ok - the page, both version classifications, review writer and scratch line are collected'
+
+git rm -q --cached "$allow" || exit 1
+report 2
+has 'cannot run'
+has "$allow"
+has "'scripts/reader.ts',"
+echo 'ok - an unavailable list is named alongside the other results'
