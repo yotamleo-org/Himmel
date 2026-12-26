@@ -23,7 +23,7 @@ TASK=HIMMEL-NightlyMachineTests
 TESTS="test-install-symmetry-vm.sh test-luna-upgrade-vm.sh"
 MORNING_LIMIT=$((24 * 3600))
 NIGHT_LIMIT=$((36 * 3600))
-STARTED=0 SCRATCH=""
+STARTED=0 SCRATCH="" machine=""
 
 say() { echo "$WORKER: $*"; }
 now() { printf '%s\n' "${NIGHTLY_NOW:-$(date +%s)}"; }
@@ -171,7 +171,7 @@ judge() {
 }
 
 cmd_run() {
-    local night=0 machine="" ref="" commit="" station="" log tries=0 pool_rc=0 result line
+    local night=0 ref="" commit="" station="" log tries=0 pool_rc=0 result line
     while [ $# -gt 0 ]; do
         case "$1" in
             --night) night=1 ;;
