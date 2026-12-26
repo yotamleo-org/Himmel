@@ -2,7 +2,7 @@
 description: Local code review of a himmel branch (not CI). Use before opening or updating a PR.
 ---
 
-Status-check the CR gate: run the cross-model CR matrix (critic panel; the `pr-review-toolkit:*` Claude reviewer agents only when `CR_CLAUDE_AGENTS=1`; a guard or gate diff also gets the blast-radius pass, which gate 4f of `clear-review-marker.sh` checks). Run it for the current branch and clear the pre-push marker if the review is clean. CodeRabbit is not part of this matrix: it is the GitHub App and reviews the PR after it exists. This is the in-session counterpart to the pre-push hook — the hook writes a marker, this command reviews and clears it. Without a clean run, `gh pr create` is blocked by the PreToolUse hook.
+Status-check the CR gate: run the cross-model CR matrix (critic panel; the `pr-review-toolkit:*` Claude reviewer agents only when `CR_CLAUDE_AGENTS=1`; a guard or gate diff also gets the blast-radius pass, which gate 4f of `clear-review-marker.sh` checks). Run it for the current branch and clear the pre-push marker if the review is clean. The panel runner adds the local CodeRabbit review as advice; answer each serious point, finish by hand. It can take over 10 minutes: run it in the background. The CodeRabbit GitHub App reviews the PR after it exists. This is the in-session counterpart to the pre-push hook — the hook writes a marker, this command reviews and clears it. Without a clean run, `gh pr create` is blocked by the PreToolUse hook.
 
 **Usage:** `/pr-check` — **no arguments, ever**. It reviews the repo the session is already in; to review another repo, start a session whose cwd is that repo. Read the `repo=` and `branch=` step 0 prints and confirm they are the repo you meant.
 
@@ -10,7 +10,7 @@ Status-check the CR gate: run the cross-model CR matrix (critic panel; the `pr-r
 
 This file is the driver: the steps in order, what each decides, and where its detail lives. The detail (every fence, rule and rationale) sits in `scripts/cr/pr-check-ref/`. **Read a stage's reference file when that stage runs, not before** — a run that stops early never loads the later ones. Before step 0 has printed `himmel_dir=`, read a reference as the cwd-relative `scripts/cr/pr-check-ref/<file>` only in a himmel worktree root; after step 0, read `<himmel_dir>/scripts/cr/pr-check-ref/<file>`. "Above" and "below" inside a reference file mean the reference file of that step.
 
-Rules every fence obeys (full contract, the enumerated refused shapes and their history: `00-preamble.md` — read it when a fence is refused, or before editing one):
+Rules every fence obeys (full contract, refused shapes and their history: `00-preamble.md` — read it when a fence is refused, or before editing one):
 
 - Every ```bash fence runs VERBATIM as its own Bash call; fences inherit no variables and no cwd. No fence `cd`s. Values step 0 prints (`himmel_dir=`, `branch=`, `head=`, …) are substituted into later fences as literals, never re-derived.
 - **Single-quote every repo- or reviewer-controlled value** (`'<branch>'`, `<slug>`, `<class>`, free-text `--reason`, paths built from them); a value containing `'` is escaped `'\''`, and if you cannot escape it confidently REFUSE the fence and say why. Leave `<head>`, `<db_sha>`, `<severity>`, `<status>`, `<verdict>`, `<today>`, `<pr-num>` unquoted; `"<himmel_dir>/scripts/…"` keeps its double quotes, the quote spanning the whole path.

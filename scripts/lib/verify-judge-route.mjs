@@ -38,7 +38,7 @@ go_verdict_snapshot "$file" || exit 4
 go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "$2" "$3" || exit 5
 printf '%s' "$GO_VERDICT_SNAP"
 `;
-const PLAIN_BRANCH_GO = /^branch: .+\n(origin: .+\n)?(base: .+\n)?(prior: .+\nflipped: .+\n)?model: .+\neffort: .+\nprovider: .+\nroute_id: .+$/;
+const PLAIN_BRANCH_GO = /^branch: .+\n(origin: .+\n)?(base: .+\n)?(prior: .+\nflipped: .+\n)?model: .+\neffort: .+\nprovider: .+\nroute_id: .+(\ntests-by-github: yes)?$/;
 const NARROWED = /^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:/im;
 const BARE_T3_JUDGES = ['claudeAgent', 'codex'];
 const WHOLE_REVIEW = new Set(['trust', 'non-trust']);

@@ -4302,9 +4302,8 @@ construction), `scripts/lib/test-cr-merge-gate.sh` and
 
 **Operator ruling 2026-12-14 (supersedes the 2026-09-07 CLI retirement ruling
 below).** Internal Himmel work is reviewed by the local adapter,
-`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, run by hand (no hook or
-`/pr-check` step calls it, so an internal PR gets no automatic CodeRabbit
-review), and the trigger hooks
+`node scripts/cr/coderabbit-local.mjs [--base <ref>]`, which
+`scripts/cr/panel-first-pass.sh` starts beside the critic panel (see below), and the trigger hooks
 post no App comment on an internal Himmel PR (same-repo head on
 `yotamleo-org/Himmel`). Outside-contributor PRs, other armed repos, a manual
 `@coderabbitai review` and the unresolved-thread gate are unchanged. A PR whose
@@ -4318,6 +4317,15 @@ repos and the Jira mirror are refused. It reads live quota, takes one lock per
 station, caches completed results by input hash and keeps a rate-limit retry
 window. It reports `completed`, `incomplete` or `unavailable`; neither of the
 last two is a clean review. It is advisory and is never trust-judge evidence.
+
+**In the review round.** A panel round on a branch starts the adapter with the
+round's base; a `--pr` round, a carried head, a declared single-family review and
+`CR_PROFILE=none` do not. The runner prints the panel report first, then waits up
+to 600 s from the start and ends the adapter's process group. It prints one line,
+`coderabbit-local: reviewed at <head>: <n> findings` or `not reviewed at <head>:
+<reason>`, and lists critical and major points under `## CodeRabbit (advice)`.
+The list holds no marker and adds no ledger row. A held lock reads `busy`; the
+round does not try again.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
 surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
