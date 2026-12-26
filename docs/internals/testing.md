@@ -489,7 +489,7 @@ Suites that fail under the runner are quarantined on `SKIP_LIST` with a ticket I
 The exception is a `scripts/testing/` suite: a `scripts/testing/` `SKIP_LIST` entry is not a quarantine,
 it joins the set the ci-quick claude-startup group runs, and a new one with no recorder step there turns
 CI red. Quarantine a `scripts/testing/` suite with a `quarantine` row in `scripts/ci/suite-tiers.tsv` instead.
-The CI and merge flow, including when to quarantine and when main-red holds the fleet, is in [`ci-merge-flow.md`](ci-merge-flow.md).
+The CI and merge flow, including when to quarantine and what a red main means, is in [`ci-merge-flow.md`](ci-merge-flow.md).
 
 **A `SKIP_LIST` suite is "uncovered", never "CI verifies".** CI does
 not run it, so a PR or handover that cites CI as its evidence is citing nothing.

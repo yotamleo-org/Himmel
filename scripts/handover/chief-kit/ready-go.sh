@@ -144,7 +144,7 @@ fi
 
 IN_NEXT=$(printf '%s\n' "$READY_OUT" | sed -n 's/^ *INTERACTION-NEXT: //p' | head -n 1)
 IN_WHY=$(printf '%s\n' "$READY_OUT" | sed -n 's/^\[[A-Z]*\] 19\. interaction[^:]*: //p' | head -n 1)
-[ -z "$IN_NEXT" ] || printf 'NEXT: interaction with main (%s) - run: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
+[ -z "$IN_NEXT" ] || printf 'ADVICE: interaction with main (%s) - no step before the merge; optional: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
 
 case "$TRUST_OUT" in
     "hit "*)

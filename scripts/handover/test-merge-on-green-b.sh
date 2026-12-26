@@ -1374,8 +1374,11 @@ for mog5115_i in $(seq 1 50); do
     mog5115_cap="${mog5115_cap}{\"conclusion\":\"cancelled\",\"createdAt\":\"2026-10-09T17:00:00Z\",\"databaseId\":$((38000000000 + mog5115_i)),\"event\":\"push\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"completed\"},"
 done
 mog5115_cap="${mog5115_cap%,}]"
-STUB_RUN_LIST_JSON="$mog5115_cap" run_mog 22 "5115-r: 50 cancelled runs, none completed → exit 22"
-assert_audit_has "5115-r: audited as a run-list refusal" "phase=run-list seen=50"
+STUB_RUN_LIST_JSON="$mog5115_cap" run_mog 0 "5115-r: 50 cancelled runs, none completed → merged, unknown state is advice"
+assert_audit_has "5115-r: audited as unknown" "main-red=unknown"
+assert_audit_has "5115-r: the audit names the phase" "phase=run-list seen=50"
+assert_audit_lacks "5115-r: not also audited as no-completed-run" "main-red=no-completed-run"
+assert_merge_has "5115-r: the merge ran" "--squash"
 
 STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"success","event":"pull_request","headSha":"dddddddddddd4444444444444444444444444444"},{"databaseId":300,"status":"completed","conclusion":"failure","event":"schedule","headSha":"aaaaaaaaaaaa1111111111111111111111111111"},{"databaseId":100,"status":"completed","conclusion":"success","event":"schedule","headSha":"cccccccccccc3333333333333333333333333333"}]' \
     run_mog 0 "5115-s: green fork pull_request run does not hide a red schedule run → merged as advisory"
@@ -1384,8 +1387,12 @@ STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"failur
     run_mog 0 "5115-s2: red fork pull_request_target run does not block a green main → merged"
 assert_audit_lacks "5115-s2: green-main merge is not an advisory" "via=advisory"
 
-STUB_RUN_LIST_FAIL=1 run_mog 22 "5115-j: run list read fails → exit 22"
-assert_audit_has "5115-j: audited" "REFUSED reason=main-red"
+STUB_RUN_LIST_FAIL=1 run_mog 0 "5115-j: run list read fails → merged with advice"
+assert_audit_has "5115-j: audited as unknown" "main-red=unknown"
+assert_audit_lacks "5115-j: not a refusal" "REFUSED reason=main-red"
+assert_audit_lacks "5115-j: not audited as no-completed-run" "main-red=no-completed-run"
+assert_err_has "5115-j: prints the advice" "MAIN-RED advisory:"
+assert_merge_has "5115-j: the merge ran" "--squash"
 
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5115-k: dry-run on red main → advisory reported" -- --dry-run
 no_merge_call "5115-k: a dry run makes no merge call"
@@ -1490,9 +1497,10 @@ STUB_RUN_LIST_JSON='[{"attempt":1,"conclusion":"","createdAt":"2026-10-25T19:37:
     run_mog 0 "7656-c: a fresh first-attempt run in progress falls back to the older green run → merged"
 assert_gh_lacks "7656-c: no attempt lookup for a first attempt" "run view"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_FAIL=1 \
-    run_mog 22 "7656-d: unreadable previous attempt → exit 22"
+    run_mog 0 "7656-d: unreadable previous attempt → merged with advice"
 assert_err_has "7656-d: stderr says main is pending" "main-pending"
-no_merge_call "7656-d: no merge call"
+assert_audit_has "7656-d: audited as unknown" "main-red=unknown"
+assert_merge_has "7656-d: the merge ran" "--squash"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=failure \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=40226871918')" \
     run_mog 0 "7656-e: valid run= declaration for the re-run run → merged"
