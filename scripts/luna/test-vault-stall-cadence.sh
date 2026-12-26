@@ -33,7 +33,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/safebin"
 cat >"$TMP/safebin/cp" <<SHIM
 #!/usr/bin/env bash
-for a; do [ "\$a" != /. ] || exit 1; done
+for a; do [ "\$a" != /. ] || { : >"$TMP/root-copy"; exit 1; }; done
 exec "$(command -v cp)" "\$@"
 SHIM
 chmod +x "$TMP/safebin/cp"
@@ -1421,6 +1421,7 @@ assert_eq "T91 nor does one while focus-stage paths are unstaged" "" "$wrong"
 fail_each $(printf '%s\n' "$reads" | grep -v '^index')
 assert_eq "T92 nor does any other read of the pass, each failed alone" "" "$wrong"
 echo "T92 tried $tried reads"
+assert_eq "T93 no failed read turns a copy onto the filesystem root" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

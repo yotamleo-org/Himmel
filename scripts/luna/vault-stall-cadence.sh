@@ -193,7 +193,8 @@ refusal_cause() {
 replay_hook() {
     local vault="$1" gitdir="$2" hooks scratch ref rc
     HOOK_OUT="" REPLAY_ERR="" REPLAY_DIR=""
-    hooks="$(git -C "$vault" rev-parse --path-format=absolute --git-path hooks)"
+    hooks="$(git -C "$vault" rev-parse --path-format=absolute --git-path hooks)" && [ -n "$hooks" ] \
+        || { REPLAY_ERR="replay-failed (cannot find the hooks folder)"; return 1; }
     ref="$(git -C "$vault" symbolic-ref -q HEAD)" || ref=refs/heads/main
     scratch="$(tmpdir)" || { REPLAY_ERR="replay-failed (no scratch dir)"; return 1; }
     if ! { git init -q "$scratch" >/dev/null 2>&1 \
