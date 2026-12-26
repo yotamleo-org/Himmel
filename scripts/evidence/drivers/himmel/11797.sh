@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a plain dispatch list starts no cloud-or-local sorting, marks a scripts/hooks/ ticket hook, drops a ticket that is no longer To Do and prints one it cannot read as LOCAL?.
 # verify: fix
-# mutate: scripts/handover/chief-kit/next-dispatchable.sh::drop(i, 'live status ' + st)
+# mutate: scripts/handover/chief-kit/next-dispatchable.sh::drop(i, 'live status ' + st)::+1
 # not-shown: the real Jira and the station run; both CLIs are answered by a node shim (https://nodejs.org/api/cli.html)
 set -u
 ROOT="${EVIDENCE_REPO:-.}"
