@@ -144,7 +144,7 @@ test('share 70 of the 400000 ceiling is exactly 280000 on the 1M window, as the 
 test('worker launcher reads standard ceiling from the profile', (t) => {
   const result = launch(fixture(t), 'worker-impl');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /autocompact=200000/);
+  assert.match(result.stdout, /HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000 /);
 });
 test('worker launcher reads a numeric design ceiling rather than hard-coding auto', (t) => {
   const result = launch(fixture(t), 'design');
@@ -158,7 +158,7 @@ test('brief explanation alone does not elevate a standard profile', (t) => {
   writeFileSync(join(f.dir, 'brief.md'), BRIEF_HEAD + '> **Context:** 1m — operator-ruling: fixture authorization\n');
   const result = launch(f, 'worker-impl');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /autocompact=200000/);
+  assert.match(result.stdout, /HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000 /);
 });
 test('WORKER_SESSION_CONTEXT plus a brief explanation permits the sanctioned override', (t) => {
   const f = fixture(t);
