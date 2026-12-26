@@ -148,7 +148,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.300` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.18` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.19` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
@@ -203,7 +203,7 @@ _Generated from `scripts/plugin-upstreams.json` by `scripts/docs/gen-tooling-cat
 |--------|----------|--------|----------------------|
 | `coderabbit` | `coderabbitai/skills` | HEAD | `ccdf8e7ddf` |
 | `mattpocock-skills` | `mattpocock/skills` | HEAD | `f72828b196` |
-| `superpowers` | `obra/superpowers` | release `v7.0.2` | `22f0b463e7` |
+| `superpowers` | `obra/superpowers` | release `v7.1.0` | `522986dabe` |
 <!-- END GENERATED plugins-dormant -->
 
 These are `@claude-plugins-official` installs, available and off by default.
@@ -1687,11 +1687,25 @@ no resident poller and no tokens. Pure bash + `gh` +
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
-  — every 15 min, catches a vault auto-commit stall (staged paths
-  plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
-  reproduces the refusal with `git hook run pre-commit` (the content fixers
-  are SKIP-ed, so nothing is rewritten). It remediates only two classes, and
-  only under `handovers/`. A shellcheck or check-json finding gets the
+  — every 15 min, catches a vault auto-commit stall: staged paths, and
+  either a last commit older than `VAULT_STALL_MIN` (default 25 min) or a stuck
+  path, so another writer's commit does not hide a refused sync. Each pass
+  records when it first saw every staged path
+  (`~/.himmel/state/vault-stall/staged-seen.<cksum of the vault path>`); a path
+  that is no longer staged leaves the record, and one a commit has held since
+  then starts again. A path is stuck when the later of that time and the
+  cadence's own last repair commit is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
+  number of stuck paths and the age of the oldest. `--dry-run` writes no record;
+  a half-written one counts as nothing seen. When this check cannot be made
+  (no scratch folder, or the index, history or record cannot be read, or the
+  record cannot be written) the pass alerts `stuck-check-failed`, prints no
+  `ok` and clears no alert. The cadence
+  reproduces the refusal with `git hook run pre-commit` in a scratch copy of
+  the staged blobs, content fixers included, so they rewrite only the copy.
+  The hook run that checks a repair in the vault skips `trailing-whitespace`
+  and `end-of-file-fixer` (only the first when the repair is for the second),
+  and the repair commit skips both. It remediates only shellcheck, check-json,
+  end-of-file-fixer and gitleaks findings, and only under `handovers/`. A shellcheck, check-json or end-of-file-fixer finding gets the
   canonical `^handovers/` exclude. A gitleaks finding whose secret fully
   matches one entry of a CLOSED shape list (lock token, 40-hex sha, revision
   token, the template's own regexes) gets that regex in `.gitleaks.toml`.
