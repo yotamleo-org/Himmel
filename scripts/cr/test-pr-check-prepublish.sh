@@ -1870,6 +1870,8 @@ commit "h1 restore"
     doccmd=$HIMMEL_REPO/scripts/testing/test-documented-commands.sh
     cp "$doccmd" "$tmp/doccmd.saved"
     echo 'echo doccmd >> "$LOG"' > "$doccmd"
+    mkdir -p "$HIMMEL_REPO/scripts/jira/dist"
+    cp "$root/scripts/tests/core-spec-cli-stub.js" "$HIMMEL_REPO/scripts/jira/dist/index.js"
     mkdir -p "$wb"
     git init -q --bare -b main "$wb/origin"
     git clone -q "$wb/origin" "$wb/repo" 2> /dev/null
