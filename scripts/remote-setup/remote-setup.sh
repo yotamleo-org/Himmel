@@ -264,9 +264,10 @@ rs_iso() {
 
 rs_away_read() {
     local conf="$HOME/.himmel/state/bypass-service/config" bucket f exp pid renew now left args form
-    L_STATE=off L_DETAIL="not set up (optional)" L_CMD=""
+    L_STATE=off L_DETAIL="not set up as a service (optional; a launcher started by hand is not seen here)" L_CMD=""
     bucket=$(sed -n 's/^bucket=//p' "$conf" 2> /dev/null | head -n 1)
     [ -n "$bucket" ] || return 0
+    if [ -e "$bucket/bypass-queue/stop" ]; then L_DETAIL="turned off (optional)"; return 0; fi
     L_CMD="node scripts/himmelctl/bin.js bypass status"
     f="$bucket/bypass-queue/.expiry"
     if [ ! -f "$f" ] || [ -L "$f" ]; then
@@ -295,6 +296,7 @@ rs_away_read() {
         *bypass-launchd.sh*) ;;
         *) L_STATE=partial L_DETAIL="the away launcher is not running: start it again from your own terminal"; return 0 ;;
     esac
+    if [ -f "$bucket/bypass-queue/.hold" ]; then L_STATE=partial L_DETAIL="the away launcher is on hold after an update and launches nothing until it is restarted"; return 0; fi
     case "$exp" in
         forever) L_STATE=ok L_DETAIL="running as a service, no end date"; L_CMD=""; return 0 ;;
         '' | *[!0-9]*) L_STATE=partial L_DETAIL="the expiry record cannot be read"; return 0 ;;
@@ -306,31 +308,31 @@ rs_away_read() {
 }
 
 rs_sudo_read() {
-    local root="${RS_AFK_ROOT:-}" helper conf row enabled op chat missing=""
+    local root="${RS_AFK_ROOT:-}" helper conf row enabled op kind missing=""
     helper="$root/usr/local/libexec/himmel/afk-sudo"
     conf="$root/etc/himmel/afk-sudo.json"
     L_STATE=off L_DETAIL="not set up (optional)" L_CMD=""
     [ -e "$helper" ] || [ -e "$conf" ] || return 0
     L_STATE=partial L_CMD="sudoedit /etc/himmel/afk-sudo.json"
     [ -x "$helper" ] || L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
-    row=$(jq -r 'def set_: (. // 0 | tostring) as $v | $v != "0" and $v != ""; [(.enabled == true), (.operator_id | set_), (.notice_chat_id | set_)] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
+    row=$(jq -r 'def set_: (. // 0 | tostring) as $v | $v != "0" and $v != ""; [(.enabled == true), (.operator_id | set_), ((.run.enabled == true) or (.grant.enabled == true) or (.ops.enabled == true) or ((.classes // {}) | length > 0))] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
     if [ -z "$row" ]; then
         L_DETAIL="installed, but its settings file cannot be read here"
         return 0
     fi
     # shellcheck disable=SC2086
     set -- $row
-    enabled=$1 op=$2 chat=$3
+    enabled=$1 op=$2 kind=$3
     [ "$enabled" = true ] || missing="not enabled"
     [ "$op" = true ] || missing="${missing:+$missing, }no operator set"
-    [ "$chat" = true ] || missing="${missing:+$missing, }no notice chat set"
+    [ "$kind" = true ] || missing="${missing:+$missing, }no kind of request switched on"
     [ -x "$helper" ] || missing="${missing:+$missing, }approval helper missing"
     if [ -n "$missing" ]; then
         L_DETAIL="installed, not finished: $missing"
         return 0
     fi
     L_STATE=ok L_CMD=""
-    L_DETAIL="sudo steps ask for your approval on Telegram"
+    L_DETAIL="switched on; not checked here: the notice bot's token, which only root can read"
 }
 
 rs_items_shipped_all() {

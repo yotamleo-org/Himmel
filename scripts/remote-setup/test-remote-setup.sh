@@ -450,6 +450,7 @@ case_status_skips_unshipped_parts() {
     check "three parts" eq "$(jq '.parts | length' "$T/out")" 3
     check "part 1 ok" eq "$(part_field 0 state)" ok
     check "part 2 is off: nothing is armed here" eq "$(part_field 1 state)" off
+    check "it says a launcher started by hand is not seen" has "$(part_field 1 detail)" "started by hand is not seen here"
     check "part 3 is off: nothing is installed here" eq "$(part_field 2 state)" off
     check "an off part does not fail status" eq "$(jq -r .ok "$T/out")" true
     check "an off part names its next command" eq "$(part_field 1 command)" "node scripts/himmelctl/bin.js bypass on"
@@ -485,6 +486,11 @@ case_status_away_part_reads_the_expiry_file() {
     check "it names the end" has "$(part_field 1 detail)" "armed until"
     check "it names the renewal form" has "$(part_field 1 detail)" "renews: auto"
     check "ok does not fail status" eq "$RC" 0
+    printf 'cause=files\n' > "$T/bucket/bypass-queue/.hold"
+    run_sut --json "$T/in" status --json
+    check "a live launcher on hold is partial" eq "$(part_field 1 state)" partial
+    check "it says the launcher is on hold" has "$(part_field 1 detail)" "on hold after an update"
+    rm -f "$T/bucket/bypass-queue/.hold"
     away_expiry "$future" tap
     run_sut --json "$T/in" status --json
     check "tap is named" has "$(part_field 1 detail)" "renews: on your tap"
@@ -511,12 +517,17 @@ case_status_away_part_reads_the_expiry_file() {
     check "no field the reader does not name is shown" lacks "$(cat "$T/out")" "CANARY-AWAY"
     run_sut --no-tty "$T/in" status
     check "text mode names part 2 with its next command" has "$LAST" "part 2 (Away launches) is partly set up"
+    : > "$T/bucket/bypass-queue/stop"
+    run_sut --json "$T/in" status --json
+    check "a launcher turned off on purpose is off" eq "$(part_field 1 state)" off
+    check "off passes status" eq "$RC" 0
+    check "its next command turns it on" eq "$(part_field 1 command)" "node scripts/himmelctl/bin.js bypass on"
     kill "$AWAY_PID" 2> /dev/null
     wait "$AWAY_PID" 2> /dev/null
 }
 
 case_status_sudo_part_reads_the_station_config() {
-    local root=$T/afk
+    local root=$T/afk kind
     all_green
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "nothing installed is off" eq "$(part_field 2 state)" off
@@ -528,10 +539,10 @@ case_status_sudo_part_reads_the_station_config() {
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "installed but not enabled is partial" eq "$(part_field 2 state)" partial
     check "it says what is missing" has "$(part_field 2 detail)" "not enabled"
-    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":-1001234,"notice_token":"CANARY-SUDO"}\n' > "$root/etc/himmel/afk-sudo.json"
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":0,"notice_token":"CANARY-SUDO","classes":{"restart":{"argv":["/bin/true"]}}}\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
-    check "enabled with an operator and a notice chat is ok" eq "$(part_field 2 state)" ok
-    check "it says approvals come by Telegram" has "$(part_field 2 detail)" "Telegram"
+    check "the default notice chat 0 with a class is ok" eq "$(part_field 2 state)" ok
+    check "it names the token it cannot check" has "$(part_field 2 detail)" "not checked here: the notice bot's token"
     check "ok passes status" eq "$RC" 0
     check "no id or other field is shown" lacks "$(cat "$T/out")" "4242"
     check "no secret field is shown" lacks "$(cat "$T/out")" "CANARY-SUDO"
@@ -539,20 +550,21 @@ case_status_sudo_part_reads_the_station_config() {
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "a helper that cannot be run is partial" eq "$(part_field 2 state)" partial
     chmod +x "$root/usr/local/libexec/himmel/afk-sudo"
-    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":"0"}\n' > "$root/etc/himmel/afk-sudo.json"
-    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
-    check "a quoted zero id is not a notice chat" eq "$(part_field 2 state)" partial
-    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":-1001234}\n' > "$root/etc/himmel/afk-sudo.json"
+    for kind in run grant ops; do
+        printf '{"enabled":true,"operator_id":4242,"%s":{"enabled":true}}\n' "$kind" > "$root/etc/himmel/afk-sudo.json"
+        run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+        check "the kind $kind alone is ok" eq "$(part_field 2 state)" ok
+    done
     mv "$root/usr/local/libexec/himmel/afk-sudo" "$root/helper.gone"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "a finished config with the helper gone is partial" eq "$(part_field 2 state)" partial
     check "it names the missing helper" has "$(part_field 2 detail)" "approval helper missing"
     check "its next command is the installer, not the settings file" eq "$(part_field 2 command)" "sudo bash scripts/lib/afk-sudo/install.sh --user \"\$USER\""
     mv "$root/helper.gone" "$root/usr/local/libexec/himmel/afk-sudo"
-    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":0}\n' > "$root/etc/himmel/afk-sudo.json"
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":-1001234,"run":{"enabled":false},"grant":{"enabled":false},"ops":{"enabled":false},"classes":{}}\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
-    check "no notice chat is partial" eq "$(part_field 2 state)" partial
-    check "it names the notice chat" has "$(part_field 2 detail)" "notice chat"
+    check "no kind switched on is partial" eq "$(part_field 2 state)" partial
+    check "it names the missing kind" has "$(part_field 2 detail)" "no kind of request switched on"
     printf 'not json\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "an unreadable settings file is partial, never a crash" eq "$(part_field 2 state)" partial

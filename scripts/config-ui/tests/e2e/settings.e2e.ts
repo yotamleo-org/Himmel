@@ -253,6 +253,7 @@ test("J3. at 390 px no tile makes the page scroll sideways", async ({ page }) =>
   for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     await page.locator(`button.tile[data-tile="${t}"]`).click();
     await expect(page.locator(`#tile-${t}`)).toBeVisible();
+    if (t === "remote") await expect(page.locator('#tile-remote [data-remote-part], #tile-remote [role="alert"]').first()).toBeVisible(SETUP_WAIT);
     const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
     expect(w.scroll, `${t}: page ${w.scroll}px in a ${w.client}px window`).toBeLessThanOrEqual(w.client);
   }

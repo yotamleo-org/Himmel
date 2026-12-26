@@ -193,6 +193,7 @@ test("part text with markup is escaped", () => {
   const html = panelOf(cfgRemote({ parts: [part(1, "<img src=x onerror=alert(1)>", "ok", "<script>x</script>", null)], ok: true }));
   expect(html).not.toContain("<img src=x");
   expect(html).not.toContain("<script>x");
+  expect(html).toContain("&lt;script&gt;x");
 });
 
 test("remote_tile_integration_real_aggregator: the real helper answers the real route, and a canary in the files it reads stays out", async () => {
