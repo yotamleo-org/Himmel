@@ -210,7 +210,7 @@ run_publish
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
 SAME_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
-check_eq "the six publishes that changed the branch were pushed and logged" 6"$SAME_PUSHES"
+check_eq "the six publishes that changed the branch were pushed and logged" 6 "$SAME_PUSHES"
 : > "$TMP/alerts.log"
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"
