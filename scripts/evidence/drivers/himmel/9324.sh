@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/eval/retrieval-eval/answer-ab.py ] || fail "answer-ab.py missing"
 
-out="$(python3 -I - <<'PY'
+out="$(python3 -I - 2>&1 <<'PY'
 import importlib.util, os, sys
 p = os.path.abspath("scripts/eval/retrieval-eval/answer-ab.py")
 spec = importlib.util.spec_from_file_location("answer_ab", p)
