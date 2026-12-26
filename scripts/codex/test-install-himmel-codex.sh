@@ -94,11 +94,23 @@ if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "get" ]; then
 fi
 if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "add" ]; then
   log "mcp add $*"
-  url=""; for a in "$@"; do [ "${prev:-}" = "--url" ] && url="$a"; prev="$a"; done
-  printf '%s\t%s\n' "$3" "$url" >> "$S/mcp.txt"; exit 0
+  url=""; bearer=""; for a in "$@"; do
+    [ "${prev:-}" = "--url" ] && url="$a"
+    [ "${prev:-}" = "--bearer-token-env-var" ] && bearer="$a"
+    prev="$a"
+  done
+  printf '%s\t%s\n' "$3" "$url" >> "$S/mcp.txt"
+  mkdir -p "$CODEX_HOME"
+  printf '\n[mcp_servers.%s]\nurl = "%s"\n' "$3" "$url" >> "$CODEX_HOME/config.toml"
+  [ -z "$bearer" ] || printf 'bearer_token_env_var = "%s"\n' "$bearer" >> "$CODEX_HOME/config.toml"
+  exit 0
 fi
 if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "remove" ]; then
   log "mcp remove ${3:-}"
+  if [ -f "$CODEX_HOME/config.toml" ]; then
+    awk -v t="[mcp_servers.${3:-}]" '/^\[/{on=($0==t)} !on' "$CODEX_HOME/config.toml" > "$S/config.new"
+    cat "$S/config.new" > "$CODEX_HOME/config.toml"
+  fi
   [ -f "$S/mcp.txt" ] && { grep -v "^${3:-}$(printf '\t')" "$S/mcp.txt" > "$S/mcp.new" || true; mv "$S/mcp.new" "$S/mcp.txt"; }
   exit 0
 fi
@@ -114,6 +126,7 @@ PATH="$TMP/bin:$PATH"
 mk_state() {
   local s="$1"; rm -rf "$s"; mkdir -p "$s"
   : > "$s/marketplaces.txt"; : > "$s/plugins.txt"; : > "$s/calls.log"; : > "$s/mcp.txt"
+  rm -f "$TMP/codex-home/config.toml"
 }
 
 run() {
@@ -226,15 +239,26 @@ printf 'himmel\nqmd\n' > "$S/marketplaces.txt"
 run "$S" >/dev/null
 assert_log_has   "$S/calls.log" "plugin remove qmd@qmd"  "M1 removes the upstream qmd@qmd plugin"
 assert_log_has   "$S/calls.log" "marketplace remove qmd" "M1 removes the upstream qmd marketplace"
-assert_log_has   "$S/calls.log" "mcp add qmd --url $QMD_URL --bearer-token-env-var QMD_HTTP_TOKEN" "M1 adds the 8181 entry with an env-var bearer"
+assert_log_has   "$S/calls.log" "mcp add qmd --url $QMD_URL" "M1 adds the 8181 entry"
+assert_log_lacks "$S/calls.log" "--bearer-token-env-var" "M1 asks Codex for no sign-in variable"
+CFG="$TMP/codex-home/config.toml"
+HELPER_SH="$(cd "$SCRIPT_DIR/../.." && pwd)/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+HELPER_LINE="http_headers_helper = 'bash \"$HELPER_SH\"'"
+assert_count     "$CFG" "$HELPER_LINE" "1" "M1 sets the headers helper on the qmd entry"
+assert_log_lacks "$CFG" "bearer_token_env_var" "M1 leaves no sign-in variable in the entry"
 assert_log_lacks "$S/calls.log" "remove himmel" "M1 never touches the himmel marketplace"
 S="$TMP/M2"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
-printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+run "$S" >/dev/null
+: > "$S/calls.log"; cp "$CFG" "$S/config.before"
 run "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "remove"  "M2 re-run removes nothing"
 assert_log_lacks "$S/calls.log" "mcp add" "M2 re-run adds nothing (idempotent)"
+if cmp -s "$CFG" "$S/config.before"; then pass "M2 re-run leaves config.toml as it was"; else fail "M2 re-run rewrote config.toml"; fi
+out="$(run "$S" --dry-run)"
+if grepq "$out" 'WOULD ADD'; then fail "M2 --dry-run reports an add on a set-up computer: $out"; else pass "M2 --dry-run reports nothing to add"; fi
+if grepq "$out" -F 'DRY-RUN: 0 change(s)'; then pass "M2 --dry-run counts no change"; else fail "M2 --dry-run counts a change: $out"; fi
 S="$TMP/M3"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t-\n' > "$S/mcp.txt"
@@ -254,31 +278,55 @@ QMD_MCP_URL="http://localhost:9999/mcp" run "$S" --plugins=himmel-ops >/dev/null
 assert_log_has "$S/calls.log" "mcp add qmd --url http://localhost:9999/mcp" "M5 honours QMD_MCP_URL"
 S="$TMP/M6"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
-out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME=/x/cfg CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
-if grepq "$out" '^WARN .*QMD_HTTP_TOKEN'; then pass "M6 WARNs when QMD_HTTP_TOKEN is unset"; else fail "M6 no WARN when QMD_HTTP_TOKEN is unset"; fi
-# shellcheck disable=SC2016  # the literal $(cat ...) is the expected WARN text
-if grepq "$out" -F 'export QMD_HTTP_TOKEN="$(cat /x/cfg/qmd/http-token)"'; then pass "M6 WARN names the exact launch-env line with the token file path"; else fail "M6 WARN lacks the export line"; fi
+printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+mkdir -p "$TMP/codex-home"
+printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$QMD_URL" > "$CFG"
+out="$(run "$S" --plugins=himmel-ops --dry-run)"
+if grepq "$out" 'WOULD ADD   : mcp server qmd'; then pass "M6 --dry-run reports the old entry"; else fail "M6 --dry-run misses the old entry: $out"; fi
+run "$S" --plugins=himmel-ops >/dev/null
+assert_log_has "$S/calls.log" "mcp remove qmd" "M6 removes the old entry that takes a variable"
+assert_count   "$CFG" "$HELPER_LINE" "1" "M6 sets the headers helper in its place"
+assert_log_lacks "$CFG" "bearer_token_env_var" "M6 drops the sign-in variable"
+
+MADE_UP=made-up-value-8126
+H="$TMP/M7home"; mkdir -p "$H/.config/qmd"
+printf '%s\n' "$MADE_UP" > "$H/.config/qmd/http-token"; chmod 600 "$H/.config/qmd/http-token"
 S="$TMP/M7"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
-out="$(QMD_HTTP_TOKEN=s3cr3t-canary CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
-if grepq "$out" '^WARN'; then fail "M7 WARNs although QMD_HTTP_TOKEN is set"; else pass "M7 no WARN when QMD_HTTP_TOKEN is set"; fi
-if grepq "$out" -F 's3cr3t-canary' || grep -qF 's3cr3t-canary' "$S/calls.log"; then fail "M7 token value leaked"; else pass "M7 token value never printed or passed to codex"; fi
+out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$H" QMD_HTTP_TOKEN="$MADE_UP" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
+if grepq "$out" '^WARN .*cannot sign in'; then fail "M7 WARNs although the token file is there: $out"; else pass "M7 no sign-in WARN with a token file"; fi
+if grepq "$out" -F "$MADE_UP" || grep -qF "$MADE_UP" "$S/calls.log" "$CFG"; then fail "M7 sign-in value leaked"; else pass "M7 sign-in value in no output, call or config"; fi
+cmd="$(sed -n "s/^http_headers_helper = '\(.*\)'\$/\1/p" "$CFG")"
+got="$(env -i HOME="$H" PATH="$PATH" sh -c "$cmd")"
+if [ "$got" = "{\"Authorization\":\"Bearer $MADE_UP\"}" ]; then pass "M7 the command in the entry prints the header from a bare environment"; else fail "M7 the command in the entry gave no header"; fi
+
 S="$TMP/M8"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s\tnobearer\n' "$QMD_URL" > "$S/mcp.txt"
-QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp remove qmd" "M8 removes a qmd entry that has the URL but no bearer"
-assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL --bearer-token-env-var QMD_HTTP_TOKEN" "M8 re-adds it with the env-var bearer"
+mkdir -p "$TMP/codex-home"; printf '[mcp_servers.qmd]\nurl = "%s"\n' "$QMD_URL" > "$CFG"
+run "$S" --plugins=himmel-ops >/dev/null
+assert_log_has "$S/calls.log" "mcp remove qmd" "M8 removes a qmd entry that has the URL and no sign-in"
+assert_count   "$CFG" "$HELPER_LINE" "1" "M8 re-adds it with the headers helper"
+
+S="$TMP/M9"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$TMP/M9home" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
+if grepq "$out" '^WARN .*cannot sign in.*ensure-qmd-daemon.sh'; then pass "M9 WARNs that Codex cannot sign in and names the step"; else fail "M9 no such WARN: $out"; fi
+
 S="$TMP/M8b"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s-old\n' "$QMD_URL" > "$S/mcp.txt"
-QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL --bearer-token-env-var QMD_HTTP_TOKEN" "M8b replaces a qmd entry whose URL only starts with the 8181 URL"
+mkdir -p "$TMP/codex-home"
+printf '[mcp_servers.qmd]\nurl = "%s-old"\n%s\n' "$QMD_URL" "$HELPER_LINE" > "$CFG"
+run "$S" --plugins=himmel-ops >/dev/null
+assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL" "M8b replaces a qmd entry whose URL only starts with the 8181 URL"
 S="$TMP/M8c"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s\tdisabled\n' "$QMD_URL" > "$S/mcp.txt"
-QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL --bearer-token-env-var QMD_HTTP_TOKEN" "M8c replaces a disabled qmd entry"
+mkdir -p "$TMP/codex-home"
+printf '[mcp_servers.qmd]\nurl = "%s"\nenabled = false\n%s\n' "$QMD_URL" "$HELPER_LINE" > "$CFG"
+run "$S" --plugins=himmel-ops >/dev/null
+assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL" "M8c replaces a disabled qmd entry"
 S="$TMP/M9"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME="/x/my cfg" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
@@ -315,6 +363,9 @@ FIX="$TMP/fixrepo"
 mkdir -p "$FIX/scripts/codex" "$FIX/scripts/lib" "$FIX/marketplace/.claude-plugin"
 cp "$SCRIPT_DIR/../lib/claude-version.sh" "$FIX/scripts/lib/claude-version.sh"
 cp "$SCRIPT_DIR/../lib/prim.sh" "$FIX/scripts/lib/prim.sh"
+cp "$SCRIPT_DIR/../lib/codex-qmd-signin.sh" "$FIX/scripts/lib/codex-qmd-signin.sh"
+mkdir -p "$FIX/marketplace/plugins/qmd/scripts"
+cp "$SCRIPT_DIR/../../marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" "$FIX/marketplace/plugins/qmd/scripts/"
 cp "${INSTALLER_UNDER_TEST:-$INSTALLER}" "$FIX/scripts/codex/install-himmel-codex.sh"
 cp "$SCRIPT_DIR/himmel-plugin-set.conf" "$FIX/scripts/codex/himmel-plugin-set.conf"
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plugins/himmel-ops"},{"name":"handover","source":"./plugins/handover"},{"name":"obsidian-triage","source":"./plugins/obsidian-triage"},{"name":"lean-skills","source":"./plugins/lean-skills"},{"name":"remote-one","source":{"source":"url","url":"https://example.invalid/r.git"}}]}' > "$FIX/marketplace/.claude-plugin/marketplace.json"
@@ -333,6 +384,8 @@ fix_state() {
   printf 'qmd\t%s\n' "http://localhost:8181/mcp" > "$1/mcp.txt"
   rm -rf "$TMP/fix-codex-home"
   for p in $DEFAULT_SET; do mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/$p/$2"; done
+  printf '[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\nhttp_headers_helper = %s\n' \
+    "'bash \"$FIX/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$TMP/fix-codex-home/config.toml"
 }
 S="$TMP/O1"; fix_state "$S" 1.0.0
 out="$(frun "$S")"
