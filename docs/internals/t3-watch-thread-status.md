@@ -199,13 +199,15 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
   look has seen that run, even after the run is gone. The script cannot tell a finished sign-in from one that was given
   up. A newer turn ends this, whoever started it, and so does settling the thread. A sign-in that began and ended
   between two looks is not seen.
-- Such a thread with a chief has a `person` row. With `--wake` its chief gets one message 90 seconds after the first sight at the
-  earliest: the open parent thread, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a row in a
-  manifest of `--bucket` or for a thread that has no parent. The waiting thread gets nothing. A newer turn or settling the thread ends the case. A chief that
-  waits for a person itself is told at a later run. Nothing runs the script by itself: how soon a chief hears depends on
-  how often it is run.
-- The record of sent messages is cut to its newest 2000 lines once it has more than 4000. A wait that is still open after
-  that many newer messages can be told a second time.
+- Such a thread with a chief has a `person` row while the run is still listed as waiting, or after it was lost: it left
+  the list and its session is closed, or T3 noted the loss. A run that left the list of a live session, or that no longer
+  says it waits, gives no row. With `--wake` the chief gets one message 90 seconds after the first sight at the earliest:
+  the open thread that delegated it, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a row in
+  a manifest of `--bucket` or for a thread without such a parent, as a fork. The waiting thread gets nothing. A newer turn
+  or settling the thread ends the case. A chief that waits for a person itself is told at a later run. Nothing runs the
+  script by itself: how soon a chief hears depends on how often it is run.
+- Once the record of sent messages has more than 4000 lines, it is cut to its newest 2000 and the older claims of sends
+  whose end is not known. A wait that is still open after that many newer messages can be told a second time.
 - Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
   running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
   or added a field to a run, a loss note or a linked pull request. A Claude thread whose last turn completed has a

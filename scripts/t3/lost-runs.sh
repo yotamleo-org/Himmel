@@ -28,10 +28,10 @@ kind:
   cut-off     the last turn failed because its session was closed or its process was killed
   past-limit  a run still stands in the list of a live session after the limit; never a Monitor
   failed      the last turn failed for another reason; never woken
-  person      (only for a thread with a chief) a run that only a person can end, such as a sign-in. The message goes to the thread in the fourth
-              column, its chief: the open parent thread, or --chief-thread for a row in a manifest of --bucket or a
-              thread without a parent.
-              The waiting thread gets nothing, and the same wait is told once
+  person      (only for a thread with a chief) a run that only a person can end, such as a sign-in, still waiting or
+              lost with its session. The message goes to the thread in the fourth column, its chief: the open parent
+              thread that delegated it, or --chief-thread for a row in a manifest of --bucket or a thread without such
+              a parent, as a fork. The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
@@ -245,9 +245,15 @@ def remember(t3, thread, old, now):
     if not thread["active"] and t3.was_cut_off(thread):
         cut = old["cut"] if same_turn and old.get("cut") else now
     person = any(task["person"] for task in tasks.values()) or (old.get("run") == run and old.get("person", False))
+    held = {}
+    if old.get("run") == run:
+        named = {work.get("id") for work in loss_note(thread)}
+        held = {i: task for i, task in old.get("held", {}).items() if i not in tasks}
+        held.update({i: {**task, "gone": now} for i, task in seen.items() if task["person"] and i not in tasks
+                     and (i in named or t3.session(task["session"]) in DEAD_SESSION)})
     noted = (same_turn and old.get("noted")) or now
     return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "person": person,
-            "noted": noted if loss_note(thread) else None}
+            "held": held, "noted": noted if loss_note(thread) else None}
 
 
 def findings(t3, thread, memory, limit, now):
@@ -314,18 +320,19 @@ def asks_a_person(t3, thread):
     return verdict
 
 
-def person_finding(thread, memory, now):
-    if thread["active"] or thread["latest"] is None or not memory["person"]:
+def person_finding(thread, memory):
+    if thread["active"] or thread["latest"] is None:
         return None
-    ended = thread["latest"]["ended"] or thread["latest"]["asked"]
-    waits = {i: task for i, task in {**memory["lost"], **memory["tasks"]}.items() if task["person"]} or {thread["latest"]["id"]: {}}
-    seen = max(task.get("gone") or task.get("first") or seconds_of(ended) for task in waits.values())
-    since = min((task.get("asked") or (stamp(task["first"]) if "first" in task else ended) for task in waits.values()))
-    return {"tasks": waits, "seen": seen, "since": since}
+    waits = {**memory["held"], **{i: task for i, task in memory["tasks"].items() if task["person"]}}
+    if not waits:
+        return None
+    return {"tasks": waits, "seen": max(task.get("gone") or task["first"] for task in waits.values()),
+            "since": stamp(min(task["first"] for task in waits.values()))}
 
 
 def chief_of(t3, thread, options):
-    parent = (thread["body"].get("lineage") or {}).get("parentThreadId")
+    lineage = thread["body"].get("lineage") or {}
+    parent = lineage.get("parentThreadId") if lineage.get("relationshipToParent") == "subagent" else None
     if parent and parent != thread["id"] and t3.thread(parent) is not None:
         return parent
     if (not parent or thread["id"] in options.leads.named) and options.chief != thread["id"]:
@@ -429,7 +436,7 @@ def judge(t3, thread, memory, options, now):
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
-    wait = person_finding(thread, memory, now)
+    wait = person_finding(thread, memory)
     chief = chief_of(t3, thread, options) if wait else None
     if chief:
         keys = {f"person|{thread['id']}|{i}": i for i in wait["tasks"]}
@@ -488,7 +495,7 @@ def wake(t3, row, memory, options):
         now, thread = time.time(), t3.thread(row["thread"])
         if thread is not None:
             fresh = [r for r in judge(t3, thread, remember(t3, thread, memory, now), options, now) if r["kind"] == row["kind"]]
-    if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] for r in fresh):
+    if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] and r.get("to") == row.get("to") for r in fresh):
         return next((r["verdict"] for r in fresh if r["verdict"] != "wake" and set(r["keys"]) & set(row["keys"])), "changed")
     options.ledger.write("claimed", row["keys"])
     result = send(row)
@@ -522,7 +529,7 @@ def look(options, home, t3):
                 newest = max(newest, thread["latest"]["asked"])
             memory[thread_id] = remember(t3, thread, before["threads"].get(thread_id, {}), now)
             rows += judge(t3, thread, memory[thread_id], options, now)
-    if not all(THREAD.fullmatch(row["thread"]) for row in rows):
+    if not all(THREAD.fullmatch(name) for row in rows for name in (row["thread"], row.get("to") or row["thread"])):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
