@@ -57,12 +57,12 @@ if [ ! -e .git ]; then
   export GIT_DIR="$w/empty/.git" GIT_WORK_TREE="$PWD"
 fi
 
-echo "1. Digest parent and forked session journals with worker-digest.ts."
+echo "1. worker-digest.ts digests the parent and forked session journals."
 bun scripts/eval/worker-digest/worker-digest.ts --transcript "$w/$p_sid.jsonl" --denials-ledger "$w/no-denials.jsonl" >"$w/p.json" 2>"$w/p.err" || fail "parent digest failed"
 bun scripts/eval/worker-digest/worker-digest.ts --transcript "$w/$f_sid.jsonl" --denials-ledger "$w/no-denials.jsonl" >"$w/f.json" 2>"$w/f.err" || fail "fork digest failed"
 echo "   Parent journal has 1 failed Read and 1 good Read. Fork copies all 5 lines with forkedFrom and adds 1 failed Read."
 
-echo "2. Record both digests with worker_ledger.py."
+echo "2. worker_ledger.py records both digests."
 python3 scripts/eval/worker-digest/worker_ledger.py record --digest "$w/p.json" --failures-ledger "$w/fail.jsonl" --eval-ledger "$w/eval.jsonl" --state-dir "$w/st" >/dev/null 2>"$w/rp.err" || fail "parent ledger record failed"
 python3 scripts/eval/worker-digest/worker_ledger.py record --digest "$w/f.json" --failures-ledger "$w/fail.jsonl" --eval-ledger "$w/eval.jsonl" --state-dir "$w/st" >/dev/null 2>"$w/rf.err" || fail "fork ledger record failed"
 
@@ -82,9 +82,9 @@ ledger_total="${ledger_counts%% *}"
 fork_ids="${ledger_counts#* }"
 echo "   The failures ledger recorded $ledger_total Read errors across both sessions, with fork ids ${fork_ids//,/, }."
 
-echo "3. Roll up the ledgers with tool-health.mjs."
+echo "3. tool-health.mjs rolls up the ledgers."
 HIMMEL_EVAL_RUNS_LEDGER="$w/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$w/fail.jsonl" \
-  bun -e '
+  node --input-type=module -e '
 const { readToolHealth } = await import("./scripts/eval/worker-digest/tool-health.mjs");
 const r = readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"));
 const readTool = r.tools.find((t) => t.tool === "Read");
