@@ -973,6 +973,8 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
@@ -3323,6 +3325,78 @@ if pj_new 50; then
     pass "50b: a suite that really exits 1 prints no [NOT-STARTED]"
   else
     fail "50b: rc=$rc50b out: $out50b"
+  fi
+  rm -rf "$pj"
+fi
+
+echo "== Cases 51-52: SUITE_TIER_MODE=flow =="
+if pj_new 51; then
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/flow-ran" > "$pj/tree/scripts/t/test-flow.sh"
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/pr-ran" > "$pj/tree/scripts/t/test-pr.sh"
+  printf 'scripts/t/test-flow.sh\tflow\tflow:x\n' > "$pj/tiers.tsv"
+  out51=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" scripts/t 2>&1); rc51=$?
+  if [ "$rc51" -eq 0 ] && [ -e "$pj/flow-ran" ] && [ ! -e "$pj/pr-ran" ]; then
+    pass "51: flow mode runs the flow suite and skips the pr suite"
+  else
+    fail "51: rc=$rc51 out: $out51"
+  fi
+  out51b=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/no-such-tiers" bash "$pj_runner" scripts/t 2>&1); rc51b=$?
+  if [ "$rc51b" -eq 2 ] && grepq "$out51b" 'could not read'; then
+    pass "51b: flow mode with an unreadable tier file is refused, not green on nothing"
+  else
+    fail "51b: rc=$rc51b out: $out51b"
+  fi
+  for m51 in all pr impacted daily; do
+    out52=$(pj_run SUITE_TIER_MODE="$m51" SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" --list scripts/t 2>&1); rc52=$?
+    n52=$(grep -c '^\[RUN \] scripts/t/test-' <<< "$out52")
+    want52=2; [ "$m51" != daily ] || want52=0
+    if [ "$rc52" -eq 0 ] && [ "$n52" -eq "$want52" ]; then
+      pass "52: mode $m51 treats a flow suite like a pr suite ($n52 of 2 listed to run)"
+    else
+      fail "52: mode $m51: rc=$rc52, $n52 listed to run, want $want52; out: $out52"
+    fi
+  done
+  rm -rf "$pj"
+fi
+
+path_without() {
+  local farm="$1" dir
+  mkdir -p "$farm" || return 1
+  local IFS=:
+  for dir in $PATH; do
+    case "$dir" in /*) ln -s "$dir"/* "$farm/" 2>/dev/null ;; esac
+  done
+  rm -f "${farm:?}/$2"
+}
+
+echo "== Cases 53-54: the flow suites never pass without their tools, and the flow suite is always listed =="
+if pj_new 53; then
+  src53=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
+  for t53 in pre-commit git; do
+    path_without "$pj/no-$t53" "$t53" || fail "53: could not build the PATH without $t53"
+    for s53 in scripts/testing/test-flow-commit-push.sh scripts/hooks/test-check-commit-msg-precommit.sh scripts/hooks/test-fork-precommit-core.sh; do
+      out53=$(cd "$src53" && env HOME="$pj/home" PATH="$pj/no-$t53" bash "$s53" 2>&1); rc53=$?
+      if [ "$rc53" -ne 0 ] && grep -qE "(missing tool: $t53|FAIL: $t53 not installed)" <<< "$out53"; then
+        pass "53: $s53 without $t53 exits $rc53 and names it"
+      else
+        fail "53: $s53 without $t53: rc=$rc53 out: $out53"
+      fi
+    done
+  done
+
+  mkdir -p "$pj/tree/scripts/cr" "$pj/tree/scripts/testing" "$pj/tree/docs"
+  cp "$src53/scripts/cr/impacted-suites.sh" "$src53/scripts/cr/anchor-handoff.sh" "$pj/tree/scripts/cr/"
+  cp "$src53/scripts/testing/test-flow-commit-push.sh" "$pj/tree/scripts/testing/"
+  printf '# doc\n' > "$pj/tree/docs/note.md"
+  { git -C "$pj/tree" init -q && git -C "$pj/tree" config user.email t@e && git -C "$pj/tree" config user.name t &&
+    git -C "$pj/tree" add -A && git -C "$pj/tree" commit -q -m "chore: base"; } || fail "54: fixture repository"
+  printf 'more\n' >> "$pj/tree/docs/note.md"
+  git -C "$pj/tree" commit -q -am "docs: note" || fail "54: fixture docs commit"
+  out54=$(pj_run env PATH="$pj/no-pre-commit" bash "$pj_runner" --list --impacted HEAD~1..HEAD scripts 2>&1); rc54=$?
+  if [ "$rc54" -eq 0 ] && grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
+    pass "54: a docs-only selection on a host without pre-commit still lists the flow suite to run"
+  else
+    fail "54: rc=$rc54 out: $out54"
   fi
   rm -rf "$pj"
 fi

@@ -128,9 +128,10 @@ make_mock_clone() {
 make_claude_stub() {
     if [ -n "${3:-}" ]; then
         # shellcheck disable=SC2016
-        printf '#!/bin/sh\necho "$4" >> "%s"\nexit %s\n' "$3" "$2" > "$1"
+        printf '#!/bin/sh\n[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\necho "$4" >> "%s"\nexit %s\n' "$3" "$2" > "$1"
     else
-        printf '#!/bin/sh\nexit %s\n' "$2" > "$1"
+        # shellcheck disable=SC2016
+        printf '#!/bin/sh\n[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit %s\n' "$2" > "$1"
     fi
     chmod +x "$1"
 }

@@ -482,7 +482,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
-    that worker's bullet, with no wake. The 240 s bound allows a slow close and
+    that worker's bullet, with no wake. The relay hands its end down: a merge check
+    stops 40 s before it, `go.sh` 30 s before it. The 240 s bound allows a slow close and
     refresh without exceeding heartbeat consumers' limits; tracker/focus work
     that exceeds it escalates. WRAPPED workers with a PR take the wrap path too.
     A Telegram line waits for at most one relay attempt (including a retryable
@@ -532,8 +533,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     call per pass, each up to 245 s. Third, the ticks that interleave between queued events: a due
     tick takes the next turn after a handler call, so a queue can meet a full sample after each
     handler. None of these is added up here, so 250 s is the sample's share of a wait, not the
-    whole path. Once the loop is back at its service pass an event waits one poll: 0.2 s while the
-    loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
+    whole path. Once the loop is back at its service pass an event waits one poll: 1 s, or
+    0.2 s in stream mode, while the loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
     poll) after `CHIEF_WAIT_IDLE_PASSES` (10) passes in a row that offered nothing, attempted
     nothing and ran no tick. The first pass that offers an event, attempts a relay or runs a tick
     goes back to the poll at once; the backoff is in stream mode only and only paces the loop. What a real sample takes is the
@@ -566,7 +567,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     is `READY <pr> <head40> GREEN` wakes you with one line:
     `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL> disposition=<ok|open:<n>|STALLED> out=<file>`,
     plus the tick line. Before waking, the waiter ran `ready-check.sh <pr> <head>`
-    (bounded 15 s above `READY_CHECK_DEADLINE`, 165 s by default), one bounded
+    (bounded at 165 s: the waiter gives it a limit of 150 s, and 15 s more), one bounded
     `gh pr checks` read (a failed read is `PENDING`, never `GREEN`; a rate-limit
     refusal is `PAUSED`: ready-check already judged CI) and `cr-disposition.sh check
     <pr> <head>` (read only; `open:?` = it could not evaluate); `coverage=` is
@@ -651,8 +652,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
       for a full `READY <pr> <head40> GREEN`. For `t3=ask`, answer through `t3-send.sh`,
       then record the keyed hold below and close it at the thread's next marker.
     - **`answer-owed`:** send a message the worker records with `RESOLVED` or a new marker.
-    - **A relaunch** from its RESUME doc: the reminders stop once the new session writes a
-      marker that changes the item.
+      On a `BLOCKED go-wait:` bullet the worker has ended its turn: judge the head and, if it
+      passes, merge the PR yourself (`merges.md`, non-native lanes). Relaunch from the resume
+      brief it names only if work is left.
+    - **A relaunch** from its RESUME doc: end the old session first, because its window may
+      still be open and a message can wake it. The reminders stop once the new session writes a
+      marker that changes the item; if the RESUME doc is a new file, also run
+      `fleet-manifest.sh remove "<manifest>" <old worker doc>`.
     - **`fleet-manifest.sh remove`** when you take the work over.
     - **A hold on purpose**, for example while the item waits on the operator: run
       `owe.sh add --bucket <dir> --chief <you> --kind ruling --text "<what it waits for>" --metadata '{"source_label":"<label>","source_id":"<hold id>"}'`.
