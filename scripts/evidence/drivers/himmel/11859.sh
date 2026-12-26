@@ -78,13 +78,13 @@ run_case() {
     : >"$w/qmd.log"
     cmd=(env "QMD_FORK_DIR=$fork" bash "$tree/scripts/uninstall.sh" --purge-state --skip-tasks --skip-plugins --skip-hooks)
     if [ "$2" = himmelctl ]; then
-        out="$(cd "$w" && run_himmelctl)"
+        out="$(cd "$HOME" && run_himmelctl)"
     elif [ "$2" = yes ]; then
-        out="$(cd "$w" && "${cmd[@]}" --yes </dev/null 2>&1)"
+        out="$(cd "$HOME" && "${cmd[@]}" --yes </dev/null 2>&1)"
     elif script --version >/dev/null 2>&1; then
-        out="$(cd "$w" && printf 'y\ny\n' | script -qec "$(printf '%q ' "${cmd[@]}")" /dev/null 2>&1)"
+        out="$(cd "$HOME" && printf 'y\ny\n' | script -qec "$(printf '%q ' "${cmd[@]}")" /dev/null 2>&1)"
     else
-        out="$(cd "$w" && { sleep 3; echo y; sleep 1; echo y; sleep 2; } | script -q /dev/null "${cmd[@]}" 2>&1)"
+        out="$(cd "$HOME" && { sleep 3; echo y; sleep 1; echo y; sleep 2; } | script -q /dev/null "${cmd[@]}" 2>&1)"
     fi
     rc=$?
     out="$(printf '%s\n' "$out" | tr -d '\r\004\010')"

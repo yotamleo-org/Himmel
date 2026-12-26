@@ -17,12 +17,14 @@ export HOME="$w/fh"
 export HIMMEL_PROVENANCE_DIR="$w/fh/$hm"
 mkdir -p "$HIMMEL_PROVENANCE_DIR" "$w/fh/.claude" || exit 1
 printf '{}\n' > "$w/fh/.claude/settings.json"
-fix="$w/fix"
-mkdir -p "$fix/scripts" || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
-ln -s "$repo/scripts/lib" "$fix/scripts/lib"
-ln -s "$repo/scripts/luna" "$fix/scripts/luna"
-git -C "$fix" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
-export HIMMEL_UNINSTALL_REPO_ROOT="$fix"
+fixture_repo() {
+    mkdir -p "$1/scripts" || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
+    ln -s "$repo/scripts/lib" "$1/scripts/lib"
+    ln -s "$repo/scripts/luna" "$1/scripts/luna"
+    git -C "$1" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
+    export HIMMEL_UNINSTALL_REPO_ROOT="$1"
+}
+fixture_repo "$HOME/fix"
 
 bin="$w/fh/.local/bin"
 fork="$w/fh/$hm/qmd-fork"
@@ -129,6 +131,7 @@ echo "   boot unit after uninstall: $([ -e "$unit" ] || [ -L "$unit" ] && echo p
 
 export HOME="$w/foreign"
 export HIMMEL_PROVENANCE_DIR="$w/foreign/$hm"
+fixture_repo "$HOME/fix"
 out2="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc2=$?
 echo "   foreign-home uninstall exit code: $rc2"
