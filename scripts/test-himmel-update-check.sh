@@ -39,6 +39,7 @@ export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
 export CLAUDE_BIN="$TMP/not-installed"
+export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
 
 # shellcheck source=lib/himmel-update-fixtures.sh
