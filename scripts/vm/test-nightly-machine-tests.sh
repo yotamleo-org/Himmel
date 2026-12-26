@@ -16,6 +16,7 @@ trap 'rm -rf "$WORK"' EXIT
 SCRIPT="$HERE/nightly-machine-tests.sh"
 T1=test-install-symmetry-vm.sh T2=test-luna-upgrade-vm.sh
 TASK=HIMMEL-NightlyMachineTests
+REAL_GREP="$(command -v grep)"
 
 FAILED=0 PASSED=0
 check() {
@@ -53,7 +54,8 @@ shift
 run="$case_dir/far/run.$$"
 mkdir -p "$run" && cp -R "$payload/." "$run/" && cd "$run" || exit 90
 PATH="$case_dir/farbin:$PATH" NIGHTLY_FAR_ID="$(cat "$case_dir/far/machine-id")" TMPDIR="$case_dir/far/scratch" exec "$@"'
-    tool bin sender 'echo "$1" >>"$case_dir/sent"'
+    tool bin sender '[ ! -e "$case_dir/sender-down" ] || exit 1
+echo "$1" >>"$case_dir/sent"'
     tool farbin sudo 'while :; do case "${1:-}" in -n | -H) shift ;; -u) shift 2 ;; *) break ;; esac; done
 exec "$@"'
     tool farbin id '[ -e "$case_dir/far/users/$1" ]'
@@ -83,7 +85,7 @@ esac'
 }
 
 run() {
-    env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE" \
+    env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE" TZ=UTC0 \
         NIGHTLY_REPO="$CASE/repo" NIGHTLY_POOL="$CASE/bin/pool" NIGHTLY_MACHINE_ID=station-id \
         NIGHTLY_CRONTAB="$CASE/bin/crontab" NIGHTLY_PRIMARY="$REPO" NIGHTLY_NOW="${NOW:-1000000}" \
         NIGHTLY_BOOT_SLEEP=0 GCLOUD="$CASE/bin/gcloud" CADENCE_ALERT_SEND_CMD="$CASE/bin/sender" \
@@ -173,10 +175,80 @@ NOW=1280000 run check
 check "a run by hand does not stand for the night" [ "$rc" = 3 ]
 
 new_case skipped-night
-mkdir -p "$STATE" && echo 1000000 >"$STATE/last-night"
+mkdir -p "$STATE" && echo 1000000 >"$STATE/first-night" && echo 1000000 >"$STATE/last-night"
 echo 1 >"$FAR/rc-$T1"
 NOW=1172800 run run --night
 check "a night run reports the night that was skipped" [ "$(lines no-run)" = 1 ]
+
+new_case evening-arming
+NOW=8712000 run arm
+NOW=8737000 run check
+check "quiet while the first night may still be running" [ "$rc" = 0 ]
+NOW=8759400 run check
+check "the first night missed is reported at the morning check" [ "$rc" = 3 ] && check "once" [ "$(lines no-run)" = 1 ]
+NOW=8760000 run check
+check "a second look at the same night is quiet" [ "$rc" = 0 ] && check "and adds nothing" [ "$(lines no-run)" = 1 ]
+
+new_case armed-after-the-run-time
+NOW=8650800 run arm
+NOW=8674000 run check
+check "no night was due yet" [ "$rc" = 0 ] && check "nothing sent" [ "$(sent)" = 0 ]
+
+new_case reported-night
+NOW=8712000 run arm
+NOW=8820600 run run --night
+NOW=8931800 run check
+check "the missed night is reported by the morning check" [ "$(lines no-run)" = 1 ]
+touch "$FAR/down"
+NOW=8993400 run run --night
+check "the next run does not report it again" [ "$(lines no-run)" = 1 ]
+
+new_case sender-down
+touch "$CASE/sender-down" "$FAR/down"
+run run --night
+check "a failed alert ends the run red" [ "$rc" = 1 ]
+check "and the night is not marked as run" [ ! -e "$STATE/last-night" ]
+rm "$CASE/sender-down"
+run run --night
+check "the next run sends it" [ "$(sent)" = 1 ] && check "and marks the night" [ -e "$STATE/last-night" ]
+
+new_case report-unwritable
+touch "$FAR/down"
+mkdir -p "$STATE/report-missing.md"
+run run --night
+check "a report that cannot be written ends the run red" [ "$rc" = 1 ]
+check "and the night is not marked as run" [ ! -e "$STATE/last-night" ]
+
+new_case check-sender-down
+NOW=8712000 run arm
+touch "$CASE/sender-down"
+NOW=8759400 run check
+check "a failed alert of the morning check ends red" [ "$rc" = 1 ]
+rm "$CASE/sender-down"
+NOW=8760000 run check
+check "and the night is reported once the sender is back" [ "$rc" = 3 ] && check "with one message" [ "$(sent)" = 1 ]
+
+new_case filter-fails
+printf '%s\n' '0 1 * * * /usr/bin/true # another job' '*/5 * * * * /usr/bin/false' >"$CASE/cron"
+cp "$CASE/cron" "$CASE/cron.before"
+tool bin grep "[ \"\${1:-}\" != -vE ] || exit 2
+exec $(printf '%q' "$REAL_GREP") \"\$@\""
+run arm
+check "arm fails" [ "$rc" = 4 ]
+check "the old crontab is left byte for byte" cmp -s "$CASE/cron.before" "$CASE/cron"
+
+new_case half-armed
+run arm
+"$REAL_GREP" -v -- "# $TASK-Check\$" "$CASE/cron" >"$CASE/cron.run-only"
+"$REAL_GREP" -- "# $TASK-Check\$" "$CASE/cron" >"$CASE/cron.check-only"
+cp "$CASE/cron.run-only" "$CASE/cron"
+run status
+check "without the check row it is not ARMED" [ "$("$REAL_GREP" -c '^ARMED' "$CASE/out")" = 0 ]
+check "and the check row is named" grep -q 'the missed-run check row is missing' "$CASE/out"
+cp "$CASE/cron.check-only" "$CASE/cron"
+run status
+check "without the run row it is not ARMED" [ "$("$REAL_GREP" -c '^ARMED' "$CASE/out")" = 0 ]
+check "and the run row is named" grep -q 'the nightly run row is missing' "$CASE/out"
 
 new_case machine-off
 echo TERMINATED >"$CASE/vm-status"
