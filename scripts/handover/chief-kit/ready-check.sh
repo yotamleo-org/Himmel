@@ -3411,7 +3411,17 @@ check_partial_remainder() {
             # shellcheck source=/dev/null
             . "$anchor/scripts/lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 is unreadable
             declare -F ts_owed_chief_steps >/dev/null || exit 70
-            printf '%s' "${cov_body:-}" | ts_owed_chief_steps "$reader" "$key"
+            sub_rc=0
+            printf '%s' "${cov_body:-}" | ts_owed_chief_steps "$reader" "$key" || sub_rc=$?
+            [ "$sub_rc" -eq 1 ] || exit "$sub_rc"
+            if declare -F ts_owed_lines >/dev/null; then
+                owed_lines=$(printf '%s' "${cov_body//$'\r'/}" | ts_owed_lines) || owed_lines=""
+                if [ -n "$owed_lines" ]; then
+                    declare -F ts_owed_refused >/dev/null || exit 70
+                    printf '%s\n' "$owed_lines" | ts_owed_refused && exit 71
+                fi
+            fi
+            exit 1
         ) || rc=$?
         if [ "$rc" -eq 3 ]; then
             echo "[FAIL] 17. cannot read the owed lines of partial merge $key: the anchor's scripts/lib/pr_remainder.py --units gave no chief-owed answer ($reader), so the merge refuses it (exit 26)"
@@ -3419,8 +3429,12 @@ check_partial_remainder() {
         elif [ "$rc" -eq 0 ]; then
             echo "[FAIL] 17. $key has an invalid \`owed → chief\` step ($(printf '%s\n' "$op" | paste -sd ';' -)): only a signature, release operator step or explicitly refused station step may owe chief. Use owed → proof for executable proof, or \`Remaining: <ask> (<paths>)\` for code (gh pr edit $PR --body-file <file>)"
             mark_fail
+        elif [ "$rc" -eq 71 ]; then
+            echo "[FAIL] 17. $key has an owed line the owed ledger cannot record (a unit separator in the line, or a due date that is not YYYY-MM-DD): $(printf '%s\n' "$op" | paste -sd ';' -) — the merge refuses it (exit 26). Fix the line (gh pr edit $PR --body-file <file>)"
+            mark_fail
         elif [ "$rc" -eq 70 ]; then
-            echo "[WARN] 17. partial merge $key records what remains (${ans%%$'\t'*}); its owed lines were not checked for repo paths: the anchor's scripts/lib/ticket-status.sh has no ts_owed_chief_paths"
+            echo "[FAIL] 17. cannot classify the owed lines of partial merge $key: the anchor's scripts/lib/ticket-status.sh has no ts_owed_chief_steps or ts_owed_refused, so the merge refuses it (exit 26)"
+            mark_fail
         else
             echo "[PASS] 17. partial merge $key records what remains (${ans%%$'\t'*})"
         fi
@@ -3894,11 +3908,12 @@ s17_carry() (
 )
 s17_github_fits() {
     local d="$1" mb
-    [ "$TRUST_PATH" = no ] || return 1
+    case "$TRUST_PATH" in yes | no) ;; *) return 1 ;; esac
     # shellcheck source=../../lib/tests-github.sh
     . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
     mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
-    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" > "$d/gh.why" 2> "$d/gh.err"
+    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
+        { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
 }
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
@@ -3984,7 +3999,7 @@ s17_body() {
             n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
         elif grep -Fxq -- "$s" "$d/files"; then
             if [ -z "$gh_fits" ]; then
-                if s17_github_fits "$d"; then gh_fits=yes; else gh_fits=no; fi
+                if s17_github_fits "$d" "$branch"; then gh_fits=yes; else gh_fits=no; fi
             fi
             if [ "$gh_fits" = yes ]; then
                 printf '%s\n' "$s" >> "$d/touched"

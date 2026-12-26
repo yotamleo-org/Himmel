@@ -4,7 +4,6 @@
     "minimal": ["context7-remote"],
     "research": ["context7-remote"],
     "browser": ["playwright", "chrome-devtools"],
-    "vault": ["obsidian-vault"],
     "graph": ["graphify"],
     "secrets": ["onepassword"]
   }

@@ -118,6 +118,9 @@ bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and regis
 - **What cron does not carry.** The runner pins at scheduling time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Scheduling refuses when `graphify` is not an absolute executable on `PATH`.
 - **Registration.** The task `HIMMEL-PostMergeRefresh` and the flows `post-merge-graph` (and `post-merge-keyword` in `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
 - **Lock alerts name the holder.** The 30-minute lock alert gives the pid of the live holder, since lock liveness is by pid alone.
+- **How far behind.** Merges close together are one run, keyword index first and code graph second. A busy machine defers a run until 30 minutes after the oldest merge it has not covered, then it runs at low priority whatever the load. A graph run over 5 minutes holds the next one for 30 minutes. A failed run backs off for up to an hour.
+- **Replaces the hourly run.** Where the tick is armed, `arm` sets up no `HIMMEL-GraphMapAst-Himmel` row and removes an existing one. A file changed in the primary checkout without a merge is mapped by the next merge's run. `post-merge off` does not bring the hourly row back; `arm --ast-only --force` does. `arm --rewrite-armed` leaves the crontab as it is.
+- **How old.** `graphmap-cadence.sh status` ends with one line: the age of the himmel code graph and of each search collection.
 
 ## The ledger
 
