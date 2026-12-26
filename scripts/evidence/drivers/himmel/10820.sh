@@ -28,7 +28,7 @@ printf '%s\n' '---' '---' '' '# ACME-1 demo' '' '> **You are N1.** your chief is
     '- 10:02 SUCCESSION accepted: second-chief replaces first-chief' >"$doc"
 jq -cn '"keep the scope", "<cross-session-message from=\"uds:/x\" from-mode=\"prompting\" from-name=\"first-chief\">\nearlier ruling\n</cross-session-message>"
     | {type:"user", isMeta:startswith("<cross"), message:{role:"user", content:.}, timestamp:"2026-11-23T10:00:00Z"}
-    | if .isMeta then .origin={kind:"peer"} else . end' >"$w/session.jsonl" || fail "no transcript"
+    | .origin={kind:(if .isMeta then "peer" else "human" end)}' >"$w/session.jsonl" || fail "no transcript"
 
 python3 -I "$hop" write --transcript "$w/session.jsonl" --doc "$doc" --worktree "$w/wt" --out "$w/brief.md" >/dev/null || fail "no brief was written"
 grep -qx 'item L2 (cross-session, must-carry)' "$w/brief.md" || fail "the earlier chief's ruling is not carried as must-carry"
