@@ -332,7 +332,10 @@ run "$S" --plugins=himmel-ops >/dev/null
 assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL" "M8c replaces a disabled qmd entry"
 S="$TMP/M9"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
-out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME="/x/my cfg" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
+mkdir -p "$TMP/win-bin"
+printf '#!/bin/sh\necho MINGW64_NT\n' > "$TMP/win-bin/uname"
+chmod +x "$TMP/win-bin/uname"
+out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME="/x/my cfg" PATH="$TMP/win-bin:$PATH" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
 # shellcheck disable=SC2016  # the literal $(cat ...) is the expected WARN text
 if grepq "$out" -F 'export QMD_HTTP_TOKEN="$(cat /x/my\ cfg/qmd/http-token)"'; then pass "M9 export line shell-quotes the token path"; else fail "M9 export line leaves the token path unquoted"; fi
 
