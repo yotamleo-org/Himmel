@@ -574,6 +574,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+echo "NEXT: when CI is green, run 'bash scripts/handover/chief-kit/row.sh ready ${number}' from this worktree; at exit 9 send READY as a message" >&2
 
 if [ "$NOTIFY_READY" -eq 1 ]; then
     bash "$HERE/../t3/ready-wake.sh" send ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} --pr "$number" --url "$url" --head "$head_sha" >&2 || exit 1

@@ -284,6 +284,17 @@ assert_eq "the utility invocation is exactly two args" "2" "${#inv_args[@]}"
 invocation_line="bash $SUT $TITLE_FILE $BODY_FILE"
 not_contains "the utility invocation line carries no body text" "$invocation_line" "$BODY_MARKER"
 
+echo "TEST: create path prints row.sh ready hint on stderr while keeping stdout unchanged"
+: > "$ARGV_LOG"
+unset STUB_OPEN_PR 2>/dev/null || true
+out_rr=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>"$TMP_ROOT/rr.err"); rc_rr=$?
+err_rr=$(cat "$TMP_ROOT/rr.err")
+assert_eq "row-ready hint: create exits 0" "0" "$rc_rr"
+assert_eq "row-ready hint: stdout is byte-for-byte unchanged" \
+    "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_rr"
+contains "row-ready hint: stderr names row.sh ready 9" "$err_rr" "row.sh ready 9"
+contains "row-ready hint: stderr names exit 9 fallback" "$err_rr" "at exit 9 send READY as a message"
+
 echo "TEST: update path (existing open PR)"
 : > "$ARGV_LOG"
 out_b=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BODY_FILE"); rc_b=$?
