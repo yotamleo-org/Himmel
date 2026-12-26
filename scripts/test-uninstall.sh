@@ -1106,7 +1106,24 @@ else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
 
-LINK_DIR=$(mktemp -d "$(dirname "$TMP")/uninstall-link-outside-real-home.XXXXXX") || { echo "FAIL could not create the link dir"; exit 1; }
+OBS_TMP="$TMP/obs-inherit"
+OBS_DECOY="$TMP/obs-decoy/observability.json"
+mkdir -p "$OBS_TMP/other-home" "$TMP/obs-decoy"
+printf '{}\n' > "$OBS_DECOY"
+# shellcheck disable=SC2016  # the child shell expands these itself
+out=$(HIMMEL_OBSERVABILITY_CONFIG="$OBS_DECOY" CLI="$CLI" TMP="$OBS_TMP" bash -c '
+    set -uo pipefail
+    . "$(dirname "$CLI")/tests/testlib-uninstall.sh" >/dev/null
+    HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/other-home" PATH="$HBIN" \
+        bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1' 2>&1); rc=$?
+assert_rc "uninstall with an inherited observability path completes" 0 "$rc"
+if [ -f "$OBS_DECOY" ]; then
+    echo "PASS a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG is left alone"
+else
+    echo "FAIL a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG was removed"; FAILED=$((FAILED + 1))
+fi
+
+LINK_DIR=$(mktemp -d "$TMP/uninstall-link-outside-real-home.XXXXXX") || { echo "FAIL could not create the link dir"; exit 1; }
 LINK_DIR=$(cd -P -- "$LINK_DIR" && pwd) || exit 1
 CACHE_LINK="$LINK_DIR/himmel-cache"
 ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
