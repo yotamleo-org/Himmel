@@ -49,13 +49,13 @@ test('keys are hidden in a hook command', () => {
 });
 
 test('the added step hides its rows in a hook command, and the next setting too', () => {
-  const KEY = 'AK' + 'IA' + 'Z7Q2'.repeat(4);
+  const KEY = 'AKIA' + 'Z7Q2'.repeat(4);
   const LET = 'abcdefghij'.repeat(2);
-  const MADE = 'zq9K' + 'f3mQ' + '2xW7' + 'hT4';
+  const MADE = 'zq9K'.repeat(4);
   const RUN = 'Q7x2'.repeat(8);
-  const WORDS = ['Bear' + 'er', 'Ba' + 'sic', ('Bear' + 'er').toLowerCase(), ('Ba' + 'sic').toUpperCase()];
+  const WORDS = ['Bearer', 'Basic', 'bearer', 'BASIC'];
   const LONG = [MADE, LET, MADE + '==', MADE + '+' + MADE, MADE + '/' + MADE, RUN, RUN + '+' + MADE, RUN + '/' + MADE, RUN + '=' + MADE, KEY + '+' + MADE, 'ab.cd.ef.gh.ij+' + RUN + '+' + MADE];
-  const SHORT = ['a7Kq', 'zq9K' + 'f3', 'aB' + 'cDeFgH', 'zq9+' + 'f3m'];
+  const SHORT = ['a7Kq', 'zq9Kf3', 'aBcDeFgH', 'zq9+f3m'];
   const shows = (out, value) => Array.from({ length: value.length - 3 }, (_, i) => value.slice(i, i + 4)).find((piece) => out.includes(piece));
   const SPELLED = [];
   for (const word of WORDS) for (const before of ['', 'n_', '7', 'http_']) {

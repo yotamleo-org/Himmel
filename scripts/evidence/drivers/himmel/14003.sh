@@ -18,10 +18,10 @@ const { pathToFileURL } = require('url');
 const at = (f) => path.join(process.cwd(), f);
 
 (async () => {
-  const made = 'zq9K' + 'f3mQ' + '2xW7' + 'hT4';
-  const word = 'n_Bear' + 'er ';
-  const first = ['AUTH', 'TOKEN'].join('_');
-  const later = ['CLIENT', 'SECRET'].join('_');
+  const made = 'zq9K'.repeat(4);
+  const word = 'n_Bearer ';
+  const first = 'AUTH_TOKEN';
+  const later = 'CLIENT_SECRET';
   const inputs = [['row 1', first + '=' + word + made], ['row 2', 'scheme=' + word + 'Q7x2'.repeat(8) + '+' + made]];
   const next = first + '_KIND=client_secret_basic\n' + later + '=' + made;
   const plain = 'step two of the first page, then the next one';
