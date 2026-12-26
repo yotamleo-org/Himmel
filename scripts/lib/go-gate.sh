@@ -1362,7 +1362,7 @@ go_clean_main_merge() (
     local lib m
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
     # shellcheck source=scripts/lib/git-clean.sh
-    . "$lib/git-clean.sh" || return 1
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || return 1
     git_env_scrub
     if ! cd "$1" || ! m=$(bash "$lib/../cr/review-round.sh" clean-merge-forward "$2" "$3" 2>/dev/null) || [ -z "$m" ]; then
         printf '%s..%s is not a clean merge of main (or origin/main here is older than that merge: git fetch origin), so a judge must rule on %s itself\n' "${2:0:8}" "${3:0:8}" "${3:0:8}"

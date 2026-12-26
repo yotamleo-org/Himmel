@@ -20,7 +20,8 @@ rc_main=$(rc_commit -m "chore: main moves on" -p "$rc_main0" "$(printf '100644 b
 rc_onto_main() { git -C "$REPO" push -qf origin "$1:refs/heads/main" && git -C "$REPO" update-ref refs/remotes/origin/main "$1"; }
 rc_reviewed="$SHA"
 rc_merge=$(rc_commit -m "Merge main" -p "$rc_reviewed" -p "$rc_main" "$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_main")")
-rc_tests_tree=$(printf '%s\n100755 blob %s\ttest-x.sh\n' "$(git -C "$REPO" ls-tree "$rc_reviewed")" "$rc_blob" | git -C "$REPO" mktree)
+rc_test_side=$(rc_commit -m "test: a side row" -p "$rc_main0" "$(printf '100755 blob %s\ttest-x.sh\n' "$rc_blob" | git -C "$REPO" mktree)")
+rc_tests_tree=$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_test_side")
 rc_tests=$(rc_commit -m "test: one more row" -p "$rc_reviewed" "$rc_tests_tree")
 rc_onto_main "$rc_main"
 SHA="$rc_merge"
