@@ -340,7 +340,7 @@ run "the same codex launch on salus is allowed (the matrix allows it)" 0 - \
     "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")" HIMMEL_ROUTE_CLASS=salus
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 now=$(date +%s)
-printf '{"capturedAt":"%s","limits":[{"usedPercent":99.9,"windowDurationMins":10080,"resetsAt":"%s"}]}\n' \
+printf '{"capturedAt":"%s","limits":[{"usedPercent":100,"windowDurationMins":10080,"resetsAt":"%s"}]}\n' \
     "$(iso "$now")" "$(iso $((now + 86400)))" >"$TMP/codex-spent.json"
 run "a spent codex bank is refused despite a reason" 2 "a reason does not lift it" \
     "$(thread codex gpt-6.3-astra xhigh "$(msg implement)")" CODEX_USAGE_CACHE="$TMP/codex-spent.json"
