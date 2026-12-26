@@ -159,7 +159,7 @@ class World:
             for name in ("cut", "noted"):
                 if thread.get(name):
                     thread[name] -= seconds
-            for task in [*thread["tasks"].values(), *thread["lost"].values()]:
+            for task in [*thread["tasks"].values(), *thread["lost"].values(), *thread.get("held", {}).values()]:
                 for name in ("first", "gone"):
                     if name in task:
                         task[name] -= seconds
@@ -320,6 +320,92 @@ def _(w):
     w.list("kid")
     w.look(*options)
     check("once a person answered, nothing more", (None, 3), (w.verdicts().get("kid"), len(w.calls())))
+
+
+@case("person: a fork's origin is not its chief")
+def _(w):
+    for tid in ("origin", "boss"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("fork", parent="origin", relation="fork")
+    w.turn("fork")
+    w.list("fork", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake", "--chief-thread", "boss")
+    w.later(100)
+    w.look("--wake", "--chief-thread", "boss")
+    check("a fork's message goes to the chief option", ["boss"], [call.split()[-2] for call in w.calls()])
+
+
+@case("person: a sign-in that ended well")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    for tid in ("done", "answered"):
+        w.thread(tid, parent="boss")
+    w.turn("done", status="running")
+    w.turn("answered")
+    login = {"taskId": "login", "awaited": True, "needsUserAction": True}
+    w.list("done", login)
+    w.list("answered", login)
+    w.look("--wake")
+    w.turn("done", end=0)
+    w.list("done")
+    w.later(100)
+    w.look("--wake")
+    check("a run that ended by itself inside its turn gives no message", (None, 1), (w.verdicts().get("done"), len(w.calls())))
+    w.list("answered", {**login, "needsUserAction": False})
+    w.later(100)
+    w.look("--wake")
+    check("a listed run that no longer waits is not told a second time", (None, 1), (w.verdicts().get("answered"), len(w.calls())))
+
+
+@case("person: a sign-in whose run got lost")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.turn("kid", status="running")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    w.turn("kid", end=0)
+    w.list("kid", session="stopped")
+    w.look("--wake")
+    w.later(100)
+    w.look("--wake")
+    check("the chief is told, with the run's own name", (1, True), (len(w.calls()), any("background run login," in m for m in w.messages())))
+
+
+@case("person: the chief settled while another message is sent")
+def _(w):
+    for tid in ("boss", "parent", "other"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("early", parent="other")
+    w.thread("kid", parent="parent")
+    for tid in ("early", "kid"):
+        w.turn(tid)
+        w.list(tid, {"taskId": "login", "awaited": True, "needsUserAction": True})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "kid"}]}))
+    options = ("--wake", "--bucket", str(bucket), "--chief-thread", "boss")
+    w.look(*options)
+    w.later(100)
+    settle = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.settledOverride', 'settled') WHERE thread_id = 'parent'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{settle}\"\n")
+    w.look(*options)
+    check("a row whose chief changed is not sent", ("person:changed", 1), (w.verdicts().get("kid"), len(w.calls())))
+
+
+@case("person: a parent with a malformed id")
+def _(w):
+    w.thread("-bad")
+    w.turn("-bad")
+    w.thread("kid", parent="-bad")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    check("it stops the look and nothing is sent", (3, []), (w.rc, w.calls()))
 
 
 @case("person: a chief that waits, and an approval")
@@ -847,6 +933,7 @@ def _(w):
     path.write_text(claim + old * 4001 + sent)
     w.look("--wake")
     check("a send of unknown end is still remembered after the cut", 1, path.read_text().count("unsure"))
+    check("and the open claim is kept beside the newest lines", 2001, len(path.read_text().splitlines()))
     damaged = "{\n" + old * 4001 + sent
     path.write_text(damaged)
     w.look("--wake")
