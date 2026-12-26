@@ -1024,6 +1024,21 @@ while IFS= read -r f; do
   out="$(run_is "$range")"
   if grepq "$out" "$UWH"; then pass "WIRING entry $f -> test-unwired-hooks.sh (parity)"; else fail "WIRING entry $f has no scan_roots row for test-unwired-hooks.sh: $out"; fi
 done <<< "$wiring_entries"
+mkf scripts/testing/test-documented-commands.sh 'echo documented'
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: documented-commands fixture"
+mkdir -p "$FX/.claude/commands" "$FX/.claude/skills/s" "$FX/docs/deep" "$FX/scripts/cr"
+DCS='^scripts/testing/test-documented-commands\.sh$'
+for f in .claude/skills/s/SKILL.md SKILL.md docs/deep/page.md .claude/commands/c.md scripts/hooks/dc-hook.sh scripts/cr/README.md; do
+  change "$f"
+  out="$(run_is "$range")"
+  if grepq "$out" "$DCS"; then pass "WB a ${f##*/} change lists the documented-commands suite ($f)"; else fail "WB documented-commands suite not selected for $f: $out"; fi
+done
+change scripts/lib/dc-other.sh
+out="$(run_is "$range")"
+if grepq "$out" "$DCS"; then fail "WB documented-commands suite selected for a library file: $out"; else pass "WB a library file does not list the documented-commands suite"; fi
+git -C "$FX" rm -q scripts/testing/test-documented-commands.sh SKILL.md .claude/skills/s/SKILL.md
+git -C "$FX" commit -q -m "chore: drop the documented-commands fixture"
 git -C "$FX" mv scripts/hooks/brand-new-guard.sh scripts/hooks/renamed-guard.sh
 git -C "$FX" commit -q -m "chore: rename hook"
 range="$(git -C "$FX" rev-parse HEAD~1)..$(git -C "$FX" rev-parse HEAD)"
@@ -1553,6 +1568,82 @@ printf '#!/usr/bin/env bash\necho "scripts/test-cx-a.sh: runs in PR CI (cap 60s)
 out="$(cx_check "$V_A" "$V_B" "$V_VM" "$V_JS" 'SUITE scripts/test-cx-c.sh = CI')"; rc=$?
 cp "$CX/sc.real" "$CX/scripts/handover/suite-coverage.sh"
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-c.sh (unknown' && ! grepq "$out" -F 'NOT ACCEPTED scripts/test-cx-a.sh'; then pass "T2d a path with no coverage line is refused as unknown"; else fail "T2d truncated coverage: rc=$rc out=$out"; fi
+
+CG="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$CG" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+mkdir -p "$CG/scripts/ci" "$CG/scripts/handover" "$CG/scripts/qa" "$CG/scripts/trustlisted" "$CG/scripts/model"
+awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-cg-vm.sh  # fixture: drives a VM"}' \
+    "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$CG/scripts/ci/run-shell-tests.sh"
+cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$CG/scripts/handover/suite-coverage.sh"
+printf '^scripts/trustlisted/\n' > "$CG/scripts/ci/ci-trust-paths.txt"
+printf '^scripts/corefile/\n' > "$CG/scripts/ci/ci-trust-paths-core.txt"
+printf '^scripts/pathfile/\n' > "$CG/scripts/ci/core-paths.txt"
+printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]}}]}\n' > "$CG/scripts/qa/model-registry.json"
+for s in plain local daily quarantine vm; do printf 'exit 0\n' > "$CG/scripts/test-cg-$s.sh"; done
+for s in local daily quarantine; do printf 'scripts/test-cg-%s.sh\t%s\tfixture\n' "$s" "$s"; done > "$CG/scripts/ci/suite-tiers.tsv"
+printf "test('x', () => {});\n" > "$CG/scripts/cg.test.ts"
+printf 'exit 0\n' > "$CG/scripts/trustlisted/a.sh"
+printf 'exit 0\n' > "$CG/scripts/model/covered.sh"
+git -C "$CG" add -A
+git -C "$CG" commit -q -m "chore: base"
+cg_base="$(git -C "$CG" rev-parse HEAD)"
+git -C "$CG" update-ref refs/remotes/origin/main "$cg_base"
+cg_change() {
+    local f
+    git -C "$CG" checkout -q -f "$cg_base" || return 1
+    for f in "$@"; do printf '# changed\n' >> "$CG/$f" || return 1; done
+    git -C "$CG" commit -q -a -m "fix: change"
+}
+cg_check() {
+    local r="$1" s
+    shift
+    for s in "$@"; do printf 'SUITE %s = CI\n' "$s"; done > "$CG/.git/cg-verdicts"
+    ( cd "$CG" && bash "$IS" --check "$r" --from-file "$CG/.git/cg-verdicts" --tests-github 2>&1 )
+}
+for s in plain local; do
+    cg_change "scripts/test-cg-$s.sh"
+    out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
+    case "$s" in plain) cg_row="WB a touched suite that GitHub runs is accepted" ;; *) cg_row="WB a touched suite of tier local is accepted" ;; esac
+    if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 1 impacted, 0 without a verdict, 1 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "$cg_row"; else fail "$cg_row: rc=$rc out=$out"; fi
+done
+out="$( cd "$CG" && bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" 2>&1 )"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-local.sh (the PR changed it'; then pass "WB the same without the option is refused as before"; else fail "WB without the option: rc=$rc out=$out"; fi
+for s in daily quarantine; do
+    cg_change "scripts/test-cg-$s.sh"
+    out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
+    if [ "$rc" -eq 1 ] && grepq "$out" -F "CI NOT ACCEPTED scripts/test-cg-$s.sh (tier $s"; then pass "WB a suite of tier $s is refused and named"; else fail "WB tier $s: rc=$rc out=$out"; fi
+done
+cg_change scripts/test-cg-daily.sh
+: > "$CG/scripts/ci/suite-tiers.tsv"
+git -C "$CG" commit -q -a -m "fix: the branch drops the tiers"
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-daily.sh)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-daily.sh (tier daily'; then pass "WB the branch drops a tier row: main's row counts"; else fail "WB tier of main: rc=$rc out=$out"; fi
+cg_change scripts/test-cg-vm.sh
+printf '#!/usr/bin/env bash\necho "scripts/test-cg-vm.sh: runs in PR CI (cap 60s)"\n' > "$CG/scripts/handover/suite-coverage.sh"
+git -C "$CG" commit -q -a -m "fix: the branch answers for itself"
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-vm.sh)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-vm.sh (not run in CI (SKIP_LIST)'; then pass "WB a suite GitHub skips is refused, by main's answer and not the branch's"; else fail "WB coverage of main: rc=$rc out=$out"; fi
+cg_change scripts/cg.test.ts
+out="$(cg_check "$cg_base..HEAD" scripts/cg.test.ts)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/cg.test.ts (CI has no runner for it'; then pass "WB a touched TypeScript suite with no runner at GitHub is refused"; else fail "WB no runner: rc=$rc out=$out"; fi
+for f in scripts/trustlisted/a.sh scripts/model/covered.sh; do
+    cg_change "$f" scripts/test-cg-plain.sh
+    out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$out" -F "$f"; then pass "WB the option with a listed file is refused ($f)"; else fail "WB listed file $f: rc=$rc out=$out"; fi
+done
+cg_change scripts/trustlisted/a.sh
+printf '# changed\n' >> "$CG/scripts/test-cg-plain.sh"
+git -C "$CG" commit -q -a -m "fix: change the suite"
+out="$(cg_check HEAD~1..HEAD scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'merge-base'; then pass "WB the option with a range that starts after main is refused"; else fail "WB short range: rc=$rc out=$out"; fi
+out="$( cd "$CG" && bash "$IS" --plan "$cg_base..HEAD" --tests-github 2>&1 )"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--tests-github requires --check'; then pass "WB the option outside --check is refused"; else fail "WB the option with --plan: rc=$rc out=$out"; fi
+rm -rf "$CG"
 
 plan_cx() { ( cd "$CX" && bash "$IS" --plan "$crange" 2>&1 ); }
 out="$(plan_cx)"; rc=$?
@@ -2194,6 +2285,10 @@ cp "$IS" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLX/scripts/cr/"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FLX/scripts/handover/"
 awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-fl-vm.sh"}' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$FLX/scripts/ci/run-shell-tests.sh"
 printf '^fixture-trust/' > "$FLX/scripts/ci/ci-trust-paths.txt"
+printf '^fixture-core/\n' > "$FLX/scripts/ci/ci-trust-paths-core.txt"
+printf '^fixture-path/\n' > "$FLX/scripts/ci/core-paths.txt"
+mkdir -p "$FLX/scripts/qa"
+printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"fixture-model/a.sh"}]}}]}\n' > "$FLX/scripts/qa/model-registry.json"
 printf 'scripts/test-fl-invariant.sh\t^scripts/lib/fl-lib\\.sh$\n' > "$FLX/scripts/ci/tree-invariant-suites.txt"
 printf 'before\n' > "$FLX/scripts/lib/fl-lib.sh"
 for s in fast slow missing vm quarantine changed; do printf 'bash scripts/lib/fl-lib.sh\n' > "$FLX/scripts/test-fl-$s.sh"; done
@@ -2222,6 +2317,12 @@ fl_expect 'FL1e quarantine suite' '^CI scripts/test-fl-quarantine\.sh$'
 fl_expect 'FL1f changed suite' '^LOCAL scripts/test-fl-changed\.sh \(changed:'
 fl_expect 'FL1h tree invariant' '^LOCAL-FAST scripts/test-fl-invariant\.sh '
 fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 2 local, 5 to CI, 2 fast-local$'
+for s in fast slow missing invariant changed; do printf 'SUITE scripts/test-fl-%s.sh = CI\n' "$s"; done > "$FLX/.git/wb-verdicts"
+printf 'SUITE scripts/test-fl-%s.sh = PASS\n' vm quarantine >> "$FLX/.git/wb-verdicts"
+out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLX/.git/wb-verdicts" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-fl-fast.sh (fast-local: missing'; then pass 'WB control: a fast suite with no run here is refused without the option'; else fail "WB fast control rc=$rc out=$out"; fi
+out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLX/.git/wb-verdicts" --tests-github 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F '7 impacted, 0 without a verdict, 5 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass 'WB a fast suite with no run here is accepted with the option'; else fail "WB fast suite rc=$rc out=$out"; fi
 fl_bound=$(. "$REPO_ROOT/scripts/lib/timeout-bin.sh" && [ -n "${_TIMEOUT_BIN:-}" ] && printf '%s\n' "$_TIMEOUT_BIN") || exit 1
 mkdir -p "$FLX/.git/timeoutbin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$FLX/.git/timeoutbin/timeout"
@@ -2959,6 +3060,72 @@ flr_run
 if [ "$rc" -eq 2 ] && [ ! -e "$FLH/target-dir" ]; then pass 'FL3p directory symlink refused'; else fail "FL3p directory symlink rc=$rc"; fi
 rm "$FLR/.git/fast-local"
 mv "$FLR/.git/fast-local-old" "$FLR/.git/fast-local"
+flr_finished() {
+    local run file far
+    rm -rf "$FLH/finished"
+    run=$(sed -n 's/^run_id[[:space:]]*//p' "$flr_rec") && [ -n "$run" ] && far="$FLH/himmel_tmp/fast-local/${flr_head:0:12}/$run" && mv "$FLR/.git/fast-local/$flr_head.d/$run" "$FLH/finished" && mv "$flr_rec" "$FLH/finished/record" || return 1
+    find "$FLH/finished" -type f | while IFS= read -r file; do
+        sed -e "s#$far/base#/there/base#g" -e "s#$far/tmp#/there/tmp#g" -e "s#$FLR#/there/tree#g" -e "s#$FLH#/there/home#g" "$file" > "$FLH/far-file" && mv "$FLH/far-file" "$file"
+    done
+    printf 'top\t/there/tree\nbase\t/there/base\ntmp\t/there/tmp\nhome\t/there/home\n' > "$FLH/finished/roots"
+}
+flr_from_run() {
+    : > "$flr_runs.suites"
+    : > "$flr_runs"
+    rm -f "$flr_runs.mutex"
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$FLH/ledger" FL_FIXTURE_SCENARIO="$flr_scenario" FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex" --from-run "$FLH/finished" "$@" 2>&1)
+    rc=$?
+    record=""
+    [ ! -f "$flr_rec" ] || record=$(cat "$flr_rec")
+}
+flr_nothing_ran() { [ ! -s "$flr_runs.suites" ] && [ ! -s "$flr_runs" ] && [ ! -e "$flr_runs.mutex" ]; }
+flr_result() {
+    awk -F '\t' '$1=="run_id" {run="/" $2 "/"}
+        /^scripts\// {at=index($3,run); if (run!="" && at) $3=substr($3,1,at) "<run>" substr($3,at+length(run)-1); print $1,$2,$3}
+        /^(status|reason|P[123]_status|P[123]_runner_rc)\t/ {print $1,$2}' "$flr_rec"
+}
+flr_invalid() {
+    local out rc
+    grepq "$record" -E '^status[[:space:]]+invalid$' || return 1
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source anchor 2>&1); rc=$?
+    [ "$rc" -eq 1 ] && grepq "$out" '^verdict invalid'
+}
+for scenario in clean reds compare budget flake cap capkill; do
+    flr_case "$scenario"; flr_run
+    here_rc=$rc here=$(flr_result)
+    flr_finished || fail "FL9 $scenario: the finished run could not be taken"
+    flr_from_run
+    if [ "$rc" = "$here_rc" ] && [ -n "$here" ] && [ "$(flr_result)" = "$here" ]; then pass "FL9 $scenario: a finished run gives the result of a run here"; else fail "FL9 $scenario: rc=$rc want=$here_rc result=$(flr_result) want=$here out=$out"; fi
+    if flr_nothing_ran; then pass "FL9 $scenario: nothing starts here"; else fail "FL9 $scenario: something started here: $(cat "$flr_runs.suites")"; fi
+done
+flr_case reds; flr_run
+flr_finished || fail 'FL9 the finished run could not be taken'
+flr_from_run --into "$FLH/trial-records"
+if [ "$rc" -eq 1 ] && [ ! -e "$flr_rec" ] && [ -f "$FLH/trial-records/$flr_head.tsv" ]; then pass 'FL9 --into keeps the record out of the repository'; else fail "FL9 --into: rc=$rc out=$out"; fi
+flr_from_run
+flr_from_run
+if [ "$rc" -eq 1 ] && flr_nothing_ran; then pass 'FL9 a red record stays red'; else fail "FL9 a red record: rc=$rc out=$out"; fi
+flr_other=0123456789abcdef0123456789abcdef01234567
+for edit in record:status:invalid record:status: P1/header:P1_canary_exit:x "record:tree:$flr_other" record:tree: record:tree:- "record:mb:$flr_other" record:mb: record:mb:-; do
+    flr_case clean; flr_run
+    flr_finished || fail 'FL9 the finished run could not be taken'
+    file=${edit%%:*} edit=${edit#*:}
+    awk -F '\t' -v OFS='\t' -v key="${edit%%:*}" -v value="${edit#*:}" '$1==key && value=="-" {next} $1==key {$2=value} {print}' "$FLH/finished/$file" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/$file"
+    flr_from_run
+    left=1
+    if [ "$file" = record ]; then [ -e "$flr_rec" ] || left=0; elif flr_invalid; then left=0; fi
+    if [ "$rc" -eq 2 ] && [ "$left" -eq 0 ] && flr_nothing_ran; then pass "FL9 refused: $file with $edit"; else fail "FL9 $file with $edit: rc=$rc out=$out record=$record"; fi
+done
+flr_case clean; flr_run
+flr_finished || fail 'FL9 the finished run could not be taken'
+sed '$d' "$FLH/finished/P1/list" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/P1/list"
+flr_from_run
+if [ "$rc" -eq 2 ] && flr_nothing_ran && grepq "$out" 'another list for P1'; then pass 'FL9 refused: another list of suites'; else fail "FL9 another list: rc=$rc out=$out"; fi
+for words in "--from-run finished --fast-local $flr_base..$flr_head" "--check $flr_base..$flr_head --from-run $FLH/finished" "--fast-local $flr_base..$flr_head --into $FLH/none" "--check $flr_base..$flr_head --record --into $FLH/none"; do
+    # shellcheck disable=SC2086
+    out=$(cd "$FLR" && env HOME="$FLH" bash "$FLI" $words 2>&1); rc=$?
+    if [ "$rc" -eq 2 ] && [ ! -e "$FLH/none" ]; then pass "FL9 refused: ${words%% *}"; else fail "FL9 $words: rc=$rc out=$out"; fi
+done
 flr_case real-home
 out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ -d "$FLH/.himmel/locks/fast-local.sem" ]; then pass 'FL3n mutex under real HOME'; else fail "FL3n real HOME mutex rc=$rc out=$out"; fi

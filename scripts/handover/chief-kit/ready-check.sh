@@ -180,7 +180,7 @@
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
 #      proves, a JS suite manifest (`js-suite-manifest-*`) whose producing job
 #      concluded success in that run; a nonzero `ran` line in any JS manifest is red.
-#      A suite the PR changed needs local proof, and with any impacted suite an
+#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust, core and model lists name no changed file, its `ran 0` line; with any impacted suite an
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
@@ -3952,9 +3952,17 @@ s17_carry() (
     # shellcheck disable=SC2016  # the child shell expands its own arguments
     "$_TIMEOUT_BIN" -k 5 "$((10#$budget))" bash -o pipefail -c 's17_carry_scan "$@"' ready-check-carry "$@" "$SHA" "$PR" < /dev/null
 )
+s17_github_fits() {
+    local d="$1" mb
+    [ "$TRUST_PATH" = no ] || return 1
+    # shellcheck source=../../lib/tests-github.sh
+    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
+    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
+    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" > "$d/gh.why" 2> "$d/gh.err"
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
+    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -4026,6 +4034,7 @@ s17_body() {
     done < "$d/ls"
 
     : > "$d/need"
+    : > "$d/touched"
     while IFS= read -r s; do
         if grep -Fxq -- "$s" "$d/ls"; then
             if grep -Fxq -- "$s" "$local_pass_file"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
@@ -4034,7 +4043,15 @@ s17_body() {
         elif grep -Fxq -- "$s" "$d/rs"; then
             n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
         elif grep -Fxq -- "$s" "$d/files"; then
-            reasons="$reasons, $s (the PR changed it: a CI line does not count, run it locally)"; bad=$((bad + 1))
+            if [ -z "$gh_fits" ]; then
+                if s17_github_fits "$d"; then gh_fits=yes; else gh_fits=no; fi
+            fi
+            if [ "$gh_fits" = yes ]; then
+                printf '%s\n' "$s" >> "$d/touched"
+                printf '%s\n' "$s" >> "$d/need"
+            else
+                reasons="$reasons, $s (the PR changed it: a CI line does not count, run it locally)"; bad=$((bad + 1))
+            fi
         else
             printf '%s\n' "$s" >> "$d/need"
         fi
@@ -4129,7 +4146,7 @@ s17_body() {
                 why="CI ran it and it failed"
             elif grep -Fxq -- "$s" "$d/ran0"; then
                 n_ci=$((n_ci + 1)); continue
-            elif grep -Fxq -- "$s" "$d/skip"; then
+            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/touched"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             elif grep -Fxq -- "$s" "$d/jsred"; then
                 why="CI ran it and it failed"
@@ -4137,6 +4154,8 @@ s17_body() {
                 n_ci=$((n_ci + 1)); js_names="$js_names, $s"; continue
             elif job=$(awk -F '\t' -v p="$s" '$1 == p { print $2; exit }' "$d/jsbad") && [ -n "$job" ]; then
                 why="CI job $job did not succeed"
+            elif grep -Fxq -- "$s" "$d/touched"; then
+                why="the PR changed it and run $run_id has no ran-0 row for it"
             elif grep -Fxq -- "$s" "$d/jsskip"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             else

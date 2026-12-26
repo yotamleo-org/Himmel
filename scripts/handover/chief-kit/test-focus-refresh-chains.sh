@@ -394,7 +394,8 @@ check "a gh health row is still published over a good file" "$(grep -c '^HEALTH 
 
 cat >"$tmp/bin/drift-bound" <<'EOS'
 #!/usr/bin/env bash
-tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$DRIFT_BOUND_OUT"
+if [ -r "/proc/$PPID/cmdline" ]; then tr '\0' ' ' < "/proc/$PPID/cmdline"; else ps -ww -o args= -p "$PPID"; fi |
+    awk '{print $4}' > "$DRIFT_BOUND_OUT"
 echo "sdrift=0"
 EOS
 chmod +x "$tmp/bin/drift-bound"
@@ -535,7 +536,23 @@ case "${WGH_MODE:-}:${GH_TOKEN:+read}" in
 esac
 echo '[]'
 EOS
+if [ "$(uname -s)" = Darwin ]; then
+    mkdir -p "$HOME/Library/Keychains"; : >"$HOME/Library/Keychains/login.keychain-db"
+    cat >"$WB/bin/security" <<'EOS'
+#!/usr/bin/env bash
+verb="${1:-}"; shift
+case "$verb" in
+    show-keychain-info) [ "$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked)" != "b true" ] || exit 36 ;;
+    find-generic-password)
+        while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift ;; -a) key="$2"; shift ;; esac; shift; done
+        case "$svc" in himmel:project:*) exec secret-tool lookup service himmel key "$key" project "${svc#himmel:project:}" ;; esac
+        exec secret-tool lookup service himmel key "$key" scope user ;;
+    *) exit 1 ;;
+esac
+EOS
+fi
 chmod +x "$WB"/bin/*
+[ "$(uname -s)" != Darwin ] || [ "$(PATH="$WB/bin:$PATH" command -v security)" = "$WB/bin/security" ] || { echo "FAIL the security stand-in does not resolve first"; exit 1; }
 wrun() {
     reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
     WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \

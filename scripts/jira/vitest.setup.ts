@@ -1,8 +1,16 @@
-import { afterAll, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeEach, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { recordLiveConfigDir } from './live/project-guard.js';
+
+if (!process.versions.bun) {
+  beforeEach(({ onTestFailed }) => {
+    onTestFailed(({ task }) => {
+      for (const e of task.result?.errors ?? []) writeSync(2, `\nFAILED NOW ${task.fullTestName}\n${e.stack ?? e.message}\n`);
+    });
+  });
+}
 
 const madeRoots: string[] = [];
 const mkRoot = (prefix: string): string => {
