@@ -1561,6 +1561,32 @@ case_stopped_early() {
     check "stopped-early: a file nothing can run" says none.test.mjs red 2
     check "stopped-early: control: the inner run printed its own line" grep -q '^OFFBOX-NODE ended .*/good.test.mjs$' "$OUT/logs/scripts_t_inner.test.mjs.log"
 }
+case_left_repository() {
+    local label left said
+    real_places
+    no_boat
+    program "$M1/tools/git" 'case "${GIT_INDEX_FILE:-}" in */measure/after) echo "$*" >>"'"$M1"'/measured" ;; esac
+exec '"$(command -v git)"' "$@"'
+    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
+    jobs_are ok
+    write "$T/test-ok.sh" 'git init -q left.log && rm -rf left.log'
+    ask google
+    check "left-repository: control: one that the test removes counts" says ok pass 0
+    check "left-repository: control: the checkout was measured" test -s "$M1/measured"
+    while IFS='|' read -r label left said; do
+        rm -f "$M1/measured"
+        write "$T/test-ok.sh" "$left"
+        ask google
+        check "left-repository: $label: the test is red" test "$rc $(cut -f 2,5 "$OUT/verdicts")" = "0 red	the checkout there was not the head's tree: $said"
+        check "left-repository: $label: the checkout is not measured" test ! -e "$M1/measured"
+        check "left-repository: $label: the machine is clean" clean_machine "$M1"
+    done <<'LEFT'
+a folder|git init -q left.log|a test left a repository there: left.log/.git
+a file|echo "gitdir: elsewhere" >scripts/lib/.git|a test left a repository there: scripts/lib/.git
+a look that fails|mkdir left.log && chmod 000 left.log|it can no longer be read
+a link for the checkout|mv ../himmel ../himmel.moved && ln -s himmel.moved ../himmel && git init -q left.log|it can no longer be read
+LEFT
+}
 case_guest_limit() {
     own_anchor
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
@@ -1818,7 +1844,7 @@ empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipp
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours nothing-leaves foreign-code deny-list real-account-setting"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
-tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
+tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-links stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"

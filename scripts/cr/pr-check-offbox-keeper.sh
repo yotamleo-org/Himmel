@@ -289,12 +289,14 @@ kill "$clock"
 wait "$clock" 2>/dev/null
 
 end_all
-after=$(tree_on_disk after) || after=none
+left="" after=none
+left=$(sudo -n test ! -L "$co" && sudo -n find "$co" -mindepth 2 -name .git -print -quit) || left="?"
+[ -n "$left" ] || after=$(tree_on_disk after) || after=none
 if [[ "$after" =~ ^[0-9a-f]{40}$ ]]; then
     measured_git after git diff --name-only --no-renames -z "$before" "$after" |
         jq -Rs 'split("\u0000") | map(select(. != "")) | .[:20]' >"$own/frame/changed" || die "cannot compare the checkout"
 else
-    echo '["the checkout can no longer be read"]' >"$own/frame/changed"
+    jq -cn --arg left "${left#"$co"/}" '[if $left == "" or $left == "?" then "it can no longer be read" else "a test left a repository there: " + $left end]' >"$own/frame/changed" || die "cannot name the change"
 fi
 
 pack() { gzip -c | base64 | tr -d '\n' >"$own/frame/data"; }
