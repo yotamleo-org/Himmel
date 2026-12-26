@@ -75,15 +75,16 @@ def pages(endpoint):
 
 LIST = """query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){
 pullRequests(states:OPEN,first:50,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor}
-nodes{number headRefOid headRefName headRepository{nameWithOwner}files(first:100){totalCount nodes{path changeType}}}}}}"""
+nodes{number headRefOid %s}}}}"""
+DETAILS = "headRefName headRepository{nameWithOwner}files(first:100){totalCount nodes{path changeType}}"
 ONE_NAME = {'ADDED', 'CHANGED', 'DELETED', 'MODIFIED'}
 
 
-def open_prs():
-    """Every open PR with its head and changed files, newest first; a list that is not whole raises."""
+def open_prs(fields):
+    """Every open PR with its head, newest first. An incomplete list raises."""
     owner, name = repo.split('/')
     data = json.loads(gh('api', 'graphql', '--paginate', '--slurp', '-f', 'owner=' + owner, '-f', 'name=' + name,
-                         '-f', 'query=' + LIST).stdout)
+                         '-f', 'query=' + LIST % fields).stdout)
     if not isinstance(data, list):
         raise ValueError('invalid list of open pull requests')
     prs, more = [], True
@@ -92,6 +93,8 @@ def open_prs():
             raise ValueError('the list of open pull requests has errors')
         listed = page['data']['repository']['pullRequests']
         more = listed['pageInfo']['hasNextPage']
+        if not isinstance(listed['nodes'], list):
+            raise ValueError('invalid pull request nodes')
         prs += listed['nodes']
     if more is not False:
         raise ValueError('the list of open pull requests is cut off')
@@ -199,10 +202,19 @@ try:
     if not changed:
         finish()
 
+    prs = open_prs(DETAILS)
+    if not prs:
+        finish()
+    current = {pr['number']: pr['headRefOid'] for pr in open_prs('') if isinstance(pr, dict)}
+    if current.keys() - {pr.get('number') for pr in prs if isinstance(pr, dict)}:
+        raise ValueError('open pull requests changed during file read; retry on a fresh snapshot')
+
     def peer_check(pr):
         number, peer, home = pr['number'], pr['headRefOid'], pr['headRepository']
         if not isinstance(number, int) or number <= 0 or not re.fullmatch(r'[0-9a-f]{40}', peer):
             raise ValueError('invalid PR number or head')
+        if current.get(number) != peer:
+            raise ValueError('head changed during list read; retry on a fresh snapshot')
         if home is None:
             print('chain-push-check: WARN PR %d has a deleted head repository; skipping' % number, file=sys.stderr)
             raise ValueError('head repository was deleted; overlap is unknown')
@@ -212,7 +224,7 @@ try:
         paths = listed_paths(pr)
         return (*compare(head, peer, changed, pr_paths(number, peer) if paths is None else paths), head, peer)
 
-    for pr in open_prs():
+    for pr in prs:
         settle(str(pr.get('number', '?')) if isinstance(pr, dict) else '?', lambda pr=pr: peer_check(pr))
     finish()
 except (OSError, ValueError, KeyError, TypeError, Timeout) as error:

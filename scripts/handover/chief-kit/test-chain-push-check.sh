@@ -61,9 +61,11 @@ class PushCheck(unittest.TestCase):
                              '    if "answer" in data: print(data["answer"][0]); sys.exit(data["answer"][1])\n'
                              '    if "nodes" not in data: sys.exit("fixture API failure: graphql")\n'
                              '    given = " ".join(args)\n'
+                             '    if "--slurp" not in args or "--paginate" not in args or not all(s in given for s in ("$endCursor:String", "after:$endCursor", "pageInfo{hasNextPage endCursor}")): sys.exit("missing pagination")\n'
                              '    if "owner=fixture" not in args or "name=repo" not in args or "states:OPEN" not in given: sys.exit("wrong list question")\n'
                              '    size = data["page-size"] or int(re.search(r"pullRequests\\([^)]*first:([0-9]+)", given)[1])\n'
                              '    nodes = data["nodes"]\n'
+                             '    if "files(" not in given: nodes = data.get("updated", nodes)\n'
                              '    parts = [nodes[i:i + size] for i in range(0, len(nodes), size)] or [[]]\n'
                              '    out = [{"data": {"repository": {"pullRequests": {"pageInfo": {"hasNextPage": i + 1 < len(parts), "endCursor": str(i)}, "nodes": part}}}} for i, part in enumerate(parts)]\n'
                              '    if "--paginate" not in args: out = out[:1]\n'
@@ -208,6 +210,16 @@ class PushCheck(unittest.TestCase):
         self.assertIn('SKIPPED 17 ', p.stdout)
         self.assertIn('head changed', p.stdout)
 
+    def test_early_page_push_during_pagination_is_not_clean(self):
+        self.responses([self.pr(17, self.disjoint, 'moving', filename='other'), self.pr(11, self.clean, 'clean')])
+        self.change(lambda data: data.update(updated=[{'number': 17, 'headRefOid': self.conflict},
+                                                    {'number': 11, 'headRefOid': self.clean}]))
+        p = self.check()
+        self.assertEqual(p.returncode, 3, p.stderr)
+        self.assertIn('SKIPPED 17 head changed', p.stdout)
+        self.assertIn('CHECKED 11 clean', p.stdout)
+        self.assertIn('PEERS checked=1 skipped=1 conflicting=0', p.stdout)
+
     def test_later_read_failure_does_not_hide_found_conflict(self):
         self.responses([self.pr(10, self.conflict, 'conflict'),
                         self.pr(18, self.clean, 'clean', filename='renamed', previous='shared file')])
@@ -279,6 +291,9 @@ class PushCheck(unittest.TestCase):
                    'cut off between pages': (json.dumps([page, cut]), 0), 'cut off inside a page': (json.dumps([page])[:-9], 0),
                    'errors beside the data': (json.dumps([dict(page, errors=[{'type': 'RATE_LIMITED'}])]), 0),
                    'no page': ('[]', 0), 'no list': ('{}', 0), 'no repository': ('[{"data":{"repository":null}}]', 0)}
+        for nodes in ({}, ''):
+            page['data']['repository']['pullRequests']['nodes'] = nodes
+            answers['bad nodes ' + repr(nodes)] = (json.dumps([page]), 0)
         for name, answer in answers.items():
             with self.subTest(name):
                 self.responses([])

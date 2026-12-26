@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# evidence: with 95 open pull requests the clash check before an opening asks GitHub at most five questions, and still names the clash in an edited file, in a renamed one and in a pull request of more than 100 files.
+# evidence: with 95 pull requests of up to 100 files and no renames or copies the clash check makes at most five requests. The fixture with one rename and one 101-file change takes at most ten and names all three clashes.
 # verify: fix
 # mutate: scripts/handover/chief-kit/chain-push-check.sh::prs += listed['nodes']
 # not-shown: GitHub itself and its limit (gh is a stand-in that answers the old and the new questions and counts one for each page); refused and cut-off lists, which test-chain-push-check.sh covers (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
 set -u
+unset PLAIN
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
@@ -85,10 +86,13 @@ echo "clashes named: $(sed -n 's/^CONFLICT \([0-9]*\) .*/\1/p' <<<"$out" | tr '\
 sed -n 's/^PEERS/pull requests:/p' <<<"$out"
 [ "$(sed -n 's/^CONFLICT \([0-9]*\) .*/\1/p' <<<"$out" | tr '\n' ' ')" = "150 140 130 " ] && [ "$rc" = 1 ] || no "a clash is missing"
 grep -qx 'PEERS checked=95 skipped=0 conflicting=3' <<<"$out" || no "not every pull request was checked"
+echo "questions including the rename and the 101-file change: $n (want at most 10)"
+[ "$n" -le 10 ] || no "the mixed list took $n questions"
 
 export PLAIN=1
 run
 echo "questions for 95 open pull requests of up to 100 files, none renamed: $n (want at most 5)"
-[ "$rc" = 1 ] || no "the clash is missing from the plain list"
+[ "$rc" = 1 ] && [ "$(sed -n 's/^CONFLICT \([0-9]*\) .*/\1/p' <<<"$out")" = 130 ] || no "expected only clash 130 in the plain list"
+grep -qx 'PEERS checked=95 skipped=0 conflicting=1' <<<"$out" || no "the plain peer count is wrong"
 [ "$n" -le 5 ] || no "the check asked $n questions"
 echo "EVIDENCE-CLAIM holds"
