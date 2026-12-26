@@ -1782,6 +1782,7 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         || fail "T85 extract d82892d2d9:scripts/setup.ps1" "git show failed"
     "$PY" -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(p,"wb").write(d)' "$V/scripts/upgrade.ps1" \
         || fail "T85 convert upgrade.ps1 to CRLF" "python failed"
+    printf '* text=auto\n' > "$V/.gitattributes"
     if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
         fail "T85 git fixture commit" "git setup failed"
     fi
@@ -1808,21 +1809,30 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         || fail "T85b extract test-upgrade.ps1" "git show failed"
     git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/vault-autosync.ps1" > "$V/scripts/vault-autosync.ps1" \
         || fail "T85b extract vault-autosync.ps1" "git show failed"
+    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-git.ps1" > "$V/scripts/test-vault-git.ps1" \
+        || fail "T85b extract test-vault-git.ps1" "git show failed"
     printf 'keep target\n' > "$V/keep-target.md"
     ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
     printf 'custom script\n' > "$V/scripts/custom.ps1"
     t85_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
-    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/upgrade.ps1 scripts/custom.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
+    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/test-vault-git.ps1 scripts/upgrade.ps1 scripts/custom.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
         fail "T85b git fixture setup" "git setup failed"
     fi
+    printf '\n# uncommitted edit\n' >> "$V/scripts/test-vault-git.ps1"
+    t85_dirty_sha="$(sha_of "$V/scripts/test-vault-git.ps1")"
+    out=$(run_upgrade --dry-run 2>&1)
+    case "$out" in *"scripts/test-vault-git.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b dry-run keeps a tracked script with an uncommitted edit" ;; *) fail "T85b dry-run keeps a tracked script with an uncommitted edit" "got: $out" ;; esac
     out=$(run_upgrade --yes 2>&1); rc=$?
     assert_eq "T85b mixed retired upgrade rc" "0" "$rc"
+    assert_eq "T85b a kept script does not block the version stamp" "1.0.0" "$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$V/.vault-template.json")"
+    assert_eq "T85b keeps the uncommitted edit byte-identical" "$t85_dirty_sha" "$(sha_of "$V/scripts/test-vault-git.ps1")"
     if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T85b removes tracked unmodified retired script"; else fail "T85b removes tracked unmodified retired script" "still present"; fi
-    if [ ! -e "$V/scripts/vault-autosync.ps1" ]; then pass "T85b removes untracked unmodified retired script"; else fail "T85b removes untracked unmodified retired script" "still present"; fi
+    if [ -f "$V/scripts/vault-autosync.ps1" ]; then pass "T85b keeps untracked retired script"; else fail "T85b keeps untracked retired script" "removed"; fi
+    case "$out" in *"scripts/vault-autosync.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names untracked retired script as kept" ;; *) fail "T85b names untracked retired script as kept" "got: $out" ;; esac
     assert_eq "T85b keeps modified retired script byte-identical" "$t85_edited_sha" "$(sha_of "$V/scripts/setup.ps1")"
-    case "$out" in *"REPORT"*"scripts/setup.ps1"*"local edits — kept"*) pass "T85b names modified retired script as kept" ;; *) fail "T85b names modified retired script as kept" "got: $out" ;; esac
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names modified retired script as kept" ;; *) fail "T85b names modified retired script as kept" "got: $out" ;; esac
     if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T85b keeps symlink retired script and target"; else fail "T85b keeps symlink retired script and target" "removed"; fi
-    case "$out" in *"REPORT"*"scripts/upgrade.ps1"*"not a regular file — kept"*) pass "T85b names symlink retired script as kept" ;; *) fail "T85b names symlink retired script as kept" "got: $out" ;; esac
+    case "$out" in *"scripts/upgrade.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names symlink retired script as kept" ;; *) fail "T85b names symlink retired script as kept" "got: $out" ;; esac
     assert_eq "T85b leaves non-retired custom ps1 untouched" "$t85_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
 
     T="$TMP/t85c-tmpl"; V="$TMP/t85c-vault"; EXT="$TMP/t85c-ext"; make_template "$T" "1.0.0"
@@ -1835,7 +1845,7 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
     assert_eq "T85c symlinked scripts dir upgrade rc" "0" "$rc"
     if [ -f "$EXT/setup.ps1" ]; then pass "T85c symlinked scripts dir keeps external file intact"; else fail "T85c symlinked scripts dir keeps external file intact" "deleted"; fi
     assert_eq "T85c external setup.ps1 byte-identical" "$t85c_ext_sha" "$(sha_of "$EXT/setup.ps1")"
-    case "$out" in *"REPORT"*"scripts/setup.ps1"*"not a regular file — kept"*) pass "T85c reports symlinked parent dir as kept" ;; *) fail "T85c reports symlinked parent dir as kept" "got: $out" ;; esac
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85c reports symlinked parent dir as kept" ;; *) fail "T85c reports symlinked parent dir as kept" "got: $out" ;; esac
 
     if [ "$(id -u)" -ne 0 ]; then
         T="$TMP/t85d-tmpl"; V="$TMP/t85d-vault"; make_template "$T" "1.0.0"
@@ -1847,7 +1857,9 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         chmod 644 "$V/scripts/setup.ps1"
         assert_eq "T85d unreadable retired script upgrade rc" "0" "$rc"
         if [ -f "$V/scripts/setup.ps1" ]; then pass "T85d keeps unreadable retired script"; else fail "T85d keeps unreadable retired script" "deleted"; fi
-        case "$out" in *"REPORT"*"scripts/setup.ps1"*"unreadable — kept"*) pass "T85d reports unreadable retired script distinctly" ;; *) fail "T85d reports unreadable retired script distinctly" "got: $out" ;; esac
+        case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85d names unreadable retired script as kept" ;; *) fail "T85d names unreadable retired script as kept" "got: $out" ;; esac
+    else
+        echo "SKIP T85d — running as root"
     fi
 
     T="$TMP/t85e-tmpl"; V="$TMP/t85e-vault"; make_template "$T" "1.0.0"
@@ -1861,10 +1873,10 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         fail "T85e corrupt git index write" "write failed"
     fi
     out=$(run_upgrade --yes 2>&1); rc=$?
-    if [ "$rc" -ne 0 ] && [ -f "$V/scripts/setup.ps1" ] && [[ "$out" == *"could not read git index for retired file scripts/setup.ps1"* ]]; then
-        pass "T85e corrupt git index refuses untracked fallback and keeps script"
+    if [ "$rc" -eq 0 ] && [ -f "$V/scripts/setup.ps1" ] && [[ "$out" == *"kept: retired Windows script scripts/setup.ps1"* ]]; then
+        pass "T85e corrupt git index keeps the script, names it and finishes"
     else
-        fail "T85e corrupt git index refuses untracked fallback and keeps script" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
+        fail "T85e corrupt git index keeps the script, names it and finishes" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
     fi
 elif [ "$(git -C "$T85_REPO" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
     echo "SKIP T85 — shallow checkout lacks historical commit cf569dc176"

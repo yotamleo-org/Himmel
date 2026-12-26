@@ -934,28 +934,18 @@ process() {
         done < <(find "$GH_SYNC_SRC" -type f 2>/dev/null)
     fi
 
+    local retired_row retired_dry=-n
+    [ "$execute" = 1 ] && retired_dry=""
     for rel in "${RETIRED_PS1_FILES[@]}"; do
         dst="$VAULT_DIR/$rel"
-        if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
-            continue
-        fi
-        if retired_has_symlink_component "$rel" || [ -L "$dst" ] || [ ! -f "$dst" ]; then
-            plan_row REPORT "$rel" " (retired Windows script is not a regular file — kept)"
-            n_report=$((n_report+1))
+        [ -e "$dst" ] || [ -L "$dst" ] || continue
+        retired_row=REPORT
+        retired_ps1_shipped "$rel" && git -C "$VAULT_DIR" rm -q ${retired_dry:+"$retired_dry"} -- "$rel" >/dev/null 2>&1 && retired_row=REMOVE
+        if [ "$retired_row" = REMOVE ]; then
+            plan_row REMOVE "$rel" " (retired Windows script)"; n_remove=$((n_remove+1))
         else
-            retired_rc=0
-            retired_matches_shipped "$rel" "$dst" || retired_rc=$?
-            if [ "$retired_rc" -eq 0 ]; then
-                plan_row REMOVE "$rel" " (retired Windows script)"
-                n_remove=$((n_remove+1))
-                [ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
-            elif [ "$retired_rc" -eq 2 ]; then
-                plan_row REPORT "$rel" " (retired Windows script is unreadable — kept)"
-                n_report=$((n_report+1))
-            else
-                plan_row REPORT "$rel" " (retired Windows script has local edits — kept)"
-                n_report=$((n_report+1))
-            fi
+            plan_row REPORT "$rel" " (retired Windows script, edited or not tracked by git — kept; delete it yourself if you do not use it)"; n_report=$((n_report+1))
+            [ "$execute" = 1 ] && echo "  kept: retired Windows script $rel" >&2
         fi
     done
 
@@ -979,268 +969,27 @@ RETIRED_PS1_FILES=(
     "scripts/lib/Salus-Overlay.ps1"
 )
 
-retired_has_symlink_component() {
-    local rel="$1" cur="$VAULT_DIR" part rest="$1"
-    while [ -n "$rest" ]; do
-        case "$rest" in
-            */*) part="${rest%%/*}"; rest="${rest#*/}" ;;
-            *)   part="$rest"; rest="" ;;
-        esac
-        cur="$cur/$part"
-        [ -L "$cur" ] && return 0
-    done
-    return 1
-}
+RETIRED_PS1_BLOBS="
+26d03d257c543a701aa1703a5c4d70e2c1f88d69 9bcfea52b4d522dbd234a0f98e5e5b95e11bf3af d80babba114480ccb1c856fa6d16b909b6268ad2 f0168674dc7312bc371255c99d17f9c8d0729e7a
+3dbad8296f74e155bb9f3fbec8b6ac1a24c0b383 5290f4b5d5f4c8b1fbe7db4f6db77589f50adc9b 52b0ad31bc6175d9c2a343736f7cb68587dbfb65 66fd5189b665135e90ea99fed2ae421a994d3071
+75f6ee06e1cf62d4485a0cf226395baa32426830 76dfad9cae94e68d047405b28ac09a49e856ad5e 7a7fac30b3aab12022b33c9437387e643cd309e6 b176ac0ac15de5fc841356540dda87e4cf5f3dba
+b19658828f418c04f8656b5a0729b3bc9f21310c f1d062dee87208e36071cae8d377492ac2a379c1 fd969b085ad4cd5fa3b4f20677527feca05507da
+33baa48b6be05f0ede413b72c821aa5da2a70aaf 52a76f9628c7146bb6125462d06d7ccf23a56006 5ffd22d72f1e7116d6f68412fe4edb20b8dfffa4 e212c36da04e5d54708ac251648277c376ac6170
+19000513131acf6c050f01e35bde49518927a97a 641321c3fff2d65d6fbf8994034d1216092d6c3a 9c63f06c06342871ab9f3370c2e188ffa5b28e89 afecb711349ef177e7934a3502ac8c3a9f6603d3
+f0696869384f15321191fa8d1db894b3c85767c0 fb740cb467f012968c494fcc28f96f2c669fc21d
+612f1a773cb4b4ebe33bbec1703da0d25af6a376 6f114bb05bb661f9351a1e2f7d49a437add6175e 769833b25d4a1737758f14d0bd1effd1d103290f 7a779e0b81587d5c470dd83af27a733d8d87acbf
+92606fdd3fff3e0bf049801456d990294ad40761 c5eba1ab7240318635af74381b82d2f0d253d6ad
+4f263c289431b9153afd1e406e8ad34e00e85dc8 98b31b2a3d28f31b00eeca1828862ba12b3d8e43
+0fbb7fefd5a55a9305948de587144e37d782ba47 6e69cb5f1e1c40635ab2bd55f323453580fdb801 bb301e3c42d9bace0bf3cec2292ae64fefe2fd9d ef48e074fddfb4fa781a01f0b98cca1d301d5544
+67d95e2bbdcf4c2334b1df0bdbe87e9e19346d2c 86814162834f32a1e368d14dc9ea90a609cb8d4c 8866f09dbabe94c3ea1862bf71981492ffc7f677 89e7bcab310c0db555cd7c6b4b8e32c49f65f13b
+d1db8a3be03d46f94963d69562333305a896d8c4 debf0c487950fbaa5d575ee463ae3dad42ad6a24
+"
 
-retired_ps1_python() {
-    local mode="$1" rel="$2" target="$3"
-    "$PYTHON" - "$mode" "$VAULT_DIR" "$rel" "$target" <<'PY'
-import errno, hashlib, os, secrets, stat, sys
-
-mode, vault_dir, rel, target = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-SHIPPED = {
-    "scripts/Test-SalusOverlay.ps1": {
-        "5e2b74118ed8f170c9ea5668b0a3c974f3c29be8b755bcf505b9828c9a80490d",
-        "58ee07a05fc5c35d19eb410e68649e3e5eef0aaa42b341c453c0e28c01550e40",
-        "763aff02e11ac77d9cf666f6f37b47ac00c59da043de2490b94c8b3e8e6a053c",
-        "afe08c62a8cb99652ca82f73dbe61997d1f85f74a19c576d2c646596dfd497c5",
-        "7c7381b9c572b2630618906bf42e0911ddacc5a35b3a051dbcd5021d17a8e7f1",
-    },
-    "scripts/lib/Salus-Overlay.ps1": {
-        "7ab6a4d7148e6f25129dd7c42ab55394ed48d797595624c8704dd2dc01e37779",
-        "a2170b35b2074e1454c8b5b212779434ccb3088769d200ca48f3dd9baf99c57a",
-        "8bdc9997316278163b9095ca45031de089c4ebf9154d7becc54f3860ef59f635",
-        "1de8928a3bcb377e9b285e8a7cd39a5f44f8fa4520ee46c2bd001f62d1db14f5",
-    },
-    "scripts/setup.ps1": {
-        "250c7d6f2156503d2b7832b7673a94a64c325364c04ae0eeb84835f9046190eb",
-        "0395b92d3e031f8ecfd57ef01b4c0ac9582404b2d329cef8c4e23710cd63fa8f",
-        "b5878450697aa2b737897a16b111b5c3a96a4e5ddf69957261defa30142e563e",
-        "7c459224d1fa6a6d23277e82ca1de9959c70dd555be18dd1231fa4012966e69c",
-        "0e09f509c2bb2d1ce78a9efe9ded106decc1ab6522fbec99dd63cf199ae2e706",
-        "3c86ab59b9100440748c0e14b30ab407718cbb47153410891bfd8ca7e196da59",
-        "82d5f4244b687ee2b56410e72281979a286327d9ade93190225dde0f1e8bb814",
-        "43bf421faf4a451e0fe2db5b5e30c317d1e7cdd2fba6efb66e50e7a4b5d3a87d",
-        "58f2bb0f2ae42ba575ee4731ffe836fca5b94510eb286567a77538d91c76fd6e",
-        "2970f9084918106fcc158215ec55aab39e5f12358bd78d4ec3e7c58b2b1f6fec",
-        "ffd46941ffe75c2ab580482bbe805be0d981ef863bf8eb624c932b3c70205b4a",
-    },
-    "scripts/test-upgrade.ps1": {
-        "3730268b6781631c5ebdf10f786e7a7241b9e7c0868c0a134d12bcf8f57656d3",
-        "537e2e278f2f1377a40a5e8b9f8592a0d52692533b8e9da5c4aea3423cb326c5",
-        "0deb3831f0d67288221f9efa3b26347f90dd6a581e12a3fe4ac42dbae9acaef5",
-        "1936762346e298248466f19282a77f23006b10f6ba9fb2d31ed3db2410abd4de",
-        "8fe2e6faf62fb9965ef1e409a2fccbf6b625c02d0ba4829d28d9c4ca06f9cbc0",
-        "60475cab9453d3eca58ecf8748c5bd3c0f6eba3b23aa44a1c04a0178ec3801ec",
-    },
-    "scripts/test-vault-git.ps1": {
-        "65ccab476b3b748736ee832db02d8e326bd024b7eac7cb95952ba549a2693b3a",
-        "b58e136a5f38555c70176a9e4729b2f33baae3b162e3b869fd70084d16965da7",
-        "830de10930ccde3bb6ef69b539a6b18af010a3611bb88b1623b77fa850601de0",
-        "20d6a3e6cea3e2b79c0a4f1b5eaf3b24e09f6322badb83baea4c8ab9a76a1720",
-        "fd22e9eeaeaeecf37fe986742ae9eeb1d18a7e3dc10e033fd46aadc196d697b0",
-        "01c4a93979ae0f8013c4510fc44253e36aca24690128e55c1653d2e9a906f9bf",
-    },
-    "scripts/test-vault-sweeper.ps1": {
-        "9e6d7f16130b786e2d4c9dab69325d2337950da07094cf03e29f84d8a0077a85",
-        "f507ecf2df9e13f43f9c3ed8f9afb4654f902132b46fbf463c2d0c00b29cb666",
-    },
-    "scripts/upgrade.ps1": {
-        "56a994f463a18ec97e6cc85d98ec12fec6fd061fba47ae0dc5bf2890bc583f23",
-        "4d0cd06ed2131a5477f91ccf0858d0a6677e647896b2f1f4f1a6c89cf9c0a539",
-        "3a74dec32d42c5ceaa73b2b26cc82de1e064261c882461aede333014aacc80a4",
-        "49fd6c3141273a97b53dbe261155dff92b917a94027c0db67c8b4defdd6925e7",
-    },
-    "scripts/vault-autosync.ps1": {
-        "5e2a14e042f759c269773b0cf9107ecfff8a947294e66ba34a66a583c82e4bd0",
-        "1378b7c7be9c89623e807b1699e08a485cde055511f1b939d82c7bc576b10cf5",
-        "22506ad59270d0bc82c517737ab821d055a811a9a5f9f2e76f69b086c54c24f1",
-        "ab4245c19dec952e5c8af35d5dfd5775297349c33d20230ec95e67875b423949",
-        "5f864da794f901249584cc2f9f67c320a8ac02c9fd842adee18c0b89d35702dc",
-        "f753e23b7b002b9a8a0c2fc956b04be9fbbe4a8c865c5736a01c9ee2bb13bba0",
-    },
-}
-allowed = SHIPPED.get(rel)
-if not allowed:
-    sys.exit(1)
-
-def matches_bytes(raw):
-    h_raw = hashlib.sha256(raw).hexdigest()
-    h_lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
-    return h_raw in allowed or h_lf in allowed
-
-o_dir = getattr(os, "O_DIRECTORY", 0)
-o_nofol = getattr(os, "O_NOFOLLOW", 0)
-
-def open_parent_fd(vdir, dparts):
-    fd = os.open(vdir, os.O_RDONLY | o_dir)
-    try:
-        for dp in dparts:
-            nxt = os.open(dp, os.O_RDONLY | o_dir | o_nofol, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
-        return fd
-    except OSError:
-        os.close(fd)
-        raise
-
-parts = [p for p in rel.split("/") if p]
-if not parts:
-    sys.exit(1)
-dir_parts, leaf = parts[:-1], parts[-1]
-
-if mode == "check":
-    pfd = -1
-    fd = -1
-    try:
-        if o_dir and o_nofol and os.open in os.supports_dir_fd:
-            pfd = open_parent_fd(vault_dir, dir_parts)
-            fd = os.open(leaf, os.O_RDONLY | o_nofol, dir_fd=pfd)
-        else:
-            fd = os.open(target, os.O_RDONLY | o_nofol)
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            sys.exit(1)
-        with os.fdopen(fd, "rb") as fh:
-            fd = -1
-            raw = fh.read()
-    except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            sys.exit(1)
-        sys.exit(2)
-    finally:
-        if fd >= 0:
-            os.close(fd)
-        if pfd >= 0:
-            os.close(pfd)
-    sys.exit(0 if matches_bytes(raw) else 1)
-
-if mode == "remove-untracked":
-    if not (o_dir and o_nofol and os.rename in os.supports_dir_fd and os.link in os.supports_dir_fd):
-        sys.stderr.write(f"  WARN: platform lacks dir_fd/O_NOFOLLOW for safe removal of {rel} (left as-is)\n")
-        sys.exit(1)
-    cur_fd = -1
-    stage_fd = -1
-    stage_name = ""
-    try:
-        cur_fd = open_parent_fd(vault_dir, dir_parts)
-        st = os.lstat(leaf, dir_fd=cur_fd)
-        if not stat.S_ISREG(st.st_mode):
-            sys.stderr.write(f"  WARN: retired file {rel} is not a regular in-vault file (left as-is)\n")
-            sys.exit(1)
-        for _ in range(32):
-            cand = f".retired-stage-{secrets.token_hex(8)}"
-            try:
-                os.mkdir(cand, 0o700, dir_fd=cur_fd)
-                stage_name = cand
-                break
-            except FileExistsError:
-                continue
-        if not stage_name:
-            sys.stderr.write(f"  WARN: could not create staging folder for {rel} (left as-is)\n")
-            sys.exit(1)
-        stage_fd = os.open(stage_name, os.O_RDONLY | o_dir | o_nofol, dir_fd=cur_fd)
-        try:
-            os.rename(leaf, leaf, src_dir_fd=cur_fd, dst_dir_fd=stage_fd)
-        except OSError:
-            os.close(stage_fd); stage_fd = -1
-            try:
-                os.rmdir(stage_name, dir_fd=cur_fd)
-            except OSError:
-                pass
-            sys.stderr.write(f"  WARN: could not stage untracked retired file {rel} for removal (left as-is)\n")
-            sys.exit(1)
-        raw = None
-        is_reg = False
-        try:
-            ffd = os.open(leaf, os.O_RDONLY | o_nofol, dir_fd=stage_fd)
-            try:
-                fst = os.fstat(ffd)
-                is_reg = stat.S_ISREG(fst.st_mode)
-                if is_reg:
-                    with os.fdopen(ffd, "rb") as fh:
-                        ffd = -1
-                        raw = fh.read()
-            finally:
-                if ffd >= 0:
-                    os.close(ffd)
-        except OSError:
-            is_reg = False
-        if is_reg and raw is not None and matches_bytes(raw):
-            os.unlink(leaf, dir_fd=stage_fd)
-            os.close(stage_fd); stage_fd = -1
-            os.rmdir(stage_name, dir_fd=cur_fd)
-            sys.exit(0)
-        try:
-            lkw = {"src_dir_fd": stage_fd, "dst_dir_fd": cur_fd}
-            if os.link in os.supports_follow_symlinks:
-                lkw["follow_symlinks"] = False
-            os.link(leaf, leaf, **lkw)
-            os.unlink(leaf, dir_fd=stage_fd)
-            os.close(stage_fd); stage_fd = -1
-            os.rmdir(stage_name, dir_fd=cur_fd)
-            sys.stderr.write(f"  WARN: retired file {rel} changed before removal (restored as-is)\n")
-        except OSError as exc:
-            kept_rel = "/".join(dir_parts + [stage_name, leaf])
-            if exc.errno == errno.EEXIST:
-                sys.stderr.write(f"  WARN: retired file {rel} changed while a newer file appeared (preserved at {kept_rel})\n")
-            else:
-                sys.stderr.write(f"  WARN: retired file {rel} changed before removal (preserved at {kept_rel})\n")
-        sys.exit(1)
-    except OSError:
-        sys.stderr.write(f"  WARN: retired file {rel} could not be safely removed (left as-is)\n")
-        sys.exit(1)
-    finally:
-        if stage_fd >= 0:
-            os.close(stage_fd)
-        if cur_fd >= 0:
-            os.close(cur_fd)
-sys.exit(1)
-PY
-}
-
-retired_matches_shipped() {
-    retired_ps1_python check "$1" "$2"
-}
-
-remove_retired_file() {
-    local rel="$1" dst="$2"
-    if retired_has_symlink_component "$rel" || [ -L "$dst" ] || [ ! -f "$dst" ]; then
-        echo "  WARN: retired file $rel is not a regular in-vault file (left as-is)" >&2
-        return 1
-    fi
-    local git_out="" git_rc=0
-    git_out="$(git -C "$VAULT_DIR" rev-parse --is-inside-work-tree 2>&1)" || git_rc=$?
-    if [ "$git_rc" -eq 0 ] && [ "$git_out" = "true" ]; then
-        local ls_out ls_rc=0
-        ls_out="$(git -C "$VAULT_DIR" ls-files -- "$rel" 2>/dev/null)" || ls_rc=$?
-        if [ "$ls_rc" -ne 0 ]; then
-            echo "  WARN: could not read git index for retired file $rel (left as-is)" >&2
-            return 1
-        fi
-        if [ -n "$ls_out" ]; then
-            if ! retired_matches_shipped "$rel" "$dst"; then
-                echo "  WARN: retired file $rel changed before removal (left as-is)" >&2
-                return 1
-            fi
-            if git -C "$VAULT_DIR" rm -q -- "$rel" 2>/dev/null; then
-                return 0
-            fi
-            echo "  WARN: could not remove tracked retired file $rel (left as-is)" >&2
-            return 1
-        fi
-    elif [ "$git_rc" -eq 128 ] && [ ! -e "$VAULT_DIR/.git" ] && [ ! -L "$VAULT_DIR/.git" ]; then
-        case "$git_out" in
-            *"not a git repository"*) ;;
-            *)
-                echo "  WARN: could not verify git repository state for retired file $rel (left as-is)" >&2
-                return 1 ;;
-        esac
-    else
-        echo "  WARN: could not verify git repository state for retired file $rel (left as-is)" >&2
-        return 1
-    fi
-    retired_ps1_python remove-untracked "$rel" "$dst"
+retired_ps1_shipped() {
+    local rel="$1" p blob
+    for p in scripts scripts/lib "$rel"; do [ ! -L "$VAULT_DIR/$p" ] || return 1; done
+    blob="$(git -C "$VAULT_DIR" rev-parse -q --verify ":./$rel" 2>/dev/null)" && [ -n "$blob" ] || return 1
+    grep -qwF -- "$blob" <<< "$RETIRED_PS1_BLOBS"
 }
 
 process 0

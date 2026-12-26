@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: Luna vault upgrade removes an unmodified retired Windows .ps1 script whose checksum matches a shipped template version, keeps and names a modified one, and docs/luna/end-session-wiki.md marks the vault MCP search as optional.
-# not-shown: a live user vault upgrade, all 44 historical revisions at once (exercised via two shipped blobs from git history), and bash 3.2
-# mutate: templates/luna-second-brain/scripts/upgrade.sh::[ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
+# evidence: Luna vault upgrade removes a retired Windows .ps1 script that git tracks and that is unchanged from a version the template shipped, keeps and names an edited one, and docs/luna/end-session-wiki.md marks the vault MCP search as optional.
+# not-shown: a live user vault upgrade, all 43 shipped versions at once (two are exercised, taken from git history), an untracked or linked copy, and bash 3.2
+# mutate: templates/luna-second-brain/scripts/upgrade.sh::retired_ps1_shipped "$rel" && git -C "$VAULT_DIR" rm -q
 set -u
 
 upgrade="$PWD/templates/luna-second-brain/scripts/upgrade.sh"
@@ -47,7 +47,7 @@ check unmodified-untracked "0|" "$ls_rc|$ls_out"
 after_rc=0; after_sha="$(sha256sum "$v/scripts/setup.ps1")" || after_rc=$?
 after_sha="${after_sha%% *}"
 check modified-kept "0|$edited_sha" "$after_rc|$after_sha"
-check modified-named yes "$(grep -q 'scripts/setup.ps1.*local edits' "$w/out" && echo yes || echo no)"
+check modified-named yes "$(grep -q 'scripts/setup.ps1 .*kept' "$w/out" && echo yes || echo no)"
 
 echo "== 2. Luna guide marks obsidian-vault MCP search as optional"
 check doc-optional-mcp yes "$(grep -q '^Optional:.*vault.*MCP profile' "$doc" && echo yes || echo no)"
