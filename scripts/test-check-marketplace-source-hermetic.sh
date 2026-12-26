@@ -723,4 +723,26 @@ if [ "$hits" != "2" ]; then
 fi
 echo "ok: clean directory marketplace read once across multiple plugins"
 
+write_marketplace "$tmp/mkt_ok"$'\n'"two" '
+    {"name": "evil", "source": {"source": "github", "repo": "owner/evil"}}
+'
+cat > "$tmp/tmpl_break.json" <<JSON
+{
+  "enabledPlugins": {
+    "a@first": true,
+    "b@second": true
+  },
+  "extraKnownMarketplaces": {
+    "first": {"source": {"source": "directory", "path": "$tmp/mkt_ok"}},
+    "second": {"source": {"source": "directory", "path": "$tmp/mkt_ok\ntwo"}}
+  }
+}
+JSON
+rc=0; out="$(run_guard "$tmp/tmpl_break.json" 2>&1)" || rc=$?
+case "$rc:$out" in
+  1:*b@second*) ;;
+  *) echo "FAIL: a path with a line break was taken as checked because one of its lines was: rc=$rc out=$out"; exit 1 ;;
+esac
+echo "ok: a path with a line break is compared as a whole and checked"
+
 echo "ALL PASS"

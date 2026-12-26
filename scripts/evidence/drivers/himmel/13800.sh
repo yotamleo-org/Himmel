@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: check-live-caller.sh uses plain-word fixed-string pre-filtering, check-marketplace-source-hermetic.sh reads each clean directory marketplace once, and worker-graph.sh reads built_at_commit from the last 4 KB of graph.json with full-file fallback.
 # not-shown: full repository 12-script wall-clock benchmark on a warm 100 MB graph (fixture uses synthetic repo, marketplace, and 10 KB padded graphs)
-# mutate: scripts/check-marketplace-source-hermetic.sh::grep -Fxq -- "$src_dir" <<<"$clean_dirs" && continue
+# mutate: scripts/check-marketplace-source-hermetic.sh::do [ "$d" != "$src_dir" ] || continue 2; done
 set -u
 
 LC="$PWD/scripts/testing/check-live-caller.sh"
@@ -64,6 +64,7 @@ mkdir -p "$w/gback" "$w/gfront" "$w/gbin"
 printf '#!/bin/sh\necho STUB\n' > "$w/gbin/graphify"
 chmod +x "$w/gbin/graphify"
 pad="$(python3 -I -c 'print("a" * 10000)')"
+[ "${#pad}" -eq 10000 ] || { echo "setup: python3 gave no padding"; exit 2; }
 head_sha="$(git -C "$r" rev-parse HEAD)"
 printf '{"pad":"%s","built_at_commit":"%s"}\n' "$pad" "$head_sha" > "$w/gback/graph.json"
 printf '{"built_at_commit":"%s","pad":"%s"}\n' "$head_sha" "$pad" > "$w/gfront/graph.json"

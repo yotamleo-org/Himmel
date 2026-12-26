@@ -234,6 +234,7 @@ else fail "U3 rc=$rc out='$out'"; fi
 
 mkdir -p "$T/tail-front" "$T/tail-back" "$T/grepspy"
 PAD="$(python3 -I -c 'print("x" * 10000)')"
+[ "${#PAD}" -eq 10000 ] || { echo "FAIL: python3 gave no padding, the whole-file read cannot be tested"; exit 1; }
 OLD_SHA="$(git -C "$P" rev-list --max-parents=0 HEAD | head -n 1)"
 printf '{"built_at_commit": "%s", "pad": "%s"}\n' "$OLD_SHA" "$PAD" > "$T/tail-front/graph.json"
 printf '{"pad": "%s", "built_at_commit": "%s"}\n' "$PAD" "$OLD_SHA" > "$T/tail-back/graph.json"
