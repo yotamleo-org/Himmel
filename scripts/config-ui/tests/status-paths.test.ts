@@ -74,5 +74,48 @@ test("13420: another form is left to a follow-up", () => {
 });
 
 test("13420: hidden too by design: the words between a bare folder and the next name with a slash", () => {
-  each([["Open /home/me/notes and check CPU/RAM", "Open (file)"]]);
+  each([
+    ["Open /home/me/notes and check CPU/RAM", "Open (file)"],
+    ["Open /Volumes/Disk then check docs/api/v2", "Open (file)"],
+  ]);
+});
+
+test("a quoted path with a space is hidden whole, and /srv is masked", () => {
+  each([
+    ['Read "/home/me/Salary Letter" first', 'Read "(file)" first'],
+    ["Read '/home/me/Salary Letter' first", "Read '(file)' first"],
+    ["Read `/home/me/Salary Letter` first", "Read `(file)` first"],
+    ["Read '/Volumes/Anna's SSD/a b' now", "Read '(file)' now"],
+    ['Read "/home/me/Project \\"Atlas\\"/budget.pdf" first', 'Read "(file)" first'],
+    ['Read \\"/home/me/Salary Letter.pdf\\"', 'Read \\"(file)\\"'],
+    ['Read \\"/home/me/Project \\\\\\"Atlas\\\\\\"/budget.pdf\\"', 'Read \\"(file)\\"'],
+    ['{"cmd":"Read \\"/home/me/Project \\\\\\"Atlas\\\\\\"/budget.pdf\\"","ok":true}', '{"cmd":"Read \\"(file)\\"","ok":true}'],
+    ['{"cmd":"Read \\"/home/me/Salary Letter.pdf","ok":true}', '{"cmd":"Read \\"(file)","ok":true}'],
+    ['Read \\"/home/me/Project \\\\\\"Atlas\\\\\\"/budget.pdf', 'Read \\"(file)'],
+    ['{"a":"Read \\"/home/me/a b.pdf\\"","b":"Read \\"/home/me/c d.pdf\\""}', '{"a":"Read \\"(file)\\"","b":"Read \\"(file)\\""}'],
+    ['Compare \\"/home/me/a b.pdf\\" and \\"/home/me/c d.pdf\\"', 'Compare \\"(file)\\"'],
+    ["Read \\'/home/me/Salary Letter.pdf\\'", "Read \\'(file)\\'"],
+    ["Read \\'/Volumes/Anna\\'s SSD/Finance/payroll.pdf\\'", "Read \\'(file)\\'"],
+    ["Read \\'/Volumes/Clients\\' SSD/Finance/payroll.pdf\\'", "Read \\'(file)\\'"],
+    ["Read \\`/home/me/Salary Letter.pdf\\`", "Read \\`(file)\\`"],
+    ["Read \\`/home/me/Project \\\\\\`Atlas\\\\\\`/budget.pdf\\`", "Read \\`(file)\\`"],
+    ["Read '/home/me/Project \\'Atlas\\'/budget.pdf' first", "Read '(file)' first"],
+    ["Read `/home/me/Project \\`Atlas\\`/budget.pdf` first", "Read `(file)` first"],
+    ['Read "/home/me/dir\\\\" now', 'Read "(file)" now'],
+    ['Compare "/home/me/Project \\"Atlas\\"/a.pdf" and "/home/me/b c"', 'Compare "(file)" and "(file)"'],
+    ['Compare "/home/me/a b" and "/home/me/c d"', 'Compare "(file)" and "(file)"'],
+    ["Compare '/home/me/a b' and '/home/me/c d'", "Compare '(file)' and '(file)'"],
+    ['Read "~/My Docs/Salary Letter" now', 'Read "(file)" now'],
+    ["Read /srv/app/config.yaml now", "Read (file) now"],
+    ['Read "/srv/app/Salary Letter" now', 'Read "(file)" now'],
+  ]);
+});
+
+test("an unclosed quoted path falls back to the unquoted rule and never crosses lines", () => {
+  each([
+    ['Read "/home/me/Salary Letter', 'Read "(file) Letter'],
+    ['Read "/home/me/Project \\"Atlas', 'Read "(file) \\"Atlas'],
+    ["Read '/Volumes/Anna's SSD/a b", "Read '(file) b"],
+    ['Read "/home/me/a.txt\nand "/home/me/b.txt"', 'Read "(file)\nand "(file)"'],
+  ]);
 });
