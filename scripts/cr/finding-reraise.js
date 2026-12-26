@@ -123,17 +123,45 @@ for (const row of ledgerRows) {
   }
 }
 
+function atReviewHead(head) {
+  return typeof head === 'string' && /^[a-f0-9]{7,64}$/i.test(head) &&
+    e.REVIEW_HEAD.toLowerCase().startsWith(head.toLowerCase());
+}
+
+const occupied = new Map();
+for (const row of ledgerRows) {
+  if (row.kind !== 'finding' || (row.artifact || 'diff') !== artifact ||
+      (row.perspective || 'off') !== perspective) continue;
+  const state = states.get(findingKey(row.head, row.finding_id, artifact, perspective));
+  if (!atReviewHead(row.head) && !atReviewHead(state.head)) continue;
+  occupied.set(row.finding_id, row);
+}
+
+function panelId(model, original, severity, file, line, fingerprint) {
+  let id = original;
+  for (let pass = 2; occupied.has(id); pass++) {
+    const row = occupied.get(id);
+    if (row.branch === e.REVIEW_BRANCH && row.model === model &&
+        String(row.round || '') === (e.CR_REVIEW_ROUND || '') &&
+        row.severity === severity && row.file === file && String(row.line) === line &&
+        row.fingerprint === fingerprint) break;
+    id = `${model}-pass${pass}-${original.slice(model.length + 1)}`;
+  }
+  return id;
+}
+
 const active = { crit: [], imp: [], sug: [] };
 const reraises = [];
 const enriched = [];
 const input = fs.readFileSync(0, 'utf8').split('\n').filter(Boolean);
 for (const line of input) {
   const parts = line.split(sep);
-  const [model, id, severity, file, lineNumber] = parts;
-  const text = parts.slice(5).join(sep);
-  if (!id) continue;
-
-  const fingerprint = findingFingerprint(model, file, text);
+  const [model, original, severity, file, lineNumber] = parts;
+  if (!original) continue;
+  const bullet = parts.slice(5).join(sep);
+  const fingerprint = findingFingerprint(model, file, bullet);
+  const id = panelId(model, original, severity, file, lineNumber, fingerprint);
+  const text = id === original ? bullet : bullet.replace(/^- \[[^\]]+\]:/, () => `- [${id}]:`);
   const priorKey = fingerprint
     ? [e.REVIEW_BRANCH, fingerprint, artifact, perspective].join(keySep)
     : '';
@@ -144,6 +172,7 @@ for (const line of input) {
   const currentSeverityRank = severityRank(severity);
   const dispositionSeverityRank = severityRank(dispositionSeverity);
   const suppress = Boolean(prior && validRound(sourceRound) &&
+    (!atReviewHead(prior.head) || prior.finding_id === id) &&
     currentSeverityRank && dispositionSeverityRank && currentSeverityRank <= dispositionSeverityRank &&
     (prior.verdict === 'disproved' || validDeferred(prior)));
 
