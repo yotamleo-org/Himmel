@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { resolveBash } = require('./helpers.js');
 const data = require('./switches.json');
 
 const USAGE = 'usage: himmelctl switches [--json] | switches off <id> --reason <text> | switches on <id> [--yes]';
@@ -254,7 +255,7 @@ function flipCronLocked(verb, id, reason) {
   const lock = process.env.HIMMEL_CRONTAB_LOCK || path.join(home(), '.himmel', 'state', 'crontab.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const prim = path.join(__dirname, '..', '..', 'lib', 'prim.sh');
-  const r = spawnSync('bash', ['-c', '. "$1" && shift && with_lock "$@"', 'switches', prim, lock,
+  const r = spawnSync(resolveBash(), ['-c', '. "$1" && shift && with_lock "$@"', 'switches', prim, lock,
     process.execPath, __filename, '--locked', verb, id, reason], { stdio: 'inherit' });
   return r.status === 0 ? 0 : 1;
 }
