@@ -34,12 +34,13 @@ chmod +x "$W/bin/crontab"
 export PATH="$W/bin:$PATH"
 [ "$(command -v crontab)" = "$W/bin/crontab" ] || { echo "FAIL - the made-up crontab is not the one found"; exit 1; }
 
+PAUSED='#2520#'
 reset_tab() {
-    cat > "$CT" <<'TAB'
+    cat > "$CT" <<TAB
 MAILTO=""
 # a note about 5 things
 17 * * * * PATH=/usr/bin bash /r/tmp-reap.sh --apply # HIMMEL-TmpReap
-#2520# 0 6 * * * bash /r/doctor-cadence.sh run # HIMMEL-Doctor
+$PAUSED 0 6 * * * bash /r/doctor-cadence.sh run # HIMMEL-Doctor
 #codemap-per-merge# 30 * * * * bash /r/ast.sh # HIMMEL-GraphMapAst-Himmel
 #  5 3 * * * bash /r/drift.sh 'a  b' # HIMMEL-DriftFix
 @daily /usr/bin/true	# HIMMEL-WeeklyRollup
