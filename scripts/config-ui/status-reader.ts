@@ -81,6 +81,25 @@ class Source<T> {
   }
 }
 
+/** Only emit known labels and counts. Reports can include private locations. */
+export function auditNotes(dir: string, now: number): StatusModel["notes"] {
+  const notes: StatusModel["notes"] = [];
+  for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
+    const file = join(dir, name + ".json");
+    let text = "the last check was incomplete";
+    try {
+      if (!existsSync(file)) continue;
+      const { state, count, complete } = JSON.parse(readFileSync(file, "utf8"));
+      const age = now - complete * 1000;
+      if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
+      else if (state === "ok" && count === 0) continue;
+      else if (state === "found" && Number.isSafeInteger(count) && count > 0) text = count + (count === 1 ? " item needs review" : " items need review");
+    } catch { text = "the report could not be read"; }
+    notes.push({ id: "audit-" + name, kind: "audit", tone: "bad", text: title + " — " + text, n: 1, refs: [] });
+  }
+  return notes;
+}
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
@@ -227,7 +246,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const key = JSON.stringify([asked ?? null, stamps()]);
     if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => { if (reading) drop(); return buildStatus(f, version, o.now()); }) };
+    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+      if (reading) drop();
+      const result = buildStatus(f, version, o.now());
+      result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
+      return result;
+    }) };
     run.out.catch(drop);
     return (shared = run).out;
   };

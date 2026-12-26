@@ -1,0 +1,44 @@
+# Daily station audits
+
+The daily doctor cron calls `python3 scripts/audits/nightly.py --run` after
+its own work. The doctor command and computer startup do no scanning.
+Run from the primary checkout. On Linux the existing station checks call
+`--watch` every quarter hour to check freshness and retry delivery.
+On a Mac the daily pass retries. Status also computes age when you open it.
+
+Each installed worker prints a JSON object with `complete` and `count`.
+Exit 0 means clear, 1 means findings and 2 means the check is incomplete.
+The daily pass stores the private result and the last complete count under
+`~/.himmel/state/station-checks/nightly/`. A missing or failed read and
+two days without a complete check raise a warning. The cadence sender uses
+the registered primary T3 chief for this origin. If none is available, the
+notice stays pending. Status shows only counts and health. No phone fallback.
+
+## Dropped work
+
+Create `~/.himmel/dropped-work.json` with a `status` directory and a
+`roles` object. Each key is a stable role name and each value a list of
+current T3 holder IDs. An empty list declares a standing role without T3,
+for example on a single machine. A bound role needs a live holder.
+`stale_hours` defaults to one day.
+
+```json
+{"status":"~/private/status","roles":{"Review":["example-holder"],"Build":[]}}
+```
+
+The status directory holds the work list in `ledger/ledger.jsonl`, and
+two tables with headers under `state/`. In `open-prs.tsv` use `pr`, `head`
+(at least eight digits of the object ID) and `who` (role). In
+`finished-branches.tsv` use `rows`, `head` (full ID), `finished` and `next`.
+Keep the headers even with no rows. The live pull requests come from GitHub.
+A missing table is an incomplete read. For waiting rows the first pass
+uses the row timestamp. Later passes track the next step itself by row
+or finished head, so a table rewrite does not reset its age.
+
+Run `python3 scripts/audits/dropped-work.py` for the current count and
+the twenty highest priority locations. Check working copies first. The
+comparison uses the fetched origin/main, saved local, remote and Mac refs,
+stash, detached and abandoned tips. It compares trees for squash merges.
+Identical tips count once. Unavailable PR ancestry and conflicting merges
+can leave extra candidates. Ignored files, purged commits and changes on
+a machine whose refs were never copied cannot be seen. Nothing is pruned.

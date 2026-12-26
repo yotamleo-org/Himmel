@@ -387,7 +387,14 @@ cmd_disarm() {
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
-    run) cmd_run ;;
+    run)
+        cmd_run
+        rc=$?
+        root="$(resolve_primary)" || exit 2
+        if [ -f "$root/scripts/audits/nightly.py" ]; then
+            nice -n 19 python3 "$root/scripts/audits/nightly.py" --run </dev/null || echo "doctor-cadence: daily audit needs attention" >&2
+        fi
+        exit "$rc" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;
