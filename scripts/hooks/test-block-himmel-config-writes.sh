@@ -75,6 +75,15 @@ bash_case "13011 off, HOME written as the real one -> block" block "HOME=$HOME b
 bash_case "13011 state -> allow" allow "bash $PROG state"
 bash_case "13011 count -> allow" allow "bash $PROG count"
 bash_case "13011 on, a test's own home -> allow" allow "HOME=$T/own bash $PROG on $T/built 0000"
+bash_case "14286 the switch command, call 1 -> block" block "bash -o pipefail $PROG off"
+bash_case "14286 the switch command, call 2 -> block" block "env -u X bash $PROG off"
+bash_case "14286 the switch command, call 3 -> block" block "timeout -s TERM 10 bash $PROG off"
+bash_case "14286 reading the program -> allow" allow "bash -c 'cat $PROG'"
+bash_case "14286 a list line that names the program -> allow" allow $'cat <<T\n- see '"$PROG"$' today\nT'
+{ mkdir -p "$T/linkhome" "$T/store/phase" && ln -s "$T/store" "$T/linkhome/.himmel"; } || exit 1
+HOME="$T/linkhome" file_case "14286 the phase folder, call 1 -> block" block Write "$T/store/phase/himmel"
+HOME="$T/linkhome" bash_case "14286 the phase folder, call 2 -> block" block "cp $T/built $T/store/phase/himmel"
+HOME="$T/linkhome" file_case "14286 a file beside the phase folder -> allow" allow Write "$T/store/notes.txt"
 
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }

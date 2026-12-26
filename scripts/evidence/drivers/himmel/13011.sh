@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. A session cannot write into the program's folder or switch the program off. Reading the folder, the state command and a test's own home go through.
+# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
 # verify: fix
 # mutate: scripts/hooks/block-himmel-config-writes.sh::phase_home_made_up "$made" ||
 # billed-exempt: local Go tests with the standard library only
@@ -107,7 +107,7 @@ if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
 
-echo "== a session cannot place, change or switch the program"
+echo "== the write guard refuses calls that place, change or switch the program"
 sandbox=$(cd "$sandbox" && pwd -P) || fail "no sandbox path"
 made="$sandbox/home"
 dot=.

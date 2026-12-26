@@ -120,6 +120,7 @@ STATION_CONF=$(hook_resolve_m "$STATION_DIR/himmel.conf") || deny "station confi
 STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "station local path could not be resolved (fail-closed)"
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
 STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
+PHASE_DIR_R=$(hook_resolve_m "${HOME:-/nonexistent}/.himmel/phase") || deny "phase directory could not be resolved (fail-closed)"
 
 POLICY_HOME=$(unset HOME; printf '%s' ~)
 case "$POLICY_HOME" in /*) ;; *) deny "cannot determine the lane policy home (fail-closed)" ;; esac
@@ -171,6 +172,7 @@ fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
 fold_to "$ACCOUNT_POLICY"; F_ACCOUNT_POLICY="$FOLDED"
 fold_to "$POLICY_CFG"; F_POLICY_CFG="$FOLDED"
 fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
+fold_to "$PHASE_DIR_R"; F_PHASE_DIR_R="$FOLDED"
 
 lexnorm() {
     local rest="$1" comp abs=0 out=""
@@ -244,7 +246,7 @@ PHASE_SAYS="    ~/.himmel/phase holds the program hooks ask. Only the operator p
     and the Read tool stay allowed. There is no env bypass."
 phase_path() {
     fold_to "$1"
-    case "$FOLDED" in */.himmel/phase|*/.himmel/phase/*|.himmel/phase|.himmel/phase/*) return 0 ;; esac
+    case "$FOLDED" in */.himmel/phase|*/.himmel/phase/*|.himmel/phase|.himmel/phase/*|"$F_PHASE_DIR_R"|"$F_PHASE_DIR_R"/*) return 0 ;; esac
     return 1
 }
 
@@ -889,7 +891,7 @@ phase_home_made_up() {
 
 check_phase_program() {
     # shellcheck disable=SC2016
-    local t seg w made seen verb nl=$'\n' sub='$(' tick='`'
+    local t seg w made seen verb opt nl=$'\n' sub='$(' tick='`'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
     t="${t//"$sub"/$nl}"
@@ -897,16 +899,22 @@ check_phase_program() {
     t="${t//[;&|()]/$nl}"
     set -f
     while IFS= read -r seg; do
-        made="" seen=0 verb=""
+        made="" seen=0 verb="" opt=0
         for w in $seg; do
             if [ "$seen" = 1 ]; then verb="$w"; break; fi
-            case "$w" in HOME=*) made="${w#HOME=}"; continue ;; *=*|-*|[0-9]*) continue ;; esac
+            case "$w" in
+                HOME=*) made="${w#HOME=}"; continue ;;
+                *=*|[0-9]*|-*c|-|--|+) opt=0; continue ;;
+                +*/*) ;;
+                -*|+*) opt=1; continue ;;
+            esac
             fold_to "${w##*/}"
             case "$FOLDED" in
                 phase-program.sh) seen=1 ;;
-                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|'!'|'{') ;;
-                *) [ "$RAW_FRAGMENT" = 1 ] || break ;;
+                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|elif|until|chrt|taskset|'!'|'{') ;;
+                *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || break ;;
             esac
+            opt=0
         done
         [ "$seen" = 1 ] || continue
         case "$verb" in count|state) continue ;; esac
