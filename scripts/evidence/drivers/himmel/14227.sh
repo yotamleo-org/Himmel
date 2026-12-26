@@ -4,6 +4,7 @@
 # mutate: scripts/cr/finding-reraise.js::  occupied.set(row.finding_id, row);
 # not-shown: live reviewers, older ledger formats and the merge check
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 root="${EVIDENCE_REPO:-$PWD}"
 work="$(mktemp -d "${TMPDIR:?}/readings.XXXXXX")" || exit 2 # prim-ok: the recorder supplies a private scratch root
@@ -54,6 +55,7 @@ for branch in first second; do
     record "$branch" "$branch point"
     bash "$rr" settle --branch "$branch" --head "$head_sha" >"$work/settle" 2>&1 || setup "settling the $branch reading"
 done
+cp "$work/second.out" "$work/second-initial.out" || setup "keeping the first report"
 record second 'second point'
 ids="$(node - "$CR_LEDGER" "$head_sha" <<'JS'
 const fs = require('fs');
@@ -72,6 +74,7 @@ second="${ids#*$'\n'}"
 [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] || fail "two separately addressable points"
 grep -qF -- "- [$first]: first point" "$work/first.out" || fail "first printed label"
 grep -qF -- "- [$second]: second point" "$work/second.out" || fail "second printed label"
+grep -qF -- "- [$second]: second point" "$work/second-initial.out" || fail "second label in the first report"
 bash "$root/scripts/cr/ledger-append.sh" amend --head "$head_sha" --branch first --id "$first" \
     --set verdict=disproved --set reason_code=wrong --reason 'First point checked.' >"$work/answer" 2>&1 || setup "answering the first point"
 rc=0

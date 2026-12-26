@@ -936,6 +936,7 @@ assert_eq "$(finding_count_at reading-b "$shared_head")" 2 "agreement and replay
 seen="$(same_head_round reading-b promote --check)"
 assert_eq "$?" 3 "the confirmed point still awaits a change"
 assert_has "$seen" "still-open $third_id@" "the other point is unaffected by confirmation"
+assert_has "$seen" "still-open $second_id@" "the confirmed point is still listed"
 assert_lacks "$seen" "still-open $second_id@${shared_head:0:8} (unadjudicated)" "the replay preserves the answer"
 
 checkout_branch reading-old || exit 1
