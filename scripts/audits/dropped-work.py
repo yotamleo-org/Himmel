@@ -2,6 +2,7 @@
 """Read the current checkout and private work list. No fetch, repair or cleanup."""
 import csv
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -59,11 +60,29 @@ def dangling(repo):
     if not heads:
         return
     log = git(repo, "log", "--no-walk=unsorted", "--no-show-signature", "--no-notes",
-              "--format=%H %ct %s", "--stdin", stdin="".join(h + "\n" for h in heads))
+              "--format=%H%x09%ct%x09%P%x09%s", "--stdin", stdin="".join(h + "\n" for h in heads))
+    behind, kept = set(), []
     for line in log.rstrip("\n").split("\n"):
-        head, stamp, subject = line.split(" ", 2)
+        head, stamp, parents, subject = line.split("\t", 3)
         if (stamp, subject) != ("946684800", "review-round increment base"):
-            yield head
+            kept.append(head)
+        else:
+            behind.update(parents.split())
+    yield from kept
+    if behind:
+        lost = git(repo, "rev-list", "--stdin", "--not", "--all",
+                   stdin="".join(h + "\n" for h in behind) + "".join("^" + h + "\n" for h in kept))
+        yield from behind.intersection(lost.split())
+
+
+def absent(path):
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return not os.path.isdir(path)
 
 
 def inventory(repo, prs, findings, missing):
@@ -81,7 +100,7 @@ def inventory(repo, prs, findings, missing):
     trees = owners.worktrees(repo)
     with ThreadPoolExecutor(4) as pool:
         for (path, branch, head), dirty in zip(trees, pool.map(owners.uncommitted, (t[0] for t in trees))):
-            gone = dirty == "unread" and not os.path.isdir(path)
+            gone = dirty == "unread" and absent(path)
             if gone:
                 findings.append((0, path, "prune or restore a listed worktree"))
             elif dirty != "no":
@@ -221,11 +240,28 @@ def write_findings(findings, complete):
     return str(full), kinds
 
 
+def never_set_up():
+    try:
+        return json.loads(PREVIOUS.read_text())["report"].get("setup") is False
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def main():
     os.umask(0o077)
-    if not (HOME / "dropped-work.json").exists():
+    if not os.path.lexists(HOME / "dropped-work.json") and never_set_up():
+        print("not set up", file=sys.stderr)
         print(json.dumps({"count": 0, "complete": True, "setup": False}))
         return 0
+    PREVIOUS.parent.mkdir(parents=True, exist_ok=True)
+    with PREVIOUS.with_name("dropped-work-scan.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return scan()
+
+
+def scan():
     findings, missing, prs, unshipped = [], [], {}, set()
     result = {}
     errors = (owners.Unread, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, csv.Error)
@@ -246,7 +282,11 @@ def main():
     if missing:
         old = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
         result["steps"] = {**old, **result.get("steps", {})}
-    full, kinds = write_findings(findings, not missing)
+    try:
+        full, kinds = write_findings(findings, not missing)
+    except (OSError, ValueError):
+        missing.append("findings list")
+        full, kinds = None, {}
     result.update(count=len(findings), complete=not missing, unread=missing, all=full, kinds=kinds)
     print(json.dumps(result, sort_keys=True))
     return 2 if missing else int(bool(findings))

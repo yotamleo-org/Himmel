@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -23,7 +24,7 @@ def read(path):
                 and type(row.get("attempt", 0)) is int and type(row.get("missed", 0)) is int
                 and (row.get("state") != "found" or type(row.get("count")) is int)):
             return row
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         pass
     return {"complete": 0}
 
@@ -57,12 +58,17 @@ def scan(worker, old, now):
 
 
 def keep(name, row):
-    if "report" not in row:
-        return
     day = time.strftime("%F", time.gmtime(row.get("attempt", 0)))
-    save(STATE / f"{name}.missed-{day}.json", row)
+    kept = STATE / f"{name}.missed-{day}.json"
+    report = row.get("report")
+    full = report.get("all") if isinstance(report, dict) else None
+    if isinstance(full, str) and os.path.isfile(full):
+        shutil.copyfile(full, kept.with_suffix(".txt"))
+        row = {**row, "report": {**report, "all": str(kept.with_suffix(".txt"))}}
+    save(kept, row)
     for old in sorted(STATE.glob(name + ".missed-*.json"))[:-3]:
         old.unlink()
+        old.with_suffix(".txt").unlink(missing_ok=True)
 
 
 def fail(name, reason, day, log, todo):
@@ -117,32 +123,38 @@ def main(run):
         worker = HERE / filename
         name = worker.stem
         path = STATE / (name + ".json")
-        if not path.exists() and not (run and worker.exists()):
-            continue
-        with (STATE / (name + ".lock")).open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | (0 if run else fcntl.LOCK_NB))
-            except BlockingIOError:
+        try:
+            if not path.exists() and not (run and worker.exists()):
                 continue
-            row = read(path)
-            now = int(time.time())
-            if run and row.get("attempt", 0) // DAY != now // DAY:
-                missed = row.get("missed", 0)
-                if row.get("unsent"):
-                    missed += 1
-                    keep(name, row)
-                row = scan(worker, row, now)
-                if missed:
-                    row["missed"] = missed
-            if row.get("missed") and deliver(name, fail(
-                    name, f'warnings nobody received from {row["missed"]} daily checks', now,
-                    STATE / (name + ".missed-*.json"), "review the kept reports")):
-                del row["missed"]
-            row["unsent"] = not deliver(name, notice(name, path, row, now))
-            save(path, row)
-            if row["unsent"] or "missed" in row:
-                print(name + ": chief delivery pending", file=sys.stderr)
-                failed = True
+            with (STATE / (name + ".lock")).open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | (0 if run else fcntl.LOCK_NB))
+                except BlockingIOError:
+                    continue
+                row = read(path)
+                now = int(time.time())
+                if run and row.get("attempt", 0) // DAY != now // DAY:
+                    missed = row.get("missed", 0)
+                    if row.get("unsent"):
+                        missed += 1
+                        keep(name, row)
+                    row = scan(worker, row, now)
+                    if missed:
+                        row["missed"] = missed
+                if row.get("missed") and deliver(name, fail(
+                        name, f'warnings nobody received from {row["missed"]} daily checks', now,
+                        STATE / (name + ".missed-*.json"), "review the kept reports")):
+                    del row["missed"]
+                row["unsent"] = not deliver(name, notice(name, path, row, now))
+                save(path, row)
+                if row["unsent"] or "missed" in row:
+                    print(name + ": chief delivery pending", file=sys.stderr)
+                    failed = True
+        except OSError as error:
+            print(f"{name}: {error}", file=sys.stderr)
+            deliver(name, fail(name, "report or lock could not be opened", int(time.time()),
+                               path, "check the private state folder"))
+            failed = True
     return int(failed)
 
 

@@ -5,7 +5,7 @@ set -uo pipefail
 red=0
 trap 'echo "FAIL own-limits line $LINENO" >&2; red=1' ERR
 export SHORT=no BINARY=no
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_DEFAULT_HASH
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$here/../lib/himmel-tmp.sh" || exit 1
@@ -75,6 +75,14 @@ run_scan 0
 jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
 printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
 run_scan 0
+printf '%s\n' '[["876543","our sample plan"],["otter account"]]' >"$rules"
+run_scan 0
+printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
+cp "$previous" "$tmp/delivered"
+jq '.unsent = true' "$tmp/delivered" >"$previous"
+run_scan 1
+jq -e '.count == 9' "$tmp/out"
+mv "$tmp/delivered" "$previous"
 mv "$rules" "$rules.away"
 run_scan 2
 jq -e '.complete == false and (.unread[0] | contains("missing or invalid"))' "$tmp/out"
@@ -111,6 +119,7 @@ git commit -qm more
 git update-ref refs/remotes/origin/main HEAD
 BASE_SHA="$(git rev-parse HEAD)"
 printf '%s\n' '[["grossmann account"],["otter account"],["spare room"]]' >"$rules"
+git config grep.patternType fixed
 run_scan 1
 jq -e '.locations | tostring | contains("street:1")' "$tmp/out"
 jq -e '[.locations[] | select(.[2] == 3)] | length == 2' "$tmp/out"

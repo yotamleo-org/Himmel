@@ -218,9 +218,51 @@ python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
 [ "$rc" = 1 ]
 jq -e '.kinds.unowned | .count > 25 and (.first | length) == 20' "$tmp/result"
 [ "$(grep -c '^unowned' "${report%.json}-all.txt")" = "$(jq .kinds.unowned.count "$tmp/result")" ]
+tree="$(git rev-parse "HEAD^{tree}")"
+behind="$(git commit-tree "$tree" -p "$held" -m 'only behind a review base')"
+GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+    git commit-tree "$tree" -p "$behind" -p trunk -m 'review-round increment base' >/dev/null
+git worktree add -q --detach "$tmp/loop/w"
+rm -rf "$tmp/loop"
+ln -s loop "$tmp/loop"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 2 ]
+jq -e '.complete == false and (.unread | index("a worktree") != null)' "$tmp/result"
+grep -q "@$behind" "${report%.json}-partial.txt"
+rm "$tmp/loop"
+git worktree prune
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(6)' "${report%.json}-scan.lock" "$tmp/scanning" &
+tries=0
+while [ ! -e "$tmp/scanning" ] && [ "$tries" -lt 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+done
+rc=0
+timeout 3 python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 124 ]
+wait
+mv "${report%.json}-all.txt" "$tmp/list"
+mkdir "${report%.json}-all.txt"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 2 ]
+jq -e '.complete == false and (.unread | index("findings list") != null)' "$tmp/result"
+rmdir "${report%.json}-all.txt"
+mv "$tmp/list" "${report%.json}-all.txt"
 mv "$HOME/.himmel/dropped-work.json" "$tmp/config"
-python3 scripts/audits/dropped-work.py >"$tmp/result"
+rc=0
+python3 scripts/audits/dropped-work.py >"$tmp/result" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ]
+jq -e '.complete == false' "$tmp/result"
+found=0
+grep -q 'not set up' "$tmp/result" "$tmp/err" || found=$?
+[ "$found" = 1 ]
+rm "$report"
+python3 scripts/audits/dropped-work.py >"$tmp/result" 2>"$tmp/err"
+grep -qx 'not set up' "$tmp/err"
 jq -e '.setup == false and .complete and .count == 0' "$tmp/result"
+echo '{"complete":1,"report":{"setup":false}}' >"$report"
 : >"$tmp/sends"
 jq '.attempt=1' "$report" >"$tmp/edit"
 mv "$tmp/edit" "$report"
@@ -281,6 +323,34 @@ rm "$report" "${report%.json}".missed-*.json
 python3 "$runner" --watch
 [ ! -s "$tmp/sends" ]
 [ ! -e "$report" ]
+echo listed >"$tmp/full"
+printf '{"complete":1,"attempt":86400,"unsent":true,"report":{"all":"%s"}}\n' "$tmp/full" >"$report"
+runday 1 30
+echo changed >"$tmp/full"
+grep -qx listed "${report%.json}.missed-1970-01-02.txt"
+echo '{"complete":1,"attempt":172800,"unsent":true}' >"$report"
+runday 1 31
+[ -f "${report%.json}.missed-1970-01-03.json" ]
+opened() {
+    : >"$tmp/sends"
+    rm -rf "$HOME/.himmel/state/cadence-alert-sent"
+    rc=0
+    python3 "$runner" --run 2>"$tmp/err" || rc=$?
+    [ "$rc" = 1 ]
+    grep -q 'report or lock could not be opened' "$tmp/sends"
+    found=0
+    grep -q Traceback "$tmp/err" || found=$?
+    [ "$found" = 1 ]
+}
+rm "$report"
+ln -s "${report##*/}" "$report"
+opened
+[ -L "$report" ]
+rm "$report" "${report%.json}.lock"
+mkdir "${report%.json}.lock"
+opened
+rmdir "${report%.json}.lock"
+rm -f "${report%.json}".missed-*
 mkdir "$tmp/bin"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/cksum"
 chmod +x "$tmp/bin/cksum"

@@ -176,7 +176,7 @@ cmd_run_hourly() {
 
 cmd_run_checks() {
     [ "${1:-}" = --repo ] && [ $# -eq 2 ] || { echo "ERR state-feed: run-checks needs --repo DIR" >&2; return 1; }
-    if [ "$2" -ef "$ROOT" ] &&[ -f "$ROOT/scripts/audits/nightly.py" ]; then
+    if [ "$2" -ef "$ROOT" ] && [ -f "$ROOT/scripts/audits/nightly.py" ]; then
         timeout -k 5 180 python3 "$ROOT/scripts/audits/nightly.py" --watch </dev/null || echo "WARN station audit delivery pending" >&2
     fi
     if ! bash "$CHECKS" run --repo "$2"; then

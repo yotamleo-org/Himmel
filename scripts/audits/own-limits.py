@@ -69,7 +69,7 @@ class Scan:
             lowered = text.casefold()
             for number in self.terms if selected is None else selected:
                 if all(word in lowered for word in self.terms[number]):
-                    seen = json.dumps(self.terms[number]) + text
+                    seen = json.dumps(sorted(self.terms[number])) + text
                     content = hashlib.sha256(seen.encode(errors="replace")).hexdigest()
                     self.hits.add((where, line, number, content))
 
@@ -77,7 +77,7 @@ class Scan:
         patterns = "\n".join(max(row, key=len) for row in self.terms.values()).encode() + b"\n"
         grep = ("grep", "--no-color", "-I", "-n", "-z")
         records = git(*grep, "-i", "-F", "-f", "-", main, "--", data=patterns, codes=(0, 1))
-        records += git(*grep, "-e", "[^[:print:][:space:]]", main, "--", codes=(0, 1))
+        records += git(*grep, "-G", "-e", "[^[:print:][:space:]]", main, "--", codes=(0, 1))
         start = 0
         while start < len(records):
             end = records.index(b"\n", records.index(b"\0", start))
@@ -197,7 +197,8 @@ def reported():
     try:
         if PREVIOUS.with_suffix(".unsent").exists():
             return set()
-        return set(json.loads(PREVIOUS.read_text())["report"]["reported"])
+        row = json.loads(PREVIOUS.read_text())
+        return set() if row.get("unsent") else set(row["report"]["reported"])
     except ERRORS:
         return set()
 
