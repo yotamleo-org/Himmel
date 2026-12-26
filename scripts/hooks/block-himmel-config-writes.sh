@@ -67,10 +67,8 @@
 # the operator's Telegram approve reply and the allowlist is operator-edited, so a
 # worker that writes either file could approve its own review.
 #
-# FAIL MODE: fail-closed only for its one subject. A payload it cannot parse is
-# scanned as raw text and denied when it names the file; otherwise allowed
-# (failing closed on every unparseable call would lock a session out of every
-# tool for a hook bug; scripts/hooks/CLAUDE.md fail-open-vs-closed rule).
+# When the hook cannot parse a payload, it checks the raw text against all
+# the guard rules. Unrelated calls still pass.
 #
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
@@ -78,8 +76,13 @@ set -uo pipefail
 # shellcheck disable=SC2154 # rc is assigned inside the trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
-ATTEMPT="" ATTEMPT_FILE="" SESSION="" REMEDY=""
+ATTEMPT="" ATTEMPT_FILE="" SESSION="" REMEDY="" RAW_REASON="" RAW_FRAGMENT=0
+RAW_WORD_THRESHOLD=512
+RAW_BLOCK_BYTES=128
 deny() {
+    if [ -n "$RAW_REASON" ]; then
+        set -- "$RAW_REASON and the payload names a guarded file or command (fail-closed)"
+    fi
     if [ -n "$ATTEMPT" ]; then
         { CLAUDE_SESSION_ID="$SESSION" bash "${BASH_SOURCE[0]%/*}/../lib/config-audit.sh" denied "$ATTEMPT_FILE" "denied-$ATTEMPT" \
             --script block-himmel-config-writes.sh --pid "$PPID"; } >/dev/null 2>&1 || true
@@ -103,6 +106,7 @@ deny() {
             echo "    the operator to edit the file at their own prompt. Plain reads and"
             echo "    the Read tool stay allowed. There is no env bypass."
         fi
+        [ -z "$RAW_REASON" ] || echo "    The guard could read this call only as text. Install jq, or send the call in its usual form."
     } >&2
     exit 2
 }
@@ -131,16 +135,30 @@ DARWIN=0
 case "${OSTYPE:-}" in darwin*) DARWIN=1 ;; esac
 if [ -e /System/Library/CoreServices/SystemVersion.plist ]; then DARWIN=1; fi
 if [ "${HIMMEL_GUARD_FORCE_DARWIN:-}" = 1 ]; then DARWIN=1; fi
+FOLDED="" FOLD_SOURCE=""
 fold_to() {
+    if [ -n "$RAW_REASON" ] && [ "$1" = "$FOLD_SOURCE" ]; then return 0; fi
+    FOLD_SOURCE="$1"
     FOLDED="$1"
     [ "$DARWIN" = 1 ] || return 0
+    if [ -n "$RAW_REASON" ] && [ "${#1}" -gt "$RAW_WORD_THRESHOLD" ]; then
+        FOLDED=$(raw_chunks fold "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || deny "the path could not be folded (fail-closed)"
+        FOLDED="${FOLDED%.}"
+        return 0
+    fi
+    fold_unicode
+    local pair u l
+    for pair in Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz; do
+        u="${pair%?}"; l="${pair#?}"
+        case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
+    done
+    return 0
+}
+
+fold_unicode() {
     local pair u l
     for pair in $'\xc3\x9f=ss' $'\xe1\xba\x9e=ss' $'\xc5\xbf=s' $'\xe2\x84\xaa=k' $'\xef\xac\x80=ff' $'\xef\xac\x81=fi' $'\xef\xac\x82=fl' $'\xef\xac\x83=ffi' $'\xef\xac\x84=ffl' $'\xef\xac\x85=st' $'\xef\xac\x86=st'; do
         u="${pair%=*}"; l="${pair#*=}"
-        case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
-    done
-    for pair in Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz; do
-        u="${pair%?}"; l="${pair#?}"
         case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
     done
     return 0
@@ -254,10 +272,15 @@ deny_passwd_cfg() {
 }
 
 operand_clean() {
-    local w="${1//[\"\']/}" re='^[0-9]*[<>(]+(.*)$'
+    local w="$1" re='^[0-9]*[<>(]+(.*)$'
+    if [ -n "$RAW_REASON" ] && [ "${#w}" -gt "$RAW_WORD_THRESHOLD" ]; then
+        w=$(printf '%s' "$w" | tr -d "\"'") || deny "the operand could not be read (fail-closed)"
+    else
+        w="${w//[\"\']/}"
+    fi
     if [[ "$w" =~ $re ]]; then w="${BASH_REMATCH[1]}"; fi
-    w="${w#--target-directory=}"
-    w="${w%%[;&|)]*}"
+    case "$w" in --target-directory=*) w="${w#--target-directory=}" ;; esac
+    case "$w" in *[';&|)']*) w="${w%%[;&|)]*}" ;; esac
     case "$w" in
         \~) w="$HOME" ;;
         \~/*) w="$HOME/${w#\~/}" ;;
@@ -267,12 +290,73 @@ operand_clean() {
     OPERAND="$w"
 }
 
+resolve_raw_operand() {
+    local LC_ALL=C IFS=/ path="$1" mode="$2" dir="" comp pos=0 n=0
+    local -a tail
+    tail=()
+    case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+    path="${path#/}"
+    set -f
+    for comp in $path; do
+        pos=$((pos + ${#comp} + 1))
+        case "$comp" in
+            ""|.) continue ;;
+            ..)
+                if [ "$n" -gt 0 ]; then
+                    n=$((n - 1))
+                    unset 'tail[n]'
+                else
+                    dir="${dir%/*}"
+                fi
+                continue ;;
+        esac
+        if [ "$n" -gt 0 ] || [ "$mode" = lexical ]; then
+            tail[n++]="$comp"
+        elif [ -L "$dir/$comp" ]; then
+            dir=$(hook_resolve_m "/${path:0:pos-1}" && printf .) || return 1
+            dir="${dir%$'\n'.}"
+            [ "$dir" != / ] || dir=""
+        elif [ -d "$dir/$comp" ]; then
+            dir="$dir/$comp"
+        else
+            tail[n++]="$comp"
+        fi
+    done
+    [ "$n" -eq 0 ] || dir="$dir/${tail[*]}"
+    if [ "$mode" = lexical ]; then
+        LEXNORM="${dir:-/}"
+    else
+        printf '%s\n' "${dir:-/}"
+    fi
+}
+
+resolve_operands() {
+    local p large="$1"
+    shift
+    if [ "$large" = 0 ] || readlink -m -- / >/dev/null 2>&1; then
+        hook_resolve_m "$@"
+        return
+    fi
+    for p in "$@"; do
+        if [ "${#p}" -gt "$RAW_WORD_THRESHOLD" ]; then
+            resolve_raw_operand "$p" physical || return 1
+        else
+            _hrp_walk "$p" || return 1
+        fi
+    done
+}
+
 names_guarded_physically() {
-    local text="$1" cwd="$2" w o res cfgr fcfg r n_slash=0 n_plain=0
+    local text="$1" cwd="$2" w o res cfgr fcfg r n_slash=0 n_plain=0 long=0
     local -a phys
     phys=()
     set -f
     for w in $text; do
+        case "$w" in
+            *[';&|)~$']*) ;;
+            */*) [ "$n_slash" -lt 100 ] || continue ;;
+            *) [ "$n_plain" -lt 100 ] || continue ;;
+        esac
         operand_clean "$w"; o="$OPERAND"
         case "$o" in ""|-*) continue ;; esac
         case "$o" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) continue ;; esac
@@ -282,10 +366,22 @@ names_guarded_physically() {
         esac
         case "$o" in /*) ;; *) o="$cwd/$o" ;; esac
         phys[${#phys[@]}]="$o"
+        if [ -n "$RAW_REASON" ]; then
+            [ "${#o}" -le "$RAW_WORD_THRESHOLD" ] || long=1
+            case "$o" in
+                */../*)
+                    if [ "${#o}" -gt "$RAW_WORD_THRESHOLD" ] && [[ "$o" == /* ]]; then
+                        resolve_raw_operand "$o" lexical || deny "a path operand could not be normalized (fail-closed)"
+                    else
+                        lexnorm "$o"
+                    fi
+                    phys[${#phys[@]}]="$LEXNORM" ;;
+            esac
+        fi
     done
     set +f
     [ "${#phys[@]}" -gt 0 ] || return 1
-    res=$(hook_resolve_m "${phys[@]}") || deny "a path operand could not be resolved (fail-closed)"
+    res=$(resolve_operands "$long" "${phys[@]}") || deny "a path operand could not be resolved (fail-closed)"
     cfgr=$(hook_resolve_m "$CFG_REAL") || deny "the config path could not be resolved (fail-closed)"
     fold_to "$cfgr"; fcfg="$FOLDED"
     while IFS= read -r r; do
@@ -294,6 +390,7 @@ names_guarded_physically() {
         phase_path "$r" && return 0
         station_path "$r" && return 0
         roles_path "$r" && return 0
+        [ -z "$RAW_REASON" ] || deny_station_env "the payload" "$r" "$r"
         fold_to "$r"
         if [ "$DARWIN" = 1 ] && names_guarded_file "$FOLDED"; then return 0; fi
         if [ -n "$fcfg" ] && [ "$FOLDED" = "$fcfg" ]; then return 0; fi
@@ -303,30 +400,76 @@ EOF
     return 1
 }
 
-raw_names_guarded_physically() {
-    local tok
+raw_chunks() {
+    local LC_ALL=C mode="$1" data="$2" pair="\\\\" quoted='\"' slash='\/' chunk carry="" i n width
+    if [ "$mode" = fold ] && [[ "$data" != *[$'\x80'-$'\xff']* ]]; then
+        printf '%s.' "$data"
+        return
+    fi
+    n=${#data}
+    for ((i=0; i<n; i+=width)); do
+        width=$RAW_BLOCK_BYTES
+        if [ "$mode" = fold ]; then
+            while [ "$width" -lt $((RAW_BLOCK_BYTES + 3)) ] && [[ "${data:i+width:1}" == [$'\x80'-$'\xbf'] ]]; do
+                width=$((width + 1))
+            done
+        fi
+        chunk="$carry${data:i:width}"
+        if [ "$mode" = decode ]; then chunk="${chunk//"$pair"/$'\002'}"; fi
+        case "$chunk" in *\\) carry=\\; chunk="${chunk%\\}" ;; *) carry="" ;; esac
+        case "$mode" in
+            decode)
+                chunk="${chunk//"$quoted"/\'}"
+                chunk="${chunk//"$slash"/\/}"
+                chunk="${chunk//\\n/$'\n'}"
+                chunk="${chunk//\\t/$'\t'}"
+                chunk="${chunk//\\r/}"
+                chunk="${chunk//$'\002'/\\}" ;;
+            join) chunk="${chunk//"$_bsnl"/}" ;;
+            segments) chunk="${chunk//[;&|]/ ; }"; chunk="${chunk//$'\n'/ ; }" ;;
+            fold) FOLDED="$chunk"; fold_unicode; chunk="$FOLDED" ;;
+            *) return 1 ;;
+        esac
+        printf '%s' "$chunk" || return 1
+    done
+    printf '%s.' "$carry"
+}
+
+raw_payload() {
+    local text tok part cwd_re='"cwd"[[:space:]]*:[[:space:]]*"([^"]+)'
+    local path_re='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"([^"]+)'
+    RAW_REASON="$1"
+    tool=Bash
+    names_guarded_file "$input" && deny "a guarded config file"
+    names_phase "$input" && deny_phase "the phase directory"
     tok=$(printf '%s' "$input" | tr '"{}[]' ' ') || deny "the payload could not be split into words (fail-closed)"
-    names_guarded_physically "$input" "$PWD" && return 0
-    [ "$tok" != "$input" ] || return 1
-    names_guarded_physically "$tok" "$PWD"
+    names_guarded_physically "$input" "$PWD" && deny "a guarded path"
+    if [ "$tok" != "$input" ]; then
+        names_guarded_physically "$tok" "$PWD" && deny "a guarded path"
+    fi
+
+    text=$(raw_chunks decode "$input") || deny "the payload could not be decoded (fail-closed)"
+    text="${text%.}"
+    cmd_cwd="$PWD"
+    if [[ "$text" =~ $cwd_re ]]; then cmd_cwd="${BASH_REMATCH[1]}"; fi
+    if [[ "$text" =~ $path_re ]]; then check_path "the payload" "${BASH_REMATCH[2]}"; fi
+    if [[ "$text" =~ \"[[:space:]]*: ]]; then
+        text=$(printf '%s' "$text" | tr '"' '\n') || deny "the payload could not be split into lines (fail-closed)"
+    else
+        RAW_FRAGMENT=1
+    fi
+    cmd=""
+    while IFS= read -r part; do
+        case "$part" in *[[:alnum:]/._-]*) cmd+="$part"$'\n' ;; esac
+    done <<EOF
+$text
+EOF
+    case "$cmd" in
+        *'*** '*': '*) tool=apply_patch; patch="$cmd"; pcwd="$cmd_cwd" ;;
+    esac
 }
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-himmel-config-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-if ! command -v jq >/dev/null 2>&1; then
-    names_guarded_file "$input" && deny "jq not found and the payload names a guarded .himmel config file (fail-closed)"
-    names_phase "$input" && deny_phase "jq not found and the payload names ~/.himmel/phase (fail-closed)"
-    raw_names_guarded_physically && deny "jq not found and a path in the payload resolves to a guarded .himmel config file (fail-closed)"
-    exit 0
-fi
-if ! printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1; then
-    names_guarded_file "$input" && deny "unparseable payload names a guarded .himmel config file (fail-closed)"
-    names_phase "$input" && deny_phase "unparseable payload names ~/.himmel/phase (fail-closed)"
-    raw_names_guarded_physically && deny "unparseable payload has a path that resolves to a guarded .himmel config file (fail-closed)"
-    exit 0
-fi
-
-tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || tool=""
-CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
 MAX_FILE_PATH_BYTES=4096
 MAX_PATCH_BYTES=524288
 MAX_PATCH_HEADERS=1000
@@ -394,7 +537,10 @@ check_path() {
     return 0
 }
 
-case "$tool" in
+read_payload() {
+    printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
+    tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || return 1
+    case "$tool" in
     Write|Edit|MultiEdit|NotebookEdit)
         plen=$(printf '%s' "$input" | jq -r '(.tool_input.file_path // .tool_input.notebook_path // "") | if type == "string" then utf8bytelength else 0 end') \
             || deny "$tool: the file path length could not be read (fail-closed)"
@@ -404,13 +550,26 @@ case "$tool" in
     guard cannot check the path the tool would write. Use a shorter path."
             deny "$tool file path is $plen bytes, over the $MAX_FILE_PATH_BYTES-byte limit"
         fi
-        p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' 2>/dev/null) || p=""
+        p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' 2>/dev/null) || return 1
         check_path "$tool" "$p"
         exit 0
         ;;
     apply_patch)
-        patch=$(printf '%s' "$input" | jq -r '(.tool_input.command // .tool_input.patch // .tool_input.input // "") | if type == "array" then join("\n") else tostring end' 2>/dev/null) || patch=""
-        pcwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || pcwd=""
+        patch=$(printf '%s' "$input" | jq -r '(.tool_input.command // .tool_input.patch // .tool_input.input // "") | if type == "array" then join("\n") else tostring end' 2>/dev/null) || return 1
+        pcwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || return 1 ;;
+    Bash) cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || return 1 ;;
+    *) exit 0 ;;
+    esac
+}
+
+if ! command -v jq >/dev/null 2>&1; then
+    raw_payload "jq not found"
+elif ! read_payload; then
+    raw_payload "jq could not read the input"
+fi
+
+case "$tool" in
+    apply_patch)
         lp=$(printf '%s' "$patch$input" | LC_ALL=C tr '[:upper:]' '[:lower:]')
         guarded_mention=0
         if names_guarded_file "$patch$input" || names_guarded_file "$lp"; then
@@ -433,17 +592,19 @@ case "$tool" in
             done
             UNI_TRIMMED="$v"
         }
-        plen=$(printf '%s' "$patch" | LC_ALL=C wc -c 2>/dev/null) || plen=$((MAX_PATCH_BYTES + 1))
-        plen=$((plen + 0))
-        if [ "$plen" -gt "$MAX_PATCH_BYTES" ]; then
-            deny "apply_patch payload is $plen bytes, over the $MAX_PATCH_BYTES cap (the guard cannot finish inside the hook budget; split the patch)"
+        if [ -z "$RAW_REASON" ]; then
+            plen=$(printf '%s' "$patch" | LC_ALL=C wc -c 2>/dev/null) || plen=$((MAX_PATCH_BYTES + 1))
+            plen=$((plen + 0))
+            if [ "$plen" -gt "$MAX_PATCH_BYTES" ]; then
+                deny "apply_patch payload is $plen bytes, over the $MAX_PATCH_BYTES cap (the guard cannot finish inside the hook budget; split the patch)"
+            fi
         fi
         LC_ALL=C
         nhdr=0
         cand=()
         canonical_add=0 rel_seen=0 hdr_all="" add_state=begin
         hdrs=()
-        if printf '%s' "$input" | jq -e '
+        if [ -z "$RAW_REASON" ] && printf '%s' "$input" | jq -e '
             (.tool_input | type == "object" and keys == ["command"]) and
             (.tool_input.command | type == "string" and (explode | all(. >= 32 or . == 10))) and
             (.cwd == null or (.cwd | type == "string" and (explode | all(. >= 32))))
@@ -540,34 +701,61 @@ EOF
             fi
             [ "$canonical_add" = 1 ] || deny "apply_patch payload names a guarded config file outside the canonical Add File grammar (whole-patch rule; a patch that only mentions the path in its content is refused unless it is a plain Add File report whose + body carries the mention)"
         fi
-        exit 0
+        [ -n "$RAW_REASON" ] || exit 0
         ;;
     Bash) ;;
     *) exit 0 ;;
 esac
 
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || cmd=""
 [ -n "$cmd" ] || exit 0
 
 lc=$(printf '%s' "${cmd//$'\r'/}" | tr '[:upper:]' '[:lower:]')
 lcv="${cmd//$'\r'/}"; lcv="${lcv//\$\'/\'}"; lcv="${lcv//\$\"/\"}"
+_unicode_only='^([^\\]|\\u[0-9a-fA-F]{4})+$'
+_nul_lf_backslash_or_surrogate='\\u(000[0aA]|005[cC]|[dD][89a-fA-F])'
+if [ -n "$RAW_REASON" ] && [ "${#lcv}" -gt "$RAW_WORD_THRESHOLD" ] &&
+    [[ "$lcv" == *'\u'* && "$lcv" =~ $_unicode_only && ! "$lcv" =~ $_nul_lf_backslash_or_surrogate ]]; then
+    if printf -v _unicode '%b' "$lcv" 2>/dev/null; then
+        if [ "$_unicode" = "$lcv" ]; then
+            lcv=$(printf '%s.' "$lcv" | tr -d "\\\\") || deny "the payload could not be normalized (fail-closed)"
+            lcv="${lcv%.}"
+        elif [[ "$_unicode" != *\\* ]]; then
+            lcv="$_unicode"
+        fi
+    fi
+fi
 while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}) ]]; do
     _e="${BASH_REMATCH[1]}"
     { case "$_e" in [xuU]*) _ch=$(printf %b "\\$_e") ;; *) _ch=$(printf %b "\\0${_e}") ;; esac; } 2>/dev/null
     _n=${#lcv}
     lcv=${lcv/"\\$_e"/"$_ch"}
-    [ "${#lcv}" -lt "$_n" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
+    if [ "${#lcv}" -ge "$_n" ]; then
+        [ -n "$RAW_REASON" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
+        lcv="${lcv/"\\$_e"/"$_e"}"
+    fi
 done
 _bsnl=$'\\\n'
-_joined="${lcv//"$_bsnl"/}"
+if [ -n "$RAW_REASON" ] && [[ "$lcv" == *"$_bsnl"* ]]; then
+    _joined=$(raw_chunks join "$lcv") || deny "the payload could not be joined (fail-closed)"
+    _joined="${_joined%.}"
+else
+    _joined="${lcv//"$_bsnl"/}"
+fi
 _decoded="$lcv"
 lcv=$(printf '%s' "$lcv" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
 cfg_text="$lcv"
 [ "$_joined" = "$_decoded" ] || cfg_text=$(printf '%s' "$_joined" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
+if [ -n "$RAW_REASON" ]; then
+    cmd=$(printf '%s' "$_joined" | tr -d "\"'\\\\") || deny "the payload could not be normalized (fail-closed)"
+    if names_guarded_file "$cmd" || names_guarded_file "$lc" || names_guarded_file "$cfg_text"; then deny "a guarded config file"; fi
+    if names_phase "$lc" || names_phase "$cfg_text"; then deny_phase "the phase directory"; fi
+    names_guarded_physically "$cmd" "$cmd_cwd" && deny "a guarded path"
+fi
 _ckw='(config-audit|config_audit|config-restore|_ca_(js|node|restore))'
 if [[ "$lc" =~ $_ckw ]] || [[ "$lcv" =~ $_ckw ]]; then
     _plain="the config audit or restore helper is named with shell expansion; spell it plainly (a \$NAME/ path prefix is fine), e.g. bash \"\$HIMMEL_REPO/scripts/lib/config-audit.sh\" list"
-    _rest=$(printf '%s' "$cmd" | sed -E 's/\$[A-Za-z_][A-Za-z0-9_]*\///g')
+    _rest="$cmd"
+    if command -v sed >/dev/null 2>&1; then _rest=$(printf '%s' "$cmd" | sed -E 's/\$[A-Za-z_][A-Za-z0-9_]*\///g') || _rest="$cmd"; fi
     case "$_rest" in *'$'*) deny "$_plain (it carries a \$ expansion)" ;; esac
     case "$cmd" in *'`'*) deny "$_plain (it carries a backtick)" ;; esac
     if [[ "$cmd" =~ \{[^}]*(,|\.\.)[^}]*\} ]]; then deny "$_plain (it carries a brace expansion)"; fi
@@ -589,6 +777,7 @@ if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
 fi
 
 deny_cli() {
+    [ -z "$RAW_REASON" ] || deny "$1"
     ATTEMPT=config-cli ATTEMPT_FILE="$STATION_DIR/config.json"
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
     REMEDY="    Run it in your own terminal, not through a session or a ! prefix.
@@ -630,7 +819,7 @@ check_config_segment() {
             base="${w##*/}"
             case "$base" in
                 himmelctl|himmelctl.js|bin.js|standalone.js) invoker=1 ;;
-                himmel) [ "$position" = 0 ] || invoker=1 ;;
+                himmel) if [ "$position" = 1 ] || [ "$RAW_FRAGMENT" = 1 ]; then invoker=1; fi ;;
             esac
             case "$w" in
                 exec|command|env) position=1 ;;
@@ -651,8 +840,10 @@ check_config_segment() {
     done
     [ "$seen" = 1 ] || return 0
     case "$verb" in list|get) return 0 ;; esac
-    open_paths_load
-    [ -n "$OPEN_PATHS" ] || deny_cli "config-keys.json has no readable sections, so only himmelctl config list and get are allowed (fail-closed)"
+    if [ -z "$RAW_REASON" ]; then
+        open_paths_load
+        [ -n "$OPEN_PATHS" ] || deny_cli "config-keys.json has no readable sections, so only himmelctl config list and get are allowed (fail-closed)"
+    fi
     case "$verb" in
         "") [ "$seg_cut" = 0 ] || deny_cli "a himmelctl config verb built by a command substitution"; return 0 ;;
         migrate) { [ "$dry" = 1 ] && [ "$yes" = 0 ]; } || deny_cli "himmelctl config migrate without --dry-run alone"; return 0 ;;
@@ -714,7 +905,7 @@ check_phase_program() {
             case "$FOLDED" in
                 phase-program.sh) seen=1 ;;
                 bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|'!'|'{') ;;
-                *) break ;;
+                *) [ "$RAW_FRAGMENT" = 1 ] || break ;;
             esac
         done
         [ "$seen" = 1 ] || continue
@@ -727,8 +918,10 @@ EOF
 }
 check_phase_program
 
-cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
-[ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
+if [ -z "$RAW_REASON" ]; then
+    cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
+    [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
+fi
 
 himmel_config_dir() {
     case "$1" in .himmel|*/.himmel|.himmel/phase|*/.himmel/phase) return 0 ;; esac
@@ -778,7 +971,12 @@ config_dir_mutation() {
     mv_args=()
     DEST_VERB=""
     case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
-    t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
+    if [ -n "$RAW_REASON" ]; then
+        t=$(raw_chunks segments "$cmd") || deny "the payload could not be split into commands (fail-closed)"
+        t="${t%.}"
+    else
+        t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
+    fi
     set -f
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
@@ -849,6 +1047,8 @@ config_dir_mutation() {
                     wrap_cmd="${o##*/}"; wrap_pos=1; continue ;;
                 bash|sh|zsh|dash|ksh|eval)
                     wrap_cmd="sh"; continue ;;
+                cp|rsync|install|ln|mv|rm|rmdir|unlink) ;;
+                *) [ "$RAW_FRAGMENT" = 0 ] || continue ;;
             esac
             seg_verb="${o##*/}"
             wrap_cmd=""
@@ -885,6 +1085,7 @@ config_dir_mutation() {
 if config_dir_mutation; then
     deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
+[ -z "$RAW_REASON" ] || exit 0
 
 if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" && ! names_phase "$cmd" && ! names_phase "$lc"; then
     names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
