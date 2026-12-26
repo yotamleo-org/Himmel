@@ -2,7 +2,8 @@
 # evidence: a residual refused for no declared release names jira release operator declare and omits the version flag, while a plain Task keeps its message.
 # verify: fix
 # mutate: scripts/jira/src/commands/create.ts::    if (placement.residual) remedy = 'declare one (jira release operator declare) or pass --gate must:<ref>';
-# not-shown: live Jira API calls; fetch and commander are stand-ins here (https://github.com/yotamleo-org/Himmel)
+# tools: bun
+# not-shown:live Jira API calls; fetch and commander are stand-ins here (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -uo pipefail
 

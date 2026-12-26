@@ -2,7 +2,8 @@
 # evidence: followUpIntake preserves a closed parent's actual version in parent_version even when it is not the current unreleased version, and records null when the parent has no version.
 # verify: fix
 # mutate: scripts/jira/src/commands/create.ts::    follow_up_of: p.key, parent_status: p.status, parent_version: inCurrent ? p.current : (p.versions[0] ?? null),
-# not-shown: live Jira API calls; commander is a stand-in here (https://github.com/yotamleo-org/Himmel)
+# tools: bun
+# not-shown:live Jira API calls; commander is a stand-in here (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -uo pipefail
 
