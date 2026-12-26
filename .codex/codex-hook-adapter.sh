@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
-# Codex hook adapter. Bridges himmel's exit-code block convention to
-# Codex's JSON decision convention.
-#
-# himmel guardrails signal a BLOCK by exiting 2 (Claude Code's convention: exit 2
-# = deny, stderr shown to the model). Codex's hook engine does NOT act on exit 2
-# — it blocks a tool call ONLY when a hook prints a JSON
-#   {"hookSpecificOutput":{"hookEventName":"<ev>","permissionDecision":"deny",...}}
-# on stdout. A guardrail (or this adapter) that merely exits 2/non-zero is
-# reported by Codex as a failed (non-blocking) hook and the tool call PROCEEDS.
-# (Verified against codex-cli 0.141.0: `exit 2` -> "PreToolUse Failed", command
-# runs; deny-JSON -> "PreToolUse Blocked".)
-#
-# CONSEQUENCE: every path that must block has to speak the deny JSON, not an exit
-# code. So the adapter translates a guardrail's exit-2 block into the JSON deny,
-# AND fails CLOSED (same JSON deny) on its OWN precondition errors (missing script
-# name, unset CLAUDE_PROJECT_DIR, missing guardrail file) — a bare `exit 2` there
-# would fail OPEN under Codex. Exception: a hook the wrapper marked --lifecycle
-# (SessionStart/Stop) has no permission gate to fail closed ON, so those
-# preconditions report honestly instead — see fail_precondition.
-# Every other guardrail outcome passes through
-# unchanged, so the guardrails stay single-sourced and keep working verbatim under
-# Claude Code (which never invokes this adapter — only .codex/hooks.json does).
+# Codex reads refusals and context as JSON on stdout. Checks may also refuse with exit 2.
 set -u
 
 emit_deny() {
@@ -49,39 +28,111 @@ fail_precondition() {
   emit_deny "$1"
 }
 
-now_ms() {
+read_payload() {
+  local origin=production packed named header
+  if [ -n "${RUN_HOOK_CHAIN_RUN_LOG:-}" ]; then
+    origin="test"
+  elif [ -n "${RUN_HOOK_CHAIN_SKIP_LOG:-}" ]; then
+    origin=skip
+  fi
+  # shellcheck disable=SC2016
+  header='
+    def ident($re): if type == "string" and test($re) then . else null end;
+    def event_name: ident("\\A[A-Za-z]{1,40}\\z");
+    def log_header:
+      select($origin != "skip")
+      | (.tool_use_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) as $call
+      | select($origin == "test" or $call != null)
+      | {
+          origin: $origin,
+          event: (.hook_event_name | event_name),
+          session: ((.session_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) // "unknown"),
+          callId: $call,
+          tool: (.tool_name | ident("\\A[A-Za-z0-9_.:-]{1,160}\\z"))
+        };'
+  if packed="$(exec jq -csj --arg origin "$origin" "$header"'
+      select(length == 1) | .[0] + {himmel_lane: "codex"}
+      | ((.hook_event_name // "PreToolUse") | event_name) as $event
+      | select($event != null)
+      | $event, "\t", (log_header // ""), "\t", .
+    ' 2>/dev/null <<< "$input")" && [[ $packed == *$'\t'*$'\t'* ]]; then
+    ev=${packed%%$'\t'*}
+    packed=${packed#*$'\t'}
+    run_header=${packed%%$'\t'*}
+    input=${packed#*$'\t'}
+    return 0
+  fi
+
+  if named="$(printf '%s' "$input" | jq -c '. + {himmel_lane: "codex"}' 2>/dev/null)" && [ -n "$named" ]; then
+    input="$named"
+  fi
+  ev="$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null || echo PreToolUse)"
+  run_header="$(printf '%s' "$input" | jq -c --arg origin "$origin" "$header log_header" 2>/dev/null)"
+  return 0
+}
+
+read_clock() {
   local t
-  t="$(date +%s%3N 2>/dev/null)"
-  case "$t" in ''|*[!0-9]*) t="$(( $(date +%s) * 1000 ))" ;; esac
-  printf '%s' "$t"
+  if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+    t=${EPOCHREALTIME:-}
+    if [[ $t =~ ^([0-9]+)[.,]([0-9]{3})[0-9]*$ ]]; then
+      clock_ms="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+      return 0
+    fi
+  fi
+  if [ "$date_seconds" = 0 ]; then
+    t="$(exec date +%s%3N 2>/dev/null)"
+    case "$t" in
+      ''|*[!0-9]*) date_seconds=1 ;;
+      *) clock_ms=$((10#$t)); return 0 ;;
+    esac
+  fi
+  t="$(exec date +%s)" || return 1
+  case "$t" in ''|*[!0-9]*) return 1 ;; esac
+  clock_ms=$((10#$t * 1000))
+}
+
+start_log() {
+  run_start_ms=
+  case "$ev" in PreToolUse|PermissionRequest) ;; *) return 0 ;; esac
+  [ -n "$run_header" ] || return 0
+  date_seconds=0
+  if read_clock; then
+    run_start_ms=$clock_ms
+    member_start_ms=$clock_ms
+  fi
+}
+
+log_member() {
+  [ -n "$run_start_ms" ] || return 0
+  if ! read_clock; then
+    run_start_ms=
+    return 0
+  fi
+  [ "$clock_ms" -ge "$member_start_ms" ] || clock_ms=$member_start_ms
+  run_members="${run_members}${script##*/}	${member_outcome}	${member_reason}	$((clock_ms - member_start_ms))${nl}"
+  member_start_ms=$clock_ms
 }
 
 log_run() {
-  case "$ev" in PreToolUse|PermissionRequest) ;; *) return 0 ;; esac
-  [ -n "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || [ -z "${RUN_HOOK_CHAIN_SKIP_LOG:-}" ] || return 0
-  command -v jq >/dev/null 2>&1 || return 0
-  local exit_code="$1" file origin=production end_ms inv
+  local exit_code="$1" file dir inv row
   file="${RUN_HOOK_CHAIN_RUN_LOG:-$proj/.claude/logs/hook-runs.jsonl}"
-  [ -z "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || origin="test"
-  end_ms="$(now_ms)"
-  inv="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  inv="$(exec od -An -N6 -tx1 /dev/urandom)"
+  inv=${inv// /}
+  inv=${inv//$'\n'/}
   [ -n "$inv" ] || return 0
-  mkdir -p "$(dirname "$file")" || return 0
-  local row
-  row="$(printf '%s' "$input" | jq -c --arg members "$run_members" --arg origin "$origin" \
-    --arg inv "$inv" --argjson start "$run_start_ms" --argjson end "$end_ms" \
-    --argjson code "$exit_code" '
-    def ident($re): if type == "string" and test($re) then . else null end;
-    (.tool_use_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) as $call
-    | if $call == null and $origin == "production" then empty else
+  case "$file" in
+    -*|*/|*$'\n'*) dir="$(dirname "$file")" ;;
+    */*) dir=${file%/*}; dir=${dir:-/} ;;
+    *) dir=. ;;
+  esac
+  [ -d "$dir" ] || mkdir -p "$dir" || return 0
+  row="$(exec jq -c --arg members "$run_members" --arg inv "$inv" \
+    --argjson start "$run_start_ms" --argjson end "$clock_ms" --argjson code "$exit_code" '
       {
         ts: (($start / 1000 | floor | strftime("%Y-%m-%dT%H:%M:%S")) + "." + ((($start % 1000) + 1000) | tostring | .[1:]) + "Z"),
-        v: 1,
-        origin: $origin,
-        event: (.hook_event_name | ident("\\A[A-Za-z]{1,40}\\z")),
-        session: ((.session_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) // "unknown"),
-        callId: $call,
-        tool: (.tool_name | ident("\\A[A-Za-z0-9_.:-]{1,160}\\z")),
+        v: 1
+      } + . + {
         invocation: $inv,
         exit: $code,
         elapsed: ($end - $start),
@@ -94,16 +145,24 @@ log_run() {
                          + (if $m[2] == "" then {} else {reason: $m[2]} end)])
           | .out),
         harness: "codex"
-      } end')"
+      }' <<< "$run_header")"
   [ -n "$row" ] || return 0
   if command -v timeout >/dev/null 2>&1; then
-    printf '%s\n' "$row" | timeout 2 tee -a "$file" >/dev/null
+    timeout 2 tee -a "$file" <<< "$row" >/dev/null
   else
-    printf '%s\n' "$row" >> "$file"
+    ( printf '%s\n' "$row" >> "$file" ) # a failed write must not reach the refusal's output
   fi
 }
 
-run_log() { ( log_run "$1" ) >/dev/null 2>&1 || :; }
+run_log() {
+  [ -n "$run_start_ms" ] || return 0
+  log_run "$1" >/dev/null 2>&1 || :
+}
+
+output_denies() {
+  case "$out" in *permissionDecision*) ;; *) return 1 ;; esac
+  printf '%s' "$out" | grep -Eq '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+}
 
 name="${1:-}"
 [ -n "$name" ] || fail_precondition "codex-hook-adapter: missing script name — fail closed"
@@ -125,14 +184,10 @@ done
 IFS="$oldifs"
 [ "${#scripts[@]}" -gt 0 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
 
-input="$(cat)"
+input="$(exec cat)"
 nl='
 '
-if named="$(printf '%s' "$input" | jq -c '. + {himmel_lane: "codex"}' 2>/dev/null)" && [ -n "$named" ]; then
-  input="$named"
-fi
-
-ev="$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null || echo PreToolUse)"
+read_payload
 case "$ev" in
   SessionStart|UserPromptSubmit)
     cbody=""
@@ -159,9 +214,8 @@ esac
 advisory=""
 failed=""
 run_members=""
-run_start_ms="$(now_ms)"
+start_log
 for script in "${scripts[@]}"; do
-  member_start_ms="$(now_ms)"
   captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
   code="${captured##*EXIT:}"
   out="${captured%EXIT:*}"
@@ -169,7 +223,7 @@ for script in "${scripts[@]}"; do
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
-  if printf '%s' "$out" | grep -Eq '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'; then
+  if output_denies; then
     is_deny=1
   fi
 
@@ -180,7 +234,7 @@ for script in "${scripts[@]}"; do
     member_outcome=error; member_reason="EXIT=$code"
     failed="${failed:+$failed, }${script##*/} (exit ${code:-none})"
   fi
-  run_members="${run_members}${script##*/}	${member_outcome}	${member_reason}	$(( $(now_ms) - member_start_ms ))${nl}"
+  log_member
 
   if [ "$is_deny" = "1" ]; then
     run_log 2
