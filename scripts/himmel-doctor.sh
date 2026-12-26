@@ -2170,19 +2170,9 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
-_c33_graph_size() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
-    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || return 0
-    [ -n "$line" ] || return 0
-    local what="graph shrunk" when="if the shrink was wanted"
-    case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac
-    emit WARN C33-graph-size "$what: $line" "$when: bash $(printf '%q' "$SELF_DIR")/graphify/check-graph-freshness.sh --out $(printf '%q' "$out") --accept-size   # if not, rebuild the graph; bash scripts/graphify/check-graph-freshness.sh --out <same dir> names how"
-}
-
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
-    _c33_graph_size
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then

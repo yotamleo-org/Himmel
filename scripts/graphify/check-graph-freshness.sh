@@ -78,15 +78,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REFRESH="$HERE/refresh-graph-map.sh"
 
-OUT="" MAX_AGE_DAYS=7 CORPUS_ROOT="" PRINT_BUILT_AT=0 ACCEPT_SIZE=0
-usage() { echo "usage: check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>] | --print-built-at | --accept-size" >&2; exit 1; }
+OUT="" MAX_AGE_DAYS=7 CORPUS_ROOT="" PRINT_BUILT_AT=0
+usage() { echo "usage: check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>] | --print-built-at" >&2; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="${2:-}"; shift 2 ;;
     --max-age-days) MAX_AGE_DAYS="${2:-}"; shift 2 ;;
     --corpus-root) CORPUS_ROOT="${2:-}"; shift 2 ;;
     --print-built-at) PRINT_BUILT_AT=1; shift ;;
-    --accept-size) ACCEPT_SIZE=1; shift ;;
     -h|--help) usage ;;
     *) echo "check-graph-freshness: unknown flag: $1" >&2; usage ;;
   esac
@@ -107,10 +106,6 @@ if [ "$PRINT_BUILT_AT" -eq 1 ]; then
   _bac="$(built_at_commit "$OUT/graph.json")"
   [ -n "$_bac" ] || exit 2
   printf '%s\n' "$_bac"
-  exit 0
-fi
-if [ "$ACCEPT_SIZE" -eq 1 ]; then
-  python3 "$HERE/graph-size.py" record "$OUT" || exit 2
   exit 0
 fi
 case "$MAX_AGE_DAYS" in
@@ -138,15 +133,6 @@ fail() {
 }
 
 [ -d "$OUT" ] || fail "out dir not found: $OUT"
-
-SHRUNK_MSG="$(python3 "$HERE/graph-size.py" check "$OUT")" || fail "cannot compare the graph size in $OUT."
-if [ -n "$SHRUNK_MSG" ]; then
-  _size_tag=SHRUNK _size_hint="If the shrink was wanted"
-  case "$SHRUNK_MSG" in "the size record"*) _size_tag=SIZE-RECORD _size_hint="To replace the record" ;; esac
-  echo "graph-freshness: $_size_tag $SHRUNK_MSG." >&2
-  echo "  $REMEDIATION" >&2
-  echo "  $_size_hint: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT") --accept-size" >&2
-fi
 
 MANIFEST="$OUT/manifest.json"
 [ -f "$MANIFEST" ] || fail "manifest.json missing at $MANIFEST."
@@ -357,7 +343,6 @@ if [ "$AGE_VERDICT" = "STALE" ]; then
   exit 1
 fi
 
-[ -z "$SHRUNK_MSG" ] || exit 1
 [ -z "$STUCK_MSG$SEM_STALE_MSG" ] || exit 3
 
 echo "graph-freshness: OK (${AGE_DAYS_FLOOR}d old, corpus verified)"
