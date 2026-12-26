@@ -397,6 +397,7 @@ codex_wait_case "a working session of an unknown profile" '{"working":1,"unnamed
 codex_wait_case "a working session with no profile" '{"working":1,"unnamed":1,"instances":{}}' 0 waits "names no profile"
 codex_wait_case "an answer that cannot be read" 'no database' 4 waits "cannot be told"
 codex_wait_case "an answer that is not the census" 'nonsense' 0 waits "cannot be told"
+codex_wait_case "a working session nobody can name" '{"working":1,"unnamed":0,"instances":{}}' 0 waits "cannot be told"
 
 echo "Test 7: dirty tree — .env HIMMEL_UPDATE_AUTOSTASH=1 flips refuse → autostash"
 make_repo_behind 1

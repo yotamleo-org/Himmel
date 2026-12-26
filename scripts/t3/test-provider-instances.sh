@@ -1649,6 +1649,30 @@ w_says "Wx" "codex_design: the home refresh waits, because a session of it works
 wx_run working@claudeAgent
 expect_eq "Wx control: a working Claude session does not stop the refresh" "$(wx_applies)" 1
 
+wy="$T/wy"; mkdir -p "$wy/home" "$wy/other" "$wy/noopen"; ln -s "$wy/home" "$wy/link"
+wy_busy() {
+    ( eval "$(sed -n '/^codex_home_busy() {/,/^}/p' "$SGEN")"
+      eval 'read_working() { UNREAD=""; BUSY="{\"working\":1,\"unnamed\":0,\"instances\":{\"mine\":1}}"; }'
+      eval 'FILE="$1"'
+      if codex_home_busy design "$wy/home"; then echo busy; else echo idle; fi )
+}
+wy_home() { jq -cn --arg h "$1" '{providerInstances:{mine:{driver:"codex",config:{homePath:$h}}}}' > "$wy/settings.json"; wy_busy "$wy/settings.json"; }
+expect_eq "Wy settings that cannot be read while asking count as busy" "$(wy_busy "$wy/absent.json")" busy
+expect_eq "Wy the same home written through a link" "$(wy_home "$wy/link")" busy
+expect_eq "Wy the same home written with a closing slash" "$(wy_home "$wy/home/")" busy
+expect_eq "Wy control: another home" "$(wy_home "$wy/other")" idle
+
+printf '#!/usr/bin/env bash\necho %q\n' '{"working":1,"unnamed":0,"instances":{}}' > "$wy/thread-list.sh"
+out="$( eval "$(sed -n '/^read_working() {/,/^}/p' "$SGEN")"; export HERE="$wy"; eval 'FILE="$wy/settings.json"'; read_working; if [ -n "${UNREAD:-}" ]; then echo unread; else echo read; fi )"
+expect_eq "Wy a working session nobody can name counts as cannot be told" "$out" unread
+
+if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$wy/noopen"
+    bash "$(dirname "$SGEN")/thread-list.sh" --guard "$wy/noopen" >/dev/null 2>&1; rc=$?
+    chmod 700 "$wy/noopen"
+    expect_eq "Wy a userdata folder that cannot be opened is not nobody working" "$rc" 4
+fi
+
 w_fresh working; t3_start || bad "Wa owner lock"
 out="$(w_run --apply)"; rc=$?
 w_part "Wa a working session, one old profile and two new" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1). The next update tries again. To apply it now and close those sessions: bash " claudeAgent_alpha

@@ -406,7 +406,8 @@ codex_must_wait() {
     [ "$busy" != '{"working":0,"unnamed":0,"instances":{}}' ] || { codex_say_unseen; return 1; }
     [ ! -e "$t3/settings.json" ] || settings="$(cat "$t3/settings.json" 2>/dev/null)"
     if ! names="$(printf '%s' "$busy" | jq -r --argjson s "${settings:-null}" '
-            if ($s | type) != "object" or (.unnamed | type) != "number" or (.instances | type) != "object" then error("unread") else . end
+            if ($s | type) != "object" or (.working | type) != "number" or (.unnamed | type) != "number" or (.instances | type) != "object"
+               or (.working > 0 and .unnamed == 0 and ([.instances[] | select(. > 0)] | length) == 0) then error("unread") else . end
             | ([.instances | to_entries[] | select(.value > 0) | .key
                 | . as $id
                 | select((($s.providerInstances[$id].driver?) // ($id | capture("^(?<d>claudeAgent|antigravity)(_|$)").d) // "codex")
@@ -1059,10 +1060,10 @@ EOF
     if [ "$hrc" -eq 2 ]; then
         _drift_add "codex registration indeterminate (startup-health failed without a plugin verdict)" "bash scripts/codex/startup-health.sh, then: bash scripts/codex/install-himmel-codex.sh if it reports plugin-unregistered"
     elif [ "$hrc" -eq 0 ]; then
-        if [ "$mode" = "check" ]; then
-            echo "    would run scripts/codex/install-himmel-codex.sh (codex plugin-unregistered)"
-        elif skipped codex; then
+        if skipped codex; then
             _drift_add "codex plugin-unregistered, left as it is: asked for with --skip codex" "bash scripts/codex/install-himmel-codex.sh, then restart codex"
+        elif [ "$mode" = "check" ]; then
+            echo "    would run scripts/codex/install-himmel-codex.sh (codex plugin-unregistered)"
         elif codex_must_wait; then
             codex_waits
             _drift_add "codex plugin-unregistered, left as it is: $CODEX_WAIT" "the next update tries again"

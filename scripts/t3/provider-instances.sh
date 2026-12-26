@@ -264,17 +264,23 @@ read_working() {
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     UNREAD=""
     if ! BUSY="$(bash "$HERE/thread-list.sh" --guard "$dir" 2>&1)" \
-        || ! printf '%s' "$BUSY" | jq -e '(.unnamed | type == "number") and (.instances | type == "object")' >/dev/null 2>&1; then
+        || ! printf '%s' "$BUSY" | jq -e '(.working | type == "number") and (.unnamed | type == "number") and (.instances | type == "object")
+            and (.working == 0 or .unnamed > 0 or ([.instances[] | select(. > 0)] | length) > 0)' >/dev/null 2>&1; then
         UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
         BUSY='{}'
     fi
 }
 codex_home_busy() {
+    local homes h
     read_working
     [ -z "$UNREAD" ] || return 0
-    printf '%s' "$BUSY" | jq -e --arg id "codex_$1" --arg home "$2" --slurpfile f "$FILE" '
-        .unnamed > 0 or ([.instances | to_entries[] | select(.value > 0) | .key
-            | select(. == $id or $f[0].providerInstances[.].config.homePath? == $home)] | length > 0)' >/dev/null 2>&1
+    homes="$(printf '%s' "$BUSY" | jq -r --arg id "codex_$1" --slurpfile f "$FILE" '
+        if .unnamed > 0 or (.instances[$id] // 0) > 0 then error("busy") else . end
+        | .instances | to_entries[] | select(.value > 0) | $f[0].providerInstances[.key].config.homePath? // empty' 2>/dev/null)" || return 0
+    while IFS= read -r h; do
+        [ -n "$h" ] && [ "$h" -ef "$2" ] && return 0
+    done <<<"$homes"
+    return 1
 }
 CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
