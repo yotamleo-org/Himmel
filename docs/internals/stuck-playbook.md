@@ -128,10 +128,10 @@ attestation. Multi-line bodies: use `--comment-file <path>` / `--desc-file
 Pre-push gates need attestation trailers (`Platforms tested: <os>` on
 shell/script diffs; `Security reviewed: <token>` on non-docs code).
 
-**The rule is to put them in the FIRST commit** after genuinely testing +
-reviewing — never a reactive `git commit --amend` after a push fails. In
-auto-mode the amend is flagged as gate-circumvention and **HARD-blocked
-(uncleable)**.
+**The rule is to put them in a commit of the branch, best the first**, after
+genuinely testing + reviewing. A missing one gets a new commit, never a
+rewritten one: in auto-mode a `git commit --amend` after a failed push is
+flagged as gate-circumvention and **HARD-blocked (uncleable)**.
 
 **The rule every gate reads.** The pre-push gates, CI commit-lint and the
 chief's `ready-check.sh` check 5 all read one helper,
@@ -220,7 +220,8 @@ attempt cannot be read). Retry shortly; never edit the gate to skip it.
    contains spaces cannot be declared by `suite=`: declare `run=<red run id>`
    instead**. It is
    verified against the run, never trusted: a wrong run id or an unrelated name
-   is audited as an advisory instead of `via=<declaration>`. Trailers belong in the FIRST commit; a
+   is audited as an advisory instead of `via=<declaration>`. Trailers go in a commit of
+   the branch, best the first; a
    late declaration costs a new commit, never `--amend`.
    **Or the chief writes a fix-GO**, when a commit line is not
    an option: `bash scripts/handover/chief-kit/go.sh --fix-main-red
@@ -733,6 +734,17 @@ reads the payload cwd, not the `cd`.
 **What to do:** write the content to a file with the Write tool and run ONE
 short literal command against it (`--body-file`, `python3 <script>`); for
 edits, use absolute paths or a script file, never `cd &&` with a relative path.
+
+## Symptom: a Bash command is refused with `failed; blocking because onFailure is "block"` or `PreToolUse hook failed. This hook is configured to block continuation on failure.`
+
+The guard chain before the command ended without a verdict: its shell was killed, crashed
+or ran out of time. The command did not run, and no guard refused it.
+
+**What to do:** send the same command once more, then tell the chief. Another guard stops
+the third try. In Codex, refused again means that the updated plugin waits for approval: a
+person opens `/hooks` and approves. The thread then goes on; restart it only if it is still refused.
+In Claude Code, start a new session. `node was not found` needs a person in a normal terminal;
+the message holds the check command.
 
 ## Symptom: `wrap-subtree-check.sh` prints `WITHHELD:` although every task is stopped
 

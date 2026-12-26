@@ -31,10 +31,10 @@ cat > "$T/scripts/hooks/dummy.sh" <<'EOF'
 read -r line || true
 echo "PROJDIR=[$CLAUDE_PROJECT_DIR]"
 echo "STDIN=[$line]"
-exit 7
+exit 0
 EOF
 sout="$(printf 'fromstdin\n' | bash "$T/.codex/run-hook.sh" dummy.sh 2>/dev/null)"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "non-block -> adapter exits 0 (proceeds cleanly, not the guardrail's own code)"; else bad "non-block -> adapter exits 0 (got $rc)"; fi
+if [ "$rc" -eq 0 ]; then ok "non-block -> adapter exits 0 (proceeds cleanly)"; else bad "non-block -> adapter exits 0 (got $rc)"; fi
 if [ -z "$sout" ]; then ok "non-block guardrail stdout NOT forwarded to Codex stdout (swallowed)"; else bad "non-block stdout must not reach Codex stdout ($sout)"; fi
 out="$(printf 'fromstdin\n' | bash "$T/.codex/run-hook.sh" dummy.sh 2>&1)"; rc=$?
 case "$out" in
@@ -241,9 +241,9 @@ if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "callow.sh c2.sh " ]; then
 else bad "chain allow envelope swallowed, later members still run (rc=$crc, log='$clog', out=$cout)"; fi
 
 run_chain 'cinfo.sh+c2.sh'
-if [ "$crc" -eq 0 ] && ! grepq "$cout" 'permissionDecision' && [ "$clog" = "cinfo.sh c2.sh " ]; then
-  ok "chain informational nonzero is not a deny and does not stop the chain"
-else bad "chain informational nonzero is not a deny (rc=$crc, log='$clog', out=$cout)"; fi
+if [ "$crc" -eq 0 ] && grepq "$cout" -F -e '"permissionDecision":"deny"' && grepq "$cout" -F -e 'no verdict from cinfo.sh (exit 7)' && [ "$clog" = "cinfo.sh c2.sh " ]; then
+  ok "chain member with another exit code refuses the call, named, after the later members ran"
+else bad "chain member with another exit code refuses the call, named (rc=$crc, log='$clog', out=$cout)"; fi
 
 run_chain 'c1.sh+nonexistent-guardrail.sh+c3.sh'
 if [ "$crc" -eq 0 ] && grepq "$cout" '"permissionDecision":"deny"' && [ -z "$clog" ]; then
@@ -286,6 +286,58 @@ lcout="$(printf '%s' '{"hook_event_name":"SessionStart"}' | bash "$T/.codex/run-
 if [ "$lcrc" -eq 0 ] && grepq "$lcout" -F -e 'CTX-A\nCTX-B' && grepq "$lcout" -F -e 'additionalContext' && ! grepq "$lcout" -F -e 'permissionDecision'; then
   ok "--lifecycle chain joins every member's context in order, no deny envelope"
 else bad "--lifecycle chain joins every member's context in order (rc=$lcrc, out=$lcout)"; fi
+
+PRE_EV='{"hook_event_name":"PreToolUse"}'
+mk_member cfail.sh 'echo "fail-output-xyz" >&2' 'exit 1'
+mk_member ckilled.sh 'kill -KILL $$'
+mk_member cmissing.sh 'no_such_program_here' 'exit $?'
+mk_member auto-arm-on-cap.sh 'exit 1'
+mk_member guard-worker-context-handoff.sh 'exit 1'
+mk_member clong.sh 'printf "long-reason-start " >&2' 'head -c 200000 /dev/zero | tr "\000" x >&2' 'exit 2'
+
+for row in 'cfail.sh|exit 1|ends with an error' 'ckilled.sh|exit 137|is killed' 'cmissing.sh|exit 127|calls a missing program'; do
+  IFS='|' read -r member code what <<< "$row"
+  for ev in PreToolUse PermissionRequest; do
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member"
+    if [ "$crc" -eq 0 ] && grepq "$cout" -F -e '"permissionDecision":"deny"' && grepq "$cout" -F -e "\"hookEventName\":\"$ev\"" &&
+       grepq "$cout" -F -e "no verdict from $member ($code); the call was not run."; then
+      ok "no verdict, Codex: a single check that $what refuses a $ev and is named"
+    else bad "no verdict, Codex: a single check that $what refuses a $ev and is named (rc=$crc, out=$cout)"; fi
+  done
+done
+
+CHAIN_STDIN="$PRE_EV" run_chain 'cfail.sh+c2.sh+ckilled.sh'
+if grepq "$cout" -F -e 'no verdict from cfail.sh (exit 1), ckilled.sh (exit 137)' && grepq "$cout" -F -e 'fail-output-xyz' &&
+   [ "$clog" = "cfail.sh c2.sh ckilled.sh " ]; then
+  ok "no verdict, Codex: every failed check is named, with what it printed, and the others still run"
+else bad "no verdict, Codex: every failed check is named (log='$clog', out=$cout)"; fi
+
+CHAIN_STDIN="$PRE_EV" run_chain 'cfail.sh+cdeny.sh+c3.sh'
+if grepq "$cout" -F -e '"permissionDecisionReason":"chain-deny-reason-xyz"' && [ "$clog" = "cfail.sh cdeny.sh " ]; then
+  ok "no verdict, Codex: a check that refuses after a failed one gives the answer"
+else bad "no verdict, Codex: a check that refuses after a failed one gives the answer (log='$clog', out=$cout)"; fi
+
+CHAIN_STDIN="$PRE_EV" run_chain clong.sh
+if printf '%s' "$cout" | jq -e '.hookSpecificOutput | .permissionDecision == "deny"
+    and (.permissionDecisionReason | startswith("long-reason-start x") and endswith("x [shortened]") and length < 8100)' >/dev/null 2>&1; then
+  ok "a refusal of 200,000 characters arrives, shortened"
+else bad "a refusal of 200,000 characters arrives, shortened (rc=$crc, ${#cout} characters: ${cout:0:200})"; fi
+
+mkdir -p "$T/badjq"
+printf '#!/bin/sh\nexit 5\n' > "$T/badjq/jq"; chmod +x "$T/badjq/jq"
+CHAIN_STDIN="$PRE_EV" PATH="$T/badjq:$PATH" run_chain cdeny.sh
+if [ "$crc" -eq 0 ] && grepq "$cout" -F -e '"permissionDecision":"deny"'; then
+  ok "a refusal arrives when jq fails"
+else bad "a refusal arrives when jq fails (rc=$crc, out=$cout)"; fi
+
+for member in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "a failed $member lets the call run"
+  else bad "a failed $member lets the call run (rc=$crc, log='$clog', out=$cout)"; fi
+done
+CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain 'cfail.sh+c2.sh'
+if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cfail.sh c2.sh " ]; then ok "a check that fails after a call refuses nothing"
+else bad "a check that fails after a call refuses nothing (rc=$crc, log='$clog', out=$cout)"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

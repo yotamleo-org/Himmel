@@ -74,6 +74,7 @@
     { "path": "overlays.lanes", "protected": false, "owner": "scripts/lanes/resolve.mjs", "kind": "record", "explanation": "Account-level lane overrides." },
     { "path": "overlays.critics", "protected": true, "owner": "scripts/cr/critics-config.sh", "kind": "record", "explanation": "Account-level review critic overrides." },
     { "path": "policy", "protected": true, "owner": "scripts/lib/load-dotenv.sh", "kind": "upperScalars", "explanation": "Gate policy scalars." },
+    { "path": "policy.FUNDED_MAX_PCT_CODEX", "protected": true, "owner": "scripts/lanes/funded-max-pct.mjs", "kind": "upperScalars", "explanation": "Used percent at which the Codex bank counts as spent, 1 to 100 (default 99)." },
     { "path": "policy.guards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Mode of each registered guard." },
     { "path": "policy.limits", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Numeric policy limits." },
     { "path": "policy.workflowGuards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Optional workflow guards, on or off." },

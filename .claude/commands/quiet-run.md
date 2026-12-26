@@ -1,5 +1,5 @@
 ---
-description: Run a noisy command quietly.
+description: Run a noisy command quietly. Use when a test or build floods the context with output.
 argument-hint: <label> -- <command...>
 ---
 
