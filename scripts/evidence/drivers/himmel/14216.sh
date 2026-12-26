@@ -13,23 +13,28 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14216.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 
-for name in left-out-setting left-out-boat-only daily-batch; do
+cases=(left-out-setting left-out-boat-only daily-batch)
+for name in "${cases[@]}"; do
     grep -q "^case_${name//-/_}() {" scripts/cr/test-pr-check-offbox.sh || fail "$name-not-there"
-    suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh "$name" 2>&1)"
-    rc=$?
-    echo "$name: exit $rc"
-    grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
-    [ "$rc" = 0 ] || fail "$name-exit-$rc"
+done
+HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-prepublish.sh --part left-out > "$case_dir/last-check.log" 2>&1 &
+last_check=$!
+suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh "${cases[@]}" 2>&1)"
+sent=$?
+wait "$last_check"
+rc=$?
+
+echo "what is sent, and what the machine runs: exit $sent"
+grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+[ "$sent" = 0 ] || fail "client-cases-exit-$sent"
+for name in "${cases[@]}"; do
     grep -q "^PASS $name: " <<<"$suite" || fail "$name-not-shown"
 done
-
-suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-prepublish.sh --part b 2>&1)"
-rc=$?
 echo "the last check with the setting: exit $rc"
-grep -E '^(ok|FAIL) - LP' <<<"$suite" | cut -c 1-240
+grep -E '^(ok|FAIL) - LP' "$case_dir/last-check.log" | cut -c 1-240
 [ "$rc" = 0 ] || fail "last-check-rows-exit-$rc"
 for row in LP1 LP2 LP3 LP4 LP5 LP6; do
-    grep -q "^ok - $row " <<<"$suite" || fail "$row-not-shown"
+    grep -q "^ok - $row " "$case_dir/last-check.log" || fail "$row-not-shown"
 done
 
 echo "EVIDENCE-CLAIM holds"

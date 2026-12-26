@@ -5,7 +5,7 @@ set -Euo pipefail
 trap 'exit 1' ERR
 part=a
 if [ "${1:-}" = --part ]; then
-    case "${2:-}" in a | b) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a or b; a is the default, b also runs as test-pr-check-prepublish-b.sh" >&2; exit 2 ;; esac
+    case "${2:-}" in a | b | left-out) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a, b or left-out; a is the default, b also runs as test-pr-check-prepublish-b.sh, left-out is only the rows LP of b" >&2; exit 2 ;; esac
     shift 2
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -2247,6 +2247,7 @@ PLACE
     pg_verified() { pg_verify; [ "$rc" = 0 ]; }
     pg_unverified() { pg_verify; [ "$rc" != 0 ] && [[ "$out" == *"$1"* ]]; }
 
+    if [ "$part" = b ]; then
     rm -f "$LOG.listed"; pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && [ ! -e "$LOG.listed" ] && pg_verified
     wb_row "PG1 a protected file with a judge's signed yes for this branch and head is left to GitHub without a list made beside the check, and verify accepts it"
     pg_change pg2 && sy_yes pg2 "$head" topic 7 && OPEN_PR=7 pg_ok && OPEN_PR=7 pg_verified
@@ -2349,6 +2350,7 @@ PLACE
     wb_row "PG19 a GO of a plain Claude session without a route number: refused"
     pg_change pg20 && sy_yes pg20 "$head" topic - && pg_hand && GH_LEAVES=$near pg_unverified "GitHub leaves out $near"
     wb_row "PG20 a yes and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
+    fi
 
     hop=scripts/handover/test-hop.sh critic=scripts/cr/test-hermes-critic.sh cadence=scripts/luna/test-pipeline-cadence.sh upgrade=scripts/test-luna-upgrade-vm.sh
     plain_body=$body
@@ -2374,6 +2376,7 @@ PLACE
             grep -Fxq "SUITE $hop = SKIP ruled chief decision 2595, $1/judge" "$LOG.verdicts" && rs_still
     }
     rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
+    if [ "$part" = b ]; then
     export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
@@ -2452,8 +2455,10 @@ PLACE
     rm -f "$tmp/bin/awk"
     rs_change rn1 && export NO_ANSWER=1 && body=$plain_body wb_check && wb_certified && body=$plain_body pg_verified
     wb_row "RN1 GitHub leaves out nothing: certified as before, and no GO is looked for"
+    fi
 
-    unset GH_LEAVES NO_ANSWER PG_PLACE
+    unset GH_LEAVES NO_ANSWER PG_PLACE PAR_LIST
+    export REMOTE=1
     lp_setup() {
         local stand_ins=$root/scripts/cr/test-pr-check-offbox.sh f pool WORK=$wb/pools
         mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
