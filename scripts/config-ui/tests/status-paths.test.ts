@@ -26,6 +26,7 @@ test("13420: a path is hidden whole when a folder or file name in it has a space
     ["Read /Volumes/Backup, old/Finance/payroll.pdf", "Read (file)"],
     ["Open /Volumes/This is Mine/Finance", "Open (file)"],
     ["Open /Volumes/Backup.zip SSD/Finance/payroll.pdf", "Open (file)"],
+    ["Open /Volumes/Backup\u00a0SSD/Finance/payroll.pdf", "Open (file)"],
   ]);
   for (const end of ["(", "[", "{", "<", "=", "|"]) each([[`Read /Volumes/Backup SSD${end}/Finance/payroll.pdf now`, "Read (file) now"]]);
 });
@@ -54,6 +55,7 @@ test("13420: a web address that ends in a file name stays, and a path beside or 
   each([
     ["Read https://github.com/acme/project/blob/main/README.md", "Read https://github.com/acme/project/blob/main/README.md"],
     ["Read https://docs.my-site.example:8080/a-b/plan.md, then docs/plan.md", "Read https://docs.my-site.example:8080/a-b/plan.md, then (file)"],
+    ["Read https://x.example/@me/a+b/~you/plan.md", "Read https://x.example/@me/a+b/~you/plan.md"],
     ["Open https://x.example/?f=docs/plan.md or https://x.example/?f=/home/me/plan.md", "Open https://x.example/?f=(file) or https://x.example/?f=(file)"],
   ]);
 });
