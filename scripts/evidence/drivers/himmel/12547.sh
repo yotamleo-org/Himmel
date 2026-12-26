@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # evidence: a ticket that only another ticket's merge names as done is listed apart, to be checked, not as merged but not closed; an open owed row takes it out of both lists.
 # verify: fix
-# mutate: scripts/handover/chief-kit/next-dispatchable.sh::or names_own_work(body, k)
+# mutate: scripts/handover/chief-kit/next-dispatchable.sh::or k in closed
 # not-shown: the count on the live ticket mirror, and a GitHub or Jira answer; both are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 kit="$PWD/scripts/handover/chief-kit"
