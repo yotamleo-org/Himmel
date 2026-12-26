@@ -12,20 +12,17 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14174.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
-export HIMMEL_TMP_ROOT=$case_dir/tmp HOME=$case_dir/home TRACKER=jira JIRA_PROJECT_KEY=SAMPLE PATH="$case_dir/bin:$PATH"
+export HIMMEL_TMP_ROOT=$case_dir/tmp HOME=$case_dir/home
 
 home=$case_dir/himmel
 repo=$case_dir/repo
 cert=$repo/.git/cr-prepublish/topic
-key=$JIRA_PROJECT_KEY-1
-mirror=$HOME/.himmel/state/jira-mirror/$JIRA_PROJECT_KEY
-mkdir -p "$home/scripts/cr" "$home/scripts/evidence" "$mirror" "$case_dir/bin" || fail setup-folders
+mkdir -p "$home/scripts/cr" "$HOME" || fail setup-folders
 cp -R scripts/lib scripts/hooks "$home/scripts/" || fail setup-programs
 cp scripts/cr/pr-check-prepublish.sh "$home/scripts/cr/" || fail setup-programs
-echo 'Proof' > "$mirror/$key.md"
-printf '%s\n' '#!/usr/bin/env bash' "echo '{\"Proof\":\"sample\"}'" > "$case_dir/bin/node"
-chmod +x "$case_dir/bin/node" || fail setup-stand-ins
-echo "print('decision $key not-required sample')" > "$home/scripts/evidence/verify.py"
+cat >> "$home/scripts/lib/ticket-status.sh" <<'KEYS'
+ticket_keys_from_title() { echo sample > "$tmp/proofs"; }
+KEYS
 echo 'exit 0' > "$home/scripts/cr/clear-review-marker.sh"
 cat > "$home/scripts/cr/impacted-suites.sh" <<'LIST'
 [ "$1" = --check ] || echo scripts/test-sample.sh
@@ -49,7 +46,7 @@ echo 'title = "sample"' > "$repo/.gitleaks.toml"
 : > "$repo/.leak-classes-ignore"
 echo base > "$repo/docs/base"
 { git -C "$repo" add -A && git -C "$repo" commit -qm "chore: base" && git -C "$repo" push -q origin HEAD:main 2> /dev/null && git -C "$repo" fetch -q origin; } || fail setup-commit
-echo "fix: [$key] sample" > "$case_dir/title"
+echo 'fix: sample' > "$case_dir/title"
 echo 'sample' > "$case_dir/body"
 
 check_merge_of() {
