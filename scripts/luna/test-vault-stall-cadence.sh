@@ -1465,5 +1465,18 @@ reads_vault beside; stage_again
 assert_unchecked "T98 a failed read of the focus-stage paths" "$(run_refusing '*"diff --cached --name-only -z"')"
 assert_eq "T98 the alert still stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
 
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+t="$(ago 60)"
+GIT_COMMITTER_DATE="@$t +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$t" notes.md
+assert_has "T99 a commit of the second the path was first seen does not restart it" "1 stuck, oldest 60m)" "$(run_sut)"
+
+checked_vault
+git -C "$V" reset -q
+assert_has "T100 with nothing staged the history is not walked" "vault-stall: ok (0 staged" "$(run_refusing '*"--format=%ct %H"*')"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

@@ -25,7 +25,7 @@
 # DETECT: staged paths exist AND the newest commit is older than VAULT_STALL_MIN minutes (default 25,
 # two missed syncs) OR a staged path is stuck: a pass first saw it that long ago (record
 # <state dir>/staged-seen.<cksum of the vault>; a commit holding the path restarts it, an unstaged path
-# leaves it, the script's own repair commit restarts the wait; --dry-run never writes it; garbled = empty; a check that fails alerts, never ok).
+# leaves it, the script's own repair commit restarts the wait; --dry-run never writes it; cut short = empty, a bad row is skipped; a check that fails alerts, never ok).
 # The refusal is reproduced by running the vault's own pre-commit hook, fixers included, in a scratch
 # repo holding the vault's index and only the STAGED blobs (plus the hook's config and scripts/): what
 # the sync's commit saw, as the no-stash hook reads a working tree that may have moved on since. The
@@ -459,7 +459,7 @@ stuck_paths() {
         born=0
     fi
     since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
-    if [ -n "$since" ] && [ "$born" -eq 1 ]; then
+    if [ -n "$since" ] && [ "$born" -eq 1 ] && [ -s "$work/staged" ]; then
         git -C "$vault" log --no-show-signature --format='%ct %H' >"$work/all" 2>/dev/null || { rm -rf "$work"; return 1; }
         LC_ALL=C awk -v s="$since" '$1 + 0 >= s + 0 { print $2 }' "$work/all" >"$work/revs" || { rm -rf "$work"; return 1; }
         if [ -s "$work/revs" ]; then
@@ -485,7 +485,7 @@ stuck_paths() {
         {
             total++
             t = now + 0
-            if (($0 in first) && first[$0] <= t && !(($0 in held) && held[$0] >= first[$0])) t = first[$0]
+            if (($0 in first) && first[$0] <= t && !(($0 in held) && held[$0] > first[$0])) t = first[$0]
             printf "%d %s\n", t, $0 > out
             if (now - (t < rep + 0 ? rep : t) >= thr * 60) { n++; if (now - t > oldest) oldest = now - t }
         }
