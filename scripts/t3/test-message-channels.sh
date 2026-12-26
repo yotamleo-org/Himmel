@@ -28,7 +28,7 @@ excluded() {
         scripts/evidence/drivers/*) return 0 ;;
         *.patch|*.jsonl|*.golden) return 0 ;;
         scripts/ci/suite-durations.tsv|scripts/lint/*baseline*) return 0 ;;
-        scripts/t3/test-message-channels.sh) return 0 ;;
+        scripts/t3/test-message-channels.sh|scripts/t3/test-test-message-channels.sh) return 0 ;;
     esac
     return 1
 }

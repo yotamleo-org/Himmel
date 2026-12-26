@@ -9,8 +9,8 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 
-TOKEN="himmel-""bus"
-THREAD_TOOL="mcp__t3-code__t3_""thread_send"
+TOKEN="himmel-bus"
+THREAD_TOOL="mcp__t3-code__t3_thread_send"
 
 R="$T/repo"
 mkdir -p "$R/scripts/t3" "$R/docs/decisions" "$R/docs/release" "$R/docs/migration" "$R/pkg/fixtures" "$R/scripts/eval/x/results" \
@@ -24,7 +24,7 @@ for f in CHANGELOG.md docs/decisions/d1.md docs/release/v1-notes.md docs/migrati
 done
 echo "# $TOKEN in the suite's own path" >>"$R/scripts/t3/test-message-channels.sh"
 echo "x $THREAD_TOOL y" > "$R/tool.txt"
-echo "a .t3_""thread field" > "$R/field.txt"
+echo "a .t3_thread field" > "$R/field.txt"
 git -C "$R" init -q && git -C "$R" add -A
 
 out="$(cd "$R" && bash scripts/t3/test-message-channels.sh 2>&1)"; rc=$?
