@@ -104,7 +104,7 @@ if (cmd === 'side') {
     wj(`${d}/side.json`, {
         schema: 1, mode: s.mode, side, recorded_at: '2026-12-07T03:00:00Z', ref: s.ref, driver_path: s.driverPath, driver_blob: s.blob, not_shown: s.notShown,
         exit: s.exit ?? (before ? 1 : 0), claim: s.claim ?? (before ? 'fails: the thing is missing' : 'holds'), duration_ms: 1000, size: '160x45',
-        sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: { captures: 2, gap_ms: 500, byte_identical: true },
+        sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, platform: s.platform, stable: { captures: 2, gap_ms: 500, byte_identical: true },
         text_hashes: { 'final.txt': sha(fin), frames }, files: { 'transcript.txt': h('transcript.txt'), 'screenshot.png': h('screenshot.png'), 'recording.mp4': h('recording.mp4') },
         ...(s.extra || {}),
     });
@@ -267,6 +267,55 @@ refused "(d) toolchain test sides without --pin-ref refuse toolchain-test" 1 too
 pair d7 "{\"toolchain\":\"main@$OTHER40\",\"test\":false}" "{\"toolchain\":\"main@$OTHER40\",\"test\":false}"
 cb
 refused "(d) a main@ stamp for another commit refuses stamp-mismatch" 1 stamp-mismatch
+
+main_to() { fg update-ref refs/remotes/origin/main "$1"; }
+MOVED40="$(fg commit-tree "$HEAD40^{tree}" -p "$HEAD40" -m 'main moves')"
+STRAY40="$(fg commit-tree "$HEAD40^{tree}" -m 'not on main')"
+OLDBLOB="$(printf 'another gate\n' | git -C "$FX" hash-object -w --stdin)"
+# shellcheck disable=SC2030
+OLDTREE="$(export GIT_INDEX_FILE="$SUITE/old.index"; fg read-tree "$HEAD40" && fg update-index --cacheinfo "100755,$OLDBLOB,scripts/evidence/gate.sh" && fg write-tree)"
+OLD40="$(fg commit-tree "$OLDTREE" -p "$HEAD40" -m 'another recorder')"
+BACK40="$(fg commit-tree "$HEAD40^{tree}" -p "$OLD40" -m 'recorder back')"
+stamp() { printf '{"toolchain":"main@%s","test":false}' "$1"; }
+pair d13 "$(stamp "$MOVED40")" "$(stamp "$MOVED40")"
+cb
+refused "(d) a main@ stamp newer than origin/main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$MOVED40"
+pair d8 "$(stamp "$HEAD40")" "$(stamp "$MOVED40")"
+cb
+refused "(d) halves that name different main commits refuse stamp-mismatch" 1 stamp-mismatch
+pair d9 "$(stamp "$STRAY40")" "$(stamp "$STRAY40")"
+cb
+refused "(d) a main@ stamp for a commit that is not on main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$BACK40"
+pair d10 "$(stamp "$OLD40")" "$(stamp "$OLD40")"
+cb
+refused "(d) a main@ stamp whose recorder files differ from main refuses stamp-mismatch" 1 stamp-mismatch
+# shellcheck disable=SC2031
+MACTREE="$(export GIT_INDEX_FILE="$SUITE/mac.index"; fg read-tree "$HEAD40" && fg update-index --add --cacheinfo "100644,$OLDBLOB,scripts/evidence/macos-sandbox.sb" && fg write-tree)"
+MAC40="$(fg commit-tree "$MACTREE" -p "$HEAD40" -m 'another mac profile')"
+MACSIDE="{\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"darwin\"}"
+main_to "$MAC40"
+pair d11 "$MACSIDE" "$MACSIDE"
+cb
+refused "(d) darwin halves refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
+pair d12 "$(stamp "$HEAD40")" "$(stamp "$HEAD40")"
+cb
+refused "(d) halves that name no platform refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
+ti() { GIT_INDEX_FILE="$SUITE/tool.index" git -C "$FX" "$@"; }
+TOOLTREE="$(ti read-tree "$HEAD40" && ti update-index --add --cacheinfo "100644,$OLDBLOB,scripts/evidence/opened-trace.py" && ti write-tree)"
+TOOL40="$(fg commit-tree "$TOOLTREE" -p "$HEAD40" -m 'one more recorder file')"
+GONE40="$(fg commit-tree "$HEAD40^{tree}" -p "$TOOL40" -m 'that file is gone')"
+lstamp() { printf '{"toolchain":"main@%s","test":false,"platform":"linux"}' "$1"; }
+main_to "$TOOL40"
+pair d14 "$(lstamp "$HEAD40")" "$(lstamp "$HEAD40")"
+cb
+refused "(d) a main@ stamp whose commit lacks a recorder file of main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$GONE40"
+pair d15 "$(lstamp "$TOOL40")" "$(lstamp "$TOOL40")"
+cb
+refused "(d) a main@ stamp whose commit has a recorder file that main lacks refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$HEAD40"
 
 pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
 cb "${PIN[@]}"
@@ -490,6 +539,18 @@ vok "(e2) the propagated bundle passes verify --test-mode without stamp-mismatch
 vf "$OD"
 vrefused "(e2) the propagated bundle refuses default verify with test-bundle" 1 test-bundle
 
+main_to "$MOVED40"
+pair e3 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.json"; then pass "(e3) main moving after the halves were recorded still builds, on the halves' commit"; else bad "(e3) moved main (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD"
+vok "(e3) that bundle passes the default verify"
+main_to "$MAC40"
+pair e4 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\"}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\"}"
+cb
+if [ "$RC" -eq 0 ]; then pass "(e4) linux halves build although a macOS recorder file changed on main"; else bad "(e4) mac file moved (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+main_to "$HEAD40"
+
 pair f "{$MJ}" "{$MJ}"
 cb "${PIN[@]}"
 B="$OD"
@@ -692,6 +753,19 @@ done
 pair c4 "$WITH" "$WITH"
 cb "${PIN[@]}"
 if [ "$RC" -eq 0 ] && grep -qxF 'No planted fault was tried.' "$OD/EVIDENCE.md"; then pass "14032 C4 no folder: the comment says none was tried"; else bad "14032 C4 none (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+boat_at() { fxj boat "$BJ" "$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "$BNUM" --base "$BASE40" --head "$HEAD40" --main "$1" --data-sha "$RSHA")" "$BF" "$AF"; }
+REALBOAT="{\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\",${ONBOAT#?}"
+main_to "$MOVED40"
+pair m1 "$REALBOAT" "$REALBOAT"; boat_at "$HEAD40"
+cb --boat-record "$BJ"
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.json" && grep -q '"cmd_t1"' "$OD/manifest.json"; then pass "13789 a Boat command run at the halves' main builds after main moved"; else bad "13789 Boat after main moved (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD"
+vok "13789 that Boat bundle passes the default verify"
+pair m2 "$REALBOAT" "$REALBOAT"; boat_at "$MOVED40"
+cb --boat-record "$BJ"
+refused "13789 a Boat command run at another main than the halves name is refused" 1 boat-unproven
+main_to "$HEAD40"
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
 else
