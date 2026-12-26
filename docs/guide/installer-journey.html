@@ -182,7 +182,7 @@
   <!-- no-JS fallback: generated from the steps array in the script below, one example answer per question -->
   <section class="static-steps" id="static-steps" aria-labelledby="static-h">
     <h2 id="static-h">Every step</h2>
-    <p>These are the questions the installer can ask, in order, with defaults and example answers. Your choices determine which questions follow. For example, choosing no companion vault skips the Telegram bridge. With scripts enabled, you can step through your own path.</p>
+    <p>These are the questions the installer can ask, in order, with defaults and example answers. Each step stands on its own, so it may show a question that an earlier answer would skip. For example, choosing no companion vault skips the Telegram bridge. With scripts enabled, you can step through your own path.</p>
       <details class="sstep" open>
         <summary><span class="n">1</span> Prerequisites <small>tools + one command</small></summary>
         <p class="intro">himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.</p>
@@ -388,7 +388,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">16</span> Summary <small>nothing is installed before this</small></summary>
-        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.</p>
+        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
 <span class="q">Proceed? [Y/n]</span>
@@ -680,7 +680,7 @@
       means: function () { return { see: ['One yes/no question, typed in words. Enter means no.'], does: ['yes turns the plugin on for this repo only, in .claude/settings.local.json, and leaves a false you set there as it is. no changes nothing.'] }; } },
     // source: bin.js runPlan(): answers summary, "derived:" line, Proceed? [Y/n], --dry-run
     { id: 'summary', short: 'Summary', sub: 'nothing is installed before this', kind: 'info',
-      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.',
+      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.',
       term: function () {
         return [['d', '…your answers, one per line…'], ['', 'derived: adopt.sh --scope project …'], ['q', 'Proceed? [Y/n]'], ['in', '> '], ['ok', '✓ installed — re-run any time: it converges, it does not duplicate']];
       },
