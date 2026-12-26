@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times balances the recorded runs of 2026-11-25 within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
+# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-l.sh
 # not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
