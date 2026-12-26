@@ -150,19 +150,21 @@ else
 fi
 rm -rf "$t"
 
-echo "== branch conflicts with main, ticket key ON main -> LANDED-ELSEWHERE =="
-t="$(mktemp -d)"; make_repo "$t/repo"
+echo "== branch conflicts with main, ticket key ON main -> STALE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "fix/${kp}-9101-thing"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "main version, different content"
 git -C "$t/repo" commit -q --amend -m "fix: [${KP}-9101] landed a different way"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 row="$(tsv_row "$out" "fix/${kp}-9101-thing")"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F ''"${KP}"'-9101 landed on main as'; then
-    pass "conflict + key-on-main -> LANDED-ELSEWHERE"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && grepq "$ev" -F 'look first' && ! grepq "$txt" -F "git branch -D fix/${kp}-9101-thing"; then
+    pass "conflict + key-on-main -> STALE with look first, no delete command"
 else
-    fail "conflict + key-on-main -> $row"
+    fail "conflict + key-on-main -> row=$row"
 fi
 rm -rf "$t"
 
@@ -967,6 +969,91 @@ if grepq "$row" -E '^STALE'$'\t' && [ "$aged" = "0" ] && grepq "$ev" -F 'patch-i
     pass "squash without a key -> STALE, AGED 0, patch-id in evidence"
 else
     fail "squash without a key -> $row"
+fi
+rm -rf "$t"
+
+echo "== branch conflicts with main, key on main landed only top change of file -> STALE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+base_part="$(printf 'line%02d\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)"
+branch_part="$(printf '%s\n' "$base_part" | sed -e 's/^line02$/line02-top/' -e 's/^line19$/line19-branch/')"
+main_top="$(printf '%s\n' "$base_part" | sed -e 's/^line02$/line02-top/')"
+main_both="$(printf '%s\n' "$main_top" | sed -e 's/^line19$/line19-main/')"
+commit_dated "$t/repo" 0 part.txt "$base_part" "chore: seed part.txt"
+git -C "$t/repo" checkout -q -b "fix/${kp}-9121-partial-file"
+commit_dated "$t/repo" 0 part.txt "$branch_part" "fix: update top and bottom"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 part.txt "$main_top" "fix: [${KP}-9121] take top change only"
+commit_dated "$t/repo" 0 part.txt "$main_both" "chore: change bottom line another way"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "fix/${kp}-9121-partial-file")"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$txt" -F "git branch -D fix/${kp}-9121-partial-file"; then
+    pass "landed in part on same file with key on main -> STALE, no delete command"
+else
+    fail "landed in part -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== equal blocks: branch changes second block, main changes first -> not LANDED-ELSEWHERE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+base_blk=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+first_blk=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+second_blk=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nK\nd\ne\nf'
+commit_dated "$t/repo" 0 blocks.txt "$base_blk" "chore: seed blocks.txt"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9122-equal-blocks"
+commit_dated "$t/repo" 0 blocks.txt "$second_blk" "feat: add K to second block"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 blocks.txt "$first_blk" "chore: add K to first block"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9122-equal-blocks")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE' && ! grepq "$txt" -F "git branch -D feat/${kp}-9122-equal-blocks"; then
+    pass "equal blocks -> present, not LANDED-ELSEWHERE, no delete command"
+else
+    fail "equal blocks -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== main tree unreadable with delete-only branch -> not LANDED-ELSEWHERE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 0 dropme.md "still on main" "chore: add dropme.md"
+git -C "$t/repo" checkout -q -b "fix/${kp}-9123-delete-only"
+git -C "$t/repo" rm -q dropme.md
+git -C "$t/repo" commit -q -m "chore: delete dropme.md"
+git -C "$t/repo" checkout -q main
+mkdir -p "$t/repo/sub"
+commit_dated "$t/repo" 0 sub/extra.md "new folder file" "chore: add sub folder"
+sub_oid="$(git -C "$t/repo" rev-parse main:sub)"
+rm -f "$t/repo/.git/objects/${sub_oid:0:2}/${sub_oid:2}"
+if GIT_INDEX_FILE="$t/check-idx" git -C "$t/repo" read-tree main >/dev/null 2>&1; then
+    fail "main unreadable fixture: git read-tree main still succeeded"
+fi
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "fix/${kp}-9123-delete-only")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE' && ! grepq "$txt" -F "git branch -D fix/${kp}-9123-delete-only"; then
+    pass "main tree unreadable -> present, not LANDED-ELSEWHERE, no delete command"
+else
+    fail "main tree unreadable -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== two-commit branch landed as one squash without key, main edits third file -> LANDED-ELSEWHERE, delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9124-squash-landed"
+commit_dated "$t/repo" 0 sq1.md "first squashed file" "feat: first file"
+commit_dated "$t/repo" 0 sq2.md "second squashed file" "feat: second file"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-9124-squash-landed" >/dev/null
+git -C "$t/repo" commit -q -m "chore: land both files"
+commit_dated "$t/repo" 0 README.md "base changed on main" "chore: change third file"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9124-squash-landed")"
+if grepq "$row" -E '^LANDED-ELSEWHERE'$'\t' && grepq "$txt" -F "git branch -D feat/${kp}-9124-squash-landed"; then
+    pass "landed as squash without key -> LANDED-ELSEWHERE with delete command"
+else
+    fail "landed as squash -> row=$row"
 fi
 rm -rf "$t"
 
