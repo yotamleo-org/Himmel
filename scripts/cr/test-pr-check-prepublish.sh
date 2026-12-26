@@ -1371,6 +1371,24 @@ echo more >> scripts/sample/code
 commit mapped
 check 0
 grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"
+[ -e "$cert" ] || fail "recheck: no certificate to start from"
+review_stub="$HIMMEL_REPO/scripts/cr/clear-review-marker.sh"
+cp "$review_stub" "$tmp/review.keep"
+printf '%s\n' ': > "$LOG.in-review"' 'for ((i = 0; i < 300; i++)); do [ ! -e "$LOG.in-review" ] && exit 0; sleep 0.1; done' 'exit 1' > "$review_stub"
+"$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/recheck.out" 2>&1 &
+recheck=$!
+for ((i = 0; i < 600; i++)); do [ ! -e "$LOG.in-review" ] || break; sleep 0.1; done
+[ -e "$LOG.in-review" ] || fail "recheck: the second check never reached the review: $(cat "$tmp/recheck.out")"
+kill -s TERM "$recheck"
+sleep 0.3
+rm -f "$LOG.in-review"
+rc=0
+wait "$recheck" || rc=$?
+cp "$tmp/review.keep" "$review_stub"
+[ "$rc" = 143 ] || fail "recheck: rc=$rc $(cat "$tmp/recheck.out")"
+[ ! -e "$cert" ] || fail "recheck: an interrupted second check of the same head left the old certificate"
+run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
+has missing-certificate
 echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"

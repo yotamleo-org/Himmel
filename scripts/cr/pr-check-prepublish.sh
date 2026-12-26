@@ -928,7 +928,7 @@ check() {
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
     timeout "$net_timeout" git fetch origin "$db" || die "fetch failed or timed out after ${net_timeout}s"
-    if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
+    rm -f "$cert" || die "cannot invalidate certificate"
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
     git diff --name-status -M -z "$mb" "$tip" > "$tmp/names" || die "cannot list paths"
