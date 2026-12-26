@@ -12,7 +12,7 @@ import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { auditBucket, loadRegistry, modelsFor, saveRegistry, sourcesOf } from './qa-registry.mjs';
 import * as side from './qa-replay-side.mjs';
-import { classifyTlc } from './qa-tlc.mjs';
+import { checkModel, classifyTlc } from './qa-tlc.mjs';
 import { serveProxy } from './qa-install-proxy.mjs';
 
 const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
@@ -186,20 +186,68 @@ test('a replay reaches neither the home directory nor the network', async (t) =>
   assert.match(r.bundle.bounds, /without network or the home directory/);
 });
 
-test('a model kept in the repository is read from the selected head', (t) => {
+test('a run for a change runs main\'s version of this repository\'s model files and names the ones the change alters or deletes', (t) => {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const files = { 'scripts/m/M.tla': '---- MODULE M ----\n====\n', 'scripts/m/M.cfg': 'holds\n', 'scripts/m/C.cfg': 'breaks\n# control\n' };
-  const [base, head, later] = repoWith(repo, [{ ...GOOD, ...files }, NOTE, { ...NOTE, 'scripts/m/M.cfg': 'dies\n' }]);
+  const [base, altered] = repoWith(repo, [{ ...GOOD, ...files }, { ...NOTE, 'scripts/m/M.cfg': 'dies\n' }]);
+  const s = station(dir, { blob: blobOf(repo, altered, 'thing.sh') });
+  put(dir, 'registry.json', readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/'));
+  const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--anchor', base, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
+  const first = run(altered);
+  assert.deepEqual([first.verdict, first.started, first.changed], ['CLEAR-BOUNDED', true, ['scripts/m/M.cfg']], first.reason);
+  rmSync(join(repo, 'scripts/m/C.cfg'));
+  const [deleted] = repoWith(repo, [{}]);
+  const second = run(deleted);
+  assert.deepEqual([second.verdict, second.changed.sort()], ['CLEAR-BOUNDED', ['scripts/m/C.cfg', 'scripts/m/M.cfg']], second.reason);
+});
+
+test('a result says whether TLC started the model, and names a lack of memory', async (t) => {
+  const dir = scratch(t);
+  const s = station(dir);
+  const registry = loadRegistry(s.registry);
+  const tools = { status: 'ready', java: s.env.JAVA, jar: s.env.TLA2TOOLS };
+  const late = await checkModel({ model: registry.models[0], bucket: s.bucket, root: dir, tools, limits: registry.tlc, dir: join(dir, 'late'), until: Date.now() - 1000 });
+  assert.deepEqual([late.infra, late.started], ['tlc-timeout', false]);
+  const hung = replay(t, [GOOD, NOTE], { main: 'hangs', timeoutS: 1 });
+  assert.deepEqual([hung.result.models[0].infra, hung.result.models[0].started], ['tlc-timeout', true], hung.stderr);
+  const full = replay(t, [GOOD, NOTE], { main: 'dies' });
+  assert.equal(full.result.models[0].infra, 'tlc-error');
+  assert.match(full.result.models[0].reason, /ran out of memory/);
+});
+
+test('inputs copies exactly the covering models\' files that are kept outside this repository, each with its registered sum', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const [base, head, other] = repoWith(repo, [GOOD, NOTE, { 'README.md': 'x' }]);
   const s = station(dir, { blob: blobOf(repo, head, 'thing.sh') });
-  const text = readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/');
-  put(dir, 'registry.json', text);
-  const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
-  const first = run(head);
-  assert.equal(first.verdict, 'CLEAR-BOUNDED', first.reason);
-  assert.equal(run(later).infra, 'model-mismatch');
-  const [broken] = repoWith(repo, [{ ...BAD, 'scripts/m/M.cfg': 'dies\n' }]);
-  assert.equal(run(broken).verdict, 'CONFIRMED');
+  put(s.bucket, 'model/Other.tla', '---- MODULE Other ----\n====\n');
+  const inputs = (from, to, out) => spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'inputs', '--base', from, '--head', to, '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, out)], { encoding: 'utf8', env: s.env });
+  const covered = inputs(base, head, 'covered');
+  assert.equal(covered.status, 0, covered.stderr);
+  assert.deepEqual(readdirSync(join(dir, 'covered/model')).sort(), ['C.cfg', 'M.cfg', 'M.tla']);
+  assert.equal(inputs(head, other, 'uncovered').status, 0);
+  assert.deepEqual(readdirSync(join(dir, 'uncovered')), []);
+  put(s.bucket, 'model/M.cfg', 'breaks\n');
+  const altered = inputs(base, head, 'altered');
+  assert.equal(altered.status, 2);
+  assert.match(altered.stderr, /model\/M\.cfg is not the registered version/);
+  assert.equal(existsSync(join(dir, 'altered')), false);
+  rmSync(join(s.bucket, 'model/M.cfg'));
+  assert.match(inputs(base, head, 'missing').stderr, /model\/M\.cfg is not on this machine/);
+  assert.equal(existsSync(join(dir, 'missing')), false);
+});
+
+test('with --require-box and no box, nothing of the change is started and there is no result', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const ran = join(dir, 'ran');
+  const [base, head] = repoWith(repo, [{ ...GOOD, 'test-thing.sh': `echo x >${ran}\n` }, NOTE]);
+  const s = station(dir, { blob: blobOf(repo, head, 'thing.sh') });
+  chmodSync(put(dir, 'no-sandbox/bwrap', '#!/bin/sh\nexit 1\n'), 0o755);
+  const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', head, '--require-box', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: { ...s.env, PATH: `${join(dir, 'no-sandbox')}:${s.env.PATH}` } });
+  assert.deepEqual([r.status, r.stdout, existsSync(ran)], [2, '', false], r.stderr);
+  assert.match(r.stderr, /no box without a network/);
 });
 
 test('the report script confirms the direct TLC run and never replaces its rule names', () => {
