@@ -614,7 +614,7 @@ if [ -n "$SIB_DOC" ] && [ "$PREDECESSOR" -eq 0 ]; then
     fi
 fi
 if [ "$last_marker" != "WRAPPED" ] && [ "$PREDECESSOR" -eq 0 ]; then
-    if [ "$(worker_tail_status "$tail_doc")" = WRAPPED ]; then
+    if [ "$(unset -f _status_marker_scope; worker_tail_status "$tail_doc")" = WRAPPED ]; then
         echo "close-wrapped-worker: refusing - the ## Results tail of $tail_doc (with its Chief/Console Rulings sections) is '${last_marker:-<none>}', not WRAPPED: a WRAPPED in any other later section is not the worker's tail" >&2
         exit 4
     fi

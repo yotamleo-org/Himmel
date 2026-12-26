@@ -1819,7 +1819,7 @@ def declined_reason(path, key):
     return line[4:] if line.startswith('no: ') else None
 
 
-ASK_LIVE_SWEEP_SECS = 10
+ASK_LIVE_SWEEP_SECS = 5
 
 
 def parse_open_prs(v):

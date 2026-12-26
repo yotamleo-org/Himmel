@@ -61,6 +61,10 @@ FREE="$W/free.md"
 printf '# t\n\n## Notes\n\n- 09:00 READY - no Results section\n' > "$FREE"
 check "a doc with no Results section is read whole" "$(read_tail "$FREE")" READY # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
 check "sourced by bare name from its own folder, the Results tail still wins" "$(bash -c 'cd "$1" && . worker-tail-status.sh && worker_tail_status "$2"' _ "$HERE" "$RES")" BLOCKED # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+ACT="$W/actionable.md"
+printf '# t\n\n## Results\n\n- 10:00 BLOCKED - need a ruling\n\n## Resume\n\n- READY is what to write later\n' > "$ACT"
+check "a later section's bullet is not counted as actionable" "$(bash -c '. "$1" && worker_actionable_status "$2"' _ "$HELPER" "$ACT")" "BLOCKED#1" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "a later section's bullet is not the actionable bullet" "$(bash -c '. "$1" && worker_actionable_bullet "$2"' _ "$HELPER" "$ACT")" "- 10:00 BLOCKED - need a ruling" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all ok"

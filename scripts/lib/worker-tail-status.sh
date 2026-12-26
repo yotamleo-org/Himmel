@@ -34,7 +34,7 @@
 # WRAPPED nothing` still reads LIVE, never WRAPPED, because LIVE already
 # leads it. And an earlier bullet mentioning the word (a FINDING asking
 # whether to wait for WRAPPED, say) is never retroactively promoted -- only
-# the truly last bullet in the doc is checked this way.
+# the truly last bullet of what is read (the Results section and the rulings sections after it, or the whole doc when it has no Results section) is checked this way.
 #
 # worker_terminal_tail <tail marker> <lock state: free|held> is the ONE rule for "this worker is finished"
 # (exit 0): a WRAPPED tail, or a HALTED tail while the queue lock is free (the chief halted the worker and
@@ -49,11 +49,13 @@ case $_wts_src in */*) ;; *) _wts_src=./$_wts_src ;; esac
 unset _wts_src
 
 _wts_lines() {
-    if command -v _status_marker_scope >/dev/null 2>&1 && grep -Eq $'^## Results([ \t\r]|$)' "$1" 2>/dev/null; then
-        _status_marker_scope "$1"
-    else
-        printf '%s\n' "$(< "$1")" 2>/dev/null  # read-sink-ok: caller-supplied worker document, read-only
-    fi
+    local doc
+    doc=$(< "$1") || return 1  # read-sink-ok: caller-supplied worker document, read-only
+    case $'\n'$doc$'\n' in
+        *$'\n## Results'[[:space:]]*)
+            if command -v _status_marker_scope >/dev/null 2>&1; then _status_marker_scope "$1"; return; fi ;;
+    esac
+    printf '%s\n' "$doc"
 }
 
 worker_tail_status() {
@@ -63,7 +65,7 @@ worker_tail_status() {
     [ -f "$1" ] && [ -r "$1" ] || return 0
     ! shopt -q nocasematch || nocase=1
     shopt -u nocasematch
-    if lines=$(_wts_lines "$1"); then
+    if lines=$(_wts_lines "$1" 2>/dev/null); then
         while IFS= read -r line; do
             case "$line" in '- '*) ;; *) continue ;; esac
             final="$line"
@@ -89,7 +91,7 @@ worker_terminal_tail() {
 }
 
 worker_actionable_status() {
-    sed -nE '/^- /p' "$1" 2>/dev/null | awk '
+    _wts_lines "$1" 2>/dev/null | sed -nE '/^- /p' | awk '
         match($0, /^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_]|$)/) {
             s = substr($0, RSTART, RLENGTH)
             sub(/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?/, "", s)
@@ -100,5 +102,5 @@ worker_actionable_status() {
 }
 
 worker_actionable_bullet() {
-    sed -nE '/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_].*)?$/p' "$1" 2>/dev/null | tail -n 1
+    _wts_lines "$1" 2>/dev/null | sed -nE '/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_].*)?$/p' | tail -n 1
 }
