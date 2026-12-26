@@ -686,6 +686,31 @@ test('a list that could not be read says since when, until it is read again', ()
   assert.equal(ledger().failed, '');
 });
 
+test('a damaged file that names the lists marks every list it had read, and a good one clears the marks', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const marks = () => s.rows('list').map((r) => [r.body.text, Date.parse(r.body.failed) > 0]).sort();
+  for (const damaged of ['{"ledger":', 'null']) {
+    s.put('work-import.json', damaged);
+    assert.equal(s.run().status, 1);
+    assert.deepEqual(marks(), [['ledger', true], ['needs', true]]);
+    s.put('work-import.json', CONF);
+    assert.equal(s.run().status, 0);
+    assert.deepEqual(marks(), [['ledger', false], ['needs', false]]);
+  }
+});
+
+test('an empty list for you whose import then fails is marked', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': '# List\n\n## Done\n- the first step\n' });
+  s.cli('enable');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('need').length, 0);
+  s.put('needs.md', '# List\n\n## Now\nSwap the account\n\n## Done\n- the first step\n');
+  assert.equal(s.run().status, 1);
+  assert.ok(Date.parse(s.rows('list')[0].body.failed) > 0);
+});
+
 test('a list of needs with everything done closes its rows, one that lost its shape keeps them', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;

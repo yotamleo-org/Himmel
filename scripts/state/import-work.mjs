@@ -140,7 +140,12 @@ export function auditRows(text, audit) {
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
 export function wanted(dir, orderSource) {
-  const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
+  const rows = [], read = [], failed = [], partial = [];
+  let files;
+  try {
+    files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8'));
+    if (!files || typeof files !== 'object') throw new Error('it holds no lists');
+  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, unlisted: false }; }
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
