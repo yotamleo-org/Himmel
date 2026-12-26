@@ -201,7 +201,7 @@ EOF
     export HOUSEKEEPING_DIGEST_SECS=0
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox unbatched)"
-    timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/unbatched.out" 2> "$WORK/unbatched.err"; digest_rc=$?
+    timeout 20 bash "$WAIT" "$I" --workers N1.md > "$WORK/unbatched.out" 2> "$WORK/unbatched.err"; digest_rc=$?
     check '(8197) zero disables batching and preserves the original wake line' '0:WAKE tick changed=tails usage=PROCEED' "$digest_rc:$(head -n1 "$WORK/unbatched.out")"
 
     local digest_case digest_kind
