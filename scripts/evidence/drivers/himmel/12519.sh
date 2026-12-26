@@ -44,7 +44,7 @@ case "$*" in
   'plugin add sample@himmel') mkdir "$cache/2.0.0" ;;
   'plugin remove retired@himmel') : > "$CODEX_HOME/config.toml" ;;
   'mcp get qmd') exit 1 ;;
-  'mcp add qmd '*) ;;
+  'mcp add qmd '*) printf '[mcp_servers.qmd]\nurl = "%s"\n' "$5" >> "$CODEX_HOME/config.toml" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -60,7 +60,7 @@ bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=sample >/dev/null |
 cache="${CODEX_HOME}/plugins/cache/himmel/sample"
 echo "Codex cache after refresh: $(ls "$cache")"
 [ -d "$cache/2.0.0" ] && [ ! -d "$cache/1.0.0" ] || bad="$bad cache"
-if [ -s "$CODEX_HOME/config.toml" ]; then
+if grep -q 'retired@himmel' "$CODEX_HOME/config.toml"; then
     echo "Codex retired entry: kept"
     bad="$bad retired-plugin"
 else
