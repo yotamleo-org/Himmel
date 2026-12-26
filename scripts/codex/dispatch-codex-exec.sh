@@ -302,7 +302,7 @@ if [ -n "$REVIEW_SCRATCH" ] && [ "$have_sandbox" -eq 1 ]; then
 fi
 reasoning_effort="$CAF_REASONING_EFFORT"
 context_window="$CAF_CONTEXT_WINDOW"
-export CODEX_CONTEXT_WINDOW="$context_window"
+if [ -n "$context_window" ]; then export CODEX_CONTEXT_WINDOW="$context_window"; else unset CODEX_CONTEXT_WINDOW; fi
 NEW_ARGS=()
 if [ "${#CAF_NEW_ARGS[@]}" -gt 0 ]; then
     NEW_ARGS=("${CAF_NEW_ARGS[@]}")
@@ -805,7 +805,7 @@ if [ -n "$reasoning_effort" ]; then
     # shellcheck disable=SC2089  # the embedded quotes are intentional TOML string syntax for the -c override; see SC2090 note below where pin_args is expanded
     pin_args="$pin_args -c model_reasoning_effort=\"$reasoning_effort\""
 fi
-pin_args="$pin_args -c model_context_window=$context_window"
+[ -z "$context_window" ] || pin_args="$pin_args -c model_context_window=$context_window"
 # shellcheck disable=SC2086 # pin_args is a fixed, space-safe flag list
 for _final_arg in $pin_args "$@"; do
     case "$_final_arg" in

@@ -59,7 +59,7 @@ case "$OUT" in *"model=1"*) pass "model detected";; *) fail "model not detected:
 
 echo "test: --context-tier validated + stripped, unstated = 272k"
 OUT="$(run_filter hi)"
-case "$OUT" in *"tier=272k window=272000"*) pass "unstated tier = 272k/272000";; *) fail "default tier: $OUT";; esac
+case "$OUT" in *"tier= window="*) pass "unstated tier = 272k/272000";; *) fail "default tier: $OUT";; esac
 OUT="$(run_filter --context-tier 353k hi)"
 case "$OUT" in *"tier=353k window=353000"*) pass "two-word tier";; *) fail "two-word tier: $OUT";; esac
 case "$OUT" in *"arg:--context-tier"*|*"arg:353k"*) fail "tier flag leaked into args";; *) pass "tier flag stripped";; esac

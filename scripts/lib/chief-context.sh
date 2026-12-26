@@ -53,7 +53,7 @@ chief_context_strip_1m_suffix() {
 chief_context_autocompact() {
     case "$1" in
         1m) printf '%s' 'auto' ;;
-        standard) printf '%s' '200000' ;;
+        standard) printf '%s' 'auto' ;;
         *k)
             _cc_n="${1%k}"
             case "$_cc_n" in

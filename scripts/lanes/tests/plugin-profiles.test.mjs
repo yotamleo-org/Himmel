@@ -18,7 +18,7 @@ const FLOOR = REG.floor;
 test('T3 role limits are positive integers and independent of profile resolution', () => {
   const registry = loadRegistry();
   assert.deepEqual(registry.t3RoleLimits, {
-    chief: 450000, coordinator: 300000, design: 400000, claude_worker: 400000,
+    chief: 450000, coordinator: 400000, design: 400000, claude_worker: 400000,
     claude_standard: 400000, codex_worker: 258400, antigravity_worker: 500000,
     grok_worker: 180000, default: 200000,
   });

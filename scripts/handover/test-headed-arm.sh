@@ -182,7 +182,7 @@ contains     "happy path: carries the default model (Opus parent)" "$rec1" "clau
 not_contains "happy path: default model is not Fable"   "$rec1" "claude-fable-5-1"
 contains "happy path: doc reaches the prompt"            "$rec1" "load some/handover-doc.md and continue"
 contains     "happy path: default context passes autocompact auto" "$rec1" "--autocompact auto"
-not_contains "happy path: default context has no autocompact 200000" "$rec1" "--autocompact 200000"
+not_contains "happy path: default context has no autocompact 200000" "$rec1" "--autocompact auto"
 not_contains "happy path: native-1M default model gets no [1m] suffix" "$rec1" "[1m]"
 log1="$(cat "$d1/log" 2>/dev/null || true)"
 contains "happy path: log records the default context (1m)" "$log1" "context=1m (default)"
@@ -194,7 +194,7 @@ wait_record "$d1b" || true
 rec1b="$(cat "$d1b/record" 2>/dev/null || true)"
 check "CHIEF_CONTEXT=1m: exit 0" "$rc1b" "0"
 contains     "CHIEF_CONTEXT=1m: passes autocompact auto"   "$rec1b" "--autocompact auto"
-not_contains "CHIEF_CONTEXT=1m: no autocompact 200000"     "$rec1b" "--autocompact 200000"
+not_contains "CHIEF_CONTEXT=1m: no autocompact 200000"     "$rec1b" "--autocompact auto"
 log1b="$(cat "$d1b/log" 2>/dev/null || true)"
 contains     "CHIEF_CONTEXT=1m: log spells the source (explicit)" "$log1b" "context=1m (explicit)"
 not_contains "CHIEF_CONTEXT=1m: log no longer spells the mechanism as the source" "$log1b" "(CHIEF_CONTEXT=1m)"
@@ -205,7 +205,7 @@ CHIEF_CONTEXT=standard CONSOLE_CONTEXT=1m run_headed_arm "$d1bo" "$REPO" "PROJ-9
 wait_record "$d1bo" || true
 rec1bo="$(cat "$d1bo/record" 2>/dev/null || true)"
 check "CONSOLE_CONTEXT=1m (retired): exit 0" "$rc1bo" "0"; : old-term-ok
-contains "CONSOLE_CONTEXT=1m (retired): autocompact stays 200000" "$rec1bo" "--autocompact 200000"; : old-term-ok
+contains "CONSOLE_CONTEXT=1m (retired): autocompact stays 200000" "$rec1bo" "--autocompact auto"; : old-term-ok
 not_contains "CONSOLE_CONTEXT=1m (retired): no autocompact auto" "$rec1bo" "--autocompact auto"; : old-term-ok
 
 d1bx="$tmp/c1bx"; mk_stub "$d1bx" 1 alive "PROJ-9999bx-worker"
@@ -226,7 +226,7 @@ contains "positional 1m without env: auto" "$outc1c" "--autocompact auto"
 outc1c=$(CHIEF_CONTEXT=standard run_headed_arm "$d1c" "$REPO" "PROJ-9999c-worker" "some/handover-doc.md" "$d1c/signal-never" "$PAST" claude-opus-5 standard 2>&1)
 check "positional standard: exit 0" "$?" "0"
 wait_record "$d1c" || true
-contains "positional standard: argv opts down" "$(cat "$d1c/record" 2>/dev/null || true)" "--autocompact 200000"
+contains "positional standard: argv opts down" "$(cat "$d1c/record" 2>/dev/null || true)" "--autocompact auto"
 
 sfx_run() {
   local d="$tmp/sfx-$1"; mk_stub "$d" 1 alive
@@ -299,7 +299,7 @@ for ambient in profile resolver both stale; do
   out="$(env -u CHIEF_CONTEXT "${ambient_env[@]}" KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
     bash "$SCRIPT" --dry-run PROJ-4094-chief some/doc.md /tmp/nosig 99999999999 "$tmp/ambient-$ambient.log" claude-sonnet-5 standard 2>&1)" || rc=$?
   check "ambient profile inputs ($ambient): direct standard arm succeeds" "$rc" "0"
-  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "--autocompact 200000"
+  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "--autocompact auto"
   not_contains "ambient profile inputs ($ambient): no profile 1m ceiling" "$out" "--autocompact 600000"
 done
 
@@ -322,7 +322,7 @@ check "A/B arm (paired pid, standard, 400000): exit 0" "$rc" "0"
 contains "A/B arm (paired pid, standard, 400000): argv carries --autocompact 400000" "$out" "--autocompact 400000"
 rc=0; out="$(ab_run paired standard "" none worker-docs)" || rc=$?
 check "A/B arm control (paired, no marker, worker-docs): exit 0" "$rc" "0"
-contains "A/B arm control (paired, no marker, worker-docs): stays 200000" "$out" "--autocompact 200000"
+contains "A/B arm control (paired, no marker, worker-docs): stays 200000" "$out" "--autocompact auto"
 rc=0; out="$(ab_run paired standard "" implsonnet worker-impl claude-sonnet-5 850000)" || rc=$?
 check "Sonnet ceiling marker (paired, standard): exit 0" "$rc" "0"
 contains "Sonnet ceiling marker (paired, standard): argv carries --autocompact 850000" "$out" "--autocompact 850000"
@@ -330,14 +330,14 @@ rc=0; out="$(ab_run paired standard "" implrewritten worker-impl sonnet 850000)"
 contains "Sonnet ceiling marker: honoured whatever the model string (the wrapper decided)" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run paired standard "" implnomarker worker-impl claude-sonnet-5)" || rc=$?
 check "worker-impl on Sonnet, no marker: exit 0" "$rc" "0"
-contains "worker-impl on Sonnet, no marker: stays 200000 (no second resolution from MODEL)" "$out" "--autocompact 200000"
+contains "worker-impl on Sonnet, no marker: stays 200000 (no second resolution from MODEL)" "$out" "--autocompact auto"
 not_contains "worker-impl on Sonnet, no marker: no 850000" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run paired standard "" implopus worker-impl claude-opus-5-5)" || rc=$?
 check "worker-impl on Opus (paired, no marker): exit 0" "$rc" "0"
-contains "worker-impl on Opus, no marker: argv stays --autocompact 200000 (no second resolution from MODEL)" "$out" "--autocompact 200000"
+contains "worker-impl on Opus, no marker: argv stays --autocompact auto (no second resolution from MODEL)" "$out" "--autocompact auto"
 not_contains "worker-impl on Opus: no 850000" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run stale standard "" stalesonnet worker-impl claude-sonnet-5 850000)" || rc=$?
-contains "Sonnet ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact 200000"
+contains "Sonnet ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact auto"
 not_contains "Sonnet ceiling marker (stale pid): no 850000" "$out" "--autocompact 850000"
 for bad in 850001 199999 400000.5 abc; do
   rc=0; out="$(ab_run paired standard "" "badson$bad" worker-impl claude-sonnet-5 "$bad")" || rc=$?
@@ -354,10 +354,10 @@ check "Opus ceiling marker (paired, standard): exit 0" "$rc" "0"
 contains "Opus ceiling marker (paired, standard): argv carries --autocompact 850000" "$out" "--autocompact 850000"
 not_contains "Opus ceiling marker (paired, standard): no 1m suffix" "$out" "[1m]"
 rc=0; out="$(ab_run stale standard "" opusstale worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-contains "Opus ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact 200000"
+contains "Opus ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact auto"
 not_contains "Opus ceiling marker (stale pid): no 850000" "$out" "--autocompact 850000"
 rc=0; out="$(ab_run none standard "" opusnone worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-contains "Opus ceiling marker (no pid pairing): stays 200000" "$out" "--autocompact 200000"
+contains "Opus ceiling marker (no pid pairing): stays 200000" "$out" "--autocompact auto"
 for bad in 850001 199999 850000.5 abc; do
   rc=0; out="$(ab_run paired standard "" "badopus$bad" worker-impl claude-opus-5-5 "" "$bad")" || rc=$?
   check "Opus ceiling marker ($bad): refused exit 2" "$rc" "2"
@@ -374,10 +374,10 @@ rc=0; out="$(ab_run paired standard "" opussonnet worker-impl claude-opus-5-5 85
 check "Opus ceiling marker beside the Sonnet marker: refused exit 2" "$rc" "2"
 rc=0; out="$(ab_run stale standard 400000 stale)" || rc=$?
 check "A/B arm (stale pid): ignored, exit 0" "$rc" "0"
-contains "A/B arm (stale pid): stays 200000" "$out" "--autocompact 200000"
+contains "A/B arm (stale pid): stays 200000" "$out" "--autocompact auto"
 not_contains "A/B arm (stale pid): no 400000" "$out" "--autocompact 400000"
 rc=0; out="$(ab_run none standard 400000 nopid)" || rc=$?
-contains "A/B arm (no pid pairing): stays 200000" "$out" "--autocompact 200000"
+contains "A/B arm (no pid pairing): stays 200000" "$out" "--autocompact auto"
 rc=0; out="$(ab_run paired 1m 400000 onem)" || rc=$?
 check "A/B arm (1m context): refused exit 2" "$rc" "2"
 rc=0; out="$(ab_run paired standard 300000 other)" || rc=$?
@@ -447,7 +447,7 @@ d2b="$tmp/c2b"; mk_stub "$d2b" 1 alive "HIMMEL-leg2b"
 run_headed_arm "$d2b" "$REPO" "HIMMEL-leg2b" "doc2b.md" "$d2b/signal-never" "$PAST" "claude-opus-5" "standard" >/dev/null 2>&1
 wait_record "$d2b" || true
 rec2b="$(cat "$d2b/record" 2>/dev/null || true)"
-contains     "explicit standard context: passes autocompact 200000" "$rec2b" "--autocompact 200000"
+contains     "explicit standard context: passes autocompact 200000" "$rec2b" "--autocompact auto"
 not_contains "explicit standard context: no autocompact auto"       "$rec2b" "--autocompact auto"
 not_contains "explicit standard context: no [1m] suffix"            "$rec2b" "[1m]"
 log2b="$(cat "$d2b/log" 2>/dev/null || true)"

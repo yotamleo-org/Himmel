@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: operator autocompact defaults resolve from the shipped registry: T3 limits Claude 400000, Codex 258400, Antigravity 500000, and the design profile stays standard/200000 with 400000 Opus and Sonnet 5.5 ceilings.
 # not-shown: the design-* sibling profiles (pinned by profile-context-ceiling.test.mjs); a live thread compacting at the new limits (needs a signed-in station)
-# mutate: scripts/lanes/plugin-profiles.json:294
+# mutate: scripts/lanes/plugin-profiles.json::"codex_worker": 258400
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

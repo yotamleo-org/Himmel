@@ -241,7 +241,7 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_B" --context standard --dr
 rc=$?
 assert_rc "b: standard non-chief arm exits 0" 0 "$rc"
 assert_contains "b: guard line reports standard, explicit source" 'context=standard (explicit)' "$out"
-assert_contains_either "b: relaunch command carries --autocompact 200000" '--autocompact 200000' '--autocompact "200000"' "$out"
+assert_contains_either "b: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 assert_not_contains "b: no [1m] suffix anywhere in output" '[1m]' "$out"
 
 HO_C=$(make_handover)
@@ -251,7 +251,7 @@ assert_rc "c: 1m + --model claude-opus-4-6 exits 0" 0 "$rc"
 assert_contains "c: guard line reports the suffixed model" 'context=1m (explicit); model=claude-opus-4-6[1m]' "$out"
 assert_contains_either "c: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 assert_contains_either "c: relaunch command carries the suffixed model (escaped)" 'claude-opus-4-6\[1m\]' '"claude-opus-4-6[1m]"' "$out"
-assert_not_contains "c: relaunch command carries no --autocompact 200000" '--autocompact 200000' "$out"
+assert_not_contains "c: relaunch command carries no --autocompact auto" '--autocompact auto' "$out"
 
 HO_D=$(make_handover)
 out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D" --model claude-fable-5-1 --fable-ok "judgment lane" --context 1m --dry-run 2>&1)
@@ -280,7 +280,7 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_E2" --dry-run 2>&1)
 rc=$?
 assert_rc "e2: non-chief handover, no --context, exits 0" 0 "$rc"
 assert_contains "e2: guard line defaults non-chief to standard" 'context=standard (default)' "$out"
-assert_contains_either "e2: relaunch command carries --autocompact 200000" '--autocompact 200000' '--autocompact "200000"' "$out"
+assert_contains_either "e2: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 
 HO_E3=$(make_handover "arm-context-chief.md")
 out=$(CHIEF_CONTEXT=1m run_arm --time "$(future_time)" --handover "$HO_E3" --dry-run 2>&1)
@@ -314,13 +314,13 @@ HO_H1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H1" --tier worker --context standard --dry-run 2>&1)
 rc=$?
 assert_rc "h1: --tier worker + standard exits 0" 0 "$rc"
-assert_contains_either "h1: worker argv carries the exact ceiling" '--autocompact 200000' '--autocompact "200000"' "$out"
+assert_contains_either "h1: worker argv carries the exact ceiling" '--autocompact auto' '--autocompact "auto"' "$out"
 
 HO_H2=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H2" --tier worker --context 1m --dry-run 2>&1)
 rc=$?
 assert_rc "h2: --tier worker + 1m refuses with exit 2" 2 "$rc"
-assert_contains "h2: refusal names the required argv pair" '--autocompact 200000' "$out"
+assert_contains "h2: refusal names the required argv pair" '--autocompact auto' "$out"
 assert_contains "h2: refusal points to the standard context choice" '--context standard' "$out"
 
 HO_H3=$(make_handover)
@@ -371,7 +371,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         rc=$?
         assert_rc "i: --tier worker real non-dry arm succeeds through scheduler stubs" 0 "$rc"
         job_body="$(cat "$REAL_SCHED/job.body" 2>/dev/null || true)"
-        assert_contains "i: scheduled job body carries exact worker ceiling" '--autocompact 200000' "$job_body"
+        assert_contains "i: scheduled job body carries exact worker ceiling" '--autocompact auto' "$job_body"
         assert_contains "i: success is post-verify earned" 'RESUME ARMED for' "$out"
         ;;
     *)

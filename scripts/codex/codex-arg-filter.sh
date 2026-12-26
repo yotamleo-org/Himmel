@@ -23,7 +23,7 @@
 # shellcheck disable=SC2034 # CAF_* globals are the sourced function output contract.
 
 # The context tiers a dispatch may buy, cheapest first, and their window. Input
-# past 272k bills at a higher rate, so 272k is the default.
+# past 272k bills at a higher rate. Without a tier Codex uses its own window.
 CAF_CONTEXT_TIERS="272k 353k 900k"
 caf_context_window() {
     case "$1" in
@@ -60,8 +60,8 @@ codex_filter_passthrough_args() {
     CAF_HAVE_MODEL=0
     CAF_HAVE_SANDBOX=0
     CAF_REASONING_EFFORT=""
-    CAF_CONTEXT_TIER="272k"
-    CAF_CONTEXT_WINDOW="$(caf_context_window 272k)"
+    CAF_CONTEXT_TIER=""
+    CAF_CONTEXT_WINDOW=""
     CAF_NEW_ARGS=()
 
     local a prev="" rev_val

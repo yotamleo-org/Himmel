@@ -37,7 +37,7 @@ check "17s launch: the startup config carries the minted id as its immutable ses
   "$(jq -cn --arg sid "$RS_SID" --arg ver "v1.$rs_n.0" --arg doc "$RS_DOC" --arg ql "$RS_QL" --arg xdg "$RS_D/xdg" --arg hd "$RS/hdir" '["readiness-startup-v1",$sid,$ver,$doc,"native","claude-sonnet-5-5",{kind:"copy"},$ql,$xdg,$hd,true,"attempt_id,doc,handover_dir,lane,model,port,queue_lock,runtime_dir,schema,session_scope,version"]')"
 rs_render="$(env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rs_set" WORKER_SESSION_PROFILE_MCP_CONFIG="$rs_mcp" WORKER_SESSION_ID="$RS_SID" \
-  bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
+  bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
 contains "17s launch: the REAL launcher render accepts the generated files and binds exactly the minted id" "$rs_render" "[--session-id][$RS_SID]"
 check "17s launch: the lock is held on behalf (a fresh holder exists, nobody registered)" "$(rs_status)" "status: FRESH"
 check "17s launch: the lock owner is the transported token" "$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "$rs_tok"
@@ -53,7 +53,7 @@ check "17s preface: the readiness role writes no generic worker preface or brief
 rs_render_env="$(grep -E '^WORKER_SESSION_PROFILE_PREFACE=' "$RS_D/env-record" 2>/dev/null || true)"
 rs_render3="$(env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rs_set" WORKER_SESSION_PROFILE_MCP_CONFIG="$rs_mcp" WORKER_SESSION_ID="$RS_SID" ${rs_render_env:+"$rs_render_env"} \
-  bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
+  bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
 contains "17s preface: the rendered final argv still binds the minted id and the strict MCP config" "$rs_render3" "[--session-id][$RS_SID]"
 not_contains "17s preface: the rendered final argv carries no --append-system-prompt-file" "$rs_render3" "[--append-system-prompt-file]"
 
@@ -77,7 +77,7 @@ rs_shared_name=PROJ-9999-rs-shared
 rs_case_render() {
   env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
     WORKER_SESSION_PROFILE_SETTINGS="$1" WORKER_SESSION_PROFILE_MCP_CONFIG="$2" WORKER_SESSION_ID="$RS_SID" \
-    bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$rs_shared_name" "load $3 and continue" 2>/dev/null | rs_decode
+    bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$rs_shared_name" "load $3 and continue" 2>/dev/null | rs_decode
 }
 rs_hold_rc=0
 RS_NAME_FIXED="$rs_shared_name" RS_LOG_DIR="$RS/shared" RS_BG_UNTIL="$RS/held" rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/hold-preflight.sh" || rs_hold_rc=$?

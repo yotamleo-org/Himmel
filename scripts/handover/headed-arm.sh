@@ -69,13 +69,9 @@ if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _context_profiles="${HEADED_ARM_WORKER_PROFILES:-$_context_profiles}"
 fi
 _ab_autocompact=""
-_sonnet_autocompact=""
-_opus_autocompact=""
 _compact_dir=""
 if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _ab_autocompact="${HEADED_ARM_AB_AUTOCOMPACT:-}"
-    _sonnet_autocompact="${HEADED_ARM_SONNET_AUTOCOMPACT:-}"
-    _opus_autocompact="${HEADED_ARM_OPUS_AUTOCOMPACT:-}"
     if [ -z "$ROLE" ]; then
         case ",$_context_profile," in *,worker-impl,*) _compact_dir="${HEADED_ARM_COMPACT_DIR:-}" ;; esac
     fi
@@ -111,32 +107,12 @@ if ! chief_context_valid "$CONTEXT"; then
 fi
 if [ "$_context_profile" != "chief" ] && [ "$CONTEXT" = "1m" ] && [ "${CHIEF_CONTEXT:-}" != "1m" ] && [ "$_profile_mode" != "1m" ]; then
     usage
-    echo "headed-arm: refusing 1m context: set CHIEF_CONTEXT=1m in the launching shell to opt in; omit [context] or pass standard for the --autocompact 200000 default." >&2
+    echo "headed-arm: refusing 1m context: set CHIEF_CONTEXT=1m in the launching shell to opt in; omit [context] or pass standard for the default." >&2
     exit 2
 fi
-if [ -n "$_ab_autocompact" ] && { [ "$_ab_autocompact" != "400000" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ]; }; then
-    echo "headed-arm: refusing HEADED_ARM_AB_AUTOCOMPACT=$_ab_autocompact: only 400000 on a standard-context worker arm is accepted" >&2
+if [ -n "$_ab_autocompact" ] && { { [ "$_ab_autocompact" != "400000" ] && [ "$_ab_autocompact" != "200000" ]; } || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ]; }; then
+    echo "headed-arm: refusing HEADED_ARM_AB_AUTOCOMPACT=$_ab_autocompact: only 200000 or 400000 on a standard-context worker arm is accepted" >&2
     exit 2
-fi
-if [ -n "$_sonnet_autocompact" ]; then
-    case "$_sonnet_autocompact" in
-        *[!0-9]*) _sonnet_bad=1 ;;
-        *) _sonnet_bad=0; { [ "$_sonnet_autocompact" -ge 200000 ] && [ "$_sonnet_autocompact" -le 850000 ]; } || _sonnet_bad=1 ;;
-    esac
-    if [ "$_sonnet_bad" = "1" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ] || [ -n "$_ab_autocompact" ]; then
-        echo "headed-arm: refusing HEADED_ARM_SONNET_AUTOCOMPACT=$_sonnet_autocompact: only 200000 to 850000 on a standard-context worker arm without the A/B marker is accepted" >&2
-        exit 2
-    fi
-fi
-if [ -n "$_opus_autocompact" ]; then
-    case "$_opus_autocompact" in
-        *[!0-9]*) _opus_bad=1 ;;
-        *) _opus_bad=0; { [ "$_opus_autocompact" -ge 200000 ] && [ "$_opus_autocompact" -le 850000 ]; } || _opus_bad=1 ;;
-    esac
-    if [ "$_opus_bad" = "1" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ] || [ -n "$_ab_autocompact" ] || [ -n "$_sonnet_autocompact" ]; then
-        echo "headed-arm: refusing HEADED_ARM_OPUS_AUTOCOMPACT=$_opus_autocompact: only 200000 to 850000 on a standard-context worker arm without the A/B or Sonnet marker is accepted" >&2
-        exit 2
-    fi
 fi
 _headed_model_is_fable=0
 if chief_context_model_is_fable "$MODEL"; then
@@ -146,12 +122,11 @@ MODEL="$(chief_context_strip_1m_suffix "$MODEL")"
 if [ "$_context_profile" != "chief" ] && [ "$CONTEXT" = "1m" ] && [ "$_profile_mode" = "1m" ] && [ "${CHIEF_CONTEXT:-}" != "1m" ]; then
     _headed_context_source="profile $_context_profile contextMode 1m"
 fi
-AUTOCOMPACT="$_profile_autocompact"
+AUTOCOMPACT="auto"
 if [ "$CONTEXT" = "standard" ]; then
-    AUTOCOMPACT="${_opus_autocompact:-${_sonnet_autocompact:-200000}}"
-    [ "$_ab_autocompact" != "400000" ] || AUTOCOMPACT="400000"
-elif [ "$_context_profile" = "chief" ] || [ "${CHIEF_CONTEXT:-}" = "1m" ]; then
-    AUTOCOMPACT="auto"
+    [ -z "$_ab_autocompact" ] || AUTOCOMPACT="$_ab_autocompact"
+elif [ "$_context_profile" != "chief" ] && [ "${CHIEF_CONTEXT:-}" != "1m" ]; then
+    AUTOCOMPACT="$_profile_autocompact"
 fi
 if [ "$CONTEXT" = "1m" ]; then
     if [ "$_headed_model_is_fable" -eq 1 ]; then

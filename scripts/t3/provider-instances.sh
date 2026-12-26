@@ -583,67 +583,18 @@ else
         || die 2 "maintainer entry restore failed"
 fi
 
-AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
-    || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
-AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
-ac_switch() (
-    claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-    case "$claude" in /*) ;; *) claude="$PWD/$claude" ;; esac
-    cd "$HERE/../.." || return 2
-    if [ -z "${HANDOVER_DIR:-}" ]; then
-        unset HANDOVER_DIR
-        # shellcheck source=scripts/lib/load-dotenv.sh
-        . "$HERE/../lib/load-dotenv.sh" || return 2
-        load_dotenv HANDOVER_DIR 2>/dev/null || return 2
-    fi
-    if [ -z "${HANDOVER_DIR:-}" ]; then
-        [ "${HANDOVER_DIR+set}" = set ] \
-            || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
-            || return 2
-        for settings in "$HOME/.claude/settings.json" "$claude/settings.json"; do
-            found="$settings"
-            while [ ! -e "$found" ] && [ ! -L "$found" ] && [ "$found" != "${found%/*}" ]; do found="${found%/*}"; done
-            if [ "$found" = "$settings" ]; then
-                jq -se 'length == 1 and (.[0] | type == "object" and (.env.HANDOVER_DIR // "") == "")' "$settings" >/dev/null 2>&1 || return 2
-            else
-                [ -d "${found:-/}" ] || return 2
-            fi
-        done
-        [ -d handovers ] || return 2
-    fi
-    [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || return 2
-    # shellcheck source=scripts/lib/context-defaults.sh
-    . "$HERE/../lib/context-defaults.sh" || return 2
-    context_defaults_enabled
-)
-AC_ON=keep
-ac_switch
-case "$?" in 0) AC_ON=1 ;; 1) AC_ON=0 ;; esac
 # shellcheck disable=SC2016
-AC_JQ='
-  def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
-  def covered($list): ((.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json")] | any(. as $n | $list | index($n) != null));
-  def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
-    or (((.value.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) > 0);
-  reduce ((.providerInstances // {}) | to_entries[]
-      | select((.value | type) == "object" and .value.driver == "claudeAgent"
-               and ($maint == 1 or $on == 0 or (ismaint | not))
-               and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
-      | .key) as $id (.;
-    .providerInstances[$id] |= (
-      (if has("environment") and .environment != null then .environment else [] end) as $env
-      | if ($env | type) != "array" then .
-        elif $on == 1 then
-          (if ([$env[] | objects | .name] | index($name)) then . else .environment = $env + [{name: $name, value: ($ac.window | tostring)}] end)
-        elif has("environment") and .environment != null then
-          .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
-        else . end))'
-if [ "$AC_ON" = keep ]; then
-    echo "provider-instances: the handover folder is not known, so the compaction limit stays in every profile as it is" >&2
-else
-    NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
-        || die 2 "autocompact ceiling merge failed"
-fi
+RETIRED_JQ='
+  ["chief","worker-impl","worker-eval","worker-docs","worker-bus","worker-vm","worker-e2e","worker-gcp","console-judge","lane-impl","lane-review","maintainer-hooks"] as $ran
+  | reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and .value.driver == "claudeAgent" and (.value.environment | type) == "array")) as $e (.;
+    if [($e.key | ltrimstr("claudeAgent_") | ., rtrimstr("_relay")),
+        (($e.value.config.launchArgs? | strings) | scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json"))]
+       | any(. as $n | $ran | index($n) != null)
+    then .providerInstances[$e.key].environment |= map(select((type == "object" and .name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+        and (.value | IN("400000", "200000", "180000"))) | not))
+    else . end)'
+NEW="$(printf '%s' "$NEW" | jq "$RETIRED_JQ")" || die 2 "removing the old compaction sizes failed"
 
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"

@@ -1272,52 +1272,22 @@ with_registry() {
     return "$rc"
 }
 CHOKEPOINTS="$HERE/../chokepoints.json"
-AC="$T/ac"; mkdir -p "$AC/handover-on" "$AC/handover-off"
-touch "$AC/handover-off/.context-defaults-off"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"beta":{"contextMode":"standard"},"design":{"contextMode":"1m"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$AC/registry.json"
-AC_INST='{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_design":{"driver":"claudeAgent","enabled":true},"claudeAgent_beta":{"driver":"claudeAgent","enabled":true},"claudeAgent_alpha_relay":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
-AC1="$T/ac1.json"; printf '%s' "$AC_INST" > "$AC1"
-expect_ok "ceiling: apply with the context defaults on" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
-expect_eq "ceiling: a listed profile instance carries the 400K window" "$(env_of "$AC1" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-expect_eq "ceiling: its relay copy too" "$(env_of "$AC1" claudeAgent_alpha_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-AC5="$T/ac5.json"
-printf '%s' '{"providerInstances":{"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"}}}}' > "$AC5"
-expect_ok "ceiling: an instance covering the profile by its settings file: apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC5"
-expect_eq "ceiling: an instance covering the profile by its settings file too" "$(env_of "$AC5" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-expect_eq "ceiling: an unlisted profile instance gets none" "$(env_of "$AC1" claudeAgent_beta CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: design (1m) gets none" "$(env_of "$AC1" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: the built-in instance gets none" "$(env_of "$AC1" claudeAgent CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: a non-Claude instance gets none" "$(env_of "$AC1" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_ok "ceiling: a second apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
-expect_eq "ceiling: re-applying adds no second entry" "$(jq -c '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$AC1")" 1
-AC2="$T/ac2.json"
-printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC2"
-expect_ok "ceiling: an operator value: apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
-expect_eq "ceiling: an operator-set value is kept" "$(env_of "$AC2" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
-AC3="$T/ac3.json"; printf '%s' "$AC_INST" > "$AC3"
-expect_ok "ceiling: apply with .context-defaults-off" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-off" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC3"
-expect_eq "ceiling: .context-defaults-off adds no ceiling" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"},{"name":"KEEP","value":"1"}]},"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC3"
-expect_ok "ceiling: apply over a stale ceiling with .context-defaults-off" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-off" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC3"
-expect_eq "ceiling: .context-defaults-off drops the ceiling this registry wrote" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and keeps the other entries" "$(env_of "$AC3" claudeAgent_alpha KEEP)" 1
-expect_eq "ceiling: and an operator value that is not the ceiling" "$(env_of "$AC3" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
-printf '%s' '{"profiles":{"operator":null,"alpha":{}}}' > "$AC/registry-none.json"
-AC4="$T/ac4.json"; printf '%s' "$AC_INST" > "$AC4"
-printf '%s' "$AC_INST" > "$T/ac4.orig"
-expect_rc "ceiling: a registry with no ceiling block refuses, nothing written" 2 with_registry "$AC/registry-none.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC4"
-expect_ok "ceiling: and the file is untouched" cmp -s "$AC4" "$T/ac4.orig"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"maintainer-hooks":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha","maintainer-hooks"]}}' > "$AC/registry-mh.json"
-AC6="$T/ac6.json"
-printf '%s' '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json"},"environment":[{"name":"KEEP","value":"1"}]}}}' > "$AC6"
-cp "$AC6" "$T/ac6.orig"
-expect_ok "ceiling: a plain apply with the defaults on" with_registry "$AC/registry-mh.json" env HANDOVER_DIR="$AC/handover-on" PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
-expect_eq "ceiling: a plain apply adds no window to the maintainer entry" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and leaves its environment alone" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
-jq '.providerInstances["claudeAgent_maintainer-hooks"].environment += [{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"}]' "$T/ac6.orig" > "$AC6"
-expect_ok "ceiling: a plain apply with .context-defaults-off over a maintainer entry carrying the window" with_registry "$AC/registry-mh.json" env HANDOVER_DIR="$AC/handover-off" PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
-expect_eq "ceiling: .context-defaults-off drops the window the maintainer apply wrote" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and keeps the maintainer entry's other environment" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+AC="$T/ac7.json"
+ac_row() { printf '"%s":{"driver":"%s","enabled":true,"config":{"launchArgs":"%s"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"%s"},{"name":"KEEP","value":"1"}]}' "$1" "$2" "$3" "$4"; }
+printf '{"providerInstances":{%s,%s,%s,%s,%s,%s,%s}}' \
+    "$(ac_row claudeAgent_worker-impl claudeAgent '' 400000)" "$(ac_row claudeAgent_chief_relay claudeAgent '' 180000)" \
+    "$(ac_row claudeAgent_covers_docs claudeAgent '--settings /x/aaaa/worker-docs.json' 200000)" "$(ac_row claudeAgent_worker-bus claudeAgent '' 300000)" \
+    "$(ac_row claudeAgent_design claudeAgent '' 400000)" "$(ac_row mine codex '' 400000)" "$(ac_row claudeAgent_maintainer-hooks claudeAgent '' 400000)" > "$AC"
+expect_ok "old sizes: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC"
+expect_eq "old sizes: 400000 is taken out" "$(env_of "$AC" claudeAgent_worker-impl CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: and 180000, on a relay copy too" "$(env_of "$AC" claudeAgent_chief_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: and 200000, found by the settings file" "$(env_of "$AC" claudeAgent_covers_docs CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: and from the maintainer entry" "$(env_of "$AC" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: the other entries stay" "$(env_of "$AC" claudeAgent_worker-impl KEEP)" 1
+expect_eq "old sizes: a number set by hand stays" "$(env_of "$AC" claudeAgent_worker-bus CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+expect_eq "old sizes: an instance the script never wrote into keeps its number" "$(env_of "$AC" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "old sizes: a non-Claude instance keeps its number" "$(env_of "$AC" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "old sizes: nothing adds a size" "$(env_of "$AC" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
 
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -1529,21 +1499,6 @@ printf '#!/usr/bin/env bash\necho "${HIMMEL_PROFILE_GC_REF_FILES-unset}" >> %q\n
 pin_reset
 HIMMEL_PROFILE_GC_REF_FILES="" PI_STUB=5 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 expect_eq "PIN16 an empty reference list is not handed to the collector's caller" "$rc|$(sort -u "$T/gc-env")" "0|unset"
-
-mkdir -p "$REPO/handovers" "$AC/away/handovers"; : > "$AC/away/handovers/.context-defaults-off"
-printf '{"handover":{"mode":"inline"}}' > "$HOME/.claude/himmel/install-profile.json"
-git init -q "$AC/away" || bad "cannot build the caller's checkout"
-AC7="$T/ac7.json"
-for d in "$REPO" "$AC/away" "$AC/handover-on"; do
-    printf '%s' "$AC_INST" > "$AC7"
-    ( cd "$d" && with_registry "$AC/registry.json" env -u HANDOVER_DIR T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
-    expect_eq "PIN17 from ${d##*/} the primary checkout's context switch counts" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
-done
-printf '%s' "$AC_INST" > "$AC7"
-( cd "$AC/away" && with_registry "$AC/registry.json" env HANDOVER_DIR=handovers T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
-expect_eq "PIN17b a relative HANDOVER_DIR is read in the primary checkout, not in the caller's folder" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
-rm -f "$HOME/.claude/himmel/install-profile.json"
-rmdir "$REPO/handovers"
 
 pin_reset
 T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
@@ -1803,79 +1758,6 @@ out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T
 w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 t3_stop
 
-G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/home/.claude/himmel"
-git init -q "$G/repo"
-touch "$G/off/.context-defaults-off"
-: > "$G/home/.claude/himmel/.env"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$G/registry.json"
-GREPO="$T/grepo"
-mk_repo "$GREPO" || bad "cannot build the limit checkout"
-cp "$SREPO/scripts/lanes/profile-settings.sh" "$GREPO/scripts/lanes/profile-settings.sh"
-cp "$T/codex-stub.sh" "$GREPO/scripts/codex/codex-profiles.sh"
-cp "$T/no-profiles.sh" "$GREPO/scripts/t3/antigravity-profiles.sh"
-cp "$G/registry.json" "$GREPO/scripts/lanes/plugin-profiles.json"
-commit_repo "$GREPO" || bad "cannot commit the limit checkout"
-GGEN="$GREPO/scripts/t3/provider-instances.sh"
-g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" T3_PI_PROFILES=alpha "$@" bash "$GGEN" --apply --settings-file "$G/s.json" 2>&1 ); }
-g_turns() {
-    local sums="" _i
-    g_run HANDOVER_DIR="$G/off" >/dev/null
-    cp "$G/s.json" "$G/first"
-    for _i in 1 2 3; do
-        g_run >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
-        g_run HANDOVER_DIR="$G/off" >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
-    done
-    expect_eq "$1: three turns without and with HANDOVER_DIR never change the file" "$sums" "same same same same same same "
-    expect_eq "$1: and the limit is absent" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-}
-printf '{"providerInstances":{}}' > "$G/s.json"
-g_turns "Wg the folder is recorded nowhere"
-out="$(g_run)"
-expect_ok "Wg an unknown folder is said" grep -q 'the handover folder is not known, so the compaction limit stays' <<<"$out"
-g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
-expect_eq "Wg2 a known folder without the switch adds the limit" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-g_run >/dev/null; g_run HANDOVER_DIR="$G/gone" >/dev/null
-expect_eq "Wg2 an unknown or missing folder does not take it away" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.himmel/himmel.conf"
-g_run >/dev/null
-expect_eq "Wg3 a run from cron finds the configured folder and its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-g_turns "Wg3 the folder is configured"
-rm -f "$G/home/.himmel/himmel.conf"
-g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
-expect_eq "Wg4 the limit is back before the .env run" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.claude/himmel/.env"
-g_run >/dev/null
-expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-g_turns "Wg4 the folder is named only in .env"
-mkdir -p "$G/tree/scripts/t3" "$G/tree/handovers" "$G/home/.claude" "$G/profile"
-for f in "$GREPO"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
-for f in "$GREPO"/scripts/t3/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
-cp "$GGEN" "$G/tree/scripts/t3/provider-instances.sh"
-git init -q "$G/tree"
-: > "$G/home/.claude/himmel/.env"
-printf '{"handover":{"mode":"inline"}}' > "$G/home/.claude/himmel/install-profile.json"
-g_inline() {
-    printf '{"providerInstances":{}}' > "$G/s.json"
-    ( GGEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
-    env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
-}
-expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/profile/settings.json"
-expect_eq "Wg5 not when the active Claude settings name another folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-mkdir -p "$G/repo/relative" "$G/dangling"
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/repo/relative/settings.json"
-expect_eq "Wg5 nor when they are in a folder given relative to the caller" "$(g_inline CLAUDE_CONFIG_DIR=relative)" none
-ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
-expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
-ln -s "$G/not-mounted" "$G/away"
-expect_eq "Wg5 nor when their folder is a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/away")" none
-expect_eq "Wg5 a folder that never existed counts as no settings" "$(g_inline CLAUDE_CONFIG_DIR="$G/never/made")" 400000
-printf 'null\n' > "$G/profile/settings.json"
-expect_eq "Wg5 nor when they hold no object" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
-expect_eq "Wg5 nor when a second object hides the folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-printf '{"env":' > "$G/home/.claude/settings.json"
-expect_eq "Wg5 nor when Claude's settings cannot be read" "$(g_inline CLAUDE_CONFIG_DIR="$G/home/.claude")" none
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

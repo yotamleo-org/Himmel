@@ -133,7 +133,7 @@ successor doc and the HANDOFF as a first task (chief-kit/branch-owners.py); that
 never refuses a hand-over.
 
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
---context standard or CHIEF_CONTEXT=standard opts down to 200000.
+--context standard or CHIEF_CONTEXT=standard opts down to the standard context.
 
 next leaves a marker beside the outgoing console's inbox; its chief-wait.sh waiter
 then wakes the outgoing console ONCE, when the successor holds its queue lock, with
@@ -3386,7 +3386,7 @@ cmd_next() {
     if [ -f "$load_record" ] && [ -r "$load_record" ]; then
         load_mode="$(sed -n 's/^headed-arm: .* context=\([a-z0-9]*\) .*/\1/p' "$load_record" | tail -n 1)" || load_mode=""
     fi
-    [ "${load_mode:-$CHIEF_CONTEXT_RESOLVED_MODE}" = 1m ] || load_window=200000
+    [ "${load_mode:-$CHIEF_CONTEXT_RESOLVED_MODE}" = 1m ] || load_window=400000
     bash "$kit/chief-load-row.sh" --bucket "$state_dir" --shift "$predecessor_stem" --next-shift "$session" \
         --workers-end "$(printf '%s' "$LIVE_WORKER_ROWS" | grep -c .)" \
         --rulings "$(verbatim_rulings "$predecessor_doc" | grep -c .)" \

@@ -1450,6 +1450,9 @@ if [ "$AB_ARM" = "400k" ]; then
     RESOLVED_AUTOCOMPACT="400000"
 fi
 unset -v _ab_in
+LAUNCH_AUTOCOMPACT="auto"
+[ "$CONTEXT" = "standard" ] || LAUNCH_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
+case "$AB_ARM" in 200k) LAUNCH_AUTOCOMPACT="200000" ;; 400k) LAUNCH_AUTOCOMPACT="400000" ;; esac
 
 WORKER_SESSION_ENV_SCRUB="CHIEF_CONTEXT HIMMEL_CONSOLE_JUDGE_EFFORT HIMMEL_CONSOLE_JUDGE_DOC HIMMEL_CONSOLE_JUDGE_QID HIMMEL_RELEASE_MANAGER HIMMEL_RM_DOC HIMMEL_RM_RELEASE HIMMEL_RM_EFFORT HIMMEL_CONSOLE HIMMEL_JIRA_LIVE_TEST"
 for _worker_env_scrub in $WORKER_SESSION_ENV_SCRUB; do
@@ -1502,14 +1505,12 @@ if [ "$RESOLVED_AUTOCOMPACT" != "200000" ] && [ "$AB_ARM" != "400k" ] && [ "$SON
     CONTEXT_REASON="$DESIGN_CONTEXT_REASON"
     CONTEXT_REASON="$(printf '%s' "$CONTEXT_REASON" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     if [ -z "$CONTEXT_REASON" ]; then
-        echo "headed-arm-worker: refusing worker launch: resolved argv lacks the required --autocompact 200000 ceiling (got --autocompact $RESOLVED_AUTOCOMPACT). unset WORKER_SESSION_CONTEXT and retry, or add '> **Context:** 1m — operator-ruling: <reason>' to $DOC for a sanctioned opt-in; use a chief arm, not a worker, for unsanctioned 1m context." >&2
+        echo "headed-arm-worker: refusing worker launch: the launch would not be a standard-context one (got --autocompact $RESOLVED_AUTOCOMPACT). unset WORKER_SESSION_CONTEXT and retry, or add '> **Context:** 1m — operator-ruling: <reason>' to $DOC for a sanctioned opt-in; use a chief arm, not a worker, for unsanctioned 1m context." >&2
         exit 2
     fi
     [ "$RESOLVED_AUTOCOMPACT" != "auto" ] || export CHIEF_CONTEXT=1m
 fi
-[ "$AB_ARM" != "400k" ] || export HEADED_ARM_AB_AUTOCOMPACT=400000
-[ "$SONNET_CEILING" != "1" ] || export HEADED_ARM_SONNET_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
-[ "$OPUS_CEILING" != "1" ] || export HEADED_ARM_OPUS_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
+[ -z "$AB_ARM" ] || export HEADED_ARM_AB_AUTOCOMPACT="$LAUNCH_AUTOCOMPACT"
 
 TIER_GATE=""
 case "$MODEL" in
@@ -1784,7 +1785,7 @@ if [ "$OPUS_CEILING" = "1" ] && [ -n "$OPUS_SHARE" ]; then
 fi
 [ "$READONLY_ROLE" -eq 1 ] && worker_propagate_env HIMMEL_READ_CLAMP_LINES 4000
 [ "$RELAY" -eq 1 ] && worker_propagate_env HIMMEL_CONSOLE_RELAY 1
-export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
+export HEADED_ARM_REQUIRED_AUTOCOMPACT="$LAUNCH_AUTOCOMPACT"
 
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
@@ -2495,7 +2496,7 @@ EOF_WORKER_DRY_LINES
     if [ -n "$PROFILE" ]; then
         printf 'headed-arm-worker: profile=%s settings=%s preface=%s contract=%s lean=%s mcp=%s mcp-config=%s autocompact=%s prompt=%s%s%s\n' \
             "$PROFILE" "$PROFILE_SETTINGS" "$WORKER_SESSION_PROFILE_PREFACE" "$PROFILE_CONTRACT" "$HIMMEL_LEAN_WORKER_SESSION" \
-            "$MCP_NAMES_JSON" "${WORKER_SESSION_PROFILE_MCP_CONFIG:-<none>}" "$RESOLVED_AUTOCOMPACT" "$WORKER_LAUNCH_IDENTITY" \
+            "$MCP_NAMES_JSON" "${WORKER_SESSION_PROFILE_MCP_CONFIG:-<none>}" "$LAUNCH_AUTOCOMPACT" "$WORKER_LAUNCH_IDENTITY" \
             "${WORKER_SESSION_REMOTE_CONTROL:+ remote-control=$WORKER_SESSION_REMOTE_CONTROL}" \
             "${WORKER_SESSION_CODE_MODE:+ code-mode=$WORKER_SESSION_CODE_MODE}"
     fi
@@ -2512,7 +2513,7 @@ EOF_WORKER_DRY_LINES
         printf 'headed-arm-worker: context=1m (%s) context-reason=%s\n' "$CONTEXT_SOURCE" "$CONTEXT_REASON"
     fi
     if [ -n "$AB_ARM" ]; then
-        printf 'headed-arm-worker: ab-arm=%s autocompact=%s ab-reason=%s\n' "$AB_ARM" "$RESOLVED_AUTOCOMPACT" "${AB_REASON:-<control>}"
+        printf 'headed-arm-worker: ab-arm=%s autocompact=%s ab-reason=%s\n' "$AB_ARM" "$LAUNCH_AUTOCOMPACT" "${AB_REASON:-<control>}"
     fi
     if [ "$HEADLESS" -eq 1 ]; then
         printf 'headed-arm-worker: headless=1 launch=%s --bg --permission-mode auto (env merged into %s at launch)\n' \
@@ -2794,7 +2795,7 @@ if [ -n "$CONTEXT_REASON" ]; then
     echo "$(date +%F_%T) headed-arm-worker: context=1m ($CONTEXT_SOURCE) context-reason=$CONTEXT_REASON" >> "$LOG"
 fi
 if [ -n "$AB_ARM" ]; then
-    echo "$(date +%F_%T) headed-arm-worker: ab-arm=$AB_ARM autocompact=$RESOLVED_AUTOCOMPACT ab-reason=${AB_REASON:-<control>}" >> "$LOG"
+    echo "$(date +%F_%T) headed-arm-worker: ab-arm=$AB_ARM autocompact=$LAUNCH_AUTOCOMPACT ab-reason=${AB_REASON:-<control>}" >> "$LOG"
 fi
 
 _ll_cache="${HIMMELCTL_CACHE_DIR:-}"
@@ -3033,7 +3034,7 @@ if [ "$READINESS" -eq 1 ]; then
     ( umask 077 && set -C && printf '%s\n' "$MCP_CONFIG_JSON" > "$PROFILE_MCP_CONFIG" ) 2>/dev/null \
         || _readiness_refuse "cannot write the private MCP config"
     unset -v _ready_startup
-    WORKER_SESSION_RENDER_ARGV=1 bash "$WORKER_SESSION_SHIM" --model "$MODEL" --autocompact "$RESOLVED_AUTOCOMPACT" -n "$NAME" "load $DOC and continue" >/dev/null \
+    WORKER_SESSION_RENDER_ARGV=1 bash "$WORKER_SESSION_SHIM" --model "$MODEL" --autocompact "$LAUNCH_AUTOCOMPACT" -n "$NAME" "load $DOC and continue" >/dev/null \
         || _readiness_refuse "the launcher refused the generated argv (see above)"
     _ready_cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"
     _ready_proj="${HEADED_ARM_REPO:-$HERE/../../..}"
