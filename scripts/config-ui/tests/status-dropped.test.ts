@@ -61,3 +61,11 @@ test("later audits are shown beside the first, and a piece that did not arrive i
   expect(got.pieces.map((p) => [p.audit, p.state])).toEqual([["2030-02-01-later", "nobody"], [AUDIT, "working"]]);
   expect(got.missing).toBe(2);
 });
+
+test("a closed row that says part does not beat an open row that does not", () => {
+  expect(states([
+    piece("K1"), piece("K2"), piece("K3"),
+    row("1", "done", ["K1", "K2", "K3"], { end: "done", proof: "PR #3", main: "part" }),
+    row("2", "running", ["K1"]), row("3", "open", ["K2"]), row("4", "waiting", ["K3"], { waits: "a turn" }),
+  ])).toEqual({ K1: "working", K2: "nobody", K3: "waits" });
+});
