@@ -536,21 +536,34 @@ check "17s launch floor: an explicit outside HEADED_ARM_CLAUDE_CLI still launche
 check "17s launch floor: ... the outside command was never executed (the seam is pinned to the contained binary)" "$(( $(rs_canary) - rs_cn ))" "0"
 check "17s launch floor: ... the floor gate ran the contained binary instead" "$(sort -u "$RS_LOGGED_LOG" | tr '\n' ' ')" "--version "
 
-rm -f "$RS/slow-mark-bound"; SECONDS=0
-RS_SIGNAL_AFTER="$RS/slow-mark-bound" rs_launch "${rs_slow[@]}" SLOW_MARK="$RS/slow-mark-bound" SLOW_SECS=8 WORKER_SESSION_READINESS_REAP_SECS=1
-rs_elapsed=$SECONDS
+mkfifo "$RS/acquire-hold" || exit 1
+cat > "$RS/hold-acquire.sh" <<'HOLD_ACQUIRE'
+if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$0" = "$RS_QL" ]; then
+  [ "$IGNORE_TERM" != 1 ] || trap '' TERM
+  echo "$$" > "$SLOW_MARK"
+  read -r -t 7 _ <>"$ACQUIRE_HOLD" || :
+  : > "$SLOW_MARK.finished"
+fi
+HOLD_ACQUIRE
+rs_held_acquire() {
+  local mark="$RS/slow-mark-$1" pid
+  RS_SIGNAL_AFTER="$mark" rs_launch BASH_ENV="$RS/hold-acquire.sh" SLOW_MARK="$mark" \
+    ACQUIRE_HOLD="$RS/acquire-hold" IGNORE_TERM="$2" WORKER_SESSION_READINESS_REAP_SECS=1
+  rs_stop="acquire never started"
+  if read -r pid < "$mark"; then
+    if kill -0 "$pid" 2>/dev/null; then rs_stop="acquire still running"
+    elif [ -e "$mark.finished" ]; then rs_stop="acquire finished its wait"
+    else rs_stop=bounded
+    fi
+  fi
+}
+rs_held_acquire bound 0
 check "17s an acquire that outlives the cleanup bound: the wrapper still ends with 143" "$RS_RC" "143"
-check "17s an acquire that outlives the cleanup bound: the cleanup did not wait for the whole stretch" "$([ "$rs_elapsed" -lt 7 ] && echo bounded || echo "waited ${rs_elapsed}s")" "bounded"
+check "17s an acquire that outlives the cleanup bound: the cleanup did not wait for the whole stretch" "$rs_stop" "bounded"
 contains "17s an acquire that outlives the cleanup bound: the stop and token release are said" "$(cat "$RS_D/out")" "did not finish within 1s and was stopped; a lease it had already created, or was still publishing, is released by its token next"
-sleep 8
 check "17s an acquire that outlives the cleanup bound: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
-# shellcheck disable=SC2016  # written literally, expanded when the file is sourced
-printf '%s\n' '[ "${QUEUE_LOCK_ON_BEHALF:-}" != 1 ] || trap "" TERM' > "$RS/deaf-acquire.sh"
-rm -f "$RS/slow-mark-deaf"; SECONDS=0
-RS_SIGNAL_AFTER="$RS/slow-mark-deaf" rs_launch "${rs_slow[@]}" SLOW_MARK="$RS/slow-mark-deaf" SLOW_SECS=8 WORKER_SESSION_READINESS_REAP_SECS=1 BASH_ENV="$RS/deaf-acquire.sh"
-rs_elapsed=$SECONDS
-check "17s an acquire that ignores TERM: the wrapper still ends with 143, without waiting for the whole stretch" "$RS_RC:$([ "$rs_elapsed" -lt 7 ] && echo bounded || echo "waited ${rs_elapsed}s")" "143:bounded"
-sleep 8
+rs_held_acquire deaf 1
+check "17s an acquire that ignores TERM: the wrapper still ends with 143, without waiting for the whole stretch" "$RS_RC:$rs_stop" "143:bounded"
 check "17s an acquire that ignores TERM: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
 
 mkdir -p "$RS/seddiv"; RS_REAL_SED="$(command -v sed)"
