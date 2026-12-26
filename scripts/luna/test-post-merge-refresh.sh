@@ -128,6 +128,7 @@ case "$(cat "$c/cadence.mode" 2>/dev/null)" in
   fail) echo "graph-cadence: ERR boom"; exit 3 ;;
   locked) echo "graph-cadence: WARN the live graph was NOT published to graph-data"; exit 0 ;;
   nothing) echo "graph-cadence: skipping the rebuild"; exit 0 ;;
+  noref) echo "publish-graph-channel: published graph-data 0 (built at 0)"; exit 0 ;;
 esac
 p="$c/primary"
 blob=$(git -C "$p" rev-parse HEAD | git -C "$p" hash-object -w --stdin)
@@ -1053,6 +1054,13 @@ origin_merge() {
     git -C "$C/primary" update-ref refs/remotes/origin/main "$c"
 }
 
+mk_tip() {
+    local blob tree
+    blob=$(printf '%s\n' "$1" | git -C "$C/primary" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tbuilt_at_commit\n' "$blob" | git -C "$C/primary" mktree)
+    g -C "$C/primary" commit-tree "$tree" -m data
+}
+
 row_merge_publishes_graph() {
     mkcase publish; seed_both; cm $((BASE+100)) src/a.sh
     printf '#off# * * * * * /x/job.sh # HIMMEL-GraphPublish-Himmel\n' > "$C/crontab"
@@ -1098,6 +1106,7 @@ row_publish_nothing_sent_is_judged() {
     NOW=$((BASE+1100)); tick graph
     assert_contains "publish_nothing_sent_is_judged: nothing sent while the branch is behind is a failure" "publish fail rc=4" "$TICK_OUT"
     printf '0' > "$C/status.rc"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$(mk_tip "$LAST")"
     NOW=$((BASE+1500)); tick graph
     assert_contains "publish_nothing_sent_is_judged: nothing sent to a current branch is done" "publish ok" "$TICK_OUT"
 }
@@ -1105,6 +1114,7 @@ row_publish_nothing_sent_is_judged() {
 row_peer_gets_the_published_graph() {
     mkcase peer; seed_both; cm $((BASE+100)) src/a.sh
     arm HIMMEL-GraphPublish-Himmel; mk_peer; printf '1' > "$C/peer.rc"
+    local first="$LAST"
     NOW=$((BASE+1000)); tick graph
     assert_eq "peer_gets_the_published_graph: the hook is handed the published build commit" "peer $LAST" "$(grep '^peer' "$C/calls.log")"
     assert_contains "peer_gets_the_published_graph: its failure is logged" "peer fail rc=1" "$TICK_OUT"
@@ -1116,7 +1126,9 @@ row_peer_gets_the_published_graph() {
     cm $((BASE+1700)) src/b.sh; printf 'fail' > "$C/cadence.mode"
     rm -f "$C/state/peer.done"
     NOW=$((BASE+2000)); tick graph
+    assert_contains "peer_gets_the_published_graph: the second publish did fail" "publish fail rc=3" "$TICK_OUT"
     assert_eq "peer_gets_the_published_graph: a failed publish does not hold the earlier graph back" 3 "$(ncalls peer)"
+    assert_eq "peer_gets_the_published_graph: it is the earlier build that is handed over" "peer $first" "$(grep '^peer' "$C/calls.log" | tail -n 1)"
 }
 
 row_changed_pages_reach_the_index() {
@@ -1143,7 +1155,9 @@ row_changed_pages_reach_the_index() {
 
 row_stale_graph_alarms() {
     mkcase stalegraph; seed_both; mk_peer; arm HIMMEL-GraphPublish-Himmel
-    printf '%s %s\n' "$W0" x > "$C/state/publish.done"; cp "$C/state/publish.done" "$C/state/peer.done"
+    local tip; tip=$(mk_tip "$W0")
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$tip"
+    printf '%s %s %s\n' "$W0" "$tip" "$W0" > "$C/state/publish.done"; cp "$C/state/publish.done" "$C/state/peer.done"
     origin_merge $((BASE+100))
     printf '99999999999' > "$C/state/publish.retry"; printf '99999999999' > "$C/state/peer.retry"
     NOW=$((BASE+3000)); tick graph
@@ -1153,6 +1167,7 @@ row_stale_graph_alarms() {
     assert_eq "stale_graph_alarms: the published graph" 1 "$(nalerts 'fail post-merge-stale-published ')"
     assert_eq "stale_graph_alarms: the other computer's graph" 1 "$(nalerts 'fail post-merge-stale-peer ')"
     git -C "$C/primary" update-ref refs/remotes/origin/main "$W0"
+    : > "$C/alerts.log"
     NOW=$((BASE+7700)); tick graph
     assert_contains "stale_graph_alarms: cleared once nothing is owed" "clear post-merge-stale-published" "$(cat "$C/alerts.log")"
 }
@@ -1173,8 +1188,84 @@ row_stale_pages_alarm() {
     assert_eq "stale_pages_alarm: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
 }
 
+row_failed_step_is_not_done() {
+    mkcase faildone; seed_both; mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/jira/T-1.md"; arm HIMMEL-Qmd-Reindex; printf '1' > "$C/reindex.rc"
+    NOW=$((BASE+1000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_step_is_not_done: a failed first refresh leaves no done mark" absent "$([ -e "$C/state/pages.ok" ] && echo present || echo absent)"
+    NOW=$((BASE+1300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_step_is_not_done: and it is tried again" 2 "$(ncalls reindex)"
+    arm HIMMEL-GraphPublish-Himmel; printf 'noref' > "$C/cadence.mode"
+    NOW=$((BASE+1400)); tick graph
+    assert_contains "failed_step_is_not_done: a publish that leaves no readable graph fails" "publish fail rc=1" "$TICK_OUT"
+    assert_eq "failed_step_is_not_done: and records nothing" absent "$([ -e "$C/state/publish.done" ] && echo present || echo absent)"
+    mk_peer; printf '%s %s %s\n' "$W0" "$(mk_tip '')" "$W0" > "$C/state/publish.done"
+    NOW=$((BASE+1500)); tick graph
+    assert_eq "failed_step_is_not_done: the hook is not run without a build commit" 0 "$(ncalls peer)"
+    assert_eq "failed_step_is_not_done: and nothing counts as delivered" absent "$([ -e "$C/state/peer.done" ] && echo present || echo absent)"
+}
+
+row_failed_read_is_not_empty() {
+    mkcase failread; seed_both
+    printf '#!/bin/sh\necho "crontab: permission denied" >&2\nexit 1\n' > "$C/bin/crontab-broken"
+    chmod +x "$C/bin/crontab-broken"
+    NOW=$((BASE+1000)); tick graph PMR_CRONTAB="$C/bin/crontab-broken"
+    assert_eq "failed_read_is_not_empty: an unreadable crontab fails the tick" 1 "$TICK_RC"
+    assert_eq "failed_read_is_not_empty: so the runner's tick alert is not cleared" 0 "$(nalerts 'clear post-merge-tick')"
+    arm HIMMEL-Qmd-Reindex
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    rm "$C/cfg/index.yml"
+    NOW=$((BASE+1300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_contains "failed_read_is_not_empty: an unreadable collection list is not 'no pages'" "pages fail" "$TICK_OUT"
+    NOW=$((BASE+9000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_read_is_not_empty: the search alarm is raised after two hours" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    arm HIMMEL-GraphPublish-Himmel; printf 'fail' > "$C/cadence.mode"
+    NOW=$((BASE+10000)); tick graph
+    assert_eq "failed_read_is_not_empty: a graph never published is not called current" 0 "$(nalerts 'clear post-merge-stale-published')"
+    NOW=$((BASE+17300)); tick graph
+    assert_eq "failed_read_is_not_empty: and alarms after two hours" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
+row_one_lock_after_the_graph() {
+    mkcase afterlock; seed_both; cm $((BASE+100)) src/a.sh
+    arm HIMMEL-GraphPublish-Himmel
+    mkdir -p "$C/state/after.lock"
+    printf '%s\n' "$(livepid)" > "$C/state/after.lock/pid"; printf '%s\n' "$BASE" > "$C/state/after.lock/acquired"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_lock_after_the_graph: another tick's lock keeps the publish out" 0 "$(ncalls cadence)"
+    assert_eq "one_lock_after_the_graph: the graph half still ran" "$(head_sha)" "$(sha_of graph)"
+    NOW=$((BASE+1900)); tick graph
+    assert_eq "one_lock_after_the_graph: a lock held over 30 minutes alerts" 1 "$(nalerts 'fail post-merge-after')"
+    printf '%s\n' "$(deadpid)" > "$C/state/after.lock/pid"
+    NOW=$((BASE+2200)); tick graph
+    NOW=$((BASE+2500)); tick graph
+    assert_eq "one_lock_after_the_graph: a gone tick's lock is removed and the next tick publishes" 1 "$(ncalls cadence)"
+    assert_eq "one_lock_after_the_graph: the lock is given back" absent "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+}
+
+row_age_is_of_the_published_graph() {
+    mkcase ofpub; seed_both
+    g init -q --bare "$C/origin.git"
+    git -C "$C/primary" remote add origin "$C/origin.git"
+    cm $((BASE+100)) src/a.sh
+    g -C "$C/primary" push -q origin main
+    mkdir -p "$C/primary/graphify-out"
+    printf '{"nodes":[],"built_at_commit":"%s"}\n' "$LAST" > "$C/primary/graphify-out/graph.json"
+    local tip; tip=$(mk_tip "$W0")
+    g -C "$C/primary" push -q origin "$tip:refs/heads/graph-data"
+    git -C "$C/primary" update-ref -d refs/remotes/origin/graph-data
+    arm HIMMEL-GraphPublish-Himmel; printf 'nothing' > "$C/cadence.mode"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "age_is_of_the_published_graph: the published branch is fetched" "$tip" "$(git -C "$C/primary" rev-parse -q --verify refs/remotes/origin/graph-data || echo none)"
+    NOW=$((BASE+1300)); tick graph
+    NOW=$((BASE+7400)); tick graph
+    assert_eq "age_is_of_the_published_graph: an older published build is stale although the local graph is current" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
 for row in merge_publishes_graph publish_failure_holds_nothing_else publish_nothing_sent_is_judged \
     peer_gets_the_published_graph changed_pages_reach_the_index stale_graph_alarms stale_pages_alarm \
+    failed_step_is_not_done failed_read_is_not_empty one_lock_after_the_graph age_is_of_the_published_graph \
     quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
     delayed_pull_fires_once failed_refresh_keeps_watermark tree_moved_during_run \
     unchanged_graph_still_settles range_with_nothing_moves_watermark seeds_without_running \

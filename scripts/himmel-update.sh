@@ -2740,8 +2740,8 @@ sync_graph() {
     local apart rel="behind HEAD" range="$bac..HEAD"
     if ! git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null; then
         rel="ahead of HEAD"; range="HEAD..$bac"
-        { git -C "$ROOT" fetch --quiet --no-tags "$remote" refs/heads/main 2>/dev/null \
-            && git -C "$ROOT" merge-base --is-ancestor "$bac" FETCH_HEAD 2>/dev/null \
+        { git -C "$ROOT" fetch --quiet --no-tags "$remote" +refs/heads/main:refs/himmel/graph-main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor "$bac" refs/himmel/graph-main 2>/dev/null \
             && git -C "$ROOT" merge-base --is-ancestor HEAD "$bac" 2>/dev/null; } \
             || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD nor a newer commit of $remote main"; return 0; }
     fi
