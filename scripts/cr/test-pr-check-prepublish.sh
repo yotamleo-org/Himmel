@@ -1269,13 +1269,13 @@ ox_case_replay_owed() {
     ox_says 'SKIP model-replay owed: m: stand-in'
     [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
     if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
-    gx_plan ok red
+    gx_red && cp "$S/google.edit" "$S/boat.edit" || ox_fail set-up
     ox_write scripts/t/again text
     : > "$C/replay-asked"
     ox_check 1
     ox_says 'SKIP model-replay earlier-failure'
     [ ! -s "$C/replay-asked" ] || ox_fail 'a red suite still got the model run a start'
-    gx_plan ok
+    gx_green && rm "$S/boat.edit" || ox_fail set-up
     ox_write scripts/t/after text
     cat > "$C/replay-answer" <<'GXREPLAY'
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
