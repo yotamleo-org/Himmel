@@ -40,7 +40,7 @@ export PATH="$case_dir/bin:$PATH"
 for f in ci/check-{pr-body-local,test-ratchet,host-file-read-sinks,commit-range,hooks-on-pr-range,hardcoded-env-values}.sh ci/{shellcheck-pr-range.sh,hardcoded-env-values-allow.txt} \
     hooks/check-unchecked-mktemp.sh docs/check-version-timing-words.sh lint/check-{history-comments,new-ticket-ids,new-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh \
     lint/{ticket-refs.awk,ticket-ref-allow.tsv,comment-count.awk,platform-dropped-allow.json,no-tmp-literal-allow.tsv} handover/chief-kit/{platform-dropped.re,bucket-gitleaks.sh} \
-    guardrails/leak-classes.sh lib/sample.sh test-sample.sh handover/hop.sh; do
+    guardrails/leak-classes.sh lib/sample.sh ./test-sample.sh handover/hop.sh; do
     { mkdir -p "$repo/scripts/${f%/*}" && echo 'exit 0 # accepts --touched' > "$repo/scripts/$f"; } || fail setup-stand-ins
 done
 echo 'bash scripts/handover/hop.sh' > "$repo/$hop"
