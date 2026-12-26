@@ -123,6 +123,7 @@ case "$1 $2" in
       # from cr-degraded-unresolved, which also carries blocking thread
       # evidence and would mask the fail-open with a legitimate block.
       cr-degraded-clean) echo "statuses boom" >&2; exit 1 ;;
+      status-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       # The verdict query flakes (a real 503 was observed live on this endpoint)
       # WHILE a coderabbit thread sits unresolved. The degraded verdict must not
       # short-circuit past that evidence (codex-1).
@@ -195,6 +196,7 @@ case "$1 $2" in
       # format drift, at the prior head.
       body-a2-drift) echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
       body-error)   exit 1 ;;
+      body-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       *)            echo '[]' ;;
     esac ;;
   # CodeRabbit's WALKTHROUGH issue comment — its second delivery
@@ -381,6 +383,10 @@ GH_STUB_MODE=body-outside t body-outside-diff-blocks 2
 GH_STUB_MODE=body-nitpick t body-nitpick-allows-with-note 0
 GH_STUB_MODE=body-drift   t body-drift-canary-blocks 2
 GH_STUB_MODE=body-error   t body-infra-error-fails-open 0
+GH_STUB_MODE=body-quota-pause t body-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-body-quota-pause-blocks" || { echo "FAIL body-quota-pause reason missing"; fail=$((fail+1)); }
+GH_STUB_MODE=status-quota-pause t status-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-status-quota-pause-blocks" || { echo "FAIL status-quota-pause reason missing"; fail=$((fail+1)); }
 
 grep -qi "format drift\|cannot count" "$TMP/out-body-outside-diff-blocks" || { echo "FAIL body-outside block reason missing"; fail=$((fail+1)); }
 grep -qi "nitpick=1" "$TMP/err-body-nitpick-allows-with-note" || { echo "FAIL body-nitpick ALLOW note missing on stderr"; fail=$((fail+1)); }

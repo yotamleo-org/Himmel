@@ -308,7 +308,9 @@ _crg_alert() {
 _crg_coderabbit() {
     local owner="$1" name="$2" num="$3" head="$4" st rl threads page cursor="" sent pages=0 cargs
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_RAW=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""
-    if st=$(cr_signal_state "$owner" "$name" "$head" </dev/null); then
+    local st_rc=0
+    st=$(cr_signal_state "$owner" "$name" "$head" </dev/null) || st_rc=$?
+    if [ "$st_rc" -eq 0 ]; then
         _CRG_CR_RAW="$st"
         case "$st" in
             success) _CRG_CR_STATE=pass ;;
@@ -326,6 +328,8 @@ _crg_coderabbit() {
                     _CRG_CR_STATE=unavailable; _CRG_CR_DETAIL="$st"
                 fi ;;
         esac
+    elif [ "$st_rc" -eq 75 ]; then
+        _CRG_CR_PAUSED=1; _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="GitHub reads are paused to save quota"
     else
         _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="status query failed"; _CRG_CR_DEG="CodeRabbit status query failed"
     fi
@@ -537,7 +541,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked="" _CRG_CR_PAUSED=0
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -709,6 +713,7 @@ _crg_eval() {
     echo "cr-reviewer-gate: PR #$num head $head: $summary" >&2
     printf '%s%s' "$note" "$hold"
     [ -n "$hold" ] && return 1
+    [ "$_CRG_CR_PAUSED" -eq 1 ] && return 75
     if [ -n "$deg" ]; then echo "cr-reviewer-gate: degraded ($deg)" >&2; return 3; fi
     return 0
 }
@@ -745,6 +750,7 @@ cr_reviewer_gate() {
     fi
     rc=0
     _crg_eval "$cfg" "$owner" "$name" "$num" "$head" || rc=$?
+    [ "$rc" -ne 75 ] || { echo "cr-reviewer-gate: degraded (GitHub reads are paused to save quota)" >&2; return 3; }
     return "$rc"
 }
 
@@ -812,6 +818,10 @@ cr_merge_gate() {
         1) printf '%s\n' "$crg_out" | sed 's/^HOLD: /BLOCK: /'; return 2 ;;
         2) printf '%s\n' "$crg_out"; return 2 ;;
         3) crg_degraded=1 ;;
+        75)
+            [ -z "$crg_out" ] || printf '%s\n' "$crg_out"
+            echo "BLOCK: PR #$num head $head: GitHub reads are paused to save quota, CodeRabbit's status was not read — nothing was judged. Retry after the reset, or bypass: CR_MERGE_GATE_OK=1."
+            return 2 ;;
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
@@ -860,6 +870,9 @@ cr_merge_gate() {
             body_degraded=1 ;;
         2)
             echo "BLOCK: CodeRabbit's review body on head $head of PR #$num shows a finding the parser cannot count (format drift) — positive evidence of an unparseable finding. Check the PR body manually, or bypass with CR_MERGE_GATE_OK=1."
+            return 2 ;;
+        75)
+            echo "BLOCK: PR #$num head $head: GitHub reads are paused to save quota, CodeRabbit's review body was not read — nothing was judged. Retry after the reset, or bypass with CR_MERGE_GATE_OK=1."
             return 2 ;;
         *)
             body_degraded=1 ;;

@@ -119,6 +119,7 @@ case "$1 $2" in
     case "${GH_STUB_CRSTATUS:-}" in
       skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
       absent) echo '[]'; exit 0 ;;
+      paused) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
     esac
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
@@ -328,6 +329,8 @@ cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-hol
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_CRSTATUS=paused GH_STUB_MODE=clean t cr-status-quota-pause-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+err_has cr-status-quota-pause-blocks "paused to save quota"
 GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
 GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
