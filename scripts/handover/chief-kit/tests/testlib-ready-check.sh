@@ -50,6 +50,11 @@ cat > "$tmp/bin/gh" <<'STUB'
 echo "$*" >> "$GH_LOG"
 [ -z "${STUB_GH_STALL:-}" ] || sleep "$STUB_GH_STALL"
 args="$*"
+if [ -n "${STUB_GH_124:-}" ] && [[ "T=${GH_READ_TIMEOUT:-} R=${CR_FIRST_READONLY:-} $args" =~ $STUB_GH_124 ]]; then
+    echo hit >> "$GH_LOG.124"
+    exit 124
+fi
+[ -z "${STUB_GO_GATE:-}" ] || [ "$args" != "variable get CI_GO_GATE --repo ${STUB_NWO:-acme/repo}" ] || { echo on; exit 0; }
 case "${STUB_GH_RL:-}" in
     1) echo "GraphQL: API rate limit already exceeded for user ID 1. (RATE_LIMIT)" >&2; exit 1 ;;
     late) case "$args" in "repo view"*) ;; *) echo "GraphQL: API rate limit already exceeded for user ID 1. (RATE_LIMIT)" >&2; exit 1 ;; esac ;;
@@ -227,6 +232,11 @@ success|shell-unit (ubuntu-latest)}" \
     'api repos/'*'/pulls/'*) printf '%s\n' "${STUB_HEAD:-}" ;;
     *'p77:pullRequest'*)
         [ -z "${STUB_SNAPSHOT_FAIL:-}" ] || exit 1
+        if [ -n "${STUB_SNAP_SEQ:-}" ]; then
+            echo x >> "$GH_LOG.seq"
+            STUB_MSS=$(printf '%s\n' "$STUB_SNAP_SEQ" | cut -d' ' -f"$(wc -l < "$GH_LOG.seq" | tr -d ' ')")
+            [ "$STUB_MSS" != 124 ] || exit 124
+        fi
         [ -z "${STUB_OR_SNAP_SLEEP:-}" ] || sleep "$STUB_OR_SNAP_SLEEP"
         if [ -n "${STUB_HOLD_MARK:-}" ] && [ ! -e "$STUB_HOLD_MARK" ]; then
             ( STUB_HOLD_MARK='' STUB_GH_STALL=600 "$STUB_HOLD_TIMEOUT" -k 2 "${STUB_HOLD_LIFE:-40}" bash "$STUB_HOLD_LIB" "${STUB_NWO:-acme/repo}" 0 77 < /dev/null > /dev/null 2>&1 &
@@ -506,6 +516,17 @@ run() {
         STUB_CORE_LIST="${STUB_CORE_LIST:-}" STUB_CORE_ANSWERS="${STUB_CORE_ANSWERS:-}" STUB_SPEC_ANSWERS="${STUB_SPEC_ANSWERS:-}" \
         STUB_CORE_FAIL="${STUB_CORE_FAIL:-}" STUB_CORE_LOG="${STUB_CORE_LOG:-}" STUB_SPEC_RC="${STUB_SPEC_RC:-}" \
         bash "${RUN_SCRIPT:-$SCRIPT}" "$@")
+}
+
+opt_read() {
+    local label="$1" re="$2" want="$3" cmd="${4:-run}" b_rc=0 o_rc=0 o_out stalls=0
+    [ "$want" != 2 ] || stalls=1
+    if [ "$want" = same ]; then "$cmd" >/dev/null 2>&1 || b_rc=$?; else b_rc="$want"; fi
+    rm -f "$GH_LOG.124"
+    o_out="$(STUB_GH_124="$re" "$cmd" 2>&1)" || o_rc=$?
+    check "11402 F1 $label: the read was made and timed out" "$([ -s "$GH_LOG.124" ] && echo yes || echo no)" "yes"
+    check "11402 F1 $label: exit code and GH-STALL lines" "$o_rc $(grep -c '^GH-STALL' <<< "$o_out")" "$b_rc $stalls"
+    rm -rf "$tmp/quota"
 }
 
 reset_stubs() {
