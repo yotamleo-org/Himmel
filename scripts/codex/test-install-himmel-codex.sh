@@ -331,6 +331,30 @@ mkdir -p "$TMP/codex-home"
 printf '[mcp_servers.qmd]\nurl = "%s"\nenabled=false # off for now\n%s\n' "$QMD_URL" "$HELPER_LINE" > "$CFG"
 run "$S" --plugins=himmel-ops >/dev/null
 assert_log_lacks "$CFG" "enabled=false" "M8c switches a disabled qmd entry on"
+assert_count     "$CFG" "$HELPER_LINE" "1" "M8c keeps the entry and its helper"
+
+spelled() {
+  S="$TMP/$1"; mk_state "$S"
+  printf 'himmel\n' > "$S/marketplaces.txt"
+  printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+  mkdir -p "$TMP/codex-home"; printf '%s\n' "${@:2}" > "$CFG"
+  env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$H" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops >/dev/null 2>&1 || fail "$1 the installer failed"
+}
+spelled M13 '[mcp_servers.qmd]' "url=\"$QMD_URL\" # mine" 'tool_timeout_sec = 90'
+assert_log_lacks "$S/calls.log" "mcp remove" "M13 the same URL in another spelling is not removed"
+assert_count "$CFG" 'tool_timeout_sec = 90' "1" "M13 keeps the time limit"
+spelled M14 '  [mcp_servers."qmd"]' "  url = \"$QMD_URL\"" '  bearer_token_env_var = "QMD_HTTP_TOKEN"' '  "http_headers_helper" = "old"' '  enabled = false # off'
+assert_count "$CFG" 'http_headers_helper' "1" "M14 leaves one headers helper on an indented entry"
+assert_log_lacks "$CFG" 'bearer_token_env_var' "M14 drops an indented sign-in variable"
+assert_log_lacks "$CFG" 'enabled' "M14 switches an indented disabled entry on"
+spelled M15 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" '  [mcp_servers.other]' 'bearer_token_env_var = "OTHER"' 'enabled = false'
+assert_count "$CFG" 'bearer_token_env_var = "OTHER"' "1" "M15 leaves the next server's sign-in alone"
+assert_count "$CFG" 'enabled = false' "1" "M15 leaves the next server switched off"
+spelled M16 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" 'enabled = false' "http_headers_helper = 'QMD_HTTP_AUTH_FILE=\"$TMP/M16own/token\" bash \"$HELPER_SH\"'"
+assert_count "$CFG" "QMD_HTTP_AUTH_FILE=\"$TMP/M16own/token\"" "1" "M16 switching an entry on keeps its token file"
+spelled M17 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" 'own = [' '["a"],' ']' 'bearer_token_env_var = "QMD_HTTP_TOKEN"'
+assert_log_lacks "$CFG" 'bearer_token_env_var' "M17 a list over several lines does not end the entry"
+assert_count "$CFG" '["a"],' "1" "M17 keeps the list"
 
 old_entry() { printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$QMD_URL"; }
 S="$TMP/M10"; mk_state "$S"
@@ -343,7 +367,7 @@ ln "$TMP/M10real/config.toml" "$TMP/M10real/first"
 run "$S" --plugins=himmel-ops >/dev/null
 if [ -L "$CFG" ]; then pass "M10 a linked config.toml stays a link"; else fail "M10 the link is gone"; fi
 assert_count "$TMP/M10real/config.toml" "$HELPER_LINE" "1" "M10 the helper is in the target of the link"
-if [ ! "$TMP/M10real/config.toml" -ef "$TMP/M10real/first" ]; then pass "M10 the target is replaced by rename, never cut short in place"; else fail "M10 the target was rewritten in place"; fi
+if [ -f "$TMP/M10real/first" ] && [ ! "$TMP/M10real/config.toml" -ef "$TMP/M10real/first" ]; then pass "M10 the target is replaced by rename, never cut short in place"; else fail "M10 the target was rewritten in place"; fi
 if grep -qx 'another writer' "$CFG.himmel-new" 2>/dev/null; then pass "M10 another writer's staging file is left alone"; else fail "M10 another writer's staging file was taken"; fi
 rm -f "$CFG" "$CFG.himmel-new"
 

@@ -270,38 +270,39 @@ QMD_HELPER="$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
 QMD_TOKEN_FILE="$(codex_qmd_token_file)"
 CODEX_CONFIG="$CODEX_ROOT/config.toml"
 
+qmd_have="$(codex_qmd_helper "$CODEX_CONFIG")"
+qmd_have_file=""
+case "$qmd_have" in *$'\n'*) qmd_have_file="${qmd_have#*$'\n'}" ;; esac
+if [ "$QMD_BY_HELPER" = 1 ] && [ -n "$qmd_have_file" ] && [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ]; then
+  QMD_TOKEN_FILE="$qmd_have_file"
+fi
+
 qmd_entry_is_set() {
-  local table have file
-  table="$(codex_qmd_table "$CODEX_CONFIG")"
-  grep -qxF "url = \"$QMD_URL\"" <<< "$table" || return 1
-  ! grep -qE '^enabled[[:space:]]*=[[:space:]]*false' <<< "$table" || return 1
+  [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ] || return 1
+  [ "$(codex_qmd_get "$CODEX_CONFIG" enabled)" != false ] || return 1
   if [ "$QMD_BY_HELPER" = 0 ]; then
-    grep -qxF "bearer_token_env_var = \"$QMD_TOKEN_ENV\"" <<< "$table"
+    [ "$(codex_qmd_get "$CODEX_CONFIG" bearer_token_env_var)" = "$QMD_TOKEN_ENV" ]
     return
   fi
-  ! grep -q '^bearer_token_env_var' <<< "$table" || return 1
-  have="$(codex_qmd_helper "$CODEX_CONFIG")"
-  [ "${have%%$'\n'*}" = "$QMD_HELPER" ] || return 1
-  file="${have#"$QMD_HELPER"}"; file="${file#$'\n'}"
-  [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ] || [ "$file" = "$QMD_TOKEN_FILE" ] || return 1
-  [ -z "$file" ] || QMD_TOKEN_FILE="$file"
+  ! codex_qmd_keys "$CODEX_CONFIG" | grep -x bearer_token_env_var >/dev/null || return 1
+  [ "${qmd_have%%$'\n'*}" = "$QMD_HELPER" ] || return 1
+  [ "${qmd_have_file:-$(codex_qmd_token_file_default)}" = "$QMD_TOKEN_FILE" ]
 }
 
 set_qmd_helper() {
-  local target="$CODEX_CONFIG" link new
+  local target="$CODEX_CONFIG" link new at drop
   while [ -L "$target" ]; do
     link="$(readlink "$target")" || return 1
     case "$link" in /*) target="$link" ;; *) target="$(dirname "$target")/$link" ;; esac
   done
   new="$(mktemp "$target.himmel-XXXXXX")" || return 1
-  if cp -p "$target" "$new" && awk -v line="http_headers_helper = '$1'" '
-      { head = $0; sub(/\r$/, "", head) }
-      head ~ /^\[/ { on = head ~ /^\[mcp_servers\.qmd\][[:space:]]*(#.*)?$/ }
-      on && /^(bearer_token_env_var|http_headers_helper)[[:space:]]*=/ { next }
-      on && /^enabled[[:space:]]*=[[:space:]]*false/ { next }
+  at="$(codex_qmd_parse "$target" | awk -F'\t' '$2=="table" && !n++ {print $1}')"
+  drop="$(codex_qmd_parse "$target" | awk -F'\t' '
+    (($2=="key" || $2=="more") && ($3=="bearer_token_env_var" || $3=="http_headers_helper")) || ($2=="key" && $3=="enabled" && $4=="false") {printf "%s ", $1}')"
+  if [ -n "$at" ] && cp -p "$target" "$new" && awk -v line="http_headers_helper = '$1'" -v at="$at" -v drop=" $drop" '
+      index(drop, " " NR " ") { next }
       { print }
-      on && head ~ /^\[mcp_servers\.qmd\]/ { print line; n = 1 }
-      END { exit n ? 0 : 1 }' "$target" > "$new" && mv "$new" "$target"; then
+      NR == at { print line }' "$target" > "$new" && mv "$new" "$target"; then
     return 0
   fi
   rm -f "$new"
@@ -319,8 +320,7 @@ else
     if [ "$QMD_BY_HELPER" = 1 ]; then
       command="$(codex_qmd_helper_command "$QMD_HELPER" "$QMD_TOKEN_FILE")" \
         || { echo "ERR: a quote, \$ or backslash in $QMD_HELPER or $QMD_TOKEN_FILE keeps it out of config.toml" >&2; exit 1; }
-      table="$(codex_qmd_table "$CODEX_CONFIG")"
-      if ! grep -qxF "url = \"$QMD_URL\"" <<< "$table"; then
+      if [ "$(codex_qmd_get "$CODEX_CONFIG" url)" != "$QMD_URL" ]; then
         if "$CODEX" mcp get qmd >/dev/null 2>&1; then "$CODEX" mcp remove qmd >/dev/null; fi
         "$CODEX" mcp add qmd --url "$QMD_URL" >/dev/null
       fi

@@ -2737,7 +2737,7 @@ fi
 printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
 printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
 out="$(c149_run other home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin'; then
+if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/"; then
     pass "C149 runs the script the entry names, so a broken one is a WARN"
 else
     fail "C149 broken script elsewhere -> $out"
@@ -2748,6 +2748,20 @@ if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
     pass "C149 an entry with its own header table is not called unsigned"
 else
     fail "C149 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c149_url" > "$t/static/config.toml"
+out="$(c149_run static home)"
+if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
+    pass "C149 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C149 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c149_run other home)"
+if grepq "$out" 'WARN C149-codex-qmd-signin'; then
+    pass "C149 an empty sign-in header is a WARN"
+else
+    fail "C149 empty header -> $out"
 fi
 rm -rf "$t"
 
