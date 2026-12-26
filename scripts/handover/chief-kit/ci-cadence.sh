@@ -20,9 +20,9 @@
 #   RED     the run concluded failure or timed_out.
 #   SKIP    the run concluded skipped. A gate that skips on purpose (SNYK_TOKEN unset, a non-main ref) skips
 #           a STEP or a JOB and the run still concludes success, so a skipped run is always a wrong skip.
-#   MISSED  the newest scheduled run is older than 1.5 times the period.
-# A run still queued or in progress shows `running` and flags nothing. A workflow with no scheduled run
-# yet shows `none`.
+#   MISSED  the newest scheduled run is older than 1.5 times the period, or there is none and the workflow
+#           file has been on main longer than that (`<name>:none:<age>:0:MISSED`).
+# A run still queued or in progress shows `running` and flags nothing. A younger workflow with no scheduled run yet shows `none`.
 #
 # STATION ROW: fork-drift is already covered at the station (drift-fix-cadence.sh runs
 # check-plugin-drift.sh, the guard fork-drift.yml runs); ledger-drift had no row, so `arm` installs a

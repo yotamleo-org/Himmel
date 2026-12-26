@@ -215,7 +215,7 @@ def reverts(repo, main):
         said = text if re.match(r'(?i)revert(\(.*?\))?!?:', title) else '\n'.join(re.findall(r'(?m)^(?:This reverts|Reverts)\b.*', text))
         if nwo:
             said = re.sub(r'(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)',
-                          lambda m: '#' + m.group(2) if m.group(1).lower() == nwo else '', said)
+                          lambda m: '#' + m.group(2) if m.group(1).lower().split('/')[1] == nwo.split('/')[1] else '', said)
         named = sure | (set(re.findall(r'#\d+|\b[0-9a-f]{7,40}\b', said)) - {'#' + n for n in own})
         if named:
             back[sha] = own, sure, named

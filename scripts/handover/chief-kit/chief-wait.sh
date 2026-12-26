@@ -381,7 +381,7 @@
 #                               periods). Urgent, never digested. Once per run id: <inbox>.wait.cadence holds
 #                               every run id woken or seen at the first sample (the baseline, so installing the
 #                               field wakes nothing for runs that already finished), a MISSED one as
-#                               missed-<last run id>; a re-armed waiter replays nothing. cadence=? wakes
+#                               missed-<last run id> (missed-none-<workflow> when it never ran); a re-armed waiter replays nothing. cadence=? wakes
 #                               nothing. The cause line comes from `ci-cadence.sh cause` (the first failing job
 #                               and step), CHIEF_WAIT_CADENCE replaces it (tests). More than one new run: one
 #                               line each under one WAKE, then the tick line.
@@ -2808,9 +2808,9 @@ cadence_wake() {
     while IFS= read -r e; do
         [ -n "$e" ] || continue
         IFS=: read -r name state _ id flag <<< "$e"
-        case "$id" in ''|0|*[!0-9]*) continue ;; esac
+        case "$id" in ''|*[!0-9]*) continue ;; 0) [ "$flag" = MISSED ] || continue ;; esac
         if [ "$base" -eq 1 ] && [ "$state" = running ]; then continue; fi
-        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"
+        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"; [ "$id" != 0 ] || key="missed-none-$name"
         grep -qxF -- "$key" "$cadence_file" 2>/dev/null && continue
         if [ "$base" -eq 0 ] && [ -z "$flag" ]; then continue; fi
         printf '%s\n' "$key" >> "$cadence_file" 2>/dev/null

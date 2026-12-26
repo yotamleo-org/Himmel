@@ -301,14 +301,18 @@ mk "$tmp/p13b"
 s remote add origin https://github.com/acme/app.git
 sb feat/demo-101-foreign; s merge -q --squash feat/demo-101-foreign >/dev/null; s commit -qm 'foreign (#71)'; f_at="$(sha main)"
 sb feat/demo-101-unrev; s merge -q --squash feat/demo-101-unrev >/dev/null; s commit -qm 'unrev (#72)'; u_at="$(sha main)"
+sb feat/demo-101-moved; s merge -q --squash feat/demo-101-moved >/dev/null; s commit -qm 'moved (#76)'; m_at="$(sha main)"
 inpr "$(sha feat/demo-101-foreign) merged 71 $f_at main
-$(sha feat/demo-101-unrev) merged 72 $u_at main"
+$(sha feat/demo-101-unrev) merged 72 $u_at main
+$(sha feat/demo-101-moved) merged 76 $m_at main"
 printf 'later\n' > "$S/demo-101-foreign.txt"; s commit -qam 'chore: edit foreign'
 s commit -q --allow-empty -m 'chore: upstream note (#73)' -m 'Reverts other/repo#71'
 s rm -q demo-101-unrev.txt; s commit -qm 'revert: drop unrev (#74)' -m 'Reverts acme/app#72'
+s rm -q demo-101-moved.txt; s commit -qm 'chore: take back moved (#77)' -m 'Reverts old-owner/app#76'
 publish; scan
 check "11 d foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
 check "11 d prefixed Reverts own-repo#n marks the branch reverted" "$(row feat/demo-101-unrev)" "NO-OWNER no"
+check "11 d Reverts old-owner/same-repo#n marks the branch reverted" "$(row feat/demo-101-moved)" "NO-OWNER no"
 printf 'restored\n' > "$S/demo-101-unrev.txt"; s add demo-101-unrev.txt; s commit -qm 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
 publish; scan
 check "11 d prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""

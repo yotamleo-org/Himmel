@@ -413,10 +413,16 @@ cg_git="$cg9247/gitrepo"
 mkdir -p "$cg_git/.github/workflows"
 cg_g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$cg_git" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q -b main "$cg_git"
+printf 'root\n' > "$cg_git/README.md"
+cg_g add README.md
+GIT_AUTHOR_DATE="$(date -u -d '7 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '7 days ago' +%s) +0000" cg_g commit -qm 'root'
+cg_g checkout -q -b old-topic
 printf 'on: schedule\n' > "$cg_git/.github/workflows/ci.yml"
 printf 'on: schedule\n' > "$cg_git/.github/workflows/ledger-drift.yml"
 cg_g add .github/workflows/ci.yml .github/workflows/ledger-drift.yml
-GIT_AUTHOR_DATE="$(date -u -d '5 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%s) +0000" cg_g commit -qm 'add ci and ledger-drift'
+GIT_AUTHOR_DATE="$(date -u -d '6 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '6 days ago' +%s) +0000" cg_g commit -qm 'add ci and ledger-drift'
+cg_g checkout -q main
+GIT_AUTHOR_DATE="$(date -u -d '5 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%s) +0000" cg_g merge -q --no-ff -m 'merge old-topic' old-topic || fail 'fixture merge of old-topic into main failed'
 cg_g checkout -q -b topic
 printf 'on: schedule\n' > "$cg_git/.github/workflows/pages.yml"
 cg_g add .github/workflows/pages.yml
@@ -431,6 +437,7 @@ GIT_AUTHOR_DATE="$(date -u -d '10 hours ago' +%s) +0000" GIT_COMMITTER_DATE="$(d
 GIT_AUTHOR_DATE="$(date -u -d '2 hours ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '2 hours ago' +%s) +0000" cg_g merge -q --no-ff -m 'merge topic' topic || fail 'fixture merge of topic into main failed'
 cg_g cat-file -e main:.github/workflows/pages.yml || fail 'fixture merge left pages.yml absent from main'
 cg_g config log.showSignature true
+cg_g config log.diffMerges combined
 cg_seed; rm -f "$cg9247/ci.yml.row" "$cg9247/fork-drift.yml.row" "$cg9247/ledger-drift.yml.row" "$cg9247/pages.yml.row"
 cg_never="$(REPO="$cg_git" cg_tick | cadence_of)"
 contains 'a never-run workflow older than 1.5 periods reads MISSED' "$cg_never" 'ci:none:5d:0:MISSED'
