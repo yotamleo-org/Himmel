@@ -462,7 +462,9 @@ open; `*.log` files and
 `tree-logs/` of a run folder kept inside it: a failed run inside a green one
 loses its folder, and its logs and evidence are in `tree-logs/`. Otherwise the
 tree stays, with one line on stderr that says why. The suite list's work folder holds only lists and
-copies, so it is removed however the command ends.
+copies, so it is removed whatever the exit code is; like any other tree it stays
+when a process works in it or when that cannot be read, as without `pgrep`. A
+process that is older than the run and cannot be read does not count.
 
 Two keys an operator may have in `.env` are never read from it:
 
