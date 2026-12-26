@@ -12,7 +12,9 @@ The daily pass stores the private result and the last complete count under
 `~/.himmel/state/station-checks/nightly/`. A missing or failed read and
 two days without a complete check raise a warning. Each warning carries its
 day, so one that lasts is told again. A check whose private settings file does
-not exist shows "not set up" on Status and warns nobody. The cadence sender
+not exist shows "not set up" on Status and warns nobody. The public account
+details check does so only if it was never set up; after that a lost rules
+file leaves it incomplete and it warns. The cadence sender
 uses the registered primary T3 chief for this origin. If none is available,
 the notice stays pending. After a later daily pass it says how many checks had
 a warning nobody received, and the last three such reports are kept beside the
@@ -44,10 +46,18 @@ A missing table is an incomplete read. For waiting rows the first pass
 uses the row timestamp. Later passes track the next step itself by row
 or finished head, so a table rewrite does not reset its age.
 
-Run `python3 scripts/audits/dropped-work.py` for the current count. It
-gives a count and the first twenty locations for each of four kinds (working
-copies, missing work, unowned, stalled) and writes every finding to
-`~/.himmel/state/station-checks/nightly/dropped-work-all.txt`. A listed
+Run `python3 scripts/audits/dropped-work.py` for the current count. Each
+complete run, including a manual one, replaces the private list at
+`~/.himmel/state/station-checks/nightly/dropped-work-all.txt`. Incomplete
+runs write `dropped-work-partial.txt` beside it and leave that list intact.
+Each kind (working copies, missing work, unowned, stalled, unreferenced
+commits) shows its total, how many lines were absent from the last complete
+list and the first twenty locations, new ones first. Without a previous
+list all findings count as new. Status and the chief's notice show the
+overall total and new counts by kind.
+
+The Git check retries a failed `fsck` once. It skips unreferenced commits
+with the exact subject and timestamp of a `review-round.sh` comparison base. A listed
 worktree whose folder is gone is a finding. Check working copies first. The
 comparison uses the fetched origin/main, saved local, remote and Mac refs,
 stash, detached and abandoned tips. A tip counts as merged when its tree

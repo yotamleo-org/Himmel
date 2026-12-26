@@ -20,7 +20,7 @@ git = owners.git
 HOME = Path.home() / ".himmel"
 PREVIOUS = HOME / "state/station-checks/nightly/dropped-work.json"
 SHA = re.compile("[0-9a-f]{40}")
-KINDS = ("working copies", "missing work", "unowned", "stalled")
+KINDS = ("working copies", "missing work", "unowned", "stalled", "unreferenced commits")
 
 
 def opened(repo):
@@ -49,6 +49,23 @@ def merged(repo, main, heads, missing):
     return heads & done
 
 
+def dangling(repo):
+    args = ("fsck", "--connectivity-only", "--no-reflogs", "--no-progress", "--dangling")
+    try:
+        listing = git(repo, *args, limit=600)
+    except owners.Unread:
+        listing = git(repo, *args, limit=600)
+    heads = [line.split()[2] for line in listing.splitlines() if line.startswith("dangling commit ")]
+    if not heads:
+        return
+    log = git(repo, "log", "--no-walk=unsorted", "--no-show-signature", "--no-notes",
+              "--format=%H %ct %s", "--stdin", stdin="".join(h + "\n" for h in heads))
+    for line in log.rstrip("\n").split("\n"):
+        head, stamp, subject = line.split(" ", 2)
+        if (stamp, subject) != ("946684800", "review-round increment base"):
+            yield head
+
+
 def inventory(repo, prs, findings, missing):
     main = git(repo, "rev-parse", "--verify", "origin/main^{commit}").strip()
     if git(repo, "rev-parse", "--is-shallow-repository").strip() != "false":
@@ -59,10 +76,8 @@ def inventory(repo, prs, findings, missing):
     for line in refs.splitlines():
         head, name = line.split(" ", 1)
         places.setdefault(head, []).append(name)
-    for line in git(repo, "fsck", "--connectivity-only", "--no-reflogs", "--no-progress",
-                    "--dangling", limit=600).splitlines():
-        if line.startswith("dangling commit "):
-            places.setdefault(line.split()[2], []).append("unreferenced commit")
+    for head in dangling(repo):
+        places.setdefault(head, [])
     trees = owners.worktrees(repo)
     with ThreadPoolExecutor(4) as pool:
         for (path, branch, head), dirty in zip(trees, pool.map(owners.uncommitted, (t[0] for t in trees))):
@@ -85,7 +100,9 @@ def inventory(repo, prs, findings, missing):
     left = set(places) - held
     left -= merged(repo, main, left, missing)
     for head in left:
-        findings.append((1, ", ".join(sorted(places[head])) + " @" + head, "compare with main and assign a role"))
+        names = places[head]
+        where = ", ".join(sorted(names)) if names else "unreferenced commit"
+        findings.append((1 if names else 4, where + " @" + head, "compare with main and assign a role"))
     return held | set(git(repo, "rev-list", *left, "--not", main).split() if left else ())
 
 
@@ -178,6 +195,32 @@ def work(settings, prs, unshipped, findings, missing):
     return steps, unowned
 
 
+def write_findings(findings, complete):
+    full = PREVIOUS.with_name("dropped-work-all.txt")
+    try:
+        with full.open() as src:
+            previous = set(src)
+    except FileNotFoundError:
+        previous = set()
+    if not complete:
+        full = full.with_name("dropped-work-partial.txt")
+    full.parent.mkdir(parents=True, exist_ok=True)
+    groups = {name: [] for name in KINDS}
+    for kind, where, action in findings:
+        name = KINDS[kind]
+        line = f"{name}\t{where}\t{action}\n"
+        groups[name].append((line in previous, where, action, line))
+    kinds = {}
+    with tempfile.NamedTemporaryFile("w", dir=full.parent, delete=False, errors="replace") as out:
+        for name, rows in groups.items():
+            rows.sort()
+            kinds[name] = {"count": len(rows), "new": sum(not row[0] for row in rows),
+                           "first": [row[1:3] for row in rows[:20]]}
+            out.writelines(row[3] for row in rows)
+    os.replace(out.name, full)
+    return str(full), kinds
+
+
 def main():
     os.umask(0o077)
     if not (HOME / "dropped-work.json").exists():
@@ -203,15 +246,8 @@ def main():
     if missing:
         old = owners.load(str(PREVIOUS)).get("report", {}).get("steps", {})
         result["steps"] = {**old, **result.get("steps", {})}
-    findings.sort()
-    full = PREVIOUS.with_name("dropped-work-all.txt")
-    full.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=full.parent, delete=False, errors="replace") as out:
-        out.writelines(f"{KINDS[kind]}\t{where}\t{action}\n" for kind, where, action in findings)
-    os.replace(out.name, full)
-    kinds = {name: [f[1:] for f in findings if f[0] == kind] for kind, name in enumerate(KINDS)}
-    result.update(count=len(findings), complete=not missing, unread=missing, all=str(full),
-                  kinds={name: {"count": len(rows), "first": rows[:20]} for name, rows in kinds.items()})
+    full, kinds = write_findings(findings, not missing)
+    result.update(count=len(findings), complete=not missing, unread=missing, all=full, kinds=kinds)
     print(json.dumps(result, sort_keys=True))
     return 2 if missing else int(bool(findings))
 
