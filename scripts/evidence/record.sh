@@ -19,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --mode pr ... --pr-data <file> [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex>] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -65,7 +65,7 @@ DARWIN_TRACE=none
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
 no_media=0 no_sandbox=0 gh_flag=0
 expect="" base="" mutate="" header_of="" probe_file=""
-pr_data="" test_machine="" recorded_on="" pr_data_sha256=""
+pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -85,6 +85,7 @@ while [ $# -gt 0 ]; do
         --probe) [ $# -ge 2 ] || usage; probe_file="$2"; shift 2 ;;
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
+        --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
@@ -123,6 +124,7 @@ if [ -z "$probe_file" ]; then
         if [ -n "$pr_data" ]; then
             [ "$mode" = pr ] && [ -z "$test_gh" ] && [ "$no_sandbox" -eq 0 ] || usage
         fi
+        [ "$boat_flag" -eq 0 ] || { [ -n "$pr_data" ] && [[ $boat_number =~ ^[0-9a-f]{32}$ ]]; } || usage
         [ -z "$test_machine" ] || { [ -n "$pr_data" ] && [ -n "$pin_ref" ]; } || usage
         if [ -n "$test_gh" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
@@ -133,12 +135,18 @@ fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 
 if [ -n "$pr_data" ]; then
-    product=""
-    IFS= read -r product 2>/dev/null < "${test_machine:-/sys/class/dmi/id/product_name}" || true
-    case "$product" in
-        "Google Compute Engine") recorded_on=google ;;
-        *) refuse "machine-not-rented" ;;
-    esac
+    machine="${test_machine:-/sys/class/dmi/id/product_name}"
+    if [ -n "$boat_number" ]; then
+        [ "$plat" = linux ] && [ ! -e "$machine" ] || refuse "machine-not-rented"
+        recorded_on=boat
+    else
+        product=""
+        IFS= read -r product 2>/dev/null < "$machine" || true
+        case "$product" in
+            "Google Compute Engine") recorded_on=google ;;
+            *) refuse "machine-not-rented" ;;
+        esac
+    fi
 fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -384,6 +392,8 @@ if (cmd === 'hash') {
         text_hashes: textHashes(),
         tools: (kv.tools || '').split(' ').filter(Boolean),
         ...(kv.recorded_on ? { recorded_on: kv.recorded_on, pr_data_sha256: kv.pr_data_sha256 } : {}),
+        ...(kv.boat_number ? { boat_number: kv.boat_number } : {}),
+        ...(kv.side === 'mutant' ? { mutate: kv.mutate } : {}),
         ...(kv.platform === 'darwin' ? { platform: 'darwin', ...(kv.trace ? { trace: kv.trace } : {}) } : {}),
         ...(kv.mode === 'verify' && kv.platform !== 'darwin' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
         files: { 'transcript.txt': fileHash('transcript.txt'), 'screenshot.png': fileHash('screenshot.png'), 'recording.mp4': fileHash('recording.mp4') },
@@ -756,6 +766,6 @@ fi
 
 node "$run/scratch/evh.mjs" side "$out" "mode=$mode" "side=$side" "recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "ref=$ref" \
     "driver_path=$driver_path" "driver_blob=$driver_blob" "driver_file=$run/ev/driver.sh" "exit=$drv_rc" "claim=$claim" \
-    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" "recorded_on=$recorded_on" "pr_data_sha256=$pr_data_sha256" \
+    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" "recorded_on=$recorded_on" "pr_data_sha256=$pr_data_sha256" "boat_number=$boat_number" "mutate=$mutate" \
     "platform=$plat" "trace=$([ "$plat" = darwin ] && [ "$mode" = verify ] && [ "$DARWIN_TRACE" = none ] && printf '%s' deferred-linux)" || refuse "scratch-unavailable"
 printf 'EVIDENCE-RECORDED side=%s claim=%s\n' "$side" "$claim_kind"

@@ -30,7 +30,7 @@ production implementations have source-derived counts instead.
 | `playwright` / `plugin_playwright_playwright` | `scripts/lanes/plugin-profiles.json` `mcpCatalog`; profile generator; policy registry | External `@playwright/mcp@0.0.83` in worker-e2e; generator fallback uses `@latest`; SDK **unknown** | stdio (`npx`) | **25** policy entries | Browser side effects; audit upstream and resolve mutable fallback separately. |
 | `chrome-devtools` | `scripts/mcp/build-mcp-profiles.mjs`, `.claude/mcp-profiles/profiles.json` | External `chrome-devtools-mcp@latest`; SDK **unknown** | stdio (`npx`) | **Unknown**, not enumerated | Mutable upstream/browser tooling; no source codemod here. |
 | `context7` / remote / plugin / `claude_ai_Context7` | Profile generator, profile definitions, policy registry | Hosted or external plugin; SDK **unknown** | Remote HTTP `https://mcp.context7.com/mcp` for generator; connector/plugin transport not recorded | **2** policy entries each | Hosted service cannot be migrated by this repo; query text egress remains governed by policy. |
-| `obsidian-vault` | Profile definitions, policy registry | External `mcp-obsidian`, Python SDK exact version **unknown** | Local server; on demand via the `vault` profile (spec in the on-demand registry, not `~/.claude.json`) | **15** policy entries | REST API compatibility and vault-write safety; separate from embedded Obsidian server above. |
+| `obsidian-vault` | Policy registry only | External `mcp-obsidian`; himmel does not register or start it | A user's own server | **15** policy entries | The entry stays so that `mcp-policy.sh` goes on refusing `obsidian_delete_file`: the tools of an unlisted server are only logged. |
 | `graphify` | Installer/upstream registration, policy registry | External Python graphify/MCP dependency; exact SDK **unknown** | Local graph server; on demand via the `graph` profile (installer registers it in the on-demand registry, not `~/.claude.json`) | **10** policy entries | Python service is outside TS codemod scope; preserve graph/data routing. |
 | `onepassword` | `.claude/mcp-profiles/profiles.json` | User-scope external SDK **unknown** | Resolved from user configuration | **Unknown**, not enumerated | Secrets integration; operator-owned upgrade, not a repo migration. |
 | `tokensave` | Policy registry and fleet cleanup references | External SDK **unknown** | Local service; transport not pinned here | **6** policy entries | External code-index server, no implementation in tracked source. |
@@ -117,7 +117,6 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 | `luna-mcp` | No | Server 2.4.0 (`package-lock.json`); `createMcpHandler`, Streamable HTTP | **2026-07-28** to a client that asks for it, else the 2025 era; its clients are outside assistants, not Claude Code | `marketplace/plugins/luna-mcp/src/server.ts` L7, L164, L177 |
 | `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`, fork HEAD of 2026-11-28); `createMcpHandler` and `serveStdio` | **2026-07-28**, read live in a Claude Code session log. On this station Claude Code connects over HTTP (`localhost:8181/mcp`), not stdio. Its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
 | `graphify` | No `claude/channel` string in the installed package | Python `mcp` 2.3.0 in the `graphifyy` uv tool; its default list includes 2026-07-28 | **2026-07-28** to a client that asks (`server/discover` answers `supportedVersions: ["2026-07-28"]`); a plain `initialize` gets 2025-11-25. Read live by stdio probe of `graphify.serve` 0.9.106+himmel.1, and in the last session log, 2026-11-03. graphify is no longer registered as a Claude Code MCP server on this station: the plugin ships skills only | `mcp_types/version.py` L41-L44 in that tool |
-| `obsidian-vault` | Unverified | External `mcp-obsidian`; not installed where read | **Unknown** | none |
 | Obsidian Local REST API embedded server | Unverified | Split v2 bundle, exact SDK unknown | **Unknown** | none |
 | External and hosted servers in the inventory above | Unverified | SDK unknown | **Unknown** | none |
 
@@ -150,7 +149,7 @@ which keeps every server, not only the channel, on the earlier handshake.
 
 Not verified: the `telegram` revision comes from code only, because the plugin is
 disabled on this station and a second server may not be started; the `jira`,
-`luna-mcp`, `obsidian-vault`, Obsidian and external rows were not read live;
+`luna-mcp`, Obsidian and external rows were not read live;
 whether this station's sessions run the v2 runtime was not checked; the fetch
 tool gave no timestamp, the date is the session date; the middle of the vendor
 page was read as a summary only.
@@ -173,7 +172,6 @@ input-required elicitation flow; external and hosted servers stay unverified.
 | `jira` MCP | No: 14 plain tool calls | No | `scripts/jira/src/mcp.ts`, SDK 2.4.0; not registered on this station |
 | `luna-correlate` | No: 5 plain tool calls | No | `marketplace/plugins/luna-correlate/server.ts`, SDK 2.4.0 |
 | `graphify` MCP | Unverified | Unverified | External Python server, SDK unknown |
-| `obsidian-vault` | Unverified; pins mcp 1.28.1 (v1), so unlikely | Unverified | External `mcp-obsidian` |
 | `context7` | Unverified | Unverified | Hosted service |
 | Atlassian | Unverified | Unverified | Hosted connector or plugin; prefer the Jira CLI |
 

@@ -1,26 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check()/contains(), as in test-ready-go.sh; the backticks in the Live state and RETASK fixtures are literal
 # Promise: auto-go.sh never answers WOULD-GO or writes a GO file unless every GO check holds.
-# test-auto-go.sh runs part a; test-auto-go-b.sh, -c.sh, -d.sh, -e.sh run --part b, c, d, e. One row per promise:
-#   1. usage: bad pr / sha / missing --doc --fleet --worker / no --dry-run / --repo -> exit 2.
-#   2. a chief-spawned worker or a relay -> exit 3 before anything is read or written.
-#   3. a clean READY: `WOULD-GO <pr> <head>`, one auto-go.jsonl row, no GO file.
-#   4. one negative row per check 1-4 and 6-8: `ESCALATE auto-go <n>` exit 10, an
-#      escalate audit row naming the check, no GO file. Check 5 (the judge) is slice
-#      A1b: here a trust-path hit already escalates at 5, so a dry run never predicts a
-#      GO the chief would not give.
-#   5. check 7 runs chain-plan-core.sh --go-check only when --graph lists the PR.
-#   6. the first failing check is the refusal; the audit trail appends one row per run.
-#   7. auto-go.sh reads no flag, is a trust path, and never writes a GO file.
-#
-# Platform guard: POSIX bash 3.2+, jq.
+# test-auto-go.sh runs part a; test-auto-go-b.sh to -g.sh run --part b to g.
 KP=HIMMEL
 set -uo pipefail
 auto_go_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
-        a|b|c|d|e) auto_go_part="$2" ;;
-        *) echo "test-auto-go.sh: --part takes a, b, c or d, or e" >&2; exit 2 ;;
+        a|b|c|d|e|f|g) auto_go_part="$2" ;;
+        *) echo "test-auto-go.sh: --part takes a, b, c or d, or e, f or g" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -919,8 +907,6 @@ gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"; noop
 sed '/^mac: /d' "$VDIR/qj/delta-noop-$NDOC.md" > "$tmp/unsigned-hop" && mv "$tmp/unsigned-hop" "$VDIR/qj/delta-noop-$NDOC.md"
 hrun "$NDOC2"; esc "carry with an unsigned intermediate record refuses" 5
 contains "carry names unauthenticated hop" "$OUT" "mac"
-# a carry never starts from a no-op record: HB sorts before JUDGED and rests on it, a later push HBN carries from the real GO,
-# in the dry run and in the real run alike
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
 drun "$HBN"; would "8717 a no-op head that sorts before the real GO head does not take the carry (dry run)" "$HBN"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
@@ -1187,6 +1173,15 @@ gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5
 fi
+if _part d || _part g; then
+REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"
+mkdir -p "$AGT/scripts/handover/chief-kit"
+ln -s "$REALTREE/marketplace" "$AGT/marketplace"
+for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
+for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
+for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+fi
 if _part d; then
 gofresh
 
@@ -1198,13 +1193,6 @@ contains "11770 a late NO-GO: the refusal names it" "$OUT" "verdict qlate ruled 
 check    "11770 a late NO-GO: nothing sent on the bus" "$(bust)" "none"
 gofresh
 
-REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"
-mkdir -p "$AGT/scripts/handover/chief-kit"
-ln -s "$REALTREE/marketplace" "$AGT/marketplace"
-for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
-for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
-for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
 check "AG1 the wrapper parses" "$(bash -n "$AGT/scripts/handover/chief-kit/go.sh" && echo ok)" "ok"
 gofresh; rm -f "$tmp/ag-argv.log"
 OUT=$(bash "$AGT/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
@@ -1312,16 +1300,19 @@ pending() {
     printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
         "$1" "$pr" "$2" "$(date -u -d "@$3" +%Y-%m-%dT%H:%M:%SZ)" "$3" "$tmp/spec-$1.json" > "$d/$pr.$2.$1"
 }
-if _part d; then
+if _part f || _part g; then
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 PNOW=$(date +%s)
+PDIR="$HANDOVER_DIR/u/$VBUCKET/judge-pending"
+fi
+if _part f; then
 gofresh; pending qp "$SHA" "$((PNOW - 60))"; run 77 "$SHA"
 esc      "11785-R1 an open marker at the head, no verdict" 5
 contains "11785-R1 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was dispatched for head ${SHA:0:8}"
 check    "11785-R1 nothing sent on the bus" "$(bust)" "none"
 fi
 PAT() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
-if _part d; then
-PDIR="$HANDOVER_DIR/u/$VBUCKET/judge-pending"
+if _part f; then
 gofresh; pending qp "$SHA" "$((PNOW - 120))"; vat qp "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
 sent     "11785-R2 a GO of the qid at the head, written after the dispatch, answers the marker" "$SHA" none
 gofresh; pending qp "$SHA" "$((PNOW - 120))"; vat qp "**NO-GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
@@ -1399,7 +1390,7 @@ would    "11785-E1 a leftover marker the real record answers holds nothing" "$SH
 
 fi
 wrun() { OUT=$(bash "$AGT/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 "$@" 2>&1); RC=$?; }
-if _part d; then
+if _part g; then
 mkdir -p "$tmp/rmshim"; REAL_RM="$(command -v rm)"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$GOF" "$REAL_RM" > "$tmp/rmshim/rm"
 chmod +x "$tmp/rmshim/rm"
@@ -1570,6 +1561,8 @@ esc      "11956-A13b another qid's GO at the head and a failing grep do not hide
 contains "11956-A13b the GO is withdrawn" "$OUT" "GO withdrawn, nothing sent: judge qp was marked for head ${SHA:0:8}"
 check    "11956-A13b no GO file is left" "$([ -e "$GOF" ] && echo yes || echo no)" "no"
 check    "11956-A13b nothing sent on the bus" "$(bust)" "none"
+fi
+if _part d; then
 
 NOFL="$tmp/noflock"; mkdir -p "$NOFL"
 ln -s /bin/* "$NOFL"/ 2>/dev/null; ln -sf /usr/bin/* "$NOFL"/ 2>/dev/null

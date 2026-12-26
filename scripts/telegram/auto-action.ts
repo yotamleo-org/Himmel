@@ -125,10 +125,10 @@ export async function dispatchAutoAction(deps: { runScript: RunScriptFn }, route
   }
   const resolved = parseResolved(stdout);
   switch (code) {
-    case 0:  return { ok: true, rc: 0, resolved, message: `✅ armed: ${resolved ?? route.arg} (${route.time})` };
+    case 0:  return { ok: true, rc: 0, resolved, message: `✅ armed: ${resolved ?? route.arg}, sent to the chief now` };
     case 3:  return { ok: false, rc: 3, message: `⚠️ no resume handover for ${route.arg}` };
     case 4:  return { ok: false, rc: 4, message: `⚠️ ambiguous: ${firstLine(stderr)} — re-send /arm <full-path>` };
-    case 5:  return { ok: false, rc: 5, message: `ℹ️ already armed for that handover — use the terminal to --force/replace` };
+    case 5:  return { ok: false, rc: 5, message: `ℹ️ already armed: that handover was just sent to the chief` };
     default: return { ok: false, rc: code, message: `⚠️ couldn't arm ${route.arg}: ${firstLine(stderr) || `exit ${code}`}` };
   }
 }

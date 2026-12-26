@@ -396,6 +396,8 @@ scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-e.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-f.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1122,6 +1124,7 @@ scripts/test-adopt-only-hooks.sh	local	behaviour suite, 0 catches in the 400-PR 
 scripts/test-adopt-portable-libs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-provenance.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt-sequences-b.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
 scripts/test-adopt-sequences.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
