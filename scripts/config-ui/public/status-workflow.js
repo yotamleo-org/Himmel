@@ -1,5 +1,6 @@
 // The Workflow view: the chain of steps in four looks. The page passes the drawing as model.chain and this station's own notes as model.chainNotes.
 import { btn, fmt, make, many, pick, press, seg, swatch, tint, tip } from "./status-live.js";
+import { unreadMark } from "./status.js";
 
 const LOOKS = [["all", "Whole chain"], ["main", "Main line"], ["lanes", "By short step"], ["built", "How built"]];
 const WHO = { agent: "Assigned agent", critics: "Reviewers (critics)", judge: "Reviewer (judge)", ci: "CI", chief: "Chief", operator: "You", script: "Automatic", hook: "Automatic" };
@@ -168,7 +169,8 @@ export function workflow(model, ui, go) {
     const b = tint(tip(btn("w21-st", "", () => inside(s)), `Open the tickets in “${s.label}”.`), s.id), l = make("span", "w21-l");
     l.append(swatch(s.id), s.label);
     b.dataset.stage = s.id;
-    b.append(l, make("b", "", stageCount(s)));
+    b.append(l, make("b", "", s.unread ? "" : stageCount(s)));
+    if (s.unread) b.lastChild.append(unreadMark());
     strip.append(b, tip(make("span", "w21-gate", s.gate), s.gateWhy));
   }
   root.append(make("div", "w21-wfh", "The short version"), strip);

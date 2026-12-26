@@ -7,8 +7,12 @@ const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
+const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
+const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 /** "" when the whole list was read. */
 const unreadWords = (owed) => (owed.state === "failed" ? UNREAD : owed.outsideMissing ? INCOMPLETE : "");
+/** Why an empty list does not mean that nothing needs the operator, or "". */
+export const unreadList = (needs) => unreadWords(needs.owed) || (asking(needs) ? PART.questions : "");
 
 function seen(storage) {
   try { return JSON.parse(storage.getItem(SEEN)) ?? {}; } catch (_) { return {}; }
@@ -22,16 +26,24 @@ const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - 
 
 export function newAsks(asks, storage, now = Date.now()) {
   const past = seen(storage);
-  return asks.filter((a) => past[a.id] !== markOf(a, now));
+  return asks.filter((a) => a.now !== false && past[a.id] !== markOf(a, now));
 }
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
+const AGAIN_MS = 2_000, TRIES = 20;
+
 export async function loadNeeds(token) {
   try {
-    const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) return unreadNeeds();
-    const { asks, notReady, notes, owed } = await r.json();
+    let got;
+    for (let i = 0; ; i++) {
+      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+      if (!r.ok) return unreadNeeds();
+      got = await r.json();
+      if (!asking(got) || i === TRIES) break;
+      await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
+    }
+    const { asks, notReady, notes, owed } = got;
     return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
   } catch (_) { return unreadNeeds(); }
 }
@@ -92,6 +104,7 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
     const unread = needs ? unreadWords(needs.owed) : "";
     if (!needs) say.push("Reading…");
     else if (unread) say.push(`${unread} `);
+    else if (asking(needs)) say.push(PART.questions);
     else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
     if (unread) words[0].append(healthLink("/#/status?health=1"));
@@ -167,9 +180,56 @@ const ticketLink = (key) => {
 };
 
 export function needsLine(needs) {
-  if (!needs || needs.owed.state === "failed" || !needs.asks.length) return "";
+  if (!needs || needs.owed.state === "failed" || asking(needs) || !needs.asks.length) return "";
+  if (needs.asks.some((a) => a.part)) {
+    const now = needs.asks.filter((a) => a.now).length, later = needs.asks.length - now;
+    return `${now ? `${counted(now, "thing", "things")} you can do now` : "Nothing to do now"}${later ? `, ${later} for later` : ""}.`;
+  }
   const n = needs.asks.length;
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
+}
+
+const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/gu, MASKED = "\u2039redacted\u203a";
+/** Only a whole line that shows every character it has can be copied. */
+function uncopied(command, why) {
+  const line = make("div"), shown = command.replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
+  line.dataset.command = "1";
+  line.append(make("code", "", shown));
+  return [line, make("p", "", why)];
+}
+function commandLine(command) {
+  const line = make("div"), copy = btn("w21-btn", "Copy", async () => {
+    try { await navigator.clipboard.writeText(command); copy.textContent = "Copied"; } catch (_) { copy.textContent = "Not copied: mark the line and copy it"; }
+  });
+  line.dataset.command = "1";
+  copy.setAttribute("aria-label", `Copy: ${command}`);
+  line.append(make("code", "", command), copy);
+  return line;
+}
+/** What stands between backticks in the text is a line to run; \u2424 is a line break. */
+function stepCard(ask, owed) {
+  const card = make("article");
+  card.dataset.ask = ask.id;
+  if (owed.state === "failed") card.dataset.old = "1";
+  card.append(make("h3", "", `${ask.no}. ${ask.text}`));
+  if (ask.todo.includes("``")) {
+    card.append(...uncopied(ask.todo.replaceAll("\u2424", "\n"), "This line is written with double backticks, so no part of it can be copied here. The whole line is in your own list."));
+    return card;
+  }
+  ask.todo.split("`").forEach((words, i, all) => {
+    if (i % 2) {
+      const command = words.replaceAll("\u2424", "\n");
+      if (i === all.length - 1) return card.append(...uncopied(command, "The end of this line is missing here, so do not run it. The whole line is in your own list."));
+      if (command.includes(MASKED)) return card.append(...uncopied(command, "A secret is hidden in this line, so do not run it as it is. The whole line is in your own list."));
+      if (command.search(HIDDEN) >= 0) return card.append(...uncopied(command, "This line has hidden characters, shown here by their codes, so do not run it as it is."));
+      return card.append(commandLine(command));
+    }
+    for (const line of words.split("\u2424")) {
+      const text = line.replace(/^[\s,.;:]+/, "").trim();
+      if (text) card.append(make("p", "", text.charAt(0).toUpperCase() + text.slice(1)));
+    }
+  });
+  return card;
 }
 
 /** Only the console mounts this one and fleetHealth, so their addresses are the console's. */
@@ -186,8 +246,16 @@ export function needsPage(needs, now = Date.now()) {
   }
   const { asks, owed } = needs, unread = unreadWords(owed);
   if (unread) say(`${unread} `).append(healthLink("#/status?health=1"));
+  else if (asking(needs)) say(PART.questions);
   else if (!asks.length) say("Nothing needs you.");
+  let part = "";
   for (const ask of asks) {
+    if (ask.part) {
+      if (ask.part !== part) el.append(make("h2", "", ask.part));
+      part = ask.part;
+      el.append(stepCard(ask, owed));
+      continue;
+    }
     const card = make("article"), todo = make("div"), foot = make("p");
     card.dataset.ask = ask.id;
     if (owed.state === "failed") card.dataset.old = "1";
@@ -205,6 +273,7 @@ export function needsPage(needs, now = Date.now()) {
 const NOT_WRITTEN = "The chief has not written what you should do.";
 const WHY_NOT = {
   "a step row": NOT_WRITTEN, "action next-step": NOT_WRITTEN, next_action: NOT_WRITTEN,
+  "not on the list": "It is not on the operator\u2019s own list yet.",
   "a reason": "The chief has not said why it has to be you.", "a due date": "The chief has not set a date.", "its question is closed": "Its question is already closed.",
 };
 const SHOWN = 4;
@@ -247,7 +316,8 @@ export function fleetHealth(needs) {
   if (why) line("unread", "warn", why, []);
   if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
   const n = rows.children.length;
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  const reading = owed.reading ?? [];
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
   box.append(summary, rows);
   return box;
