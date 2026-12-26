@@ -76,8 +76,8 @@ model window.
 - **Ceiling.** The ceiling is resolved in this order:
   1. `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, when it is numeric (it outranks the
      flag).
-  2. `HIMMEL_WORKER_SESSION_AUTOCOMPACT`, which is the launcher's resolved
-     `--autocompact`. Unset means the 200000 pin, and `auto` means the window.
+  2. `HIMMEL_WORKER_SESSION_AUTOCOMPACT`, which the launcher sets to the profile's
+     guard ceiling. Unset means 200000, and `auto` means the window.
 
   The result is clamped to the window.
 - **Threshold % of the window.** It is `ceil(share × ceiling / window)`.
@@ -93,7 +93,7 @@ model window.
   the profile is the only source. The `--dry-run` report prints the
   value (`HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>` when none).
 
-A worked example: an opus worker pinned at `--autocompact 200000` reports a
+A worked example: an opus worker with a 200000 guard ceiling reports a
 1000000-token window. Its ceiling is 20 % fill, and 75 % of it is **150000
 tokens, which is 15 % fill**.
 
@@ -170,11 +170,9 @@ with no deny, at any share: that is what both real runs above did, and neither s
 
 ## The autocompact A/B arm
 
-The 200000 ceiling is the default for every worker except a native-lane Sonnet 5.6
-launch on a profile with `sonnetAutocompact` (`worker-impl` and `worker-eval` run 400000)
-and a native-lane Opus 5.6 launch on a profile with `opusAutocompact` (every `worker-*`
-profile runs 400000). A measured A/B against 400000 is opt-in and audited, and needs the
-plain 200000 ceiling, so it runs on `worker-docs`, where an Opus launch skips its ceiling:
+A launch passes `--autocompact auto`; the A/B arm is the one that pins a size. A measured
+A/B of 200000 against 400000 is opt-in and audited, and runs on `worker-docs`, which has no
+profile ceiling:
 
 - **Launch.** `WORKER_SESSION_AUTOCOMPACT_AB=400000` (only `200000` or `400000`; anything
   else refuses) on `headed-arm-worker.sh`, with the brief line

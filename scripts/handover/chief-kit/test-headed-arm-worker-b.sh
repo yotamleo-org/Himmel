@@ -512,7 +512,7 @@ check "34l a preset launcher token over WORKER_SESSION_EFFORT still launches (34
 
 mutmodel="$tmp/mutate-model"; mk_launcher_tree "$mutmodel"
 # shellcheck disable=SC2016  # the sed pattern holds a literal $.
-mutate_launcher "$mutmodel" -e 's|^export HEADED_ARM_REQUIRED_AUTOCOMPACT="\$RESOLVED_AUTOCOMPACT"$|&; MODEL=claude-haiku-5-5|'
+mutate_launcher "$mutmodel" -e 's|^export HEADED_ARM_REQUIRED_AUTOCOMPACT="\$LAUNCH_AUTOCOMPACT"$|&; MODEL=claude-haiku-5-5|'
 mutmodel_script="$mutmodel/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34m control: the mutated launcher differs from the real one in exactly one line" "$(diff "$SCRIPT" "$mutmodel_script" | grep -c '^>')" "1"
 rc34m=0

@@ -15,7 +15,7 @@
 #     CAF_ACCEPT_CONTEXT_TIER  1 = take --context-tier (default 0 = refused)
 #   codex_filter_passthrough_args "$@"
 #     rc=0: CAF_NEW_ARGS (array), CAF_HAVE_MODEL, CAF_HAVE_SANDBOX,
-#           CAF_REASONING_EFFORT, CAF_CONTEXT_TIER (default 272k),
+#           CAF_REASONING_EFFORT, CAF_CONTEXT_TIER (default empty),
 #           and CAF_CONTEXT_WINDOW (its token count) are set.
 #     rc=1: a refusal was printed to stderr; caller exits 2.
 #

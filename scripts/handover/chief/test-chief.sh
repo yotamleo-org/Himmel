@@ -119,7 +119,7 @@ out5b="$(unset CHIEF_CONTEXT; chief new --bucket dryrepo5b --dry-run)"
 check "5b default launch line carries --autocompact auto" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact auto')" "1"
 check "5b default launch line carries no --autocompact auto" \
-    "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact auto')" "0"
+    "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact 200000')" "0"
 check "5b launch line carries --settings <chief profile>" \
     "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/chief.json --model ')" "1"
 check "5b launch line carries --append-system-prompt-file <chief-adhd-brief.md>" \
@@ -149,7 +149,7 @@ out5c="$(CHIEF_CONTEXT=1m chief new --bucket dryrepo5c --dry-run)"
 check "5c CHIEF_CONTEXT=1m launch line carries --autocompact auto" \
     "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact auto')" "1"
 check "5c CHIEF_CONTEXT=1m launch line carries no --autocompact auto" \
-    "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact auto')" "0"
+    "$(printf '%s\n' "$out5c" | grep -c -- '--autocompact 200000')" "0"
 
 out3884="$(unset CHIEF_CONTEXT; chief next --bucket demorepo --doc "$docA" --dry-run)"
 check "3884 next defaults to --autocompact auto" \
@@ -161,7 +161,7 @@ for command3884 in new next; do
     check "3884 $command3884 --context standard overrides env" \
         "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact auto')" "1"
     check "3884 $command3884 standard source is explicit" \
-        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 400000')" "1"
     out3884="$(CHIEF_CONTEXT=standard chief "$command3884" --bucket demorepo --context=1m --dry-run)"
     check "3884 $command3884 --context=1m overrides env" \
         "$(printf '%s\n' "$out3884" | grep -c -- '1m explicit auto')" "1"
@@ -173,7 +173,7 @@ for command3884 in new next; do
 done
 out3884="$(CHIEF_CONTEXT=standard chief new --bucket dry3884 --dry-run)"
 check "3884 env opt-down is explicit" \
-    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 400000')" "1"
 resolved3884="$(. "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_default 0 1m; printf '%s %s' "$CHIEF_CONTEXT_RESOLVED_MODE" "$CHIEF_CONTEXT_RESOLVED_SOURCE")"
 check "3884 non-chief ignores env and stays standard" "$resolved3884" "standard default"
 
@@ -307,7 +307,7 @@ out7b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 next --arm reports armed" "$(printf '%s\n' "$out7b" | grep -c '^armed: ')" "1"
 check "7 arm log written" "$([ -f "$log7B" ] && echo yes)" "yes"
 check "3884 explicit context reaches actual arm input" "$(grep -c 'context=standard$' "$log7B")" "1"
-check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit 200000')" "1"
+check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit 400000')" "1"
 check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \

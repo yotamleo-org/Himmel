@@ -251,7 +251,7 @@ assert_rc "c: 1m + --model claude-opus-4-6 exits 0" 0 "$rc"
 assert_contains "c: guard line reports the suffixed model" 'context=1m (explicit); model=claude-opus-4-6[1m]' "$out"
 assert_contains_either "c: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 assert_contains_either "c: relaunch command carries the suffixed model (escaped)" 'claude-opus-4-6\[1m\]' '"claude-opus-4-6[1m]"' "$out"
-assert_not_contains "c: relaunch command carries no --autocompact auto" '--autocompact auto' "$out"
+assert_not_contains "c: relaunch command carries no --autocompact 200000" '--autocompact 200000' "$out"
 
 HO_D=$(make_handover)
 out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D" --model claude-fable-5-1 --fable-ok "judgment lane" --context 1m --dry-run 2>&1)

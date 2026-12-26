@@ -358,9 +358,8 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 dropped before any child runs, and no child reads a global or system git config file.
 
 Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
-`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
-(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; see "Where the
-compaction limit's switch is read"). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
+`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR` and `HIMMEL_TMP_ROOT`
+(where instance temp folders go). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
 `T3_USERDATA`, `T3_PROC`, `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`, `T3_LIST_SHOW_TIMEOUT` and
 `THREAD_LIST_SHOW_JOBS`; its `--working` answer, the only one this script asks for, uses none of them
 and takes the userdata folder from `--settings-file`.
@@ -424,23 +423,11 @@ option.
 names what was written, what waits and the command. It is not a failure: the update's exit code is the one of a skipped
 step, and the next update tries again.
 
-## Where the compaction limit's switch is read
+## No compaction size
 
-The 400K compaction limit (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) is off while `.context-defaults-off` lies in the
-handover folder. A run from cron does not have `HANDOVER_DIR` in its environment, so the script loads it from the
-himmel configuration or `.env` first, from the primary checkout, whatever the current folder is. A
-relative `HANDOVER_DIR` is read from the primary checkout too.
-
-- The folder is known when `HANDOVER_DIR` names an existing folder.
-- With no `HANDOVER_DIR`, the primary checkout's own `handovers/` counts only when somebody recorded that choice: an empty
-  `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
-  answers. The folder must exist, and no `settings.json` of Claude may name another `HANDOVER_DIR` or be
-  unreadable: neither the one in `~/.claude` nor the one in `CLAUDE_CONFIG_DIR`.
-- In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
-  neither added nor removed.
-- A release install with no `.git` is different with no `HANDOVER_DIR`: its own `handovers/` must exist for
-  the recorded choice to count, but the switch is then looked for in the `handovers/` of a git checkout that
-  holds the tree, not in its own. With no such folder the limit is off.
+The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says. A
+value an earlier run wrote (200000, 180000 or 400000) is removed from the listed profiles; any other
+number stays.
 
 ## Test
 

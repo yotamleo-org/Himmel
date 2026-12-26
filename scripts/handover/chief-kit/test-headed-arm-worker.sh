@@ -328,7 +328,7 @@ contains "ab arm 400000, ruling line: reports ab-arm=400k autocompact=400000" "$
 contains "ab arm 400000, ruling line: exports HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000"
 rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_none" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "ab arm 200000 (control), no ruling line: accepted (exit 0)" "$rc" "0"
-contains "ab arm 200000 (control): reports ab-arm=200k autocompact=auto" "$out" "ab-arm=200k autocompact=auto"
+contains "ab arm 200000 (control): reports ab-arm=200k autocompact=200000" "$out" "ab-arm=200k autocompact=200000"
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_none" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "ab arm 200000 (control) with WORKER_SESSION_CONTEXT=1m: refused with exit 2" "$rc" "2"
 not_contains "ab arm 200000 with WORKER_SESSION_CONTEXT=1m: no control arm recorded" "$out" "ab-arm=200k"
@@ -598,7 +598,7 @@ sonnet_launch() {
 }
 sonnet_launch impl-sonnet worker-impl claude-sonnet-5-5
 check "sonnet ceiling: impl on Sonnet launches" "$sa_rc" "0"
-contains "sonnet ceiling: impl on Sonnet renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
+contains "sonnet ceiling: impl on Sonnet passes --autocompact auto" "$sa_rec" "--autocompact auto"
 contains "sonnet ceiling: impl on Sonnet exports the 850000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 contains "sonnet ceiling: impl on Sonnet turns the hand-off guard on" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
 not_contains "sonnet ceiling: no 1m suffix" "$sa_rec" "[1m]"
@@ -612,7 +612,7 @@ contains "sonnet ceiling: impl on Opus keeps --autocompact auto" "$sa_rec" "--au
 contains "sonnet ceiling: impl on Opus exports the 200000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
 not_contains "sonnet ceiling: impl on Opus sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
 sonnet_launch eval-sonnet worker-eval claude-sonnet-5-5
-contains "sonnet ceiling: eval on Sonnet renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
+contains "sonnet ceiling: eval on Sonnet passes --autocompact auto" "$sa_rec" "--autocompact auto"
 contains "sonnet ceiling: eval on Sonnet compacts" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
 sonnet_launch eval-opus worker-eval claude-opus-5-5
 contains "sonnet ceiling: eval on Opus keeps --autocompact auto" "$sa_rec" "--autocompact auto"
@@ -659,7 +659,7 @@ OPUS_EOF
 sa_reg="$opus_reg"
 sonnet_launch opus-impl worker-impl claude-opus-5-5
 check "opus ceiling: impl on Opus launches" "$sa_rc" "0"
-contains "opus ceiling: impl on Opus renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
+contains "opus ceiling: impl on Opus passes --autocompact auto" "$sa_rec" "--autocompact auto"
 contains "opus ceiling: impl on Opus exports the 850000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 contains "opus ceiling: impl on Opus turns the hand-off guard on" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
 check "opus ceiling: a real launch delivers exactly the profile share" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=87"
@@ -667,7 +667,7 @@ contains "opus ceiling: the share rides the launcher env token list into the kon
 not_contains "opus ceiling: no 1m suffix" "$sa_rec" "[1m]"
 og_env="$sa_env"
 sonnet_launch opus-eval worker-eval claude-opus-5-5
-contains "opus ceiling: eval on Opus renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
+contains "opus ceiling: eval on Opus passes --autocompact auto" "$sa_rec" "--autocompact auto"
 contains "opus ceiling: eval on Opus compacts" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
 sonnet_launch opus-docs worker-docs claude-opus-5-5
 contains "opus ceiling: a profile without Opus fields stays at --autocompact auto" "$sa_rec" "--autocompact auto"
@@ -676,9 +676,9 @@ sonnet_launch opus-flag worker-impl claude-opus-5-5 "--context-guard compact"
 contains "opus ceiling: an explicit --context-guard wins over the profile's" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
 sonnet_launch opus-none worker-impl claude-opus-5-5 "--context-guard none"
 not_contains "opus ceiling: --context-guard none turns the profile's guard off" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-contains "opus ceiling: --context-guard none keeps the ceiling" "$sa_rec" "--autocompact 850000"
+contains "opus ceiling: --context-guard none keeps the ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 sonnet_launch opus-sonnet worker-impl claude-sonnet-5-5
-contains "opus ceiling: Sonnet on the same profile keeps 850000" "$sa_rec" "--autocompact 850000"
+contains "opus ceiling: Sonnet on the same profile keeps 850000" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 check "opus ceiling: Sonnet on the same profile keeps share 73" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
 for ol in "or-opus:claude-opus-5-5:--lane openrouter" \
           "ds-opus:claude-opus-5-5:--lane deepseek" \
@@ -1533,11 +1533,11 @@ for ld_model in "claude-sonnet-5-5:some/doc.md:sonnet" "claude-opus-5-5:$sa_opus
   contains "local override $ld_t: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
   ld_run "$ld_cfg" "$ld_m" "$ld_d"
   check "local override $ld_t: a local 200000 launches (exit 0)" "$ld_rc" "0"
-  contains "local override $ld_t: a local 200000 is honoured" "$out_ld" "autocompact=auto"
+  contains "local override $ld_t: a local 200000 is honoured" "$out_ld" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
   touch "$ld_root/.context-defaults-off"
   ld_run "$ld_cfg" "$ld_m" "$ld_d"
   check "local override $ld_t: the off switch launches (exit 0)" "$ld_rc" "0"
-  contains "local override $ld_t: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
+  contains "local override $ld_t: the off switch still restores 850000 over a local 200000" "$out_ld" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
   contains "local override $ld_t: the off switch restores its share" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$([ "$ld_t" = opus ] && echo 87 || echo 73)"
   printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
   ld_run "$ld_cfg" "$ld_m" "$ld_d"
