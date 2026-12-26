@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	_ "himmel/core/internal/cleangit"
 )
 
 const fixtureRegistry = `{

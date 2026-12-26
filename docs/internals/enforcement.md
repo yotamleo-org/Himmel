@@ -1213,13 +1213,14 @@ once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
 Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
-### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search
+### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search and reproduction witness
 
 Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
 not filed on a github.com repo outside our own owner unless a fresh search record chose `new` and its
-query shares a keyword with the literal title. The search and the record come from
-`scripts/lib/outside-issue-search.sh`; `--check --need-action new --title <title>` answers the record
-question, so the guard reads no record itself. The guard reads the command through `guard_unwrap`
+query shares a keyword with the literal title, and a fresh reproduction witness exists for the same
+repo and ticket. The search and both records come from
+`scripts/lib/outside-issue-search.sh`; `--check --need-action new --need-witness --title <title>` answers
+the record question (exit 8: no fresh witness), so the guard reads no record itself. The guard reads the command through `guard_unwrap`
 and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
 command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
 `gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
@@ -1227,7 +1228,8 @@ api create by repository id, which it can never resolve. It walks gh's options b
 (`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
 unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
 `_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
-passes with no record; every other target needs a literal title and a fresh matching record.
+passes with no record; every other target needs a literal title, a fresh matching record and a fresh
+witness. A witness is the session's claim, not proof that the command ran.
 
 **Fail mode.** A payload that cannot be read, or no `jq`, exits 0 with a warning. A recognised
 create the guard cannot resolve (a repo or title that is not literal, another host, `GH_REPO` or
@@ -1244,6 +1246,7 @@ refused as an unresolved create.
 - M2: `guard-outside-issue-create: the fresh search for <owner>/<repo> chose <action>: comment on or link the matching report instead of filing.` Record `--action new` when the hits are a different problem.
 - M3: `guard-outside-issue-create: cannot check this issue create (<reason>).` Name the repo literally on github.com and give a literal title with real keywords.
 - M4: `guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create.` Retry with the text in single quotes, or pass the body from a file.
+- M5: `guard-outside-issue-create: no fresh reproduction witness for <owner>/<repo>.` Reproduce the failure on the upstream HEAD and record it with `--witness`.
 
 Not covered: a command word built at run time, `gh` inside a script, another HTTP client, a GraphQL
 create, a session whose project is not a himmel checkout, and the Antigravity lane. Spec:
@@ -2342,6 +2345,59 @@ secret — and the denial names the two shapes that pass
 costs a message rather than a cycle. The tokenizer is quote-naive by design,
 so a *multi-word* quoted pattern (`grep 'foo .env' f`) splits before the
 quote check and can still false-block; the same recoveries apply.
+
+**Words after a substitution belong to their command.** In
+`cat $(echo a) .env` the words behind the closing `)` or backtick are still
+operands of `cat`. The guard keeps one clause per segment and adds one more per
+command that continues after a `$(…)`, a backtick body, `<(…)`, `>(…)` or
+`$((…))`, joining the words before and after; the environment-dump and tracing
+checks read the same joined list. Two kinds of tail are left out of the joined
+clause: one glued to a word that started before the substitution
+(`logs/run-$(date).env.log` names no `.env.log`), and one that completes a `>`
+target or a `curl -o` / `wget -O` file (`cat x > "$(pwd)/.env"` writes it).
+
+**Text the tokenizer dropped is still checked for an environment dump.** When
+`guard_unwrap` had to replace each `${…}` to read a command, the dump and
+tracing checks also read the replaced bodies (`echo ${V:-$(printenv)}`). bash
+keeps a `#` that follows a closing substitution inside the word
+(`echo $(true)#; printenv` runs `printenv`), so the rest of that line is checked
+too. A `#` after a subshell `)`, inside quotes or after a space is a real
+comment or plain text and is left alone.
+
+**The pattern slot also closes on a brace and on `GREP_OPTIONS`.** When the
+quoted word is secret-shaped and a later word holds a `{`, the shfmt command
+model expands it; a word that becomes `-e`, `-f`, `--regexp`, `--file`,
+`--expression` or `--source` closes the slot (`grep -n '.env' {-,}e x`), and so
+does a model that cannot run. `f{1,2}` stays allowed. For grep, egrep and fgrep
+a `GREP_OPTIONS` word in the command, or a non-empty `GREP_OPTIONS` in the
+hook's environment, closes the slot as well.
+
+**A string another program runs is scanned as commands.** For each of these the
+guard cuts the string at the shell separators and runs the read and
+environment checks on every piece:
+
+- `ssh`: the words after the destination.
+- `su`, `runuser`: the value of `-c`, `--command`, `--session-command`.
+- `watch` (without `-x`): the words it runs.
+- `rbash`, `fish`, `csh`, `tcsh`: the word after `-c`.
+- a shell reading stdin: what `echo` or `printf` pipes into it, or its
+  here-string.
+- `python`, `node`, `awk` code that holds a shell-out word (python `os.system`
+  `os.popen` `os.exec` `os.spawn` `subprocess` `pty.spawn` `commands.`; node
+  `child_process` `execSync` `exec(` `execFile` `spawn`; awk `system` `getline`
+  `|`): each string literal, and all of them joined. awk `getline < "file"` is a
+  read of the file. A literal that is only `set`, `export`, `declare`,
+  `typeset` or `readonly` is not read as a dump, and `env` only when it follows
+  `(`.
+
+A glob in a reader's operand counts as secret for `ssh` always and for the
+others after a `cd`; a bare `*` component does not. Refused on purpose although
+nothing is read: `python3 -c "import subprocess; print('cat .env')"` and
+`ssh h 'grep -n ".env" notes.md; id'` (write `grep ".env" -n` in the body).
+
+A command that defines a function or runs `alias`, `eval`, `source` or `.`
+gets no pattern exemption, since any of them can give `grep` an option the
+guard cannot see.
 
 **A glued option value is scanned too.** The tokenizer above
 only ever matched whole shell words, so `grep --file=.env` and `grep -f.env`
@@ -3514,10 +3570,10 @@ so the operator can make an instance that carries a himmel off switch and pick
 it in the T3 UI. The T3 tools also let an agent pick the instance of a new or
 existing thread, and a T3 thread title ending in `-chief` or `-console` is the
 name `scripts/lib/session-name.sh` trusts as a chief. T3 also gives every
-session its own pull-request tools, which skip himmel's shell-route gates. Five
+session its own pull-request tools, which skip himmel's shell-route gates. Six
 rules, each a deny (exit 2): instances (with its own-settings, harness-registry
-and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
-and `bad-tool-call`:
+and narrowing parts), messages to old threads, chief titles,
+`non-fresh-bound-interval`, `t3-pr-route` and `bad-tool-call`:
 
 - **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
@@ -3588,6 +3644,22 @@ and `bad-tool-call`:
   `block-himmel-config-writes.sh` refuses agent writes to that file.
   `scripts/t3/provider-instances.sh` prints the profile ids an operator who
   narrows would add (`docs/internals/t3-provider-instances.md`).
+- **Messages to old threads (`old-thread-*`).** `t3_thread_send` and
+  `t3_thread_send_attachments`, with any `mode` or none, are denied when the thread
+  is archived or deleted (`old-thread-archived`); when it has more than 20 waiting
+  messages and `mode` is not `steer` (`old-thread-queue-full`); when it belongs to an
+  earlier epoch and is not working (`old-thread-epoch`); or when it is not working,
+  its last turn ended more than 60 minutes ago and it holds no role
+  (`old-thread-dormant`). The epoch and the chief come from `chief-target.json`. A
+  role is held by the chief and by a top-level thread whose title begins with the
+  present epoch, such as `E18 Docs`; of two with the same words before the colon the
+  later one holds it. The sender's own helpers and the threads above it are never old.
+  The deny names the thread to write to instead. A line `REASON: <why>` with at least
+  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  and each message let through by a reason is one line of kind `old-thread` in
+  `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
+  be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
+  schedules are not judged.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3620,6 +3692,10 @@ directly on the file stays refused. Claude Code's session registry,
 onto the directory itself, is refused too. Only the registry under the Claude
 home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
 under `~/.t3/worktrees/` stay ordinary worktrees.
+
+Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
+a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
+`HIMMEL_GUARD_REFUSALS_LOG` names. A line that cannot be written changes no answer.
 
 A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
@@ -5916,8 +5992,9 @@ or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
-it, and an empty one older than 2 minutes (a hook killed mid-send) is
-reclaimed. Fail-open, always exits 0; the
+it. While sending, the sentinel holds the sender's process id; a claim whose
+sender is gone is taken over by the next call; an unconfirmed one, or a take-over
+that was itself cut off, waits 2 minutes. Fail-open, always exits 0; the
 clean path is a bash regex on stdin and forks nothing.
 
 Spec: `scripts/hooks/test-detect-token-in-output.sh` (fixture tokens are built
