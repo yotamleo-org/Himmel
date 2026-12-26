@@ -253,6 +253,7 @@ boat_grant() {
           ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac
     [ -z "$reason" ] || { echo "$reason"; return 4; }
+    [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
     [ "$kind" = start ] || return 0
     boat_write_atomic "$(boat_granted_file)" "$(jq -c --arg id "$id" --argjson now "$BOAT_NOW" '. + [{id: $id, at: $now}]' <<<"$open")" 2>/dev/null ||
         { echo "the record of granted starts cannot be written" >&2; echo missing-counter; return 4; }

@@ -212,6 +212,8 @@ own boat_price paid20; check "own-limits: the smaller paid plan's price is under
 own boat_reservation 3600 0.5 0.1; check "own-limits: the reservation is priced by it" jq -e '.usd == 0.05' "$WORK/out"
 own boat_minute_cap trial '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a smaller plan's wave waits at the 80 percent that stops its start" answered "0:9"
 own boat_minute_cap paid100 '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: an oc6 plan's wave waits at its own share" answered "0:12"
+own boat_minute_cap paid100 '{"share":0.5}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a smaller share lowers the wait" answered "0:6"
+own boat_minute_cap paid100 '{"share":1,"minute_share":0.25}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: the minute's own share goes before the general one" answered "0:3"
 echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
 booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
 booked 0.05; check "own-limits: a price raised since the booking is refused" answered "4:price-changed"

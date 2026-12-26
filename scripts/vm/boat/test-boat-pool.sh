@@ -920,6 +920,14 @@ new_plan_at_the_match() {
         real_boat_plan_fits "$@"
     }
 }
+withdrawn_at_the_match() {
+    eval "real_$(declare -f boat_plan_fits)"
+    # shellcheck disable=SC2329
+    boat_plan_fits() {
+        rm "$CASE/evidence/gates/y-oc6.json"
+        real_boat_plan_fits "$@"
+    }
+}
 grant_now() (
     . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
     export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
@@ -1134,6 +1142,14 @@ ROWS
     check "b5: the approval changes before the plan is matched: the one reading refuses" test "$row" = "plan-mismatch plan_B"
     check "b5: the approval changes before the plan is matched: a refusal's status" test "$change" = 4
     check "b5: the approval changes before the plan is matched: no start is recorded" test ! -e "$CASE/granted.json"
+    check "b5: the approval changes before the plan is matched: it did change" test "$(jq -r .plan_key "$CASE/evidence/gates/y-oc6.json")" = plan_B
+
+    paid100_case b5-late
+    row="$(grant_now withdrawn_at_the_match)"
+    change=$?
+    check "b5: an oc6 withdrawn after it was compared: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: an oc6 withdrawn after it was compared: a gate's status" test "$change" = 5
+    check "b5: an oc6 withdrawn after it was compared: no start is recorded" test ! -e "$CASE/granted.json"
 
     paid100_case b5-withdrawn
     rm "$CASE/evidence/gates/y-oc6.json"
