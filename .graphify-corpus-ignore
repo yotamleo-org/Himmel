@@ -1,0 +1,2 @@
+# Skill pages under .agents/skills/: pointer stubs written by scripts/agents-md/skills.mjs, plus the hand-written pr-check and guard-fp-eval.
+.agents/skills

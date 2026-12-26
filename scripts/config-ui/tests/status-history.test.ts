@@ -36,6 +36,14 @@ test("the log is read again only when origin/main moves", async () => {
   expect([...(await h.read())!.of.keys()].sort()).toEqual(["PROJ-1", "PROJ-2", "PROJ-3"]);
 });
 
+test("the newest merged pull requests come newest first, also those that name no ticket", async () => {
+  const dir = repo(), h = createHistory(dir, "PROJ");
+  commit(dir, "docs: a line without a ticket (#103)");
+  commit(dir, "a commit without a pull request");
+  const today = new Date().toLocaleDateString("sv-SE");
+  expect((await h.read())!.recent.map((p) => [p.number, p.day])).toEqual([[103, today], [102, today], [101, today]]);
+});
+
 test("a fetch of another branch does not make main fresh", async () => {
   const dir = repo(), common = join(dir, ".git"), at = (file: string, branch: string, when: string) => {
     mkdirSync(join(file, ".."), { recursive: true });

@@ -37,7 +37,8 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp 
 HOLD_PID=""
 cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-T="$(cd "$T" && pwd -P)"
+REAL="$(cd "$T" && pwd -P)" || exit 1
+T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
@@ -640,6 +641,46 @@ exists "19. ... and reaps nothing" "$DK/run.macfree"
 out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap)"; rc=$?
 check "19. the same dry-run exits 0" "$rc" 0
 
+echo "== 19b. a session record with a macOS start time, and one that cannot be read =="
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$DST/ps"
+printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$DST/lsof"
+mac_records() {
+    rm -f "$SESS"/*.json
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$LIVE" > "$SESS/$$.json"
+    printf '{"pid":999999999,"sessionId":"%s","procStart":"Thu Dec 24 02:25:00 2026"}\n' "$DEAD" > "$SESS/999999999.json"
+}
+build_tree; mac_records
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin reap --apply)"; rc=$?
+check "19b. darwin apply rc 0" "$rc" 0
+exists "19b. darwin: a live session whose start time is a date is kept" "$CL/$LIVE"
+contains "19b. ... as a live session" "$out" "$CL/$LIVE (live session)"
+absent "19b. darwin: a dead session whose start time is a date is reaped" "$CL/$DEAD"
+build_tree; mac_records
+out="$(reap --apply)"; rc=$?
+check "19b. linux apply rc 0" "$rc" 0
+exists "19b. linux: a live session with an unreadable start time is kept" "$CL/$LIVE"
+contains "19b. ... with the reason" "$out" "$CL/$LIVE (session record cannot be read)"
+absent "19b. ... while an ended session with such a start time is reaped" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record, apply rc 0" "$rc" 0
+exists "19b. a broken record of a running process keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+contains "19b. ... and is named" "$out" "session record $SESS/$$.json cannot be read"
+build_tree
+printf '{"pid":%s,"sessionId":true,"procStart":"1"}\n' "$$" > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. a session id that is none, apply rc 0" "$rc" 0
+exists "19b. a running process's record with a session id that is none keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/999999999.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record of an ended process, apply rc 0" "$rc" 0
+exists "19b. a broken record of an ended process keeps a live session" "$CL/$LIVE"
+absent "19b. ... and a dead one is still reaped" "$CL/$DEAD"
+
 echo "== 20. a t3-* judge dir is kept while its T3 thread is unsettled =="
 t3h() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 fresh_disk
@@ -673,6 +714,8 @@ echo "== 21. extended disk families, git worktrees =="
 HM=HIMMEL
 WR="$T/wtrepo"; rm -rf "$WR"; mkdir -p "$WR"
 git -C "$WR" init -q && git -C "$WR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x || { echo "FATAL: cannot build the worktree fixture repo"; exit 1; }
+git -C "$WR" remote add origin "$WR" || { echo "FATAL: cannot give the fixture repo an origin"; exit 1; }
+mkdir -p "$T/gh-bin"; printf '#!/bin/sh\necho "[]"\n' > "$T/gh-bin/gh"; chmod +x "$T/gh-bin/gh"; export PATH="$T/gh-bin:$PATH"
 fresh_disk chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003 other-keep
 mkdir -p "$DK/$HM-9001"
 git -C "$WR" worktree add -q "$DK/$HM-9001/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
@@ -806,7 +849,7 @@ mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
-dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
 absent "25. unused empty session dir reaped" "$DK/session.empty"
 exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
@@ -814,7 +857,7 @@ exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
 absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
-old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
+old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 

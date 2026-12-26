@@ -25,6 +25,16 @@ test("a populated database gives its tickets, open pull requests, holds", () => 
   expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z" }]);
 });
 
+test("the open work rows come with their owner, and a database without the rows table has none", () => {
+  const f = readDbFacts(seed({ work: true }).env), of = (type: string) => f.rows.filter((r) => r.type === type).map((r) => [r.body.text, r.state]);
+  expect(of("work")).toEqual([["Draw the month faster", "running"], ["Import events from a phone", "waiting"], ["Print the calendar", "open"], ["Mail the weekly report", "running"], ["Cheaper checks", "running"]]);
+  expect(of("list").map(([text]) => text)).toEqual(["ledger", "needs", "order"]);
+  expect(f.rows[0].owner).toBeNull();
+  const log: string[] = [];
+  expect(factsOf(fake(EMPTY, log)).rows).toEqual([]);
+  expect(log.some((s) => s.includes("FROM rows"))).toBe(false);
+});
+
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
@@ -46,7 +56,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
+const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },

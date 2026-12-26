@@ -147,7 +147,7 @@ kf_setup() {
   KF_ENVARGS=(env)
   for v in "${KF_UNSET[@]}"; do KF_ENVARGS+=(-u "$v"); done
   KF_ENVARGS+=(
-    "HOME=$KF_T/home" "PATH=$KF_T/bin:$PATH" "LANES_REGISTRY=$KF_REPO/scripts/lanes/lanes.json"
+    "HOME=$KF_T/home" "HIMMEL_POLICY_FOLLOWS_HOME=1" "PATH=$KF_T/bin:$PATH" "LANES_REGISTRY=$KF_REPO/scripts/lanes/lanes.json"
     "HIMMELCTL_CACHE_DIR=$KF_T/cache" "CLAUDE_USAGE_CACHE=$KF_T/claude-cache.json" "CODEX_USAGE_CACHE=$KF_T/codex-cache.json"
     "HIMMEL_ROUTE_LEDGER=$KF_T/route-ledger.jsonl" "HIMMEL_PROVIDER_HEALTH=$KF_T/provider-health.json"
     "ROUTE_SPARE_READING_FILE=$KF_T/spare.txt" "T3CODE_HOME=$KF_T/t3home" "CLAUDE_ACCOUNT_CONFIG=$KF_T/home/.claude.json"
@@ -195,7 +195,7 @@ kf_g1_router_banks() {
   kf_banks 10 10
   kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 GREEN verify with an open native bank passes" 0 '.ok == true and (.route.refusal // null) == null'
-  kf_banks 10 95
+  kf_banks 10 99
   kf_route ask --kind build --provider openai-codex --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K2 ask pinned to a spent provider answers bank-spent" 3 '.refusal == "bank-spent"'
   kf_banks 10 10
@@ -223,7 +223,7 @@ kf_case_k4() {
 }
 
 kf_case_k5() {
-  kf_banks 10 95
+  kf_banks 10 99
   kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K5 a spent Codex bank is refused despite a valid reason" 1 '.ok == false and .route.refusal == "bank-spent"'
 }
@@ -265,7 +265,7 @@ kf_g1_launch_preflight() {
   printf '#!/usr/bin/env bash\nexit 0\n' > "$KF_T/lint-stub.sh"
   printf 'process.exit(64);\n' > "$KF_T/route-stub.mjs"
   mkdir -p "$KF_T/fakerepo"
-  kf_banks 10 95
+  kf_banks 10 99
   out="$(kf_preflight_check)"
   rc=$?
   if [ "$rc" -eq 1 ] && grep -q '^PREFLIGHT BANK' <<< "$out"; then kf_ok "K7 launch-preflight with the Codex bank over threshold prints PREFLIGHT BANK"; else kf_bad "K7 launch-preflight with the Codex bank over threshold prints PREFLIGHT BANK (rc=$rc out=$out)"; fi
@@ -423,22 +423,24 @@ KF_G2_SUITES=(
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )
 
-kf_matrix_covers_group2() {
-  local matrix_manifest="$1" suite mode plan
+kf_matrix_uncovered_group2() {
+  local matrix_manifest="$1" suite mode plan trust=0 tier="${SUITE_TIER_MODE:-}"
   IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
-  plan=$(cd "$KF_REPO" && bash scripts/ci/run-shell-tests.sh --list .) || return 1
+  if grep -Fxq "tier pr" "$matrix_manifest"; then trust=1 tier=pr; fi
+  plan=$(cd "$KF_REPO" && SUITE_TIER_MODE="$tier" bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
-    grep -Fxq "[RUN ] $suite" <<< "$plan" || return 1
-    if [ "$mode" = 'mode impacted' ]; then
-      grep -Fxq "suite $suite" "$matrix_manifest" || return 1
+    if grep -Fxq "[RUN ] $suite" <<< "$plan" &&
+      { [ "$mode" != 'mode impacted' ] || [ "$trust" = 1 ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
+      continue
     fi
+    printf '%s\n' "$suite"
   done
 }
 
 kf_group2() {
-  local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0
-  local -a qpid qidx
+  local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0 uncovered
+  local -a qpid qidx torun=("${KF_G2_SUITES[@]}")
   echo "== group 2: the trust floor (R12) =="
   for suite in "${KF_G2_SUITES[@]}"; do
     if [ ! -f "$KF_REPO/$suite" ]; then
@@ -452,10 +454,19 @@ kf_group2() {
     kf_bad "group 2 the ci.yml lanes-and-trust-suites job is missing"
   fi
   [ "$missing" -eq 0 ] || return 0
-  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ] &&
-    { [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || kf_matrix_covers_group2 "$KEEP_FLOOR_MANIFEST"; }; then
-    kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
-    return 0
+  if [ "${KEEP_FLOOR_GROUP2:-run}" = names ]; then
+    uncovered=""
+    if [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || uncovered="$(kf_matrix_uncovered_group2 "$KEEP_FLOOR_MANIFEST")"; then
+      torun=()
+      while IFS= read -r suite; do
+        [ -z "$suite" ] || torun+=("$suite")
+      done <<< "$uncovered"
+      if [ "${#torun[@]}" -eq 0 ]; then
+        kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
+        return 0
+      fi
+      kf_ok "group 2 $((${#KF_G2_SUITES[@]} - ${#torun[@]})) named suites are covered by this run's CI matrix (not run here)"
+    fi
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
   . "$KF_REPO/scripts/lib/timeout-bin.sh" 2> /dev/null || _TIMEOUT_BIN=""
@@ -466,7 +477,7 @@ kf_group2() {
   mkdir -p "$logdir"
   qpid=()
   qidx=()
-  for suite in "${KF_G2_SUITES[@]}"; do
+  for suite in "${torun[@]}"; do
     idx=$((idx + 1))
     (
       cd "$KF_REPO" || exit 97
@@ -492,7 +503,7 @@ kf_group2() {
     i=$((i + 1))
   done
   idx=0
-  for suite in "${KF_G2_SUITES[@]}"; do
+  for suite in "${torun[@]}"; do
     idx=$((idx + 1))
     if [ "$(cat "$logdir/$idx.rc" 2> /dev/null)" = 0 ]; then
       kf_ok "group 2 $suite"

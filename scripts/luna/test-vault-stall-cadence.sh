@@ -30,6 +30,15 @@ done
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vault-stall-cadence.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
+mkdir -p "$TMP/safebin"
+cat >"$TMP/safebin/cp" <<SHIM
+#!/usr/bin/env bash
+for a; do [ "\$a" != /. ] || { : >"$TMP/root-copy"; exit 1; }; done
+exec "$(command -v cp)" "\$@"
+SHIM
+chmod +x "$TMP/safebin/cp"
+PATH="$TMP/safebin:$PATH"
+
 LOCK_TOKEN="cachyos-x8664""-pid801122"
 AWS_KEY="AKIA""IOSFODNN7""EXAMPLQ"
 
@@ -109,8 +118,9 @@ exit "$rc"
 HOOK
 chmod +x "$TMP/fake-pre-commit"
 
-N=0
+N=0 V="" VA=""
 mkvault() {
+    case "${V:-}" in '' | "$TMP/v1" | "${VA:-}") ;; *) rm -rf "$V" ;; esac
     N=$((N + 1))
     V="$TMP/v$N"
     mkdir -p "$V/handovers" "$V/scripts"
@@ -1380,8 +1390,9 @@ fail_each() {
     wrong="" tried=0
     for r in "$@"; do
         stage_again
-        out="$(run_failing "$r")"
+        out="$(run_failing "$r")"; rc=$?
         tried=$((tried + 1))
+        case "$rc $out" in 77\ * | *"vault-stall: ALERT "* | *"ERR vault-stall: "*) ;; *) wrong="$wrong$r raises no alert; " ;; esac
         case "$out" in *"vault-stall: ok"*) wrong="$wrong$r says ok; " ;; esac
         [ -f "$mark" ] || { wrong="$wrong$r clears the alert; "; standing_alert; }
     done
@@ -1411,6 +1422,64 @@ assert_eq "T91 nor does one while focus-stage paths are unstaged" "" "$wrong"
 fail_each $(printf '%s\n' "$reads" | grep -v '^index')
 assert_eq "T92 nor does any other read of the pass, each failed alone" "" "$wrong"
 echo "T92 tried $tried reads"
+assert_eq "T93 no failed read turns a copy onto the filesystem root" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+mkdir -p "$V/${stage_scratch%/*}"; echo '{}' >"$V/$stage_scratch"; git -C "$V" add -f "$stage_scratch"
+seed_seen "$(ago 180)" "$stage_scratch"
+standing_alert; : >"$TMP/sent.log"; : >"$TMP/inbox.log"
+out="$(run_sut)"
+assert_has "T94 control: the only stuck path is unstaged" "unstaged 1 focus-stage path" "$out"
+assert_has "T94 with no stuck path left the pass is ok" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$out"
+assert_eq "T94 and nothing is sent" "" "$(sent)$(inbox)"
+assert_eq "T94 and the earlier alert is cleared" "no" "$([ -f "$mark" ] && echo yes || echo no)"
+assert_eq "T94 the note stays staged" "notes.md " "$(staged)"
+
+run_refusing() {
+    printf '#!/bin/sh\ncase "$*" in %s) exit 128 ;; esac\nexec %s "$@"\n' "$1" "$(command -v git)" >"$TMP/failbin/git"
+    chmod +x "$TMP/failbin/git"
+    PATH="$TMP/failbin:$PATH" run_sut
+    rm -f "$TMP/failbin/git"
+}
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+assert_unchecked "T95 a newest commit that cannot be read" "$(run_refusing '*"log -1 "*')"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 30) +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" notes.md
+assert_has "T96 no second look at HEAD can skip the history" "1 staged, newest commit 0m old, 0 stuck)" "$(run_refusing '*"rev-parse -q --verify HEAD"')"
+
+checked_vault
+rm -f "$(seen_of)"
+git -C "$V" pack-refs --all
+assert_unchecked "T97 an unread newest commit on a packed branch" "$(run_refusing '*"log -1 "*')"
+
+reads_vault beside; stage_again
+out="$(run_refusing '*"diff --cached --name-only -z"')"
+assert_has "T98 a failed read of the focus-stage paths is reported as not checked" "vault-stall: ALERT stuck-check-failed" "$out"
+assert_not_has "T98 and the pass names no hook result" "stall-but-pre-commit-passes" "$out"
+assert_eq "T98 the alert still stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+t="$(ago 60)"
+GIT_COMMITTER_DATE="@$t +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$t" notes.md
+assert_has "T99 a commit of the second the path was first seen does not restart it" "1 stuck, oldest 60m)" "$(run_sut)"
+
+checked_vault
+git -C "$V" reset -q
+assert_has "T100 with nothing staged the history is not walked" "vault-stall: ok (0 staged" "$(run_refusing '*"--format=%ct %H"*')"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

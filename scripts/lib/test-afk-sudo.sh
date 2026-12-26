@@ -238,6 +238,14 @@ n = len(os.listdir(d))
 json.dump(rec, open(os.path.join(d, "%03d.json" % n), "w"))
 # A failure answers as the Bot API does (its documented error body); the reason a notice failed is read from it.
 members = rec["url"].endswith("/getChatMemberCount") and int(open(failf + "-members").read() if os.path.exists(failf + "-members") else "2")
+if rec["url"].endswith("/getChatMember"):
+    f = "%s-user-%s" % (failf, rec["data"].get("user_id"))
+    seat = open(f).read() if os.path.exists(f) else '{"status": "member"}'
+    fail, members = fail or seat == "fail", None if seat == "fail" else json.loads(seat)
+    if os.path.exists(failf + "-joins"):
+        os.replace(failf + "-joins", failf + "-members")
+    if os.path.exists(failf + "-late"):
+        os.replace(failf + "-late", failf)
 print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
@@ -389,6 +397,52 @@ assert_eq "notice-chat-members reads the sudo chat's count as root" "result=memb
 assert_eq "and asks the Bot API for that chat" "$SUDO_CHAT" "$(tg notice getChatMemberCount chat_id)"
 printf 3 > "$tmp/tg-fail-members"
 assert_eq "a third member shows in the count" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+assert_eq "without bridge_bot_id nobody is looked up" "" "$(tg notice getChatMember user_id)"
+bridge_id=8123456
+sudo_id="${NTOK%%:*}"
+seat() { printf '%s' "$2" > "$tmp/tg-fail-user-$1"; }
+set_bridge() { python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["bridge_bot_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$1"; }
+seats() { printf 'result=members chat=%s operator=%s sudo_bot=%s bridge_bot=%s count=3' "$SUDO_CHAT" "$1" "$2" "$3"; }
+set_bridge "$bridge_id"
+assert_eq "$KP-12075: with bridge_bot_id the three members are confirmed" "$(seats yes yes yes)" "$(h 0 notice-chat-members)"
+asked=$(tg_by notice getChatMember | python3 -I -c 'import json, sys; print(" ".join(r["data"]["user_id"] for r in map(json.loads, sys.stdin) if r["url"].endswith("/getChatMember")))')
+assert_eq "$KP-12075: the operator, the sudo bot and the bridge bot are the ones looked up" "$OP $sudo_id $bridge_id" "$asked"
+for row in '{"status": "creator"}=yes' '{"status": "administrator"}=yes' '{"status": "restricted", "is_member": true}=yes' \
+    '{"status": "restricted", "is_member": false}=no' '{"status": "left"}=no' '{"status": "kicked"}=no' '{"status": "new-kind"}=unknown' 'fail=unknown'; do
+    seat "$bridge_id" "${row%=*}"
+    assert_eq "$KP-12075: a bridge bot answered ${row%=*} is ${row##*=}" "$(seats yes yes "${row##*=}")" "$(h 0 notice-chat-members)"
+done
+rm -f "$tmp/tg-fail-user-$bridge_id"
+seat "$OP" '{"status": "left"}'
+assert_eq "$KP-12075: an absent operator is said" "$(seats no yes yes)" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-user-$OP"
+seat "$sudo_id" '{"status": "left"}'
+assert_eq "$KP-12075: an absent sudo bot is said" "$(seats yes no yes)" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-user-$sudo_id"
+printf 4 > "$tmp/tg-fail-joins"
+assert_eq "$KP-12075: somebody who joins during the questions is counted" "$(seats yes yes yes | sed 's/count=3/count=4/')" "$(h 0 notice-chat-members)"
+printf getChatMemberCount > "$tmp/tg-fail-late"
+lookups() { tg_by notice getChatMember | grep -c '/getChatMember"'; }
+before=$(lookups)
+assert_eq "$KP-12075: a first count of 4 is printed alone" "result=members chat=$SUDO_CHAT count=4" "$(h 0 notice-chat-members)"
+assert_eq "$KP-12075: and nobody is looked up" "$before" "$(lookups)"
+printf 3 > "$tmp/tg-fail-members"
+printf getChatMemberCount > "$tmp/tg-fail-late"
+assert_eq "$KP-12075: a refused second count confirms no three members" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail"
+printf 2 > "$tmp/tg-fail-members"
+printf getChatMemberCount > "$tmp/tg-fail-late"
+assert_eq "$KP-12075: a refused second count confirms no two members" "result=count-failed reason=api-not-ok" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail"
+seat "$sudo_id" '{"status": "left"}'
+printf getChatMemberCount > "$tmp/tg-fail-late"
+assert_eq "$KP-12075: a refused second count keeps two members without the sudo bot" "$(seats yes no yes | sed 's/count=3/count=2/')" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail" "$tmp/tg-fail-user-$sudo_id"
+printf 3 > "$tmp/tg-fail-members"
+for bad in "$OP" "$sudo_id" 0 -5 "\"$bridge_id\"" true null; do
+    set_bridge "$bad"
+    assert_eq "$KP-12075: bridge_bot_id $bad confirms nobody" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+done
 rm -f "$tmp/tg-fail-members"
 
 echo "== no code, a wrong code and an expired id all deny =="
@@ -1279,6 +1333,12 @@ cfg "$ALL" true ', "never_remote_extra": ["*hello-extra*"]'
 out=$(approve_r 3 "$id" "$(code 3)")
 assert_contains "the floor is checked again at exec with the current config" "rule=extra" "$out"
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
+new_root lintco; cfg "$ALL" true ', "helper_update": {"checkout": "'"$REPO_ROOT"'", "lint_sha256": "'"$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh")"'"}'
+printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
+assert_contains "the configured checkout's brief-lint is excepted through the helper" "result=pending" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+new_root lintnoco; cfg "$ALL" true
+printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
+assert_contains "with no configured checkout the helper refuses the same lint" "rule=guards-off" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
 
 nr() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[3:], [], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
 expect_rule() { local want=$1 got; shift; got=$(nr "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $*"; else fail "floor $want: $*" "$got"; fi; }
@@ -1381,6 +1441,61 @@ expect_rule guards-off env HIMMEL_EDIT_ON_MAIN_OK=1 true
 expect_rule guards-off env FOO_BYPASS_X=1 true
 expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
+BLINT=(bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)
+sha_of() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+LINTPIN=$(sha_of "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh") || fail "cannot hash brief-lint.sh"
+nrp() { timeout 20 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[6:], [sys.argv[5]], "/work", "/home/op", trust=(sys.argv[2], sys.argv[3]), cmd=sys.argv[4] or None) or "none")' "$LIB" "$@"; }
+nrl() { local co=$1; shift; nrp "$co" "$LINTPIN" "" "$@"; }
+expect_lint() { local want=$1 label=$2 got; shift 2; got=$(nrl "$REPO_ROOT" "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $label"; else fail "floor $want: $label" "$got"; fi; }
+expect_lint none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, `hooks.json`; do not edit `/repo/scripts/hooks/`\n- scripts/hooks/guard.sh is read only\n# scripts/hooks/guard.sh\ncat scripts/hooks/guard.sh\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
+lintsrc=$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" && printf x) || fail "cannot read brief-lint.sh"
+expect_lint none "the brief-lint script itself, linting" "${lintsrc%x}" "${BLINT[@]}"
+# shellcheck disable=SC2016
+for l in /bin/bash /usr/bin/bash '/usr/bin/env bash' ''; do
+    read -ra lw <<<"$l"
+    expect_lint none "the trusted lint run as ${l:-itself}" '- see `scripts/hooks/g.sh`' "${lw[@]}" "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md
+done
+mkdir -p "$tmp/evil/scripts/handover/chief-kit" "$tmp/linked/scripts/handover/chief-kit"
+cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh"
+ln -s "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh"
+# shellcheck disable=SC2016
+assert_eq "a brief-lint.sh outside the trusted checkout is not excepted" guards-off "$(nrl "$REPO_ROOT" '- see scripts/hooks/g.sh' bash "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+# shellcheck disable=SC2016
+assert_eq "a trusted checkout whose brief-lint.sh links out of it is not excepted" guards-off "$(nrl "$tmp/linked" '- see scripts/hooks/g.sh' bash "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+# shellcheck disable=SC2016
+assert_eq "with no trusted checkout configured nothing is excepted" guards-off "$(nrl "" '- see scripts/hooks/g.sh' "${BLINT[@]}")"
+mkdir -p "$tmp/pinned/scripts/handover/chief-kit"
+cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
+PLINT=(bash "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh" b.md)
+# shellcheck disable=SC2016
+assert_eq "a pinned brief-lint.sh in the trusted checkout is excepted" none "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+assert_eq "with no pinned sha256 nothing is excepted" guards-off "$(nrp "$tmp/pinned" "" "" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+printf 'true\n' >> "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
+assert_eq "an edited brief-lint.sh inside the trusted checkout is refused" guards-off "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+for nl in $'\n' $'\r'; do
+    assert_eq "a two-line request never gets the exception" guards-off \
+        "$(nrp "$REPO_ROOT" "$LINTPIN" "bash $REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh${nl}./x.sh" '- see scripts/hooks/g.sh' "${BLINT[@]:0:2}" ./x.sh)"
+done
+# shellcheck disable=SC2016
+for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/hooks/g.sh' 'ln -sf x scripts/hooks/g.sh' \
+    'echo x | tee scripts/hooks/g.sh' 'echo x >scripts/hooks/g.sh' 'echo x >> "scripts/hooks/g.sh"' "sed -"'i s/a/b/ scripts/hooks/g.sh' \
+    'chmod -x scripts/hooks/g.sh' 'git -C . checkout -- scripts/hooks/g.sh' 'find scripts/hooks -delete' 'r\m scripts/hooks/g.sh' \
+    $'cat > /repo/.claude/settings.json <<E\n{}\nE' $'cd scripts/hooks\nrm g.sh' $'f=scripts/hooks/g.sh\nrm "$f"' \
+    $'for f in scripts/hooks/*.sh\ndo\n  : > "$f"\ndone' $'a=(\n  scripts/hooks/g.sh\n)\nrm "${a[@]}"' \
+    $'set -- scripts/hooks/g.sh\nrm "$@"' $'p = "scripts/hooks/g.sh"\nos.remove(p)' $'ls scripts/hooks/g.sh |\n  xargs rm' \
+    'export HIMMEL_EDIT_ON_MAIN_OK=1' 'FOO_BYPASS=1 git push' 'true && HIMMEL_X_OK=1 bash x.sh' \
+    'claude --dangerously-skip-permissions' 'systemctl --user stop telegram-bridge' \
+    '/usr/bin/claude --dangerously-skip-permissions' 'if FOO_BYPASS=1 run; then true; fi' 'elif FOO_BYPASS=1 run; then' \
+    'while HIMMEL_X_OK=1 run; do' 'until HIMMEL_X_OK=1 run; do' '! FOO_BYPASS=1 run' \
+    'mytool /repo/scripts/hooks/a.sh' 'node -e x /repo/scripts/hooks/a.sh' "node -e 'require(\"fs\").unlinkSync(\"scripts/hooks/a.sh\")'" \
+    '> mytool scripts/hooks/a.sh' '- x; mytool scripts/hooks/a.sh' '- `mytool scripts/hooks/a.sh`' 'cat x; mytool scripts/hooks/a.sh'; do
+    expect_lint guards-off "a linted text that runs: $t" "$t" "${BLINT[@]}"
+done
+expect_lint guards-off "a lint of a hook file by name" "prose" bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" scripts/hooks/g.sh
+# shellcheck disable=SC2016
+expect_lint guards-off "a lint chained to a second command" '- see `scripts/hooks/g.sh`' "${BLINT[@]}" ';' true
+# shellcheck disable=SC2016
+expect_lint guards-off "a script that is not the lint and only names a hook path" '- see `scripts/hooks/g.sh`' bash s.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
 expect_rule disk-wipe rm -rf '/etc/*'
@@ -2499,6 +2614,22 @@ assert_eq "RED 9507: the fresh notice-bot.env holds the TELEGRAM_BOT_TOKEN= plac
 printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$FRESH/notice-bot.env"
 out=$(inst install_notice_env "$LIB" "$FRESH/notice-bot.env" 2>&1)
 assert_contains "an existing notice-bot.env is never rewritten" "TELEGRAM_BOT_TOKEN=$NTOK" "$(cat "$FRESH/notice-bot.env")"
+trust_of() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a; print("pinned" if a.lint_trust({"helper_update": {"checkout": sys.argv[2], "lint_sha256": sys.argv[3]}}, [{"path": sys.argv[4], "sha256": sys.argv[5]}]) else "none")' "$LIB" "$@"; }
+rroot=$(cd "$REPO_ROOT" && pwd -P)
+assert_eq "the pin counts when the request bound those bytes" pinned "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" "$LINTPIN")"
+assert_eq "a script bound with other bytes gets no exception, whatever the live file holds" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" 0123)"
+assert_eq "the pinned bytes bound under another path get no exception" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/b.md" "$LINTPIN")"
+PINCFG="$tmp/pin-etc"; mkdir -p "$PINCFG"
+pin=$(inst lint_pin "$LIB")
+assert_eq "the installer pins the sha256 of the checkout's brief-lint.sh" "$(sha_of "$LIB/../../handover/chief-kit/brief-lint.sh")" "$pin"
+lintpin_of() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["helper_update"]["lint_sha256"])' "$1"; }
+out=$(inst install_config "$LIB" "$PINCFG/fresh.json" "$pin" 2>&1)
+assert_eq "a fresh install writes the pin" "$pin" "$(lintpin_of "$PINCFG/fresh.json" 2>&1)"
+printf '{"helper_update": {"checkout": "/c", "lint_sha256": "old"}}\n' > "$PINCFG/old.json"
+out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "$pin" 2>&1)
+assert_eq "a re-install replaces a stale pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
+out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "" 2>&1)
+assert_eq "a source with no brief-lint.sh leaves the pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
 OLD="$tmp/old-etc"; mkdir -p "$OLD"
 printf '{"enabled": true, "operator_id": 4242, "operator_user": "SECRETNAME", "mode": "all", "run": {"enabled": true, "ttl_s": 77}, "classes": {"c1": {"argv": ["/bin/true"]}}}\n' > "$OLD/afk-sudo.json"
 chmod 0640 "$OLD/afk-sudo.json"

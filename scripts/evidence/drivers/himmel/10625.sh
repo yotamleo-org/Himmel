@@ -35,8 +35,11 @@ pass() {
         bash "$script" run --vault "$vault" "$@" 2>/dev/null | grep -E '^vault-stall: (ok|STALL) ' | head -n 1
 }
 
-printf 'first pass:\n%s\n' "$(pass)"
+first="$(pass)"
+printf 'first pass:\n%s\n' "$first"
+case "$first" in 'vault-stall: ok (1 staged'*) ;; *) fail "the first pass does not read ok" ;; esac
 record="$base/state/staged-seen.$(printf '%s' "$vault" | cksum | cut -d' ' -f1)"
+kept="$(tr '\0' '\n' <"$record" 2>/dev/null | grep -cE '^[0-9]+ note\.md$')"
 printf '%s %s\0' "$(($(date +%s) - 10800))" note.md >"$record" || setup_error record
 echo clip >"$vault/clip.md"
 git -C "$vault" add clip.md || setup_error clip
@@ -45,6 +48,8 @@ git -C "$vault" -c user.name=clipper commit -q --only -m clip -- clip.md || setu
 stuck="$(pass --dry-run)"
 printf 'three hours later, beside a commit made just now:\n%s\n' "$stuck"
 case "$stuck" in 'vault-stall: STALL (1 staged'*'1 stuck, oldest 180m)') ;; *) fail "a note staged for three hours does not read STALL beside another writer's commit" ;; esac
+
+[ "$kept" = 1 ] || fail "the first pass keeps no record of the staged note"
 
 git -C "$vault" commit -q -m sync || setup_error restage
 echo newer >"$vault/note.md" || setup_error restage

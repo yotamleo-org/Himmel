@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+# station-checks.sh — red main, stuck pull requests and forgotten machines, reported to the live chief; reads only, Linux only.
+# usage: station-checks.sh run [--repo DIR]
+# shellcheck disable=SC2016,SC2329
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+STATE_DIR="${STATION_CHECK_STATE_DIR:-${HOME:?}/.himmel/state/station-checks}"
+GH="${STATION_CHECK_GH:-$ROOT/scripts/lib/gh-read.sh}"
+POSTMORTEM="${STATION_CHECK_POSTMORTEM:-$ROOT/scripts/handover/chief-kit/red-main-postmortem.sh}"
+STALL="${STATION_CHECK_STALL:-$ROOT/scripts/handover/chief-kit/pr-stall.sh}"
+VMLEASE="${STATION_CHECK_VMLEASE:-$ROOT/scripts/vm/vm-lease.sh}"
+ALERT_LIB="${STATION_CHECK_ALERT_LIB:-$ROOT/scripts/lib/merge-block-alert.sh}"
+UNREADABLE_AFTER=3
+MAX_SENDS=5
+GCP_MIN=45
+TAB="$(printf '\t')"
+
+limit() { printf '%s' "${STATION_CHECK_LIMIT:-$1}"; }
+clean() { printf '%s' "$1" | tr '\t\r\n' '   '; }
+key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9._#=,-' '_'; }
+safe() { local LC_ALL=C; [ "${#1}" -le 120 ] && [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]]; }
+shown() { if safe "$1"; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+tag_of() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
+whole() { [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ]; } # read-sink-ok: called only with the script's own fixed names in its state directory
+
+finding() {
+    local id sig count=0 sent=0 first sticky="${5:-0}" row
+    id="$(key_part "$1")"; sig="$(key_part "$2")"; first="$(date +%s)"
+    row="$(awk -F'\t' -v id="$id" -v sig="$sig" '$1 == id && $2 == sig' "$OLD")" || { BAD=1; return 1; }
+    [ -z "$row" ] || IFS="$TAB" read -r _ _ count sent first _ _ _ <<<"$row" || { BAD=1; return 1; }
+    count=$((count + 1))
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$3" "$(clean "$4")" >>"$NEW" || { BAD=1; return 1; }
+}
+
+unsaved() {
+    echo "station-checks: the $1 state could not be written; the old list is kept" >&2
+    rm -f "$NEW" "$WORK"
+    RC=1
+}
+
+deliver() {
+    local text="$1" key="$2" out
+    out="$(timeout -k 5 "$(limit 30)" bash -c '. "$1" >/dev/null 2>&1; declare -F chief_first_alert >/dev/null || exit 127; chief_first_alert "$2" station-check "$3"' _ "$ALERT_LIB" "$key" "$text" </dev/null 9>&-)"
+    case "$?:$out" in
+        0:chief | 0:operator | 0:repeat) return 0 ;;
+        127:*) echo "station-checks: chief_first_alert is not available; kept for the next run: $text" ;;
+        *) echo "station-checks: not delivered (${out:-no answer}); kept for the next run: $text" ;;
+    esac
+    return 1
+}
+
+run_check() {
+    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text
+    OLD="$STATE_DIR/$name.tsv"; NEW="$STATE_DIR/$name.tsv.new"; WORK="$STATE_DIR/$name.out"
+    BAD=0; TRIED=""
+    if ! { [ -f "$OLD" ] || : >"$OLD"; } || ! : >"$NEW"; then unsaved "$what"; return 1; fi
+    [ ! -f "$STATE_DIR/$name.fails" ] || read -r fails <"$STATE_DIR/$name.fails" || fails=0
+    case "$fails" in '' | *[!0-9]*) fails=0 ;; esac
+    if "$reader" 9>&-; then
+        fails=0
+        [ "$BAD" = 0 ] || { unsaved "$what"; return 1; }
+        awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { have[$1] = 1; next } $4 == 0 && $3 >= $7 && $6 != 1 && !($1 in have) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD" || { unsaved "$what"; return 1; }
+        awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $6 == 1 && $4 == 0 && !($1 in seen)' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
+    else
+        fails=$((fails + 1))
+        TRIED=""
+        echo "station-checks: the $what could not be read ($fails in a row)"
+        awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } !($1 in seen) && $1 != "unreadable"' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
+        if [ "$fails" -ge "$UNREADABLE_AFTER" ]; then
+            finding unreadable unreadable 1 "The $what could not be read $fails times in a row, so nobody knows whether anything is wrong there. Run bash scripts/state/station-checks.sh run and read its output."
+        fi
+        [ "$BAD" = 0 ] || { unsaved "$what"; return 1; }
+    fi
+    cat "$WORK" >>"$NEW" || { unsaved "$what"; return 1; } # read-sink-ok: the script's own scratch file, a fixed name in its state directory
+    atomic_write "$OLD" <"$NEW" || { unsaved "$what"; return 1; } # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+    printf '%s\n' "$fails" | atomic_write "$STATE_DIR/$name.fails" || RC=1
+    if [ -n "$TRIED" ]; then
+        { mv -f "$STATE_DIR/red-main-postmortem.seen.new" "$STATE_DIR/red-main-postmortem.seen" &&
+            printf '%s\n' "$TRIED" | atomic_write "$STATE_DIR/why.tried"; } || RC=1
+    fi
+    : >"$WORK" || { unsaved "$what"; return 1; }
+    while IFS="$TAB" read -r id sig count sent first sticky need text; do
+        if [ "$sent" = 0 ] && [ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+            sends=$((sends + 1))
+            ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$need" "$text" >>"$WORK" || { unsaved "$what"; return 1; }
+    done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+    atomic_write "$OLD" <"$WORK" || RC=1 # read-sink-ok: the script's own scratch file, a fixed name in its state directory
+    rm -f "$NEW" "$WORK"
+}
+
+read_red_main() {
+    local out="$STATE_DIR/red.read" id sha conc text="" state="red"
+    (cd "$REPO" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 5 "$(limit 60)" "$GH" run list --branch main --workflow ci.yml --status completed --limit 30 \
+        --json databaseId,headSha,conclusion,event \
+        --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv') >"$out" </dev/null || return 1
+    whole "$out" || return 1
+    while IFS="$TAB" read -r id sha conc _; do
+        case "$conc" in
+            success) break ;;
+            failure | timed_out | startup_failure)
+                [ -z "$RED_RUN" ] || { state="still red"; break; }
+                case "$id" in '' | *[!0-9]*) return 1 ;; esac
+                [[ "$sha" =~ ^[0-9a-f]+$ ]] || sha=unknown
+                RED_RUN="$id"
+                text="CI run $id failed at commit ${sha:0:9}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
+        esac
+    done <"$out" # read-sink-ok: the gh output this function wrote to a fixed name in its state directory
+    [ -z "$RED_RUN" ] || finding "run-$RED_RUN" red 1 "Main is $state: $text"
+    return 0
+}
+
+read_red_why() {
+    local out="$STATE_DIR/why.read" line tried=""
+    [ -n "$RED_RUN" ] || return 0
+    [ ! -f "$STATE_DIR/why.tried" ] || read -r tried <"$STATE_DIR/why.tried" || tried=""
+    [ "$tried" != "$RED_RUN" ] || return 0
+    local seen="$STATE_DIR/red-main-postmortem.seen"
+    if [ -f "$seen" ]; then cp "$seen" "$seen.new"; else : >"$seen.new"; fi || return 1
+    RED_MAIN_STATE="$seen.new" RED_MAIN_MAX_RUNS=1 RED_MAIN_MAX_COMMITS=3 \
+        nice -n 19 timeout -k 10 "$(limit 300)" bash "$POSTMORTEM" --repo "$REPO" >"$out" </dev/null &&
+        [ -s "$out" ] ||
+        finding "why-none-$RED_RUN" why 1 "Why main went red could not be worked out for CI run $RED_RUN. Run bash scripts/handover/chief-kit/red-main-postmortem.sh and read its output." 1
+    whole "$out" || return 1
+    while IFS= read -r line; do
+        case "$line" in "red-main run "*) ;; *) continue ;; esac
+        why_line "$line"
+    done <"$out"
+    TRIED="$RED_RUN"
+    return 0
+}
+
+why_line() {
+    local line="$1" run name pr ans reason
+    local listed='^red-main run ([0-9]{1,20}) #([0-9]{1,9}|[?]) (.*) suite in its impacted list: (yes|no)$'
+    local plain='^red-main run ([0-9]{1,20}) unknown: (.*)$'
+    local unread='^red-main run ([0-9]{1,20}) (.*) unknown: impacted-suites could not read the range$'
+    if [[ "$line" =~ $listed ]]; then
+        run="${BASH_REMATCH[1]}" pr="${BASH_REMATCH[2]}" ans="${BASH_REMATCH[4]}" name="${BASH_REMATCH[3]}"
+        finding "why-$run-$pr-$(tag_of "$name")" why 1 "Why main went red: red-main run $run #$pr $(shown "$name" "a suite with an unusual name") suite in its impacted list: $ans. Check whether that pull request's CI should have run the suite." 1
+    elif [[ "$line" =~ $plain ]]; then
+        run="${BASH_REMATCH[1]}"
+        case "${BASH_REMATCH[2]}" in
+            "no failing-suite list"*) reason="there is no list of failing suites" ;;
+            "no earlier completed main run"*) reason="there is no earlier completed main run" ;;
+            *"is not in this checkout") reason="the merge range is not in this checkout" ;;
+            *"holds no commits") reason="the merge range holds no commits" ;;
+            "range holds more than"*) reason="the merge range holds too many commits" ;;
+            "impacted-suites could not read the range") reason="impacted-suites could not read the range" ;;
+            *) reason="for a reason this check does not know" ;;
+        esac
+        finding "why-$run-unknown" why 1 "Why main went red is unknown for CI run $run: $reason." 1
+    elif [[ "$line" =~ $unread ]]; then
+        run="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
+        finding "why-$run-$(tag_of "$name")" why 1 "Why main went red is unknown for CI run $run, $(shown "$name" "a suite with an unusual name"): impacted-suites could not read the range." 1
+    else
+        finding "why-odd-$RED_RUN" why 1 "Why main went red: the postmortem printed a line this check does not know, for CI run $RED_RUN. Run bash scripts/handover/chief-kit/red-main-postmortem.sh and read its output." 1
+    fi
+}
+
+read_stall() {
+    local out="$STATE_DIR/stall.read" slug url tag num classes label detail head what
+    url="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || url=""
+    slug="$(printf '%s' "$url" | sed -n 's#^.*github\.com[:/]\([^/]*/[^/]*\)$#\1#p')"
+    slug="${slug%.git}"
+    timeout -k 5 "$(limit 180)" bash "$STALL" ${slug:+--repo "$slug"} >"$out" </dev/null || return 1
+    grep -q '^STALL-SUMMARY ' "$out" || return 1
+    while read -r tag num classes label detail; do
+        [ "$tag" = STALL ] || continue
+        case "$num" in '' | *[!0-9]*) return 1 ;; esac
+        case "$detail" in *" also="*) classes="$classes,${detail##* also=}" ;; esac
+        [[ "$classes" =~ ^(conflict|no-ci|ci-slow|idle)(,(conflict|no-ci|ci-slow|idle))*$ ]] || classes=other
+        head=""; case "$detail" in *head=*) head="${detail#*head=}"; head="${head%% *}" ;; esac
+        [[ "$head" =~ ^[0-9a-f]{1,40}$ ]] || head=""
+        case "${classes%%,*}" in
+            conflict) what="it conflicts with main. Have its worker merge main into the branch" ;;
+            no-ci) what="CI never started on its last push. Push again or re-run the workflow" ;;
+            ci-slow) what="its checks have been running for a long time. Look at the CI queue" ;;
+            idle) what="nothing has happened on it for hours. Ask who owns it, then push it on or close it" ;;
+            *) what="in a way this check does not know. Look at the pull request" ;;
+        esac
+        [ "$label" = - ] && label="" || label=" Worker: $(shown "$label" "with an unusual name")."
+        finding "pr-$num" "$classes:$head" 1 "Pull request $num is stuck: $what.$label"
+    done <"$out" # read-sink-ok: the pr-stall output this function wrote to a fixed name in its state directory
+    return 0
+}
+
+read_vbox() {
+    local cache="$HOME/.himmel/vm/leases/.tick.last" t0 at="" list="" seen=0 line entry name kind age id stop
+    local -a entries
+    t0="$(date +%s)"
+    timeout -k 5 "$(limit 90)" bash "$VMLEASE" tick </dev/null || return 1
+    [ -r "$cache" ] || return 1
+    {
+        read -r at
+        while IFS= read -r line; do
+            case "$line" in vmorphan=*) list="${line#vmorphan=}"; seen=1 ;; esac
+        done
+    } <"$cache"
+    case "$at" in '' | *[!0-9]*) return 1 ;; esac
+    [ "$seen" = 1 ] && [ "$at" -ge "$t0" ] || return 1
+    IFS=, read -r -a entries <<<"$list" || return 1
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        IFS=: read -r name kind age <<<"$entry" || return 1
+        [ -n "$name" ] || continue
+        id="$name"; stop="save its state with VBoxManage controlvm $name savestate"
+        safe "$name" || { id="unusual-$(tag_of "$name")"; name="with an unusual name"; stop="look at it in VBoxManage list runningvms"; }
+        safe "$kind" || kind=unusual
+        age="${age%m}"; case "$age" in '' | *[!0-9]*) age="an unknown number of" ;; esac
+        if [ "$kind" = unknown ]; then
+            finding "$id" unknown "$UNREADABLE_AFTER" "Nobody can tell whether VirtualBox machine $name has an owner. Run bash scripts/vm/vm-lease.sh status and look at it."
+        else
+            finding "$id" "$kind" 1 "VirtualBox machine $name is running with no owner ($kind, $age minutes). If nobody uses it, $stop."
+        fi
+    done
+    return 0
+}
+
+read_gcp() {
+    [ -n "${GCP_WORKER_PROJECT:-}" ] || { echo "station-checks: GCP_WORKER_PROJECT is not set"; return 1; }
+    read_machines "$GCP_WORKER_PROJECT"
+}
+
+read_gcp_runners() {
+    read_machines "${GCP_RUNNERS_PROJECT:-himmel-ci}" --impersonate-service-account="${GCP_RUNNERS_SA:-himmel-ci-runner@himmel-ci.iam.gserviceaccount.com}"
+}
+
+shown_labels() {
+    local label LC_ALL=C
+    local -a parts
+    [ "$1" != "no labels" ] || { printf '%s' "$1"; return 0; }
+    if [ "${#1}" -gt 200 ] || ! IFS=, read -r -a parts <<<"$1"; then printf 'unusual labels'; return 0; fi
+    for label in ${parts[@]+"${parts[@]}"}; do
+        [[ "$label" =~ ^[A-Za-z0-9._/-]+=[A-Za-z0-9._/-]*$ ]] || { printf 'unusual labels'; return 0; }
+    done
+    printf '%s' "$1"
+}
+
+read_machines() {
+    local out="$STATE_DIR/gcp.read" rows="$STATE_DIR/gcp.rows" gcloud="${GCLOUD:-}" project="$1" name zone start labels epoch mins age since id stop
+    shift
+    [ -n "$gcloud" ] || gcloud="$(command -v gcloud)" || gcloud="$HOME/google-cloud-sdk/bin/gcloud"
+    timeout -k 5 "$(limit 60)" "$gcloud" compute instances list --project="$project" --filter=status=RUNNING --format=json "$@" >"$out" </dev/null || return 1
+    jq -r '.[] | [.name, ((.zone // "?") | split("/") | last), (.lastStartTimestamp // .creationTimestamp // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | if . == "" then "no labels" else . end)] | @tsv' "$out" >"$rows" || return 1
+    whole "$rows" || return 1
+    while IFS="$TAB" read -r name zone start labels; do
+        [ -n "$name" ] || continue
+        since=unknown
+        if epoch="$(date -d "$start" +%s 2>/dev/null)"; then  # gnu-ok: Linux only, like the other checks
+            since="$epoch"
+            mins=$((($(date +%s) - epoch) / 60))
+            [ "$mins" -ge "$GCP_MIN" ] || continue
+            age="has been running for $mins minutes"
+        else
+            age="is running, since when cannot be read"
+        fi
+        labels="$(shown_labels "$labels")"
+        zone="$(shown "$zone" "an unusual zone")"
+        id="$name"; stop="If no job needs it: gcloud compute instances stop $name --zone=$zone --project=$project${1:+ $*}."
+        if ! safe "$name" || ! safe "$zone"; then
+            safe "$name" || { id="unusual-$(tag_of "$name")"; name="with an unusual name"; }
+            stop="Look at it in the Google console, project $project."
+        fi
+        finding "$id" "$zone@$since" 1 "Google machine $name ($zone) $age ($labels); this check cannot see whether it is in use. $stop"
+    done <"$rows"
+    return 0
+}
+
+usage() { echo "Usage: station-checks.sh run [--repo DIR]" >&2; exit 1; }
+[ "${1:-}" = run ] || usage
+shift
+REPO="$ROOT"
+if [ $# -gt 0 ]; then
+    [ "$1" = --repo ] && [ $# -eq 2 ] || usage
+    REPO="$2"
+fi
+mkdir -p "$STATE_DIR" || exit 1
+exec 9>"$STATE_DIR/lock" || exit 1
+# prim-ok: a non-blocking try-lock held for the whole run; with_lock blocks and wraps one command
+flock -n -E 75 9 || {
+    [ $? -eq 75 ] || { echo "station-checks: cannot take the lock" >&2; exit 1; }
+    echo "station-checks: another run is in progress"; exit 0
+}
+RC=0
+RED_RUN=""
+run_check red-main "red main check" read_red_main
+run_check stalled-prs "stuck pull request check" read_stall
+run_check vbox "VirtualBox machine check" read_vbox
+run_check gcp "Google machine check" read_gcp
+run_check gcp-runners "Google CI runner check" read_gcp_runners
+run_check red-why "red main postmortem" read_red_why
+exit "$RC"
