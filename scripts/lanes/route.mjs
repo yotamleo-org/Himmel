@@ -2022,7 +2022,7 @@ export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
   try {
-    if (command === 'machine') return runBalanceMachines(argv.slice(argv.indexOf('machine') + 1));
+    if (command === 'machine') return argv[0] === 'machine' ? runBalanceMachines(argv.slice(1)) : (process.stderr.write('machine must be the first argument\n'), 2);
     if (command === 'escalate') return escalateCommand(argument);
     if (command === 'deviations') return deviations(ledgerPath(), flags);
     const table = loadTable(flags.table ?? (process.env.HIMMEL_ROUTE_TABLE || TABLE_PATH));

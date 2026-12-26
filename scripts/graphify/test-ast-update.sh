@@ -868,6 +868,13 @@ row32f=$(run32 37 "$(printf '%s\n%s' '[graphify watch] JS/TS resolution inputs c
 grep -qF '"extract":1,"changed":1,"scanned":3' <<<"$row32f" && grep -qF '"reason":"js-resolution-inputs"' <<<"$row32f" \
   && pass "T32 a resolution-input rebuild keeps its reason tag and records the AST-cache counts" \
   || fail "T32 resolution-input counts row: '$row32f'"
+row32i=$(run32 39i "$(printf '%s\n%s' '[graphify watch] Incremental: re-extracting 7 of 120 scanned files that changed since the last build.' '  AST cache: 0/90 files served from cache (0%); 90 to extract')")
+grep -qF '"extract":7,"changed":7,"scanned":120,"read":90' <<<"$row32i" \
+  && pass "T32 an incremental run records how many files were really read" \
+  || fail "T32 read count row: '$row32i'"
+grep -qF '"read":0' <<<"$row32c" && grep -qF '"read":null' <<<"$row32a" \
+  && pass "T32 read is 0 when nothing changed and null when graphify does not say" \
+  || fail "T32 read fallbacks: '$row32c' '$row32a'"
 tmp32="$WS/tmp32"; mkdir -p "$tmp32"
 row32g=$(TMPDIR="$tmp32" run32 38 "[graphify watch] No relevant changes; graphify-out left untouched.")
 grep -qF '"rc":0' <<<"$row32g" && [ -z "$(ls -A "$tmp32")" ] && pass "T32 the graphify-output temp file is removed after a run" || fail "T32 left in TMPDIR: $(ls "$tmp32")"
