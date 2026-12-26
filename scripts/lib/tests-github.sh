@@ -39,8 +39,50 @@ tests_github_match() {
     esac
 }
 
+tests_github_rulings() {
+    printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
+        scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh
+    printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
+}
+
+tests_github_skips() {
+    local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry
+    : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
+        tr '\0' '\n' < "$dir/paths" > "$dir/touched" && tests_github_rulings > "$dir/rulings" || return 1
+    awk -F '\t' -v OFS='\t' '
+        FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next}
+        FILENAME==ARGV[2] {number[$1]=$2; next}
+        FILENAME==ARGV[3] {touched[$0]; next}
+        FILENAME==ARGV[4] {red[$0]; next}
+        {
+            why=""
+            if (!($0 in skipped)) why="it is not on main\047s skip list"
+            else if (!($0 in number)) why="no decision rules its skip"
+            else if ($0 in touched) why="the change touches " $0
+            else if ("scripts/ci/suite-reasons.tsv" in touched) why="the change touches scripts/ci/suite-reasons.tsv"
+            else if ("scripts/ci/run-shell-tests.sh" in touched) why="the change touches scripts/ci/run-shell-tests.sh"
+            else if ($0 in red) why="it failed at this version"
+            print $0, number[$0], why
+        }' "$dir/reasons" "$dir/rulings" "$dir/touched" "$red" "$asked" > "$dir/asked" || return 1
+    awk -F '\t' -v OFS='\t' '$3!="" {print $1, $3}' "$dir/asked" > "$dir/open" && lines=$(awk -F '\t' '$3=="" {print "suite-skip: " $1}' "$dir/asked") || return 1
+    [ -n "$lines" ] || return 0
+    if entry=$(tests_github_yes "$branch" "$tip" "" "$lines"); then
+        awk -F '\t' -v OFS='\t' -v entry="$entry" '$3=="" {print $1, $2, entry}' "$dir/asked" > "$dir/ruled"
+    else
+        why=$entry awk -F '\t' -v OFS='\t' '$3=="" {print $1, ENVIRON["why"]}' "$dir/asked" >> "$dir/open"
+    fi
+}
+
+tests_github_lacks() {
+    local line
+    while IFS= read -r line; do
+        [ -z "$line" ] || grep -Fxq -- "$line" <<< "$1" || { echo "$line"; return 0; }
+    done <<< "$2"
+    return 1
+}
+
 tests_github_yes() (
-    branch=$1 head=$2 pr=${3:-} why="no judge's signed GO names this version"
+    branch=$1 head=$2 pr=${3:-} lines=${4:-} why="no judge's signed GO names this version"
     LC_ALL=C
     no() { echo "$1"; exit 1; }
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || no "the merge gate's rules cannot be found"
@@ -86,6 +128,7 @@ tests_github_yes() (
             header=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || no "the judge's record $entry cannot be read"
             if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then why="$entry carries no valid signature"
             elif [ "$(grep '^tests-by-github:' <<< "$header")" != 'tests-by-github: yes' ]; then why="$entry does not say in its header that GitHub may test this version"
+            elif said=$(tests_github_lacks "$header" "$lines"); then why="$entry does not say in its header: $said"
             elif grep -Eq '^(lane-rubric|repo):|^delta: no-op' <<< "$header"; then why="$entry is no judge's own GO for this repository"
             elif awk '/^base:/ && $0 != "base: main" {hit = 1} END {exit !hit}' <<< "$header"; then why="$entry judges only a part, it was read against another base than main"
             elif ! route=$(go_verdict_route_id "$snap") || [ "$route" = none ]; then why="$entry carries no route number"

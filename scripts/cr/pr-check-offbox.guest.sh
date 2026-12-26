@@ -31,6 +31,10 @@ case "$mode" in
     setup) [ -n "$anchor" ] ;;
     *) false ;;
 esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
+if [ "$mode" = setup ]; then
+    export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null
+fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"

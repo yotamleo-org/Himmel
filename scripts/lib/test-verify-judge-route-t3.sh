@@ -699,6 +699,15 @@ for at in '1; /^route_id: / { print "tests-by-github: no" }' '1; /^route_id: / {
     row "PV1. another line, another place or a second one is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
     n=$((n + 1))
 done
+forge bg97 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh"; print "suite-skip: scripts/b/test-b.sh" }'
+row "RV1. a signed branch GO with two suite-skip lines after tests-by-github: yes is proof" 0 "" direct --bound-from bg97/judge.md
+n=98
+for at in '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh" }' '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh"; print "tests-by-github: yes" }' \
+    '/^route_id: / { print "suite-skip: scripts/a/test-a.sh" } 1' '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh and more" }'; do
+    forge "bg$n" "$at"
+    row "RV1. the line in another place or of another form is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
 row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
 bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
 mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
@@ -714,6 +723,12 @@ row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
 out="$(branch_go pw4n judge-br "$CJ")" || bad "PW4 setup: $out"
 row "PW4. a branch GO without the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4n
 check "PW4. ...the bound record has no line" "$(bound_line pw4n)" 0
+forge rv2 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/b/test-b.sh"; print "suite-skip: scripts/a/test-a.sh" }'
+row "RV2. a branch GO with two suite-skip lines binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go rv2
+check "RV2. ...the bound record has both, in order, before the judge's session" "$(sed -n '/^tests-by-github:/,/^route-session:/p' "$verdicts/rv2/bind-pr101-$SHA_CODEX.md" | sed '$d')" "tests-by-github: yes
+suite-skip: scripts/b/test-b.sh
+suite-skip: scripts/a/test-a.sh"
+row "RV2. ...and passes the merge check" 0 "" check_trust rv2 "$SHA_CODEX" 101
 AS_REPO=github.com/acme/fork row "BG55. a merge check for another repository" 2 "is no proof for another repository" direct --bound-from bg1/judge.md
 row "BG55. ...for no named repository" 2 "is no proof for another repository" \
     node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work --pr 101 --bound-from bg1/judge.md

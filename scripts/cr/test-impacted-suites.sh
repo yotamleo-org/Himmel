@@ -1618,6 +1618,20 @@ for s in daily quarantine; do
     out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
     if [ "$rc" -eq 1 ] && grepq "$out" -F "CI NOT ACCEPTED scripts/test-cg-$s.sh (tier $s"; then pass "WB a suite of tier $s is refused and named"; else fail "WB tier $s: rc=$rc out=$out"; fi
 done
+cg_change scripts/test-cg-plain.sh scripts/test-cg-local.sh
+: > "$CG/.git/cg-verdicts"
+cg_rest() { ( cd "$CG" && bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" "$@" 2>&1 ); }
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 2 to CI' && [ "$(cat "$CG/.git/cg-judged")" = $'scripts/test-cg-local.sh\nscripts/test-cg-plain.sh' ]; then pass "OL1 the rest is ruled CI and the judged list is written"; else fail "OL1 rest to CI: rc=$rc out=$out"; fi
+printf 'SUITE scripts/test-cg-local.sh = PASS\n' > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 1 to CI'; then pass "OL2 a suite with a verdict keeps it"; else fail "OL2 mixed: rc=$rc out=$out"; fi
+out="$(cg_rest --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--ci-rest-into requires --tests-github'; then pass "OL3 without --tests-github it is refused"; else fail "OL3 alone: rc=$rc out=$out"; fi
+cg_change scripts/test-cg-daily.sh
+: > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-daily.sh (tier daily'; then pass "OL4 a suite ruled CI this way is refused like a written one"; else fail "OL4 tier: rc=$rc out=$out"; fi
 cg_change scripts/test-cg-daily.sh
 : > "$CG/scripts/ci/suite-tiers.tsv"
 git -C "$CG" commit -q -a -m "fix: the branch drops the tiers"

@@ -1566,6 +1566,40 @@ pw_refused "no route number" pw3d "--tests-by-github needs --route-id" GO "$SHA_
 PW_PR="--bind --pr 9845"
 pw_refused "--bind" pw3e "--tests-by-github goes with a judge's own GO only" GO "$SHA_A"
 
+rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/handover/test-arm-resume.sh
+rw_note() { printf 'seen\n'; [ "$#" = 0 ] || printf 'note: suite-skip %s: %s\n' "$@"; }
+rw_ran="ran at $SHA_A on boat, green, log 0123abcd" rw_owed="not run at this version, owed before the merge: a green run at the head"
+rw_note "$rw_hop" "$rw_owed" "$rw_arm" "$rw_ran" > "$evd/rw1.md"
+rc=0; out=$(wv rw1 GO "$SHA_A" --evidence-file "$evd/rw1.md" --route-id aaaaaaaaaaaa --tests-by-github --suite-skip "$rw_hop" --suite-skip "$rw_arm" 2>&1) || rc=$?
+check "RW1: --suite-skip for two ruled suites is written" "$rc" 0
+check "RW1: the lines stand in the header, in order, behind tests-by-github" "$(pw_header "$scope_dir/rw1/judge.md" | sed -n '/^tests-by-github:/,$p')" "tests-by-github: yes
+suite-skip: $rw_hop
+suite-skip: $rw_arm"
+rc=0; bash -c '. "$1" && go_verdict_mac_ok "$2" "$3" rw1 judge' _ "$REPO/scripts/lib/go-gate.sh" "$scope_dir/rw1/judge.md" "$scope" || rc=$?
+check "RW1: the signature holds" "$rc" 0
+rw_refused() {
+    local name=$1 text=$2
+    shift 2
+    rc=0; out=$(wv rw2 GO "$SHA_A" --evidence-file "$evd/rw2.md" --route-id aaaaaaaaaaaa "$@" 2>&1) || rc=$?
+    check "RW1: $name is refused" "$rc" 2
+    contains "RW1: ...by name" "$out" "$text"
+    pw_none "RW1" rw2
+}
+rw_critic=scripts/cr/test-hermes-critic.sh
+rw_note "$rw_hop" "$rw_ran" "$rw_critic" "$rw_ran" > "$evd/rw2.md"
+rw_refused "a suite without a decision" "no decision rules a skip of $rw_critic" --tests-by-github --suite-skip "$rw_critic"
+rw_refused "a part of a ruled suite's name" "no decision rules a skip of test-hop.sh" --tests-by-github --suite-skip test-hop.sh
+rw_refused "the same suite twice" "names a suite twice: $rw_hop" --tests-by-github --suite-skip "$rw_hop" --suite-skip "$rw_hop"
+rw_refused "the option without --tests-by-github" "--suite-skip goes with --tests-by-github only" --suite-skip "$rw_hop"
+rw_refused "a second suite without its line" "--suite-skip $rw_arm needs a line in the evidence" --tests-by-github --suite-skip "$rw_hop" --suite-skip "$rw_arm"
+for rw in "" "ran at $SHA_A on boat" "not run at this version, owed before the merge:"; do
+    rw_note "$rw_hop" "$rw" > "$evd/rw2.md"
+    rw_refused "a line that says only '$rw'" "--suite-skip $rw_hop needs a line in the evidence" --tests-by-github --suite-skip "$rw_hop"
+done
+{ rw_note "$rw_hop" "$rw_ran" && printf 'suite-skip: %s\n' "$rw_hop"; } > "$evd/rw2.md"
+rw_refused "evidence that carries the header line" "the evidence carries a suite-skip: line" --tests-by-github --suite-skip "$rw_hop"
+rw_refused "evidence that carries the header line, without the options" "the evidence carries a suite-skip: line"
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1
