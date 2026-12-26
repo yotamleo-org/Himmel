@@ -725,14 +725,16 @@ anc_got=$(printf '%s' "$anc_out" | jq -r '[.files.base, (.panel[] | select(.slug
 anc_real="$(cd "$anc" && pwd -P)"
 if [ "$anc_got" = "$anc_real/scripts/cr/critics.json@main hard" ]; then pass=$((pass+1)); echo "ok   base-critics-json-anchored-to-main"
 else fail=$((fail+1)); echo "FAIL base-critics-json-anchored-to-main (got [$anc_got]; out: $anc_out)"; fi
-led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')" \
-    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)" \
-    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")"
+carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
+    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
+    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")
+led "${carry_rows[@]}"
 GH_STUB_MODE=clean rg 13392-carry-row-alone-holds 1
 carry_go='{"kind":"judge-go","branch":"feat/x","head":"abc123","status":"ok","source":"judge:q1/judge"}'
-printf '%s\n' "${carry_go%/judge\"\}}/delta-noop-abc123\"}" >> "$LEDGER"
+carry_rows+=("${carry_go%/judge\"\}}/delta-noop-abc123\"}")
+led "${carry_rows[@]}"
 GH_STUB_MODE=clean rg 13392-carry-row-and-carry-record-hold 1
-printf '%s\n' "$carry_go" >> "$LEDGER"
+led "${carry_rows[@]}" "$carry_go"
 GH_STUB_MODE=clean rg carry-reads-reviewed-head 0
 has "$TMP/err-carry-reads-reviewed-head" 'claude hard absent\(api lane is OFF\)' "carry reads the reviewed head's rows"
 has "$TMP/err-carry-reads-reviewed-head" 'codex hard pass' "carry is head-wide: codex reads the reviewed head"
