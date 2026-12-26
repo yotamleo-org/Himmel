@@ -103,8 +103,6 @@ docs/internals/pr-snapshot.md	# Shared PR snapshots	Arguments are the repository
 docs/internals/pr-snapshot.md	## Cache and freshness	- A repository-scoped atomic mkdir serializes fetches/cache	6	1025	8f5daa1f7595	scripts/lib/gh-pr-snapshot.sh, test-gh-pr-snapshot.sh
 docs/internals/pr-snapshot.md	## Query cost and pagination	Tick and board migration is a separate follow-up slice: thei	9	1331	fa538867de96	scripts/lib/gh-pr-snapshot.sh, scripts/handover/chief-kit/ready-check.sh
 docs/internals/pr-snapshot.md	## Offline verification	The shim counts calls without live GitHub access. Coverage i	8	595	8eac9e635a2f	scripts/lib/test-gh-pr-snapshot.sh
-docs/internals/rename-procedure.md	## The gates	| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `mark	7	729	c8828b0ccc81	scripts/ci/check-rename-diff.sh, scripts/docs/check-old-terms.sh, scripts/ci/check-doc-literals.sh
-docs/internals/rename-procedure.md	**Registry direction as mode.** `check-rename-diff.sh` scans	evaluate (a missing registry or baseline, or a git or awk fa	30	2047	5f9ca1eef81c	scripts/lib/rename-aliases.tsv, scripts/docs/old-terms-baseline.tsv
 docs/internals/rename-procedure.md	## The doc-literal accept row	row from the parser's option table.	14	804	b29963610976	scripts/ci/check-doc-literals.sh --list-accept
 docs/internals/retask-channel.md	## 3. The RETASK block (verbatim dispatch-brief template)	sealed scope and reports).	25	1355	3c285182fc6a	scripts/telegram/spawn-common.ts composeRetaskBlock
 docs/internals/retask-channel.md	**The sealed scope is not a write fence.** A worker's write	one held file or free trust path and widens nothing else; on	7	625	3abd17cae5bc	scripts/ci/ci-trust-paths.txt, holds.py

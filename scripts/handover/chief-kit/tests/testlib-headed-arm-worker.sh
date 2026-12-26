@@ -136,7 +136,7 @@ chmod 755 "$PROCEED_PREFLIGHT"
 SKIPPED_FLEET_PREFLIGHT="$tmp/skipped-fleet-preflight.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo SKIPPED-FLEET' > "$SKIPPED_FLEET_PREFLIGHT"
 chmod 755 "$SKIPPED_FLEET_PREFLIGHT"
-SKIPPED_USAGE_PREFLIGHT="$tmp/skipped-bank-preflight.sh"
+SKIPPED_USAGE_PREFLIGHT="$tmp/skipped-usage-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
 printf '%s\n' '#!/usr/bin/env bash' \
   'slots="${HIMMEL_FLEET_SLOTS:-${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-$(id -u)}"' \

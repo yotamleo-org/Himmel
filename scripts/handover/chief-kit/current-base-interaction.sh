@@ -891,7 +891,7 @@ cmd_prove() {
     while [ "$#" -gt 0 ]; do
         case "$1" in --judge) judge="${2:-}"; shift 2 || exit 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
     done
-    caller_refused && { echo "current-base-interaction: prove is chief-only - a console leg or relay never produces combined proof" >&2; exit 3; }
+    caller_refused && { echo "current-base-interaction: prove is chief-only - a chief-spawned worker or relay never produces combined proof" >&2; exit 3; }
     prepare "$pr" "$head"
     run_classify "" "$judge" || true
     case "$CLASS" in

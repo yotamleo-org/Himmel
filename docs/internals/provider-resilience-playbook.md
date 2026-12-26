@@ -46,7 +46,7 @@ the `chief` chain, and each CR slot (`cr-critic`, `cr-judge`). Exits 1 and names
 and the provider otherwise. The slots are declared in the `resilience` block of
 `routing-table.json`. Run it after any change to a chain, a lane or a model's class.
 
-## Playbook A: a provider fails mid-wave
+## Playbook A: a provider fails during a parallel wave
 
 ### A1. Temporary cooldown failover
 
@@ -60,17 +60,17 @@ and the provider otherwise. The slots are declared in the `resilience` block of
 3. When the TTL passes, routing returns to the provider with no further step. To lift
    it early, delete the provider's entry.
 
-### A2. Mid-wave Chief T3 replacement
+### A2. Chief T3 replacement during a parallel wave
 
 1. Write the cooldown for the provider the chief runs on.
 2. Classify the corpus, then ask `--kind chief --class <class>`. The answer names the
    replacement lane and model (for Anthropic down: `antigravity-t3` with `gemini-4-carbon`).
-3. Hand the wave over with `/handover`, then start the replacement chief thread on the
+3. Hand the parallel wave over with `/handover`, then start the replacement chief thread on the
    dedicated `antigravity_chief` instance (`antigravity-t3-chief`) with the returned
    model; a chief on the general Antigravity instance fails verification with
    `chief-instance`. Keep the ticket, branch, worktree and review owed in the record.
 4. Keep the old chief open until the dedicated instance accepts the handover, then close
-   it. One chief per wave.
+   it. One chief per parallel wave.
 
 ### A3. Permanent de-listing after 30 minutes
 

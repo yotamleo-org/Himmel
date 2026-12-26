@@ -930,7 +930,7 @@ bo_env() {
 }
 BO_LIB="$(cd "$HERE/../../lib" && pwd)"
 bo="$tmp/bo"; mkdir -p "$bo"
-BO_BANK="$bo/bank-preflight.sh"
+BO_BANK="$bo/usage-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
 printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
   'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"

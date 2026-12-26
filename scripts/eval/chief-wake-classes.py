@@ -9,7 +9,7 @@ Chiefs are the transcripts titled HIMMEL-nextleg-<date><LETTERS>-roadmap-(consol
 ones by letter. A wake is a user record that is not all tool_result; its episode is every request until the next
 wake. Cost (eq) per request, de-duplicated by message id, is the handover-cost.py price (no second table).
 A wake is `escalate` when any of its tools carries a judgement marker (an Agent dispatch; go.sh, verdict-go.sh,
-write-verdict.sh, headed-arm-leg.sh; a Jira create/comment/transition/edit/link; a SendMessage with a RETASK
+write-verdict.sh, headed-arm-worker.sh; a Jira create/comment/transition/edit/link; a SendMessage with a RETASK
 token or a ruling word; a Write/Edit to a brief, worker, RESUME, evidence or verdict path), else `relay-only`.
 Operator-facing wakes (operator text, session-load, local commands, WAKE telegram) are not machine wakes.
 Operator text is a user row with origin.kind human. Without it, a text no rule places is `unreadable-sender` and is
