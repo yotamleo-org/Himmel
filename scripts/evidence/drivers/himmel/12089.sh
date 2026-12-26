@@ -99,7 +99,7 @@ ask "$w/other" "$w/anchor" acme/Harness || fail "the anchor's own repository was
 if ask "$w/other" "$w/anchor" acme/widgets; then fail "another repository was taken for Himmel"; fi
 git -C "$w/anchor" remote remove origin || setup "no origin to remove"
 ask "$w/other" "$w/anchor" acme/widgets || fail "a target that cannot be told was let through"
-grep -q '|| \[ "[$]target_himmel" -eq 1 \]; then$' "$m" || fail "the approval check does not use the rule"
+grep -q '\[ -z "[$]GO_FLAG" \] && \[ "[$]target_himmel" -eq 1 \]; then$' "$m" || fail "the approval check does not use the rule"
 echo "merge: a Himmel target, or one that cannot be told, asks every caller for the approval; another repository does not"
 
 echo "EVIDENCE-CLAIM holds"
