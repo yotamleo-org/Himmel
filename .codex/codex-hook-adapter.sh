@@ -22,6 +22,7 @@
 # unchanged, so the guardrails stay single-sourced and keep working verbatim under
 # Claude Code (which never invokes this adapter — only .codex/hooks.json does).
 set -u
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 emit_deny() {
   local r="$1" ev="${2:-PreToolUse}"
