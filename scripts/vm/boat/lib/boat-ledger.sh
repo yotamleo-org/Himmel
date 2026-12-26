@@ -282,9 +282,10 @@ boat_reservation() {
 }
 
 boat_admission() {
-    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow
-    allow="$(boat_plan_limits "$plan" "$(boat_limits_key "$plan")" 2>/dev/null)" || { printf '%s\n' "$allow"; return 4; }
-    reason="$(jq -rn --arg plan "$plan" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
+    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow key
+    key="$(boat_limits_key "$plan")"
+    allow="$(boat_plan_limits "$plan" "$key" 2>/dev/null)" || { printf '%s\n' "$allow"; return 4; }
+    reason="$(jq -rn --arg plan "$plan" --arg key "${key:-trial}" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
         --argjson o "$override" --argjson b "$budgets" --slurpfile s "$BOAT_STATE/starts.jsonl" \
         --slurpfile e0 <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]') \
         --argjson now "$BOAT_NOW" --arg skip "$skip" '
@@ -300,6 +301,7 @@ boat_admission() {
             (if $at > $now or $now - $at > 30 then "stale-limits" else empty end),
             ungranted(if ($l.canStart == true and ($l.billingStatus == "active" or ($plan == "trial" and $l.billingStatus == "trialing")) and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
             ungranted(if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
+            ungranted(if $l.sandboxPlanKey == $key then empty else "plan-mismatch" end),
             ungranted(if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num) then
                 (if $l.activeSandboxes < $l.maxActiveSandboxes and $l.activeSandboxes < cap then empty else "active-cap" end)
              else "missing-counter" end),

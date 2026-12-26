@@ -516,7 +516,7 @@ admission)
     gate oc3 oc3 paid20 yes 2026-12-19T09:00:00Z '{"plan_key": "plan_mid", "price_dollars": 3}'
     for row in active:0: trialing:4:account-cannot-start; do
         IFS=: read -r status want reason <<<"$row"
-        boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
+        boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .sandboxPlanKey = "plan_mid" | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
             "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?
         ok "paid20 with billingStatus $status" test "$rc:$(cat "$CASE/out")" = "$want:$reason"
     done
