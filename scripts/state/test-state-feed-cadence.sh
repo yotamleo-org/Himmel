@@ -127,7 +127,7 @@ esac
 while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || break; shift; done
 exec jq -r "\$2" "$TMP/gh.json"
 EOF
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"%s/sent.log"\n' "$TMP" >"$STUB/notify-log"
+printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "$HIMMEL_ALERT_KIND" "$1" >>"%s/sent.log"\n' "$TMP" >"$STUB/notify-log"
 chmod +x "$TMP/ghbin/gh" "$STUB/notify-log"
 jq -n '[range(1; 101) | {number: ., headRefName: "feat/b\(.)", isDraft: false, author: {login: "bot"}, isCrossRepository: false, updatedAt: "2026-12-22T10:00:00Z", headRefOid: ("a" * 40), createdAt: "2026-12-22T09:00:00Z", labels: [], mergeable: "MERGEABLE", statusCheckRollup: []}]' >"$TMP/gh.json"
 
@@ -151,7 +151,7 @@ check "two bad answers with no earlier one: read-ok 0, no rows, run fails, no al
 feed 504 504
 check "a second miss in a row is still quiet" '[ "$(sent)" = 0 ]'
 feed cut 504
-check "the third miss in a row rings once, with the cause and that there is no good answer" '[ "$(sent)" = 1 ] && grep -q "3 runs in a row without one, no good answer yet; last error: HTTP 504" "$TMP/sent.log"'
+check "the third miss in a row rings once, with the cause and that there is no good answer" '[ "$(sent)" = 1 ] && grep -q "^cadence:state-feed state-feed-read: .*3 runs in a row without one, no good answer yet; last error: HTTP 504" "$TMP/sent.log"'
 feed cut cut
 check "a fourth miss does not ring again" '[ "$(sent)" = 1 ]'
 feed ok

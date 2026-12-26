@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the state feed asks GitHub for the open pull requests without their checks and merge state, asks a failed question once more within the run, feeds read-ok 0 and no rows when both fail, and rings only after three runs in a row without an answer, once, with cause and age.
-# verify: feature
+# verify: fix
 # mutate: scripts/state/state-feed-cadence.sh::[ "$n" -ge "$after" ] || return 0
 # not-shown: the live GitHub API, the state database and the Status page; a gh stand-in answers through the real gh-read.sh, see https://github.com/yotamleo-org/Himmel
 # shellcheck disable=SC2016,SC2329
@@ -26,7 +26,7 @@ gh() {
     while [ $# -gt 0 ]; do [ "$1" != --jq ] || break; shift; done
     jq -r "$2" "$W/gh.json"
 }
-notify() { printf '%s\n' "$1" >>"$W/sent"; }
+notify() { printf '%s %s\n' "$HIMMEL_ALERT_KIND" "$1" >>"$W/sent"; }
 export W="$w"
 export -f gh notify
 printf '#!/usr/bin/env bash\necho "$*" >"%s/observe.args"\ncat >"%s/observe.stdin"\n' "$w" "$w" > "$w/stub/observe"
@@ -66,6 +66,7 @@ feed 504 504
 [ ! -s "$w/sent" ] || fail "the second miss rang"
 feed cut 504
 [ "$(wc -l < "$w/sent")" -eq 1 ] || fail "the third miss in a row did not ring once"
+grep -q "^cadence:state-feed state-feed-read: " "$w/sent" || fail "the alarm has no listed message kind"
 grep -q "3 runs in a row without one, last good answer [0-9]* min ago; last error: HTTP 504" "$w/sent" || fail "the alarm names no cause or age"
 feed cut cut
 [ "$(wc -l < "$w/sent")" -eq 1 ] || fail "the alarm rang twice"

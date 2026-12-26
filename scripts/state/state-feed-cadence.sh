@@ -74,7 +74,7 @@ read_alarm() {
     [ "$n" -ge "$after" ] || return 0
     good="$(cat "$STATE_DIR/read-good" 2>/dev/null)"
     case "$good" in ''|*[!0-9]*) ;; *) age="last good answer $(( (now - good) / 60 )) min ago" ;; esac
-    alert_fail state-feed-read "GitHub gave no pull request list" "$n runs in a row without one, $age; last error: ${PR_CAUSE:-none printed}" run
+    CADENCE_ALERT_KIND=cadence:state-feed alert_fail state-feed-read "GitHub gave no pull request list" "$n runs in a row without one, $age; last error: ${PR_CAUSE:-none printed}" run
 }
 
 work_dir() {
