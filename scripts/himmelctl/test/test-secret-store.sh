@@ -480,34 +480,48 @@ fs.writeFileSync(path.join(kbin, 'secret-tool'), [
   'exit 1',
 ].join('\n') + '\n', { mode: 0o755 });
 fs.writeFileSync(path.join(kbin, 'busctl'), '#!/usr/bin/env bash\ncase "$*" in "--user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked") echo "b ${KSTUB_LOCKED:-false}" ;; esac\n', { mode: 0o755 });
+const darwin = process.platform === 'darwin';
+const dhome = path.join(kdir, 'dhome');
+if (darwin) {
+  fs.mkdirSync(path.join(dhome, 'Library/Keychains'), { recursive: true });
+  fs.writeFileSync(path.join(dhome, 'Library/Keychains/login.keychain-db'), '');
+  const src = spawnSync('bash', ['-c', '. "$1"', 't', path.join(root, 'scripts/lib/fixtures/security-stub.sh')], { env: { PATH: process.env.PATH, TMP: kdir }, encoding: 'utf8' });
+  if (src.status !== 0) { fail('suite guard', 'the security stub did not load: ' + src.stderr); process.exit(1); }
+  fs.writeFileSync(path.join(kbin, 'security'), [
+    '#!/usr/bin/env bash',
+    '[ -z "${KSTUB_STORE_FAIL:-}" ] || [ "${1:-}" != -i ] || exit 1',
+    '[ -z "${KSTUB_LOOKUP_FAIL:-}" ] || [ "${1:-}" != find-generic-password ] || exit 1',
+    'exec "${0%/*}/../sbin/security" "$@"',
+  ].join('\n') + '\n', { mode: 0o755 });
+}
 // Suite guard: abort unless the stubs are what resolve.
-for (const tool of ['secret-tool', 'busctl']) {
+for (const tool of ['secret-tool', 'busctl', ...(darwin ? ['security'] : [])]) {
   const r = spawnSync('bash', ['-c', 'command -v ' + tool], { env: { PATH: kbin + ':' + process.env.PATH }, encoding: 'utf8' });
   if (!r.stdout.startsWith(kbin)) { fail('suite guard', tool + ' does not resolve to the stub keyring'); process.exit(1); }
 }
 // Run fn with the stub keyring switched on (locked or not), then restore the environment.
 function withKeyring(opts, fn) {
-  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN'];
+  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   fs.writeFileSync(kstore, opts.items || ''); fs.writeFileSync(klog, '');
   // An exported token would be served by the resolver before the keyring stub is asked.
   for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN']) delete process.env[k];
   Object.assign(process.env, { PATH: kbin + ':' + process.env.PATH, DBUS_SESSION_BUS_ADDRESS: 'unix:path=' + path.join(kdir, 'bus'), KSTUB_STORE: kstore, KSTUB_LOG: klog, HIMMEL_CONFIG_DIR: path.join(kdir, 'conf'), KSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   for (const k of ['KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL']) { if (opts[k]) process.env[k] = '1'; else delete process.env[k]; }
-  // The stub is secret-tool and busctl; Darwin asks the real login Keychain instead, so there it stays off.
-  if (process.platform === 'darwin') process.env.HIMMEL_SECRETS_KEYRING = 'off';
+  if (darwin) Object.assign(process.env, { HOME: dhome, SSTUB_STORE: kstore, SSTUB_LOG: klog, SSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   try { return fn(); } finally { for (const n of names) { if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]; } }
 }
-const held = (name) => fs.readFileSync(kstore, 'utf8').split('\n').filter((l) => l.startsWith('service=himmel key=' + name + ' '));
+const itemPrefix = (name) => darwin ? 'himmel\t' + name + '\t' : 'service=himmel key=' + name + ' ';
+const item = (name, v) => itemPrefix(name) + (darwin ? '' : 'scope=user\t') + v + '\n';
+const held = (name) => fs.readFileSync(kstore, 'utf8').split('\n').filter((l) => l.startsWith(itemPrefix(name)));
+const lookupLog = (name) => new RegExp((darwin ? 'security find-generic-password .*-a ' : 'secret-tool lookup .*') + name);
+const storeLog = (name) => new RegExp((darwin ? 'security -i add-generic-password himmel ' : 'secret-tool store .*key ') + name);
 const envOf = (ctx) => path.join(ctx.himmelRoot, '.env');
-// The resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up): rows that need a served keyring item skip there.
-const krow = process.platform === 'darwin' ? (n) => console.log('SKIP - ' + n + ': the resolver skips the keyring on Darwin') : row;
-
-krow('S0-R8 a keyring-only token is detected as set, source keyring, with no .env', () => {
+row('S0-R8 a keyring-only token is detected as set, source keyring, with no .env', () => {
   const ctx = mk(); const v = fake();
-  withKeyring({ items: 'service=himmel key=JIRA_API_TOKEN scope=user\t' + v + '\n' }, () => {
+  withKeyring({ items: item('JIRA_API_TOKEN', v) }, () => {
     const d = store.detect('JIRA_API_TOKEN', ctx); eq(d.status, 'set'); eq(d.source, 'keyring');
-    ok(/secret-tool lookup .*JIRA_API_TOKEN/.test(fs.readFileSync(klog, 'utf8')), 'a lookup argv is logged');
+    ok(lookupLog('JIRA_API_TOKEN').test(fs.readFileSync(klog, 'utf8')), 'a lookup argv is logged');
     ok(!fs.readFileSync(klog, 'utf8').includes(v), 'the log holds no value');
   });
   ok(!fs.existsSync(envOf(ctx)), 'no .env was created');
@@ -521,10 +535,10 @@ row('S0-R8 a name the keyring does not hold is still detected from .env', () => 
 
 row('S0-R8 a failing keyring lookup leaves detect on .env alone (not-set without one)', () => {
   const ctx = mk();
-  withKeyring({ items: 'service=himmel key=JIRA_API_TOKEN scope=user\t' + fake() + '\n', KSTUB_LOOKUP_FAIL: true }, () => eq(store.detect('JIRA_API_TOKEN', ctx).status, 'not-set'));
+  withKeyring({ items: item('JIRA_API_TOKEN', fake()), KSTUB_LOOKUP_FAIL: true }, () => eq(store.detect('JIRA_API_TOKEN', ctx).status, 'not-set'));
 });
 
-krow('S0-R8 unlocked: a token is written through put --stdin and adds no .env line', () => {
+row('S0-R8 unlocked: a token is written through put --stdin and adds no .env line', () => {
   const ctx = mk(); const v = fake();
   withKeyring({}, () => {
     const r = store.write('JIRA_API_TOKEN', v, ctx);
@@ -532,7 +546,7 @@ krow('S0-R8 unlocked: a token is written through put --stdin and adds no .env li
     eq(held('JIRA_API_TOKEN').length, 1, 'one keyring item');
     ok(held('JIRA_API_TOKEN')[0].endsWith('\t' + v), 'the keyring holds the value');
     const log = fs.readFileSync(klog, 'utf8');
-    ok(/secret-tool store .*key JIRA_API_TOKEN/.test(log), 'a store argv is logged');
+    ok(storeLog('JIRA_API_TOKEN').test(log), 'a store argv is logged');
     ok(!log.includes(v), 'the log holds no value (it travelled on stdin)');
   });
   ok(!fs.existsSync(envOf(ctx)), 'no .env line, no .env');
@@ -545,7 +559,7 @@ row('S0-R8 locked: the token is written to .env as today, the keyring untouched'
   ok(fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN=' + v), 'the .env holds it');
 });
 
-krow('S0-R8 unlocked but the keyring refuses the store: the write is refused, no .env line (an older keyring value would shadow it)', () => {
+row('S0-R8 unlocked but the keyring refuses the store: the write is refused, no .env line (an older keyring value would shadow it)', () => {
   const ctx = mk(); const v = fake();
   ctx.gitCheckIgnore = () => true;
   let msg = '';
@@ -555,11 +569,11 @@ krow('S0-R8 unlocked but the keyring refuses the store: the write is refused, no
   ok(!fs.existsSync(envOf(ctx)), 'no .env was written');
 });
 
-krow('S0-R8 removing a token the keyring still serves is refused, saying it cannot delete it, and .env is untouched', () => {
+row('S0-R8 removing a token the keyring still serves is refused, saying it cannot delete it, and .env is untouched', () => {
   const ctx = mk(); const v = fake();
   fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + v + '\n');
   let msg = '';
-  withKeyring({ items: 'service=himmel key=JIRA_API_TOKEN scope=user\t' + fake() + '\n' }, () => { try { store.remove('JIRA_API_TOKEN', ctx); } catch (e) { msg = e.message; } });
+  withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { try { store.remove('JIRA_API_TOKEN', ctx); } catch (e) { msg = e.message; } });
   ok(/keyring/.test(msg) && /cannot delete it/.test(msg), 'the refusal names the keyring and says himmel-secrets cannot delete it: ' + msg);
   ok(fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN=' + v), 'the .env line is still there');
 });

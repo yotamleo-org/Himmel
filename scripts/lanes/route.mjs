@@ -1088,7 +1088,10 @@ function askFromFlags(flags) {
 function parseBrief(path) {
   const text = [...outsideFences(readFileSync(path, 'utf8'))].join('\n');
   const line = (re) => text.match(re)?.[1]?.trim();
-  const brief = { text, files: (line(/^> \*\*Writes:\*\* (.*)$/m) ?? '').split(/\s+/).filter(Boolean) };
+  const files = (line(/^> \*\*Writes:\*\* (.*)$/m) ?? '')
+    .replace(/[,;`]/g, ' ')
+    .split(/\s+/).map((f) => f.replace(/[.:)\]]+$/, '')).filter(Boolean);
+  const brief = { text, files };
   const record = line(/^> \*\*Effort-record:\*\* (.+)$/m);
   if (record) brief.estimate = JSON.parse(readFileSync(record, 'utf8'));
   const stepLine = line(/^(?:> \*\*)?Route-step:(?:\*\*)? \+1 (.+)$/m);

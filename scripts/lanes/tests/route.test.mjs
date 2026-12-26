@@ -553,6 +553,20 @@ test('verify --brief reads the written files, the estimate record, the Tier line
   assert.equal(s.status, 0, s.stdout + s.stderr);
 });
 
+test('a Writes line separated by commas still matches a trust path', () => {
+  const dir = makeTmpDir('route-comma-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
+  const run = (writes, effort) => verify(dir, brief(dir, [`> **Effort-record:** ${record}`, `> **Writes:** ${writes}`]),
+    ['--kind', 'build', '--model', 'sonnet', '--effort', effort, '--lane', 'sonnet']);
+  for (const writes of ['scripts/lib/bash-ast.sh, docs/x.md', 'docs/x.md,scripts/lib/bash-ast.sh', '`scripts/lib/bash-ast.sh`;',
+    'scripts/lib/bash-ast.sh;docs/x.md', 'docs/x.md and scripts/lib/bash-ast.sh.', 'docs/x.md, .claude/agents/judge-ro.md.']) {
+    assert.equal(out(run(writes, 'high')).route.rule, 'F-W4', writes);
+  }
+  const plain = run('scripts/lanes/a.mjs, docs/x.md,', 'medium');
+  assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+});
+
 test('ask with a judge facts and verify --helper on the matching ROUTE line return the same route_id', () => {
   const asked = cli(['ask', '--no-lanes', '--kind', 'judge', '--phase', 're-judge', '--delta-class', 'finding', '--head', 'abc123']);
   const checked = cli(['verify', '--helper', '--route-line', 'ROUTE: judge re-judge finding abc123', '--model', 'sonnet', '--effort', 'high']);
