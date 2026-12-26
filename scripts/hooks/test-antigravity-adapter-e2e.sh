@@ -185,6 +185,26 @@ assert_deny "a first line with a last line that is no number is refused" "10 lin
     "$(long_read '{"StartLine":1,"EndLine":"all"}')" "${CLAMP_ENV[@]}"
 assert_deny "a part of a secret file stays refused" "secret" \
     "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
+seq 1 10 > "$WT_REPO/.env"
+ln -s .env "$WT_REPO/lnk-env"
+ln -s long.txt "$WT_REPO/lnk-long"
+assert_deny "a part of a long secret file behind a link stays refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-env" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+assert_pass "a part of a long file behind a link is read" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-long" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+rm -f "$WT_REPO/.env" "$WT_REPO/lnk-env" "$WT_REPO/lnk-long"
+ln -s long.txt "$WT_REPO/.env.local"
+ln -s .env.local "$WT_REPO/lnk-chain"
+mkdir "$WT_REPO/plain-dir"
+seq 1 10 > "$WT_REPO/plain-dir/config"
+ln -s plain-dir "$WT_REPO/.aws"
+ln -s .aws "$WT_REPO/lnk-dir"
+assert_deny "a part behind a link to a link with a secret name is refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-chain" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+assert_deny "a part behind a linked folder with a secret name in the middle is refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-dir/config" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+rm -f "$WT_REPO/.env.local" "$WT_REPO/lnk-chain" "$WT_REPO/.aws" "$WT_REPO/lnk-dir" "$WT_REPO/plain-dir/config"
+rmdir "$WT_REPO/plain-dir"
 
 echo "== 2. Core invariant deny-guards through adapter =="
 assert_deny "block-edit-on-main denies edit_file in primary main" "main" \

@@ -18,9 +18,9 @@
 # .claude/settings.json Bash launcher (Linux/macOS).
 #
 # Workflow nudge, not a security fence (scripts/hooks/CLAUDE.md "Fail-open vs
-# fail-closed"): this hook saves tokens, it does not protect anything, so it
-# fails OPEN on anything it cannot parse or record -- missing jq, malformed
-# stdin, an unrecognised Bash shape, or a runtime dir it cannot create.
+# fail-closed"): it fails OPEN on missing jq, malformed stdin, an unknown Bash
+# shape or no runtime dir. One exception: block-read-secrets.sh judges a part of
+# a long file from Antigravity by every name its links lead to; a fault refuses.
 #
 # State: himmel-read-clamp/v2 (scripts/hooks/lib/read-clamp-state.sh). This
 # hook only writes a PENDING record per tool_use_id; record-read-clamp.sh
@@ -30,8 +30,8 @@
 # keeps its own reads, and an edited file is readable again. A missing or
 # uncreatable runtime dir, an unhashable file (over 1 MiB, binary, image, PDF,
 # notebook), an extra Read argument (pages, allow_large) or a malformed
-# identity skips duplicate tracking -- this hook never fails closed on its own
-# infrastructure.
+# identity skips duplicate tracking -- a failure in that state never refuses a
+# Read.
 #
 # Bypass: set HIMMEL_READ_CLAMP_OK=1 in the shell that launched the worker to
 # allow one session past the clamp (e.g. re-reading a file after an external
@@ -156,6 +156,32 @@ case "$tool" in
             if [[ $limit =~ ^[1-9][0-9]{0,8}$ ]] && [ "$limit" -lt "$part" ]; then part=$limit; fi
             if [ "$part" -gt "$LIMIT_LINES" ] 2>/dev/null; then
                 clamp_deny "$fp" "$lines"
+            fi
+            if [ "$lines" -gt "$LIMIT_LINES" ] 2>/dev/null; then
+                names=$(python3 -I -c '
+import json, os, sys
+asked = sys.argv[1]
+at, todo, names = "/", os.path.join(os.getcwd(), asked).split("/"), []
+while todo:
+    step = os.path.join(at, todo.pop(0))
+    if not os.path.islink(step):
+        at = os.path.normpath(step)
+        continue
+    target = os.readlink(step)
+    at = "/" if target.startswith("/") else at
+    todo = target.split("/") + todo
+    names.append(os.path.normpath(os.path.join(at, *todo)))
+    if len(names) > 10:
+        sys.exit("too many links")
+if at != os.path.realpath(asked):
+    sys.exit("no single real path")
+for name in dict.fromkeys(names + [at]):
+    if name != asked:
+        print(json.dumps({"tool_name": "Read", "tool_input": {"file_path": name}}))
+' "$fp") || clamp_deny "$fp" "$lines"
+                while IFS= read -r name; do
+                    [ -z "$name" ] || printf '%s\n' "$name" | "${BASH:-bash}" "$_rc_dir/block-read-secrets.sh" || exit 2
+                done <<<"$names" || exit 2
             fi
         fi
 
