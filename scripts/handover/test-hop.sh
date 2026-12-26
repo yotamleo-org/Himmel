@@ -10,6 +10,7 @@ HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 [ -x "$HOP" ] || chmod +x "$HOP"
 
 unset HOP_PROFILE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 SLUG="dpz$$"

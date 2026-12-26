@@ -591,7 +591,22 @@ dropped, no new privileges, no capabilities, a fixed environment with that user'
 operator user (not root)"; `"wants_session": true` appends `--session <the requesting session>` after the
 parameters, and `"not_session": "<param>"` makes the helper refuse (`result=self-restart`, a ledger row, before any
 notice, and again at approval) a request whose session equals that parameter. `chief-restart` sets all three, and its script
-refuses a self-restart as well.
+refuses a self-restart as well, by the chief's name or its thread id. The session label is typed by the caller, so
+this guards against mistakes; the operator's code is what protects.
+
+`chief-restart` sends the registered T3 chief thread a message to reload its handover doc. It stops nothing, starts no
+session and does not revive a settled thread. Its `--check`, run at the request and before the code is entered,
+already runs `scripts/t3/chief-thread.sh` from the named checkout as the operator user; the send also runs
+`scripts/t3/t3-send.sh` from that checkout. A hung chief keeps the message queued: stop the thread by hand in T3
+Code, then give the command again. A dead or full thread: open a new one in T3 Code and register it as chief. After a
+computer restart, `recover.sh` sends the same kind of message to the one chief registered with the armed doc, and
+starts no T3 Code: unless T3 Code is open, the status says to open it and give `/op chief-restart`. An arming is used
+once, also when nothing was sent. To arm the same doc again, disarm first, then arm. Arm again after a chief handover,
+because the marker still names the old chief's doc.
+
+These two ops run from the installed copy, `recover.sh` from the checkout. After a merge that changes them, update the
+checkout and reinstall (`sudo bash <checkout>/scripts/lib/afk-sudo/install.sh --user <operator user>`). Between the
+merge and the reinstall, do not arm reboot recovery and do not use `chief-restart`.
 
 ```text
 afk-sudo op-request --session S --ticket T NAME key=value...     (or /op NAME key=value... from the operator's DM)
