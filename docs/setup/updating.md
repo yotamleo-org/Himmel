@@ -433,10 +433,7 @@ in a closing status table (`t3_providers` can also read `waiting`, see below):
 
 The **first genuine failure aborts the chain**: later items report
 `not-attempted`, the status table still prints, and the script exits
-non-zero. The hermes step is the exception: when it fails, the later steps
-still run and the update exits non-zero at the end. There is no rollback or atomicity: items that already succeeded
-before the failure are **not** undone; only the not-yet-attempted items are
-skipped.
+non-zero. Items that already succeeded keep their changes.
 
 After a clean chain the **.env migration** runs; see
 [below](#the-env-migration).
@@ -852,17 +849,17 @@ working T3 session keeps its old entry and the others are written. The row then 
 with the command that applies the rest now.
 
 `--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
-preview, under the same names, for example `--skip hermes,env_migration`. The
+preview, using the `--only` names. For example, `--skip luna_template,env_migration`
+leaves out the Luna template upgrade and environment migration. The
 status table shows each one as `left out`. An unknown name ends with exit 2
-before anything runs. With `hermes` on the list, the installer drift step also
-leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
+before anything runs. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
 the drift repair follows `drift` only. Steps without a name (among them the
 plugin install and update pass and the codex sync) cannot be left out; the cron
-runner migration runs unless an earlier chain step failed, and a failed `hermes`
-step does not stop it. With `pull` on the list a full update still checks the
-Claude Code version, and if that check refuses it the `pull` row says `failed`.
+runner migration runs unless an earlier chain step failed. With `pull` on the
+list, a full update still checks the Claude Code version. If that check fails,
+the `pull` row says `failed`.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.
