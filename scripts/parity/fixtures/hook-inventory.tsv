@@ -170,7 +170,7 @@ shadow-ledger	PostToolUse	Bash|Edit|Write|MultiEdit|NotebookEdit	open
 shadow-ledger	PostToolUseFailure	Bash|Edit|Write|MultiEdit|NotebookEdit	open
 shadow-ledger	PreToolUse	Bash|Edit|Write|MultiEdit|NotebookEdit	open
 shadow-ledger	SessionStart	*	open
-steer-t3-tool-calls	PreToolUse	mcp__t3-code__t3_background_wait|mcp__t3-code__t3_thread_send	open
+steer-t3-tool-calls	PreToolUse	mcp__t3-code__t3_background_wait	open
 stop-chief-ask-mirror	Stop	*	open
 stop-chief-idle-guard	Stop	*	open
 stop-chief-telegram-reply	Stop	*	open
