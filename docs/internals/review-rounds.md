@@ -5,6 +5,62 @@ cannot buy itself rounds. The chief is not the author, so the chief grants one
 more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 `write-verdict.sh` record. A worker or a relay caller is refused (exit 3).
 
+## When to spend a round
+
+**Rounds are for priority findings only.** A review round and a fix commit happen
+only for a finding in the current priority: Critical or Important as you re-derive
+it from likelihood and user impact (never the reviewer's label), or one in the
+version's priority pool. Every other finding is deferred in the ledger with
+`review-round.sh defer` at once, with no new commit and no new `/pr-check` round,
+and no round is granted for a Suggestion. Polish is fixed inside a commit the round
+already needs, bundled into a plain area ticket, or dropped, and is never listed
+item by item in the PR body (a count line is fine). One exception: below round 4,
+`defer` refuses (exit 2) on a change that touches a CI trust path, so there the
+Suggestions are fixed in a round. Name this rule in worker briefs.
+
+- A post-cap delta that is trivial or judge-verified merges without an extra round.
+- A Critical or Important finding past the cap is never ignored: it needs a
+  disposition before the GO ([`judge.md`](../handover/chief-sections/judge.md)).
+- Before spending a paid row, rule in advance on each possible outcome of the next
+  round, and put the round history on the ticket.
+
+## Learn, do not grind
+
+A finding every round is the baseline of an LLM review, not evidence that the code
+is still bad. Before spending rounds, check the diff against the recorded lessons
+and coding standards. When a finding is a known class, fix the standard, the critic
+or the CodeRabbit config, not only this PR. Keep a loop going only for a Critical or
+Important finding that is new. A finding class that keeps recurring gets one
+restructure ticket that removes the class. Each residual deferred after the cap gets
+one triage (a version or the backlog).
+
+Signs that the rounds have converged:
+
+- Round N+1 lands on the code path fixed in round N: stop, and defer with a ticket.
+- Findings shift from "this line is wrong" to "specify this protocol": that is a
+  design project. Bound the contract in the doc, file the ticket and resolve the
+  threads as tracked. If the guarded failure is cheap and loud, prefer best effort
+  plus a comment naming the ceiling.
+- A re-raise of an already deferred finding is not new information.
+- On a converged panel, defer when a push would discard a finished review, and fix
+  when the push is free.
+
+## Past the cap
+
+A chief's message alone does not let a worker clear the marker at a new head (exit
+14, no critic responded). Either a signed judge GO rules on that exact head, or the
+chief grants a round in the same turn (below) and the worker then runs one scoped
+delta `/pr-check`. After the cap the default ruling is to ship the reviewed head and
+defer the finding, unless the delta fixes a CI red.
+
+## Guard and hook PRs
+
+When judges keep finding new escapes in one allowance that models shell semantics,
+on the second NO-GO drop the allowance (keep the base deny) or invert it to an
+exact-spelling allowlist, and file the relief as its own ticket. Accuracy in a
+worker-facing doc (`worker-preface.md` and its sections) is never capped: a false
+safety claim there is worse than the residual risk it describes.
+
 ## The PR form
 
 Usage and grant conditions are in the header of `scripts/handover/chief-kit/grant-round.sh`.
