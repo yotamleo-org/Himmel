@@ -105,6 +105,9 @@ command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2
 # shellcheck source=scripts/lib/claude-version.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/claude-version.sh"
+if jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$TEMPLATE" >/dev/null 2>&1; then
+  chain_floor_install_gate install-plugins.sh "$DRY_RUN" || exit 1
+fi
 # shellcheck source=../lib/provenance-identity.sh
 . "$REPO_ROOT/scripts/lib/provenance-identity.sh"
 SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
@@ -510,16 +513,8 @@ SPECS=$(echo "$EXPANDED" | jq -r '
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
-CHAIN_FLOOR_RC=0
-chain_floor_check claude || CHAIN_FLOOR_RC=$?
 while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
-  if [[ "$SPEC" == himmel-ops@himmel && ( $CHAIN_FLOOR_RC -eq 1 || $CHAIN_FLOOR_RC -eq 2 ) ]]; then
-    echo "ERROR: $SPEC was not installed. $(chain_floor_message claude)" >&2
-    INSTALL_SPEC_LIST+=("$SPEC")
-    INSTALL_OUT_LIST+=("$(chain_floor_message claude)")
-    continue
-  fi
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
   if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then

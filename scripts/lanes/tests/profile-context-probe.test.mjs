@@ -6,7 +6,8 @@
 // is excluded from the CI node --test glob because it bills real usage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, chmodSync, cpSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -583,4 +584,43 @@ test('the proxy error path answers with upstreamErrorBody and never the error st
   const src = readFileSync(join(HERE, '..', 'profile-context-probe.mjs'), 'utf8');
   assert.match(src, /res\.end\(upstreamErrorBody\(e\)\)/);
   assert.doesNotMatch(src, /res\.end\(String\(e\)\)/);
+});
+
+function runStubbedProbe(args) {
+  const root = mkdtempSync(join(tmpdir(), 'probe-billed-'));
+  try {
+    const scripts = join(HERE, '..', '..');
+    for (const dir of ['lanes', 'lib']) cpSync(join(scripts, dir), join(root, 'scripts', dir), { recursive: true });
+    mkdirSync(join(root, 'scripts', 'hooks'), { recursive: true });
+    for (const f of ['run-hook-with-bash.js', 'hook-integrity.js']) cpSync(join(scripts, 'hooks', f), join(root, 'scripts', 'hooks', f));
+    writeFileSync(join(root, 'scripts', 'lib', 'usage-preflight.sh'), 'echo PROCEED\n');
+    const bin = join(root, 'bin');
+    const calls = join(root, 'calls');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho called >> "${calls}"\n`);
+    chmodSync(join(bin, 'claude'), 0o755);
+    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: root };
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'lanes', 'profile-context-probe.mjs'), ...args], { env, encoding: 'utf8', timeout: 60_000 });
+    let called = 0;
+    try { called = readFileSync(calls, 'utf8').trim().split('\n').length; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, called };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const noShStub = process.platform === 'win32';
+
+test('billed gate: without --billed or the variable the probe refuses, names both and calls no model', { skip: noShStub }, () => {
+  const r = runStubbedProbe(['--profile', 'no-such-profile']);
+  assert.equal(r.status, 3, r.out);
+  assert.match(r.out, /--billed or set HIMMEL_BILLED_OK=1/);
+  assert.equal(r.called, 0);
+});
+
+test('billed gate: --billed alone passes it and the stubbed model is called', { skip: noShStub }, () => {
+  const r = runStubbedProbe(['--billed', '--profile', 'no-such-profile']);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /unknown profile/);
+  assert.equal(r.called, 1);
 });
