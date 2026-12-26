@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the added step hides its rows in all three hiding rules, the next setting stays hidden, and ordinary text stays readable.
+# evidence: the added step hides its rows in all three hiding rules, and the name of the next setting and ordinary text stay readable.
 # verify: fix
 # mutate: scripts/himmelctl/lib/redact.js::gap ? gap + REDACTED
 # not-shown: the other rows, which the redaction suite and the hook command filter test cover; scripts that keep a rule of their own; a live page or report (https://github.com/yotamleo-org/Himmel)

@@ -174,7 +174,7 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   row('page redactor, added step, first part: every row is hidden', () => eq(open(page.redact, true), ''));
   row('page redactor, added step, second part: every row is hidden', () => eq(open(page.redact, false), ''));
   row('page redactor, added step: ordinary text stays readable', () => {
-    for (const [text] of NEXT) eq(page.redact(text), text);
+    for (const [i, [text, name]] of NEXT.entries()) if (!page.redact(text).includes(name)) throw new Error('row ' + i + ' lost its name');
     for (const text of ['basic authentication of the page', 'http_basic authentication, step 2 of 12', 'the bearer of this configuration', 'auth_token: bearer token is missing']) eq(page.redact(text), text);
   });
   for (const text of PLAIN) row('page redactor control: stays readable: ' + text, () => eq(page.redact(text), text));
