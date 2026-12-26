@@ -86,7 +86,7 @@ case " $* " in
     *" --priority-pool-only "*)
         echo x >> "$STUB/calls"
         [ -f "$STUB/pool.fail" ] && exit 1
-        [ -f "$STUB/pool.slow" ] && exec sleep 30
+        [ -f "$STUB/pool.slow" ] && { date +%s >> "$STUB/slow.starts"; exec sleep 30; }
         [ -f "$STUB/pool.partial" ] && { printf 'LOCAL\t@@KP@@-9099\tMedium\tv1\tcut short\tfiles=z.sh\n'; exit 124; }
         [ -f "$STUB/pool.paused" ] && { cat "$STUB/pool.paused"; exit 0; }
         if [ -f "$STUB/pool.rows" ] && [ -f "$STUB/pool.intake" ]; then cat "$STUB/pool.rows"; printf '# pool=%s/7,INTAKE:3\n' "$(wc -l < "$STUB/pool.rows" | tr -d ' ')"; if [ -s "$STUB/pool.intake" ]; then cat "$STUB/pool.intake"; else echo '# intake 3 for v1: @@KP@@-901 @@KP@@-902 @@KP@@-905'; fi
@@ -109,8 +109,9 @@ count_looks() {
     begun=0
     [ ! -f "$1" ] || while read -r _; do begun=$((begun + 1)); done < "$1"
 }
+descendants() { local p; for p in $(pgrep -P "$1"); do printf '%s ' "$p"; descendants "$p"; done; }
 looks() {
-    local least=$(( $1 * 10 )) log="" word prev="" pid i=0 before begun t0=$SECONDS end=0
+    local least=$(( $1 * 10 )) log="" word prev="" pid i=0 before begun t0=$SECONDS end=0 got tree
     shift
     for word in "$@"; do
         [ "$prev" != "$WAIT" ] || log="$word.wait.ticklog"
@@ -126,7 +127,8 @@ looks() {
         sleep 0.1; i=$((i + 1))
     done
     count_looks "$log"
-    printf ' [the last wait took %s s, the waiter began %s looks]' "$((SECONDS - t0))" "$((begun - before))" > "$WORK/waited"
+    waited_s=$((SECONDS - t0))
+    printf ' [the last wait took %s s, the waiter began %s looks]' "$waited_s" "$((begun - before))" > "$WORK/waited"
     if [ "$end" -eq 0 ]; then wait "$pid"; return "$?"; fi
     kill "$pid" 2>/dev/null; i=0
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -136,9 +138,12 @@ looks() {
             grep -E '^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):' "/proc/$pid/status"
             ps -A -o pid,ppid,stat,wchan,args | awk -v p="$pid" '$1 == p || $2 == p'
         } >> "$WORK/waited"
-        kill -KILL "$pid" 2>/dev/null; end=99
+        tree="$(descendants "$pid")"
+        # shellcheck disable=SC2086
+        kill -KILL "$pid" $tree 2>/dev/null; end=99
     fi
-    wait "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null; got=$?
+    [ "$got" -ge 128 ] || end=$got
     return "$end"
 }
 arm_quiet() { arm "$1" "$2" 0; }
@@ -146,7 +151,7 @@ arm_quiet() { arm "$1" "$2" 0; }
 run_to_wake() {
     local out="$1" err="$2"
     shift 2
-    looks 120 bash "$WAIT" "$@" > "$out" 2> "$err"; rc=$?
+    looks 60 bash "$WAIT" "$@" > "$out" 2> "$err"; rc=$?
     digest_rc=$rc
 }
 
@@ -365,10 +370,10 @@ EOF
     rm -f "$STUB/pool.rows"
 
     I="$(new_inbox poolreturn)"
-    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret1.out" 2>/dev/null
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret1.out" 2>/dev/null; setup_rc=$?
     : > "$STUB/dispositions"
     looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret2.out" 2>/dev/null; digest_rc=$?
-    check '(8197) a resolved pool clears the digest signature' '124:no' "$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
+    check '(8197) a resolved pool clears the digest signature' '124:124:no' "$setup_rc:$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a returning unresolved set at capacity=ok is queued again, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolret3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
@@ -417,10 +422,10 @@ arm_quiet "$I" "$WORK/rp6b.out"
 check "(rp) a timed-out probe's partial rows never wake (rc 124)" "124" "$rc"
 rm -f "$STUB/pool.partial"
 : > "$STUB/pool.slow"
-c0="$(calls)"
 arm "$I" "$WORK/rp6c.out" 10
 check "(rp) a stalled probe never wakes (rc 124)" "124" "$rc"
-check "(rp) a stalled probe is cut at CHIEF_WAIT_REPOOL_TIMEOUT, so the next probe still starts" "yes" "$([ "$(( $(calls) - c0 ))" -ge 2 ] && echo yes)"
+slow_gap="$(awk 'NR == 1 { a = $1 } NR == 2 { print $1 - a }' "$STUB/slow.starts")"
+check "(rp) a stalled probe is cut at CHIEF_WAIT_REPOOL_TIMEOUT, so the next probe starts within 10 s" "yes" "$([ -n "$slow_gap" ] && [ "$slow_gap" -le 10 ] && echo yes || echo "gap ${slow_gap:-none} s")"
 rm -f "$STUB/pool.slow"
 arm_quiet "$I" "$WORK/rp7.out"
 check "(rp) a failed probe leaves the saved pool alone: the same pool stays quiet (rc 124)" "124" "$rc"
@@ -448,7 +453,6 @@ CHIEF_WAIT_UNDERFILL_REPOOL_SEC=4 arm "$I" "$WORK/rptouch1.out" 6
 c0="$(calls)"
 CHIEF_WAIT_UNDERFILL_REPOOL_SEC=4 arm "$I" "$WORK/rptouch2.out" 9
 n="$(( $(calls) - c0 ))"
-read -r _ _ _ _ waited_s _ < "$WORK/waited"
 n_max=$(( (waited_s + 1) / 4 + 1 ))
 check "(rp-cad) an unchanged pool never wakes (rc 124)" "124" "$rc"
 check "(rp-cad) a due probe with no change restarts the clock: probed at least once" "yes" "$([ "$n" -ge 1 ] && echo yes)"
