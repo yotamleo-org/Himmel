@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache or denial page record, and a clean fresh start (no record) still launches
 # verify: fix
-# mutate: scripts/t3/launch-preflight.sh:226
+# mutate: scripts/t3/launch-preflight.sh::"cache unreadable"*::+1
 # not-shown: a real operator bank cache or denial-acks directory and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
 set -u
 

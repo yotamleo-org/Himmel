@@ -388,6 +388,10 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 
 A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
+One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
+path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt`, `core-paths.txt` or
+the model registry. There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
+`skip` line or a tier does not.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
@@ -579,7 +583,12 @@ A round whose panel aborted before it ran is given back (`abort`). A round whose
 panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
 reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
 ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
-that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before. A refusal past the cap (exit 8)
+that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before.
+
+A round past the cap that was not given back and got no outside answer at its head (for example, only the Claude floor
+answered) can be started again at that head, as a free round only. Fix why the outside critic failed first: each try
+uses one of the five free rounds. Start again before committing anything else. When the increment is no longer free,
+or the five are used, the start is refused. A refusal past the cap (exit 8)
 names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 

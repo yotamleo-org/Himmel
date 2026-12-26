@@ -146,10 +146,16 @@ IN_NEXT=$(printf '%s\n' "$READY_OUT" | sed -n 's/^ *INTERACTION-NEXT: //p' | hea
 IN_WHY=$(printf '%s\n' "$READY_OUT" | sed -n 's/^\[[A-Z]*\] 19\. interaction[^:]*: //p' | head -n 1)
 [ -z "$IN_NEXT" ] || printf 'NEXT: interaction with main (%s) - run: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
 
+RPROOF=$(printf '%s\n' "$READY_OUT" | grep '^REFACTOR-PROOF:') || RPROOF=""
+JUDGE_WHY=""
 case "$TRUST_OUT" in
-    "hit "*)
-        printf 'NEXT: trust-path hit (%s) - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \
-            "${TRUST_OUT#hit }" "$CONTRACT_ARG" "$PR" "$SHA" ;;
+    "hit "*) JUDGE_WHY="trust-path hit (${TRUST_OUT#hit })" ;;
+    *) [ "$RPROOF" = "REFACTOR-PROOF: no" ] || JUDGE_WHY="refactoring proof, or none could be ruled out" ;;
+esac
+case "$JUDGE_WHY" in
+    ?*)
+        printf 'NEXT: %s - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \
+            "$JUDGE_WHY" "$CONTRACT_ARG" "$PR" "$SHA" ;;
     *)
         printf 'NEXT: bash scripts/handover/chief-kit/go.sh%s %s %s\n' "$CONTRACT_ARG" "$PR" "$SHA"
         if [ -n "$TO" ]; then

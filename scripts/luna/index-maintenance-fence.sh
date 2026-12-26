@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# standalone-cli: chief — auditable QMD and Hermes SQLite maintenance exclusion fence and backup/rollback runner
+# standalone-cli: chief — auditable QMD SQLite maintenance exclusion fence and backup/rollback runner
 # Platform guard (posix-bash): POSIX bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)" || exit 2
