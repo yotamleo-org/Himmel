@@ -307,11 +307,9 @@ else
     else fail "10194b: a failing reader spools one unread row (spool: $(cat "$LAST_TMP/ts/owe-spool.jsonl" 2>/dev/null))"; fi
     mkdir -p "$s10194_dir/ts-bad/owe-spool.jsonl"
     MOG_TS_DIR="$s10194_dir/ts-bad" MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
-        STUB_PR_BODY="$s10194_owed" run_mog 0 "10194b: a failing reader and an unwritable spool: exit 0"
-    assert_audit_has "10194b: a failing reader and an unwritable spool is owe=miss:?:write" "owe=miss:?:write"
-    assert_err_has "10194b: the unwritten unread row names the PR on stderr" "the owed lines of ACME-374 PR #77 were not spooled"
-    MOG_TS_DIR="$s10194_dir/ts-bad" assert_status_row "10194b: the unwritten unread row writes one owe-miss status row" \
-        '.event == "owe-miss" and .key == "'"ACME-374"'" and .pr == "77"'
+        STUB_PR_BODY="$s10194_owed" run_mog 26 "10194b: a failing reader and an unwritable spool: the merge refuses before it merges (exit 26)"
+    assert_audit_has "10194b: a failing reader and an unwritable spool is refused as unspoolable" "REFUSED reason=partial-owed-unspoolable"
+    assert_gh_lacks "10194b: a failing reader and an unwritable spool never reaches pr merge" "pr merge"
     rm -rf "$s10194_dir"
 fi
 s4_read() { printf '%s' "$1" | python3 -I "$SCRIPT_DIR/../lib/pr_remainder.py" ACME-374 2>/dev/null; }
@@ -840,6 +838,12 @@ restart_pre=$(restart_rows_where '.event == "merge" and .stage == "pre-merge"' |
 if [ "$restart_pre" = 2 ]; then pass; else fail "11523-restart-body-remainder-changed: expected two pre-merge rows, got $restart_pre"; fi
 if jq -e -s --arg d "$restart_owed_due" '[.[] | select(.event == "merge" and .stage == "pre-merge")] | .[1] | .remainder == "owed" and .owed_due == $d' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "11523-restart-body-remainder-changed: the second pre-merge row lacks remainder=owed owed_due=$restart_owed_due"; fi
+
+restart_one=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n'
+STUB_PR_BODY="$restart_one" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_one"'- c: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
+    restart_run 0 "10361-restart-owed-lines-added: an owed line added during the wait writes a second pre-merge row"
+if jq -e -s '[.[] | select(.event == "merge" and .stage == "pre-merge") | .owed_n] == ["1", "2"]' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+else fail "10361-restart-owed-lines-added: the pre-merge rows do not count 1 then 2 owed lines"; fi
 
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='just a summary' restart_run 26 "11523-restart-body-no-remainder: a body that now records no remainder is refused by the body gate"
 assert_gh_count 1 '^pr merge ' "11523-restart-body-no-remainder: one merge call"

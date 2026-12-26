@@ -55,9 +55,11 @@ for p in $TFILES; do
 done
 mkdir -p "$FX/scripts/handover/chief-kit"
 cp "$ROOT/scripts/evidence/gate.sh" "$FX/scripts/evidence/gate-real.sh"
-cp "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" "$FX/scripts/handover/chief-kit/bucket-gitleaks-real.sh"
+cp "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh"
 cat > "$FX/scripts/evidence/gate.sh" <<SH
 #!/usr/bin/env bash
+gitleaks() { printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"; command gitleaks "\$@"; }
+export -f gitleaks
 printf 'gate\n' >> "$SUITE/gate-calls.log"
 [ ! -f "$SUITE/gate-hook.sh" ] || . "$SUITE/gate-hook.sh"
 if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
@@ -81,11 +83,6 @@ if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
     exit "\$(cat "\$c/rc")"
 fi
 exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
-SH
-cat > "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh" <<SH
-#!/usr/bin/env bash
-printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"
-exec bash "\${BASH_SOURCE[0]%/*}/bucket-gitleaks-real.sh" "\$@"
 SH
 printf 'v1\n' > "$FX/app.txt"
 fg add -A && fg commit -q -m base

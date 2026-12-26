@@ -275,7 +275,7 @@ r_chain() {
 }
 
 r_dispatch() {
-    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth cloud-only classifier classifier owed stackable unowned)
+    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth cloud-only classifier classifier owed stackable unowned live-status)
     local -a texts=(
         'blocker '"$KP"'-1 (To Do, live)'
         'blocker '"$KP"'-1 (To Do, live); blocker-unknown '"$KP"'-2'
@@ -291,7 +291,8 @@ r_dispatch() {
         'classification BLOCKED'
         'owned next step: chief'
         'stackable on L1 (1/3)'
-        'unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)')
+        'unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)'
+        'live status Done')
     newcase
     local -a ks=() ds=()
     local i
@@ -318,6 +319,8 @@ r_unknown() {
         'core-check failed (a gate that cannot run lists no To Do row)'
         'spec-signer-unknown O-1'
         'listed FRESHLANE'
+        'listed LOCAL?'
+        'listed SERIES '"$KP"'-1?'
         'tier 5 (outside the priority pool)')
     newcase
     local -a ks=() ds=(
@@ -490,7 +493,7 @@ FILES = {'dispatcher': 'scripts/handover/chief-kit/next-dispatchable.sh', 'tick'
 WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable core-check-failed core-unknown
 spec-signer-unknown classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
 needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth cloud-only
-classification-blocked owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
+classification-blocked live-status owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
 lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line
 quota-pause gh-stall pool-timeout pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed

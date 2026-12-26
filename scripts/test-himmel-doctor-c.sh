@@ -3254,7 +3254,7 @@ rm -rf "$c122_t"
 
 c123_t="$(mktemp -d "$SUITE_HOME/c123.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 c123_bin="$c123_t/bin"; mkdir -p "$c123_bin"
-for _c123_tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id; do
+for _c123_tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id cksum dd shasum sha256sum rmdir; do
     _c123_p="$(command -v "$_c123_tool" 2>/dev/null || true)"
     [ -n "$_c123_p" ] && ln -sf "$_c123_p" "$c123_bin/$_c123_tool" 2>/dev/null
 done
@@ -3334,6 +3334,86 @@ if grepq "$out" -F 'WARN C123-harness-sources' && grepq "$out" -F 'rc=2' && grep
 else
     fail "C123 helper rc=2 -> $(printf '%s' "$out" | head -6)"
 fi
+echo "== C123 rules: the working-principles block per harness home =="
+c123_tpl="$REPO_ROOT/docs/setup/user-scope-claude-md-template.md"
+c123_wire() {
+    HOME="$c123_t/home" T3CODE_HOME="$c123_t/t3" PATH="$c123_bin" HIMMEL_PROVENANCE_DIR="$c123_t/home/.himmel" DRY_RUN=0 bash -c '
+        . "$1/scripts/lib/provenance.sh" && . "$1/scripts/lib/user-claude-md.sh" || exit 1
+        shift; tpl="$1"; shift
+        for f in "$@"; do
+            case "$f" in *GEMINI.md) wire_user_gemini_md "$tpl" ;; *) wire_user_claude_md "$tpl" "$HOME/$f" ;; esac || exit 1
+        done' _ "$REPO_ROOT" "$c123_tpl" "$@" >/dev/null 2>&1 || { echo "C123 rules fixture failed" >&2; exit 1; }
+}
+printf '#!/bin/sh\nexit 0\n' > "$c123_t/no-links.sh"
+c123_rules_run() { HIMMEL_DOCTOR_HARNESS_LINKS="$c123_t/no-links.sh" HIMMEL_PROVENANCE_DIR="$c123_t/home/.himmel" c123_run | grep -A1 -E 'C123-harness-sources: rules:'; }
+c123_rules_case() {
+    local name="$1" sev="$2" want="$3" not="$4" got
+    got="$(c123_rules_run)"
+    if grepq "$got" -E "^$sev +C123-harness-sources: rules: .*$want" && { [ -z "$not" ] || ! grepq "$got" -E "$not"; }; then
+        pass "C123 rules: $name"
+    else
+        fail "C123 rules: $name -> $(printf '%s' "$got" | head -6)"
+    fi
+}
+c123_fresh; mkdir -p "$c123_t/home/.claude" "$c123_t/home/.codex"
+c123_rules_case "nobody chose the block -> INFO, no WARN" INFO 'no install record says' '^WARN'
+c123_fresh; mkdir -p "$c123_t/home/.gemini"; c123_wire .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md
+c123_rules_case "every set-up home has it -> OK, no WARN" OK '/\.claude/CLAUDE\.md, ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md' '^(WARN|INFO)'
+printf '# mine\n' > "$c123_t/home/.codex/AGENTS.md"
+c123_rules_case "recorded and gone from one home -> WARN names only that home" WARN 'missing from ~/\.codex/AGENTS\.md$' 'missing from.*(CLAUDE|GEMINI)'
+c123_fix="$(c123_rules_run | sed -n 's/^ *→ \(cd .*\)$/\1/p')"
+( cd "$c123_t" && HOME="$c123_t/home" T3CODE_HOME="$c123_t/t3" PATH="$c123_bin" HIMMEL_PROVENANCE_DIR="$c123_t/home/.himmel" bash -c "$c123_fix" ) >/dev/null 2>&1
+if [ -n "$c123_fix" ] && [ "$(head -n 1 "$c123_t/home/.codex/AGENTS.md")" = '# mine' ] && grepq "$(c123_rules_run)" -E '^OK '; then
+    pass "C123 rules: the named repair puts the block back and keeps the person's text"
+else
+    fail "C123 rules: the named repair -> $(c123_rules_run | head -4)"
+fi
+c123_fresh; c123_wire .claude/CLAUDE.md; mkdir -p "$c123_t/home/.gemini"
+c123_rules_case "chosen, a harness set up later lacks it -> WARN names only that home" WARN 'missing from ~/\.gemini/GEMINI\.md$' 'missing from.*(CLAUDE|AGENTS)'
+rm -rf "$c123_t/home/.gemini"
+c123_rules_case "chosen, a harness that is not set up lacks it -> no WARN" OK 'it is in ~/\.claude/CLAUDE\.md$' '^WARN|codex|gemini'
+mkdir -p "$c123_t/home/.codex"; printf 'Simplicity first, always.\n' > "$c123_t/home/.codex/AGENTS.md"
+c123_rules_case "principles written by hand -> INFO, no WARN, no line of the file" INFO '/\.codex/AGENTS\.md states the principles by hand' '^(WARN|OK)|always'
+rm -f "$c123_t/home/.codex/AGENTS.md"; printf '# mine\n' > "$c123_t/linked.md"; ln -s "$c123_t/linked.md" "$c123_t/home/.codex/AGENTS.md"
+c123_rules_case "a linked file -> INFO, no WARN" INFO '/\.codex/AGENTS\.md is a link' '^(WARN|OK)'
+rm -f "$c123_t/home/.codex/AGENTS.md"; sed 's/^Use judgement.*/Use my judgement./' "$c123_t/home/.claude/CLAUDE.md" > "$c123_t/home/.codex/AGENTS.md"
+c123_rules_case "a block the person changed -> INFO, no WARN" INFO 'the block in ~/\.codex/AGENTS\.md differs' '^WARN|my judgement'
+if [ "$(id -u)" = 0 ]; then
+    pass "C123 rules: unreadable file -> skipped as root (chmod does not block root)"
+else
+    chmod 000 "$c123_t/home/.codex/AGENTS.md"
+    c123_rules_case "an unreadable file -> one INFO, no WARN, no crash" INFO '/\.codex/AGENTS\.md could not be read$' '^(WARN|OK)|Permission|not checked'
+    chmod 600 "$c123_t/home/.codex/AGENTS.md"
+    printf '# mine\n' > "$c123_t/home/.codex/AGENTS.md"; chmod 400 "$c123_t/home/.codex/AGENTS.md"
+    c123_rules_case "a read-only file without the block -> INFO, no OK" INFO '/\.codex/AGENTS\.md is read-only and has no block$' '^(WARN|OK)'
+    chmod 600 "$c123_t/home/.codex/AGENTS.md"
+fi
+printf '# mine\n' > "$c123_t/home/.codex/AGENTS.md"
+printf '{"op":"uninstall-begin"}\n' >> "$c123_t/home/.himmel/provenance.jsonl"
+c123_rules_case "an uninstall takes the choice back -> INFO, no WARN" INFO 'no install record says' '^WARN'
+for c123_old in add4c97c3709ed9f7f8d87b5c7cfd7c98a54c0b2f2259e1c602463d5eeb41619 df2b2294f5f52bdaf322b57e495b338d7e0349d29779824c976498c42d5f5b45; do
+    c123_fresh; c123_wire .claude/CLAUDE.md; mkdir -p "$c123_t/home/.codex"
+    jq -c --arg sha "$c123_old" 'if .op == "insert" then .post.sha = $sha else . end' \
+        "$c123_t/home/.himmel/provenance.jsonl" > "$c123_t/ledger" || { echo "C123 rules fixture failed" >&2; exit 1; }
+    mv "$c123_t/ledger" "$c123_t/home/.himmel/provenance.jsonl"
+    c123_rules_case "a record of the former default text ${c123_old%"${c123_old#????????}"} is no choice -> INFO, no WARN" INFO 'no install record says' '^WARN'
+done
+rm -rf "$c123_t/home/.himmel"
+c123_rules_case "a block without a record is no choice -> INFO, no WARN" INFO 'it is in ~/\.claude/CLAUDE\.md and not in ~/\.codex/AGENTS\.md$' '^WARN'
+mkdir -p "$c123_t/home/.himmel"; printf 'torn\n' > "$c123_t/home/.himmel/provenance.jsonl"
+c123_rules_case "a record that cannot be read -> INFO, no WARN" INFO 'the install record could not be read' '^WARN'
+if [ "$(id -u)" = 0 ]; then
+    pass "C123 rules: closed record folder -> skipped as root (chmod does not block root)"
+else
+    chmod 000 "$c123_t/home/.himmel"
+    c123_rules_case "a record folder that cannot be entered -> unread, never 'no record'" INFO 'the install record could not be read' '^WARN|no install record says'
+    chmod 700 "$c123_t/home/.himmel"
+fi
+mkdir -p "$c123_t/nojq"
+for _c123_p in "$c123_bin"/*; do
+    [ "${_c123_p##*/}" = jq ] || ln -s "$(readlink "$_c123_p")" "$c123_t/nojq/${_c123_p##*/}"
+done
+c123_bin="$c123_t/nojq" c123_rules_case "no jq -> INFO names jq" INFO 'not checked, because jq is missing' '^WARN'
 rm -rf "$c123_t"
 
 c124_t="$(mktemp -d "$SUITE_HOME/c124.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

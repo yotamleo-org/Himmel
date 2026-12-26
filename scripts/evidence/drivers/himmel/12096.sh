@@ -9,6 +9,7 @@ T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 CP="scripts/codex/codex-profiles.sh"
 PI="scripts/t3/provider-instances.sh"
+tree="$PWD"
 
 if [ ! -f "$CP" ] || [ ! -f "$PI" ]; then
     echo "1. $CP is absent at this ref"
@@ -20,13 +21,19 @@ BASE="$T/base"
 PLUG="$T/plug"
 MP="$T/mp"
 MD="$MP/.claude-plugin"
-CX="$BASE/cx"
+CX="$BASE/.codex"
 CL="$BASE/.claude/plugins"
 export HOME="$BASE"
-export CODEX_HOME="$CX"
-export HIMMEL_CODEX_PROFILE_ROOT="$T/pr"
+unset HIMMEL_CODEX_PROFILE_ROOT HIMMEL_AGY_SKILL_CACHE CODEX_HOME
+unset T3_AP_PLUGIN_PROFILES T3_CP_REGISTRY T3_AP_REGISTRY
 export T3CODE_HOME="$T/t3"
-export HIMMEL_AGY_SKILL_CACHE="$T/cache"
+R="$T/repo"
+mkdir -p "$R/scripts/himmelctl" || exit 1
+for d in lib lanes t3 codex guardrails antigravity hooks himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$R/scripts/$d" || exit 1
+done
+cp "$tree/scripts/chokepoints.json" "$R/scripts/chokepoints.json" || exit 1
+git -C "$R" init -q || exit 1
 mkdir -p "$CL" "$MD" "$CX/skills/.system" "$CX/skills/userskill" "$CX/plugins" "$T/t3/userdata"
 mkskill() {
     mkdir -p "$1"
@@ -43,21 +50,17 @@ printf '{"mp":{"installLocation":"%s"}}\n' "$MP" > "$CL/known_marketplaces.json"
 jq -n --arg r "$PLUG" '{version:2,plugins:({a:"a",h:"h"} | to_entries
     | map({key:(.key+"@mp"), value:[{scope:"user",installPath:($r+"/"+.value),version:"1"}]})
     | from_entries)}' > "$CL/installed_plugins.json"
-printf '{"profiles":{"design":{"enable":["a@mp","h@mp"]}}}\n' > "$T/pp.json"
-printf '{"profiles":{"design":{"fromProfiles":["design"],"resolve":"addon"}}}\n' > "$T/agy.json"
+reg() { jq "$2" "$tree/scripts/$1" > "$R/scripts/$1" || exit 1; }
+reg lanes/plugin-profiles.json '.profiles.design.enable = ["a@mp","h@mp"]'
+reg t3/antigravity-profiles.json '.profiles = {design: {fromProfiles: ["design"], resolve: "addon"}}'
 printf 'base config\n' > "$CX/config.toml"
 printf 'fixture, not a credential\n' > "$CX/auth.json"
 printf '# skill\n' > "$CX/skills/userskill/SKILL.md"
-cat > "$T/cp.json" <<'JSON'
+cat > "$R/scripts/codex/codex-profiles.json" <<'JSON'
 {"profiles":{"design":{"fromAgy":"design","dropSkills":["higgsfield-generate"],
   "localSkills":[{"path":"scripts/codex/profile-skills/skills","include":["gpt-prompting"]}],
   "mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}}}
 JSON
-export T3_CP_REGISTRY="$T/cp.json"
-export T3_AP_REGISTRY="$T/agy.json"
-export T3_AP_PLUGIN_PROFILES="$T/pp.json"
-
-H="$T/pr/design"
 SET="$T/t3/userdata/settings.json"
 printf '{"providerInstances":{}}\n' > "$SET"
 export T3_PI_PROFILES="operator"
@@ -66,19 +69,21 @@ inst() { jq -r --arg i codex_design '.providerInstances[$i]'"$1" "$SET"; }
 names() { find "$@" -mindepth 1 -maxdepth 1 "${KIND[@]}" -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -; }
 
 echo "1. bash $CP --check --profile design   (home not built yet)"
-out1="$(bash "$CP" --check --profile design 2>&1)"; rc1=$?
+out1="$(bash "$R/$CP" --check --profile design 2>&1)"; rc1=$?
 echo "   $out1 (exit $rc1)"
 
 echo "2. bash $PI --apply   (home not built yet)"
-bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
+bash "$R/$PI" --apply --settings-file "$SET" >/dev/null 2>&1
 rc2=$?
 early="$(jq -r '.providerInstances | has("codex_design")' "$SET")"
 echo "   exit $rc2, codex_design entry: $early"
 
 echo "3. bash $CP --apply --profile design"
-bash "$CP" --apply --profile design >/dev/null 2>&1
+bash "$R/$CP" --apply --profile design >/dev/null 2>&1
 echo "   exit $?"
-out4="$(bash "$CP" --check --profile design 2>&1)"; rc4=$?
+H="$(find "$BASE" -type d -path '*/codex-profiles/design')"
+[ -n "$H" ] || { echo "EVIDENCE-CLAIM fails: no profile home was built"; exit 1; }
+out4="$(bash "$R/$CP" --check --profile design 2>&1)"; rc4=$?
 echo "4. bash $CP --check --profile design"
 echo "   $out4 (exit $rc4)"
 
@@ -95,7 +100,7 @@ if [ -n "$(find "$H" -maxdepth 0 -perm 700)" ]; then perm=owner-only; else perm=
 echo "   home permissions: $perm"
 
 echo "6. bash $PI --apply   (home built)"
-bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
+bash "$R/$PI" --apply --settings-file "$SET" >/dev/null 2>&1
 home_ok=no
 [ "$(inst .config.homePath)" = "$H" ] && home_ok=yes
 shadow_ok=no

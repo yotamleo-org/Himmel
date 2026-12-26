@@ -15,6 +15,11 @@ when the PR never merged. A reader of the merge rows therefore reads this filter
 Every other line, parseable or not, passes through unchanged and in order. The GitHub read names the row's repo
 (--repo) when the row carries one, else resolves the PR in the current directory's repository; all reads of one
 run share a 45 s budget and ride the read token through gh-read.sh. MERGE_ROWS_GH replaces that reader (the test seam).
+
+A row is dropped in silence only on a run's own `not-merged` row, or on GitHub's own answer: a well-formed `OPEN` or `CLOSED`
+state at any head, or `MERGED` at another head. Every other drop prints a `warn:` line on stderr whose last token is ` key=<KEY>`, once per key and PR: an rc-0 answer that is
+not a known state and a head of 40 lowercase hexadecimal characters (`MERGED null` is not one), an unreadable PR, a spent read budget, and a row whose PR is not a number. The exit code
+and stdout do not change; a reader that cannot tolerate a dropped row (proof-validate.py) reads the warning and its key.
 Usage: merge-rows-effective.py [<status-events.jsonl>]   (stdin when no file)
 """
 import json
@@ -40,15 +45,19 @@ DEADLINE = time.monotonic() + BUDGET_SECS
 GH_READ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gh-read.sh')
 
 
+STATES = ('OPEN', 'CLOSED', 'MERGED')
+HEAD_RE = re.compile(r'[0-9a-f]{40}')
+
+
 def merged_on_github(pr, head, repo, cache):
     if (pr, head, repo) in cache:
         return cache[(pr, head, repo)]
-    ok = False
+    ok, why = False, None
     left = DEADLINE - time.monotonic()
     if left < 2:
-        print('merge-rows-effective: warn: GitHub read budget spent; PR %s is not counted' % pr, file=sys.stderr)
-        cache[(pr, head, repo)] = ok
-        return ok
+        why = 'GitHub read budget spent; PR %s is not counted' % pr
+        cache[(pr, head, repo)] = (ok, why)
+        return ok, why
     try:
         cmd = shlex.split(os.environ.get('MERGE_ROWS_GH') or '') or [GH_READ if os.path.isfile(GH_READ) else 'gh']
         cmd += [
@@ -60,13 +69,17 @@ def merged_on_github(pr, head, repo, cache):
                              env=dict(os.environ, GH_READ_TIMEOUT=str(max(1, int(bound) - 1))))
         if out.returncode == 0:
             parts = out.stdout.split()
-            ok = len(parts) == 2 and parts[0] == 'MERGED' and (not head or parts[1] == head)
+            if len(parts) == 2 and parts[0] in STATES and HEAD_RE.fullmatch(parts[1]):
+                ok = parts[0] == 'MERGED' and (not head or parts[1] == head)
+            else:
+                said = ' '.join(parts)[:80]
+                why = "PR %s answered '%s' on GitHub, not a state and a head; its pre-merge row is not counted" % (pr, said)
         else:
-            print('merge-rows-effective: warn: PR %s unreadable on GitHub; its pre-merge row is not counted' % pr, file=sys.stderr)
+            why = 'PR %s unreadable on GitHub; its pre-merge row is not counted' % pr
     except (OSError, subprocess.SubprocessError):
-        print('merge-rows-effective: warn: PR %s unreadable on GitHub; its pre-merge row is not counted' % pr, file=sys.stderr)
-    cache[(pr, head, repo)] = ok
-    return ok
+        why = 'PR %s unreadable on GitHub; its pre-merge row is not counted' % pr
+    cache[(pr, head, repo)] = (ok, why)
+    return ok, why
 
 
 def main(argv):
@@ -86,6 +99,7 @@ def main(argv):
         except ValueError:
             rows.append(None)
     cache = {}
+    warned = set()
     out = []
     for i, r in enumerate(rows):
         if is_pre_merge(r):
@@ -95,8 +109,17 @@ def main(argv):
                           and ('contract' in x or x.get('result') == 'not-merged')), None)
             if later is not None:
                 keep = later.get('result') != 'not-merged'
+            elif pr.isdigit():
+                keep, why = merged_on_github(pr, head, repo, cache)
+                if why and (key, pr) not in warned:
+                    warned.add((key, pr))
+                    print('merge-rows-effective: warn: %s key=%s' % (why, key), file=sys.stderr)
             else:
-                keep = merged_on_github(pr, head, repo, cache) if pr.isdigit() else False
+                keep = False
+                if (key, pr) not in warned:
+                    warned.add((key, pr))
+                    print("merge-rows-effective: warn: a pre-merge row has PR '%s', not a number; it is not counted key=%s"
+                          % (pr, key), file=sys.stderr)
             if not keep:
                 continue
         out.append(lines[i])

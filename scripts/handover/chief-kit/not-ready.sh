@@ -125,6 +125,7 @@ MARKERS = {
     'residual-depth': ('dispatcher', 'residual-depth ', ("'residual-depth %d (",)),
     'cloud-only': ('dispatcher', 'cloud-only', ("'cloud-only on the priority line'",)),
     'classification-blocked': ('dispatcher', 'classification BLOCKED', ("'classification ' + (", "('BLOCKED: ' + ")),
+    'live-status': ('dispatcher', 'live status ', ("drop(i, 'live status ' + st)",)),
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
     'stackable': ('dispatcher', 'stackable on ', ("'stackable on %s (%d/%d)'",)),
     'unowned': ('dispatcher', 'unowned ', ("d = 'unowned %s (",)),
@@ -267,7 +268,8 @@ KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
             ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
             ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('cloud-only', 'cloud-only'),
-            ('classification-blocked', 'classifier'), ('owed-step', 'owed'), ('stackable', 'stackable'),
+            ('classification-blocked', 'classifier'), ('live-status', 'live-status'),
+            ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))
 
 
@@ -313,7 +315,7 @@ def by_disposition(p, key):
         refusal = ('unsigned-design', "needs the operator's signature (%s)" % text.split()[-1])
     if refusal is None and text.startswith(M('listed')):
         lane = text[len(M('listed')):]
-        listed = lane in (M('lane-local'), M('lane-local') + '?', M('lane-cloud'), M('lane-resume')) \
+        listed = lane in (M('lane-local'), M('lane-cloud'), M('lane-resume')) \
             or re.match(re.escape(M('lane-series')) + KEY + '$', lane) is not None \
             or (lane == M('lane-design') and key in p.design)
     if refusal is None and not listed:

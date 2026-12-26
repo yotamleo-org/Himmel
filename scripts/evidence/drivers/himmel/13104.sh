@@ -2,6 +2,7 @@
 # evidence: A T3 settings file written by provider-instances.sh marks its Claude and Codex worker instances, so with exactly their environment the worker check of the merge gates, the GO writer, the write fence and the station load guard refuse; with the environment of a chief or an auditor instance they do not.
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::if any(.[]; type == "object" and .name == "HIMMEL_CONSOLE_LEG") then
+# shellcheck disable=SC2016
 set -uo pipefail
 # not-shown: A real T3 thread (https://github.com/pingdotgg/t3code is not run).
 
@@ -11,21 +12,26 @@ base="$(mktemp -d "$HOME/ev13104.XXXXXX")" || setup_error tmpdir # prim-ok: the 
 trap 'rm -rf -- "$base"' EXIT
 mkdir -p "$base/root" "$base/go" "$base/bin" || setup_error dirs
 [ -e .git ] || { git init -q && git add -A && git -c user.name=evidence -c user.email=evidence@invalid commit -qm tree; } || setup_error "a throwaway repo"
-cat > "$base/stub.sh" <<'STUB'
-#!/bin/sh
-case "$1" in --purposes) echo "{}" ;; --list) ;; *) exit 2 ;; esac
-STUB
-cat > "$base/resolver.sh" <<'RES'
-#!/bin/sh
-echo "/stable/h1/$1.json"
-RES
+tree="$PWD"
+r="$base/repo"
+mkdir -p "$r/scripts/himmelctl" || setup_error "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$r/scripts/$d" || setup_error "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$r/scripts/chokepoints.json" || setup_error "fixture checkout: chokepoints.json"
+printf '#!/bin/sh\necho "/stable/h1/$1.json"\n' > "$r/scripts/lanes/profile-settings.sh"
+for f in t3/antigravity-profiles.sh codex/codex-profiles.sh; do
+    printf '#!/bin/sh\ncase "$1" in --purposes) echo "{}" ;; --list) ;; *) exit 2 ;; esac\n' > "$r/scripts/$f"
+done
+chmod +x "$r/scripts/lanes/profile-settings.sh" || setup_error stubs
+git -C "$r" init -q || setup_error "fixture checkout: git init"
 printf '#!/bin/sh\nexit 1\n' > "$base/bin/gh"
-chmod +x "$base/stub.sh" "$base/resolver.sh" "$base/bin/gh"
+chmod +x "$base/bin/gh"
 printf '{"providerInstances":{"codex_worker-impl":{"driver":"codex","enabled":true}}}\n' > "$base/settings.json"
 profiles=worker-impl,chief
 profiles="$profiles,auditor"
-env HIMMEL_TMP_ROOT="$base/root" T3_PI_RESOLVER="$base/resolver.sh" T3_PI_PROFILES="$profiles" T3_PI_AGY_PROFILES="$base/stub.sh" \
-    T3_PI_CODEX_PROFILES="$base/stub.sh" bash scripts/t3/provider-instances.sh --apply --settings-file "$base/settings.json" >"$base/gen.log" 2>&1 \
+env -i PATH="$PATH" HOME="$HOME" HIMMEL_TMP_ROOT="$base/root" T3_PI_PROFILES="$profiles" \
+    bash "$r/scripts/t3/provider-instances.sh" --apply --settings-file "$base/settings.json" >"$base/gen.log" 2>&1 \
     || setup_error "the generator: $(tail -n 2 "$base/gen.log")"
 
 for id in claudeAgent_worker-impl codex_worker-impl claudeAgent_chief claudeAgent_auditor; do

@@ -139,6 +139,8 @@ def live_remainder(key):
     scripts/lib/gh-read.sh when that file beside the kit is an executable file, else plain `gh`. The helper reads on the read token and retries a
     refused read on the main token; next-dispatchable.sh exports GH_READ_NO_MAIN_FALLBACK=1 for its own reads through the helper, which stops that
     retry on a rate limit, and this function does not set it. A helper that is present and fails leaves the body unreadable; there is no retry on plain `gh`.
+    A `warn:` line of the log helper makes the read unreadable when its final ` key=<KEY>` token names this key (any case) or when it has no
+    such token; a warning that names another ticket's key does not count.
     The grammar and the newest-PR-wins rule are pr_remainder.py's own, and so is the path pattern a unit naming a file
     is code by (holds.py's FILE_RE, the copy of the dispatcher's own). The whole read has one budget (PROOF_REMAINDER_BUDGET_SECS,
     default 90 s), under the 100 s the Jira CLI waits for the validator; what it cannot finish is unreadable, never nothing.
@@ -162,7 +164,13 @@ def live_remainder(key):
                              timeout=max(1, min(120, deadline - time.monotonic())))
         if eff.returncode:
             raise OSError(eff.stderr.strip() or 'merge-rows-effective failed')
-        warned = [line.strip() for line in eff.stderr.splitlines() if 'warn:' in line]
+        warned = []
+        for line in eff.stderr.splitlines():
+            if 'warn:' not in line:
+                continue
+            named = re.search(r' key=(\S+)$', line.strip())
+            if named is None or named.group(1).upper() == key.upper():
+                warned.append(line.strip())
         if warned:
             raise OSError('the log helper warned: ' + '; '.join(warned))
         for line in eff.stdout.splitlines():

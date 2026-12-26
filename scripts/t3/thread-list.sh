@@ -552,7 +552,7 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" --argj
            pids: [$owned[] | select(.thread == $t.threadId) | .pid],
            latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
           + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)
-          + (if $census == 1 then {parentThreadId: ($t.parentThreadId // null), relationshipToParent: ($t.relationshipToParent // null),
+          + (if $census == 1 then {status: ($t.status // null), parentThreadId: ($t.parentThreadId // null), relationshipToParent: ($t.relationshipToParent // null),
                pendingBackgroundTasks: ($t.pendingBackgroundTasks // [])} else {} end)],
      owned: $owned}')" || die 2 "could not build the thread list"
 OUT="$(redact_high "$OUT")"

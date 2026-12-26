@@ -248,6 +248,28 @@ function heartbeat(r: string, name = NAME, state = "waiting", age = 0) {
   return f;
 }
 
+const WAITER = join(import.meta.dir, "..", "handover", "chief-kit", "chief-wait.sh");
+function waiterLine(dir: string, state: string, predHangs: number): string {
+  const file = join(dir, "waiter.line");
+  const script = `eval "$(sed -n '/^heartbeat() {/,/^}/p' "$1")"; hb_file=$2 cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$3; heartbeat "$4"`;
+  const run = Bun.spawnSync([BASH_BIN, "-c", script, "_", WAITER, file, String(predHangs), state]);
+  if (run.exitCode !== 0) throw new Error(`the waiter's writer failed: ${run.stderr}`);
+  return readFileSync(file, "utf8");
+}
+
+test("a chief whose line counts a hung predecessor still gets the message, the newer of two included", async () => {
+  const newer = "HIMMEL-nextleg-2026-09-22V-chief";
+  for (const chiefs of [[newer], [NAME, newer]]) {
+    const r = root();
+    for (const name of chiefs) {
+      writeFileSync(heartbeat(r, name) + ".wait", waiterLine(r, "waiting", name === newer ? 1 : 0));
+    }
+    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    expect(readFileSync(join(r, "consoles", `${newer}.md`), "utf8")).toContain("stop the release");
+    if (chiefs.length > 1) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
+  }
+});
+
 test("a chief reply to a scope change with no Cost: and Split: lines is flagged by the pushback check", async () => {
   const flagged = async (ask: string, answer: string) => {
     const r = root(); heartbeat(r);
