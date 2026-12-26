@@ -708,6 +708,7 @@ DRIFT_CONVERGE_IDS="pre-commit-hooks qmd-index"
 DRIFT_LINES=""
 
 _drift_ctl() {
+    local -x HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
     if [ -n "${HIMMEL_DRIFT_CTL:-}" ]; then "$HIMMEL_DRIFT_CTL" "$@"
     else node "$ROOT/scripts/himmelctl/bin.js" "$@"; fi
 }
@@ -3852,8 +3853,11 @@ if [ -n "$upd_skip_given" ]; then
             exit 2 ;;
     esac
     IFS=', ' read -r -a upd_names <<< "${upd_skip_given//$'\n'/ }"
+    upd_skip_named=""
     for upd_a in ${upd_names[@]+"${upd_names[@]}"}; do
         [ -n "$upd_a" ] || continue
+        upd_skip_named=1
+        [ "$upd_a" != hermes ] || continue
         case " $UPD_ITEMS " in
             *" $upd_a "*) case " $UPD_SKIP " in *" $upd_a "*) ;; *) UPD_SKIP="${UPD_SKIP:+$UPD_SKIP }$upd_a" ;; esac ;;
             *)
@@ -3861,7 +3865,7 @@ if [ -n "$upd_skip_given" ]; then
                 exit 2 ;;
         esac
     done
-    if [ -n "$upd_skip_next" ] || [ -z "$UPD_SKIP" ]; then
+    if [ -n "$upd_skip_next" ] || [ -z "$upd_skip_named" ]; then
         echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS" >&2
         exit 2
     fi
@@ -4232,7 +4236,10 @@ gap_audit_offer_safe() {
     [ -f "$lib" ] || return 0
     # shellcheck source=scripts/lib/gap-audit.sh
     # shellcheck disable=SC1091
-    ( . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer ) 2>/dev/null || true
+    (
+        export HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
+        . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer
+    ) 2>/dev/null || true
 }
 
 if [ "$chain_rc" -ne 0 ]; then

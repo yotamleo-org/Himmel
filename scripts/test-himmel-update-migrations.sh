@@ -482,6 +482,44 @@ assert_left_out() {
 assert_not_started() {
     if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started, $2 exists"; fi
 }
+assert_hermes_silent() {
+    assert_eq "$1: no mention of hermes" '' "$(grep -iF hermes <<< "$out")"
+}
+
+for names in hermes,env_migration env_migration,hermes; do
+    run_update --skip "$names"
+    assert_eq "skip $names: full update succeeds" 0 "$rc"
+    assert_contains "skip $names: the marketplace step runs" 'claude plugin marketplace update himmel' "$out"
+    assert_not_started "skip $names: no env migration" "$ENVLOG"
+    assert_left_out env_migration
+    assert_hermes_silent "skip $names"
+done
+
+for mode in '' --check --dry-run; do
+    run_update ${mode:+"$mode"} --skip hermes
+    assert_eq "${mode:-update} --skip hermes succeeds" 0 "$rc"
+    if [ -s "$ENVLOG" ]; then
+        assert_pass "${mode:-update} --skip hermes: the env migration ran"
+    else
+        assert_fail "${mode:-update} --skip hermes: the env migration did not run"
+    fi
+    assert_hermes_silent "${mode:-update} --skip hermes"
+done
+
+run_update --skip hermes,nosuch
+assert_eq 'skip hermes,nosuch: an unknown name is a usage error' 2 "$rc"
+assert_contains 'skip hermes,nosuch: lists the known names' 'unknown item .*One of: .*env_migration' "$out"
+assert_not_started 'skip hermes,nosuch: no env migration' "$ENVLOG"
+assert_eq 'skip hermes,nosuch: no step started' '' "$(grep '^==>' <<< "$out")"
+assert_eq 'skip hermes,nosuch: hermes is absent from the known names' '' "$(grep -i 'One of: .*hermes' <<< "$out")"
+
+run_update --skip
+assert_eq 'skip: a missing name is a usage error' 2 "$rc"
+run_update --skip ""
+assert_eq 'skip: an empty name is a usage error' 2 "$rc"
+run_update --skip hermes --skip
+assert_eq 'skip: the second option still needs a name' 2 "$rc"
+
 run_update --skip luna_template,nosuch
 assert_eq 'skip: an unknown name is a usage error' 2 "$rc"
 assert_contains 'skip: an unknown name lists the known names' "unknown item 'nosuch'.*env_migration" "$out"
@@ -520,13 +558,27 @@ run_update
 assert_eq 'no skip: update succeeds' 0 "$rc"
 if [ -s "$ENVLOG" ]; then assert_pass 'no skip: the env migration ran'; else assert_fail 'no skip: the env migration did not run'; fi
 
+export HERMES_HOME="$TMP/hermes stand-in" HERMES_PY=''
+HLOG="$TMP/hermes-program.log"
+launcher="$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
+mkdir -p "${launcher%/*}" || exit 1
+cat > "$launcher" <<EOF || exit 1
+#!/bin/sh
+echo "\$STAND_CALL \$*" >> "$HLOG"
+exit 1
+EOF
+chmod +x "$launcher" || exit 1
+
 CTL="$TMP/stubs/himmelctl"
 REPAIRED="$TMP/drift-repaired"
 cat > "$CTL" <<EOF
 #!/usr/bin/env bash
+export STAND_CALL="\$1"
+. "$SOURCE_ROOT/scripts/lib/resolve-hermes-py.sh" || exit 1
+resolve_hermes_py >/dev/null || [ "\$?" = 1 ] || exit 1
 case "\$1" in
     status)
-        if [ -e "$REPAIRED" ]; then echo '{"items":[]}'; else
+        if [ -e "$REPAIRED" ]; then echo '{"items":[{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'; else
             echo '{"items":[{"id":"pre-commit-hooks","severity":"red","desired":true,"actual":"absent","detail":"x"}]}'
         fi ;;
     ensure) : > "$REPAIRED" ;;
@@ -534,6 +586,13 @@ esac
 EOF
 chmod +x "$CTL"
 export HIMMEL_DRIFT_CTL="$CTL"
+
+: > "$HLOG" || exit 1
+run_update --only drift
+assert_eq 'drift: the repair succeeds' 0 "$rc"
+assert_contains 'drift: the recheck confirms the repair' 'converged pre-commit-hooks' "$out"
+assert_eq 'drift: neither status nor ensure starts hermes' '' "$(cat "$HLOG")"
+assert_hermes_silent drift
 
 rm -f "$REPAIRED"
 run_update --skip drift-check
@@ -566,6 +625,23 @@ run_update --check
 assert_contains 'no skip: the preview shows the env migration' '==> .env migration' "$out"
 assert_contains 'no skip: the preview shows installer drift' '==> installer drift' "$out"
 unset HIMMEL_DRIFT_CTL
+
+cp "$SOURCE_ROOT/scripts/lib/gap-audit.sh" "$ROOT/scripts/lib/" || exit 1
+DOCTOR="$TMP/stubs/doctor"
+cat > "$DOCTOR" <<EOF || exit 1
+#!/usr/bin/env bash
+export STAND_CALL=doctor
+. "$SOURCE_ROOT/scripts/lib/resolve-hermes-py.sh" || exit 1
+resolve_hermes_py >/dev/null || [ "\$?" = 1 ] || exit 1
+echo '{"id":"fixture","sev":"WARN","msg":"probe completed","remedy":""}'
+EOF
+chmod +x "$DOCTOR" || exit 1
+: > "$HLOG" || exit 1
+GAP_AUDIT_DOCTOR_CMD="$DOCTOR" run_update --skip drift
+assert_eq 'gap audit: the update succeeds' 0 "$rc"
+assert_contains 'gap audit: the doctor ran' 'doctor fixture: probe completed' "$out"
+assert_eq 'gap audit: the doctor starts no hermes program' '' "$(cat "$HLOG")"
+assert_hermes_silent 'gap audit'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
