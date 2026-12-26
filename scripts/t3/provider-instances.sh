@@ -29,10 +29,10 @@
 # CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
 # entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp. <settings file>.tmproot keeps every root used, so a moved root or a restored backup carries those entries along.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
-# Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
-# T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
+# Env seams: T3_PI_PROFILES (comma list). "operator" alone may resolve to no settings; it
 # gets an instance carrying only the resolver's default Artifact deny, as does the built-in
-# "claudeAgent" instance).
+# "claudeAgent" instance. Scripts, registries and the settings folder are the primary
+# checkout's only (docs/internals/t3-provider-instances.md).
 # Relay copies: .t3.relay_instances in $HOME/.himmel/config.json (absent or [] = none) adds
 # "<id>_relay" beside each listed instance; T3_PI_BUILTIN_RELAY=1 also lets the built-in
 # "codex" (no entry) get a driver-only copy.
@@ -40,10 +40,11 @@
 # antigravity-profiles.sh --list names, only when `T3CODE_HOME=<settings file's T3 home> ... --check
 # --profile <p>` exits 0 with "OK antigravity_<p>". rc 1 with "NOT OK antigravity_<p>..." adds nothing;
 # any other outcome, or a failed --list, writes nothing and exits 2. Existing antigravity entries
-# are never edited, and no "_relay" copy is made of any antigravity_* id. Seam: T3_PI_AGY_PROFILES (the script).
-# Its test seams are registered in scripts/chokepoints.json (docs/internals/t3-provider-instances.md).
+# are never edited, and no "_relay" copy is made of any antigravity_* id.
+# Its seams are registered in scripts/chokepoints.json (docs/internals/t3-provider-instances.md).
 # Platform: POSIX bash 3.2+, jq, node (default resolver).
 set -u
+unset CDPATH
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -53,8 +54,6 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
 fi
 chokepoint_seam_guard scripts/t3/provider-instances.sh || exit 96
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-RESOLVER="${T3_PI_RESOLVER:-$HERE/../lanes/profile-settings.sh}"
-EMPTY_OK=",${T3_PI_EMPTY_OK:-operator},"
 MODE=dry-run
 FILE=""
 ONLY=""
@@ -82,7 +81,92 @@ done
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
 case "$MAX_BAK" in ''|*[!0-9]*|0|0[0-9]*|[0-9][0-9][0-9][0-9][0-9]*) die 2 "T3_PI_MAX_BACKUPS must be a positive integer (got '$MAX_BAK')" ;; esac
+
+listed_worktree() {
+    local ptr admin line n=0
+    [ -f "$1/.git" ] && [ ! -L "$1/.git" ] || return 1
+    IFS= read -r ptr < "$1/.git" || [ -n "$ptr" ] || return 1
+    case "$ptr" in "gitdir: "*) ptr="${ptr#gitdir: }" ;; *) return 1 ;; esac
+    ptr="$(cd "$1" && cd -P "$ptr" 2>/dev/null && pwd -P)" || return 1
+    admin="$(cd -P "$2/.git/worktrees" 2>/dev/null && pwd -P)" || return 1
+    case "$ptr" in "$admin"/*) ;; *) return 1 ;; esac
+    while IFS= read -r line; do
+        case "$line" in
+            "worktree "*) n=$((n + 1)); [ "$n" -gt 1 ] && [ "${line#worktree }" -ef "$1" ] && return 0 ;;
+        esac
+    done <<EOF
+$("$(_csg_bin env)" -i "$(_csg_bin git)" -C "$2" worktree list --porcelain 2>/dev/null)
+EOF
+    return 1
+}
+TREE="$(cd -P "$HERE/../.." && pwd -P)" || die 2 "cannot resolve this copy's tree"
+if [ ! -e "$TREE/.git" ] && [ ! -L "$TREE/.git" ]; then
+    P="$TREE"
+else
+    P="$(_csg_primary_of "$HERE")"
+    { [ -n "$P" ] && P="$(cd -P "$P" 2>/dev/null && pwd -P)"; } || die 2 "cannot find the primary checkout; nothing written"
+    [ "$TREE" -ef "$P" ] || listed_worktree "$TREE" "$P" || die 2 "this checkout is not a worktree of the primary checkout; nothing written"
+fi
+
+[ -n "${HOME:-}" ] || die 2 "HOME is not set; nothing written"
+[ ! -e "$HOME/.jq" ] && [ ! -L "$HOME/.jq" ] || die 2 "\$HOME/.jq exists; jq loads it as program code into every filter, so this writer does not run beside it: $HOME/.jq"
+
+CODEX_PROFILE_ROOT="$HOME/.himmel/codex-profiles"
+CALLER_CODEX_HOME="${CODEX_HOME:-}"
+codex_thread_home() {
+    local h r
+    r="$(cd "$1" 2>/dev/null && pwd -P)"
+    for h in "$CALLER_CODEX_HOME" "$(cd "${CALLER_CODEX_HOME:-/nonexistent}" 2>/dev/null && pwd -P)"; do
+        case "$h/" in "$1"/*|"${r:-$1}"/*|*/userdata/providers/codex/codex_*) return 0 ;; esac
+    done
+    return 1
+}
+
+REFUSED=0
+refuse() {
+    echo "provider-instances: REFUSED - $1 is set, but this writer takes it only from the primary checkout ($2); unset it and re-run. Nothing written." >&2
+    REFUSED=1
+}
+pin() {
+    local v="${!1:-}"
+    [ -z "$v" ] || [ "$v" = "$2" ] || refuse "$1" "$3"
+}
+[ -z "${HIMMEL_REPO:-}" ] || [ "$HIMMEL_REPO" -ef "$P" ] || refuse HIMMEL_REPO "the primary checkout itself"
+pin T3_PI_RESOLVER "$P/scripts/lanes/profile-settings.sh" "its scripts/lanes/profile-settings.sh"
+pin T3_PI_AGY_PROFILES "$P/scripts/t3/antigravity-profiles.sh" "its scripts/t3/antigravity-profiles.sh"
+pin T3_PI_CODEX_PROFILES "$P/scripts/codex/codex-profiles.sh" "its scripts/codex/codex-profiles.sh"
+pin T3_PI_EMPTY_OK operator "only operator may resolve to no settings"
+pin PLUGIN_PROFILES_REGISTRY "$P/scripts/lanes/plugin-profiles.json" "its scripts/lanes/plugin-profiles.json"
+pin PLUGIN_PROFILES_ADAPTERS "$P/scripts/guardrails/himmel-adapters.json" "its scripts/guardrails/himmel-adapters.json"
+pin HIMMEL_PROFILE_REPO "$P" "the primary checkout itself"
+pin HIMMEL_PROFILE_SETTINGS_DIR "$HOME/.himmel/launch-profiles" "its default, .himmel/launch-profiles under HOME"
+pin T3_AP_REGISTRY "$P/scripts/t3/antigravity-profiles.json" "its scripts/t3/antigravity-profiles.json"
+pin T3_AP_PLUGIN_PROFILES "$P/scripts/lanes/plugin-profiles.json" "its scripts/lanes/plugin-profiles.json"
+pin T3_AP_ADAPTER "$P/scripts/hooks/antigravity-hook-adapter.sh" "its scripts/hooks/antigravity-hook-adapter.sh"
+pin T3_AP_BACKSTOP "$P/scripts/antigravity/install-antigravity-backstop.sh" "its scripts/antigravity/install-antigravity-backstop.sh"
+pin HIMMEL_AGY_SKILL_CACHE "$HOME/.himmel/cache/agy-skills" "its default, .himmel/cache/agy-skills under HOME"
+pin T3_CP_REGISTRY "$P/scripts/codex/codex-profiles.json" "its scripts/codex/codex-profiles.json"
+pin T3_CP_AGY_PROFILES "$P/scripts/t3/antigravity-profiles.sh" "its scripts/t3/antigravity-profiles.sh"
+pin HIMMEL_CODEX_PROFILE_ROOT "$CODEX_PROFILE_ROOT" "its default, .himmel/codex-profiles under HOME"
+pin HIMMEL_CONFIG_DIR "$HOME/.himmel" "its default, .himmel under HOME"
+pin HIMMEL_FLAGS_TSV "$P/scripts/lib/flags.tsv" "its scripts/lib/flags.tsv"
+pin HIMMELCTL_CACHE_DIR "$HOME/.claude/himmel" "its default, .claude/himmel under HOME"
+pin HIMMEL_PROFILE "" "the profile that himmel.conf.local names"
+pin HIMMEL_PROFILE_GC_DAYS "" "the collector's own default"
+pin HIMMEL_PROFILE_GC_REF_FILES "" "the collector's own default"
+[ -z "$CALLER_CODEX_HOME" ] || [ "$CALLER_CODEX_HOME" = "$HOME/.codex" ] || codex_thread_home "$CODEX_PROFILE_ROOT" \
+    || refuse CODEX_HOME "its default, .codex under HOME, or a Codex thread's own home, which it never hands on"
+[ "$REFUSED" = 0 ] || exit 2
+
+unset CODEX_HOME HIMMEL_PROFILE_GC_REF_FILES
+for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 HIMMEL_REPO="$P"
+HERE="$P/scripts/t3"
+RESOLVER="$P/scripts/lanes/profile-settings.sh"
+EMPTY_OK=",operator,"
+
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
+jq() { HOME=/nonexistent command jq "$@"; }
 jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$FILE" >/dev/null 2>&1 \
     || die 2 "settings file is not a JSON object with an object providerInstances (left untouched): $FILE"
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
@@ -130,7 +214,7 @@ purposes() {
 }
 CLAUDE_PURPOSES="$(purposes plugin-profiles.mjs node "$HERE/../lanes/plugin-profiles.mjs" --purposes)" || exit 2
 
-AGY_SCRIPT="${T3_PI_AGY_PROFILES:-$HERE/antigravity-profiles.sh}"
+AGY_SCRIPT="$P/scripts/t3/antigravity-profiles.sh"
 AGY_ADD='{}'
 if ! AGY_LIST="$(bash "$AGY_SCRIPT" --list 2>"$WORK/agy.err")"; then
     cat "$WORK/agy.err" >&2
@@ -175,17 +259,9 @@ for p in $AGY_LIST; do
 done
 AGY_PURPOSES='{}'
 [ -z "$AGY_LIST" ] || AGY_PURPOSES="$(purposes "$AGY_SCRIPT" bash "$AGY_SCRIPT" --purposes)" || exit 2
-CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
+CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
-codex_thread_home() {
-    local h r
-    r="$(cd "$1" 2>/dev/null && pwd -P)"
-    for h in "${CODEX_HOME:-}" "$(cd "${CODEX_HOME:-/nonexistent}" 2>/dev/null && pwd -P)"; do
-        case "$h/" in "$1"/*|"${r:-$1}"/*|*/userdata/providers/codex/codex_*) return 0 ;; esac
-    done
-    return 1
-}
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -318,7 +394,7 @@ console.log(JSON.stringify({ permissions: resolveProfile({ profiles: { x: {} } }
 case "$DENY_JSON" in '{"permissions":{"deny":['*) ;; *) die 2 "the resolver default carries no deny list: $DENY_JSON" ;; esac
 if command -v sha256sum >/dev/null 2>&1; then DENY_HASH="$(printf '%s\n' "$DENY_JSON" | sha256sum | cut -c1-12)"
 else DENY_HASH="$(printf '%s\n' "$DENY_JSON" | shasum -a 256 | cut -c1-12)"; fi
-DENY_DIR="${HIMMEL_PROFILE_SETTINGS_DIR:-$HOME/.himmel/launch-profiles}/$DENY_HASH"
+DENY_DIR="$HOME/.himmel/launch-profiles/$DENY_HASH"
 DENY_FILE="$DENY_DIR/artifact-deny.json"
 case "$DENY_FILE" in *[[:space:]]*) die 2 "default deny settings path has whitespace; launchArgs would split it: $DENY_FILE" ;; esac
 mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
@@ -513,9 +589,9 @@ AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
 ac_switch() (
     claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
     case "$claude" in /*) ;; *) claude="$PWD/$claude" ;; esac
+    cd "$HERE/../.." || return 2
     if [ -z "${HANDOVER_DIR:-}" ]; then
         unset HANDOVER_DIR
-        cd "$HERE/../.." || return 2
         # shellcheck source=scripts/lib/load-dotenv.sh
         . "$HERE/../lib/load-dotenv.sh" || return 2
         load_dotenv HANDOVER_DIR 2>/dev/null || return 2
