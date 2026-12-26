@@ -12,18 +12,28 @@ tree="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-13502.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 hold=""
 trap '[ -z "$hold" ] || { kill "$hold"; wait "$hold"; } 2>/dev/null; rm -rf "$w"' EXIT
-export HOME="$w/home" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disk"
-unset HIMMEL_PROFILE
-export HIMMEL_CONFIG_DIR="$w/config" HANDOVER_DIR="$w/off"
+export HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk"
+unset HIMMEL_PROFILE HIMMELCTL_CACHE_DIR HIMMEL_CONFIG_DIR CLAUDE_CONFIG_DIR CODEX_HOME
+export HANDOVER_DIR="$w/src/handovers"
 u="$w/t3/userdata"
-mkdir -p "$HOME" "$HIMMEL_CONFIG_DIR" "$HIMMELCTL_CACHE_DIR" "$u" "$w/off" "$w/repo/handovers" || fail "fixture folders"
-printf "HANDOVER_DIR=%s\n" "$w/off" > "$w/config/himmel.conf"
-touch "$w/off/.context-defaults-off"
+cache="$HOME/.claude/himmel"
+mkdir -p "$cache" "$u" "$HANDOVER_DIR" "$w/repo/handovers" || fail "fixture folders"
+printf '{"handover":{"mode":"inline"}}\n' > "$cache/install-profile.json"
+(cd "$HANDOVER_DIR" && touch .context-defaults-off) || fail "fixture switch"
 git init -q "$w/repo" || fail "fixture repository"
-printf '#!/bin/sh\n[ "${2:-}" = --mcp-config ] || echo "/stable/h1/$1.json"\n' > "$w/resolver.sh"
-printf '#!/bin/sh\n[ "$1" = --purposes ] && echo "{}"\nexit 0\n' > "$w/none.sh"
-chmod +x "$w/resolver.sh" "$w/none.sh"
-export T3_PI_RESOLVER="$w/resolver.sh" T3_PI_PROFILES=chief,worker T3_PI_AGY_PROFILES="$w/none.sh" T3_PI_CODEX_PROFILES="$w/none.sh"
+src="$w/src"
+mkdir -p "$src/scripts/himmelctl" || fail "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$src/scripts/$d" || fail "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$src/scripts/chokepoints.json" || fail "fixture checkout: chokepoints.json"
+printf '#!/bin/sh\n[ "${2:-}" = --mcp-config ] || echo "/stable/h1/$1.json"\n' > "$src/scripts/lanes/profile-settings.sh"
+for f in t3/antigravity-profiles.sh codex/codex-profiles.sh; do
+    printf '#!/bin/sh\n[ "$1" = --purposes ] && echo "{}"\nexit 0\n' > "$src/scripts/$f"
+done
+chmod +x "$src/scripts/lanes/profile-settings.sh" || fail "fixture resolver"
+git -C "$src" init -q || fail "fixture checkout: git init"
+export T3_PI_PROFILES=chief,worker
 
 printf '%s\n' '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_chief":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/chief.json"}},"claudeAgent_worker":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/worker.json"}}}}' > "$w/seed.json"
 all="claudeAgent, claudeAgent_chief, claudeAgent_worker"
@@ -80,9 +90,9 @@ turn() {
 mutant() {
     local file="$1" from="$2" to="$3" m="$w/mutant" f
     rm -rf "$m"; mkdir -p "$m/scripts/t3"
-    for f in "$tree"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$m/scripts/"; done
-    for f in "$tree"/scripts/t3/*; do [ "${f##*/}" = "$file" ] || ln -s "$f" "$m/scripts/t3/"; done
-    python3 -I - "$tree/scripts/t3/$file" "$m/scripts/t3/$file" "$from" "$to" <<'PY' || fail "the mutant line is not in $file once: $from"
+    for f in "$src"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$m/scripts/"; done
+    for f in "$src"/scripts/t3/*; do [ "${f##*/}" = "$file" ] || ln -s "$f" "$m/scripts/t3/"; done
+    python3 -I - "$src/scripts/t3/$file" "$m/scripts/t3/$file" "$from" "$to" <<'PY' || fail "the mutant line is not in $file once: $from"
 import sys
 text = open(sys.argv[1]).read()
 if text.count(sys.argv[3]) != 1:
@@ -94,33 +104,33 @@ PY
 echo "1. T3 runs (a stand-in holds its owner lock)"
 t3_up
 for state in working background; do
-    turn "$tree" "$state"
+    turn "$src" "$state"
     echo "   a session on claudeAgent_chief, state $state: exit $rc, written $got"
     [ "$rc:$got" = "5:claudeAgent, claudeAgent_worker +backup +folders" ] || fail "not exactly the two idle profiles were written while the session state was $state"
     grep -q '2 profiles are written: claudeAgent, claudeAgent_worker. 1 waits, because its sessions work: claudeAgent_chief (1)\. .* close those sessions: bash .*--close-working-sessions --only claudeAgent_chief ' <<<"$out" || fail "the two groups or the command are missing for $state"
 done
 for state in nameless unreadable; do
-    turn "$tree" "$state"
+    turn "$src" "$state"
     echo "   session state $state: exit $rc, settings $got"
     [ "$rc:$got" = 5:unchanged ] || fail "the settings changed while the session state was $state"
     grep -q '3 .*wait, because .* close those sessions: bash .*--close-working-sessions' <<<"$out" || fail "the reason or the command is missing for $state"
 done
-turn "$tree" idle
+turn "$src" idle
 echo "   no session works: exit $rc, written $got"
 [ "$rc:$got" = "0:$all +backup +folders" ] || fail "an idle T3 was not updated"
-turn "$tree" working --close-working-sessions
+turn "$src" working --close-working-sessions
 echo "   a session works, applied on purpose: exit $rc, written $got"
 [ "$rc:$got" = "0:$all +backup +folders" ] || fail "the option did not apply the change"
 
 echo "2. T3 was killed, its old row still says running"
 t3_down
-turn "$tree" working
+turn "$src" working
 echo "   exit $rc, written $got"
 [ "$rc:$got" = "0:$all +backup +folders" ] || fail "a stopped T3 blocks the update"
 
-echo "3. runs with and without HANDOVER_DIR in turns, the configured folder holds the switch"
+echo "3. runs with and without HANDOVER_DIR in turns, the recorded folder holds the switch"
 flips=0
-lim() { ( cd "$w/repo" && env "$@" bash "$tree/scripts/t3/provider-instances.sh" --apply --settings-file "$w/lim.json" >/dev/null 2>&1 ) || { echo "exit $?"; return; }; cksum < "$w/lim.json"; }
+lim() { ( cd "$w/repo" && env "$@" bash "$src/scripts/t3/provider-instances.sh" --apply --settings-file "$w/lim.json" >/dev/null 2>&1 ) || { echo "exit $?"; return; }; cksum < "$w/lim.json"; }
 printf '{"providerInstances":{}}\n' > "$w/lim.json"
 first="$(lim)"
 case "$first" in exit*) fail "a run with HANDOVER_DIR ends with $first" ;; esac
