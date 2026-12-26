@@ -24,7 +24,7 @@ ticket() {
 ticket ACME-2001 scripts/hooks/ev-hook.sh
 ticket ACME-2002 scripts/lib/ev-done.sh
 ticket ACME-2003 scripts/lib/ev-unread.sh
-ticket ACME-2004 scripts/lib/ev-next.sh
+ticket ACME-2004 'scripts/lib/ev-next.sh'
 
 NODE="$(command -v node)"
 cat > "$W/bin/node" <<EOF
