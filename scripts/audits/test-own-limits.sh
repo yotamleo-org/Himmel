@@ -71,8 +71,11 @@ jq -e '.complete and .count == 0 and (.locations | length) == 9' "$tmp/out"
 printf '%s\n' '[["our sample plan","876543"],["otter account"]]' >"$rules"
 run_scan 0
 mv "$rules" "$rules.away"
-run_scan 0
+run_scan 2
+jq -e '.complete == false and (.unread[0] | contains("missing or invalid"))' "$tmp/out"
 jq -e '.reported | length == 9 and (tostring | contains("manual") | not)' "$tmp/out"
+jq '{report: .}' "$tmp/out" >"$previous"
+run_scan 2
 mv "$rules.away" "$rules"
 printf '%s\n' '[["otter account"],["our sample plan","876543"]]' >"$rules"
 run_scan 0

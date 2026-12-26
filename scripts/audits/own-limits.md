@@ -19,7 +19,8 @@ Refresh origin/main before scanning. The output contains locations, line
 numbers and one-based rule indices. A changed file in a pull request is
 identified by its blob ID. Use the pull request's file list to look it up.
 A rule in a path causes the path to be withheld. No matching text is printed.
-Exit 0 means nothing new, 1 means review the candidates and 2 means incomplete.
+Exit 0 means no new matches or the check was never set up.
+Exit 1 means review the candidates and 2 means the scan was incomplete.
 A match with the same place, rule terms and line content as in the last complete
 daily run stays in the report and raises no new warning. While a notice is
 undelivered, every match counts again.
@@ -28,10 +29,13 @@ Coverage includes text on origin/main, main commit messages, open pull
 requests including their changed files, commits, discussion, reviews and
 inline comments, plus merged titles and descriptions for rules found in
 the current tree or open changes. Remote queries never contain the private
-terms. With no rules file the check is not set up and reads nothing. An
-invalid rules file, a stale main tip, failed pages and short lists with
-known totals produce an incomplete result. A concurrent edit can require
-a second pass. Binary files, ticket trackers, deleted discussions and
+terms. If the rules file is missing, the check skips the scan and reports
+`setup: false` only if there is no previous daily report or that report
+also says `setup: false`. Otherwise the missing file makes each run incomplete
+until the rules return. An invalid rules file, a stale main tip, failed pages
+and short lists with known totals also make the scan incomplete.
+A concurrent edit can require a second pass.
+Binary files, ticket trackers, deleted discussions and
 older merged conversations are outside this check.
 
 A detail that one commit of an open pull request adds to a file and a later

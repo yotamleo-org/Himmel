@@ -206,15 +206,24 @@ def key(hit):
     return hashlib.sha256(json.dumps([hit[0], hit[1], hit[3]]).encode()).hexdigest()
 
 
+def never_set_up():
+    try:
+        return json.loads(PREVIOUS.read_text())["report"].get("setup") is False
+    except FileNotFoundError:
+        return True
+    except ERRORS:
+        return False
+
+
 def main():
-    if not os.path.lexists(RULES):
+    if not os.path.lexists(RULES) and never_set_up():
         print(json.dumps({"count": 0, "complete": True, "setup": False, "reported": sorted(reported())}))
         return 0
     try:
         scan = Scan(rules())
     except ERRORS:
         print(json.dumps({"count": 0, "complete": False,
-                          "unread": ["invalid private ~/.himmel/own-limits-rules.json"],
+                          "unread": ["missing or invalid private ~/.himmel/own-limits-rules.json"],
                           "reported": sorted(reported())}))
         return 2
     scan.run()
