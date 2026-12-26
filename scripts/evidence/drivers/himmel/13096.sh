@@ -87,5 +87,6 @@ PROJ-2: no run"
 [ "$out" = "$want" ] || fail "the ticket does not carry its runs as they were recorded"
 
 echo "the ticket page"
-bun test ./scripts/config-ui/tests/status-runs.test.ts -t "ticketPage renders" || fail "the ticket page does not draw the runs"
+page="$(bun test ./scripts/config-ui/tests/status-runs.test.ts -t "ticketPage renders" 2>&1)" || fail "the ticket page does not draw the runs: $page"
+grep -q '1 pass' <<<"$page" || fail "the test of the ticket page did not run: $page"
 echo "EVIDENCE-CLAIM holds"

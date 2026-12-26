@@ -20,7 +20,7 @@ function toRun(r: DbRow, plain: (s: string) => string): { ticket: string; run: T
   const results: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawResults)) if (typeof v === "string") results[k] = v;
   const rc = typeof r.body.rc === "number" && Number.isSafeInteger(r.body.rc) ? r.body.rc : null;
-  const proven = state === "green" && rc === 0 && !dirty && SHA40.test(commit) && SHA64.test(sha256) && suites.length > 0 && suites.every((s) => results[s] === "PASS");
+  const proven = state === "green" && rc === 0 && r.body.dirty === false && SHA40.test(commit) && SHA64.test(sha256) && suites.length > 0 && suites.every((s) => results[s] === "PASS") && Object.values(rawResults).every((v) => v === "PASS");
   const started = text(r.body.started) || r.changed;
   const ended = text(r.body.ended) || null;
   return {

@@ -61,7 +61,7 @@ function seedRunRows(dbPath: string, runs: { id: string; state: string; data: Re
   } finally { db.close(); }
 }
 
-test("status-db reads finished and active run rows without altering work rows", () => {
+test("status-db reads finished run rows from the state database", () => {
   const s = seedStatusDb(scratch(), { work: true });
   seedRunRows(s.dbPath, [
     { id: "r-901", state: "green", data: { run_id: "run-1", ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1", started: "2026-12-25T10:00:00.000Z", ended: "2026-12-25T10:02:00.000Z", rc: 0, suites: ["scripts/a.sh"], results: { "scripts/a.sh": "PASS" }, sha256: LOG_SUM, for: "builder: unit" } },
@@ -147,4 +147,16 @@ test("a green run with nonzero or missing exit code is not proven", () => {
     ["rc-missing", null, false],
     ["rc-zero", 0, true],
   ]);
+});
+
+test("a run is not proven without a clean flag, with a failure outside its suite list, or when it is not green", () => {
+  const good = { ticket: "PROJ-9", commit: HEAD, dirty: false, rc: 0, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T12:00:00.000Z" };
+  const proven = (state: string, body: Record<string, unknown>) =>
+    runsFor([{ id: "r-20", type: "run", state, owner: null, changed: "2026-12-25T12:00:00.000Z", body }], "PROJ-9", (s) => s)[0].proven;
+  expect([
+    proven("green", good),
+    proven("green", { ...good, dirty: undefined }),
+    proven("green", { ...good, results: { "a.sh": "PASS", "b.sh": "FAIL" } }),
+    proven("red", good),
+  ]).toEqual([true, false, false, false]);
 });
