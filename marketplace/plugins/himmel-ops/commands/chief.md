@@ -90,10 +90,9 @@ esac
   tokens in one turn.
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Supervisor
-  sessions launch with `--autocompact auto` (1m context) by default, since a
-  supervisor carrying the whole fleet's state reaches autocompact mid-shift on
-  200k; pass `--context standard` or set `CHIEF_CONTEXT=standard`
-  in the launching shell to opt down to `--autocompact 200000`. The `[1m]`
+  sessions launch in 1m context mode by default; pass `--context standard` or set
+  `CHIEF_CONTEXT=standard` in the launching shell to opt down. Both pass
+  `--autocompact auto`, the provider's own summary point. The `[1m]`
   model suffix is appended only to the 4.6 family (native-1M and
   non-Anthropic ids launch bare), and a Claude Code below 2.1.280 refuses the
   armed launch with `claude update` named.
