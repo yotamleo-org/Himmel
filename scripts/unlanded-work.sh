@@ -30,7 +30,9 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
 
 Read-only and advisory: always exits 0 unless the command line itself is bad
 (exit 2) or --health found an alarm (exit 1). Never touches a worktree, never
-deletes a branch.
+deletes a branch. When in doubt (e.g. a deleted common line re-added elsewhere
+or separate commits editing the same line), patch-id checks fail safe and
+classify the branch as not landed.
 EOF
 }
 
@@ -106,34 +108,37 @@ commit_still_live() {
     local sha="$1" inv_pid="$2"
     shift 2
     local diff_file="$work_dir/csl.diff" del_file="$work_dir/csl.del" add_file="$work_dir/csl.add"
-    local added_n=0 deleted_n=0 blamed_n=0 f n
-    [ -n "$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" ] && return 1
-    if [ -n "$inv_pid" ] && git --literal-pathspecs log --no-merges -p "${sha}..${BASE}" -- "$@" 2>/dev/null \
-        | git patch-id --verbatim 2>/dev/null \
-        | awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}'; then
-        return 1
+    local rev_hit empty_diff added_n=0 deleted_n=0 blamed_n=0 f n
+    rev_hit="$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" || return 1
+    [ -n "$rev_hit" ] && return 1
+    if [ -n "$inv_pid" ]; then
+        git --literal-pathspecs log --no-merges -p "${sha}..${BASE}" -- "$@" > "$work_dir/csl.log" 2>/dev/null || return 1
+        git patch-id --verbatim < "$work_dir/csl.log" 2>/dev/null \
+            | awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}' && return 1
     fi
     git --literal-pathspecs show --format= -p -U0 "$sha" -- "$@" > "$diff_file" 2>/dev/null || return 1
+    grep -qE '^(old|new) mode ' "$diff_file" && return 1
     added_n="$(awk '/^\+/ && !/^\+\+\+ / {c++} END {print c+0}' "$diff_file")"
     deleted_n="$(awk '/^-/ && !/^--- / {c++} END {print c+0}' "$diff_file")"
     if [ "$added_n" -eq 0 ] && [ "$deleted_n" -eq 0 ]; then
-        [ -z "$(git --literal-pathspecs diff "${sha}..${BASE}" -- "$@" 2>/dev/null)" ] || return 1
+        empty_diff="$(git --literal-pathspecs diff "${sha}..${BASE}" -- "$@" 2>/dev/null)" || return 1
+        [ -z "$empty_diff" ] || return 1
         return 0
     fi
     if [ "$added_n" -gt 0 ]; then
         for f in "$@"; do
             git cat-file -e "${BASE}:${f}" 2>/dev/null || continue
-            n="$(git --literal-pathspecs blame --line-porcelain "$BASE" -- "$f" 2>/dev/null | grep -c "^${sha} " || true)"
+            git --literal-pathspecs blame --line-porcelain "$BASE" -- "$f" > "$work_dir/csl.blame" 2>/dev/null || return 1
+            n="$(grep -c "^${sha} " "$work_dir/csl.blame" || true)"
             blamed_n=$((blamed_n + n))
         done
         [ "$blamed_n" -eq "$added_n" ] || return 1
     fi
     if [ "$deleted_n" -gt 0 ]; then
         awk '/^-/ && !/^--- / {print substr($0, 2)}' "$diff_file" > "$del_file"
-        {
-            git --literal-pathspecs diff -U0 "${sha}..${BASE}" -- "$@" 2>/dev/null
-            git --literal-pathspecs log --no-merges -p -U0 "${sha}..${BASE}" -- "$@" 2>/dev/null
-        } | awk '/^\+/ && !/^\+\+\+ / {print substr($0, 2)}' > "$add_file"
+        git --literal-pathspecs diff -U0 "${sha}..${BASE}" -- "$@" > "$work_dir/csl.d1" 2>/dev/null || return 1
+        git --literal-pathspecs log --no-merges -p -U0 "${sha}..${BASE}" -- "$@" > "$work_dir/csl.d2" 2>/dev/null || return 1
+        awk '/^\+/ && !/^\+\+\+ / {print substr($0, 2)}' "$work_dir/csl.d1" "$work_dir/csl.d2" > "$add_file"
         if [ -s "$add_file" ] && awk 'NR==FNR {d[$0]=1; next} ($0 in d) {found=1; exit} END {exit !found}' "$del_file" "$add_file"; then
             return 1
         fi

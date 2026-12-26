@@ -926,5 +926,61 @@ if grepq "$r_adj" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_adj" '^LANDED-ELSEW
 if grepq "$r_utf8" '^LANDED-ELSEWHERE' && grepq "$r_utf8" -F 'patch-id'; then pass "non-ASCII path café.md -> LANDED-ELSEWHERE by patch-id"; else fail "utf8 path -> $r_utf8"; fi
 rm -rf "$t"
 
+echo "== patch-id fail-closed controls: mode change reversed and git read failure during survival check =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 60 mode.sh "echo old" "chore: seed mode.sh"
+commit_dated "$t/repo" 60 del.md $'keep1\nremove-me\nkeep2' "chore: seed del.md"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7659-mode"
+printf 'echo new\n' > "$t/repo/mode.sh"
+chmod +x "$t/repo/mode.sh"
+git -C "$t/repo" add mode.sh
+git -C "$t/repo" commit -q -m "feat: update text and +x mode"
+git -C "$t/repo" checkout -q main
+printf 'echo new\n' > "$t/repo/mode.sh"
+chmod +x "$t/repo/mode.sh"
+git -C "$t/repo" add mode.sh
+git -C "$t/repo" commit -q -m "chore: land text and +x mode"
+chmod -x "$t/repo/mode.sh"
+printf 'echo new\necho extra\n' > "$t/repo/mode.sh"
+git -C "$t/repo" add mode.sh
+git -C "$t/repo" commit -q -m "chore: drop +x mode and append line"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7660-gitfail"
+commit_dated "$t/repo" 50 del.md $'keep1\nkeep2' "feat: remove middle line"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 del.md $'keep1\nkeep2' "chore: land deletion"
+commit_dated "$t/repo" 30 del.md $'keep1-edited\nremove-me\nkeep2' "chore: re-add line and edit context"
+
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+r_mode="$(tsv_row "$out" "feat/${kp}-7659-mode")"
+if grepq "$r_mode" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_mode" '^LANDED-ELSEWHERE'; then
+    pass "control: mode-change commit never marked LANDED-ELSEWHERE"
+else
+    fail "mode-change commit -> $r_mode"
+fi
+
+mkdir -p "$t/bin"
+real_git="$(command -v git)"
+cat > "$t/bin/git" <<EOF
+#!/bin/sh
+case " \$* " in
+  *" -U0 "*)
+    case " \$* " in
+      *" diff "*|*" log "*) exit 1 ;;
+    esac ;;
+esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$t/bin/git"
+out_gf="$(cd "$t/repo" && PATH="$t/bin:$PATH" bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+r_gf="$(tsv_row "$out_gf" "feat/${kp}-7660-gitfail")"
+if grepq "$r_gf" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_gf" '^LANDED-ELSEWHERE'; then
+    pass "control: git read failure during survival check fails closed (not LANDED-ELSEWHERE)"
+else
+    fail "git read failure -> $r_gf"
+fi
+rm -rf "$t"
+
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
