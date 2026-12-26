@@ -49,6 +49,7 @@ mkdir -p "$node_dir" || fail "cannot create $node_dir"
 ln -s "$node_bin" "$node_dir/node" || fail "cannot link node"
 cat > "$core_bin/claude" <<STUB || fail "cannot write the claude stub"
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi

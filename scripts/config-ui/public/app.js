@@ -1187,7 +1187,7 @@ document.addEventListener("keydown", (e) => {
     if (!r.ok) {
       let why = "";
       try { why = (await r.json()).reason || ""; } catch (_) { }
-      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. Reload to retry.`);
+      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. It is not run again for five minutes; reload after that.`);
       return;
     }
     feed = await r.json();

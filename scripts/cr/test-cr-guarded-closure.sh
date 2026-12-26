@@ -103,6 +103,7 @@ pin_mismatch() {
 
 NOT_RUN="scripts/cr/pr-check-prepublish.sh -> marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs x1
 scripts/cr/pr-check-prepublish.sh -> scripts/testing/test-documented-commands.sh x1
+scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
 scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
@@ -123,6 +124,7 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
@@ -300,6 +302,9 @@ done <<< "$NOT_RUN"
 for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
   check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
 done
+data=scripts/himmelctl/test/test-standalone-bundle.sh
+# shellcheck disable=SC2016
+check "$(grep '^live_hard_standalone=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data") $(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF '$live_hard_standalone ')" "1 1" "runner data-only pin stays in live_hard: $data"
 
 while IFS= read -r pin; do
   dist_lines="$(grep -vE '^[[:space:]]*#' "$ROOT/${pin%%::*}" | grep -F 'jira/dist')"
@@ -314,6 +319,8 @@ prepublish="$DIR/pr-check-prepublish.sh"
 check "$(grep -cF 'node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"' "$prepublish")" 1 "prepublish uses anchor ticket policy"
 # shellcheck disable=SC2016
 check "$(grep -cF 'bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"' "$prepublish")" 1 "prepublish uses anchor command harness"
+check "$(grep -cF "bash \"\$main/scripts/guardrails/leak-classes.sh\"" "$prepublish") $(grep -cF "leak-classes.sh" "$prepublish")" "1 1" "prepublish runs the leak scan only from its copy of main"
+check "$(grep -cF "git archive \"\$base\" scripts/guardrails " "$prepublish") $(grep -cE "(^|[^[:alnum:]_])main=" "$prepublish")" "1 1" "prepublish fills that copy from the base alone"
 offbox="$DIR/pr-check-offbox.sh"
 while read -r sites target; do
   # shellcheck disable=SC2016
