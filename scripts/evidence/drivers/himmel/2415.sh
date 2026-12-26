@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-2415.XXXXXX")" || fail "no scratch directory" # p
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/proj" "$w/fx/scripts" "$w/private" || fail "fixture folders"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/fx/scripts/adopt.sh"
-printf '[["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "%s"],["salus marker", "no"]]' "$w/private" > "$w/rules.json"
+printf '%s\n' '[["vault \\[none[|]default-template[|]existing", "none"],["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$w/private"'"],["salus marker", "no"]]' > "$w/rules.json"
 
 (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
     HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" HIMMELCTL_CACHE_DIR="$w/cache" \

@@ -2673,7 +2673,7 @@ pv_fixture_env=(env -i PATH="$pathPV1" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}
   HIMMELCTL_BASH=bash HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")"
   HIMMEL_CONFIG_AUDIT_ENV_FILE="$(winpath "$work/no-dotenv-pv30-31")"
   HIMMEL_PROVENANCE_DIR="$(winpath "$work/provenance-pv30-31")" HIMMEL_SECRETS_KEYRING=off)
-printf '%s' '[["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$vaultPV30"'"],["\\.salus marker", "no"]]' > "$work/rules-pv30.json"
+printf '%s' '[["vault \\[none[|]default-template[|]existing", "none"],["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$vaultPV30"'"],["\\.salus marker", "no"]]' > "$work/rules-pv30.json"
 set +e
 "${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV30")" HIMMELCTL_INTERACTIVE=1 \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv30")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-pv30.json")" \
