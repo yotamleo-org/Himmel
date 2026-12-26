@@ -278,6 +278,44 @@ class Remarks(unittest.TestCase):
         self.run_tool("collect", "--since", "2030-01-01T00:00")
         self.assertIn("[attached: made-up.png]", self.run_tool("list").stdout)
 
+    def test_a_number_for_a_name_stops_nothing(self):
+        self.say("a", "made-up lamp", attachments=[{"name": 7}, {"id": 8}])
+        self.say("b", "made-up kettle", at="2030-01-02T11:00:00Z")
+        done = self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([(m["id"], m.get("attachments")) for m in self.stored()], [("a", ["7", "8"]), ("b", None)])
+
+    def test_a_file_gone_meanwhile_is_passed_over(self):
+        spec = importlib.util.spec_from_file_location("remarks", self.tool)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        folder = self.work / "kept"
+        folder.mkdir()
+        with mock.patch.object(tool.pathlib.Path, "iterdir", return_value=iter([folder / "since.new"])):
+            tool.owner_only(folder)
+        (folder / "since.new").write_text("")
+        look = tool.no_link
+
+        def then_gone(path):
+            mode = look(path)
+            if path.name == "since.new":
+                path.unlink()
+            return mode
+
+        with mock.patch.object(tool, "no_link", then_gone):
+            tool.owner_only(folder)
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_an_empty_option_empties_the_field(self):
+        self.say("a", "made-up remark")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.run_tool("row", "--msg", "m1", "--ask", "lamp", "--state", "given", "--where", "ACME-4", "--to", "worker1")
+        refused = self.run_tool("row", "--item", "i1", "--ask", "")
+        self.assertIn("--ask needs", refused.stderr)
+        emptied = self.run_tool("row", "--item", "i1", "--state", "open", "--where", "", "--to", "")
+        self.assertEqual(emptied.returncode, 0, emptied.stderr)
+        self.assertEqual(self.run_tool("list").stdout, "open i1 (m1) lamp\n")
+
     def test_collect_row_list_find(self):
         self.say("a", LONG + "\n  second line")
         self.say("b", "from an agent", by="agent")
@@ -382,6 +420,7 @@ class Remarks(unittest.TestCase):
         self.assertEqual((self.work / "statev2.sqlite").read_bytes(), before)
         inside = self.run_tool_at(self.tool.parent, "list")
         self.assertIn("must not be inside a checkout", inside.stderr)
+        self.assertNotEqual(inside.returncode, 0)
         self.assertFalse((self.tool.parent / "remarks").exists())
         spec_origin = tool.origin_of
         with mock.patch.object(tool.subprocess, "run") as run:

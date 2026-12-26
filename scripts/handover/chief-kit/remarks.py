@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import datetime
 import fcntl
 import json
@@ -200,7 +201,7 @@ def collect(bucket, since):
             "at": message["createdAt"],
             "text": redact(message.get("text") or ""),
         }
-        names = [redact(a.get("name") or a.get("id") or "") for a in message.get("attachments") or []]
+        names = [redact(str(a.get("name") or a.get("id") or "")) for a in message.get("attachments") or []]
         copy = (row["at"], row["text"], tuple(names))
         if copy in copies:
             continue
@@ -295,7 +296,8 @@ def add_row(bucket, opt):
     old = rows.get(opt.item, {}) if opt.item else {}
     if opt.item and not old:
         fail(f"there is no item {opt.item}")
-    row = {key: getattr(opt, key) or old.get(key) or "" for key in ("msg", "ask", "state", "where", "to")}
+    given = vars(opt)
+    row = {key: given[key] if given[key] is not None else old.get(key) or "" for key in ("msg", "ask", "state", "where", "to")}
     by_id = {m["id"]: m["n"] for m in messages}
     row["msg"] = by_id.get(row["msg"], row["msg"])
     if row["msg"] not in {m["n"] for m in messages}:
@@ -367,9 +369,13 @@ def no_link(path):
 
 
 def owner_only(bucket):
-    modes = {path: no_link(path) for path in (bucket, *bucket.iterdir())}
+    modes = {}
+    for path in (bucket, *bucket.iterdir()):
+        with contextlib.suppress(FileNotFoundError):
+            modes[path] = no_link(path)
     for path, mode in modes.items():
-        path.chmod(mode & 0o700)
+        with contextlib.suppress(FileNotFoundError):
+            path.chmod(mode & 0o700)
 
 
 def private(bucket):
