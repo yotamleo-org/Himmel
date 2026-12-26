@@ -15,9 +15,9 @@ unset LANE_FUNDED_MAX_PCT CLAUDEX_USAGE_REFUSE_PCT CODEX_USAGE_CACHE_TTL_SECONDS
 export HOME="$work" CODEX_USAGE_CACHE="$work/codex.json" CLAUDE_USAGE_CACHE="$work/claude.json"
 export HIMMEL_ROUTE_LEDGER="$work/ledger.jsonl" HIMMEL_PROVIDER_HEALTH="$work/health.json"
 
-limits=$(node -e "import('$work/scripts/lanes/funded-max-pct.mjs').then((m) => console.log(['codex', 'claude', 'antigravity-gemini', 'antigravity-third-party'].map((b) => b + '=' + m.fundedMaxPctForBank(b, {})).join(' ')))" 2>&1) || fail "the limit module does not load"
+limits=$(node -e "import('$work/scripts/lanes/funded-max-pct.mjs').then((m) => console.log(['codex', 'claude', 'antigravity-gemini', 'antigravity-third-party'].map((b) => b + ' ' + m.fundedMaxPctForBank(b, {})).join(', ')))" 2>&1) || fail "the limit module does not load"
 echo "limits: $limits"
-[ "$limits" = 'codex=100 claude=100 antigravity-gemini=100 antigravity-third-party=100' ] || fail "a bank does not default to 100"
+[ "$limits" = 'codex 100, claude 100, antigravity-gemini 100, antigravity-third-party 100' ] || fail "a bank does not default to 100"
 
 launch() {
     printf '{"capturedAt":"%s","limits":[{"usedPercent":%s,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" > "$CODEX_USAGE_CACHE" || exit 2
