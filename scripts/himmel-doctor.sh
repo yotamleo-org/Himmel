@@ -2325,10 +2325,6 @@ check_c38_uv() {
 }
 
 check_c39_gtimeout_darwin() {
-    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit OK C39-gtimeout-darwin "not macOS — GNU timeout probe skipped"
-        return
-    fi
     local t
     for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
         if command -v "$t" >/dev/null 2>&1 && "$t" -k 1 1 true >/dev/null 2>&1; then
@@ -2336,7 +2332,12 @@ check_c39_gtimeout_darwin() {
             return
         fi
     done
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — graph refresh (refresh-graph-map.sh) runs unbounded and skips its bounded pre-pull auto-commit/fetch" \
+    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+            "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
+        return
+    fi
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — commands are read without a time limit, and graph refresh (refresh-graph-map.sh) runs unbounded and skips its bounded pre-pull auto-commit/fetch" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
@@ -4546,9 +4547,9 @@ check_c78_shfmt() {
     local hint
     case "$(uname -s 2>/dev/null || echo x)" in
         Darwin) hint="brew install shfmt" ;;
-        *) hint="sudo apt-get install -y shfmt (or pacman -S shfmt)" ;;
+        *) hint="sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)" ;;
     esac
-    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny any command that names a stash, ref-plumbing or graphify verb" \
+    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny what they cannot read without it: a command that names a stash, ref-plumbing or graphify verb, a qmd search, docker or podman, and writes the syntax-tree engine judges" \
         "$hint (see docs/setup/new-machine.md)"
 }
 

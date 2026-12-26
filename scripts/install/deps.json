@@ -103,6 +103,30 @@
       }
     },
     {
+      "id": "shfmt",
+      "cmd": "shfmt",
+      "versionProbe": { "args": ["--version"] },
+      "minVersion": null,
+      "bootstrap": false,
+      "install": {
+        "linux": { "manager": "ensure-tools" },
+        "macos": { "manager": "ensure-tools" }
+      }
+    },
+    {
+      "id": "timeout",
+      "cmd": "timeout",
+      "altCmd": "gtimeout",
+      "pkg": "coreutils",
+      "versionProbe": { "args": ["--version"] },
+      "minVersion": null,
+      "bootstrap": false,
+      "install": {
+        "linux": { "manager": "ensure-tools" },
+        "macos": { "manager": "ensure-tools" }
+      }
+    },
+    {
       "id": "uv",
       "cmd": "uv",
       "versionProbe": { "args": ["--version"] },

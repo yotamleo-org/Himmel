@@ -102,6 +102,8 @@ make_mock_clone() {
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
+    mkdir -p "$clone/scripts/setup"
+    cp "$src_scripts/setup/ensure-tools.sh"    "$clone/scripts/setup/ensure-tools.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
     cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
@@ -237,6 +239,29 @@ assert_contains "check: marketplace deferred" "marketplace  *skipped" "$out"
 assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
+
+assert_not_contains "check: no shfmt line with it on PATH" "WARNING: shfmt not on PATH" "$out"
+assert_not_contains "check: no timeout line with it on PATH" "WARNING: timeout not on PATH" "$out"
+
+echo "Test 4b: --check without shfmt, timeout or gtimeout -> one line each, with the command"
+farm="$TMP/no-required-tools"; mkdir -p "$farm"
+old_ifs=$IFS; IFS=:
+for d in $PATH; do ln -s "$d"/* "$farm/" 2>/dev/null || true; done
+IFS=$old_ifs
+rm -f "$farm/shfmt" "$farm/shfmt.exe" "$farm/timeout" "$farm/timeout.exe" "$farm/gtimeout"
+fake_home_4b="$TMP/fake-home-4b"; mkdir -p "$fake_home_4b"
+case "$(uname -s)" in
+    MINGW*|MSYS*) echo "  SKIP: symlinked tools do not start here" ;;
+    *)
+        out=$(USERPROFILE='' HOME="$fake_home_4b" HERMES_HOME="$TMP/no-hermes" PATH="$farm" \
+              HIMMEL_UPDATE_LOG_DIR="$TMP/check-4b-logs" \
+              HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
+              CLAUDE_USER_SETTINGS="$fake_home_4b/.claude/settings.json" \
+              bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+        assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
+        assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
+        ;;
+esac
 
 echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone

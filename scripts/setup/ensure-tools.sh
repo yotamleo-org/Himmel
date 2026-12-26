@@ -28,8 +28,35 @@ _ensure_pkg_for() {
     python3)    echo python3 ;;
     shellcheck) echo shellcheck ;;
     gitleaks)   echo gitleaks ;;
+    shfmt)      echo shfmt ;;
+    timeout)    echo coreutils ;;
     *)          echo "" ;;
   esac
+}
+
+_ensure_have() {
+  if [ "$1" != timeout ]; then command -v "$1" >/dev/null 2>&1; return; fi
+  local c
+  for c in timeout gtimeout; do
+    command -v "$c" >/dev/null 2>&1 && "$c" -k 1 1 true >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+_ensure_install_cmd() {
+  local pkg
+  pkg=$(_ensure_pkg_for "$1")
+  case "$(uname -s 2>/dev/null || echo x)" in
+    Darwin) echo "brew install $pkg"; return 0 ;;
+    MINGW*|MSYS*|CYGWIN*)
+      if [ "$1" = shfmt ]; then echo "winget install mvdan.shfmt"; else echo "reinstall Git for Windows (it ships timeout)"; fi
+      return 0 ;;
+  esac
+  if command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y $pkg"
+  elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S $pkg"
+  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install -y $pkg"
+  else echo "sudo apt-get install -y $pkg (Arch: sudo pacman -S $pkg)"
+  fi
 }
 
 _ensure_bespoke_for() {
@@ -241,7 +268,7 @@ ensure_tools() {
   local pm t pkg sudo_pfx errfile rc lastline hint msg bespoke candrc
   pm=$(_ensure_detect_pm) || pm=""
   for t in "$@"; do
-    command -v "$t" >/dev/null 2>&1 && continue
+    _ensure_have "$t" && continue
     if [ "$t" = bun ]; then
       _ensure_install_bun
       continue
@@ -255,7 +282,9 @@ ensure_tools() {
       continue
     fi
     if [ -z "$pm" ]; then
-      echo "  ensure-tools: no supported package manager (apt-get/dnf/brew) found -- cannot auto-install '$t'; install it manually." >&2
+      hint="install it manually"
+      case "$t" in shfmt|timeout) hint="$hint: $(_ensure_install_cmd "$t")" ;; esac
+      echo "  ensure-tools: no supported package manager (apt-get/dnf/brew) found -- cannot auto-install '$t'; $hint." >&2
       continue
     fi
     pkg=$(_ensure_pkg_for "$t")

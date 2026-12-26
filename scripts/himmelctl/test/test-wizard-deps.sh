@@ -1085,4 +1085,17 @@ grepq "$outGG" -F 'ghosttool: installed but still not found on PATH' \
   && fail "case gg: the old PATH-specific wording must NOT be used for an ensure-tools-manager recipe -- its own exit code can never prove 'claimed success' (got: $outGG)"
 echo "ok: case gg — an ensure-tools-manager recipe's ambiguous exit-0 gets the new 'not present after its install recipe ran' wording, not the PATH-specific one"
 
+stubTL="$work/bin-timelimit"; mkdir -p "$stubTL"
+link_hermetic_tool bash "$stubTL"
+write_version_stub "$stubTL" gtimeout 9.4
+outTL=$(cd "$repo_root" && "$node_bin" -e '
+  const engine = require("./scripts/himmelctl/lib/deps-engine.js");
+  const dep = engine.loadDeps(process.cwd()).find((d) => d.id === "timeout");
+  const ctx = { repoRoot: process.cwd(), platform: "linux", env: { ...process.env, PATH: process.argv[1] } };
+  const status = engine.depStatus(dep, ctx);
+  console.log(status.severity, engine.buildDepEntry(dep, ctx, { upgrade: true }).args.at(-1));
+' "$(winpath "$stubTL")" 2>&1) || fail "case timelimit: node failed: $outTL"
+[ "$outTL" = "green coreutils" ] || fail "case timelimit: gtimeout alone should read green and upgrade coreutils (got: $outTL)"
+echo "ok: case timelimit — gtimeout alone satisfies the timeout dependency, and an upgrade names coreutils"
+
 echo "PASS"

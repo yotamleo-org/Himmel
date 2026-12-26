@@ -1136,16 +1136,24 @@ else
 fi
 rm -rf "$c3839_t"
 
-echo "== C39: Linux without timeout/gtimeout -> no macOS WARN =="
+echo "== C39: Linux without timeout/gtimeout -> WARN naming coreutils =="
 c3839_setup
 if [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C39 linux: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39,C78 --no-color 2>&1)"
-    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
-        pass "C39 linux no timeout -> OK (macOS-only check skipped), no WARN"
+    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'without a time limit' \
+       && grepq "$out" -F 'apt-get install -y coreutils' && ! grepq "$out" -F 'brew install'; then
+        pass "C39 linux no timeout -> WARN with the apt-get remedy"
     else
         fail "C39 linux no timeout -> $(printf '%s' "$out" | grep -A1 C39)"
+    fi
+    printf '#!/bin/sh\nexit 0\n' > "$c3839_t/tbin/gtimeout"
+    out="$(PATH="$c3839_t/tbin:$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_t/no-timeout gtimeout" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39 --no-color 2>&1)"
+    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
+        pass "C39 linux with gtimeout only -> OK"
+    else
+        fail "C39 linux with gtimeout only -> $(printf '%s' "$out" | grep -A1 C39)"
     fi
 fi
 rm -rf "$c3839_t"
@@ -1166,6 +1174,7 @@ if PATH="$FAKEBIN:$PATH" bash -c 'command -v "$1"' _ "$c78_absent" >/dev/null 2>
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SHFMT="$c78_absent" CLAUDE_DIR="$c78_t/claude" HOME="$c78_t/home" bash "$DOC" --only C78 --no-color 2>&1)"
     if grepq "$out" 'WARN C78-shfmt' && grepq "$out" -F 'stash, ref-plumbing or graphify verb' \
+       && grepq "$out" -F 'a qmd search, docker or podman' && grepq "$out" -F 'sudo pacman -S shfmt' \
        && grepq "$out" -F 'apt-get install -y shfmt' && ! grepq "$out" -F 'brew install shfmt'; then
         pass "C78 linux no shfmt -> WARN naming the denied verbs, apt-get remedy"
     else

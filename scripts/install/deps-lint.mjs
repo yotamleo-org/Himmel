@@ -41,7 +41,7 @@ import path from 'node:path';
 const TOP_LEVEL_KEYS = ['schemaVersion', 'deps'];
 const OPTIONAL_TOP_LEVEL_KEYS = ['_comment'];
 const DEP_KEYS = ['id', 'cmd', 'versionProbe', 'minVersion', 'bootstrap', 'install'];
-const OPTIONAL_DEP_KEYS = ['resolver'];
+const OPTIONAL_DEP_KEYS = ['resolver', 'altCmd', 'pkg'];
 const OS_KEYS = ['linux', 'macos'];
 const MANAGERS = ['ensure-tools', 'brew', 'pip', 'script', 'hint'];
 
@@ -144,6 +144,11 @@ function lint(doc) {
     if (!isNonBlankString(dep.cmd)) errors.push(`${label}: 'cmd' must be a non-empty string`);
     if (Object.prototype.hasOwnProperty.call(dep, 'resolver') && !isNonBlankString(dep.resolver)) {
       errors.push(`${label}: 'resolver', when present, must be a non-empty string`);
+    }
+    for (const key of ['altCmd', 'pkg']) {
+      if (Object.prototype.hasOwnProperty.call(dep, key) && !isNonBlankString(dep[key])) {
+        errors.push(`${label}: '${key}', when present, must be a non-empty string`);
+      }
     }
 
     if (!dep.versionProbe || typeof dep.versionProbe !== 'object' || Array.isArray(dep.versionProbe)) {

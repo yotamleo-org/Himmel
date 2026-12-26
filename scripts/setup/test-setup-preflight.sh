@@ -94,5 +94,48 @@ else
   echo "FAIL - SC7 ordering: pf=$pf_line rr=$rr_line"; fails=$((fails+1))
 fi
 
+case "$(uname -s)" in
+  MINGW*|MSYS*) echo "skip - setup.sh tool check rows: symlinked tools do not start here" ;;
+  *)
+    mk_path() {
+      local dir="$1" os="$2" t left
+      shift 2; left=" $* "
+      mkdir -p "$dir/home"
+      for t in bash dirname basename mkdir; do ln -s "$(command -v "$t")" "$dir/$t"; done
+      for t in node npm bun python3 jq gh mktemp shfmt timeout gtimeout true; do
+        case "$left" in *" $t "*) continue ;; esac
+        printf '#!/bin/sh\nexit 0\n' > "$dir/$t"; chmod +x "$dir/$t"
+      done
+      printf '#!/bin/sh\nexit 1\n' > "$dir/git"
+      printf '#!/bin/sh\necho 1000\n' > "$dir/id"
+      printf '#!/bin/sh\necho %s\n' "$os" > "$dir/uname"
+      chmod +x "$dir/git" "$dir/id" "$dir/uname"
+    }
+    run_setup() { HOME="$1/home" PATH="$1" "$1/bash" "$setup_sh" </dev/null 2>&1; }
+
+    mk_path "$td/no-shfmt" Linux shfmt
+    out=$(run_setup "$td/no-shfmt"); rc=$?
+    check "setup without shfmt stops" "$rc" "1"
+    check "setup without shfmt names it" "$(has 'missing required tools: shfmt' "$out")" "yes"
+    check "setup without shfmt names the command" "$(has 'sudo apt-get install -y shfmt' "$out")" "yes"
+
+    mk_path "$td/no-timeout" Linux timeout gtimeout
+    out=$(run_setup "$td/no-timeout"); rc=$?
+    check "setup without either time limit stops" "$rc" "1"
+    check "setup without either names timeout" "$(has 'missing required tools: timeout' "$out")" "yes"
+    check "setup without either names the command" "$(has 'sudo apt-get install -y coreutils' "$out")" "yes"
+
+    mk_path "$td/gtimeout-only" Darwin timeout
+    out=$(run_setup "$td/gtimeout-only")
+    check "setup with only gtimeout passes the tool check" "$(has 'All foundational tools present' "$out")" "yes"
+
+    mk_path "$td/all" Linux
+    out=$(run_setup "$td/all")
+    check "setup with both passes the tool check" "$(has 'All foundational tools present' "$out")" "yes"
+    check "setup with both says nothing of shfmt" "$(has shfmt "$out")" "no"
+    check "setup with both says nothing of timeout" "$(has timeout "$out")" "no"
+    ;;
+esac
+
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
