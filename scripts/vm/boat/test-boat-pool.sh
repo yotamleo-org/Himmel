@@ -364,6 +364,16 @@ PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 check "no user scope: the run still passes" rc_is 0
 check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool default"
 check "no user scope: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-slow
+scope_stub "case \"\$*\" in *' reap --watch '*) sleep 1; : >'$CASE/joined' ;; esac"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "slow scope: the run returns only once the watcher is in it" test -e "$CASE/joined"
+check "slow scope: the watcher there deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-lost
+scope_stub 'case "$*" in *"-- true") ;; *) exit 1 ;; esac'
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+check "the scoped start fails: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
 new_case stopped
 (EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" LOG=held- run -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
 HOLD=$!
@@ -374,8 +384,9 @@ held_ends
 check "a stopped run: exit 143" test "$HOLD_RC" = 143
 check "a stopped run: it leaves a watcher that deletes the idle sandbox" deleted_soon bx_fake1
 new_case nowatch
-EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run --no-watch -- true
-check "--no-watch: no watcher is started" test ! -e "$CASE/pool/default/watcher.pid"
+scope_stub :
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run --no-watch -- true
+check "--no-watch: no watcher is started" test ! -e "$CASE/scope.log"
 if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
     new_case realscope
     unit="boat-pool-test-$$"
