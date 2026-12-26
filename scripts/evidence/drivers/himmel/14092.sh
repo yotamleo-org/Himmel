@@ -10,6 +10,7 @@ setup() {
     local log="${2:-${w:-}/err}"
     echo "setup: $1"
     if [ -n "${w:-}" ] && [ -s "$log" ]; then
+        case "$log" in "$w"/*) ;; *) exit 2 ;; esac
         tail -n 5 "$log" | awk -v root="$w" '
             tolower($0) ~ /authorization|bearer|password|secret|token|api[-_]?key/ { print "<redacted>"; next }
             {
