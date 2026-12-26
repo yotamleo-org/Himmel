@@ -126,11 +126,11 @@ def send_rule(con, key):
         to = next((holders[tid] for tid in above(key) if tid in holders), to)
         if to["id"] == sender:
             to = None
-    reason, fenced = None, False
+    reason = None
     for line in (args.get("message") or "").split("\n"):
-        if re.match(r" {0,3}(```|~~~)", line):
-            fenced = not fenced
-        elif not fenced and line.startswith("REASON:") and len(line[7:].strip()) >= 10:
+        if re.match(r"[\s*+\-0-9.)]*(?:```|~~~)", line):
+            break
+        if line.startswith("REASON:") and len(line[7:].strip()) >= 10:
             reason = line[7:].strip()
             break
     return {"rule": rule, "title": me["title"], "epoch": epoch, "now": now, "silent_minutes": silent, "waiting": waiting, "to": to, "reason": reason}
@@ -441,9 +441,10 @@ def operator_only(ticket, at, marks):
     return any(m.get("signer") != "chief" for m in own[-1:] + station[-1:])
 def is_declared(folder):
     try:
-        return "release.json" in os.listdir(folder)
+        names = os.listdir(folder)
     except NotADirectoryError:
         return False
+    return "release.json" in names and bool(os.stat(folder + "/release.json"))
 def signed(bucket, work, key):
     root = bucket + "/release/"
     declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if is_declared(root + d)}

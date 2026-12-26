@@ -1329,7 +1329,21 @@ EOF
     rm -f "$v3/release.json"
     ln -s "$v3/nowhere" "$v3/release.json"
     run_as chief "W2: a paper superseded in a later release whose release.json is a link to nowhere is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    cp "$LEDGER" "$LEDGER.keep"
+    cp "$v3/operator.jsonl" "$v3/operator.keep"
+    signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}' >> "$LEDGER"
+    signer O-v3-0009 03 chief '{"keys":["WIDGET-1"]}' > "$v3/operator.jsonl"
+    run_as chief "W2: a mark lifted only in a release whose release.json is a link to nowhere stays in force ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    rm -f "$LEDGER" "$v3/operator.jsonl"
+    mv "$LEDGER.keep" "$LEDGER"
+    mv "$v3/operator.keep" "$v3/operator.jsonl"
     rm -f "$v3/release.json"
+    v1="${LEDGER%/*}"
+    rm -f "$v1/release.json"
+    ln -s "$v1/nowhere" "$v1/release.json"
+    run_as chief "W2: a paper whose own release.json is a link to nowhere is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    rm -f "$v1/release.json"
+    echo '{}' > "$v1/release.json"
     run_as chief "W2 control: the release folders put back are allowed ($p)" 0 - "${!p}"
     for rec in LEDGER RULINGS; do
         rec_file="${!rec}"
@@ -1707,6 +1721,14 @@ check "O3: each of the three reasons is recorded" '[ "$(jq -s "[.[] | select(.ki
 old "O4: a quoted reason does not count" 2 "$(to O-17 "> $WHY")" 'rule old-thread-epoch'
 old "O4: a reason in a code block does not count" 2 "$(to O-17 '```'$'\n'"$WHY"$'\n''```')" 'rule old-thread-epoch'
 old "O4: an empty reason does not count" 2 "$(to O-17 'REASON: ')" 'rule old-thread-epoch'
+old "O4: a reason in a block inside a longer block does not count" 2 "$(to O-17 '````'$'\n''```'$'\n'"$WHY"$'\n''```'$'\n''````')" 'rule old-thread-epoch'
+old "O4: a reason in a block behind a fence line with words does not count" 2 "$(to O-17 '```'$'\n''``` still open'$'\n'"$WHY"$'\n''```')" 'rule old-thread-epoch'
+old "O4: a quoted reason behind a line of inline code does not count" 2 "$(to O-17 '```x```'$'\n''~~~'$'\n''```'$'\n'"$WHY"$'\n''```'$'\n''~~~')" 'rule old-thread-epoch'
+old "O4: a quoted reason behind a block on a list line does not count" 2 "$(to O-17 '- ```'$'\n''  x'$'\n''  ```'$'\n''~~~'$'\n''```'$'\n'"$WHY"$'\n''```'$'\n''~~~')" 'rule old-thread-epoch'
+old "O4: a reason in a code block on a list line does not count" 2 "$(to O-17 '- ```'$'\n'"$WHY"$'\n''  ```')" 'rule old-thread-epoch'
+old "O4: a reason behind a closed code block does not count" 2 "$(to O-17 '```'$'\n''x'$'\n''```'$'\n'"$WHY")" 'rule old-thread-epoch'
+old "O4: the refusal says where the reason goes" 2 "$(to O-17)" 'before any code block'
+old "O4 control: a reason before a code block: through" 0 "$(to O-17 "$WHY"$'\n''```'$'\n''x'$'\n''```')"
 old "O5 control: one's own helper, silent for ten hours: through" 0 "$(to O-mine)"
 old "O5 control: a helper of one's helper: through" 0 "$(to O-mine2)"
 old "O5 control: the thread above: through" 0 "$(to O-mine hello '' '' S-O-mine2)"
@@ -1766,6 +1788,8 @@ check "O19 control: t3 is not started" '[ ! -e "$TMP/t3-called" ]'
 old "O20 control: a dormant thread in a project without a chief: through" 0 "$(to O-far)"
 old "O21: with an environmentId: refused" 2 "$(to O-17 | jq -c '.tool_input.environmentId = "env-here"')" 'rule old-thread-epoch' "$MACH"
 old "O22 control: one's own helper, the sender's session unknown: through" 0 "$(to O-mine hello '' '' S-nobody)"
+old "O22: an archived thread, the sender's session unknown: refused" 2 "$(to O-arch hello '' '' S-nobody)" 'rule old-thread-archived'
+old "O22: a full queue, the sender's session unknown: refused" 2 "$(to O-full hello '' '' S-nobody)" 'rule old-thread-queue-full'
 
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]

@@ -3599,7 +3599,7 @@ and narrowing parts), messages to old threads, chief titles,
   present epoch, such as `E18 Docs`; of two with the same words before the colon the
   later one holds it. The sender's own helpers and the threads above it are never old.
   The deny names the thread to write to instead. A line `REASON: <why>` with at least
-  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  ten characters, not quoted and before any code block, lets the message through. Each deny
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and

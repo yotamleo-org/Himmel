@@ -70,7 +70,7 @@ judge_old_send() {
             elif .rule == "archived" then "\($t) is archived. " + (if .now == null then "Who holds the role can\u0027t be told. " else $to end)
             elif .rule == "epoch" then "\($t) belongs to epoch \(.epoch), and it is epoch \(.now) now. " + $to
             else "\($t) has been silent for \(.silent_minutes | span) and holds no role. " + $to end
-          + "If you mean this thread, add a line \"REASON: <why>\" to the message."' <<<"$old_send" 2>/dev/null) || return 0
+          + "If you mean this thread, add a line \"REASON: <why>\" to the message, before any code block."' <<<"$old_send" 2>/dev/null) || return 0
     record_old_send "$rule" refused "$title" ""
     printf 'BLOCKED: guard-t3-thread-tools refused %s (rule %s).\n%s\n' "$tool" "$rule" "$say" >&2
     exit 2
