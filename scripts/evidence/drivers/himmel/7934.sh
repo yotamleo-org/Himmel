@@ -2,7 +2,6 @@
 # evidence: tick.sh --pool-dispositions counts invalid or unknown pool-disposition annotations separately in # pool-invalid and board.mjs surfaces invalid_annotations and warning in pool JSON while keeping open, in_flight, dispositioned and undispositioned unchanged (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/handover/chief-kit/tick.sh::print("# pool-invalid %d" % len(invalid))
-# tools: node, python3
 # not-shown: live GitHub and Jira reads; the fixture uses a synthetic disposition snapshot and tick stub (https://nodejs.org)
 set -u
 
