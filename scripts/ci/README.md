@@ -151,6 +151,7 @@ one entry per line:
 | `pr` | Skips a `local`-tier suite of `scripts/ci/suite-tiers.tsv` unless the impacted selection reaches it. |
 | `impacted` | Runs only the suites the diff selects; what pull requests use in CI. |
 | `daily` | Runs only the `daily`-tier suites (the timing suites). |
+| `flow` | Runs only the `flow`-tier suites of `scripts/ci/suite-tiers.tsv`; every other mode filters a `flow` suite like a `pr` suite. |
 | anything else | Loud misconfiguration, not a silent fallback: exit 2 immediately. |
 
 Filter precedence (r2 F12): **SKIP_LIST → tier → SUITE_CONDITIONAL →
@@ -175,6 +176,16 @@ runner reads `local` rows only in `pr` mode, and `quarantine` and `daily` rows
 in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
 nightly CI run files or refreshes an issue when the extended tier goes red
 (`shell-extended-nightly-issue.sh`).
+
+**Flow tests** run several scripts together with real git, hooks or installers.
+Six count (the adopt sequences are one suite in two files):
+`scripts/testing/test-flow-commit-push.sh` (tier `flow`, on every pull
+request through its `.` row in `tree-invariant-suites.txt`),
+`scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh`,
+`scripts/test-adopt-hooks-gates.sh`,
+`scripts/hooks/test-check-commit-msg-precommit.sh`,
+`scripts/hooks/test-fork-precommit-core.sh` and
+`scripts/testing/test-documented-commands.sh`. The other tiers are unchanged.
 
 ---
 

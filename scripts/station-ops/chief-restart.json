@@ -1,10 +1,10 @@
 {"name": "chief-restart",
- "version": 1,
+ "version": 2,
  "run_as": "operator-user",
  "timeout_s": 120,
  "wants_session": true,
  "not_session": "chief",
- "effect": "stops the operator's running chief session named <chief> (SIGTERM, then SIGKILL after 15 s) and re-arms it from its handover doc <doc> with <repo>/scripts/handover/arm-resume.sh; the stale queue lock is taken over by the re-armed session. Runs as the operator user, never as root. A chief cannot restart itself: a request from the chief's own session is refused",
+ "effect": "sends a message to the T3 thread registered as <chief>: reload <doc> and continue. It stops nothing and starts no session; a settled thread is not revived. Runs as the operator user, never as root. A request labelled with the chief's own name or thread id is refused",
  "params": {
   "chief": {"re": "^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$"},
   "doc": {"re": "^/[A-Za-z0-9._/-]{1,300}\\.md$"},

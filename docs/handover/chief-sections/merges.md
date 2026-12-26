@@ -38,7 +38,7 @@ runs `merge-on-green.sh`. On that READY run, from
 the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
 judge or trust review the PR needs, then
 `bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
-`bash scripts/handover/merge-on-green.sh <pr> [--jira-transition] --worker-doc <worker doc>`.
+`bash scripts/handover/merge-on-green.sh <pr> --go <GO file> [--jira-transition] --worker-doc <worker doc>`.
 `ready-check.sh` and `go.sh` read the himmel anchor (`HIMMEL_REPO`, else the
 primary checkout of the script's own tree), never the caller's cwd, so from any
 other directory (the luna bucket, `/tmp`) run them with `bash` before the absolute path
@@ -47,9 +47,10 @@ environment sets `HIMMEL_REPO`, otherwise write the primary checkout's absolute 
 keep the relative spellings above at the primary root, which the project allow rules approve.
 `--contract` is the worker doc's `Completes ticket:` answer: without it a PR titled
 with a ticket key fails item 17 in both calls and `go.sh` writes nothing (exit 4).
-Pass `--jira-transition` unless the worker doc's `Completes ticket:` line says no
-(a brief whose scope states neither value has no such line and takes the yes
-wording, as the worker's own Ship step does); the `--worker-doc` line binds it either way.
+Pass `--jira-transition` unless the GO or the worker doc's `Completes ticket:` line
+says no; the `--worker-doc` line binds it either way. A missing line is never taken
+as yes: you find the answer before the GO, and the `completes-ticket:` line of the PR
+text is the worker's claim, which you confirm.
 Then send the worker `MERGED #<pr> → <sha>` by SendMessage quoting its token;
 the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
 non-zero is not `MERGED`: send the worker the exit and reason instead, and it
@@ -76,7 +77,7 @@ A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it
 `chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (bus #<n>)`
 after a `SENT`; otherwise it prints the worker message without a token: send it with
 the token. Re-running `go.sh` sends again. A chief worker's
-`merge-on-green.sh` exits 17 without `--go`, or with the file of another PR or
+`merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
 head, and prints the verified GO evidence, so the merge command shows the
 review it relies on (a merge with no visible review was denied as
 Merge Without Review, intermittently). A `--go` merge that resolves no open PR

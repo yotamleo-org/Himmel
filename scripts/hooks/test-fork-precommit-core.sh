@@ -10,8 +10,7 @@
 # an exact 40-hex secret matching a named rule is still refused (allowlist
 # scoped to the generic rule), and only git-generated Merge/Revert subjects skip the ticket check.
 #
-# Skips (exit 0, loud) where pre-commit is absent; read the `== Summary ==`
-# block, not the rc. gitleaks needs no PATH binary: pre-commit builds it
+# Exits non-zero where pre-commit or git is absent. gitleaks needs no PATH binary: pre-commit builds it
 # (language: golang), so a missing toolchain fails the install arm instead.
 #
 # Platform guard: POSIX bash fixture.
@@ -21,12 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TEMPLATE="${FORK_PRECOMMIT_TEMPLATE:-$REPO_ROOT/templates/fork-precommit}"
 
-if ! command -v pre-commit >/dev/null 2>&1; then
-  echo "SKIP: pre-commit not installed - nothing was tested"
-  echo "== Summary =="
-  echo "0 passed, 0 failed, SKIPPED"
-  exit 0
-fi
+command -v git >/dev/null 2>&1 || { echo "FAIL: git not installed - nothing was tested" >&2; exit 1; }
+command -v pre-commit >/dev/null 2>&1 || { echo "FAIL: pre-commit not installed - nothing was tested" >&2; exit 1; }
 
 KEY_PFX=HIMMEL
 PASS=0

@@ -62,6 +62,8 @@ contains "1 the focus page gets the newest active chief doc" "$calls" "focus --d
 contains "1 the board gets it too" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
 contains "1 the close sweep drains" "$calls" "sweep"
+now_arg="$(printf '%s\n' "$calls" | sed -n 's/^owed .*--now \([^ ]*\) .*/\1/p')"
+check "1 the owed events get the time as a whole number" "$(printf '%s' "$now_arg" | grep -cE '^[0-9]+$')" 1
 contains "1 the branch list of the primary checkout gets its daily start" "$calls" "branches collect --background --repo $REPO_ROOT"
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
 for id in station_sync owe_spool usage chief_load focus_state board_json branch_list; do
@@ -436,5 +438,10 @@ rm -f "$W/node/scripts/package.json" "$W/node/package.json"
 fresh; run_node
 check "31 a restored checkout passes again" "$rc" 0
 contains "31 and clears the alert" "$calls" "alert clear station-pulse"
+
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
+fresh; PULSE_BOARD="$W/board-env" run_pulse
+contains "32 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

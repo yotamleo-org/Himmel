@@ -143,7 +143,7 @@ writer_session_line_ok() {
 }
 
 usage() {
-    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
+    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; past the cap a head with no outside answer can be started again as a free round only; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
     echo "       review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (a writing run exits 4 unless the review head, default --head, has a usable critic row and no open Critical or Important; --check: the same per-finding verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; after a REPEAT-STOP it needs a repeat-ruling: (simplify|cut|defer) <why> line, at any round; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
@@ -846,11 +846,12 @@ ledger_query() {
             _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
             case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
     esac
-    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
-const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: e.MATCH_ANY_BRANCH === "1" ? null : [e.BRANCH], cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+const at = (h) =>{ h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
 let reviewed = false, rowed = false, seen = false, floorLive = false;
@@ -895,10 +896,11 @@ repeat_keys() {
     _rk_floor=""
     _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
     case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
-    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: [e.BRANCH], branchless: true, cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
@@ -2169,6 +2171,15 @@ EOF
             delta_from="$used_base"
         fi
     fi
+    delta_repeat=0
+    if [ "$delta_from" = "$delta_to" ] && ! head_reviewed "$delta_from"; then
+        # swallow-ok: a missing or unreadable .head.prev is no candidate
+        repeat_prev="$(state_sha "$prev_state")" || repeat_prev=""
+        if repeat_from="$(anchor_of "$delta_to" "$delta_used" "$repeat_prev")"; then
+            delta_from="$repeat_from"
+            delta_repeat=1
+        fi
+    fi
     if [ -z "$delta_from" ] || ! head_reviewed "$delta_from"; then
         delta_refuse "review-round: no critic-reviewed head of the last counted round on $branch to scope a delta round from (${last_reviewed:-none} has no critic avail row) - $full_note"
         return 8
@@ -2194,6 +2205,10 @@ EOF
     case "$delta_class" in
         carried|tests|comments|merge-resolution|fix) delta_verdict=""; return 0 ;;
     esac
+    if [ "$delta_repeat" -eq 1 ]; then
+        delta_refuse "review-round: $delta_to has no outside answer and can only be started again as a free round, which this increment no longer is - $full_note"
+        return 8
+    fi
     if [ "$inc_empty" -eq 1 ]; then
         delta_refuse "review-round: the increment $delta_from..$delta_to changes nothing - no delta round to run"
         return 8
@@ -2266,14 +2281,6 @@ delta_refuse() {
     rethink_prompt
 }
 
-# Legacy judge-go replaces the capped panel's delta review; --cross-family
-# admits an independently routed signed GO for an exact live PR.
-# Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
-# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
-# row also binds the open PR, branch, head and independent signed verdict.
-# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
-# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
-# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
@@ -2788,8 +2795,9 @@ if (lines !== null) {
 const kinds = new Set(["avail", "finding", "round-scope", "judge-go", "attempt"]);
 for (let s = P; s < L0; ) {
   const n = buf.indexOf(0x0a, s), end = n < 0 ? L0 : n + 1;
+  const line = buf.subarray(s, n < 0 ? L0 : n);
   let o = null;
-  try { o = JSON.parse(buf.subarray(s, n < 0 ? L0 : n).toString("utf8")); } catch (err) {}
+  if ([JSON.stringify(e.BRANCH), "\\u", "\\/"].some((t) => line.includes(t))) try { o = JSON.parse(line.toString("utf8")); } catch (err) {}
   if (o && o.branch === e.BRANCH && kinds.has(o.kind)) out(["mismatch a newer round-bearing row of the branch (" + o.kind + ") at byte " + s]);
   s = end;
 }
