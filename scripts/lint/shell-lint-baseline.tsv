@@ -110,7 +110,6 @@ scripts/ci/test-tmp-sweep.sh	gnu-flag	1
 scripts/ci/tmp-sweep.sh	mktemp	1
 scripts/clean-garden.sh	errexit	1
 scripts/clean.sh	errexit	1
-scripts/cleanup/test-reap-mcp-orphans.sh	mktemp	1
 scripts/codex/bump-codex-sessionend-timeout.sh	errexit	1
 scripts/codex/bump-codex-sessionend-timeout.sh	gnu-flag	1
 scripts/codex/companion-liveness.sh	errexit	1
