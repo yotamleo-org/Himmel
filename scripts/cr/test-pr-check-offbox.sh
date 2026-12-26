@@ -1664,7 +1664,7 @@ case_replay_job() {
     ask boat
     check "replay-job: a missing file is named" nothing 75 "model/M.cfg is not on this machine"
     printf 'holds\n' >"$b/M.cfg"
-    token="gh""p_Xk9Qm2Lp7Rt4Vw8Zb3Nc6Hd1Fg5Js0Ty2Ua4"
+    token=ghp_$(printf 'made-up fixture' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c 1-36)
     printf -- '---- MODULE M ----\n\\* %s\n====\n' "$token" >"$b/M.tla"
     write_registry
     publish "$CASE_NAME"

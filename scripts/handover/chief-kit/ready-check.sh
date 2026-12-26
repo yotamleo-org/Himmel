@@ -3999,7 +3999,10 @@ s17_github_fits() {
 }
 s17_model_run() {
     local d="$1" models key gaps
-    models=$(cut -f 1 "$d/replayed" | sort -u | paste -sd , -)
+    if ! models=$(set -o pipefail; cut -f 1 "$d/replayed" | sort -u | paste -sd , -); then
+        s17_fail "cannot list the models that cover ${SHA:0:7}"
+        return 1
+    fi
     [ -n "$models" ] || return 0
     if ! key=$(pr_mb_git rev-parse --verify --quiet refs/remotes/origin/main:scripts/qa/model-registry.json 2> "$d/gh.err") || [ -z "${common_dir:-}" ] ||
         ! gaps=$(tests_github_replay_gaps "$common_dir/qa-replay/$SHA.json" "$key" "$s17_mr_mb" "$SHA" "$models"); then
@@ -4127,7 +4130,10 @@ s17_body() {
             printf '%s\n' "$s" >> "$d/need"
         fi
     done < "$d/imp"
-    awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"
+    if ! (set -o pipefail; awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"); then
+        s17_fail "cannot list the suites a CI skip does not clear for ${SHA:0:7}"
+        return 0
+    fi
 
     if [ -s "$d/need" ]; then
         cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '

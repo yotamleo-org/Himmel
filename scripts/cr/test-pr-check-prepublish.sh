@@ -351,7 +351,8 @@ OXLIST
         git clone -q --bare "$ox/tree" "$ox/public.git" && git clone -q "$ox/public.git" "$ox/template" &&
         git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
 
-    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,qa,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+        cp "$ox/tree/scripts/qa/model-registry.json" "$oxa/scripts/qa/" &&
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
@@ -2067,7 +2068,8 @@ fi
     wb_anchor() {
         cp -R "$HIMMEL_REPO" "$wb/anchor" &&
             cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
-            mkdir -p "$wb/anchor/scripts/ci" && cp scripts/ci/tree-invariant-suites.txt "$wb/anchor/scripts/ci/"
+            mkdir -p "$wb/anchor/scripts/ci" "$wb/anchor/scripts/qa" && cp scripts/ci/tree-invariant-suites.txt "$wb/anchor/scripts/ci/" &&
+            git show origin/main:scripts/qa/model-registry.json > "$wb/anchor/scripts/qa/model-registry.json"
     }
     wb_anchored() {
         out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" "$@" --title-file "$title" --body-file "$body" 2>&1)
@@ -2347,6 +2349,10 @@ BOAT
     wb_row "R8 a second check of the same version: no start, the same line"
     jq '.models[0].started = false' ".git/qa-replay/$(git rev-parse HEAD).json" > "$wb/edited" && cp "$wb/edited" ".git/qa-replay/$(git rev-parse HEAD).json" && : > "$LOG" && mr_done && mr_sent 1
     wb_row "R8 a kept result that does not count: Boat is asked again"
+    mr_covered && echo '{"models":[]}' > "$wb/anchor/scripts/qa/model-registry.json" && wb_anchored check --tests github &&
+        mr_owed 'the kept result is for another model registry' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R8 the copy in use holds an older model registry: Boat's pass does not count, the line stays owed"
+    git show origin/main:scripts/qa/model-registry.json > "$wb/anchor/scripts/qa/model-registry.json"
     wb_new && echo new > scripts/qa/models/m.tla && commit model && rm -rf .git/qa-replay && : > "$LOG" && mr_done && mr_sent 1
     wb_row "R3 R8 a change of only a model file under scripts/qa/models: Boat is asked and the certificate has the line"
     mr_covered && MR_INFRA=java-absent wb_anchored check --tests github && mr_owed 'it did not run: java-absent' && ! grep -q '^ran boat model-replay ' "$wcert"
@@ -2369,6 +2375,7 @@ BOAT
     mkdir -p "$pg/scripts/ci" "$wb/ssh"
     cp -R "$root/scripts/"{cr,guardrails,lib,lanes,handover,hooks,judge-dir.sh,chokepoints.json} "$pg/scripts/"
     cp -R "$HIMMEL_REPO/." "$pg/"
+    git show origin/main:scripts/qa/model-registry.json > "$pg/scripts/qa/model-registry.json"
     : > "$pg/scripts/ci/suite-reasons.tsv"
     cat > "$pg/scripts/cr/pr-check-offbox.sh" <<'PLACE'
 case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; left-out) echo "${PG_LEFT:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
