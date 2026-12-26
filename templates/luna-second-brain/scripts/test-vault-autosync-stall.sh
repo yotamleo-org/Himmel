@@ -534,7 +534,7 @@ fv_ever() { git -C "$FV" log --all --format= --name-only -- "$1"; }
 fv_has_text() { git -C "$FV" log --all -p | grep -c -F -- "$1"; }
 
 if ! command -v gitleaks >/dev/null 2>&1; then
-  echo "SKIP S27-S34 — gitleaks not on PATH"
+  echo "SKIP S27-S36 — gitleaks not on PATH"
 else
   tok="$(printf 'gh%s_%s' p aK3dLm9QpR2sT5vW8xY1zB4cE6fG7hJ0nMqU)"
   gen="$(printf '%s%s' q8Zr2LmX9vTb w3Kd7NpF5sHj)"
@@ -553,7 +553,7 @@ else
   assert_eq "S27e and unchanged" "x $tok" "$(cat "$FV/$leak")"
   assert_eq "S27f one alarm, at once" "$((before + 1))" "$(alert_count)"
   assert_has "S27g which names the file" "$leak" "$(tail -n 1 "$ALERTS")"
-  assert_eq "S27h the reason file names it" "gitleaks:" "$(head -c 9 "$FV/.git/vault-autosync-reason")"
+  assert_eq "S27h the reason file names it" "gitleaks:$(printf '%s' "$leak" | tr -c 'A-Za-z0-9._/:+\n-' '_')" "$(cat "$FV/.git/vault-autosync-reason")"
   assert_eq "S27i no stall episode is open" "no" "$([ -e "$FV/.git/vault-autosync-stall" ] && echo yes || echo no)"
 
   head_before="$(fv_head)"
@@ -610,7 +610,10 @@ while [ \$# -gt 0 ]; do
   [ "\$1" != --report-path ] || rep="\$2"
   shift
 done
-[ -n "\$rep" ] || exit 1
+if [ -z "\$rep" ]; then
+  ! git diff --cached --name-only | grep -qx a.md
+  exit
+fi
 case "\$(cat "$TMP/stub/mode")" in
   broken) exit 2 ;;
   empty) : >"\$rep" ;;
@@ -633,6 +636,24 @@ EOF
   done
   fx_sync
   assert_eq "S34c control: the same files commit under the real scan" "" "$(git -C "$FV" status --porcelain)"
+
+  mkscan s35
+  printf '      - id: other\n        name: other\n        entry: "false"\n        language: system\n        pass_filenames: false\n        files: "^other"\n' >>"$FV/.pre-commit-config.yaml"
+  git -C "$FV" commit -q -am "a second hook" --no-verify
+  printf 'x %s\n' "$tok" >"$FV/leak.md"
+  printf 'o\n' >"$FV/other.md"
+  head_before="$(fv_head)"
+  before="$(alert_count)"
+  fx_sync
+  assert_eq "S35 another hook still blocks: nothing is committed" "$head_before" "$(fv_head)"
+  assert_eq "S35b the refused file is alarmed all the same" "$((before + 1))" "$(alert_count)"
+  assert_has "S35c and named" "leak.md" "$(tail -n 1 "$ALERTS")"
+
+  mkscan s36
+  git -C "$FV" mv moving.md moved.md
+  printf 'x %s\n' "$tok" >>"$FV/moved.md"
+  fx_sync
+  assert_eq "S36 the reason file names the new name of a refused rename" "gitleaks:moved.md" "$(cat "$FV/.git/vault-autosync-reason")"
 fi
 
 echo "----"

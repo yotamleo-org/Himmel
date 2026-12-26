@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
-# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit and alarmed on every run.
+# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit and alarmed on every run (a rename rewritten so far that git no longer sees one is committed as a deletion: the new file stays out and is named, the old text stays in history).
 # Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
@@ -18,6 +18,10 @@ _settle() {
   _stall_clear
   [ -n "$_held_names" ] || return 0
   [ -z "$_reason_file" ] || printf 'gitleaks:%s\n' "$_held_first" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
+  _held_alarm
+}
+_held_alarm() {
+  [ -n "$_held_names" ] || return 0
   _send_alert "vault-autosync STALL: the secret scan refused these files in $REPO_ROOT, so they are left out of the commit and not backed up: $_held_names"
   return 0
 }
@@ -148,9 +152,9 @@ _unstage_refused() {
     f="${q:-$p}"
     _listed "$f" "${refused[@]}" || continue
     matched+=("$f")
+    [ -n "$_held_first" ] || _held_first="$f"
     for f in "$p" ${q:+"$q"}; do
       held+=("$f")
-      [ -n "$_held_first" ] || _held_first="$f"
       case "$f" in *[[:cntrl:]]*) f="$(printf '%q' "$f")" ;; esac
       _held_names="${_held_names:+$_held_names, }$f"
     done
@@ -417,6 +421,7 @@ if ! _commit; then
       log "commit BLOCKED by pre-commit (secret detected, or a hook keeps modifying files) — NOT pushing." >&2
       _stall_reason "$_commit_out"
       _stall_note "$_commit_out"
+      _held_alarm
       exit 1
     fi
   fi
