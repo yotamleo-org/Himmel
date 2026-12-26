@@ -388,8 +388,7 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^(shell|js|fast|commands|replay)\t[A-Za-z0-9._/@+-]+$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] &&
-        ! grep $'^replay\t' "$jobs_file" | grep -qvxF $'replay\tmodel-replay' || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 

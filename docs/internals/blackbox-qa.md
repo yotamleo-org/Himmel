@@ -123,6 +123,8 @@ The result stays in the repository's common git folder as `qa-replay/<head>.json
 
 ### The registry
 
+Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
+
 `scripts/qa/model-registry.json` holds 25 checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. `SpendLedger.tla` is new and lives in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:

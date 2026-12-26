@@ -39,7 +39,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish replay_told=0away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
+way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091

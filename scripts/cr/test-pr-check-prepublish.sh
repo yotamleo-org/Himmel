@@ -2324,7 +2324,7 @@ while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --or
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
 mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
-cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
+cut -f 2 "$jobs" | while read -r name; do printf '%s\t%s\t%s\t1\t-\n' "$name" "${MR_SUITE:-pass}" "${MR_CODE:-0}"; done > "$to/verdicts"
 grep -q '^replay' "$jobs" || exit 0
 jq -n --arg h "$head" --arg b "$base" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
     '{v: 1, head: $h, base: $b, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
@@ -2355,9 +2355,11 @@ BOAT
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
     mr_covered && MR_PLACE=boat-google wb_anchored check && [ "$rc" = 0 ] && grep -Fxq 'sent boat model-replay ' "$LOG" &&
-        ! grep '^sent boat-google ' "$LOG" | grep -q model-replay && grep -Fxq 'ran boat model-replay m' "$wcert"
+        ! grep -q '^sent boat-google .*model-replay' "$LOG" && grep -Fxq 'ran boat model-replay m' "$wcert"
     wb_row "R8 boat-google: the check's own start has no model job, one start more has the order boat"
-    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
+    mr_covered && { MR_PLACE=boat-google MR_SUITE=red MR_CODE=1 wb_anchored check; [ "$rc" != 0 ]; } && [[ "$out" == *'SKIP model-replay earlier-failure'* ]] && ! grep -q model-replay "$LOG"
+    wb_row "R8 control: a red suite, no start for the model run"
+    cp"$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay
     fi
 
     pg=$wb/own/himmel
@@ -2605,8 +2607,6 @@ PLACE
     rs_change r74 scripts/model/covered.sh && PG_LEFT=boat PG_PLACE=boat wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far model-replay " "$LOG" &&
         grep -Fxq 'ran boat model-replay m' "$wcert" && PG_LEFT=boat pg_verified
     wb_row "R8 a covered change with a suite GitHub leaves out: one start with both jobs, the done line, and verify accepts it"
-    rs_change r83 scripts/model/covered.sh && PG_PLACE='' wb_check && [ "$rc" != 0 ] && [[ "$out" == *'SKIP model-replay earlier-failure'* ]] && ! grep -q '^sent ' "$LOG"
-    wb_row "R8 control: a red suite, no start for the model run"
     for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here'; do
         rs_change "rm2 ${answer%%\\*}" && PG_ANSWER=$answer pg_left "no pass from a test machine"
         wb_row "RM2 no protected file, the suite comes back ${answer%%\\*}: refused and named"

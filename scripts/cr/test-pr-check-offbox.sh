@@ -1614,7 +1614,7 @@ replay_registry() {
     mkdir -p "$b" "$ANCHOR/scripts/handover/chief-kit" "$ANCHOR/scripts/qa" &&
         printf -- '---- MODULE M ----\n====\n' >"$b/M.tla" && printf 'holds\n' >"$b/M.cfg" && printf 'breaks\n' >"$b/C.cfg" &&
         printf -- '---- MODULE N ----\n====\n' >"$b/N.tla" && printf -- '---- MODULE Extra ----\n====\n' >"$b/Extra.tla" &&
-        cp -R "$REPO/scripts/qa/." "$ANCHOR/scripts/qa/" && cp "$REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" "$ANCHOR/scripts/handover/chief-kit/" &&
+        cp -R "$REPO/scripts/qa/." "$ANCHOR/scripts/qa/" && cp -R "$REPO/scripts/state" "$ANCHOR/scripts/" && cp "$REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" "$ANCHOR/scripts/handover/chief-kit/" &&
         cp "$REPO/.gitleaks.toml" "$ANCHOR/" || exit 1
     write_registry
     swap "$CLIENT" "$JAVA_PIN" "$(sum_of "$WORK/tools/java")"
