@@ -35,7 +35,7 @@ tell() {
   out="$(PATH="$tmp/bin:$PATH" RS_JOBS="$tmp/jobs" RED_PART_STATE="$tmp/told" bash "$tool" --tell "$@" 2>&1)"
   rc=$?
   echo "$label: exit $rc"
-  printf '%s\n' "$out" | cut -c1-160 | sed 's/^/   /'
+  printf '%s\n' "$out" | sed "s#$tmp#W#g" | cut -c1-160 | sed 's/^/   /'
 }
 
 tell "the first red part" 'shell-unit (3)' "$first"
