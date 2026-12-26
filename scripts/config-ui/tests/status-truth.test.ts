@@ -10,7 +10,7 @@ import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
 import { newAsks } from "../public/status-notes.js";
-import { operatorItems, plainNeed } from "../status-asks";
+import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
 import { ciOf, parsePrs, readGithub } from "../status-github";
 import { buildStatus, type Facts, type Issue } from "../status-model";
@@ -128,6 +128,16 @@ test("13230: what a named row covered moves to the card of the row that names it
   expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["o1", "PROJ-1"]]]);
 });
 
+test("13824: a notice of a closed ticket is dropped, one of an open ticket stays, and one naming no cause is counted apart", () => {
+  const rows = [{ op: "add", id: "o1", kind: "proof", key: "PROJ-1", text: "Prove it" }, notice("o2", "o1"),
+    { op: "add", id: "o3", kind: "proof", key: "PROJ-2", text: "Prove that" }, notice("o4", "o3"),
+    step("o5", { key: "PROJ-1" }), step("o6"), ruling("o7"), step("o8", { key: "PROJ-2", answers: "o7" }),
+    ruling("o9"), step("o10", { key: "PROJ-1", answers: "o9" }),
+    ruling("o11", { key: "PROJ-2" }), step("o12", { key: "PROJ-1", answers: "o11" })];
+  const got = liveRows(readLedger(written(rows)).rows, (key) => key === "PROJ-1");
+  expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
+});
+
 test("13230: a damaged line is counted, and a blank one is not", () => {
   const good = [step("o1"), { op: "correct", ref: "o1", text: "x" }, { op: "close", ref: "o9" }];
   for (const bad of ["[1]", '"o1"', "5", "null", "{}", '{"op":"edit","id":"o2"}', '{"op":"add","id":"o2"', "{} {}"]) {
@@ -235,7 +245,12 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const model = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const model = async () => {
+    let m = await read();
+    for (let i = 0; i < 300 && m.owed.reading; i++) { await Bun.sleep(50); m = await read(); }
+    return m;
+  };
   const steps = (m: StatusModel) => ["PROJ-2", "PROJ-3", "PROJ-11"].map((k) => m.tickets.find((t) => t.key === k)!.step);
   const m = await model();
   expect(steps(m)).toEqual(["checks/failing", "review/conflict", "review/open"]);

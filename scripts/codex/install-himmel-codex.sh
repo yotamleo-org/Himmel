@@ -42,6 +42,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MARKET_PATH="$REPO_ROOT/marketplace"
 
+# shellcheck source=scripts/lib/claude-version.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/claude-version.sh"
+# shellcheck source=../lib/prim.sh
+. "$REPO_ROOT/scripts/lib/prim.sh"
+
 PLUGIN_SET_FILE="$SCRIPT_DIR/himmel-plugin-set.conf"
 plugin_set_field() { tr -d '\r' < "$PLUGIN_SET_FILE" | awk -F': *' -v k="$1" '$1==k{print $2; exit}'; }
 [ -r "$PLUGIN_SET_FILE" ] || { echo "ERR: plugin set file not found at $PLUGIN_SET_FILE" >&2; exit 1; }
@@ -131,9 +137,51 @@ plugin_cached_versions() {
   printf '%s\n' "${out# }"
 }
 
+codex_runs() {
+  local rc=0
+  pgrep -x codex >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 1 ]
+}
+
+drop_old_versions() {
+  local v
+  ! codex_runs || return 0
+  for v in $(plugin_cached_versions "$1"); do
+    if claude_version_lt "$v" "$2"; then rm -rf "${CODEX_CACHE:?}/$1/$v"; fi
+  done
+}
+
+refresh_plugin() {
+  local p="$1" want="$2" have="$3" kept v rc=0
+  mkdir -p "$CODEX_ROOT/plugins"
+  kept="$(TMPDIR="$CODEX_ROOT/plugins" tmpdir)" || return 1
+  for v in $have; do cp -Rp "$CODEX_CACHE/$p/$v" "$kept/$v" || rc=1; done
+  [ "$rc" -ne 0 ] || "$CODEX" plugin add "$p@$MARKET" >/dev/null || rc=1
+  for v in $have; do
+    if [ -d "$kept/$v" ] && [ ! -e "$CODEX_CACHE/$p/$v" ] && claude_version_lt "$v" "$want"; then
+      mkdir -p "$CODEX_CACHE/$p" && mv "$kept/$v" "$CODEX_CACHE/$p/$v" || rc=1
+    fi
+  done
+  rm -rf "$kept"
+  return "$rc"
+}
+
+ops_floor_rc=0
+chain_floor_check codex "$CODEX" || ops_floor_rc=$?
+refused=0
+
 plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
 for p in $PLUGINS; do
   sel="$p@$MARKET"
+  if [ "$p" = himmel-ops ] && [ "$ops_floor_rc" -ne 0 ]; then
+    if printf '%s\n' "$plugin_list" | awk -v s="$sel" '$1==s && index($0,"installed"){f=1} END{exit f?0:1}'; then
+      echo "KEPT        : $sel stays at its installed version. $(chain_floor_message codex)"
+    else
+      echo "ERR: $sel was not installed. $(chain_floor_message codex)" >&2
+      refused=1
+    fi
+    continue
+  fi
   if printf '%s\n' "$plugin_list" | awk -v s="$sel" '$1==s && index($0,"installed, enabled"){f=1} END{exit f?0:1}'; then
     want=""; have=""
     if [ "$HAVE_JQ" = "1" ]; then
@@ -144,16 +192,17 @@ for p in $PLUGINS; do
       if [ "$DRY_RUN" = "1" ]; then
         echo "WOULD REFRESH: $sel (cached $have, repo $want)"
       else
-        "$CODEX" plugin remove "$sel" >/dev/null
-        "$CODEX" plugin add "$sel" >/dev/null || { echo "ERR: $sel was removed but re-adding failed — run: codex plugin add $sel" >&2; exit 1; }
+        refresh_plugin "$p" "$want" "$have" || { echo "ERR: refreshing $sel failed — run: codex plugin add $sel" >&2; exit 1; }
         if ! grep -qF " $want " <<< " $(plugin_cached_versions "$p") "; then
           echo "ERR: $sel cache still lacks $want after re-add. Check the registered marketplace path." >&2
           exit 1
         fi
+        drop_old_versions "$p" "$want"
         echo "CHANGED     : refreshed $sel (cached $have -> repo $want)"
       fi
       changed=$((changed + 1))
     else
+      [ "$DRY_RUN" = 1 ] || [ -z "$want" ] || drop_old_versions "$p" "$want"
       echo "UNCHANGED   : $sel (installed, enabled)"
     fi
   else
@@ -262,3 +311,4 @@ else
 fi
 
 HIMMEL_PATH="$REPO_ROOT" bash "$SCRIPT_DIR/../machine-setup/codex-floor-advisory.sh" || echo "WARN        : Codex floor report failed; the install itself is done"
+exit "$refused"
