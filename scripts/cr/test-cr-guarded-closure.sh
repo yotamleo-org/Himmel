@@ -131,7 +131,8 @@ scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
-scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
+scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
+scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
@@ -145,6 +146,7 @@ scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
+scripts/lib/core-spec-gate.sh::cli=\\\$root/scripts/jira/dist/index\\.js
 scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
 closure() {

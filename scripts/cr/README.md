@@ -30,6 +30,10 @@ proposed title and body outside the worktree. Run the following from the reposit
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>
 ```
 
+For a stacked PR add `--base <branch>`, the branch it will merge into. A core change
+with no signed spec fails the `core` step before any suite runs, unless `release
+core-check` answers that the ticket carries a bypass.
+
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries
 `# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed

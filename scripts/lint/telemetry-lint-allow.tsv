@@ -136,7 +136,7 @@ gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command p
 gate-edge	scripts/verify/check26.sh	python3 -I "$verify"	scripts/evidence/verify.py	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx[@]}"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
+gate-edge	scripts/lib/core-spec-lines.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cr_dir/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word

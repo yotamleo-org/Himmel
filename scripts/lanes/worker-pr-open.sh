@@ -20,7 +20,7 @@
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, on a body whose first heading is not a passing `## User summary`
+# body file, when opening, on a core change with neither a signed spec nor a bypass (scripts/lib/core-spec-gate.sh), on a body whose first heading is not a passing `## User summary`
 # (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
 # scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
@@ -444,6 +444,56 @@ update_body_check() {
     return 1
 }
 
+core_default="" core_base="" core_rules=""
+core_spec_unmeasured() {
+    echo "ERR worker-pr-open: could not measure the change against origin/$BASE: ${1#FAIL }" >&2
+    core_spec_remedy "$1" >&2
+    return 1
+}
+core_spec_fresh() {
+    local lib="$HERE/../lib/core-spec-gate.sh" answer db commit
+    local -a refspecs
+    # shellcheck disable=SC1090,SC1091
+    if ! { [ -r "$lib" ] && . "$lib" && . "$HERE/../lib/portable-timeout.sh"; }; then
+        echo "ERR worker-pr-open: core spec gate: FAIL unread (cannot load $lib)" >&2
+        return 1
+    fi
+    answer=$(core_spec_default 30)
+    case "$answer" in
+        "SKIP "*) return 0 ;;
+        "DEFAULT "*) ;;
+        *) core_spec_unmeasured "${answer:-FAIL unread (cannot read the default branch)}"; return 1 ;;
+    esac
+    read -r _ db commit <<< "$answer"
+    refspecs=("+refs/heads/$db:refs/remotes/origin/$db")
+    if [ "$BASE" != "$db" ]; then
+        git check-ref-format --branch "$BASE" >/dev/null || { core_spec_unmeasured "FAIL unread (bad base branch $BASE)"; return 1; }
+        refspecs+=("+refs/heads/$BASE:refs/remotes/origin/$BASE")
+    fi
+    GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "${refspecs[@]}" ||
+        { core_spec_unmeasured "FAIL unread (cannot fetch $db and $BASE from origin)"; return 1; }
+    git merge-base --is-ancestor "$commit" "refs/remotes/origin/$db" ||
+        { core_spec_unmeasured "FAIL unread (the fetched $db does not contain origin's default commit)"; return 1; }
+    if ! core_default=$(git rev-parse --verify "refs/remotes/origin/$db^{commit}") ||
+        ! core_base=$(git rev-parse --verify "refs/remotes/origin/$BASE^{commit}"); then
+        core_spec_unmeasured "FAIL unread (cannot read origin/$BASE)"; return 1
+    fi
+    core_rules=$(core_spec_rules "$core_default")
+    case "$core_rules" in
+        RULES|"SKIP "*) return 0 ;;
+    esac
+    core_spec_unmeasured "${core_rules:-FAIL unread (cannot read the core rules)}"
+}
+core_spec_judge() {
+    local out lines
+    [ "$core_rules" = RULES ] || return 0
+    out=$(core_spec_gate_range "$title" "$core_default" "$core_base") && return 0
+    lines=$(printf '%s\n' "$out" | grep '^FAIL ') || lines="FAIL unread (the core gate gave no result)"
+    printf '%s\n' "$lines" | sed 's/^/ERR worker-pr-open: core spec gate: /' >&2
+    core_spec_remedy "$lines" >&2
+    return 1
+}
+
 existing_pr=""
 find_open_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-find-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
 if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
@@ -456,11 +506,13 @@ rm -f "$find_open_err"
 existing_pr=$(printf '%s\n' "$existing_pr" | head -n 1)
 
 if [ -z "$existing_pr" ]; then
+    core_spec_fresh || exit 1
     if ! measure_pr_size; then
         echo "ERR worker-pr-open: $PR_SIZE_ERR" >&2
         exit 1
     fi
     set_pr_size_body_line
+    core_spec_judge || exit 1
     common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
     if [ -e "$common_dir/cr-pending/$branch" ]; then
         echo "ERR worker-pr-open: /pr-check is still pending for branch '$branch' (cr-pending marker present) — finish /pr-check until it clears the marker, then open the PR" >&2

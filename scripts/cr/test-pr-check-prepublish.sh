@@ -186,8 +186,9 @@ case "$1" in
         echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
     --fast-local)
         echo "$*" >> "$LOG"
-        mkdir -p .git/fast-local
-        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" || exit 1
+        common=$(git rev-parse --path-format=absolute --git-common-dir)
+        mkdir -p "$common/fast-local"
+        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > "$common/fast-local/$(git rev-parse HEAD).tsv" || exit 1
         case "$FAST" in busy) exit 2 ;; fail) exit 1 ;; esac
         exit "${FAST_RC:-0}" ;;
     --check)
@@ -202,7 +203,7 @@ case "$1" in
             case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
             grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$4" || exit 1
         fi
-        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
+        printf '{"kind":"impacted","head":"%s","branch":"%s","status":"ok"}\n' "$(git rev-parse HEAD)" "$(git branch --show-current)" >> "$(git rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl" ;;
     *) list=${PAR:-}
         [ -z "${RANGE_RED:-}" ] || [ "${1%..*}" = "$(git merge-base origin/main HEAD)" ] || exit 1
         if [ -n "${PAR_RANGE_FULL:-}" ]; then
@@ -338,7 +339,8 @@ OXLIST
         git clone -q --bare "$ox/tree" "$ox/public.git" && git clone -q "$ox/public.git" "$ox/template" &&
         git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
 
-    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib,jira/dist} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+        cp "$root/scripts/tests/core-spec-cli-stub.js" "$oxa/scripts/jira/dist/index.js" &&
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
@@ -1893,6 +1895,8 @@ fi
     doccmd=$HIMMEL_REPO/scripts/testing/test-documented-commands.sh
     cp "$doccmd" "$tmp/doccmd.saved"
     echo 'echo doccmd >> "$LOG"' > "$doccmd"
+    mkdir -p "$HIMMEL_REPO/scripts/jira/dist"
+    cp "$root/scripts/tests/core-spec-cli-stub.js" "$HIMMEL_REPO/scripts/jira/dist/index.js"
     mkdir -p "$wb"
     git init -q --bare -b main "$wb/origin"
     git clone -q "$wb/origin" "$wb/repo" 2> /dev/null
@@ -2348,7 +2352,6 @@ git checkout -qb other
 echo 'test' >> scripts/sample/test-extra.sh
 commit one
 cert=.git/cr-prepublish/other
-sed -i.bak 's/"branch":"topic"/"branch":"other"/' "$HIMMEL_REPO/scripts/cr/impacted-suites.sh"
 tip=$(git rev-parse HEAD)
 verify() { run "$1" verify --branch other --tip "$tip" "${@:2}"; }
 for change in one multi; do
@@ -2518,3 +2521,251 @@ verify 1 --record-only
 has stale-head
 echo broken > .git/refs/remotes/origin/main
 run 2 active
+
+rm -f "$tmp/bin/uname" "$tmp/bin/bwrap"
+unset GATE RANGE_RC REVIEW DECIDE CORE_FAULT
+helper="$HIMMEL_REPO/scripts/lib/core-spec-gate.sh"
+cli="$HIMMEL_REPO/scripts/jira/dist/index.js"
+mkdir -p "${cli%/*}"
+cp "$root/scripts/tests/core-spec-cli-stub.js" "$cli"
+K=$JIRA_PROJECT_KEY-1
+K2=$JIRA_PROJECT_KEY-2
+printf '## Proof\nRun the test.\n' > "${mirror%/*}/$K2.md"
+state() { printf '%s\n' "$*" >"${mirror%/*}/$K.gate"; }
+git clone -q --bare "$tmp/origin" "$tmp/core-origin"
+git -C "$tmp/core-origin" symbolic-ref HEAD refs/heads/main
+git clone -q "$tmp/core-origin" "$tmp/core"
+cd "$tmp/core" || exit 1
+git config user.name fixture
+git config user.email fixture
+echo "fix: [$K] adjust the loop" > "$title"
+git checkout -q -b nolist
+echo note > nolist.txt
+commit 'no list yet'
+check 0
+has 'SKIP core no core list'
+git checkout -q main
+printf '^core/\n' > scripts/ci/core-paths.txt
+mkdir -p core
+echo loop > core/loop.sh
+echo doomed > core/doomed.sh
+commit 'core list'
+git push -q origin main
+git checkout -qb topic
+echo change >> core/loop.sh
+commit 'core change'
+cert=.git/cr-prepublish/topic
+tip=$(git rev-parse HEAD)
+lines() { [ "$(wc -l < "$cert" | tr -d ' ')" = 12 ] || fail "certificate shape: $(cat "$cert")"; }
+certifies() { check 0 "$@"; has 'PASS core'; lines; run 0 verify --branch "$(git branch --show-current)" --tip "$(git rev-parse HEAD)"; }
+refused() {
+    check 1 "$@"
+    has 'FAIL core:'
+    [ ! -e "$cert" ] || fail "a core refusal left a certificate: $out"
+}
+no_suite() { if grep -Eq '^(runner|ran|--fast-local|--check) ' "$LOG"; then fail "a core refusal still ran suites: $(cat "$LOG")"; fi; }
+
+state OK
+certifies
+state NO-SPEC
+: > "$LOG"
+refused
+has "FAIL core: $K core/loop.sh has no signed spec (NO-SPEC)"
+has "jira release operator spec <release> --keys $K "
+no_suite
+run 1 verify --branch topic --tip "$tip"
+cp "$mirror" "$tmp/mirror-row"
+printf 'parent: %s\n' "$K2" >> "$mirror"
+printf 'OK\n' > "${mirror%/*}/$K2.gate"
+refused
+has "FAIL core: $K core/loop.sh has no signed spec (NO-SPEC)"
+has "--keys <every key of the parent's record>,$K "
+cp "$tmp/mirror-row" "$mirror"
+rm "${mirror%/*}/$K2.gate"
+state OK
+certifies
+for answer in SPEC-STALE BYPASS-NEEDS-SPEC SPEC-NEEDS-OPERATOR SPEC-SIGNER-UNKNOWN UNKNOWN; do
+    state "$answer"
+    : > "$LOG"
+    refused
+    no_suite
+done
+state OK
+for fault in cli-fail empty wrong-key ok-nonzero; do
+    CORE_FAULT=$fault refused
+    has 'unread ('
+done
+mv "$cli" "$tmp/cli"
+refused
+has "no jira CLI at $cli"
+mv "$tmp/cli" "$cli"
+mv "$helper" "$tmp/helper"
+refused
+has 'cannot load core-spec-gate.sh'
+: > "$helper"
+refused
+has 'cannot load core-spec-gate.sh'
+mv "$tmp/helper" "$helper"
+mv "${helper%/*}/core-spec-lines.sh" "$tmp/core-spec-lines.sh"
+refused
+has 'FAIL unread (cannot load core-spec-lines.sh in '
+: > "${helper%/*}/core-spec-lines.sh"
+refused
+has 'FAIL unread (cannot load core-spec-lines.sh in '
+mv "$tmp/core-spec-lines.sh" "${helper%/*}/core-spec-lines.sh"
+mv "${helper%/*}/jira-project.sh" "$tmp/jira-project.sh"
+refused
+has 'cannot resolve the Jira mirror'
+mv "$tmp/jira-project.sh" "${helper%/*}/jira-project.sh"
+state BYPASS
+certifies
+state NO-SPEC
+echo 'fix: no key here' > "$title"
+refused
+has 'FAIL core: no ticket key'
+echo "fix: [$K] [$K2] two keys" > "$title"
+state OK
+printf 'NO-SPEC\n' > "${mirror%/*}/$K2.gate"
+refused
+has "FAIL core: $K2 "
+state NO-SPEC
+printf 'OK\n' > "${mirror%/*}/$K2.gate"
+refused
+has "FAIL core: $K "
+rm "${mirror%/*}/$K2.gate"
+echo "fix: [$K] adjust the loop" > "$title"
+cp "$helper" "$tmp/helper"
+printf 'core_spec_lines() { echo "FAIL one-reader-mark"; }\n' >> "$helper"
+refused
+has 'FAIL core: one-reader-mark'
+cp "$tmp/helper" "$helper"
+printf 'core_spec_lines() { echo "PASS NOT-CORE"; return 3; }\n' >> "$helper"
+refused
+has 'FAIL core: unread (the core gate helper exited 3)'
+cp "$tmp/helper" "$helper"
+for f in scripts/cr/pr-check-prepublish.sh scripts/lanes/worker-pr-open.sh scripts/handover/chief-kit/ready-check.sh; do
+    if grep -q '^core_key()' "$root/$f"; then fail "$f defines its own core_key"; fi
+done
+
+git checkout -q -b own-list
+: > scripts/ci/core-paths.txt
+commit 'drop the list on the branch'
+cert=.git/cr-prepublish/own-list
+refused
+
+git checkout -q -b plain main
+echo note > note.txt
+commit note
+cert=.git/cr-prepublish/plain
+certifies
+state NO-SPEC label
+refused
+has "label core has no signed spec"
+state NO-SPEC
+mkdir -p other
+echo q > 'other/a"b.sh'
+commit 'quote outside'
+certifies
+echo q > 'core/a"b.sh'
+commit 'quote inside'
+: > "$LOG"
+refused
+grep -Fq 'core/a"b.sh' "$LOG" || fail "the quoted core name was not judged"
+git reset -q --hard HEAD~1
+printf 'x\n' > "core/line
+break"
+commit 'line break'
+refused
+has 'holds a line break'
+git reset -q --hard HEAD~1
+
+git checkout -q -b renamed main
+git mv core/loop.sh other-loop.sh
+commit rename
+cert=.git/cr-prepublish/renamed
+: > "$LOG"
+refused
+grep -Eq -- '--paths ([^ ]*,)?core/loop.sh' "$LOG" || fail "a renamed core file was not judged by its old name: $(cat "$LOG")"
+git checkout -q -b deleted main
+git rm -q core/doomed.sh
+commit delete
+cert=.git/cr-prepublish/deleted
+refused
+
+git checkout -q -b stack main
+echo parent > core/parent.sh
+commit parent
+git push -q origin stack
+git checkout -q -b child
+echo note > child.txt
+commit child
+cert=.git/cr-prepublish/child
+: > "$LOG"
+certifies --base stack
+grep -q -- '--paths child.txt ' "$LOG" || fail "the child answered for its parent's paths: $(cat "$LOG")"
+refused
+git checkout -q -b revert stack
+git rm -q core/parent.sh
+echo note > revert.txt
+commit 'take the parent edit back'
+cert=.git/cr-prepublish/revert
+: > "$LOG"
+refused --base stack
+grep -q -- '--paths core/parent.sh,' "$LOG" || fail "the revert was not judged against its base: $(cat "$LOG")"
+cp "$tool" "$tmp/tool"
+sed 's/"\$default_commit" "\$base_commit"/"$default_commit" "$default_commit"/' "$tmp/tool" > "$tool"
+certifies --base stack
+git checkout -q child
+cert=.git/cr-prepublish/child
+refused --base stack
+cp "$tmp/tool" "$tool"
+
+git checkout -q topic
+cert=.git/cr-prepublish/topic
+state OK
+real_git=$(command -v git)
+shim() {
+    printf '#!/usr/bin/env bash\necho "git $*" >> "$LOG"\n%s\nexec %s "$@"\n' "$1" "$real_git" > "$tmp/bin/git"
+    chmod +x "$tmp/bin/git"
+}
+shim :
+: > "$LOG"
+certifies --base stack
+awk '/^git ls-remote --symref / {l++; if (f || m) bad=1} /^git fetch / {f++; if (!l || m) bad=1} /^git merge-base refs/ {m=1} END {exit !(l==1 && f==1 && !bad)}' "$LOG" || fail "not one remote read and one fetch before the merge base: $(grep -E '^git (ls-remote|fetch|merge-base)' "$LOG")"
+cp "$cert" "$tmp/good"
+shim 'case "$*" in "ls-remote "*) exit 128 ;; esac'
+check 2
+cmp "$cert" "$tmp/good" || fail "a failed remote read changed the certificate"
+shim 'case "$*" in "ls-remote "*) exec sleep 60 ;; esac'
+SECONDS=0
+PREPUBLISH_NET_TIMEOUT=1 check 2
+[ "$SECONDS" -lt 20 ] || fail "a hung remote read was not bounded"
+cmp "$cert" "$tmp/good" || fail "a hung remote read changed the certificate"
+rm "$tmp/bin/git"
+git -C "$tmp/core-origin" symbolic-ref HEAD refs/heads/stack
+check 2
+has 'git fetch --refmap= origin +refs/heads/stack:refs/remotes/origin/stack'
+has 'git remote set-head origin -a'
+git -C "$tmp/core-origin" symbolic-ref HEAD refs/heads/main
+
+git worktree add -q -b linked "$tmp/core-linked" topic
+cd "$tmp/core-linked" || exit 1
+cert=$tmp/core/.git/cr-prepublish/linked
+certifies
+mv "$cli" "$tmp/cli"
+refused
+has "no jira CLI at $cli"
+mv "$tmp/cli" "$cli"
+
+cd "$tmp/core" || exit 1
+git checkout -q main
+git rm -q scripts/ci/core-paths.txt
+mkdir -p scripts/handover/chief-kit
+echo 'exit 0' > scripts/handover/chief-kit/ready-check.sh
+commit 'a himmel tree without its list'
+git push -q origin main
+git checkout -q topic
+cert=.git/cr-prepublish/topic
+refused
+has 'but no scripts/ci/core-paths.txt'
+echo "PASS test-pr-check-prepublish"
