@@ -2,6 +2,7 @@
 """Distinct accepted due clocks and durable acknowledgements, scratch only."""
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import io
 import json
@@ -178,10 +179,196 @@ class SpoolDrain(unittest.TestCase):
     def steps(self, bucket):
         return [r for r in self.ledger(bucket) if r['kind'] == 'step']
 
-    def put(self, lines, key=KP + '-10441', pr=5614, unread=False):
+    def put(self, lines, key=KP + '-10441', pr=5614, unread=False, if_absent=False, repo='owner/repo'):
         args = ['python3', '-I', str(self.tool), 'spool', '--spool', str(self.spool), '--key', key, '--pr', str(pr),
-                '--repo', 'owner/repo'] + (['--unread'] if unread else [])
+                '--repo', repo] + (['--unread'] if unread else []) + (['--if-absent'] if if_absent else [])
         return subprocess.run(args, input=''.join(line + '\n' for line in lines), text=True, capture_output=True)
+
+    def probe(self, *extra, wait='10'):
+        return subprocess.run(['python3', '-I', str(self.tool), 'spool', '--probe', '--spool', str(self.spool), *extra],
+                              text=True, capture_output=True, env={**os.environ, 'OWE_SPOOL_LOCK_WAIT': wait})
+
+    def identity(self, who, due, text, key=KP + '-10441', pr=5614):
+        return hashlib.sha256(('%s\n%d\n%s\n%s\n%s\n' % (key, pr, who, due, text)).encode()).hexdigest()
+
+    def test_10361_S1_probe_of_an_absent_spool_in_a_writable_dir_creates_nothing(self):
+        r = self.probe()
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        self.assertFalse(self.spool.parent.exists())
+
+    def test_10361_S2_probe_refuses_a_directory_a_held_lock_and_an_unwritable_ancestor(self):
+        self.spool.mkdir(parents=True)
+        self.assertEqual(self.probe().returncode, 4)
+        self.spool.rmdir()
+        self.spool.write_text('')
+        with open(self.spool) as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.probe(wait='0.2')
+        self.assertEqual(r.returncode, 4, r.stderr)
+        self.assertEqual(self.probe().returncode, 0)
+        self.spool.unlink()
+        if os.geteuid() != 0:
+            self.spool.parent.chmod(0o500)
+            self.addCleanup(self.spool.parent.chmod, 0o700)
+            self.assertEqual(self.probe().returncode, 4)
+            self.assertFalse(self.spool.exists())
+
+    def test_10361_S3_if_absent_with_every_row_held_appends_nothing(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        before = self.spool.read_bytes()
+        r = self.put(self.two_lines(), if_absent=True)
+        self.assertEqual((r.returncode, r.stdout), (6, ''), r.stderr)
+        self.assertEqual(self.spool.read_bytes(), before)
+
+    def test_10361_S4_if_absent_completes_a_batch_cut_mid_write_and_prints_the_count(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        first, second = self.spool.read_text().splitlines()
+        self.spool.write_text(first + '\n' + second[:40])
+        r = self.put(self.two_lines(), if_absent=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+        rows = [json.loads(line) for line in self.spool.read_text().splitlines() if line.startswith('{"kind":"owed"') and line.endswith('}')]
+        self.assertEqual([x['who'] for x in rows], ['proof', 'operator'])
+
+    def test_10361_S5_if_absent_with_an_unread_row_held_appends_nothing(self):
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        r = self.put([], unread=True, if_absent=True)
+        self.assertEqual(r.returncode, 6, r.stderr)
+        self.assertEqual(len(self.spooled()), 1)
+
+    def test_10361_S6_a_claim_row_alone_does_not_hold_an_owed_row(self):
+        text = 'the live proof: owed → proof by 2026-11-16'
+        self.spool.parent.mkdir(parents=True)
+        self.claim(self.identity('proof', '2026-11-16', text), self.a)
+        r = self.put(self.two_lines()[:1], if_absent=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+        self.assertEqual([x['kind'] for x in self.spooled()], ['claim', 'owed'])
+
+    def test_10361_S7_probe_refuses_a_status_log_that_is_a_directory(self):
+        log = self.spool.parent / 'status-events.jsonl'
+        log.mkdir(parents=True)
+        r = self.probe('--status-log', str(log))
+        self.assertEqual(r.returncode, 4, r.stderr)
+        log.rmdir()
+        self.assertEqual(self.probe('--status-log', str(log)).returncode, 0)
+        self.assertFalse(log.exists())
+        log.write_text('')
+        self.assertEqual(self.probe('--status-log', str(log)).returncode, 0)
+        self.assertEqual(log.read_text(), '')
+
+    def test_10361_S9_the_same_key_pr_and_text_in_two_repos_are_two_rows(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        r = self.put(self.two_lines(), if_absent=True, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '2'), r.stderr)
+        self.assertEqual([x['repo'] for x in self.spooled()], ['owner/repo'] * 2 + ['other/repo'] * 2)
+        self.assertEqual(self.put(self.two_lines(), if_absent=True, repo='other/repo').returncode, 6)
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        r = self.put([], unread=True, if_absent=True, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+
+    def test_10361_S8_probe_refuses_a_status_log_that_is_a_fifo_without_blocking(self):
+        log = self.spool.parent / 'status-events.jsonl'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(log)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', '--probe', '--spool', str(self.spool), '--status-log', str(log)],
+                           text=True, capture_output=True, timeout=20)
+        self.assertEqual(r.returncode, 4, r.stderr)
+
+    def call(self, *args, lines=()):
+        return subprocess.run(['python3', '-I', str(self.tool), 'spool', *args], input=''.join(line + '\n' for line in lines),
+                              text=True, capture_output=True, timeout=20)
+
+    def missing(self, *ids, repo='owner/repo'):
+        return self.call('--missing', ','.join(ids), '--spool', str(self.spool), '--repo', repo)
+
+    def test_10361_I1_identities_are_the_ones_the_write_stores_in_the_order_of_the_lines(self):
+        lines = self.two_lines()
+        ask = ['--identities', '--key', KP + '-10441', '--pr', '5614']
+        self.assertEqual(self.put(lines).returncode, 0)
+        stored = [row['identity'] for row in self.spooled()]
+        self.spool.unlink()
+        self.spool.parent.rmdir()
+        r = self.call(*ask, lines=lines)
+        self.assertEqual((r.returncode, r.stdout.split()), (0, stored), r.stderr)
+        r = self.call(*ask, lines=[lines[1], lines[0], lines[1]])
+        self.assertEqual((r.returncode, r.stdout.split()), (0, [stored[1], stored[0], stored[1]]), r.stderr)
+        unread = self.call(*ask, '--unread')
+        self.assertFalse(self.spool.parent.exists())
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        self.assertEqual((unread.returncode, unread.stdout.split()), (0, [self.spooled()[0]['identity']]), unread.stderr)
+
+    def test_10361_I2_identities_refuse_a_line_they_cannot_take_and_wrong_use(self):
+        keyed = ['--identities', '--key', KP + '-1', '--pr', '9']
+        r = self.call(*keyed, lines=self.two_lines()[:1] + ['proof\t2026-11-16\tno text'])
+        self.assertEqual((r.returncode, r.stdout), (2, ''), r.stderr)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', *keyed], input=b'proof\t2026-11-16\task\t\xff\n', capture_output=True)
+        self.assertEqual((r.returncode, r.stdout), (2, b''), r.stderr)
+        for args in (keyed[:3], keyed[:1] + keyed[3:], keyed + ['--spool', str(self.spool)], keyed + ['--repo', 'o/r'], keyed + ['--if-absent'],
+                     keyed + ['--probe'], keyed + ['--check'], keyed + ['--drop', '1'], keyed + ['--missing', 'a' * 64]):
+            r = self.call(*args, lines=self.two_lines())
+            self.assertEqual((r.returncode, r.stdout), (2, ''), args)
+
+    def test_10361_I3_the_lines_are_read_as_utf_8_whatever_the_locale(self):
+        env = {**os.environ, 'LC_ALL': 'C', 'PYTHONIOENCODING': 'latin-1'}
+        args = ['python3', str(self.tool), 'spool', '--identities', '--key', KP + '-1', '--pr', '9']
+        bad = subprocess.run(args, input=b'proof\t2026-11-16\task\t\xff\n', capture_output=True, env=env, timeout=20)
+        self.assertEqual((bad.returncode, bad.stdout), (2, b''), bad.stderr)
+        text = 'the live proof: owed \u2192 proof'
+        good = subprocess.run(args, input=('proof\t2026-11-16\task\t' + text + '\n').encode(), capture_output=True, env=env, timeout=20)
+        self.assertEqual((good.returncode, good.stdout.decode().split()),
+                         (0, [self.identity('proof', '2026-11-16', text, key=KP + '-1', pr=9)]), good.stderr)
+
+    def test_10361_M1_missing_prints_each_identity_no_owed_or_unread_row_of_this_repo_holds(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        held = [row['identity'] for row in self.spooled()]
+        self.claim('c' * 64, self.a)
+        with open(self.spool, 'a') as f:
+            f.write(json.dumps({'kind': 'owed', 'identity': 'd' * 64, 'repo': 'owner/repo'}) + '\n')
+        before = self.spool.read_bytes()
+        r = self.missing(*held)
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        r = self.missing('c' * 64, held[0], 'd' * 64, 'c' * 64)
+        self.assertEqual((r.returncode, r.stdout.split()), (7, ['c' * 64, 'd' * 64, 'c' * 64]), r.stderr)
+        r = self.missing(*held, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.split()), (7, held), r.stderr)
+        self.assertEqual(self.spool.read_bytes(), before)
+
+    def test_10361_M2_missing_without_a_spool_file_names_every_identity_and_creates_nothing(self):
+        r = self.missing('a' * 64, 'b' * 64)
+        self.assertEqual((r.returncode, r.stdout.split()), (7, ['a' * 64, 'b' * 64]), r.stderr)
+        self.assertFalse(self.spool.parent.exists())
+
+    def test_10361_M3_missing_says_4_when_the_spool_cannot_be_locked_or_read(self):
+        self.spool.mkdir(parents=True)
+        r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+        self.spool.rmdir()
+        os.mkfifo(self.spool)
+        r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+        self.spool.unlink()
+        self.spool.write_text('')
+        with open(self.spool) as held, mock.patch.dict(os.environ, OWE_SPOOL_LOCK_WAIT='0.2'):
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+
+    def test_10361_M4_missing_refuses_wrong_use(self):
+        ids, spool, repo = ['--missing', 'a' * 64], ['--spool', str(self.spool)], ['--repo', 'owner/repo']
+        for bad in ('', 'a' * 63, 'A' * 64, 'a' * 64 + ',', 'a' * 64 + '\n'):
+            r = self.call('--missing', bad, *spool, *repo)
+            self.assertEqual((r.returncode, r.stdout), (2, ''), repr(bad))
+        for args in (ids + spool, ids + repo, ids + spool + ['--repo', ''], *(ids + spool + repo + extra for extra in (
+                ['--key', KP + '-1'], ['--pr', '9'], ['--unread'], ['--if-absent'], ['--probe'], ['--drop', '1'], ['--check']))):
+            r = self.call(*args)
+            self.assertEqual((r.returncode, r.stdout), (2, ''), args)
+
+    def test_10361_probe_is_a_call_of_its_own(self):
+        for extra in (['--key', KP + '-1'], ['--pr', '9'], ['--repo', 'o/r'], ['--repo', ''], ['--key', ''], ['--check'], ['--if-absent'], ['--unread']):
+            r = self.probe(*extra)
+            self.assertEqual(r.returncode, 2, extra)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', '--spool', str(self.spool), '--if-absent', '--check'], text=True, capture_output=True)
+        self.assertEqual(r.returncode, 2)
 
     def drain(self, bucket=None, root=None, project='HIMMEL', chief='chief-a', now=None, tool=None, env=None):
         args = ['python3', '-I', str(tool or self.tool), '--bucket', str(bucket or self.a), '--now', str(now or self.now),
@@ -430,7 +617,7 @@ class SpoolDrain(unittest.TestCase):
             real(fd, bytes(data)[:7])
             raise OSError(28, 'No space left on device')
         argv = ['spool', '--spool', str(self.spool), '--key', KP + '-10441', '--pr', '5615', '--repo', 'owner/repo']
-        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')), \
+        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))), \
                 mock.patch.object(sys, 'stderr', io.StringIO()):
             rc = mod.main(argv)
         self.assertEqual(rc, 4)
@@ -491,7 +678,7 @@ class SpoolDrain(unittest.TestCase):
         replacement = self.spool.with_name('replacement')
         replacement.write_bytes(self.spool.read_bytes())
         with open(self.spool, 'rb') as held, mock.patch.object(mod, 'spool_lock', lock), \
-                mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')):
+                mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))):
             fcntl.flock(held, fcntl.LOCK_EX)
             worker = threading.Thread(target=lambda: result.update(rc=mod.main(argv)))
             worker.start()
