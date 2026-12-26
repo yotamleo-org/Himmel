@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With stubbed GitHub and delivery, the chief hears once per missing approval and never for recorded merges. Daily searches check 217 merges once each. Failed reads, full searches and --last preserve an existing cursor.
 # verify: feature
+# mutate: scripts/handover/unrecorded-merges.sh::reported+=
 # not-shown: Live GitHub reads, delivery to the chief and scheduling.
 set -u
 
