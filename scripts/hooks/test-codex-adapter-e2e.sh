@@ -289,7 +289,7 @@ sees "13979 LC_ALL alone stays" 'LANG=[] LC_ALL=[C.UTF-8]' LC_ALL=C.UTF-8
 
 words() {
     jq -cn --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' |
-        env -u LC_ALL -u LANG ${2:+"$2"} CLAUDE_PROJECT_DIR="$REPO" bash "$ADAPTER" block-destructive-commands.sh 2>/dev/null
+        env -u LC_ALL -u LANG -u LC_CTYPE -u LC_COLLATE ${2:+"$2"} CLAUDE_PROJECT_DIR="$REPO" bash "$ADAPTER" block-destructive-commands.sh 2>/dev/null
 }
 for l in "" LANG=C LANG=C.UTF-8; do
     out="$(words 'rm -rf "/srv/ümläut x"' "$l")"
