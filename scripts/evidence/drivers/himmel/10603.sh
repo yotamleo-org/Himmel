@@ -57,16 +57,18 @@ function release(name: string, versions: string[], ts: string) {
 }
 
 const results: boolean[] = [];
-const check = (name: string, env: object, want: string) => {
-  let got: string;
+function stateOf(env: object): string {
   try {
-    got = readAllowance("v1.1.3", env).state;
-  } catch (e) {
-    got = `threw ${(e as Error).message.slice(0, 60)}`;
+    return readAllowance("v1.1.3", env).state;
+  } catch {
+    return "threw";
   }
+}
+function check(name: string, env: object, want: string) {
+  const got = stateOf(env);
   results.push(got === want);
   console.log(`${got === want ? "ok  " : "FAIL"} ${name}: ${got}`);
-};
+}
 
 const at = "2026-11-26T10:00:00.000Z";
 check("a declared, dated row is valid", release("good", ["v1.1.3"], at).vars, "valid");
@@ -81,6 +83,10 @@ check("a row with no date is unreadable", release("undated", ["v1.1.3"], "unknow
 process.exit(results.every(Boolean) ? 0 : 1);
 TS
 
-bun "$w/check.ts" "$w" || fail "the allowance reader counts a row it should refuse, or refuses a good one"
+bun "$w/check.ts" "$w" > "$w/out" 2> "$w/err"
+rc=$?
+grep -E '^(ok  |FAIL) ' "$w/out"
+[ "$(grep -cE '^(ok  |FAIL) ' "$w/out")" -eq 4 ] || { echo "setup: the four cases did not all run, bun ended with $rc"; exit 2; }
+[ "$rc" -eq 0 ] || fail "the allowance reader counts a row it should refuse, or refuses a good one"
 echo "EVIDENCE-CLAIM holds"
 exit 0
