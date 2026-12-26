@@ -22,7 +22,7 @@ for f in CHANGELOG.md docs/decisions/d1.md docs/release/v1-notes.md docs/migrati
     x.patch x.jsonl x.golden scripts/ci/suite-durations.tsv scripts/lint/a-baseline.txt; do
     echo "history $TOKEN" > "$R/$f"
 done
-echo "$TOKEN in the suite's own path" >> "$R/scripts/t3/test-message-channels.sh"
+echo "# $TOKEN in the suite's own path" >>"$R/scripts/t3/test-message-channels.sh"
 echo "x $THREAD_TOOL y" > "$R/tool.txt"
 echo "a .t3_""thread field" > "$R/field.txt"
 git -C "$R" init -q && git -C "$R" add -A

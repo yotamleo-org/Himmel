@@ -25,6 +25,7 @@ settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || echo "thread $ID was no
 trap settle EXIT
 BEFORE="$("$BIN" thread show --json --messages 5 "$ID" 2>&1)" || fail "thread show failed before the send"
 RUN_BEFORE="$(run_id "$BEFORE")"
+[ -n "$RUN_BEFORE" ] || fail "no run id before the send"
 
 RT_THREAD="$ID" RT_MSG="$MSG" bash -c "$SENDER" >&2 || fail "sender exited $?"
 

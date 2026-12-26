@@ -85,6 +85,13 @@ err="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>&1 >/dev/null)"; rc=$?
 if [ "$rc" = 0 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported"; else bad "failed settle (rc=$rc err=$err)"; fi
 rm -f "$T/no-settle"
 
+for before in 'warning: slow server' '{"thread":{"latestRunId":null},"messages":[]}'; do
+    echo "$before" > "$T/show-before.json"
+    rm -f "$T/sent"
+    out="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+    if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail no run id before the send" ] && [ ! -f "$T/sent" ]; then ok "no run id before the send stops the round trip"; else bad "no run id before (rc=$rc out=$out)"; fi
+done
+
 : > "$T/calls"
 bash "$RT" "true" "$T/msg" >/dev/null 2>&1; rc=$?
 if [ "$rc" = 2 ] && [ ! -s "$T/calls" ]; then ok "without --send-real no T3 command runs"; else bad "no switch (rc=$rc calls=$(cat "$T/calls"))"; fi
