@@ -25,8 +25,9 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
   --health         Print only alarm lines (LOST-COMMITS / SWEEP-ERROR); empty =
                     healthy. Exit 1 when any alarm was printed. Excludes --tsv
                     and --class. Fetches missing merged PR heads by sha first
-                    (objects only, no ref written). Does not check file
-                    contents: git fsck does.
+                    (objects only, no ref written). Names a branch whose commit
+                    or tree cannot be read; does not check anything below the
+                    tree: git fsck does.
   -h, --help       This message.
 
 UNLANDED_BUDGET_SECS=N stops the scan after N seconds: --tsv then ends with
@@ -303,9 +304,13 @@ total="$(printf '%s\n' "$branches" | grep -c . || true)"
 if [ "$HEALTH" = 1 ]; then
     refs="$(git for-each-ref --format='%(objectname) %(refname:short)' refs/heads/)"
     if [ -n "$refs" ]; then
-        while read -r branch kind; do
-            [ "$kind" = commit ] || printf 'SWEEP-ERROR %s its commit cannot be read — branch not classified\n' "$branch" >> "$health_file"
-        done < <(paste -d' ' <(cut -d' ' -f2 <<< "$refs") <(cut -d' ' -f1 <<< "$refs" | git cat-file --batch-check='%(objecttype)' 2>/dev/null))
+        while read -r branch kinds; do
+            case "$kinds" in
+                'commit tree') ;;
+                'commit '*) printf 'SWEEP-ERROR %s its tree cannot be read — branch not classified\n' "$branch" >> "$health_file" ;;
+                *) printf 'SWEEP-ERROR %s its commit cannot be read — branch not classified\n' "$branch" >> "$health_file" ;;
+            esac
+        done < <(paste -d' ' <(cut -d' ' -f2 <<< "$refs") <(cut -d' ' -f1 <<< "$refs" | sed 'p;s/$/^{tree}/' | git cat-file --batch-check='%(objecttype)' 2>/dev/null | paste -d' ' - -))
     fi
     while IFS= read -r branch; do
         [ -n "$branch" ] || continue

@@ -818,6 +818,13 @@ if [ "$rc" -eq 0 ] && grep -q '^merge-base main feat/a-newer' "$t/git.log" && ! 
 printf '%040d\n' 1 > "$t/repo/.git/refs/heads/feat/c-gone"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
 if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/c-gone its commit cannot be read — branch not classified" ]; then pass "--health names a branch whose commit is gone"; else fail "health on a gone commit -> rc=$rc $out"; fi
+rm -f "$t/repo/.git/refs/heads/feat/c-gone"
+git -C "$t/repo" checkout -q -b feat/d-notree main; commit_dated "$t/repo" 10 notree.md z
+git -C "$t/repo" checkout -q main
+tree="$(git -C "$t/repo" rev-parse 'feat/d-notree^{tree}')"
+rm -f "$t/repo/.git/objects/${tree:0:2}/${tree:2}"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/d-notree its tree cannot be read — branch not classified" ]; then pass "--health names a branch whose tree is gone"; else fail "health on a gone tree -> rc=$rc $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
