@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:21",
+      "event": "PreToolUse",
+      "matcher": "Bash|Monitor",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-subagent-park.sh",
+          "guard": "block-subagent-park",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}
