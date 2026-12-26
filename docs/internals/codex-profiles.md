@@ -145,7 +145,8 @@ refresh runs when `CODEX_HOME` is a Codex thread's own home. A home still `NOT O
 nothing and exits 2. Its bypass scan refuses (rc 3, nothing written) any instance whose `launchArgs`
 carry `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
 `sandbox_mode="danger-full-access"` (quoted or not) or `approval_policy=never`.
-Seam: `T3_PI_CODEX_PROFILES`.
+The writer runs the primary checkout's own script (`docs/internals/t3-provider-instances.md`,
+"Inputs it takes only from the primary checkout").
 
 ## Station setup (until a himmel-update step provisions it)
 

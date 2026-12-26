@@ -27,27 +27,76 @@ const SECRET_VAR = /(API_?KEY|TOKEN|SECRET|PASSWORD)$/i;
 const secretsRoot = process.env.HIMMEL_MCP_SECRETS_DIR || path.join(os.homedir(), ".config", "himmel", "mcp-secrets");
 const launcher = path.join(repoRoot, "scripts", "mcp", "secret-launch.mjs");
 
+const writtenList = path.join(secretsRoot, ".generator-written.json");
+let writtenNames = {};
+const reportedKept = new Set();
+
+function readText(file) {
+  try { return fs.readFileSync(file, "utf8"); } catch { return null; }
+}
+
+function reportKept(id, line) {
+  if (reportedKept.has(id)) return;
+  console.log(line);
+  reportedKept.add(id);
+}
+
+function recordWritten(key, names) {
+  const next = [...names].sort();
+  if (JSON.stringify(writtenNames[key] || []) === JSON.stringify(next)) return;
+  if (next.length) writtenNames[key] = next; else delete writtenNames[key];
+  const tmp = `${writtenList}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(writtenNames, null, 2) + "\n", { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, writtenList);
+}
+
 function externalizeSecrets(key, spec) {
   const env = spec.env || {};
-  const secretNames = Object.keys(env).filter((n) => SECRET_VAR.test(n));
-  if (spec.type === "http" || spec.type === "sse") return spec;
+  const remote = spec.type === "http" || spec.type === "sse";
+  const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
   const dir = path.join(secretsRoot, key);
-  if (secretNames.length === 0) {
-    if (fs.existsSync(dir)) for (const old of fs.readdirSync(dir)) fs.rmSync(path.join(dir, old), { force: true });
-    return spec;
-  }
+  const mine = new Set((writtenNames[key] || []).filter((n) => fs.lstatSync(path.join(dir, n), { throwIfNoEntry: false })?.isFile()));
+  const unneeded = [...mine].filter((n) => !secretNames.includes(n));
+  for (const n of unneeded) mine.delete(n);
+  recordWritten(key, mine);
+  for (const n of unneeded) fs.rmSync(path.join(dir, n), { force: true });
+  if (secretNames.length === 0) return spec;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(secretsRoot, 0o700);
   fs.chmodSync(dir, 0o700);
-  for (const old of fs.readdirSync(dir)) if (!secretNames.includes(old)) fs.rmSync(path.join(dir, old), { force: true });
   const rest = {};
   for (const [n, v] of Object.entries(env)) {
-    if (secretNames.includes(n)) {
-      const f = path.join(dir, n);
-      fs.rmSync(f, { force: true });
-      fs.writeFileSync(f, String(v), { mode: 0o600 });
-      fs.chmodSync(f, 0o600);
-    } else rest[n] = v;
+    if (!secretNames.includes(n)) { rest[n] = v; continue; }
+    const f = path.join(dir, n);
+    const value = String(v);
+    const present = fs.lstatSync(f, { throwIfNoEntry: false });
+    const kept = `  kept the existing key file for server "${key}", variable ${n}`;
+    const unlisted = `${kept} (not on the generator's list; delete it and re-run to replace it)`;
+    if (present && (!mine.has(n) || !present.isFile())) {
+      if (mine.delete(n)) recordWritten(key, mine);
+      let target = null;
+      try { target = fs.statSync(f); } catch { target = null; }
+      const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
+      if (differs) reportKept(`${key}/${n}`, unlisted);
+      if (target?.isFile() && target.mode & 0o077) reportKept(`${key}/${n}/mode`, `${kept}, but its mode is open to group or others and the server will not start: chmod 600 it`);
+      continue;
+    }
+    mine.add(n);
+    if (!present || readText(f) !== value) {
+      if (present) fs.rmSync(f, { force: true });
+      try {
+        fs.writeFileSync(f, value, { mode: 0o600, flag: "wx" });
+      } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        mine.delete(n);
+        recordWritten(key, mine);
+        reportKept(`${key}/${n}`, unlisted);
+        continue;
+      }
+    }
+    fs.chmodSync(f, 0o600);
+    recordWritten(key, mine);
   }
   const out = { ...spec, command: "node", args: [launcher, key, spec.command, ...(spec.args || [])] };
   if (process.env.HIMMEL_MCP_SECRETS_DIR) rest.HIMMEL_MCP_SECRETS_DIR = process.env.HIMMEL_MCP_SECRETS_DIR;
@@ -73,6 +122,13 @@ if (process.argv.includes("--list")) {
 if (!fs.existsSync(claudeJson) && !fs.existsSync(onDemandJson)) die(`neither ~/.claude.json nor ${onDemandJson} found — cannot resolve machine server specs`);
 const readServers = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers : null) || {};
 const globalServers = { ...readServers(onDemandJson), ...readServers(claudeJson) };
+const isNameMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => typeof n === "string" && SECRET_VAR.test(n) && !/[\\/]/.test(n)));
+if (fs.existsSync(writtenList)) {
+  try { writtenNames = JSON.parse(fs.readFileSync(writtenList, "utf8")); }
+  catch { writtenNames = null; }
+  if (!isNameMap(writtenNames)) die(`cannot read ${writtenList} — delete it to keep every existing key file`);
+}
 
 fs.mkdirSync(outDir, { recursive: true });
 

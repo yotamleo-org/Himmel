@@ -11,7 +11,7 @@ Code today (7+ upstream requests, none shipped). The one **verified** lever:
 
 These profiles are minimal `--mcp-config` files, one per lane. A coding/armed
 session launches with `minimal` (just context7-remote in `profiles.json`)
-instead of the whole fleet; browser/vault/research work launches with the
+instead of the whole fleet; browser/research work launches with the
 matching profile. Zero capability loss for the servers that remain — they are
 still one flag away, per session.
 
@@ -37,6 +37,24 @@ Secrets are NOT written into the profile. An env var named
 group/world-readable one, and injects them into the server's env. Re-run the
 generator after changing a key.
 
+The generator writes only the profiles named in `profiles.json`. It never
+changes or deletes another `local.<name>.json`: such a profile is yours, and
+it goes on working as long as its secret files are there. Those are stored per
+server, not per profile.
+
+The generator changes or removes only the key files named in its own list,
+`.generator-written.json` in that root, and removes one when our server entry
+stops naming its variable. A file on the list stays the generator's: a value you
+put into it yourself is replaced at the next run, while a symbolic link you put in
+its place is kept. Every other key file is kept, including one written
+before the list existed or by a run that stopped before listing it; to have the
+generator update such a file, delete it and re-run.
+
+Give a server of your own its own name. After changing its key, edit the file
+under `mcp-secrets/<server>/` yourself. When himmel is installed from a release
+archive, an update makes a new folder: copy the profile into it and correct the
+path of `secret-launch.mjs` in the copy.
+
 `minimal` resolves to **context7-remote** — it is a key in this generator's
 own `PLUGIN_SERVERS` map (above), so it resolves with no machine state, no
 registration, and no installer step, on a fresh clone with nothing installed.
@@ -49,12 +67,9 @@ provisioning removed — this table reflects that.)
 ## On-demand servers
 
 `~/.claude.json` `mcpServers` loads into **every** session, so a server kept
-there costs its tool schemas everywhere. `obsidian-vault` (15 tools) and
-`graphify` (10 tools) had 0 calls in 14 days, so they live in the on-demand
-registry instead: a profile launches them, no default session does.
-`setup.sh`/`adopt.sh` register graphify there; move an existing `obsidian-vault`
-entry by hand (remove it from `~/.claude.json`, add the same spec to the
-registry file).
+there costs its tool schemas everywhere. `graphify` (10 tools) had 0 calls in
+14 days, so it lives in the on-demand registry instead: a profile launches it,
+no default session does. `setup.sh`/`adopt.sh` register it there.
 
 ## Launch a lean session
 
@@ -69,7 +84,6 @@ Servers as currently listed in `profiles.json`:
 | `minimal` | context7-remote | Default coding / armed / overnight sessions |
 | `research` | context7 (remote HTTP) | Library-docs / API work |
 | `browser` | playwright, chrome-devtools | Browser automation / web debug |
-| `vault` | obsidian-vault | luna / salus vault sessions (the one vault MCP) |
 | `graph` | graphify | graph tools (`mcp__graphify__*`); the graphify CLI is the default path |
 | `secrets` | onepassword | Sessions that need 1Password |
 
@@ -80,7 +94,7 @@ Edit `profiles.json` to add/rebalance a profile, then re-run the generator.
 Claude Code has no mid-session server bring-up (`claude mcp add` only persists for
 the *next* session). So "auto-invocation" = the launcher picks the profile from the
 task lane: afk-shift / armed-resume for a browser ticket launches with
-`browser`, a luna ticket with `vault`, everything else with `minimal`. Wiring the
+`browser`, everything else with `minimal`. Wiring the
 lane→profile default into the arm/overnight launchers is the Phase-2 follow-up.
 
 ## Optional: lean the DEFAULT session too (operator-review-gated)
@@ -113,6 +127,6 @@ block). Verify after: open a fresh session, confirm the expected tools still res
 T0 always-on (none currently — `minimal`'s sole member, context7-remote, is
 already a T1 singleton; see `minimal` above) · T1 shared HTTP singleton
 (context7 remote, atlassian,
-huggingface, vercel — 0 local procs) · T2 profile-scoped (browser, vault, graph, secrets)
+huggingface, vercel — 0 local procs) · T2 profile-scoped (browser, graph, secrets)
 · T3 env-gated opt-in (telegram-himmel, luna-correlate) · TX
 CLI-first (jira over atlassian, gh over github, firecrawl).

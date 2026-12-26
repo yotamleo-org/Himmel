@@ -328,6 +328,7 @@ out_reset; out_unlist
 out="$(run_out)"
 contains "T1.46 an unlisted author with an unreadable CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
 notcontains "T1.46 an unreadable CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
+opt_read "check 16h, the CodeRabbit status" '/statuses' same run_out
 out="$(STUB_CR_STATUSES='[]' run_out)"
 contains "T1.46 an unlisted author with no CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is absent"
 notcontains "T1.46 a missing CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
@@ -503,6 +504,41 @@ RUN_FLAGS=""
 R17_OUT="$(run7 || true)"
 notcontains "17i --only 7 does not run item 17" "$R17_OUT" "] 17."
 notcontains "17i --only 7 does not run item 18" "$R17_OUT" "] 18."
+RUN_FLAGS="--contract no --require-contract"
+R17_RC=0; R17_OUT="$(STUB_BODY='## Ticket coverage\n- ask one: done\n- run the \x1f probe: owed \xe2\x86\x92 proof by '"$(o_day 2)"'\n' run)" || R17_RC=$?
+R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '\] 17\.' || true)"
+check "10361 K1 an owed line holding a unit separator: exit 1" "$R17_RC" "1"
+contains "10361 K1: item 17 fails" "$R17_LINE" "[FAIL] 17."
+contains "10361 K1: item 17 names the ask" "$R17_LINE" "run the "
+contains "10361 K1: item 17 says the ledger cannot record it" "$R17_LINE" "owed ledger cannot record"
+NS_ORIGIN="$tmp/tp-origin-ns.git"; NS_ANCHOR="$tmp/tp-ns"
+git init -q --bare "$NS_ORIGIN"
+git clone -q "$TP_ANCHOR" "$NS_ANCHOR" 2>/dev/null
+printf '\nunset -f ts_owed_chief_steps\n' >> "$NS_ANCHOR/scripts/lib/ticket-status.sh"
+git -C "$NS_ANCHOR" -c user.name=fixture -c user.email=fixture commit -q -am "no classifier"
+git -C "$NS_ANCHOR" remote set-url origin "$NS_ORIGIN"
+git -C "$NS_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
+git -C "$NS_ORIGIN" symbolic-ref HEAD refs/heads/main
+R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: x\n' READY_CHECK_ANCHOR="$NS_ANCHOR" run)" || R17_RC=$?
+R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '\] 17\.' || true)"
+check "10361 K2 an anchor without ts_owed_chief_steps: exit 1" "$R17_RC" "1"
+contains "10361 K2: item 17 fails naming ts_owed_chief_steps" "$R17_LINE" "[FAIL] 17. cannot classify the owed lines of partial merge $KP-100: the anchor's scripts/lib/ticket-status.sh has no ts_owed_chief_steps"
+notcontains "10361 K2: item 17 no longer warns" "$R17_OUT" "[WARN] 17."
+R17_OUT="$(STUB_BODY='## Ticket coverage\n- ask one: done\n- run the live proof: owed -> proof by '"$(o_day 2)"'\n' run || true)"
+contains "10361 K3 control: a clean owed line passes item 17" "$R17_OUT" "[PASS] 17."
+NF_ORIGIN="$tmp/tp-origin-nf.git"; NF_ANCHOR="$tmp/tp-nf"
+git init -q --bare "$NF_ORIGIN"
+git clone -q "$TP_ANCHOR" "$NF_ANCHOR" 2>/dev/null
+printf '\nunset -f ts_owed_refused\n' >> "$NF_ANCHOR/scripts/lib/ticket-status.sh"
+git -C "$NF_ANCHOR" -c user.name=fixture -c user.email=fixture commit -q -am "no refused"
+git -C "$NF_ANCHOR" remote set-url origin "$NF_ORIGIN"
+git -C "$NF_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
+git -C "$NF_ORIGIN" symbolic-ref HEAD refs/heads/main
+R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: x\n' READY_CHECK_ANCHOR="$NF_ANCHOR" run || true)"
+contains "10361 K4: an anchor without ts_owed_refused still passes a Remaining:-only partial merge" "$R17_OUT" "[PASS] 17."
+R17_OUT="$(STUB_BODY='## Ticket coverage\n- ask one: done\n- run the live proof: owed -> proof by '"$(o_day 2)"'\n' READY_CHECK_ANCHOR="$NF_ANCHOR" run || true)"
+contains "10361 K4: the same anchor fails a partial merge that has an owed line" "$R17_OUT" "[FAIL] 17. cannot classify the owed lines of partial merge"
+RUN_FLAGS=""
 
 RUN_FLAGS="--observe"
 SHA_SAVE="$SHA"

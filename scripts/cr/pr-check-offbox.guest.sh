@@ -11,7 +11,7 @@ die() { echo "offbox-guest: $*" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || die "refused root, for which some suites skip cases"
 payload=$PWD
 root="${payload%/*}/himmel-offbox"
-mode="" url="" base="" commit="" nonce="" jobs="" caps=()
+mode="" url="" base="" commit="" nonce="" jobs="" anchor="" caps=()
 while IFS='=' read -r key value; do
     case "$key" in
         mode) mode=$value ;;
@@ -21,11 +21,20 @@ while IFS='=' read -r key value; do
         tree) ;;
         nonce) nonce=$value ;;
         jobs) jobs=$value ;;
+        anchor) anchor=$value ;;
         SUITE_TIMEOUT | SUITE_RUN_BUDGET) caps+=("$key=$value") ;;
         *) die "unknown meta key $key" ;;
     esac
 done <meta || die "cannot read meta"
-[ "$mode" = batch ] && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] && [ -n "$nonce" ] && [ -n "$jobs" ] || die "meta is not whole"
+case "$mode" in
+    batch) [ -n "$nonce" ] && [ -n "$jobs" ] ;;
+    setup) [ -n "$anchor" ] ;;
+    *) false ;;
+esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
+if [ "$mode" = setup ]; then
+    export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null
+fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"
@@ -64,6 +73,14 @@ tree_on_disk() (
     git read-tree "$commit" && git add -A && git write-tree
 )
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
+if [ "$mode" = setup ]; then
+    install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
+    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
+    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || die "the station's main commit is not public"
+    git clone -q --no-checkout "$mirror" "$run/anchor" && git -C "$run/anchor" checkout -q --detach "$anchor" && git -C "$run/anchor" remote set-url origin "$url" || die "cannot check out the station's main commit"
+    printf '%s\n' "$before"
+    exit 0
+fi
 
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
     SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs" SUITE_ROTATE=0

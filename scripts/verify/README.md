@@ -95,7 +95,8 @@ repo-relative: a leading `/`, `./`, a `..` or an empty segment exits 2.
   ticket's recorded target (`himmel-state.mjs proof list <KEY>`) is added only when it ranks above them all.
   `--recorded` replaces the read. With several keys the highest record counts.
 - `--pick` hands each capability to `scripts/lanes/balance-machines.mjs pick`. With no registry file only `vbox-vm`
-  resolves, to `local`.
+  resolves, to `local`. It reads no occupancy and says so with an empty `--occupancy-json`: the answer is a capable,
+  enabled machine, not a free one.
 - Exit: 0 routed (the set may be empty), 2 usage, 3 no capable machine, 4 an input other than the table cannot be
   read (no state database, output that is not JSON, an unknown target, `required.sh` or `paths.tsv`), 5 the table
   cannot be read. Neither 4 nor 5 prints a set.

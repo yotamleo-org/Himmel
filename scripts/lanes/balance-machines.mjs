@@ -10,7 +10,7 @@ export const FULL_RATIO = 0.75;
 
 const USAGE = [
   'usage: balance-machines.mjs validate [--config <path>]',
-  '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
+  '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]; without --audit-imbalance it needs --occupancy-json or --threads-file',
   '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
   '       balance-machines.mjs init-example',
   'live occupancy: --threads-file <f|-> replaces --occupancy-json; {"environmentId":"<default for threads without one>","threads":[{"status":"running","settled":false}],"environments":[{"environmentId":"..","connected":false}]} or a bare thread array',
@@ -34,7 +34,10 @@ export function validateMachines(doc) {
       if (m[k] === undefined && optional) return;
       if (typeof m[k] !== 'string' || !m[k].trim()) errors.push(`${at}: ${k} must be a non-empty string`);
     };
-    str('id'); str('environmentId'); str('quotaPool'); str('projectId', true); str('sshHost', true); str('sshAlias', true);
+    str('id'); str('environmentId'); str('quotaPool'); str('projectId', true); str('sshHost', true); str('sshAlias', true); str('repoPath', true);
+    if (typeof m.sshAlias === 'string' && !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(m.sshAlias)) errors.push(`${at}: sshAlias must be a plain ssh host name`);
+    if (typeof m.repoPath === 'string' && !/^\/[A-Za-z0-9._/-]+$/.test(m.repoPath)) errors.push(`${at}: repoPath must be an absolute path without spaces`);
+    if (m.busyAt !== undefined && !(Number.isFinite(m.busyAt) && m.busyAt >= 0)) errors.push(`${at}: busyAt must be a non-negative number`);
     if (typeof m.id === 'string') {
       if (seen.has(m.id)) errors.push(`${at}: duplicate id`);
       seen.add(m.id);
@@ -81,15 +84,17 @@ export function validateInputs(occupancy, quota) {
 }
 
 export const ACTIVE_STATUSES = ['preparing', 'starting', 'running'];
+export const T3_STATUSES = [...ACTIVE_STATUSES, 'idle', 'queued', 'waiting', 'completed', 'interrupted', 'failed', 'cancelled', 'rolled_back'];
+const WORKING_TASKS = ['command', 'background_task'];
 
 export const EXAMPLE_REGISTRY = {
   machines: [
-    { id: 'linux-1', environmentId: 'env-linux-1', projectId: 'proj-1', sshAlias: 'linux-1', os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['linux-bwrap', 'node', 'shell', 'gcp'], quotaPool: 'pool-a', enabled: true },
-    { id: 'mac-1', environmentId: 'env-mac-1', projectId: 'proj-1', sshAlias: 'mac-1', os: 'macos', arch: 'arm64', maxSlots: 3, capabilities: ['macos-tart', 'node', 'shell', 'boat'], quotaPool: 'pool-b', enabled: true },
+    { id: 'linux-1', environmentId: 'env-linux-1', projectId: 'proj-1', sshAlias: 'linux-1', repoPath: '/srv/himmel', busyAt: 0.75, os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['linux-bwrap', 'node', 'shell', 'gcp'], quotaPool: 'pool-a', enabled: true },
+    { id: 'mac-1', environmentId: 'env-mac-1', projectId: 'proj-1', sshAlias: 'mac-1', repoPath: '/srv/himmel', os: 'macos', arch: 'arm64', maxSlots: 3, capabilities: ['macos-tart', 'node', 'shell', 'boat'], quotaPool: 'pool-b', enabled: true },
   ],
 };
 
-export function occupancyFromThreads(machines, doc) {
+export function occupancyFromThreads(machines, doc, { strict = false } = {}) {
   const errors = [];
   const threads = Array.isArray(doc) ? doc : doc?.threads;
   const envs = Array.isArray(doc) || doc?.environments === undefined ? [] : doc?.environments;
@@ -105,8 +110,12 @@ export function occupancyFromThreads(machines, doc) {
     if (typeof env !== 'string' || !env.trim()) errors.push(`${at}: environmentId must be a non-empty string`);
     if (typeof t.status !== 'string' || !t.status.trim()) errors.push(`${at}: status must be a non-empty string`);
     if (t.settled !== undefined && typeof t.settled !== 'boolean') errors.push(`${at}: settled must be a boolean`);
+    else if (strict && !T3_STATUSES.includes(t.status)) errors.push(`${at}: unknown status ${JSON.stringify(t.status)}`);
+    const tasks = t.pendingBackgroundTasks ?? [];
+    if (!Array.isArray(tasks)) return errors.push(`${at}: pendingBackgroundTasks must be an array`);
     const id = byEnv.get(env);
-    if (id && ACTIVE_STATUSES.includes(t.status) && t.settled !== true) occupancy[id].activeSlots += 1;
+    const working = ACTIVE_STATUSES.includes(t.status) || (strict && t.status === 'queued') || tasks.some((b) => WORKING_TASKS.includes(b?.kind));
+    if (id && working && t.settled !== true) occupancy[id].activeSlots += 1;
   });
   if (Array.isArray(envs)) envs.forEach((e, i) => {
     const at = `environments[${i}]`;
@@ -115,7 +124,9 @@ export function occupancyFromThreads(machines, doc) {
     if (typeof e.connected !== 'boolean') errors.push(`${at}: connected must be a boolean`);
     const id = byEnv.get(e.environmentId);
     if (id && e.connected === false) occupancy[id].offline = true;
+    if (strict && e.connected === true && e.complete !== true) errors.push(`${at}: complete must be true`);
   });
+  if (strict && Array.isArray(envs)) for (const m of machines) if (m.enabled && !envs.some((e) => e?.environmentId === m.environmentId)) errors.push(`${m.id}: no environments row`);
   return { occupancy: errors.length ? {} : occupancy, errors };
 }
 
@@ -211,6 +222,7 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
     return 0;
   }
   if (!o.capabilities.length) { err('pick needs at least one --capability'); return 2; }
+  if (o['threads-file'] === undefined && o['occupancy-json'] === undefined) { err('pick needs --threads-file or --occupancy-json'); return 2; }
   const res = pick(machines, { capabilities: o.capabilities, occupancy, quota, pin: o.pin });
   if (res.error) { err(res.error); return 3; }
   out(json ? JSON.stringify(res.machine) : res.machine.id);

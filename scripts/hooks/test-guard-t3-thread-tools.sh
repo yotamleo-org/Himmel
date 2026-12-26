@@ -428,28 +428,29 @@ run "S16: a settings directory ending in a newline is not canonical" 2 "\"claude
 run "S15: HOME unset and no settings directory: refused" 2 "\"claudeAgent_worker-impl\": $UNKNOWN_DIR" \
     "$(from_to codex claudeAgent_worker-impl)" -u HOME -u HIMMEL_PROFILE_SETTINGS_DIR
 
-PIH="$TMP/pihome" PIS="$TMP/pi/userdata/settings.json"
+PIH="$CT/pihome" PIS="$TMP/pi/userdata/settings.json"
 mkdir -p "$PIH" "$TMP/pi/userdata"
 printf '{"providerInstances":{}}\n' > "$PIS"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/agy-none.sh"
 N=$((N+1))
 if ! command -v node >/dev/null 2>&1; then
     echo "FAIL S8: node is not on PATH, so the real emitter cannot run"; FAIL=$((FAIL+1))
-elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator T3_PI_AGY_PROFILES="$TMP/agy-none.sh" \
+elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK -u T3_PI_AGY_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_DIR -u HIMMELCTL_CACHE_DIR -u HIMMEL_PROFILE HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator \
         bash "$HOOKS/../t3/provider-instances.sh" --apply --settings-file "$PIS" >"$TMP/pi.out" 2>&1; then
     echo "FAIL S8: the real emitter failed: $(tail -n 3 "$TMP/pi.out")"; FAIL=$((FAIL+1))
 elif ! jq -e '[.providerInstances[] | select(.driver == "claudeAgent") | .config.launchArgs | select(test("--mcp-config"))] | length > 0' "$PIS" >/dev/null 2>&1; then
     echo "FAIL S8: no emitted instance carries an --mcp-config file"; FAIL=$((FAIL+1))
 else
     echo "ok   S8: the real emitter wrote its instances"
+    N=$((N+1))
+    if [ -z "$(find "$PIH/.himmel" -name .git 2>/dev/null)" ]; then echo "ok   S8: the emitter fetched no skill checkout"; else echo "FAIL S8: the emitter fetched a skill checkout"; FAIL=$((FAIL+1)); fi
     for id in $(jq -r '.providerInstances | to_entries[] | select(.value.driver == "claudeAgent") | .key' "$PIS"); do
-        run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi"
+        run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi" HIMMEL_PROFILE_SETTINGS_DIR="$PIH/.himmel/launch-profiles"
     done
     sed -n '/^# add to \.t3\.instance_narrow /,$p' "$TMP/pi.out" | grep -x '[A-Za-z0-9._-]*' \
         | jq -R . | jq -sc '{t3: {instance_narrow: .}}' > "$HOME/.himmel/config.json"
     for id in codex claudeAgent; do
         run "S8: narrowed to the printed list, delegate_task to the built-in $id: allowed" 0 - \
-            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi"
+            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi" HIMMEL_PROFILE_SETTINGS_DIR="$PIH/.himmel/launch-profiles"
     done
 fi
 
@@ -1567,6 +1568,169 @@ run "T-L1b: with the lib unreadable a non-T3 MCP call exits 0" 0 - '{"tool_name"
 run "T-L1c: with the lib unreadable a direct allowed T3 call keeps its verdict" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')"
 run "T-L1c: with the lib unreadable a direct pull_request_merge keeps its t3-pr-route refusal" 2 't3-pr-route' "$(tc pull_request_merge '{"pullRequestUrl":"https://x/pull/1"}')"
 HOOK="$HOOK_REAL"
+
+OLDHOME="$TMP/oldhome"
+ODB="$TMP/old.sqlite"
+OROWS="$TMP/old-rows.jsonl"
+mkdir -p "$OLDHOME/.himmel/state/cp" "$TMP/oldbin"
+OREC="$OLDHOME/.himmel/state/cp/chief-target.json"
+cat > "$TMP/mkold.py" <<'EOF'
+import json, sqlite3, sys
+from datetime import datetime, timedelta, timezone
+con = sqlite3.connect(sys.argv[1])
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, created_at TEXT, archived_at TEXT, deleted_at TEXT, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, status TEXT, requested_at TEXT, completed_at TEXT, payload_json TEXT);
+""")
+def ago(minutes):
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+roots = {}
+def thread(tid, title, silent, parent=None, status="completed", queued=0, project="P", archived=False, created=9000, inst="claudeAgent_worker-impl", settled=False):
+    roots[tid] = roots[parent] if parent else tid
+    payload = {"lineage": {"parentThreadId": parent, "rootThreadId": roots[tid]}, "settledAt": ago(silent) if settled else None}
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?)",
+                (tid, project, title, ago(created), ago(silent) if archived else None, None, inst, json.dumps(payload), "PT_" + tid))
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?)", ("PT_" + tid, json.dumps({"nativeThreadRef": {"nativeId": "S-" + tid}})))
+    con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?)",
+                (tid, 1, status, ago(silent + 5), None if status == "running" else ago(silent), json.dumps({"startedAt": ago(silent + 5)})))
+    for n in range(queued):
+        con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?)", (tid, 2 + n, "queued", ago(1), None, json.dumps({"startedAt": None})))
+thread("O-chief", "E18 Chief", 600)
+thread("O-mach", "E18 Lead Machines: Boat and the Mac", 600, settled=True)
+thread("O-bmach", "E18 Builder for machines, parked tools and intake", 600)
+thread("O-docs1", "E18 Lead Docs: first", 600, created=8000)
+thread("O-docs2", "E18 Docs: second", 600, created=7000)
+thread("O-red", "E18 Red fish", 600)
+thread("O-blue", "E18 Blue fish", 600)
+thread("O-me", "E18 Guards", 0, status="running")
+thread("O-mine", "My helper", 600, parent="O-me")
+thread("O-mine2", "My helper of a helper", 600, parent="O-mine")
+thread("O-other", "Somebody else and a helper", 61, parent="O-mach")
+thread("O-cancel", "Silent, then a run that never started", 600, parent="O-mach")
+con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?)", ("O-cancel", 2, "cancelled", ago(1), ago(1), json.dumps({"startedAt": None})))
+thread("O-settled", "A loose thread", 59, settled=True)
+thread("O-work", "A thread at work", 600, parent="O-mach", status="running")
+thread("O-full", "E18 Front desk", 600, status="running", queued=21)
+thread("O-twenty", "E18 Night desk", 600, status="running", queued=20)
+thread("O-arch", "E18 Machines: finished", 5, archived=True)
+thread("O-17", "E17 Machines", 5)
+thread("O-17h", "Helper of the old lead", 5, parent="O-17")
+thread("O-17w", "E17 Docs", 600, status="running")
+thread("O-17none", "E17 Plumbing", 5)
+thread("O-17tie", "E17 Fish", 5)
+thread("O-maint", "E17 Repairs", 5, inst="claudeAgent_maintainer-hooks")
+thread("O-far", "E18 Elsewhere helper", 600, project="P2")
+thread("O-far30", "E30 Chief", 600, project="P3")
+con.commit()
+con.close()
+EOF
+python3 -I "$TMP/mkold.py" "$ODB" || { echo "FAIL: old-thread fixture DB"; exit 1; }
+cp "$ODB" "$TMP/old-noruns.sqlite"
+python3 -I - "$TMP/old-noruns.sqlite" <<'EOF' || { echo "FAIL: old-thread fixture DB without runs"; exit 1; }
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("DROP TABLE orchestration_v2_projection_runs")
+con.commit()
+EOF
+REC18='{"v":1,"chiefs":{"chief-epoch17":{"mode":"t3","state":"closed","threadId":"O-17"},"chief-epoch18":{"mode":"t3","state":"active","threadId":"O-chief"}}}'
+REC30=$(jq -c '.chiefs["chief-epoch30"] = {mode: "t3", state: "active", threadId: "O-far30"}' <<<"$REC18")
+printf '%s\n' "$REC18" > "$OREC"
+
+OLD_ENV=()
+old() {
+    local name="$1" want="$2" payload="$3" rc out s
+    shift 3
+    N=$((N+1))
+    out=$(printf '%s' "$payload" | env HOME="$OLDHOME" T3M_DB="$ODB" HIMMEL_GUARD_REFUSALS_LOG="$OROWS" ${OLD_ENV[@]+"${OLD_ENV[@]}"} bash "$HOOK" 2>&1 >/dev/null); rc=$?
+    if [ "$rc" != "$want" ]; then echo "FAIL $name: rc=$rc want=$want out=$out"; FAIL=$((FAIL+1)); return; fi
+    if [ "$want" = 0 ] && [ -n "$out" ]; then echo "FAIL $name: expected a silent allow, got: $out"; FAIL=$((FAIL+1)); return; fi
+    for s in "$@"; do
+        case "$s" in
+            '!'*) if grep -qF -- "${s#!}" <<<"$out"; then echo "FAIL $name: stderr has '${s#!}': $out"; FAIL=$((FAIL+1)); return; fi ;;
+            *) if ! grep -qF -- "$s" <<<"$out"; then echo "FAIL $name: stderr lacks '$s': $out"; FAIL=$((FAIL+1)); return; fi ;;
+        esac
+    done
+    echo "ok   $name"
+}
+to() {
+    jq -cn --arg n "${4:-${T}t3_thread_send}" --arg t "$1" --arg m "${2:-hello}" --arg mode "${3:-}" --arg s "${5:-S-O-me}" \
+        '{tool_name: $n, session_id: $s, tool_input: ({threadId: $t, message: $m} + (if $mode == "" then {} else {mode: $mode} end))}'
+}
+WHY='REASON: the old lead has the only copy of the list'
+MACH='"E18 Lead Machines: Boat and the Mac", O-mach.'
+CHIEF_ADDR='Write to "E18 Chief", O-chief.'
+
+old "O1: an archived thread: refused, names the holder" 2 "$(to O-arch)" 'rule old-thread-archived' "$MACH" 'REASON: <why>' '!T3_THREAD_TOOLS_OK'
+old "O2: an idle thread of an earlier epoch: refused, names the holder" 2 "$(to O-17)" 'rule old-thread-epoch' 'belongs to epoch 17, and it is epoch 18 now' "$MACH"
+old "O2: a helper of that thread: refused, names the holder" 2 "$(to O-17h)" 'rule old-thread-epoch' "$MACH"
+rm -f "$OROWS"
+for t in O-arch O-17 O-other; do
+    old "O3: $t with a reason: through" 0 "$(to "$t" "please look"$'\n'"$WHY")"
+done
+check "O3: each of the three reasons is recorded" '[ "$(jq -s "[.[] | select(.kind == \"old-thread\" and .answer == \"passed\" and (.reason | startswith(\"the old lead has\")))] | length" "$OROWS")" = 3 ]'
+old "O4: a quoted reason does not count" 2 "$(to O-17 "> $WHY")" 'rule old-thread-epoch'
+old "O4: a reason in a code block does not count" 2 "$(to O-17 '```'$'\n'"$WHY"$'\n''```')" 'rule old-thread-epoch'
+old "O4: an empty reason does not count" 2 "$(to O-17 'REASON: ')" 'rule old-thread-epoch'
+old "O5 control: one's own helper, silent for ten hours: through" 0 "$(to O-mine)"
+old "O5 control: a helper of one's helper: through" 0 "$(to O-mine2)"
+old "O5 control: the thread above: through" 0 "$(to O-mine hello '' '' S-O-mine2)"
+old "O6 control: a working thread: through" 0 "$(to O-work)"
+old "O6 control: a settled thread, silent for 59 minutes: through" 0 "$(to O-settled)"
+old "O7 control: a working thread of an earlier epoch: through" 0 "$(to O-17w)"
+rm -f "$OREC"
+old "O8: an archived thread, no chief's record: refused, names nobody" 2 "$(to O-arch)" 'rule old-thread-archived' "can't be told" '!O-mach' '!O-chief'
+old "O20 control: an earlier epoch, no chief's record: through" 0 "$(to O-17)"
+old "O20 control: a dormant thread, no chief's record: through" 0 "$(to O-other)"
+printf '{"chiefs":' > "$OREC"
+old "O8: an archived thread, a broken chief's record: refused, names nobody" 2 "$(to O-arch)" 'rule old-thread-archived' "can't be told" '!O-mach' '!O-chief'
+printf '%s\n' "$REC18" > "$OREC"
+old "O9: no thread fits the role: the chief" 2 "$(to O-17none)" 'rule old-thread-epoch' "$CHIEF_ADDR"
+old "O9: two fit alike with equally few words: the chief" 2 "$(to O-17tie)" 'rule old-thread-epoch' "$CHIEF_ADDR" '!fish'
+for m in queue auto ''; do
+    old "O10: 21 waiting messages, mode '$m': refused with the hint" 2 "$(to O-full hello "$m")" 'rule old-thread-queue-full' '21 waiting messages' 'mode "steer"'
+done
+old "O11 control: 21 waiting messages with steer: through" 0 "$(to O-full hello steer)"
+old "O11 control: 20 waiting messages with queue: through" 0 "$(to O-twenty hello queue)"
+OLD_ENV=(T3M_DB="$TMP/old-noruns.sqlite")
+for t in O-arch O-17 O-other; do old "O12 control: the table of runs is missing, $t: through" 0 "$(to "$t")"; done
+old "O13 control: the table of runs is missing, a maintainer thread with a reason: refused" 2 "$(to O-maint "$WHY")" 'rule maintainer-thread'
+OLD_ENV=()
+old "O13 control: a maintainer thread of an earlier epoch with a reason: refused" 2 "$(to O-maint "$WHY")" 'rule maintainer-thread'
+rm -f "$OROWS"
+old "O14: refused" 2 "$(to O-17)" 'rule old-thread-epoch'
+old "O14: let through" 0 "$(to O-17 'REASON: it needs password=hunter2x to go on')"
+check "O14: two lines, one refused and one passed" '[ "$(jq -cs "map([.kind, .rule, .answer, .title])" "$OROWS")" = "[[\"old-thread\",\"old-thread-epoch\",\"refused\",\"E17 Machines\"],[\"old-thread\",\"old-thread-epoch\",\"passed\",\"E17 Machines\"]]" ]'
+check "O14: the key is not in the record" '[ -s "$OROWS" ] && grep -q "it needs" "$OROWS" && ! grep -q hunter2x "$OROWS"'
+old "O15: through tool_call: refused" 2 "$(to O-17 | jq -c --arg n "${T}tool_call" '{tool_name: $n, session_id, tool_input: {name: "t3_thread_send", arguments: .tool_input}}')" 'rule old-thread-epoch'
+old "O15: Codex's first tool name: refused" 2 "$(to O-17 hello '' "${C}t3_thread_send")" 'rule old-thread-epoch'
+old "O15: Codex's second tool name: refused" 2 "$(to O-17 hello '' "${D}t3_thread_send")" 'rule old-thread-epoch'
+old "O15: with attachments: refused" 2 "$(to O-17 hello '' "${T}t3_thread_send_attachments")" 'rule old-thread-epoch'
+printf '%s\n' "$REC30" > "$OREC"
+for m in '' queue auto steer; do
+    old "O16: somebody else's helper, silent for 61 minutes, mode '$m': refused, names the lead above" 2 "$(to O-other hello "$m")" 'rule old-thread-dormant' 'has been silent for 6' "$MACH"
+done
+old "O16: a later run that never started is no turn" 2 "$(to O-cancel)" 'rule old-thread-dormant' "$MACH"
+printf '%s\n' "$REC18" > "$OREC"
+old "O17 control: a settled lead, silent for ten hours: through" 0 "$(to O-mach)"
+old "O17 control: the chief, silent for ten hours: through" 0 "$(to O-chief)"
+old "O18: the older of two leads with one role: refused, names the younger" 2 "$(to O-docs1)" 'rule old-thread-dormant' 'Write to "E18 Docs: second", O-docs2.'
+old "O18: the younger of the two: through" 0 "$(to O-docs2)"
+
+printf '#!/bin/sh\necho called >>"%s/t3-called"\n' "$TMP" > "$TMP/oldbin/t3"
+chmod +x "$TMP/oldbin/t3"
+starts() {
+    printf '%s' "$1" | env HOME="$OLDHOME" T3M_DB="$ODB" HIMMEL_GUARD_REFUSALS_LOG="$OROWS" PATH="$TMP/oldbin:$PATH" bash -x "$HOOK" 2>"$TMP/old-trace" >/dev/null || return 1
+    printf 'python3 %s jq %s' "$(grep -cE '^\++ [^ ]*python3 -I -c' "$TMP/old-trace")" "$(grep -cE '^\++ ([^ ]*/)?jq ' "$TMP/old-trace")"
+}
+SENT=$(starts "$(to O-mach)")
+PLAIN=$(starts "$(to O-mach hello '' "${T}link_issue")")
+check "O19 control: a message that passes starts what any call naming a thread starts ($SENT, $PLAIN)" '[ -n "$SENT" ] && [ "$SENT" = "$PLAIN" ]'
+check "O19 control: python3 is started once" 'case "$SENT" in "python3 1 jq "[1-9]*) true ;; *) false ;; esac'
+check "O19 control: t3 is not started" '[ ! -e "$TMP/t3-called" ]'
+old "O20 control: a dormant thread in a project without a chief: through" 0 "$(to O-far)"
+old "O21: with an environmentId: refused" 2 "$(to O-17 | jq -c '.tool_input.environmentId = "env-here"')" 'rule old-thread-epoch' "$MACH"
+old "O22 control: one's own helper, the sender's session unknown: through" 0 "$(to O-mine hello '' '' S-nobody)"
 
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]

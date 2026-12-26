@@ -108,6 +108,13 @@ check_trust() {
     )
 }
 
+second_record() {
+    local real="$HIMMELCTL_CACHE_DIR"
+    HIMMELCTL_CACHE_DIR="$TMP/second" "$@"
+    cp "$TMP/second/launch-logs/"*.log "$real/launch-logs/"
+    rm -rf "$TMP/second"
+}
+
 write_t3_verdict() {
     local qid="$1" ans="$2" sha="$3" pr="$4" br="$5" tid="$6" prov="$7" model="$8" effort="$9" route="${10}"
     local jd ev
@@ -316,7 +323,7 @@ out="$(CR_LEDGER="$BAD_LEDGER" check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "19. malformed CR_LEDGER fails closed (rc 2)" "$rc" 2
 has "19. refusal names malformed JSON" "$out" "malformed JSON"
 
-bash "$LAUNCH_RECORD" j1dup bare antigravity-t3 judge "t3:judge-gem-dup" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+second_record bash "$LAUNCH_RECORD" j1dup bare antigravity-t3 judge "t3:judge-gem-dup" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(check_trust j1 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "19b. duplicate distinct judge launch records for same route_id are refused (rc 2)" "$rc" 2
 has "19b. refusal names unique launch record" "$out" "exactly one T3 judge launch record"
@@ -565,7 +572,7 @@ relaunch judge-br claudeAgent_console-judge "${AT[@]}" --pr 101
 row "BG17. a launch that names the PR binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg1
 row "BG18. ...and passes the merge check" 0 "" check_trust bg1 "$SHA_CODEX" 101
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
-launch judge-br2 claudeAgent_console-judge "${AT[@]}"
+second_record launch judge-br2 claudeAgent_console-judge "${AT[@]}"
 row "BG19. two judges under one route number" 6 "exactly one T3 judge launch record" bind_go bg1
 row "BG20. ...also after the bind" 2 "exactly one T3 judge launch record" check_trust bg1 "$SHA_CODEX" 101
 mk_thread judge-odd mystery_judge claude-opus-5-5 high
@@ -608,7 +615,7 @@ row "BG27. the bare claudeAgent without pr=" 6 "no configured judge instance" bi
 row "BG27. ...also at the merge check of an earlier bind" 2 "no configured judge instance" check_trust bg26 "$SHA_CODEX" 101
 
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
-launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
+second_record launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
 row "BG28. a second judge launched with pr=: the GO of the second" 2 "launch binding PR is missing" \
     node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br2 --branch feat/codex-work --pr 101
 row "BG28. ...and the bind of the first" 6 "exactly one T3 judge launch record" bind_go bg1
@@ -683,6 +690,24 @@ for line in 'pr: 101' 'repo: acme/fork' 'delta: no-op' 'lane-rubric: R1-R4' 'bou
     row "BG$n. a record with ${line%% *} is no proof" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
     n=$((n + 1))
 done
+forge bg92 '1; /^route_id: / { print "tests-by-github: yes" }'
+row "PV1. a signed branch GO with tests-by-github: yes after its route number is proof" 0 "" direct --bound-from bg92/judge.md
+n=93
+for at in '1; /^route_id: / { print "tests-by-github: no" }' '1; /^route_id: / { print "tests-by-github: yes"; print "tests-by-github: yes" }' \
+    '/^route_id: / { print "tests-by-github: yes" } 1' '1; /^route_id: / { print "tests-by-github: yes"; print "made-up: x" }'; do
+    forge "bg$n" "$at"
+    row "PV1. another line, another place or a second one is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
+forge bg97 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh"; print "suite-skip: scripts/b/test-b.sh" }'
+row "RV1. a signed branch GO with two suite-skip lines after tests-by-github: yes is proof" 0 "" direct --bound-from bg97/judge.md
+n=98
+for at in '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh" }' '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh"; print "tests-by-github: yes" }' \
+    '/^route_id: / { print "suite-skip: scripts/a/test-a.sh" } 1' '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh and more" }'; do
+    forge "bg$n" "$at"
+    row "RV1. the line in another place or of another form is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
 row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
 bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
 mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
@@ -690,6 +715,20 @@ cp "$TMP/bg1.save" "$src"
 cp "$verdicts/bg45/judge.md" "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
 row "BG54. the GO of another repository under the same name" 2 "is not the one in the verdict folder" bind_check "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
 row "BG54. ...our own" 0 "" bind_check "$src"
+bound_line() { grep -c '^tests-by-github: yes$' "$verdicts/$1/bind-pr101-$SHA_CODEX.md"; }
+out="$(branch_go pw4 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --tests-by-github)" || bad "PW4 setup: $out"
+row "PW4. a branch GO with the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4
+check "PW4. ...the bound record has the line" "$(bound_line pw4)" 1
+row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
+out="$(branch_go pw4n judge-br "$CJ")" || bad "PW4 setup: $out"
+row "PW4. a branch GO without the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4n
+check "PW4. ...the bound record has no line" "$(bound_line pw4n)" 0
+forge rv2 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/b/test-b.sh"; print "suite-skip: scripts/a/test-a.sh" }'
+row "RV2. a branch GO with two suite-skip lines binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go rv2
+check "RV2. ...the bound record has both, in order, before the judge's session" "$(sed -n '/^tests-by-github:/,/^route-session:/p' "$verdicts/rv2/bind-pr101-$SHA_CODEX.md" | sed '$d')" "tests-by-github: yes
+suite-skip: scripts/b/test-b.sh
+suite-skip: scripts/a/test-a.sh"
+row "RV2. ...and passes the merge check" 0 "" check_trust rv2 "$SHA_CODEX" 101
 AS_REPO=github.com/acme/fork row "BG55. a merge check for another repository" 2 "is no proof for another repository" direct --bound-from bg1/judge.md
 row "BG55. ...for no named repository" 2 "is no proof for another repository" \
     node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work --pr 101 --bound-from bg1/judge.md

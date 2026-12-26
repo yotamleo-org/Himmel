@@ -178,7 +178,7 @@ for k in range(1, n + 1):
     name, inp = o.get("name", "Bash"), o.get("input", {"command": "ls"})
     cc = {"ephemeral_5m_input_tokens": step - o.get("w1h", 0), "ephemeral_1h_input_tokens": o.get("w1h", 0)}
     rows.append({"type": "assistant", "timestamp": "2026-11-07T10:%02d:00Z" % (k % 60), "message": {
-        "id": "m%d" % k, "model": model, "content": [{"type": "tool_use", "id": "%s_%d" % (pre, k), "name": name, "input": inp}],
+        "id": "m%d" % k, "model": o.get("model", model), "content": [{"type": "tool_use", "id": "%s_%d" % (pre, k), "name": name, "input": inp}],
         "usage": {"input_tokens": 0, "cache_read_input_tokens": run, "cache_creation_input_tokens": step,
                   "cache_creation": cc, "output_tokens": 100}}})
     run += step
@@ -261,6 +261,13 @@ check "rule-replay-spent: one push buys one hop: the rule would hold again at ca
 scen unk claude-nope-9 40 "{\"20\":$PUSH}"
 o="$(rr unk $ORC)"
 check "rule-replay: a session whose model is unknown is counted and skipped" "0 1" "$(jr "$o" '"\(.simulate_rule.sessions) \(.simulate_rule.skipped.unknown_model)"')"
+
+scen synfirst "$OPUS" 40 "{\"1\":{\"model\":\"<synthetic>\"},\"20\":$PUSH}"
+o="$(rr synfirst $ORC)"
+check "rule-replay-synthetic: a synthetic first row: the session is priced at its first real model" "1 0 claude-opus-5-5 [21]" "$(jr "$o" '.simulate_rule | "\(.sessions) \(.skipped.unknown_model) \(.workers[0].model) \(.workers[0].rule.hop_calls | tostring)"')"
+scen synonly '<synthetic>' 40 "{\"20\":$PUSH}"
+o="$(rr synonly $ORC)"
+check "rule-replay-synthetic: only synthetic rows: counted as an unknown model, like a session without one" "0 1" "$(jr "$o" '"\(.simulate_rule.sessions) \(.simulate_rule.skipped.unknown_model)"')"
 
 mkdir -p "$tmp/lp/logs" "$tmp/lp/projects/p" "$tmp/lp/shadow"
 i=0

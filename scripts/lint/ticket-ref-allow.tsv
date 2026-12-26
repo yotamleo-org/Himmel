@@ -7,6 +7,7 @@
 # `vendor` rows (column 2 only) name a tree whose comments are not ours (a verbatim upstream tree, a
 # fixture or generated input): the new-comment gate does not judge its comments, and every other refusal,
 # the ticket key included, still reads its lines.
+# `unversioned` rows (column 2 only) name files that may carry a release number.
 # Kind: K6 data value a program reads. A test file key that is not a comment or a citation is test data
 # and needs no row.
 # CI judges a pull request with the BASE copy of this list, so a new row lands in its own change first.
@@ -16,11 +17,16 @@ vendor	^marketplace/plugins/claude-hud/		the vendored claude-hud fork, upstream 
 vendor	^marketplace/plugins/lean-skills/		skill directories copied verbatim from obra/superpowers and mattpocock/skills
 vendor	^marketplace/plugins/pstack/skills/		the vendored pstack skills, byte-identical to cursor/plugins except the deviations VENDORED.md records
 vendor	^scripts/guardrails/git-env-scrub-cases/		input a test reads verbatim: its comments are what the case checks
+unversioned	^scripts/evidence/drivers/		an evidence driver replays one named release or commit
+unversioned	^site/astro\.config\.mjs$		the site sidebar lists one release-notes page per release
 vendor	^archive/		archived history
 vendor	(^|/)[^/]*fixtures?/		input a test reads verbatim
 vendor	(^|/)testdata/		input a test reads verbatim
 vendor	^graphify-out/		generated output
 vendor	(^|/)node_modules/		generated output
 vendor	\.obsidian/plugins/		generated output
+vendor	^marketplace/plugins/himmel-ops/hooks/codex-hook-adapter\.sh$		byte-identical copy of .codex/codex-hook-adapter.sh
+vendor	^marketplace/plugins/himmel-ops/hooks/record-hook-integrity\.sh$		byte-identical copy of scripts/hooks/record-hook-integrity.sh
+vendor	^marketplace/plugins/himmel-ops/hooks/hook-integrity-lock\.sh$		byte-identical copy of scripts/hooks/hook-integrity-lock.sh
 vendor	^marketplace/plugins/obsidian-triage/tools/vendor/		hermes-agent skills_guard files copied verbatim
 K6	^scripts/handover/chief-kit/(tick|wrap-merged)\.sh$	specs/plan/[A-Z]+-3882"	tick.sh and wrap-merged.sh read this default plan directory

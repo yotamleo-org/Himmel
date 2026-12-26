@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an issue create on an outside github.com repo is refused unless a fresh search record chose a new issue and matches the literal title.
+# Promise: an issue create on an outside github.com repo is refused unless a fresh search record chose a new issue and matches the literal title, and a fresh reproduction witness sits next to it.
 # shellcheck disable=SC2016
 set -uo pipefail
 
@@ -54,6 +54,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 echo "$*" >>"${GH_STUB_LOG:-/dev/null}"
 case "$1 $2" in
     "search issues" | "search prs") echo '[]' ;;
+    "api --hostname") echo "$GH_STUB_HEAD" ;;
     *) exit 9 ;;
 esac
 STUB
@@ -63,6 +64,7 @@ cat >"$tmp/datebin/date" <<STUB
 if [ "\${1:-}" = "+%s" ]; then echo \$(( \$($REAL_DATE +%s) + \${DATE_STUB_OFFSET:-0} )); else exec $REAL_DATE "\$@"; fi
 STUB
 chmod +x "$tmp/datebin/date"
+export GH_STUB_HEAD=0123456789abcdef0123456789abcdef01234567
 export PATH="$tmp/bin:$PATH" GH_STUB_LOG="$tmp/gh.log" HIMMEL_STATE_DIR="$tmp/state"
 unset GH_REPO GH_HOST OUTSIDE_ISSUE_SEARCH_OK OIC_CWD OIC_GH_ENV_SEEN GIT_DIR
 
@@ -86,13 +88,18 @@ rec() {
     bash "$FIXHELPER" --repo "${3:-pingdotgg/t3code}" --ticket "${4:-TICKET_A}" --query "$1" --action "$2" >/dev/null 2>&1
 }
 
+wit() {
+    bash "$FIXHELPER" --witness --repo "${1:-pingdotgg/t3code}" --ticket "${2:-TICKET_A}" --sha "$GH_STUB_HEAD" --command 'node repro.js' --failure 'browse URL rejected' >/dev/null 2>&1
+}
+
 setstate() {
     rm -rf "$tmp/state"
     case "$1" in
         none) ;;
         link) rec "$MQ" link ;;
         nomatch) rec "zebra giraffe habitat" new ;;
-        match) rec "$MQ" new ;;
+        match) rec "$MQ" new; wit ;;
+        nowit) rec "$MQ" new ;;
     esac
 }
 
@@ -105,6 +112,7 @@ expect() {
 
 M1='no fresh duplicate search for pingdotgg/t3code that chose a new issue and matches this title'
 M2='chose link: comment on or link the matching report'
+M5='no fresh reproduction witness for pingdotgg/t3code'
 
 C1FORMS=(
     "gh issue create -R pingdotgg/t3code -t '$TT'"
@@ -140,9 +148,25 @@ for form in "${C1FORMS[@]}" "${C2FORMS[@]}"; do
     has "I1 link record: helper path: $form" "$ERR" "$HELPER_PATH"
     setstate nomatch
     expect "I1 non-matching new record: $form" "$form" 2 "$M1"
+    setstate nowit
+    expect "I6 new record with no witness: $form" "$form" 2 "$M5"
     setstate match
     expect "I3 fresh matching record allows: $form" "$form" 0
 done
+
+setstate nowit
+g "$CWD" "${C1FORMS[0]}"
+has "I6 the refusal prints the witness command" "$ERR" "bash $HELPER_PATH --witness --repo pingdotgg/t3code --ticket TICKET_A --sha <HEAD sha you tested> --command"
+rm -rf "$tmp/state"
+rec "$MQ" new
+rec "$MQ" new pingdotgg/other
+wit pingdotgg/other || { echo "FAIL - setup: witness for another repo not written"; exit 1; }
+expect "I6 a witness for another repo does not count" "${C1FORMS[0]}" 2 "$M5"
+rm -rf "$tmp/state"
+rec "$MQ" new
+rec "$MQ" link pingdotgg/t3code TICKET_B
+wit pingdotgg/t3code TICKET_B || { echo "FAIL - setup: witness under another ticket not written"; exit 1; }
+expect "I6 a witness under another ticket does not count" "${C1FORMS[0]}" 2 "$M5"
 
 setstate match
 expect "I3 api header flag before the endpoint" "gh api -H 'Accept: application/vnd.github+json' repos/pingdotgg/t3code/issues -f title='$TT'" 0
@@ -290,6 +314,7 @@ setstate none
 for off in -60 -90000 600; do
     rm -rf "$tmp/state"
     PATH="$tmp/datebin:$PATH" DATE_STUB_OFFSET=$off bash "$FIXHELPER" --repo pingdotgg/t3code --ticket TICKET_A --query "$MQ" --action new >/dev/null 2>&1
+    PATH="$tmp/datebin:$PATH" DATE_STUB_OFFSET=$off wit
     case "$off" in
         -60) expect "I3 record 60 s old allows" "$OUTSIDE" 0 ;;
         -90000) expect "I3 record 90000 s old denies" "$OUTSIDE" 2 "$M1" ;;
@@ -298,6 +323,7 @@ for off in -60 -90000 600; do
 done
 rm -rf "$tmp/state"
 rec "$MQ" new pingdotgg/t3code TICKET_A
+wit
 sleep 1
 rec "$MQ" link pingdotgg/t3code TICKET_B
 expect "I3 newer link record for another ticket does not hide a new record" "$OUTSIDE" 0
@@ -464,9 +490,10 @@ if [ -f "$REAL/.claude/settings.json" ] && [ -f "$REAL/.codex/hooks.json" ]; the
     check "I5 a crashing guard denies through the Claude chain: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
     : >"$ENTRY_LOG"
     out=$(printf '%s' "$payload" | bash "$PROJ/.codex/run-hook.sh" --sandbox guard-outside-issue-create.sh 2>/dev/null)
-    check "I5 a crashing guard allows through the Codex adapter: exit" "$?" 0
-    hasnt "I5 a crashing guard allows through the Codex adapter: no deny" "$out" '"permissionDecision":"deny"'
-    check "I5 a crashing guard allows through the Codex adapter: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
+    check "I5 a crashing guard denies through the Codex adapter: exit" "$?" 0
+    has "I5 a crashing guard denies through the Codex adapter: deny" "$out" '"permissionDecision":"deny"'
+    has "I5 a crashing guard denies through the Codex adapter: named" "$out" 'no verdict from guard-outside-issue-create.sh (exit 3)'
+    check "I5 a crashing guard denies through the Codex adapter: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }

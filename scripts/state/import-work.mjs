@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+// import-work.mjs <dir>: copies the work lists that <dir>/work-import.json names into rows of the state database, one way, again and again.
+// {"ledger": "<jsonl>", "needs": "<md>", "order": "<md>"}, each optional; no such file, nothing to do. A row somebody else has changed is left alone.
+// Row types: work, need (for the operator), list (a source and when it was written). Exit 1: a row was refused or a file could not be read.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as D from './db.mjs';
+import * as L from './ledger.mjs';
+
+const ACTOR = 'import-work', CHUNK = 50;
+const LIVE = ['open', 'running', 'waiting'];
+const flat = (s) => String(s ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
+const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const word = (s, n) => (/^[-–—]?$/.test(flat(s)) ? '' : cut(s, n));
+
+const ENDED = ['done', 'letgo'];
+
+/** The rows of the list; lost counts the lines that give no row, bad those of them that cannot be read at all. */
+export function ledgerRows(text) {
+  const rows = [];
+  let lost = 0, bad = 0;
+  for (const line of text.split('\n').filter((l) => l.trim())) {
+    try {
+      const r = JSON.parse(line);
+      if (!r.id) throw new Error('no id');
+      rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() } });
+      if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
+    } catch { lost += 1; bad += 1; }
+  }
+  return Object.assign(rows, { lost, bad });
+}
+
+export const BREAK = '\u2424';
+const POINT = /^(?:([0-9]+[a-z]?)\.\s+(.*)|\*\*([A-Z])\.\s+(.*))$/;
+
+/** The lines outside the Done section and the smaller headings in it. */
+function undone(text) {
+  let level = 0;
+  return text.split('\n').filter((line) => {
+    const head = /^(#+)\s+(.*)$/.exec(line);
+    if (head && (!level || head[1].length <= level)) level = /^done\b/i.test(head[2]) ? head[1].length : 0;
+    return !level;
+  });
+}
+/** Everything is done: outside Done there are only headings, and under the first one words that are no point. */
+function allDone(text) {
+  let heads = 0;
+  return /^#+\s+done\b/im.test(text) && undone(text).every((line) => {
+    if (/^#+\s/.test(line)) heads += 1;
+    else if (line.trim()) return heads === 1 && !/^\s*(?:\d|[-*+•])/.test(line);
+    return true;
+  });
+}
+
+/** Every point of every section but Done, in its order: "1. **Title** rest", "8a. ..." or "**A. Title** rest". A line break of the text is kept as one BREAK. */
+export function needRows(text) {
+  const rows = [];
+  let part = null, item = null;
+  const close = () => {
+    if (!item) return;
+    const lines = item.lines.map(flat).filter(Boolean).join(BREAK), m = /^\*\*(.+?)\*\*(.*)$/.exec(lines);
+    const title = (m ? m[1] : lines).replace(/[.:]$/, ''), rest = m ? m[2].replace(/^(?:[\s\u2424,:;]|\.(?=[\s\u2424]|$))+/, '') : '';
+    rows.push({ src: `need:${cut(title, 100)}`, type: 'need', state: 'open', data: { text: cut(title, 260), todo: cut(rest, 700), part: cut(part, 120), no: item.no, place: String(rows.length + 1) } });
+    item = null;
+  };
+  for (const line of undone(text)) {
+    const head = /^#+\s+(.*)$/.exec(line), point = POINT.exec(line);
+    if (head) { close(); part = head[1]; }
+    else if (point) { close(); if (part) item = { no: point[1] ?? point[3], lines: [point[1] ? point[2] : `**${point[4]}`] }; }
+    else if (item) item.lines.push(line);
+  }
+  close();
+  return rows;
+}
+
+/** The tables under "In front" and "Behind" of the order of work. */
+export function orderRows(text) {
+  const rows = [];
+  let part = false, cols = null;
+  for (const line of text.split('\n')) {
+    const head = /^#+\s+(.*)$/.exec(line);
+    if (head) { part = /^(In front|Behind)\b/.test(head[1]); cols = null; continue; }
+    if (!part || !line.startsWith('|')) continue;
+    const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => flat(c.replaceAll('\\|', '|')));
+    if (!cols) { cols = cells; continue; }
+    if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+    const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
+    rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state: waits ? 'waiting' : 'running',
+      data: { text: cut(cell(/^What$/), 260), who: word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '', next: cut(cell(/^State/), 220), where: cut(cell(/^Tickets$/), 120),
+        kind: 'improve', place: String(rows.length + 1) } });
+  }
+  return rows;
+}
+
+const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
+
+export function wanted(dir) {
+  const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
+  for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
+    if (!files[name]) continue;
+    try {
+      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
+      if (!got.length && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
+      for (const r of got) {
+        while (seen.has(r.src)) r.src += '+';
+        seen.add(r.src);
+      }
+      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(name === 'ledger' ? { lost: String(got.lost) } : {}) } });
+      if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
+      else read.push(prefix);
+    } catch (e) { failed.push(`${name}: ${e.message}`); }
+  }
+  return { rows, read, failed, partial };
+}
+
+export function changes(have, { rows, read }) {
+  const mine = new Map(have.filter((r) => r.body.src).map((r) => [r.body.src, r])), out = [], want = new Set(rows.map((r) => r.src));
+  for (const { src, type, state, data: given } of rows) {
+    const cur = mine.get(src), data = { ...given, src };
+    if (cur && cur.actor !== ACTOR) continue;
+    if (!cur) { if (state) out.push({ type, state, data }); }
+    else if (!state) { if (cur.state !== 'done') out.push({ cur, kind: 'row.close', state: 'done', data }); }
+    else if (cur.state !== state || Object.keys(data).some((k) => cur.body[k] !== data[k])) out.push({ cur, kind: 'row.set', state, data });
+  }
+  for (const [src, cur] of mine) {
+    if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src } });
+  }
+  return out;
+}
+
+function write(tx, c) {
+  const ids = [], append = (kind, body, key = body) => {
+    ids.push(tx.append({ actor: ACTOR, actor_role: 'cron', trust: 'exec', source: 'row', kind, subject: body.id, body, source_key: D.rowKey(key) }).id);
+    return ids.at(-1);
+  };
+  if (c.cur) append(c.kind, { id: c.cur.id, prev: c.cur.event_id, state: c.state, data: c.data });
+  else {
+    const id = `${c.type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
+    const prev = append('row.open', { id, type: c.type, data: c.data }, { id, prev: 0, state: 'open' });
+    if (c.state !== 'open') append('row.set', { id, prev, state: c.state });
+  }
+  return ids;
+}
+
+/** A part the secret scan refuses is tried again row by row, so that one bad row holds back only itself. */
+export function apply(R, db, list, scan = L.leakCheck) {
+  const refused = [];
+  const put = (part) => D.transact(db, (tx) => {
+    const ids = part.flatMap((c) => write(tx, c));
+    scan(R, ids.map((id) => L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)).join(''));
+  }, { rows: true });
+  const attempt = (part, onSecret) => { try { put(part); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
+  for (let i = 0; i < list.length; i += CHUNK) {
+    const part = list.slice(i, i + CHUNK);
+    attempt(part, () => part.forEach((c) => attempt([c], () => refused.push(c.data.src))));
+  }
+  return refused;
+}
+
+export function main(dir) {
+  if (!dir) { console.error('usage: import-work.mjs <dir>'); return 64; }
+  if (!fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
+  const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
+  const R = D.resolveRoot();
+  if (!fs.existsSync(R.dbPath)) return notReady();
+  const db = D.openWriter(R.dbPath);
+  try {
+    const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
+    if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
+    const want = wanted(dir);
+    const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list') ORDER BY r.event_id").all()
+      .map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    const isCount = (r) => r.src === 'list:ledger';
+    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
+    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
+    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
+    refused.push(...apply(R, db, counts));
+    list.push(...counts);
+    console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);
+    if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
+    for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
+    for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
+    return refused.length || want.failed.length || want.partial.length ? 1 : 0;
+  } finally { db.close(); }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv[2]);

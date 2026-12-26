@@ -56,7 +56,7 @@
 #       bash <himmel>/scripts/graphify/refresh-graph-map.sh --name himmel ...
 #   HIMMEL-GraphMapAst-Luna    DAILY, structural, free (default 00:05 local)
 #       bash <himmel>/scripts/graphify/ast-update.sh <vault>
-#   HIMMEL-GraphMapAst-Himmel  hourly, structural, free (default :15 past)
+#   HIMMEL-GraphMapAst-Himmel  hourly (:15), free; not armed beside the post-merge tick
 #       bash <himmel>/scripts/graphify/ast-update.sh <himmel repo>
 #   (ast-update.sh runs `graphify update <corpus> --force` itself, behind the
 #   promote lock shared with the semantic pair -- see that
@@ -864,6 +864,17 @@ emit_runner() {
     [ -z "$flow" ] || printf 'exit "$_rc"\n'
 }
 
+status_freshness() {
+    local mtime graph_age=unknown search=""
+    if mtime=$(stat -c %Y "$HIMMEL_ROOT/graphify-out/graph.json" 2>/dev/null || stat -f %m "$HIMMEL_ROOT/graphify-out/graph.json" 2>/dev/null); then
+        graph_age="$(( ($(date +%s) - mtime) / 60 ))m ago"
+    fi
+    if command -v qmd >/dev/null 2>&1; then
+        search=$(cd "$HOME" && qmd collection list 2>/dev/null | awk '/\(qmd:\/\//{name=$1} /^ *Updated:/{printf "%s%s %s %s", sep, name, $2, $3; sep=", "}') || search=""
+    fi
+    echo "freshness: himmel code graph $graph_age | search: ${search:-unknown}"
+}
+
 cmd_status() {
     cron_read
     echo "graphmap-cadence status:"
@@ -900,6 +911,7 @@ cmd_status() {
         echo "not armed  $TASK_POST_MERGE -> post-merge-refresh tick"
     fi
     status_log "$BAT_DIR/post-merge-refresh.log"
+    status_freshness
 }
 
 cmd_converge() {
@@ -998,6 +1010,8 @@ cmd_post_merge() {
         rm -f "$CRON_RUNNER_POST_MERGE"
         post_merge_unregister
         echo "graphmap-cadence: post-merge tick off"
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_AST_HIMMEL" ] \
+            || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
         return 0
     fi
 
@@ -1308,6 +1322,11 @@ cmd_arm() {
     entry_publish_himmel="$publish_himmel_mm */$PUBLISH_EVERY_HOURS * * * $q_runner_publish_himmel # $TASK_PUBLISH_HIMMEL"
     entry_semantic_luna="$LUNA_SEMANTIC_MINUTE */$LUNA_SEMANTIC_EVERY_HOURS * * * $q_runner_semantic_luna # $TASK_SEMANTIC_LUNA"
 
+    local hourly_covered=0
+    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_POST_MERGE" ]; then
+        hourly_covered=1
+    fi
+
     if [ "$DRY_RUN" -eq 1 ]; then
         if [ "$AST_ONLY" -eq 1 ]; then
             echo "DRY graphmap-cadence: --ast-only set; the semantic pair ($TASK_LUNA / $TASK_HIMMEL) is skipped entirely"
@@ -1323,6 +1342,8 @@ cmd_arm() {
         if [ "$LUNA_ONLY" -eq 1 ]; then
             echo "DRY graphmap-cadence: would write $CRON_RUNNER_AST_LUNA:"
             emit_runner "$TASK_AST_LUNA" "$payload_ast_luna" "$q_log_ast_luna" "$q_himmel" "" "$q_graphify_dir" 1 "" graphmap-ast-luna 4 | sed 's/^/    /'
+        elif [ "$hourly_covered" -eq 1 ]; then
+            echo "DRY graphmap-cadence: $TASK_POST_MERGE is armed; $TASK_AST_HIMMEL is skipped (and removed if armed)"
         else
             echo "DRY graphmap-cadence: would write $CRON_RUNNER_AST_HIMMEL:"
             emit_runner "$TASK_AST_HIMMEL" "$payload_ast_himmel" "$q_log_ast_himmel" "$q_himmel" "" "$q_graphify_dir" 0 "" graphmap-ast-himmel 4 | sed 's/^/    /'
@@ -1343,7 +1364,7 @@ cmd_arm() {
         if [ "$AST_ONLY" -eq 0 ]; then
             if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_luna"; else echo "    $entry_himmel"; fi
         fi
-        if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_ast_luna"; else echo "    $entry_ast_himmel"; fi
+        if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_ast_luna"; elif [ "$hourly_covered" -eq 0 ]; then echo "    $entry_ast_himmel"; fi
         if [ "$WITH_PUBLISH" -eq 1 ]; then
             echo "    $entry_publish_himmel"
         fi
@@ -1372,6 +1393,9 @@ cmd_arm() {
         chmod +x "$tmp_ast_luna"
         own_match_re="(${TASK_AST_LUNA})"
         new_entries="$entry_ast_luna"
+    elif [ "$hourly_covered" -eq 1 ]; then
+        own_match_re="(${TASK_AST_HIMMEL})"
+        new_entries=""
     else
         tmp_ast_himmel="$CRON_RUNNER_AST_HIMMEL.tmp.$$"
         emit_runner "$TASK_AST_HIMMEL" "$payload_ast_himmel" "$q_log_ast_himmel" "$q_himmel" "" "$q_graphify_dir" 0 "" graphmap-ast-himmel 4 > "$tmp_ast_himmel"
@@ -1423,7 +1447,7 @@ cmd_arm() {
         if [ -n "$CRON_TAB" ]; then
             printf '%s\n' "$CRON_TAB" | grep -vE "# ${own_match_re}\$" || true
         fi
-        printf '%s\n' "$new_entries"
+        [ -z "$new_entries" ] || printf '%s\n' "${new_entries#$'\n'}"
     } > "$newtab"
     if ! cron_install "$newtab"; then
         rm -f "$tmp_luna" "$tmp_himmel" "$tmp_ast_luna" "$tmp_ast_himmel" "$tmp_publish_himmel" "$tmp_semantic_luna"
@@ -1453,6 +1477,10 @@ cmd_arm() {
         mv -f "$tmp_ast_himmel" "$CRON_RUNNER_AST_HIMMEL"  # prim-ok: preserve the staged executable mode at publication.
         observability_register_cadence graphmap-ast-himmel 3600 "$TASK_AST_HIMMEL"
         cadence_prov_record "$TASK_AST_HIMMEL"
+    fi
+    if [ "$hourly_covered" -eq 1 ]; then
+        rm -f "$CRON_RUNNER_AST_HIMMEL"
+        observability_unregister_cadence graphmap-ast-himmel "$TASK_AST_HIMMEL"
     fi
     if [ "$WITH_PUBLISH" -eq 1 ]; then
         if [ -n "$tmp_publish_himmel" ]; then mv -f "$tmp_publish_himmel" "$CRON_RUNNER_PUBLISH_HIMMEL"; fi  # prim-ok: preserve the staged executable mode at publication.
@@ -1516,6 +1544,7 @@ cmd_arm() {
     fi
     local ast_lines luna_hint="" ast_himmel_line disarm_cmd="disarm"
     ast_himmel_line="  $TASK_AST_HIMMEL  hourly at :$ast_himmel_mm   -> graphify update himmel (structural, free)"
+    [ "$hourly_covered" -eq 0 ] || ast_himmel_line="  $TASK_AST_HIMMEL  not armed: $TASK_POST_MERGE refreshes himmel after each merge"
     ast_lines="$ast_himmel_line"
     if [ "$LUNA_ONLY" -eq 0 ]; then
         luna_hint="  The Luna graph tasks are off unless you arm them with --luna-only:

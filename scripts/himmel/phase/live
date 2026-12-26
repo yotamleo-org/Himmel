@@ -1,0 +1,3 @@
+PostToolUse check-hook-file-parse
+PostToolUse memory-bash-line-check
+PostToolUse record-read-clamp

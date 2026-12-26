@@ -19,6 +19,7 @@ import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
+import { parseHeartbeat } from "./chief-heartbeat-watch";
 
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
 export type ConsoleRouteGate = {
@@ -51,17 +52,16 @@ export async function armedConsoles(root: string, now = Date.now()): Promise<Arm
     if (!inbox) continue;
     let raw: string;
     try { raw = await readFile(inbox + ".wait", "utf8"); } catch { continue; }
-    const match = /^hb=(\d+) pid=\d+ key=\S+ tick=(?:ok|fail|-) state=(waiting|sampling|exited)(?: exit=(\S+))?$/.exec(raw.trim());
-    if (!match) continue;
-    const hb = Number(match[1]);
-    const age = now - hb * 1000;
-    if (!Number.isSafeInteger(hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
-    const exited = match[2] === "exited";
-    if (exited && !match[3]?.startsWith("wake-")) continue;
+    const beat = parseHeartbeat(raw);
+    if (!beat) continue;
+    const age = now - beat.hb * 1000;
+    if (!Number.isSafeInteger(beat.hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
+    const exited = beat.state === "exited";
+    if (exited && !beat.reason?.startsWith("wake-")) continue;
     try { if (!(await stat(inbox)).isFile()) continue; } catch { continue; }
     let meta: { bucket?: string; project?: string } = {};
     try { meta = JSON.parse(await readFile(inbox + ".meta.json", "utf8")); } catch {}
-    live.push({ name, hb, busy: exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
+    live.push({ name, hb: beat.hb, busy:exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
   }
   return live;
 }
@@ -2245,7 +2245,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
 const CLOSURE_LINE_BUDGET = 40;
 type ClosureHashes = Record<string, string>;
 type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
-const closureSourceDirs = (specs: string, key: string) => [join(specs, "designs"), join(specs, "plans"), join(specs, key)];
+const closureSourceDirs = (specs: string, key: string) => [join(specs, "designs"), join(specs, "plans"), join(specs, key), join(specs, "design")];
 const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
 const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
 
@@ -2320,9 +2320,16 @@ function closureWriterPaths(specs: string, key: string, files: string[], rows: R
   if (!editable.length) {
     throw new Error(`closure-pack: round ${round - 1} sealed no spec or plan file; use the fold or a full seal`);
   }
-  const estimates = files.filter(p => dirname(p) === dirs[0] && p.endsWith(".estimate.json"));
-  const estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
-  editable.push(...estimates.filter(p => estimates.length === 1 || estimateSources.has(basename(p))));
+  const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
+  const estimatesIn = (d: string) => files.filter(p => dirname(p) === d && p.endsWith(".estimate.json"));
+  if (homes.length) {
+    const inHomes = homes.map(estimatesIn), named = inHomes.flat().filter(p => estimateSources.has(basename(p)));
+    editable.push(...(named.length ? named : inHomes.filter(found => found.length === 1).flat()));
+  } else {
+    const found = [dirs[0], dirs[3]].flatMap(estimatesIn);
+    const named = found.filter((p, i) => estimateSources.has(basename(p)) && found.findIndex(q => basename(q) === basename(p)) === i);
+    editable.push(...(named.length ? named : found.length === 1 ? found : []));
+  }
   const keyEstimate = join(specs, key, "estimate.json");
   if (editable.some(p => dirname(p) === dirname(keyEstimate)) && files.includes(keyEstimate)) editable.push(keyEstimate);
   const verdicts = new Set<string>();

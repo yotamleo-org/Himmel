@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a worker's READY, FINDING or BLOCKED report counts as sent only when its result shows it was delivered; a refused bullet, a failed message, a hidden failure and a missing result keep the worker from going idle, and a delivered report still lets it wait.
 # verify: fix
-# mutate: scripts/hooks/guard-worker-cache-ttl.sh::if (kind[i] == "B" && r[id[i]] == "appended") c++
+# mutate: scripts/hooks/guard-worker-cache-ttl.sh::if (kind[i] ~ /^B/ && r[id[i]] == "appended" && got[id[i]] + 0 >= substr(kind[i], 2) + 0) c++
 # not-shown: a live worker session whose hook reads its own transcript (https://docs.anthropic.com/en/docs/claude-code/hooks), and macOS
 set -u
 

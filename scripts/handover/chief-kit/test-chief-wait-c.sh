@@ -206,10 +206,10 @@ reset_stub
 I="$(new_inbox hso)"
 # shellcheck disable=SC2016  # $STUB is meant to expand in the generated stub, not here
 printf '#!/usr/bin/env bash\ntouch "%s/hso.ticked"\ncat "$STUB/tick.line"\n' "$WORK" > "$STUB/tick-old.sh"
-CONSOLE_WAIT_TICK="$STUB/tick-old.sh" bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hso.out" 2>"$WORK/hso.out.err" &
+CONSOLE_WAIT_TICK="$STUB/tick-old.sh" bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hso.out" 2>"$WORK/hso.out.err" & # old-term-ok
 WPID=$!
 wait_hb "$I" || fail "(hso) no baseline heartbeat"
-check "(hso) the retired CONSOLE_WAIT_TICK is never run" "no" "$([ -e "$WORK/hso.ticked" ] && echo yes || echo no)"
+check "(hso) the retired CONSOLE_WAIT_TICK is never run" "no" "$([ -e "$WORK/hso.ticked" ] && echo yes || echo no)" # old-term-ok
 kill "$WPID" 2>/dev/null
 
 reset_stub
@@ -430,6 +430,10 @@ WPID=$!
 wait_hb "$I" || fail "(8934) no baseline heartbeat"
 sed -i 's/tails=N1:LIVE/tails=N1:BLOCKED/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
+[ "$rc" = running ] && { stop_waiter "$WPID"; }
+check "(8934) a failed write still completes the wake-tick exit cleanly" "0" "$rc"
+check "(8934) the heartbeat records exit=wake-tick after the failed write" "yes" "$(grep -q 'state=exited exit=wake-tick' "$I.wait" && echo yes)"
+check "(8934) stderr records the write-failure diagnostic" "yes" "$(grep -qiE 'no space left|write error|error writing' "$WORK/d8.err" && echo yes)"
 check "(8934) a failed write keeps the look-only line and the digest queued" "1:1" "$(grep -c '^tick-fail samples=3' "$I.wait.housekeeping" 2>/dev/null):$(grep -c '^N9 wrapped' "$I.wait.digest" 2>/dev/null)"
 
 reset_stub

@@ -137,6 +137,12 @@ worktree: <reason>` line, no brief or launcher for it, and the other workers pro
 (GEN_BRIEFS_PARALLEL_CMD replaces the one call, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
 --no-worktree skips it, but refuses a worker whose worktree does not exist yet and prints the
 worktree.sh line to run; it never creates one).
+Before the first worktree the wave's room is read with `scripts/_new-worktree.sh --room` (not with --no-worktree; a worker whose
+worktree exists takes no room). A wave that does not fit under the ceiling gets one warning on stderr that says how many are
+free, and starts all the same; nothing is removed to make room, and the ceiling guard may still refuse a tree past it when that
+tree is made. With the worktree_ceiling guard off (the default) the room is not read. A guard state or a room that cannot be
+read is warned about and counts as off. GEN_BRIEFS_ROOM_CMD replaces the room call (tests); with
+GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_PARALLEL_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
 A worker with `worktree_mode: resume` (or `inherited.mode: resume` and no `worktree_mode`) is a branch that already exists, so its
 worktree comes back through `scripts/worktree.sh resume <branch>` (an adopter: `_new-worktree.sh <branch> --resume --no-install`;
 GEN_BRIEFS_WORKTREE_CMD is then called as `$CMD <branch> resume`). The call prints `RESUMED <path> <branch> <sha> <state>`; no brief
@@ -2783,6 +2789,60 @@ def lint_brief(doc, l, hroot):
             l['label'], r.returncode, ' '.join((r.stderr or r.stdout).split())))
 
 
+ROOM_RE = re.compile(r'ROOM live=(\d+) ceiling=(\d+)')
+
+
+def room_warn(text):
+    print('gen-briefs: warn: %s' % text, file=sys.stderr, flush=True)
+
+
+def last_line(text):
+    return (text.strip().splitlines() or ['no output'])[-1][:120]
+
+
+def read_room(ctx, room_cmd):
+    argv = [room_cmd] if room_cmd else ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', '--room']
+    try:
+        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
+        out, err, rc = r.stdout, r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    m = next((x for x in (ROOM_RE.fullmatch(s.strip()) for s in out.splitlines()) if x), None)
+    if rc != 0 or not m:
+        room_warn('cannot read the worktree room (rc=%d: %s); the wave starts unchecked' % (rc, last_line(err or out)))
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def ceiling_on(ctx):
+    try:
+        r = subprocess.run(['bash', ctx['kit'] + '/scripts/lib/worktree-ceiling.sh', 'enabled'], cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
+        out, err, rc = r.stdout.strip(), r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    if rc == 0 and out in ('enabled', 'disabled'):
+        return out == 'enabled'
+    room_warn('cannot read the worktree ceiling guard (rc=%d: %s); it counts as off' % (rc, last_line(err or out)))
+    return False
+
+
+def trees_to_make(workers):
+    return sum(1 for l in workers if l.get('kind') != 'rm' and not os.path.isdir(l['wt']))
+
+
+def check_room(ctx, workers):
+    if not ceiling_on(ctx):
+        return
+    room = read_room(ctx, os.environ.get('GEN_BRIEFS_ROOM_CMD'))
+    if not room:
+        return
+    live, ceiling = room
+    need = trees_to_make(workers)
+    if live + need > ceiling:
+        room_warn('wave needs %d worktrees, %d free under the ceiling %d; the wave starts, and the ceiling guard may refuse a tree past it' % (
+            need, max(0, ceiling - live), ceiling))
+
+
 def new_worktree_argv(ctx, branch):
     return ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', branch, '--no-install']
 
@@ -3060,6 +3120,8 @@ def main():
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
     batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
+    if not a.no_worktree and trees_to_make(workers) and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
+        check_room(ctx, workers)
     held = {}
     if batched:
         wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]

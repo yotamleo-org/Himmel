@@ -28,6 +28,36 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   guards give the read-only lane to that line, to `Read, Bash, Write` and
   `Read, Bash`, and to the same lines with `Grep, Glob` after `Read`. You write the file by hand only when the judge's reply reports a
   refused write.
+- **A judge says whether GitHub may test a change to protected files**: with
+  `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
+  record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
+  exactly that head, before the full suite list has run elsewhere. "Protected" is a changed
+  path, old or new name, on `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or
+  `core-paths.txt` of `origin/main`. The chief puts the question into the brief, and the
+  judge passes the option only when both hold:
+  - the change is no INTERNAL repair, whether or not its ticket carries that mark;
+  - it changes nothing that chooses, runs or counts GitHub's tests: `.github/workflows/`,
+    `scripts/ci/`, `scripts/cr/impacted-suites.sh`, `scripts/handover/suite-coverage.sh`,
+    `scripts/check-ci.sh`.
+
+  In doubt the judge leaves it out: the change then runs its whole list first, as before.
+  The option needs `--route-id`; a new head needs a new GO.
+- **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
+  for each test that no machine runs signs `suite-skip: <test>` into the header. The last
+  check then takes the test as a skip, never as a pass, and the pull request's text says
+  `Ruled skip: <test>`. Only the tests in the table of `scripts/lib/tests-github.sh` can be
+  signed. The judge signs a line only when all of these hold:
+  - the decision named in the table is in force for this change, with its own terms;
+  - no run of the test at this version is known to be red; a red one goes to the chief;
+  - where the decision asks for it, the change doesn't touch what the test tests; in doubt
+    it does;
+  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
+    rented machine.
+
+  The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
+  <machine>, <result>, log <sum>` or `note: suite-skip <test>: not run at this version, owed
+  before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
+  before the merge.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -207,7 +237,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   Once the PR is open from that branch at that head, `write-verdict.sh <qid> GO <head> --bind --pr <n>` ties that
   GO to it, for an API judge and for a T3 judge; a launch without `pr=` counts only there. It needs exactly one
   judge under the route number. A second judge asked for in the same way at the same head gets the same number, and
-  then neither GO counts. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
+  then neither GO counts, so `launch-record.sh` refuses the second T3 record. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
   launch it with `--pr` once the PR is open. A T3 judge launched without `pr=` counts only when it was asked with
   `--phase first` and `--delta-class trust` or `non-trust`, both written out: a judge that reads the whole branch at a
   new head is a first ask. The chief who launches a T3 judge asks the router by hand, so that chief writes both:
