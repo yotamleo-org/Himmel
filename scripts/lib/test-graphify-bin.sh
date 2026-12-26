@@ -95,9 +95,9 @@ assert "hint installs graphifyy[ollama] from the fork at a 40-hex commit sha, si
 fork_ref="$(env -u GRAPHIFY_FORK_REF bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_fork_ref')"
 assert "hint installs the resolver's own fork commit" grep -qF "yotamleo-org/graphify@$fork_ref'" <<<"$hint"
 assert "default fork ref is the fork build hand-rebased on upstream 0.9.131 with the mcp below-3 bound" \
-  test "$fork_ref" = "d028523911d97c7f2c8773bf8e8d03cb5218128f"
-assert "default version is the fork stamp 0.9.131+himmel.1" \
-  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.1"
+  test "$fork_ref" = "194e1d01b70c783df2197461aa1a8d3ac0106148"
+assert "default version is the fork stamp 0.9.131+himmel.2" \
+  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.2"
 assert "upstreams.json graphify synced_base is 0.9.131" \
   test "$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const l=Array.isArray(r)?r:(r.upstreams||r.entries||[]);console.log(l.find(e=>e.name==="graphify").synced_base)' "$SCRIPT_DIR/../upstreams.json")" = "0.9.131"
 assert "hint carries --with mcp (upstream keeps the mcp dep optional)" \
