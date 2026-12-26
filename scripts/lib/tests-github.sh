@@ -42,6 +42,27 @@ tests_github_replayed() {
         | if . == [] then ["-"] else . end | .[] | "\($id)\t\(.)\t\($kind)"'
 }
 
+tests_github_replay_gaps() {
+    local file=$1 key=$2 mb=$3 head=$4 models=$5
+    if [ ! -f "$file" ] || [ -L "$file" ]; then printf '%s\tmissing\tno result is kept for this version\n' "$models"; return 0; fi
+    jq -es 'length == 1 and (.[0] | .v == 1 and (.models | type) == "array" and all(.models[]; type == "object"))' "$file" > /dev/null 2>&1 &&
+        jq -r --arg k "$key" --arg b "$mb" --arg h "$head" --arg models "$models" '
+            def ran: .started == true and (.infra | IN("java-absent", "jar-absent", "jar-mismatch", "tlc-error", "tlc-incomplete", "model-absent", "model-mismatch") | not);
+            def said: tostring | gsub("[[:cntrl:]]"; " ") | .[0:200];
+            if .head != $h then "\($models)\tmissing\tthe kept result is for another version"
+            elif .base != $b then "\($models)\tmissing\tthe kept result is for another merge base"
+            elif .key != $k then "\($models)\tmissing\tthe kept result is for another model registry"
+            else .models as $got | ($models | split(",")[]) as $id
+                | [$got[] | select(.id == $id)] as $a
+                | if $a == [] then "\($id)\tmissing\tthe kept result has no answer for it"
+                  elif any($a[]; .verdict == "CONFIRMED") then "\($id)\tconfirmed\t\([$a[] | select(.verdict == "CONFIRMED") | .reason][0] | said)"
+                  elif all($a[]; ran) then empty
+                  else [$a[] | select(ran | not)][0] as $n
+                      | "\($id)\tmissing\tit did not run: \($n.infra // "TLC was not started")\(if $n.file then " " + ($n.file | said) else "" end), \($n.reason // "" | said)"
+                  end
+            end' "$file" 2> /dev/null || printf '%s\tmissing\tthe kept result cannot be read\n' "$models"
+}
+
 tests_github_rulings() {
     printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
         scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh

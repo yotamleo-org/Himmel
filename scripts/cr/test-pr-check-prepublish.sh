@@ -1249,7 +1249,7 @@ gx_ordinary() {
     gx_verify invalid-format
 }
 ox_case_replay_owed() {
-    local line='owed model-replay m: their suites are asked for before the merge'
+    local line='owed model-replay m: the merge waits for the run on Boat'
     gx boat-google
     gx_boat_measured
     ox_write scripts/t/covered text
@@ -1982,7 +1982,7 @@ fi
     echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
     echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
     registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
-    owed='ran owed model-replay m: their suites are asked for before the merge'
+    owed='ran owed model-replay m: the merge waits for the run on Boat'
     printf 'scripts/sample/test-mapped.sh\t^scripts/model/covered\\.sh$\n' > scripts/ci/tree-invariant-suites.txt
     echo "$registry" > scripts/qa/model-registry.json
     for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
@@ -2278,6 +2278,25 @@ fi
     wb_row "MR4 control: a change that no model covers has no such line"
     echo "$owed" >> "$wcert" && mr_differs
     wb_row "MR4 the owed line in the certificate of that change: verify refuses"
+    done_line='ran boat model-replay m'
+    wb_new && echo work >> scripts/sample/code && commit plain && wb_anchored check --tests github && wb_certified && echo "$done_line" >> "$wcert" && mr_differs
+    wb_row "MR5 the done line in the certificate of a change no model covers: verify refuses"
+    mr_kept() {
+        local at
+        at=$(git rev-parse HEAD) && mkdir -p .git/qa-replay &&
+            jq -n --arg h "$at" --arg b "$(git merge-base origin/main HEAD)" --arg k "$(git rev-parse origin/main:scripts/qa/model-registry.json)" \
+                '{v: 1, head: $h, base: $b, key: $k, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > ".git/qa-replay/$at.json"
+    }
+    mr_done() {
+        wb_anchored check --tests github && wb_certified && grep -Fxq "$done_line" "$wcert" && ! grep -q '^ran owed model-replay ' "$wcert" &&
+            [[ "$out" == *'PASS model-replay'* ]] && wb_only_shellcheck && mr_verify && [ "$rc" = 0 ]
+    }
+    wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && : > "$LOG" && mr_kept && mr_done
+    wb_row "MR5 a covered change with a counted result: the done line, no replay started, and verify accepts it"
+    grep -Fxv "$done_line" "$wcert" > "$wb/edited" && cp "$wb/edited" "$wcert" && mr_differs
+    wb_row "MR5 the done line taken out: verify refuses"
+    cp "$wb/edited" "$wcert" && printf '%s\n%s\n' "$done_line" "$owed" >> "$wcert" && { mr_verify; [ "$rc" != 0 ]; }
+    wb_row "MR5 both lines: verify refuses"
     fi
 
     pg=$wb/own/himmel
