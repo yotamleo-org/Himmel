@@ -68,17 +68,15 @@ change() {
 n=0
 change
 
-echo 'read the change' > "$case_dir/evidence.md"
-out=$(cd "$repo" && HIMMEL_REPO=$repo HANDOVER_DIR=$case_dir/none USER_SLUG=tuser bash "$home/scripts/handover/chief-kit/write-verdict.sh" early GO "$head" --branch topic \
-    --evidence-file "$case_dir/evidence.md" --route-id aaaaaaaaaaaa --tests-by-github --suite-skip "$hop" 2>&1)
-rc=$?
-echo "a judge's GO with --suite-skip and no line of evidence for the test: exit $rc"
-[ "$rc" = 2 ] || fail "writer-without-evidence-exit-$rc"
-grep -Fq -- "--suite-skip $hop needs a line in the evidence" <<< "$out" || fail writer-does-not-know-the-option
-
 # shellcheck source=scripts/lib/signed-yes-fixture.sh
 . scripts/lib/signed-yes-fixture.sh || fail setup-judge
 { sy_setup "$home" "$repo" "$HOME" && sy_author; } || fail setup-judge
+out=$(SY_OPTION=--tests-by-github SY_SKIP=$hop SY_NO_NOTE=1 sy_sign early GO "$head" topic - 2>&1)
+rc=$?
+echo "a judge's GO with --suite-skip and no line of evidence for the test: exit $rc"
+[ "$rc" = 2 ] || { tail -n 5 <<< "$out"; fail "writer-without-evidence-exit-$rc"; }
+grep -Fq -- "--suite-skip $hop needs a line in the evidence" <<< "$out" || { tail -n 5 <<< "$out"; fail writer-does-not-ask-for-the-evidence; }
+[ -z "$(sy_file early)" ] || fail writer-without-evidence-wrote-a-go
 
 last_check() {
     out=$(sy_x env HIMMEL_REPO="$home" bash "$home/scripts/cr/pr-check-prepublish.sh" "$@" --title-file "$case_dir/title" 2>&1)

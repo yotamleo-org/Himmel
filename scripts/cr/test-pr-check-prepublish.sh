@@ -1184,11 +1184,14 @@ ox_case_certificate_v3() {
     for edit in '/^ran google /d' '/^ran here shellcheck/d' '/ documented-commands /d' 's/^ran google /ran mars /' 's/^\(ran here [^ ]*\).*/\1/' 's/^ran here shellcheck/ran google shellcheck/' \
         's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/' \
         '10s/.*/step evidence 0/' '10s/.*/step evidence owed/' 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' \
-        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/' '8s/ 0 / github /'; do
+        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/'; do
         sed "$edit" "$C/good" > "$cert"
         ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: $edit"
         gx_verify invalid-format
     done
+    sed '8s/ 0 / github /' "$C/good" > "$cert"
+    ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: suites github"
+    gx_verify "REFUSED tests-github: main's suite coverage"
     sed -n '1,12p' "$C/good" > "$cert"
     gx_verify invalid-format
     sed -n '1,12p' "$C/good" | sed '1s/.*/v 2/' > "$cert"
@@ -2358,10 +2361,10 @@ PLACE
         commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
     }
     rs_yes() {
-        local qid=$1 at=$2 lines='print "tests-by-github: yes"' s
+        local qid=$1 version=$2 lines='print "tests-by-github: yes"' s
         shift 2
         for s in "$@"; do lines="$lines; print \"suite-skip: $s\""; done
-        sy_sign "$qid" GO "$at" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$lines}"
+        sy_sign "$qid" GO "$version" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$lines}"
     }
     rs_still() { ! grep -Eq '^(ran|sent|record|replay|doccmd) ' "$LOG"; }
     rs_ok() {
