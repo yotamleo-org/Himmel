@@ -3637,6 +3637,10 @@ onto the directory itself, is refused too. Only the registry under the Claude
 home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
 under `~/.t3/worktrees/` stay ordinary worktrees.
 
+Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
+a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
+`HIMMEL_GUARD_REFUSALS_LOG` names. A line that cannot be written changes no answer.
+
 A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
 `floor`); the allow is printed to stderr. It lifts every rule, the `t3-pr-route`

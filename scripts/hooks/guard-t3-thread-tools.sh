@@ -1,58 +1,6 @@
 #!/usr/bin/env bash
-# guard-t3-thread-tools.sh — PreToolUse hook on the T3 Code MCP tools (mcp__t3-code__* from
-# Claude and Antigravity, mcp__t3_code__* and mcp__t3_code_direct__* from Codex): refuses
-# a T3 Code tool call that names a bypass provider instance, or one off the
-# optional narrowing list, or that sets a -chief or -console thread title.
-#
-# Pull-request tools (rule t3-pr-route): pull_request_create, pull_request_review and
-# pull_request_merge are refused on all three prefixes, whatever tool_input holds, before
-# the input walk. himmel's review, GO and trust-path gates sit on the shell route, which a
-# T3 tool call skips, so the refusal names that route. The refusal row's title is the
-# tool name, never the PR title.
-#
-# Bypass instance: an entry in T3's settings file
-# (${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json, .providerInstances) whose
-# env / environment (on the instance or its config) names a *_OK or *BYPASS*
-# variable (any case) or a flag in scripts/himmelctl/lib/bypass-flags.json, is
-# malformed (entry, config, environment entry name or launchArgs), or whose launchArgs carry
-# --dangerously-skip-permissions or bypassPermissions. A maintainer-profile instance
-# (claudeAgent_maintainer-hooks or claudeAgent_maintainer-billed, each with an optional
-# _relay suffix) is a bypass instance by id. Any other instance id is
-# allowed, from any provider to any provider.
-#
-# Own settings: a Claude instance (driver claudeAgent, or no driver and an id of
-# claudeAgent or claudeAgent_*) is refused unless each of its launchArgs and
-# config.launchArgs is empty or exactly "--settings <D>/<h>/<n>.json", optionally
-# followed by " --mcp-config <D>/mcp-<h2>/<n2>.mcp.json --strict-mcp-config", the
-# line scripts/t3/provider-instances.sh writes. <D> is
-# ${HIMMEL_PROFILE_SETTINGS_DIR:-$HOME/.himmel/launch-profiles}, matched as a string
-# prefix and usable only when canonical (absolute, [A-Za-z0-9._/-], no //, no
-# trailing /, no . or .. segment). For a named id each file must be a readable
-# regular file whose sha256 starts with its <h>/<h2>. Rule own-settings-instance;
-# a non-canonical <D> or no sha256 tool is own-settings-unverifiable. A <n> of
-# maintainer-hooks or maintainer-billed (any case) is a maintainer instance.
-# A refusal line prints a value only when it is a path, never inline JSON, a
-# file's content or a flag's value.
-#
-# Narrowing: .t3.instance_narrow in $HOME/.himmel/config.json, an array of
-# strings; an absent file or key narrows nothing. .t3.instance_allowlist is not read.
-#
-# Harness registry (scripts/harnesses): an incomplete or missing descriptor does
-# not refuse a launch; only an unreadable registry does.
-#
-# Security fence, fail-closed: missing jq, a payload that does not parse, an
-# unreadable or malformed T3 settings file, bypass registry or harness registry,
-# and a malformed or symlinked narrowing config are refused.
-#
-# Refusal row: each refusal appends one JSONL row (ts, host, guard, rule, instance,
-# thread title; never a settings value) to ${HIMMEL_GUARD_REFUSALS_LOG:-
-# ~/.himmel/state/guard-refusals.jsonl}. The write is fail-open and runs after the
-# refusal is decided, so the exit code and stderr are unchanged.
-#
-# Bypass: T3_THREAD_TOOLS_OK=1 in the launching shell; the allow is printed to
-# stderr.
-#
-# Hook I/O: JSON on stdin; exit 0 allow, exit 2 refuse (stderr shown).
+# guard-t3-thread-tools.sh: PreToolUse check on the T3 Code tools; JSON on stdin, exit 0 allows, exit 2 refuses with the reason on stderr.
+# The rules stand in docs/internals/enforcement.md, section guard-t3-thread-tools.sh.
 set -uo pipefail
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
