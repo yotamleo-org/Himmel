@@ -1390,8 +1390,9 @@ fail_each() {
     wrong="" tried=0
     for r in "$@"; do
         stage_again
-        out="$(run_failing "$r")"
+        out="$(run_failing "$r")"; rc=$?
         tried=$((tried + 1))
+        case "$rc $out" in 77\ * | *"vault-stall: ALERT "* | *"ERR vault-stall: "*) ;; *) wrong="$wrong$r raises no alert; " ;; esac
         case "$out" in *"vault-stall: ok"*) wrong="$wrong$r says ok; " ;; esac
         [ -f "$mark" ] || { wrong="$wrong$r clears the alert; "; standing_alert; }
     done
