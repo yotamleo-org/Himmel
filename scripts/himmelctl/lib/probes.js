@@ -216,7 +216,11 @@ const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]d
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
   const current = path.join(ctx.repoRoot, 'marketplace', 'plugins', 'claude-hud', 'dist', 'index.js');
-  return fs.existsSync(current) && fs.realpathSync(script) !== fs.realpathSync(current);
+  try {
+    return fs.realpathSync(script) !== fs.realpathSync(current);
+  } catch (_e) {
+    return path.resolve(script) !== path.resolve(current);
+  }
 }
 
 function verifyStatusLineCommand(command, ctx) {
