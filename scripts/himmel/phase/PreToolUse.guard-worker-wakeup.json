@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:6",
+      "event": "PreToolUse",
+      "matcher": "ScheduleWakeup",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/guard-worker-wakeup.sh",
+          "guard": "guard-worker-wakeup",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}
