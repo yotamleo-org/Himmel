@@ -2336,11 +2336,14 @@ else
 fi
 
 mkdir -p "$DH/rank/home"
-got=$(def_env rank 'suite_sem_acquire_ranked suite hint 5 >/dev/null 2>&1; [ -d "$LEGACY/queue/seq.d" ] && [ ! -e "$HOME/.himmel/state/suite-semaphore/queue" ] && echo shared; suite_sem_release')
-if [ "$got" = shared ]; then
+if def_env rank 'suite_sem_acquire_ranked suite hint 5 >/dev/null 2>&1 &&
+    [ -d "$LEGACY/queue/seq.d" ] && [ ! -e "$HOME/.himmel/state/suite-semaphore/queue" ]
+    rc=$?
+    suite_sem_release
+    exit "$rc"'; then
     pass "a ranked run waits in the queue that older copies use"
 else
-    fail "ranked queue: a ranked run does not queue in the old folder (got '$got')"
+    fail "ranked run did not acquire a slot through the shared queue (rc=$?)"
 fi
 
 mkdir -p "$DH/guard/home"
