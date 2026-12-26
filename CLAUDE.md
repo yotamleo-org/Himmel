@@ -63,14 +63,10 @@ Gate denial: the stuck-playbook skill. Full rules:
 
 ## Claude Code sessions
 
-`claude -p`/`--print`/`--bg` on a subscription draws the same 5-hour / weekly
-budget as interactive use. Unattended sites preflight with `scripts/lib/usage-preflight.sh`,
-parse `--output-format json` and set `--permission-mode` (never
-`bypassPermissions`). Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
+A `fork` names neither model nor effort. Hooks here also hold an `Agent` call's model and route [enforced: guard-subagent-model], the RETASK block of `Agent` and `delegate_task` [enforced: guard-retask-channel] and a chief's own code edits [enforced: orchestrator-inline-guard].
 
-A `fork` names neither model nor effort. Hooks here also hold an `Agent` call's model and route
-[enforced: guard-subagent-model], the RETASK block of `Agent` and `delegate_task` [enforced: guard-retask-channel]
-and a chief's own code edits [enforced: orchestrator-inline-guard].
+### Claude invocation billing
+`claude -p`/`--print`/`--bg` on a subscription draws the same 5-hour / weekly budget as interactive use. Unattended sites preflight with `scripts/lib/usage-preflight.sh`, parse `--output-format json` and set `--permission-mode` (never `bypassPermissions`). Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 
 ## graphify
 

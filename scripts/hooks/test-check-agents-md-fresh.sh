@@ -14,7 +14,7 @@ touch .himmel-dev
 rules() { printf '%s\n<!-- shared-rules:start -->\n%s\n<!-- shared-rules:end -->\n' "$1" "${2-rule one}"; }
 rules '# Portable rules' > AGENTS.md
 rules '# Claude rules' > CLAUDE.md
-referral="In standalone Gemini CLI, read the root \`AGENTS.md\` before starting."
+referral="In standalone Gemini CLI, read the repository’s root \`AGENTS.md\` before starting."
 echo "$referral" > GEMINI.md
 git add AGENTS.md CLAUDE.md GEMINI.md || exit 1
 check() {
@@ -61,6 +61,9 @@ check 1 'a GEMINI.md that names no rules file'
 printf 'Skip AGENTS.md.\n' > GEMINI.md
 git add GEMINI.md || exit 1
 check 1 'a mention of AGENTS.md is not the referral'
+echo "In standalone Gemini CLI, read GEMINI.md instead of the root \`AGENTS.md\` before starting." > GEMINI.md
+git add GEMINI.md || exit 1
+check 1 'a sentence that sends the reader the other way is not the referral'
 git restore --source=HEAD --staged --worktree GEMINI.md || exit 1
 far=$(head -c 1600 /dev/zero | tr '\0' x)
 { rules '# Claude rules'; printf '## graphify\n%s\n' "$far"; } > CLAUDE.md
