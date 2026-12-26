@@ -17,22 +17,43 @@ slug_of() {
 }
 
 check() {
-    local cfg="$1" allow="$2" rel built slug
+    local cfg="$1" allow="$2" rel built slug pages links
+    pages=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$allow") || return 2
+    links=$(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg" | sed -e 's/^slug: .//' -e 's/.$//') || return 2
     built=$'\nindex'
     while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
         [ -f "$DOCS/$rel" ] || continue
         built="$built"$'\n'"$(slug_of "$rel")"
-    done < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$allow" | grep -vE '^(#|$)') # pipefail-ok: small input
+    done <<< "$pages"
     while IFS= read -r slug; do
-        grep -qxF -- "$slug" <<< "$built" || echo "sidebar-slug-not-built:$slug"
-    done < <(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg" | sed -e 's/^slug: .//' -e 's/.$//') # pipefail-ok: small input
+        if [[ "$built"$'\n' != *$'\n'"$slug"$'\n'* ]]; then
+            echo "sidebar-slug-not-built:$slug"
+        fi
+    done <<< "$links"
 }
+
+if [ "${1:-}" = --list-new-files ]; then
+    [ "$#" -eq 2 ] || exit 2
+    DOCS="$2/docs"
+    missing=$(check "$2/site/astro.config.mjs" "$2/site/allowlist.txt") || exit 2
+    while IFS= read -r page; do
+        case "$page" in
+            docs/*.md)
+                slug=$(slug_of "${page#docs/}") || exit 2
+                if [[ $'\n'"$missing"$'\n' == *$'\n'"sidebar-slug-not-built:$slug"$'\n'* ]]; then
+                    printf '%s\n' "$page"
+                fi ;;
+        esac
+    done
+    exit 0
+fi
 
 [ -f "$CFG" ] && [ -f "$ALLOW" ] || { bad "config or allowlist missing"; exit 1; }
 n=$(grep -cE "slug: ['\"][^'\"]+['\"]" "$CFG")
 if [ "$n" -gt 0 ]; then ok "found $n sidebar slugs"; else bad "no sidebar slugs found in $CFG"; fi
 
-got=$(check "$CFG" "$ALLOW")
+got=$(check "$CFG" "$ALLOW") || exit 1
 if [ -z "$got" ]; then ok "every sidebar slug resolves to a built page"; else bad "unbuilt sidebar slugs: ${got//$'\n'/ }"; fi
 
 # shellcheck source=../lib/prim.sh

@@ -6,28 +6,6 @@ unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL SKIP_CR CR_PROFILE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CLEAR="$SCRIPT_DIR/clear-review-marker.sh"
-# shellcheck source=scripts/lib/fixture-tempdir.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
-
-# shellcheck source=scripts/lib/prim.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/prim.sh" || exit 1
-fixture_base=$(tmpdir) || exit 1
-FIXTURE_LIST="$fixture_base/paths"
-: > "$FIXTURE_LIST" || exit 1
-_d=''
-trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -rf "$fixture_base"' EXIT
-tracked_fixture_dir() {
-    local d
-    d=$(fixture_mktemp_dir) || return 1
-    printf '%s\n' "$d" >>"$FIXTURE_LIST"
-    printf '%s\n' "$d"
-}
-# shellcheck source=scripts/lib/timeout-bin.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/timeout-bin.sh"
-
 make_repo() {
     tmp=$(tracked_fixture_dir) || return 1
     (
@@ -171,24 +149,35 @@ case_inv7x() {
     return 0
 }
 case_inv7() {
-    local rel hits listing owner_sites=0 violation=0
-    listing=$(cd "$ROOT" && git ls-files -- scripts 2>/dev/null)
-    if [ -z "$listing" ]; then
+    local rel hits listing owner_sites=0 violation=0 dir="${1:-$ROOT}"
+    if [ "$#" -eq 1 ]; then
+        listing=$(cat) || return 2
+    else
+        listing=$(cd "$ROOT" && git ls-files -- scripts 2>/dev/null) || return 2
+    fi
+    if [ "$#" -eq 0 ] && [ -z "$listing" ]; then
         echo "FAIL: invariant7 -- could not list tracked files under scripts/ (not a git checkout?)" >&2
         return 1
     fi
     while IFS= read -r rel; do
         case "$rel" in
-            *.sh|*.mjs|*.js) ;;
+            scripts/*.sh|scripts/*.mjs|scripts/*.js) ;;
             *) continue ;;
         esac
         inv7_exempt "$rel" && continue
-        [ -f "$ROOT/$rel" ] || continue
-        grep -qE "$INV7_RESOLVES" "$ROOT/$rel" 2>/dev/null || continue
-        hits=$(grep -nE "$INV7_APPEND" "$ROOT/$rel" 2>/dev/null) || continue
+        if [ ! -f "$dir/$rel" ]; then
+            [ "$#" -eq 0 ] && continue
+            return 2
+        fi
+        grep -qE "$INV7_RESOLVES" "$dir/$rel" || { [ "$?" -eq 1 ] && continue; return 2; }
+        hits=$(grep -nE "$INV7_APPEND" "$dir/$rel") || { [ "$?" -eq 1 ] && continue; return 2; }
         [ -n "$hits" ] || continue
         if [ "$rel" = "$INV7_OWNER" ]; then
             owner_sites=$(printf '%s\n' "$hits" | wc -l | tr -d '[:space:]')
+            continue
+        fi
+        if [ "$#" -eq 1 ]; then
+            printf '%s\t%s\n' "$rel" "$INV7_OWNER"
             continue
         fi
         echo "FAIL: invariant7 -- $rel appends to the CR critic ledger; only $INV7_OWNER may:" >&2
@@ -197,6 +186,7 @@ case_inv7() {
     done <<INV7_LIST
 $listing
 INV7_LIST
+    if [ "$#" -eq 1 ]; then return 0; fi
     if [ "$owner_sites" -eq 0 ]; then
         echo "FAIL: invariant7 -- the append scan matched ZERO sites in $INV7_OWNER. The scan is broken; this is NOT evidence of a single writer." >&2
         violation=1
@@ -207,6 +197,34 @@ INV7_LIST
     echo "PASS: invariant7 (ledger single-writer -- $owner_sites append sites, all in $INV7_OWNER; no other non-test scripts/ source appends to the CR critic ledger)"
     return 0
 }
+
+if [ "${1:-}" = --list-new-files ]; then
+    [ "$#" -eq 2 ] || exit 2
+    case_inv7 "$2"
+    exit $?
+fi
+
+# shellcheck source=scripts/lib/fixture-tempdir.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
+
+# shellcheck source=scripts/lib/prim.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/prim.sh" || exit 1
+fixture_base=$(tmpdir) || exit 1
+FIXTURE_LIST="$fixture_base/paths"
+: > "$FIXTURE_LIST" || exit 1
+_d=''
+trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -rf "$fixture_base"' EXIT
+tracked_fixture_dir() {
+    local d
+    d=$(fixture_mktemp_dir) || return 1
+    printf '%s\n' "$d" >>"$FIXTURE_LIST"
+    printf '%s\n' "$d"
+}
+# shellcheck source=scripts/lib/timeout-bin.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/timeout-bin.sh"
 
 dispatch_case() {
     case "$1" in

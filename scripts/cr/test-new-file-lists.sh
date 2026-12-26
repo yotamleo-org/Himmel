@@ -65,18 +65,21 @@ git add "$table" || exit 1
 report 1
 has '| `build-ready` | silent | `scripts/notify user.sh` |'
 printf '%s\n' '| `build-ready` | silent | `scripts/notify user.sh` | handled locally |' >> "$bridge" || exit 1
-git add "$bridge" || exit 1
+printf '%s\n' 'true' > scripts/neutral.sh || exit 1
+printf '\000fixVersions\n' > scripts/sample.bin || exit 1
+git add "$bridge" scripts/neutral.sh scripts/sample.bin || exit 1
 printf '%s\n' '{}' > "$table" || exit 1
 clean
 echo 'ok - the staged class decides the row even when the working table differs'
 
-mkdir -p docs/guide/notes || exit 1
+mkdir -p docs/guide/notes scripts/lib || exit 1
 printf '%s\n' '# Notes' > docs/guide/notes/README.md || exit 1
 printf '%s\n' 'const versions = issue.fields.fixVersions;' > scripts/reader.ts || exit 1
 printf '%s\n' 'await setFixVersion(key, op, version);' > scripts/writer.ts || exit 1
 printf '%s\n' 'echo entry >> "$CR_LEDGER"' > scripts/record.sh || exit 1
+cp scripts/record.sh scripts/lib/test-reporter.sh || exit 1
 printf 'scratch=/%s/job\n' tmp > scripts/scratch.sh || exit 1
-git add docs/guide scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh || exit 1
+git add docs/guide scripts/lib/test-reporter.sh scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh || exit 1
 report 1
 has 'site/allowlist.txt'
 has 'guide/notes/README.md'
@@ -86,6 +89,8 @@ has 'scripts/jira/src/release/version-writes.ts [protected'
 has "{ site: 'scripts/writer.ts', mechanism: 'hand', machine: false },"
 has 'scripts/cr/test-pr-check-run.sh'
 has 'scripts/record.sh'
+has "'scripts/lib/test-reporter.sh') return 0 ;;"
+if grep -Fq "'scripts/record.sh') return 0 ;;" <<< "$out"; then fail 'production exemption'; fi
 has 'bash scripts/cr/ledger-append.sh batch --ops-file "$ops"'
 has "$allow"
 has '^scripts/scratch\.sh$'

@@ -1,6 +1,7 @@
 # Worker shipping gates
 
-1. Commit with the ticket key and the required first-commit attestations.
+1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
+   Commit with the ticket key and the required first-commit attestations.
 2. Run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.
