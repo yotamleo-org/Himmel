@@ -3,7 +3,7 @@
 // writes or executes anything. Semantics are a port of
 // scripts/handover/chief-kit/tracker.py (read_mirror, read_versions, bucket, jira_view, drift_log), which stays the
 // CLI/offline renderer and the drift log's only writer. legSync only PLANS Jira CLI argv: the chief kit is the one writer.
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Section } from "./health-sources";
 import type { GhIssue } from "./tracker-sources";
@@ -99,11 +99,26 @@ function readMirror(dir: string, project: string): M[] {
   try { names = readdirSync(dir).filter((f) => mirrorFile(f, project)); } catch { return []; }
   const out: M[] = [];
   for (const f of names) {
-    const m = parseIssue(text(join(dir, f)), project);
-    if (m) out.push(m);
+    let e: MirrorEntry;
+    try { e = mirrorEntry(join(dir, f), project); } catch { continue; }
+    if (e.parsed) out.push(e.parsed);
   }
   return out;
 }
+
+type MirrorEntry = { stamp: string; head: string; parsed: Parsed | null };
+const mirrorCache = new Map<string, MirrorEntry>();
+function mirrorEntry(file: string, project: string): MirrorEntry {
+  const s = statSync(file, { bigint: true });
+  const stamp = `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`, id = `${project}\u0000${file}`;
+  const hit = mirrorCache.get(id);
+  if (hit?.stamp === stamp) return hit;
+  const raw = readFileSync(file, "utf8");
+  const made = { stamp, head: raw.split("\n---")[0], parsed: parseIssue(raw, project) };
+  mirrorCache.set(id, made);
+  return made;
+}
+export const mirrorHead = (file: string, project: string) => mirrorEntry(file, project).head;
 
 const NO_MILESTONE = "(no milestone)";
 const GH_STATUS: Record<string, string> = { "in-progress": "In Progress", "in-review": "In Review", ci: "IN CI", "in-ci": "IN CI" };

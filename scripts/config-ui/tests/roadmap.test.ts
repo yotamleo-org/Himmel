@@ -3,6 +3,7 @@
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -62,7 +63,7 @@ function station() {
   writeFileSync(ready, "## Results\n- 06:00 READY: PR #9\n");
   const workers = { state: "ok" as const, manifest: join(legsDir, "x.fleet.json"), workers: [
     { doc: blocked, status: "BLOCKED" }, { doc: live, status: "RESUMED" }, { doc: ready, status: "READY" }] };
-  return { d, mirror, plan, drift, workers };
+  return { d, mirror, plan, drift, workers, put };
 }
 const read = (s: ReturnType<typeof station>, o: Record<string, unknown> = {}) =>
   readRoadmap({ mirrorDir: s.mirror, planDir: s.plan, driftLog: s.drift, workers: s.workers, ...o });
@@ -2240,4 +2241,25 @@ test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api
   const r = await serveBoard(home, { JIRA_PROJECT_KEY: "ZED" })();
   expect(r.state).toBe("ok");
   expect(r.tickets.map((t: { id: string; project: string }) => [t.id, t.project])).toEqual([["ZED-1", "ZED"]]);
+});
+
+test("a secret stored after a Roadmap read is masked in the next one, and an edited ticket is read again", async () => {
+  const s = station();
+  const home = join(s.d, "home"), root = join(s.d, "root"); mkdirSync(home); mkdirSync(root);
+  const canary = "e2e-canary-" + randomBytes(6).toString("hex");
+  s.put(1, issue(1, "In Progress", "In Progress", ["v1.1.2"], `ticket names ${canary}`));
+  const srv = startServer({ onIdle: () => {},
+    port: 0, token: TOKEN, root, projectRoot: root, legsScript: join(s.d, "no-workers.sh"),
+    env: { PATH: process.env.PATH, HOME: home, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000",
+      HIMMEL_JIRA_MIRROR: s.mirror },
+  });
+  cleanups.push(() => srv.stop());
+  const base = `http://127.0.0.1:${srv.port}`;
+  const read = async () => (await fetch(`${base}/api/roadmap`, { headers: { "X-Himmel-Token": TOKEN } })).text();
+  expect(await read()).toContain(canary);
+  const set = await fetch(`${base}/api/setup/secret`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ name: "JIRA_API_TOKEN", op: "set", value: canary }) });
+  expect(set.status).toBe(200);
+  expect(await read()).not.toContain(canary);
+  s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
+  expect(await read()).toContain("Orphaned wOrk");
 });
