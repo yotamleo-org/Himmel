@@ -217,14 +217,14 @@ boat_granted() {
 boat_grant() {
     local kind="$1" limits="$2" longest="$3" id="$4" seen="${5-[]}" reason money account caps wallet open field at end=""
     jq -e 'type == "object"' <<<"$limits" >/dev/null 2>&1 || { echo limits-unreadable; return 4; }
-    reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
     money="$(boat_oc6)"
     account="$(boat_oc1 paid100)"
     if reason="$(boat_start_gates_missing paid100)"; then echo "gate $reason is not yes"; return 5; fi
     [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
     [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
     if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
-    caps="$(boat_plan_limits paid100 "$(jq -r .limits_set <<<"$money")")" || { echo missing-counter; return 4; }
+    reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
+    caps="$(boat_plan_limits paid100 "$(jq -r .plan_key <<<"$money")")" || { echo missing-counter; return 4; }
     wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }
     open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
     for field in planIncluded.periodEnd subscriptionCurrentPeriodEnd; do
@@ -271,7 +271,7 @@ boat_reservation() {
 
 boat_admission() {
     local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow
-    allow="$(boat_plan_limits "$plan" "$(boat_limits_set "$plan")")" || return 2
+    allow="$(boat_plan_limits "$plan" "$(boat_limits_key "$plan")")" || return 2
     reason="$(jq -rn --arg plan "$plan" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
         --argjson o "$override" --argjson b "$budgets" --slurpfile s "$BOAT_STATE/starts.jsonl" \
         --slurpfile e0 <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]') \
@@ -312,9 +312,9 @@ boat_admission() {
              end),
             (([unbooked[].reservation.usd] | add // 0) as $held
                 | ([$e[] | select($skip == "" or .idempotency_key != $skip) | select(.state == "settled" or .state == "written-off" or .written_off == true) | select(((.row // "{}" | fromjson | .ts // "")[0:7]) as $m | $m == "" or $m == ($now | todate)[0:7]) | .booking.usd // 0] | add // 0) as $spent
-                | (if $held + $spent + $r.usd <= ($b.month // 20) then empty else "month-budget" end),
+                | (if $held + $spent + $r.usd <= ($b.month // 0) then empty else "month-budget" end),
                   (([$e[] | select($skip == "" or .idempotency_key != $skip) | select(.run_id == $b.run_id and .state != "void") | (.booking.usd // .reservation.usd)] | add // 0) as $run
-                    | if $run + $r.usd <= ($b.run // 1) then empty else "run-budget" end)),
+                    | if $run + $r.usd <= ($b.run // 0) then empty else "run-budget" end)),
             ungranted((if $plan == "trial" then $l.subscriptionTrialEndsAt else $l.planIncluded.periodEnd end) as $end
                 | if ($end | type) != "string" then "missing-counter"
                   elif $now + 60 + $r.wall <= ($end | epoch) then empty else "period-rollover" end);

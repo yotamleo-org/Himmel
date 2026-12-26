@@ -137,7 +137,7 @@ may_use() {
     now
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     if [ "$PLAN" = paid100 ]; then
-        most="$(boat_plan_limits "$PLAN" "$(boat_limits_set "$PLAN")" | jq .active)" && [ -n "$most" ] || die 2 "gate oc6 is not yes"
+        most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" | jq .active)" && [ -n "$most" ] || die 2 "gate oc6 is not yes"
         [ "$MAX" -le "$most" ] || MAX="$most"
     fi
     return 0

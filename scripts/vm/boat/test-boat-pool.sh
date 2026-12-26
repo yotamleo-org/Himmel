@@ -261,7 +261,7 @@ check "a missing counter: refused" said "missing-counter"
 fake '.activeSandboxes = 0 | .trialComputeUsedSeconds = 89000'
 pool acquire --billed
 check "no included compute left: refused" said "included-hours"
-fake '.trialComputeUsedSeconds = 0 | .sandboxPlanKey = "box_20"'
+fake '.trialComputeUsedSeconds = 0 | .sandboxPlanKey = "plan_mid"'
 pool acquire --billed
 check "another plan than the config names: refused" said "plan-mismatch"
 fake '.sandboxPlanKey = "trial"'
@@ -833,7 +833,7 @@ use_plan() { jq -cn --arg a "$ACCT" --arg p "$1" '{account_id: $a, plan: $p}' >"
 yes100() {
     case "$1" in
         go-live | oc4 | oc5) yes_for "y-$1" "$1" paid100 2026-12-19T09:00:30Z ;;
-        oc6) yes_for y-oc6 oc6 paid100 2026-12-19T10:00:00Z "$(jq -cn --arg s "${2:-A}" '{price_dollars: 100, limits_set: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
+        oc6) yes_for y-oc6 oc6 paid100 2026-12-19T10:00:00Z "$(jq -cn --arg s "plan_${2:-A}" '{price_dollars: 7, plan_key: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
         oc1) yes_for y-oc1 oc1 paid100 2026-12-19T11:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 0}' ;;
     esac
 }
@@ -848,17 +848,18 @@ paid100_config() {
     local g
     use_plan paid100
     for g in go-live oc4 oc5 oc6 oc1; do yes100 "$g" "${1:-A}"; done
-    paid_limits box_100 100 100
+    paid_limits "plan_${1:-A}" 7 100
     own_limits
 }
-own_limits() { echo '{"A":{"share":0.25,"active":7},"B":{"share":0.5,"active":11},"C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"; }
+own_limits() { echo '{"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"; }
 paid100_case() { new_case "$1"; paid100_config "${2:-A}"; }
 paid20_case() {
     new_case "$1"
     use_plan paid20
     gate oc1p oc1 paid20 yes
+    record oc1p '.plan_key = "plan_mid" | .price_dollars = 3'
     gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
-    paid_limits box_20 20 100
+    paid_limits plan_mid 3 100
 }
 good_limits() { cp "$F/limits.good" "$F/limits.json"; }
 granted_are() { [ "$(jq -c 'map(.id)' "$CASE/granted.json" 2>/dev/null)" = "$1" ]; }
@@ -889,7 +890,7 @@ after_the_yeses() {
 set_a_during_the_grant() {
     # shellcheck disable=SC2329
     later_records() {
-        record y-oc6 '.limits_set = "A" | .date = "2026-12-19T11:30:00Z"'
+        record y-oc6 '.note = "again" | .date = "2026-12-19T11:30:00Z"'
         record y-oc1 '.date = "2026-12-19T11:45:00Z"'
     }
     after_the_yeses
@@ -1051,7 +1052,7 @@ SH
         check "b3: a later no to $g for both: refused" said "gate $g is not yes"
         rm "$CASE/evidence/gates/no-$g.json"
     done
-    yes_for y-oc6 oc6 both 2026-12-19T10:00:00Z '{"price_dollars": 100, "limits_set": "A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
+    yes_for y-oc6 oc6 both 2026-12-19T10:00:00Z '{"price_dollars": 7, "plan_key": "plan_A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
     run -- true
     check "b3: oc6 for both: refused" said "gate oc6 is not yes"
     check "b3: Boat got no call" no_calls
@@ -1064,7 +1065,7 @@ SH
         check "b4: $row: named" said "gate oc6 is not yes"
         yes100 oc6
     done <<'ROWS'
-another price|.price_dollars = 20
+no price|del(.price_dollars)
 no asked_at|del(.asked_at)
 asked after the yes|.asked_at = "2026-12-19T10:30:00Z"
 asked at the same moment|.asked_at = .date
@@ -1072,8 +1073,8 @@ no quote_ref|del(.quote_ref)
 a blank quote_ref|.quote_ref = " "
 a quote_ref of tabs|.quote_ref = "\t\t"
 a quote_ref of line ends|.quote_ref = "\n\r\n"
-no set|del(.limits_set)
-set D|.limits_set = "D"
+no plan key|del(.plan_key)
+an empty plan key|.plan_key = ""
 ROWS
     check "b4: Boat got no call" no_calls
 
@@ -1096,7 +1097,7 @@ ROWS
     check "b5: Boat got no call" no_calls
 
     paid100_case b5-grant
-    record y-oc6 '.limits_set = "B" | .date = "2026-12-19T11:30:00Z"'
+    record y-oc6 '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"'
     row="$(grant_now :)"
     change=$?
     check "b5: a new oc6 right before the grant: it asks for a new oc1" test "$row" = "gate oc1 is not yes"
@@ -1125,7 +1126,7 @@ ROWS
     check "b5: an oc6 withdrawn right before the grant: a gate's status" test "$change" = 5
 
     paid100_case b5-back
-    jq -c '.limits_set = "B" | .date = "2026-12-19T11:30:00Z"' "$CASE/evidence/gates/y-oc6.json" >"$CASE/evidence/gates/z-oc6.json"
+    jq -c '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"' "$CASE/evidence/gates/y-oc6.json" >"$CASE/evidence/gates/z-oc6.json"
     row="$(grant_now newer_oc6_gone_during_the_check)"
     change=$?
     check "b5: a newer oc6 gone during the check and back: said" test "$row" = "gate oc1 is not yes"
@@ -1144,8 +1145,8 @@ paid100_answers() {
         refused "b6: $row" "plan-mismatch $text"
         good_limits
     done <<'ROWS'
-another key|.sandboxPlanKey = "box_250"|box_250
-the price of another plan|.sandboxPlanDollars = 20|box_100
+another key|.sandboxPlanKey = "plan_other"|plan_other
+the price of another plan|.sandboxPlanDollars = 8|plan_A
 no key|del(.sandboxPlanKey)|unreadable
 odd characters|.sandboxPlanKey = "box 100;x"|unreadable
 ROWS
@@ -1286,7 +1287,7 @@ ROWS
     check "b8: set C, one below that: it starts" rc_is 0
 
     local bad
-    for bad in missing '{"C":{"share":2,"active":25}}' '{"C":{"share":0.75}}' 'not json'; do
+    for bad in missing '{"plan_C":{"share":2,"active":25}}' '{"plan_C":{"share":0.75}}' 'not json'; do
         i=$((i + 1))
         paid100_case "b8-default-$i" C
         if [ "$bad" = missing ]; then rm "$CASE/boat-limits.json"; else echo "$bad" >"$CASE/boat-limits.json"; fi
@@ -1456,7 +1457,7 @@ paid100_day() {
     check "b12: before the day it runs" rc_is 0
     pool drain
     : >"$F/calls.log"
-    paid_limits box_100 100 100
+    paid_limits plan_A 7 100
     own_pool p
     refused "b12: after the upgrade" plan-mismatch
     use_plan paid100
@@ -1466,13 +1467,22 @@ paid100_day() {
         yes100 "$g"
     done
     check "b12: up to here no start" not_called new
-    paid_limits box_101 100 100
+    paid_limits plan_other 7 100
     own_pool p
-    refused "b12: another key" "plan-mismatch box_101"
+    refused "b12: another key" "plan-mismatch plan_other"
     check "b12: another key: no start" not_called new
-    paid_limits box_100 100 100
+    paid_limits plan_A 7 100
     own_pool p
     check "b12: all five yeses: it starts" rc_is 0
+    pool drain
+    paid_limits plan_new 11 100
+    own_pool p
+    refused "b12: a plan nobody recorded" "plan-mismatch plan_new"
+    record y-oc6 '.plan_key = "plan_new" | .price_dollars = 11 | .date = "2026-12-19T11:30:00Z"'
+    record y-oc1 '.date = "2026-12-19T11:45:00Z"'
+    own_pool p
+    check "b12: the plan the new yes names: it starts" rc_is 0
+    check "b12: a plan without own settings: it says so" said "using the careful default"
 
     paid100_case b13-hang
     wrap_boat <<SH
@@ -1688,10 +1698,17 @@ paid20_rows() {
     run -- true
     check "c1: too few hours: exit 125" rc_is 125
     check "c1: too few hours: its whole line" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: included-hours"
-    fake '.planIncluded.vmHoursRemaining = 100 | .sandboxPlanKey = "box_100"'
+    fake '.planIncluded.vmHoursRemaining = 100 | .sandboxPlanKey = "plan_A"'
     run -- true
     check "c1: another key: its whole line" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: plan-mismatch"
     check "c1: no record of granted starts" test ! -e "$CASE/granted.json"
+
+    paid20_case c0
+    record oc1p 'del(.plan_key)'
+    pool acquire --billed
+    check "c0: a paid20 yes that names no plan: exit 4" rc_is 4
+    check "c0: a paid20 yes that names no plan: named" said "plan-mismatch"
+    check "c0: a paid20 yes that names no plan: no start" not_called new
 
     paid20_case c2
     fake '.planIncluded.vmHoursRemaining = 0.5'

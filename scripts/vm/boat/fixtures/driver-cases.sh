@@ -38,7 +38,7 @@ fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "
 
 setup() {
     mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/stubs" "$CASE/keyring" "$CASE/state"
-    echo '{"trial":{"share":1,"active":3},"paid20":{"share":1,"active":7},"A":{"share":0.25,"active":7},"B":{"share":0.5,"active":11},"C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"
+    echo '{"trial":{"share":1,"active":3},"plan_mid":{"share":1,"active":7},"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"
     export HOME="$CASE/home-root" TMPDIR="$CASE/home-root/himmel_tmp/run.case"
     mkdir -p "$TMPDIR"
     printf '#!/bin/sh\necho "b false"\n' >"$CASE/stubs/busctl"
@@ -71,7 +71,7 @@ EOF
     printf '%040d\n' 1 >"$CASE/forge/on-main"
     jq -cn --arg a "$ACCT" --arg c "$(printf '%040d' 1)" \
         --arg p "$(sha256sum "$CASE/inputs/poc-suites.txt" | cut -d' ' -f1)" --arg m "$(sha256sum "$CASE/inputs/model-case.jsonl" | cut -d' ' -f1)" \
-        '{account_id: $a, plan: "trial", run_commit: $c, poc_suites_sha256: $p, model_case_sha256: $m, ticket: "T-0", run_budget_usd: 1, month_budget_usd: 20}' >"$CASE/state/config.json"
+        '{account_id: $a, plan: "trial", run_commit: $c, poc_suites_sha256: $p, model_case_sha256: $m, ticket: "T-0", run_budget_usd: 2, month_budget_usd: 7}' >"$CASE/state/config.json"
     gate golive go-live both yes
     gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
     gate oc4 oc4 both yes 2026-12-19T09:00:00Z '{"cleanup_survives_withdrawal": true}'
@@ -134,9 +134,9 @@ successor() {
 starts() { grep -c . "$CASE/state/starts.jsonl"; }
 paid20_config() {
     jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
-    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c '. + {plan_key: "plan_mid", price_dollars: 3}')"
     gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
-    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "plan_mid" | .sandboxPlanDollars = 3 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
         | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
         | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
 }
@@ -144,13 +144,13 @@ yes100() {
     case "$1" in
         go-live | oc5) gate "y-$1" "$1" paid100 yes 2026-12-19T09:00:30Z ;;
         oc4) gate y-oc4 oc4 paid100 yes 2026-12-19T09:00:30Z "{\"cleanup_survives_withdrawal\": ${2:-true}}" ;;
-        oc6) gate y-oc6 oc6 paid100 yes 2026-12-19T10:00:00Z "$(jq -cn --arg s "${2:-A}" '{price_dollars: 100, limits_set: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
+        oc6) gate y-oc6 oc6 paid100 yes 2026-12-19T10:00:00Z "$(jq -cn --arg s "plan_${2:-A}" '{price_dollars: 7, plan_key: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
         oc1) gate y-oc1 oc1 paid100 yes 2026-12-19T11:00:00Z "$(oc1_extra | jq -c '. + {extra_starts: "fail", auto_topup: "off", wallet_dollars: 0}')" ;;
     esac
 }
 use_plan() { jq -c --arg p "$1" '.plan = $p' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"; }
 paid100_limits() {
-    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_100" | .sandboxPlanDollars = 100 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "plan_A" | .sandboxPlanDollars = 7 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
         | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .wallet = {balanceDollars: 0}
         | .keepGoing = {mode: "fail"} | .maxActiveSandboxes = 500 | .activeSandboxes = 0 | .nextStartDollars = 0
         | .starts = {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}})'
@@ -502,7 +502,7 @@ admission)
     r="$(boat_reservation 3600 0.5)"
     ok "units-normalised" jq -e '.wall == 3600 and .weighted == 1800 and .hours == 0.5 and .usd == 0.018' <<<"$r"
     adm() {
-        boat_admission trial "$(limits | jq -c "${1:-.}")" "${2:-$T0}" "$r" "${3:-{\}}" '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"
+        boat_admission trial "$(limits | jq -c "${1:-.}")" "${2:-$T0}" "$r" "${3:-{\}}" '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"
         rc=$?
     }
     adm; ok "control admits" rc_is 0
@@ -510,10 +510,11 @@ admission)
     adm '.billingStatus = "active"'; ok "an active trial account admits" rc_is 0
     refuses '.billingStatus = "past_due"' account-cannot-start
     refuses '.canStart = false' account-cannot-start
+    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z '{"plan_key": "plan_mid", "price_dollars": 3}'
     for row in active:0: trialing:4:account-cannot-start; do
         IFS=: read -r status want reason <<<"$row"
         boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
-            "$T0" "$r" '{}' '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"; rc=$?
+            "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?
         ok "paid20 with billingStatus $status" test "$rc:$(cat "$CASE/out")" = "$want:$reason"
     done
     refuses '.starts.minute = {limit: 12, used: 9}' remote-window-minute
@@ -538,10 +539,10 @@ admission-budgets)
     lib
     r="$(boat_reservation 3600 0.5)"
     seed() { boat_append run "$(jq -cn --arg id "$2" --argjson e "$1" '{run_id: $id, plan: "trial", account_id: "acct_1", key_id: "key_1", entries: $e}')"; }
-    bud() { boat_admission trial "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"; rc=$?; }
-    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":20},"row":"{\"ts\":\"2026-11-15T00:00:00Z\"}"}]' run0
+    bud() { boat_admission trial "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?; }
+    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":7},"row":"{\"ts\":\"2026-11-15T00:00:00Z\"}"}]' run0
     bud; ok "last month's booking does not count" test "$rc:$(cat "$CASE/out")" = "0:"
-    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":20},"row":"{\"ts\":\"2026-12-02T00:00:00Z\"}"}]' run0
+    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":7},"row":"{\"ts\":\"2026-12-02T00:00:00Z\"}"}]' run0
     bud; ok "this month's booking counts" test "$rc:$(cat "$CASE/out")" = "4:month-budget"
     seed '[]' run0
     seed '[{"op":"create","role":"golden","state":"void","idempotency_key":"i1","reservation":{"usd":5}}]' run1
@@ -1643,12 +1644,12 @@ paid100-b4-b5-the-new-conditions)
         ok "$g with $change: named" said "gate $g is not yes"
         yes100 "$g"
     done <<'ROWS'
-oc6|.price_dollars = 20
+oc6|del(.price_dollars)
 oc6|del(.asked_at)
 oc6|.asked_at = "2026-12-19T10:30:00Z"
 oc6|del(.quote_ref)
-oc6|del(.limits_set)
-oc6|.limits_set = "D"
+oc6|del(.plan_key)
+oc6|.plan_key = ""
 oc6|.plan = "both"
 oc1|.date = "2026-12-19T09:59:59Z"
 oc1|.extra_starts = "wallet"
@@ -1670,10 +1671,10 @@ paid100-b6-another-plan)
         ok "$change: named" grep -qx "plan-mismatch $text" "$CASE/err"
         good_limits
     done <<'ROWS'
-box_250|.sandboxPlanKey = "box_250"
-box_100|.sandboxPlanDollars = 20
+plan_other|.sandboxPlanKey = "plan_other"
+plan_A|.sandboxPlanDollars = 8
 unreadable|del(.sandboxPlanKey)
-unreadable|.sandboxPlanKey = "box 100;x"
+unreadable|.sandboxPlanKey = "plan 7;x"
 ROWS
     ok "no start" test "$(count_req POST)" = 0
     use_plan paid500
@@ -1725,7 +1726,7 @@ paid100-b8-limits-and-the-pools-starts)
     while read -r set text at field; do
         n=$((n + 1))
         yes100 oc6 "$set"
-        fake ".limits.$field = $at"
+        fake ".limits.$field = $at | .limits.sandboxPlanKey = \"plan_$set\""
         run100 1 "$n"
         ok "set $set, $text at $at: exit 4" rc_is 4
         ok "set $set, $text at $at: named" said "admission refused: $text"
@@ -1808,7 +1809,7 @@ paid100-b11-no-to-oc6-then-a-new-one | paid100-b11-new-oc6-and-a-damaged-state)
             boat preflight
             ok "nothing starts" said "gate oc6 is not yes" ;;
         *)
-            gate later oc6 paid100 yes 2026-12-20T09:00:00Z '{"price_dollars": 100, "limits_set": "B", "asked_at": "2026-12-20T08:00:00Z", "quote_ref": "note#2"}'
+            gate later oc6 paid100 yes 2026-12-20T09:00:00Z '{"price_dollars": 7, "plan_key": "plan_B", "asked_at": "2026-12-20T08:00:00Z", "quote_ref": "note#2"}'
             boat preflight
             ok "nothing starts before a new oc1" said "gate oc1 is not yes"
             echo '{}' >"$CASE/state/meta.json"
@@ -1843,9 +1844,9 @@ paid100-b12-upgrade-day)
         ok "before the yes to $g: refused" test "$rc" = 2 -a -n "$(grep "gate $g is not yes" "$CASE/err")"
         yes100 "$g"
     done
-    fake '.limits.sandboxPlanKey = "box_101"'
+    fake '.limits.sandboxPlanKey = "plan_other"'
     run100 1 other
-    ok "another key: named" grep -qx "plan-mismatch box_101" "$CASE/err"
+    ok "another key: named" grep -qx "plan-mismatch plan_other" "$CASE/err"
     ok "up to here no start" test "$(count_req POST)" = 0
     good_limits
     run100 1 trial

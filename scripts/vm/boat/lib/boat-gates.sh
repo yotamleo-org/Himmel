@@ -39,11 +39,17 @@ boat_plan_known() {
 }
 
 boat_plan_fits() {
-    local plan="$1" limits="$2" ask="${3:-price}" key
-    jq -e --arg p "$plan" --arg ask "$ask" '
-        {trial: {key: "trial"}, paid20: {key: "box_20", dollars: 20}, paid100: {key: "box_100", dollars: 100}}[$p] as $want
-        | $want != null and .sandboxPlanKey == $want.key
-            and ($want.dollars == null or ($ask == "key" and $p != "paid100") or .sandboxPlanDollars == $want.dollars)' \
+    local plan="$1" limits="$2" ask="${3:-price}" record key
+    case "$plan" in
+        trial) record='{"plan_key":"trial"}' ;;
+        paid20) record="$(boat_oc1 paid20)" || record='{}' ;;
+        paid100) record="$(boat_oc6)" || record='{}' ;;
+        *) record='{}' ;;
+    esac
+    jq -e --arg p "$plan" --arg ask "$ask" --argjson r "$record" '
+        ($r.plan_key | type) == "string" and $r.plan_key != "" and .sandboxPlanKey == $r.plan_key
+            and ($p == "trial" or ($r.plan_key != "trial" and (($ask == "key" and $p != "paid100")
+                or (($r.price_dollars | type) == "number" and .sandboxPlanDollars == $r.price_dollars))))' \
         <<<"$limits" >/dev/null 2>&1 && return 0
     if [ "$plan" = paid100 ]; then
         key="$(jq -r '.sandboxPlanKey | strings' <<<"$limits" 2>/dev/null)" || key=""
@@ -58,8 +64,8 @@ boat_plan_fits() {
 boat_plan_limits() {
     local key file
     case "$1:${2:-}" in
-        trial: | paid20:) key="$1" ;;
-        paid100:[ABC]) key="$2" ;;
+        trial:) key="$1" ;;
+        paid20:?* | paid100:?*) key="$2" ;;
         *) return 1 ;;
     esac
     file="$(dirname "$BOAT_STATE")/boat-limits.json"
@@ -157,14 +163,20 @@ boat_oc3_timely() {
 boat_oc6() {
     local rec asked
     rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
-    jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B", "C"))
+    jq -e '.refused == null and .decision == "yes" and (.price_dollars | type == "number" and . > 0)
+        and (.plan_key | type == "string" and test("^[A-Za-z0-9_-]{1,32}$"))
         and (.quote_ref | type) == "string" and (.quote_ref | test("[^[:space:]]"))' <<<"$rec" >/dev/null 2>&1 || return 1
     asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
     [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
     printf '%s\n' "$rec"
 }
 
-boat_limits_set() { [ "$1" != paid100 ] || boat_oc6 | jq -r .limits_set; }
+boat_limits_key() {
+    case "$1" in
+        paid20) boat_oc1 paid20 | jq -r '.plan_key // ""' ;;
+        paid100) boat_oc6 | jq -r .plan_key ;;
+    esac
+}
 
 boat_consent_missing() {
     local gate
