@@ -767,6 +767,60 @@ echo "not json" >"$F42/bad.json"; n42="$(calls list)"
 python3 "$REAL" route --ledger "$F42/l.jsonl" --state "$F42/bad.json" --log "$F42/log2" --inbox "$F42/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F42/out2" 2>&1
 check "an unreadable state file asks Jira for nothing" 'grep -q "skipped:state-unreadable" "$F42/out2" && [ "$(calls list)" = "$n42" ]'
 
+echo "a worker from before a ticket closed is recorded with the comment, so the next day says nothing"
+F43="$TMP/f43"; mkdir -p "$F43"
+SAVE="$LED"; LED="$F43/l.jsonl"
+row null denied/guard-once 1 false worker 2026-10-04T10:00:00Z
+for _ in 1 2 3; do row null denied/guard-once 1; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F43/l.jsonl" >"$F43/l.tmp" && mv "$F43/l.tmp" "$F43/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-once":{ticket:"ACME-9980", done_since:"2026-10-05T00:00:00Z"}}}' >"$F43/s.json"
+printf 'ACME-9980\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-once"
+f43() { python3 "$REAL" route --ledger "$F43/l.jsonl" --state "$F43/s.json" --log "$F43/log" --inbox "$F43/inbox" --now "$1" --jira-bin "$STUB/jira" >"$F43/out" 2>&1; }
+c43="$(calls comment)"
+f43 "$NOW"
+check "the first run comments on the closed guard ticket" '[ "$(calls comment)" = "$((c43 + 1))" ]'
+f43 2026-10-08T12:00:00Z
+check "the next day with nothing new posts no second comment" '[ "$(calls comment)" = "$((c43 + 1))" ]'
+rm -f "$STUB/list.fl-denied-guard-once"
+
+echo "a closed guard ticket gets no comment for workers that got past"
+F44="$TMP/f44"; mkdir -p "$F44"
+SAVE="$LED"; LED="$F44/l.jsonl"
+for _ in 1 2 3; do row null denied/guard-fled 0 true worker 2026-10-06T10:00:00Z; done
+jq -c '.stopped = false' "$LED" >"$F44/l.tmp" && mv "$F44/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-fled 0 false worker 2026-10-04T10:00:00Z; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F44/l.jsonl" >"$F44/l.tmp" && mv "$F44/l.tmp" "$F44/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-fled":{ticket:"ACME-9981", done_since:"2026-10-05T00:00:00Z"}}}' >"$F44/s.json"
+printf 'ACME-9981\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-fled"
+c44="$(calls comment)"
+python3 "$REAL" route --ledger "$F44/l.jsonl" --state "$F44/s.json" --log "$F44/log" --inbox "$F44/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F44/out" 2>&1
+check "nobody stuck since the close: recorded, not commented" '[ "$(calls comment)" = "$c44" ] && grep -q "denied/guard-fled workers=6 recurred-after-done ACME-9981" "$F44/out"'
+rm -f "$STUB/list.fl-denied-guard-fled"
+
+echo "before the yes a failed Jira list is shown with its reason"
+F45="$TMP/f45"; mkdir -p "$F45"
+SAVE="$LED"; LED="$F45/l.jsonl"; for _ in 1 2 3; do row null error/Mute; done; LED="$SAVE"
+: >"$STUB/notify.log"
+HIMMEL_FAILURE_ROUTES_GO="$F45/go" python3 "$REAL" route --ledger "$F45/l.jsonl" --state "$F45/s.json" --log "$F45/log" --inbox "$F45/inbox" --now "$NOW" --jira-bin "$F42/jira" --gh-bin /bin/false >"$F45/out" 2>&1
+check "the reason is printed" 'grep -q "^failure-router: error/Mute reason: HTTP 503" "$F45/out"'
+check "the list for the chief names the kind that was not checked, and why" 'p="$F45/s.json.plan.md"; grep -q "^## Not checked (1)\$" "$p" && grep -q "^- error/Mute: search-error, HTTP 503" "$p"'
+check "the chief message says the list is incomplete" 'grep -q "^chief .*1 not checked" "$STUB/notify.log"'
+
+echo "a ticket ended won't do ends the search: no other ticket is commented"
+F46="$TMP/f46"; mkdir -p "$F46"
+SAVE="$LED"; LED="$F46/l.jsonl"; for _ in 1 2 3; do row null denied/guard-nope 1; row null denied/guard-never 1; done; LED="$SAVE"
+jq -n '{v:1, classes:{"denied/guard-never":{ticket:"ACME-101"}}}' >"$F46/s.json"
+printf "ACME-100\tTask\tWon't Do\tx\n" >"$STUB/list.fl-denied-guard-nope"
+printf "ACME-101\tTask\tWon't Do\tx\nACME-200\tTask\tTo Do\tQuality: guard-nope and guard-never print their usage\n" >"$STUB/list."
+c46="$(calls comment)"
+python3 "$REAL" route --ledger "$F46/l.jsonl" --state "$F46/s.json" --log "$F46/log" --inbox "$F46/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F46/out" 2>&1
+check "found by its label" 'grep -q "denied/guard-nope workers=3 recurred-after-done ACME-100\$" "$F46/out"'
+check "known from the state file only" 'grep -q "denied/guard-never workers=3 recurred-after-done ACME-101\$" "$F46/out"'
+check "the unrelated open ticket gets no comment" '[ "$(calls comment)" = "$c46" ]'
+rm -f "$STUB/list.fl-denied-guard-nope" "$STUB/list."
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"

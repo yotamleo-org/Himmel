@@ -29,7 +29,7 @@ failure-loop ticket's title.
 
 A YES FIRST: until the file $HIMMEL_FAILURE_ROUTES_GO (else ~/.himmel/state/failure-routes.go) exists, a
 live run reads Jira and writes nothing there. It writes <state>.plan.md (would file, comment, reopen,
-close) and tells the chief.
+close, and what could not be checked) and tells the chief.
 
 DECISIONS, one decision-log line each (P4 contract): filed | commented | reopened |
 recurred-after-done | skipped:<why>. A class whose window workers were all acted on
@@ -598,29 +598,31 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     if hits is None:
         return "skipped:search-error", c.get("ticket")
     hits += [(k, every[k][0]) for k in known if k in every and k not in dict(hits)]
-    if not any(s not in DONE for _, s in hits) or (c.get("ticket") and c["ticket"] not in dict(hits)):
-        others = open_named(jbin, project, cls)
-        if others is None:
-            return "skipped:search-error", c.get("ticket")
-        hits += [(k, s) for k, s in others if k not in dict(hits)]
     if c.get("ticket") and c["ticket"] not in dict(hits):
         out = jira(jbin, ["list", "--jql", "project = %s AND key = %s" % (project, c["ticket"]), "--limit", "1"])
         if out is None:
             return "skipped:search-error", c["ticket"]
         hits += [(f[0], f[2].strip().lower()) for f in (ln.split("\t") for ln in out.splitlines())
                  if len(f) > 2 and f[0] == c["ticket"]]
+    if not any(s not in DONE for _, s in hits) and not any(s in DROPPED for _, s in hits):
+        others = open_named(jbin, project, cls)
+        if others is None:
+            return "skipped:search-error", c.get("ticket")
+        hits += [(k, s) for k, s in others if k not in dict(hits)]
     keys = [k for k, _ in hits]
     if c.get("ticket") and c["ticket"] not in keys:
         return "skipped:ticket-unverified", c["ticket"]
     status = dict(hits)
     still_open = [k for k in keys if status[k] not in DONE]
     key = c.get("ticket") if c.get("ticket") in still_open else (still_open or [c.get("ticket") or (keys or [None])[0]])[0]
+    every_worker = workers
     if key:
         c["ticket"] = key
         reopen = False
         if status[key] in DONE:
             since = c.setdefault("done_since", c.get("open_at") or iso(a.clock))
-            back = [r for r in counted if failed_at(r) > now_utc(since)]
+            back = [r for r in counted if failed_at(r) > now_utc(since)
+                    and (r.get("stopped") or not cls.startswith("denied/"))]
             if status[key] in DROPPED or len(sessions(back)) < bar:
                 acted(c, workers)
                 return "recurred-after-done", key
@@ -640,13 +642,12 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
             return "skipped:jira-error", key
         if with_file(body, lambda f: jira(jbin, ["comment", key, "--comment-file", f])) is None:
             return "skipped:jira-error", key
-        acted(c, workers)
+        acted(c, every_worker)
         c["last_comment_day"] = today
         if reopen:
             c.pop("done_since", None)
             c["open_at"] = iso(a.clock)
         return "reopened" if reopen else "commented", key
-    every_worker = workers
     if cls.startswith("denied/"):
         counted = [r for r in counted if r.get("stopped")]
         workers = sessions(counted)
@@ -821,13 +822,17 @@ def write_plan(a, table, project, jbin, go, planned):
                       ("Counted only, no ticket", "skipped:under-bar")):
         rows = sorted((p for p in planned if p[2] == dec), key=lambda p: (-p[1], p[0]))
         out += ["", "## %s (%d)" % (head, len(rows)), ""]
-        out += ["- %s: %d workers%s" % (cls, n, " " + key if key else "") for cls, n, _, key in rows]
+        out += ["- %s: %d workers%s" % (cls, n, " " + key if key else "") for cls, n, _, key, _ in rows]
+    missed = [p for p in planned if p[2].startswith("skipped:") and p[2] not in ("skipped:run-limit", "skipped:under-bar")]
+    out += ["", "## Not checked (%d)" % len(missed), ""]
+    out += ["- %s: %s%s" % (cls, dec[8:], ", " + why if why else "") for cls, _, dec, _, why in missed]
     out += ["", "## Would close (a person closes)", ""] + closable(a, table, project, jbin)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
     print("failure-router: nothing sent to Jira, the list is %s" % path)
-    notify(a, "chief", "failure-router: nothing filed, read %s and say yes with: touch %s" % (path, go))
+    short = ", the list is incomplete, %d not checked" % len(missed) if missed else ""
+    notify(a, "chief", "failure-router: nothing filed%s, read %s and say yes with: touch %s" % (short, path, go))
 
 
 def go_path():
@@ -949,8 +954,11 @@ def route(a):
                                   "inbox": bool(inbox)}, separators=(",", ":")))
                 continue
             if a.preview:
-                planned.append((cls, n, dec, ticket))
+                why = JIRA_ERR if dec in ("skipped:search-error", "skipped:jira-error") else ""
+                planned.append((cls, n, dec, ticket, why))
                 print("failure-router: %s workers=%d %s%s" % (cls, n, dec, " " + ticket if ticket else ""))
+                if why:
+                    print("failure-router: %s reason: %s" % (cls, why))
                 continue
             if (dec, workers) == (c.get("last_decision"), c.get("last_workers")):
                 if state_ok:
