@@ -434,8 +434,12 @@ commit_or_index_empty() {
 owned_file() {
     printf '%s/autocommit-owned.%s' "$STATE_DIR" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
 }
+head_unborn() {
+    (cd "$1" && ref="$(git symbolic-ref -q HEAD)" && path="$(git rev-parse --git-path "$ref")" && [ -n "$path" ] && [ ! -e "$path" ] \
+        && listed="$(git for-each-ref --format='%(refname)' "$ref")" && [ -z "$listed" ])
+}
 stuck_paths() {
-    local vault="$1" dry="$2" now="$3" thr="$4" file work end since summary rep=0 rc=0
+    local vault="$1" dry="$2" now="$3" thr="$4" file work end since summary rep=0 rc=0 born=1
     STAGED=0 STUCK=0 STUCK_AGE=0
     file="$(printf '%s' "$vault" | cksum | cut -d' ' -f1)" && [ -n "$file" ] || return 1
     file="$STATE_DIR/staged-seen.$file"
@@ -449,11 +453,11 @@ stuck_paths() {
         case "$end" in x | $'\n'x) ;; *) : >"$work/seen" ;; esac
     fi
     if ! git -C "$vault" rev-parse -q --verify "HEAD^{commit}" >/dev/null; then
-        (cd "$vault" && ref="$(git symbolic-ref -q HEAD)" && ref="$(git rev-parse --git-path "$ref")" && [ -n "$ref" ] && [ ! -e "$ref" ]) \
-            || { rm -rf "$work"; return 1; }
+        head_unborn "$vault" || { rm -rf "$work"; return 1; }
+        born=0
     fi
     since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
-    if [ -n "$since" ] && git -C "$vault" rev-parse -q --verify HEAD >/dev/null; then
+    if [ -n "$since" ] && [ "$born" -eq 1 ]; then
         git -C "$vault" log --no-show-signature --format='%ct %H' >"$work/all" 2>/dev/null || { rm -rf "$work"; return 1; }
         LC_ALL=C awk -v s="$since" '$1 + 0 >= s + 0 { print $2 }' "$work/all" >"$work/revs" || { rm -rf "$work"; return 1; }
         if [ -s "$work/revs" ]; then
@@ -621,8 +625,9 @@ autocommit_vault() {
 
 newest_commit() {
     local t
-    t="$(git -C "$1" log -1 --format=%ct 2>/dev/null)"
-    printf '%s' "${t:-0}"
+    t="$(git -C "$1" log -1 --no-show-signature --format=%ct 2>/dev/null)" && [ -n "$t" ] \
+        || { head_unborn "$1" || return 1; t=0; }
+    printf '%s' "$t"
 }
 
 cmd_run() {
@@ -657,13 +662,13 @@ cmd_run() {
     now="$(date +%s)" || { alert "stuck-check-failed (no clock)" "$dry"; return 0; }
     thr="${VAULT_STALL_MIN:-25}"; case "$thr" in '' | *[!0-9]*) thr=25 ;; esac
     [ "$dry" -eq 1 ] || retry_refused_commit "$vault" "$gitdir"
-    last="$(newest_commit "$vault")"
+    local unchecked="stuck-check-failed (no scratch dir, or the index, history or record cannot be read or written)"
+    last="$(newest_commit "$vault")" || { alert "$unchecked" "$dry"; return 0; }
     if git -C "$vault" diff --cached --quiet 2>/dev/null && autocommit_gates_open "$vault"; then
         autocommit_vault "$vault" "$gitdir" "$dry" "$((10#$thr))" "$now" "$last"
-        last="$(newest_commit "$vault")"
+        last="$(newest_commit "$vault")" || { alert "$unchecked" "$dry"; return 0; }
     fi
     age=$(((now - last) / 60))
-    local unchecked="stuck-check-failed (no scratch dir, or the index, history or record cannot be read or written)"
     stuck_paths "$vault" "$dry" "$now" "$((10#$thr))" || { alert "$unchecked" "$dry"; return 0; }
     local quiet=0 counts
     [ "$age" -ge "$((10#$thr))" ] || quiet=1

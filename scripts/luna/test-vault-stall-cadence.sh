@@ -1436,5 +1436,30 @@ assert_eq "T94 and nothing is sent" "" "$(sent)$(inbox)"
 assert_eq "T94 and the earlier alert is cleared" "no" "$([ -f "$mark" ] && echo yes || echo no)"
 assert_eq "T94 the note stays staged" "notes.md " "$(staged)"
 
+run_refusing() {
+    printf '#!/bin/sh\ncase "$*" in %s) exit 128 ;; esac\nexec %s "$@"\n' "$1" "$(command -v git)" >"$TMP/failbin/git"
+    chmod +x "$TMP/failbin/git"
+    PATH="$TMP/failbin:$PATH" run_sut
+    rm -f "$TMP/failbin/git"
+}
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+assert_unchecked "T95 a newest commit that cannot be read" "$(run_refusing '*"log -1 "*')"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 30) +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" notes.md
+assert_has "T96 no second look at HEAD can skip the history" "1 staged, newest commit 0m old, 0 stuck)" "$(run_refusing '*"rev-parse -q --verify HEAD"')"
+
+checked_vault
+rm -f "$(seen_of)"
+git -C "$V" pack-refs --all
+assert_unchecked "T97 an unread newest commit on a packed branch" "$(run_refusing '*"log -1 "*')"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi
