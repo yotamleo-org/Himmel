@@ -237,6 +237,32 @@ Ruleset 17745842 still requires the legacy contexts, and the `fail-fast-*` twins
 where both gates agreed with every legacy context, require only `ci-gate` and
 `pr-policy-gate`. Neither gate arms auto-merge or replaces the exact-head GO.
 
+## The line board
+
+`bash scripts/handover/chief-kit/line-board.sh` prints one row per open PR, and one per branch that has a
+verdict of the last three days and no PR: ticket, PR, head, the judge's answer, CI, hold, GO file and the next act.
+It is a view and no permission. No gate, hook or script may read it to decide something.
+
+| Act | Meaning |
+|---|---|
+| `MERGE` | `go.sh` has signed this head, and `ready-check.sh`, the findings and the predecessor ticket pass again now |
+| `MERGE?` | a signed judge GO at this head, green CI, no hold; the reason names what `go.sh` still checks |
+| `JUDGE` | no signed answer for this PR at this head |
+| `NEW-HEAD` | the last answer is for an older head, so this head needs its own |
+| `WAIT` | the reason names what it waits for |
+| `UNKNOWN` | a source is unreadable, older than 15 minutes or contradicts another one |
+
+With `--tsv` the board prints tab-separated lines with full heads. A source that could not be read is named in a
+`# MISSING` line, and the exit code is 3. The board cannot know who builds a head or since when.
+
+A head with a verified GO file needs no judge's answer. A NO-GO names its cause when another judge may lift it.
+With `--ready-check`, a signed head on a trust path whose GO names no judge is `WAIT`. A head that `go.sh` signed with
+`--pred-override` also shows `WAIT` for as long as the predecessor is open; the reason says so.
+
+A plain run leaves no file behind. With `--ready-check` it also runs, one PR after the other, what `go.sh` runs before it
+signs: the ready check, the findings check and the predecessor check. The ready check fetches origin into the primary
+checkout.
+
 ## Measuring the ship loop
 
 `python3 -I scripts/ci/ship-loop-measure.py --window <from>..<to> --prs <ranges> --tsv <file>`

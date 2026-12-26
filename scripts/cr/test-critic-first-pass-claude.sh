@@ -122,7 +122,7 @@ fi
 row="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.panel.some(r=>r.slug==="claude")?"PRESENT":"none")' "$REPO/scripts/cr/critics.json")"
 check "0 critics.json has no standing claude panel row" none "$row"
 row="$(node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).claude_floor||{};process.stdout.write([f.slug,f.model,f.provider,f.effort,f.when].join(" "))' "$REPO/scripts/cr/critics.json")"
-check "0 the claude_floor field: claude, opus, claude-subscription, medium, codex-exhausted" "claude claude-opus-5-5 claude-subscription medium codex-exhausted" "$row"
+check "0 the claude_floor field: claude, opus, claude-subscription, medium, codex-exhausted" "claude claude-opus-5-6 claude-subscription medium codex-exhausted" "$row"
 
 fresh_rec 1; unset FAKE_REFUSE FAKE_FAIL
 run_cfp claude-api
