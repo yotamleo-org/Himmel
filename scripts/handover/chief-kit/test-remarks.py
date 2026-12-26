@@ -14,14 +14,41 @@ import time
 import unittest
 from unittest import mock
 
-TOOL = pathlib.Path(__file__).resolve().parent / "remarks.py"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+KIT = pathlib.Path("scripts/handover/chief-kit")
+PARTS = (KIT / "remarks.py", *(pathlib.Path("scripts/lib") / name for name in (
+    "git-clean.sh", "handover-layout.tsv", "handover-path.sh", "load-dotenv.sh", "redact.sh")))
 LONG = "please make the made-up lamp turn blue when the made-up kettle is warm, and tell me once it does that"
+
+
+def git(path, *args):
+    subprocess.run(["bash", "-c", '. "$1" && shift && git_clean "$@"', "bash", str(ROOT / "scripts/lib/git-clean.sh"),
+                    "-C", str(path), *args], check=True, capture_output=True)
+
+
+def repository(path, origin):
+    path.mkdir(parents=True, exist_ok=True)
+    git(path, "init", "-q")
+    git(path, "remote", "add", "origin", f"https://example.invalid/{origin}.git")
+    return path
+
+
+def checkout(path):
+    repository(path, "own/tool")
+    for part in PARTS:
+        (path / part).parent.mkdir(parents=True, exist_ok=True)
+        (path / part).write_bytes((ROOT / part).read_bytes())
+    git(path, "add", ".")
+    git(path, "-c", "user.name=n", "-c", "user.email=n@example.invalid", "commit", "-qm", "made up")
+    return path / KIT / "remarks.py"
 
 
 class Remarks(unittest.TestCase):
     def setUp(self):
-        self.work = pathlib.Path(tempfile.mkdtemp())
+        self.work = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.work)
+        repository(self.work, "someone/state")
+        self.tool = checkout(self.work / "main")
         self.store = sqlite3.connect(self.work / "statev2.sqlite")
         self.store.execute("create table orchestration_v2_projection_threads(thread_id, title)")
         self.store.execute("create table orchestration_v2_projection_messages(message_id, thread_id, role, created_at, payload_json)")
@@ -36,15 +63,126 @@ class Remarks(unittest.TestCase):
         self.store.commit()
 
     def run_tool(self, *args):
-        return subprocess.run([sys.executable, str(TOOL), *args, "--bucket", str(self.work)],
-                              capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work)})
+        return self.run_tool_at(self.work, *args)
 
-    def run_tool_at(self, bucket, *args):
-        return subprocess.run([sys.executable, str(TOOL), *args, "--bucket", str(bucket)], capture_output=True, text=True)
+    def run_tool_at(self, bucket, *args, tool=None, **env):
+        return subprocess.run([sys.executable, str(tool or self.tool), *args, "--bucket", str(bucket)],
+                              capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work), **env})
 
-    def stored(self):
-        lines = (self.work / "remarks" / "messages.jsonl").read_bytes().split(b"\n")
+    def stored(self, bucket=None):
+        lines = ((bucket or self.work) / "remarks" / "messages.jsonl").read_bytes().split(b"\n")
         return [json.loads(line) for line in lines if line]
+
+    def sessions(self):
+        self.store.execute("create table orchestration_v2_projection_provider_threads(thread_id, payload_json)")
+        for thread, session in (("t1", "chief-session"), ("t2", "judge-session")):
+            self.store.execute("insert into orchestration_v2_projection_provider_threads values(?,?)",
+                               (thread, json.dumps({"nativeThreadRef": {"nativeId": session}})))
+        self.store.commit()
+
+    def start(self, session, **env):
+        return subprocess.run(
+            [sys.executable, str(self.tool), "hook"], input=json.dumps({"session_id": session}), capture_output=True,
+            text=True, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
+
+    def silent_git(self):
+        folder = self.work / "bin"
+        folder.mkdir()
+        stub = pathlib.Path(f"{folder}/git")
+        stub.write_text("#!/bin/sh\nexit 1\n")
+        stub.chmod(0o755)
+        return f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+    def test_no_answer_from_git_stores_nothing(self):
+        self.sessions()
+        self.say("a", "made-up remark")
+        tree = self.work / "tree"
+        git(self.work / "main", "worktree", "add", "-q", str(tree))
+        plain = pathlib.Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, plain)
+        nameless = self.work / "nameless"
+        nameless.mkdir()
+        git(nameless, "init", "-q")
+        helpless = checkout(self.work / "helpless")
+        (self.work / "helpless/scripts/lib/git-clean.sh").unlink()
+        silent = self.silent_git()
+        for name, bucket, tool, env in (("a failing git", tree, None, {"PATH": silent}), ("no helper", tree, helpless, {}),
+                                        ("no repository", plain, None, {}), ("no origin", nameless, None, {})):
+            with self.subTest(name):
+                refused = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", tool=tool, **env)
+                self.assertFalse((bucket / "remarks").exists(), refused.stdout)
+                self.assertIn("no answer from git:", refused.stderr)
+                self.assertNotEqual(refused.returncode, 0)
+        kept = tree / "someone" / "project" / "remarks"
+        kept.mkdir(parents=True)
+        (kept / "since").write_text("2030-01-01T00:00\n")
+        started = self.start("chief-session", HANDOVER_DIR=str(tree), PATH=silent)
+        self.assertEqual([p.name for p in kept.iterdir()], ["since"], started.stdout)
+        self.assertIn("no answer from git:", started.stdout)
+
+    def test_a_link_in_the_bucket_is_refused(self):
+        self.sessions()
+        self.say("a", "made-up remark")
+        elsewhere = repository(self.work / "elsewhere", "someone/other")
+        for number, (name, how) in enumerate((("notes", os.symlink), ("messages.jsonl", os.symlink), ("rows.jsonl", os.link),
+                                              (".lock", os.symlink))):
+            for command in (("list",), ("collect", "--since", "2030-01-01T00:00"), ("hook",)):
+                with self.subTest(name=name, command=command[0]):
+                    victim = elsewhere / f"{number}{command[0]}"
+                    victim.write_text("")
+                    victim.chmod(0o644)
+                    root = self.work / f"root{number}{command[0]}"
+                    bucket = root / "someone" / "project"
+                    (bucket / "remarks").mkdir(parents=True)
+                    (bucket / "remarks" / "since").write_text("2030-01-01T00:00\n")
+                    how(victim, bucket / "remarks" / name)
+                    if command[0] == "hook":
+                        said = self.start("chief-session", HANDOVER_DIR=str(root)).stdout
+                    else:
+                        refused = self.run_tool_at(bucket, *command)
+                        self.assertNotEqual(refused.returncode, 0)
+                        said = refused.stderr
+                    self.assertEqual((victim.stat().st_mode & 0o777, victim.read_text()), (0o644, ""))
+                    self.assertIn(f"{name} in the bucket is a link", said)
+        for name, target in (("whole", elsewhere), ("nowhere", elsewhere / "nowhere")):
+            with self.subTest(name):
+                bucket = self.work / name
+                bucket.mkdir()
+                (bucket / "remarks").symlink_to(target)
+                refused = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
+                self.assertFalse((target / "messages.jsonl").exists())
+                self.assertIn("remarks in the bucket is a link", refused.stderr)
+
+    def test_the_start_sets_the_rights_first(self):
+        self.sessions()
+        self.say("a", "made-up remark")
+        bucket = self.work / "someone" / "project"
+        bucket.mkdir(parents=True)
+        self.assertEqual(self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00").returncode, 0)
+        self.say("b", "a later made-up remark", at="2030-01-02T11:00:00Z")
+        kept = bucket / "remarks"
+        for path in kept.iterdir():
+            path.chmod(0o644)
+        kept.chmod(0o755)
+        started = self.start("chief-session")
+        self.assertIn("a later made-up remark", started.stdout)
+        self.assertEqual([p.name for p in (kept, *kept.iterdir()) if p.stat().st_mode & 0o077], [])
+
+    def test_two_copies_are_stored_once(self):
+        together, apart = self.work / "together", self.work / "apart"
+        since = ("collect", "--since", "2030-01-01T00:00")
+        for bucket in (together, apart):
+            bucket.mkdir()
+        files = [{"name": "made-up.png"}]
+        self.say("a", "made-up remark")
+        self.say("b", "with a file", at="2030-01-02T11:00:00Z", attachments=files)
+        self.assertEqual(self.run_tool_at(apart, *since).returncode, 0)
+        self.say("a2", "made-up remark", thread="t4")
+        self.say("b2", "with a file", thread="t4", at="2030-01-02T11:00:00Z", attachments=files)
+        for bucket in (together, apart):
+            with self.subTest(bucket.name):
+                self.assertEqual(self.run_tool_at(bucket, *since).returncode, 0)
+                self.assertEqual([m["id"] for m in self.stored(bucket)], ["a", "b"])
 
     def test_collect_row_list_find(self):
         self.say("a", LONG + "\n  second line")
@@ -135,7 +273,7 @@ class Remarks(unittest.TestCase):
         self.say("a", "use " + token + " for the made-up lamp\n" + key + "\npass" + "word=" + word,
                  attachments=[{"name": token + ".txt"}])
         before = (self.work / "statev2.sqlite").read_bytes()
-        spec = importlib.util.spec_from_file_location("remarks", TOOL)
+        spec = importlib.util.spec_from_file_location("remarks", self.tool)
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         with mock.patch.dict(os.environ, {"T3_USERDATA": str(self.work)}), \
@@ -147,10 +285,9 @@ class Remarks(unittest.TestCase):
         for secret in (token, "abc123", word):
             self.assertNotIn(secret, kept)
         self.assertEqual((self.work / "statev2.sqlite").read_bytes(), before)
-        inside = subprocess.run([sys.executable, str(TOOL), "list", "--bucket", str(TOOL.parent)],
-                                capture_output=True, text=True)
-        self.assertNotEqual(inside.returncode, 0)
-        self.assertFalse((TOOL.parent / "remarks").exists())
+        inside = self.run_tool_at(self.tool.parent, "list")
+        self.assertIn("must not be inside a checkout", inside.stderr)
+        self.assertFalse((self.tool.parent / "remarks").exists())
         spec_origin = tool.origin_of
         with mock.patch.object(tool.subprocess, "run") as run:
             found = []
@@ -159,57 +296,28 @@ class Remarks(unittest.TestCase):
                 found.append(spec_origin(self.work)[1])
         self.assertEqual(found, ["own/repo", "own/repo"])
         main, tree = self.work / "main", self.work / "tree"
-        (main / "scripts" / "lib").mkdir(parents=True)
-        (main / "scripts" / "handover" / "chief-kit").mkdir(parents=True)
-        (main / "scripts" / "handover" / "chief-kit" / "remarks.py").write_bytes(TOOL.read_bytes())
-        (main / "scripts" / "lib" / "git-clean.sh").write_bytes((TOOL.parents[2] / "lib" / "git-clean.sh").read_bytes())
-        for args in (("init", "-q"), ("add", "."),
-                     ("-c", "user.name=n", "-c", "user.email=n@example.invalid", "commit", "-qm", "made up"),
-                     ("worktree", "add", "-q", str(tree))):
-            subprocess.run(["bash", "-c", '. "$1" && shift && git_clean "$@"', "bash",
-                            str(TOOL.parents[2] / "lib" / "git-clean.sh"), "-C", str(main), *args],
-                           check=True, capture_output=True)
+        git(main, "worktree", "add", "-q", str(tree))
         (main / "inbox").mkdir()
-        across = subprocess.run(
-            [sys.executable, str(tree / "scripts" / "handover" / "chief-kit" / "remarks.py"), "list",
-             "--bucket", str(main / "inbox")], capture_output=True, text=True)
-        self.assertIn("private", across.stderr)
-        linked = self.work / "linked"
-        linked.mkdir()
-        (linked / "remarks").symlink_to(TOOL.parent)
-        through = self.run_tool_at(linked, "list")
-        self.assertIn("private", through.stderr)
-        alone = self.work / "copy" / "scripts" / "handover" / "chief-kit"
-        alone.mkdir(parents=True)
-        (alone / "remarks.py").write_bytes(TOOL.read_bytes())
+        across = self.run_tool_at(main / "inbox", "list", tool=tree / KIT / "remarks.py")
+        self.assertIn("must not be inside a checkout", across.stderr)
+        alone = checkout(self.work / "copy")
+        (self.work / "copy" / "scripts" / "lib" / "redact.sh").unlink()
         bucket = self.work / "bucket"
         bucket.mkdir()
-        unchecked = subprocess.run(
-            [sys.executable, str(alone / "remarks.py"), "collect", "--since", "2030-01-01T00:00", "--bucket", str(bucket)],
-            capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work)})
+        unchecked = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", tool=alone)
         self.assertIn("secret shapes could not be checked", unchecked.stderr)
         self.assertFalse((bucket / "remarks" / "messages.jsonl").exists())
 
     def test_start_print(self):
-        self.store.execute("create table orchestration_v2_projection_provider_threads(thread_id, payload_json)")
-        for thread, session in (("t1", "chief-session"), ("t2", "judge-session")):
-            self.store.execute("insert into orchestration_v2_projection_provider_threads values(?,?)",
-                               (thread, json.dumps({"nativeThreadRef": {"nativeId": session}})))
+        self.sessions()
         for number in range(20):
             self.say(f"a{number:02}", f"made-up ask {number}", at=f"2030-01-02T10:{number:02}:00Z")
         bucket = self.work / "someone" / "project"
         bucket.mkdir(parents=True)
-
-        def start(session, **env):
-            return subprocess.run(
-                [sys.executable, str(TOOL), "hook"], input=json.dumps({"session_id": session}), capture_output=True,
-                text=True, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
-
+        start = self.start
         unready = start("chief-session")
         self.assertEqual((unready.returncode, len(unready.stdout.splitlines())), (0, 1), unready.stdout)
-        collected = subprocess.run(
-            [sys.executable, str(TOOL), "collect", "--since", "2030-01-01T00:00", "--bucket", str(bucket)],
-            capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work)})
+        collected = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
         self.assertEqual(collected.returncode, 0, collected.stderr)
         shown = start("chief-session")
         self.assertEqual(shown.returncode, 0, shown.stderr)
@@ -220,7 +328,7 @@ class Remarks(unittest.TestCase):
         self.assertEqual((other.returncode, other.stdout), (0, ""))
         gone = start("chief-session", T3_USERDATA=str(self.work / "none"))
         self.assertEqual((gone.returncode, gone.stdout), (0, ""))
-        unnamed = subprocess.run([sys.executable, str(TOOL), "hook"], input="{}", capture_output=True, text=True,
+        unnamed = subprocess.run([sys.executable, str(self.tool), "hook"], input="{}", capture_output=True, text=True,
                                  env={**os.environ, "T3_USERDATA": str(self.work)})
         self.assertEqual((unnamed.returncode, unnamed.stdout), (0, ""))
         with (bucket / "remarks" / ".lock").open("a") as lock:

@@ -9,6 +9,7 @@ import re
 import shlex
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -160,7 +161,8 @@ def collect(bucket, since):
             "text": redact(message.get("text") or ""),
         }
         names = [redact(a.get("name") or a.get("id") or "") for a in message.get("attachments") or []]
-        if (row["at"], row["text"], tuple(names)) in copies:
+        copy = (row["at"], row["text"], tuple(names))
+        if copy in copies:
             continue
         if names:
             row["attachments"] = names
@@ -168,6 +170,7 @@ def collect(bucket, since):
         append(path, [row])
         number += 1
         known.add(row["id"])
+        copies.add(copy)
         stored.append(row)
         new.append(row)
     meta.write_text(since + "\n")
@@ -278,27 +281,50 @@ def brief(messages, rows, bucket):
 def origin_of(path):
     found = []
     for args in (("rev-parse", "--path-format=absolute", "--git-common-dir"), ("remote", "get-url", "origin")):
-        done = subprocess.run(
-            ["bash", "-c", '. "$1" && shift && git_clean "$@"', "bash", str(REDACT.parent / "git-clean.sh"),
-             "-C", str(path), *args],
-            capture_output=True, text=True,
-        )
+        try:
+            done = subprocess.run(
+                ["bash", "-c", '. "$1" && shift && git_clean "$@"', "bash", str(REDACT.parent / "git-clean.sh"),
+                 "-C", str(path), *args],
+                capture_output=True, text=True,
+            )
+        except OSError as error:
+            fail(f"no answer from git: {error}; nothing is written")
         found.append(done.stdout.strip() if done.returncode == 0 else "")
     found[1] = "/".join(re.split(r"[/:]", found[1].rstrip("/").removesuffix(".git"))[-2:]).lower()
+    if not all(found):
+        fail(f"no answer from git: the repository and the origin of {path} are not known, nothing is written")
     return found
 
 
+def no_link(path):
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or (info.st_nlink > 1 and not stat.S_ISDIR(info.st_mode)):
+        fail(f"{path.name} in the bucket is a link and these messages are private: nothing is read or written through it")
+    return info.st_mode
+
+
 def owner_only(bucket):
-    for path in (bucket, *bucket.iterdir()):
-        path.chmod(path.stat().st_mode & 0o700)
+    modes = {path: no_link(path) for path in (bucket, *bucket.iterdir())}
+    for path, mode in modes.items():
+        path.chmod(mode & 0o700)
 
 
 def private(bucket):
+    if os.path.lexists(bucket):
+        no_link(bucket)
     real = bucket.resolve()
     there = next(p for p in (real, *real.parents) if p.is_dir())
     mine, theirs = origin_of(KIT), origin_of(there)
-    if real.is_relative_to(KIT.parents[2]) or any(a and a == b for a, b in zip(mine, theirs)):
+    if real.is_relative_to(KIT.parents[2]) or any(a == b for a, b in zip(mine, theirs)):
         fail("these messages are private: the bucket must not be inside a checkout of this repository")
+    return real
+
+
+def prepared(bucket):
+    os.umask(0o077)
+    real = private(bucket / "remarks")
+    real.mkdir(exist_ok=True)
+    owner_only(real)
     return real
 
 
@@ -320,8 +346,7 @@ def hook():
     if not found:
         print("remarks: no single bucket holds them, run remarks.py brief --bucket <bucket>")
         return
-    os.umask(0o077)
-    bucket = private(found / "remarks")
+    bucket = prepared(found)
     note = ""
     try:
         with (bucket / ".lock").open("a") as lock:
@@ -367,16 +392,14 @@ def main():
         try:
             hook()
         except BaseException as error:
-            print(f"remarks: not read at this start ({type(error).__name__}); run remarks.py brief")
+            reason = str(error).removeprefix("remarks: ") if isinstance(error, SystemExit) else type(error).__name__
+            print(f"remarks: not read at this start ({reason}); run remarks.py brief --bucket <bucket>")
         return
     if not opt.bucket:
         fail("--bucket is needed")
     if not os.path.isdir(opt.bucket):
         fail(f"bucket directory {opt.bucket} does not exist")
-    os.umask(0o077)
-    bucket = private(pathlib.Path(opt.bucket) / "remarks")
-    bucket.mkdir(exist_ok=True)
-    owner_only(bucket)
+    bucket = prepared(pathlib.Path(opt.bucket))
     failed = False
     with (bucket / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
