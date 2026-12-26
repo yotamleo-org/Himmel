@@ -248,7 +248,7 @@ boat_grant() {
                 | (if $kind == "extend" then empty else
                     (if $machines <= $c.active and $machines <= $l.maxActiveSandboxes then empty else "active-cap" end),
                     (("minute", "hour", "day") as $k | $l.starts[$k] as $w
-                        | if $w.used + $granted + 1 <= ([$c[$k], ($w.limit * ($c.share // 0.8) | floor)] | min) then empty else "remote-window-" + $k end) end),
+                        | if $w.used + $granted + 1 <= ($w.limit * ($c[$k + "_share"] // $c.share) | floor) then empty else "remote-window-" + $k end) end),
                   (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end))
           ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac
@@ -297,7 +297,8 @@ boat_admission() {
                 | if ($w.limit | num) and ($w.used | num) then
                     ($mine | map(select(.result == "unknown" or (.answered_at // 0) >= $at)) | length) as $pending
                     | ungranted(if $w.used + $pending + 1 <= ($w.limit * 0.8 | floor) then empty else "remote-window-" + $k end),
-                      (if ($mine | length) + 1 <= ([$allow[$k], ($o[$k] // $allow[$k])] | min) then empty else "local-window-" + $k end)
+                      (($w.limit * ($allow[$k + "_share"] // $allow.share) | floor) as $own
+                        | if ($mine | length) + 1 <= ([$own, ($o[$k] // $own)] | min) then empty else "local-window-" + $k end)
                   else "missing-counter" end),
             (if ([open[] | select(.state | IN("intent", "awaiting", "live", "live-after-write-off"))] | length) + 1 <= cap then empty else "concurrency" end),
             (if $plan == "trial" then

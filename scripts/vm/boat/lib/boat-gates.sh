@@ -56,13 +56,18 @@ boat_plan_fits() {
 }
 
 boat_plan_limits() {
+    local key file
     case "$1:${2:-}" in
-        trial:) echo '{"minute":4,"hour":20,"day":60,"active":2}' ;;
-        paid20: | paid100:A) echo '{"minute":9,"hour":48,"day":160,"active":6}' ;;
-        paid100:B) echo '{"minute":26,"hour":184,"day":739,"active":16}' ;;
-        paid100:C) echo '{"minute":31,"hour":219,"day":877,"active":40,"share":0.95}' ;;
+        trial: | paid20:) key="$1" ;;
+        paid100:[ABC]) key="$2" ;;
         *) return 1 ;;
     esac
+    file="$(dirname "$BOAT_STATE")/boat-limits.json"
+    jq -ces --arg k "$key" 'def part: type == "number" and . > 0 and . <= 1;
+        select(length == 1) | .[0][$k]
+        | select((.share | part) and (.active | type == "number" and . >= 1 and . == floor)
+            and all(.minute_share, .hour_share, .day_share; . == null or part))' "$file" 2>/dev/null ||
+        { echo "boat: no usable own limits for $key in $file; using the careful default" >&2; echo '{"share":0.5,"active":1}'; }
 }
 
 boat_gate_records() {
