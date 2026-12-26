@@ -118,7 +118,7 @@ exit "$rc"
 HOOK
 chmod +x "$TMP/fake-pre-commit"
 
-N=0
+N=0 V="" VA=""
 mkvault() {
     case "${V:-}" in '' | "$TMP/v1" | "${VA:-}") ;; *) rm -rf "$V" ;; esac
     N=$((N + 1))
