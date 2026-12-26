@@ -22,6 +22,9 @@ assert_count()    { local n; n="$(grep -cF -e "$2" "$1" || true)"; if [ "$n" = "
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_CODEX_FLOOR_DIR="$TMP/nofloor"
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+unset QMD_HTTP_AUTH_FILE QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME
 
 STUB="$TMP/codex-stub.sh"
 cat > "$STUB" <<'STUB_EOF'

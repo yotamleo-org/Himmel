@@ -32,11 +32,16 @@ line endings). It is **idempotent** and **non-destructive**:
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex
-   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp
-   --bearer-token-env-var QMD_HTTP_TOKEN` (`QMD_MCP_URL` overrides the URL). Codex
-   reads a bearer only from an env var, so the environment that launches Codex must
-   `export QMD_HTTP_TOKEN="$(cat ~/.config/qmd/http-token)"`; without it qmd answers
-   401, and the installer prints a WARN naming that line.
+   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp`
+   (`QMD_MCP_URL` overrides the URL). It then sets `http_headers_helper` in that
+   entry to `marketplace/plugins/qmd/scripts/qmd-auth-headers.sh`, which Codex
+   runs when it connects: the token is read from `~/.config/qmd/http-token` (mode
+   600), and no variable has to reach Codex, however it was started. The config
+   holds the command, never the token. The installer warns when there is no usable
+   token file, and `himmel-doctor` reports it as C149. A computer set up before
+   this takes the change from one more installer run, then a restart of Codex and
+   of whatever starts it (T3 Code). On Windows the entry still takes the token
+   from `QMD_HTTP_TOKEN`, which the environment that launches Codex must export.
 
 4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
    itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old

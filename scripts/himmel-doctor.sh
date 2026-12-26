@@ -125,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C149 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -6112,6 +6112,38 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
+check_c149_codex_qmd_signin() {
+    local id=C149-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" table have script file fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) emit INFO "$id" "not checked on Windows"; return 0 ;; esac
+    # shellcheck source=scripts/lib/codex-qmd-signin.sh
+    . "$REPO_ROOT/scripts/lib/codex-qmd-signin.sh"
+    table="$(codex_qmd_table "$cfg")"
+    grep -q '^url = ' <<< "$table" || { emit INFO "$id" "no qmd server entry in $cfg -- nothing to sign in to"; return 0; }
+    have="$(codex_qmd_helper "$cfg")"
+    if grep -q '^bearer_token_env_var' <<< "$table"; then
+        emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
+    elif [ -z "$have" ]; then
+        if grep -q '^http_headers' <<< "$table"; then
+            emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
+        fi
+    else
+        script="${have%%$'\n'*}"
+        file="${have#"$script"}"; file="${file#$'\n'}"
+        [ -n "$file" ] || file="$(codex_qmd_token_file_default)"
+        if [ ! -f "$script" ]; then
+            emit WARN "$id" "Codex cannot sign in to the qmd server: the headers script in its entry is gone ($script)" "$fix"
+        elif codex_qmd_can_sign "$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" "$file"; then
+            emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: no usable token in $file (mode 600)" \
+                "start the server once: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+        fi
+    fi
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6239,6 +6271,7 @@ run_check C144 check_c144_cgroup_thrash_and_semaphore
 run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
+run_check C149 check_c149_codex_qmd_signin
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
