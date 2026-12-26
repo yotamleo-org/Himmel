@@ -151,8 +151,8 @@ day's run goes on from where it stopped. A larger `--older-than` shortens the
 safe gap.
 
 Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
-(the place other scheduled jobs report), and `/himmel-doctor` check
-`C149-history-copy-schedule` warns when the last successful copy is older than
+(the place other scheduled jobs report), and `/himmel-doctor` warns when the
+last successful copy is older than
 the longest safe gap, using the retention in your Claude Code settings
 (`cleanupPeriodDays`, read only; 30 when it is not set) in the folder that the
 schedule copies. While the schedule is armed, a copy that you start by hand

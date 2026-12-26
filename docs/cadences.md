@@ -61,9 +61,8 @@ over 36 hours old.
 the registry either, so the install wizard does not offer it, and nothing
 schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
 installs a daily 03:30 local copy of old session transcripts (it only copies;
-no Claude session, no network). It also accepts `run`. `himmel-doctor` check
-`C149-history-copy-schedule` warns when the last successful copy is older than
-the retention minus the copy age. Setup and the arithmetic:
+no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when
+the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
 [setup/session-history.md](setup/session-history.md).
 
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
