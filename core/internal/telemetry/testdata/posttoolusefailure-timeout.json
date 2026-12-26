@@ -1,0 +1,26 @@
+{
+  "session_id": "fixture-session",
+  "transcript_path": "/fixture/transcript.jsonl",
+  "cwd": "/fixture",
+  "scratchpad_dir": "/fixture/scratch",
+  "prompt_id": "fixture-prompt",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "sleep 20",
+    "timeout": 2000,
+    "description": "Sleep for 20 seconds"
+  },
+  "tool_use_id": "toolu_fixture",
+  "error": "Exit code 143\nCommand timed out after 2s",
+  "is_interrupt": false,
+  "duration_ms": 2432
+}
