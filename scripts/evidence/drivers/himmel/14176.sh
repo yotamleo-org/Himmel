@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 13 unprotected files with real old-term leftovers are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
+# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 12 unprotected files with real old-term leftovers are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
 # verify: fix
 # mutate: scripts/handover/chief-kit/current-base-interaction.sh::prove is chief-only - a chief-spawned worker or relay
-# not-shown: protected files (scripts/ci/suite-durations.tsv and trust/core files listed in the PR packet) and live GitHub Actions runs (https://docs.github.com/en/actions)
+# not-shown: scripts/config-ui/agui/fleet.ts (left for a page change), protected files (scripts/ci/suite-durations.tsv and trust/core files listed in the PR packet), and live GitHub Actions runs (https://docs.github.com/en/actions)
 set -uo pipefail
 export LC_ALL=C
 
@@ -11,7 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 tree="${EVIDENCE_REPO:-$PWD}"
 [ -f "$tree/scripts/lib/rename-aliases.tsv" ] || fail "run from the repository root"
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-14176.XXXXXX")" || fail "no scratch directory" # prim-ok: standalone evidence driver
+w="$(mktemp -d "${TMPDIR:?}/ev-14176.XXXXXX")" || fail "no scratch directory" # prim-ok: standalone evidence driver
 trap 'rm -rf "$w"' EXIT
 
 for gone in \
@@ -41,7 +41,6 @@ checks = [
     (".claude/agents/brief-drafter.md", r"(?i)\bwave\b", r"(?i)parallel waves?"), # old-term-ok: hygiene search target
     ("docs/guide/dev-graph/graph.json", r"clear-cr-marker\.sh|worker session|\bwaves, chains\b", None), # old-term-ok: hygiene search target
     ("docs/internals/provider-resilience-playbook.md", r"(?i)\bwaves?\b", r"(?i)parallel waves?"), # old-term-ok: hygiene search target
-    ("scripts/config-ui/agui/fleet.ts", r"\bCONSOLE_[A-Za-z0-9_]+", None), # old-term-ok: hygiene search target
     ("scripts/eval/chief-wake-classes.py", r"headed-arm-leg\.sh", r"headed-arm-\(\?:leg\|worker\)"), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/chief-duty-sweep.sh", r"relaunch the leg", None), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/current-base-interaction.sh", r"console leg or relay", None), # old-term-ok: hygiene search target
@@ -83,5 +82,9 @@ printf '%s\n' "$planted" | grep -Fq 'clear-cr-marker.sh' || fail "control failed
 
 bash "$tree/scripts/ci/check-doc-literals.sh" --list-accept >/dev/null || fail "check-doc-literals.sh --list-accept failed"
 
-echo "EVIDENCE-CLAIM holds: check-old-terms removed, 0 unrepaired unprotected leftovers, planted old name caught ($planted), other rename checks intact"
+echo "1. check-old-terms removed (3 files gone, rename-procedure.md and D2-internals.tsv clean)"
+echo "2. 12 unprotected files scanned: 0 unrepaired old-term leftovers"
+echo "3. planted old name caught: $planted"
+echo "4. check-rename-diff.sh and check-doc-literals.sh --list-accept intact"
+echo "EVIDENCE-CLAIM holds"
 exit 0
