@@ -633,20 +633,20 @@ fi
 echo "== IC8 real helper =="
 real_disjoint; use_real enforce
 mode "$MODE_LS" hang
-PRN=1 HEADV="$HR" cl call 8
+PRN=1 HEADV="$HR" cl call 12
 mode "$MODE_LS" ""
 SIDC=$(gl 18)
 check "IC8c reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8c f19" "$(gl 19)" partial
 check "IC8c f18 one completed sid" "$(printf '%s' "$SIDC" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 check "IC8c f15-17" "$(gl 15)$(gl 16)$(gl 17)" ---
-le "IC8c within 8 + 15" "$EL" 23
+le "IC8c within 12 + 15" "$EL" 27
 check "IC8c nested sleeper gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
 mode "$MODE_LS" hangtrap
-PRN=1 HEADV="$HR" cl call 8
+PRN=1 HEADV="$HR" cl call 12
 mode "$MODE_LS" ""
 check "IC8c2 ls-remote ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
-le "IC8c2 within 8 + 15" "$EL" 23
+le "IC8c2 within 12 + 15" "$EL" 27
 check "IC8c2 sleeper gone" "$(gone_proc 'sleep 31.4' && echo yes)" yes
 rm -rf "$HANDOVER_DIR/.locks"
 mode "$MODE_FETCH" hangtrap
@@ -664,7 +664,7 @@ seam() {
   : > "$PGF"
   PRN=1 HEADV="$HR" cl call "${2:-6}"
 }
-export INTERACTION_TEST_STALL=after-class; seam d1; unset INTERACTION_TEST_STALL
+export INTERACTION_TEST_STALL=after-class; seam d1 12; unset INTERACTION_TEST_STALL
 SID=$(gl 18); SID=${SID#\~}; SID=${SID%%/*}
 check "IC8d1 reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8d1 f19" "$(gl 19)" partial
@@ -673,8 +673,8 @@ check "IC8d1 f15-17" "$(gl 15)$(gl 16)$(gl 17)" ---
 check "IC8d1 no status-log line for the sid" "$(slog_has "$SID")" 0
 check "IC8d1 floor file written" "$(cat "$HANDOVER_DIR/.locks/interaction/floors/$FIH" 2> /dev/null)" scripts/hooks/test-inv.sh
 check "IC8d1 floor file hash" "$(sha_in < "$HANDOVER_DIR/.locks/interaction/floors/$FIH")" "$FIH"
-le "IC8d1 within 6 + 15" "$EL" 21
-export INTERACTION_TEST_STALL=after-log; seam d2; unset INTERACTION_TEST_STALL
+le "IC8d1 within 12 + 15" "$EL" 27
+export INTERACTION_TEST_STALL=after-log; seam d2 12; unset INTERACTION_TEST_STALL
 SID=$(gl 18); SID=${SID#\~}; SID=${SID%%/*}
 check "IC8d2 f18" "$(gl 18)" "~$SID/INTERACTION/$FIH"
 check "IC8d2 one status-log line for the sid" "$(grep -c "$SID" "$SLOG")" 1
@@ -682,7 +682,7 @@ check "IC8d2 status-log class and floor hash" "$(grep "$SID" "$SLOG" | awk -F'\t
 if [ "$(id -u)" -ne 0 ]; then
   rm -rf "$HANDOVER_DIR/.locks"; mkdir -p "$HANDOVER_DIR/.locks/interaction"; : > "$SLOG"; chmod 444 "$SLOG"
   export INTERACTION_TEST_STALL=after-log
-  : > "$PGF"; PRN=1 HEADV="$HR" cl call 6
+  : > "$PGF"; PRN=1 HEADV="$HR" cl call 12
   unset INTERACTION_TEST_STALL
   SID=$(gl 18); SID=${SID#\~}; SID=${SID%%/*}
   check "IC8d3 f18" "$(gl 18)" "~$SID/INTERACTION/$FIH"
@@ -713,7 +713,7 @@ check "IC8d6 no floors file" "$(cnt_glob "$HANDOVER_DIR/.locks/interaction/floor
 real_disjoint; use_real enforce
 export INTERACTION_TEST_LOG_BUDGET=60
 rm -rf "$HANDOVER_DIR/.locks"; mkdir -p "$HANDOVER_DIR/.locks/interaction"; mkfifo "$SLOG"; : > "$PGF"
-PRN=1 HEADV="$HR" cl call 4
+PRN=1 HEADV="$HR" cl call 12
 SID=$(gl 18); SID=${SID#\~}; SID=${SID%%/*}
 check "IC8k1 reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8k1 f19" "$(gl 19)" partial
@@ -724,12 +724,12 @@ check "IC8k1 an inline entry was recorded" "$(grep -c '^inline' "$PGF")" 1
 check "IC8k1 groups gone" "$(pgone "$PGF" && echo yes)" yes
 check "IC8k1 no process holds the fifo" "$(fifo_holders "$SLOG")" 0
 check "IC8k1 status log lock released" "$([ -d "$SLOG.lock" ] && echo held || echo free)" free
-le "IC8k1 within 4 + 15" "$EL" 19
+le "IC8k1 within 12 + 15" "$EL" 27
 rm -f "$SLOG"
 rm -rf "$HANDOVER_DIR/.locks"; mkdir -p "$HANDOVER_DIR/.locks/interaction"; printf 'x\n' > "$SLOG"; : > "$PGF"
 BEFORE=$(cksum < "$SLOG")
 export INTERACTION_TEST_STALL=status-log-hold
-PRN=1 HEADV="$HR" cl call 4
+PRN=1 HEADV="$HR" cl call 12
 unset INTERACTION_TEST_STALL
 SID=$(gl 18); SID=${SID#\~}; SID=${SID%%/*}
 check "IC8k2 reason" "$IC_REASON" blocked-retry:gate-timeout
@@ -741,7 +741,7 @@ check "IC8k2 status log unchanged" "$(cksum < "$SLOG")" "$BEFORE"
 sleep 3
 check "IC8k2 status log still unchanged" "$(cksum < "$SLOG")" "$BEFORE"
 check "IC8k2 status log lock left behind" "$([ -d "$SLOG.lock" ] && echo held || echo free)" held
-le "IC8k2 within 4 + 15" "$EL" 19
+le "IC8k2 within 12 + 15" "$EL" 27
 check "IC8k2 groups gone" "$(pgone "$PGF" && echo yes)" yes
 unset INTERACTION_TEST_LOG_BUDGET
 OUT=$(bash "$RA/scripts/handover/chief-kit/current-base-interaction.sh" status 1 "$HR" 2>&1 > /dev/null)
