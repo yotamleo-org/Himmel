@@ -1,66 +1,4 @@
 #!/usr/bin/env bash
-# test-pr-check-run.sh -- orchestration-level invariants for /pr-check.
-#
-# ORIGIN AND RETARGET. This suite began as the S0
-# acceptance net for a planned `scripts/cr/pr-check-run.sh --phase <name>`
-# runner. It pinned the invariants `.claude/commands/pr-check.md` asserted in
-# PROSE -- lifting the awk block out of the runbook at runtime and
-# testing that re-derivation -- and it stubbed, behind a `--selftest` seam, the
-# phases that did not exist yet.
-#
-# That plan never landed and is now superseded. Every
-# substantive /pr-check fence lives in a REAL script under scripts/cr/ (one per
-# phase, each with its own suite), because `CLAUDE_PROJECT_DIR` is unset in
-# Bash-tool shells and Claude Code's worktree-isolation guard refuses most of
-# the shapes those fences used. `pr-check-run.sh` does not exist and is not
-# coming; the runbook no longer carries an awk block to lift. So this suite now
-# drives the real scripts and asserts their OBSERVABLE behaviour.
-#
-# Four invariants, all real cases -- no stubs, no skips, nothing lifted:
-#   1  fail-closed on attempted-but-failed lanes   -> clear-review-marker.sh
-#   3  zero responders refuses                     -> clear-review-marker.sh
-#   5  marker-clear authority is a chokepoint      -> structural scan
-#   7  ledger single-writer                        -> structural scan
-#
-# RETIRED WITH THE PHASE RUNNER (deleted deliberately, recorded here so the
-# next reader does not "restore" a case whose premise is gone):
-#   2  "unparseable Critical/Important counts never default to 0" needed the
-#      candidates schema `--phase find` was to define. No `find` phase exists.
-#      Its surviving half -- an unreadable prior-blocking signal must never
-#      read as a fabricated 0 -- was asserted by invariant 4, retired below.
-#   4  the conservation gate. Its subject was
-#      scripts/cr/coderabbit-gate.sh, which was DELETED: CodeRabbit is
-#      the GitHub App only, so there is no local CodeRabbit call left to
-#      conserve or to run. Nine fixture scenarios drove that script's
-#      conserve/run decision; with the script gone they have no subject, and a
-#      rewrite against the surviving verdicts machinery would only re-test
-#      scripts/cr/write-verdicts.sh and scripts/cr/orphan-check.sh, which have
-#      their own suites (test-write-verdicts.sh, test-orphan-check.sh). Deleted
-#      rather than stubbed: a case that passes because its subject is absent
-#      certifies nothing.
-#   6  the Claude-only review floor at the ORCHESTRATION level.
-#      It has no executable home: the enforcing half is clear-review-marker.sh
-#      gate 3 (covered by scripts/cr/test-clear-cr-marker.sh), and the
-#      orchestration half is the runbook's step-4.5 instruction to record
-#      `avail --model claude --status ok` -- an instruction to the agent, not
-#      code any script runs. Only fences were extracted, not agent judgment,
-#      so nothing new became testable. A stub that skips forever asserts
-#      nothing; this comment is the honest replacement.
-#
-# RETARGETED, NOT RETIRED:
-#   7  "ledger single-writer" was scoped to a `record` phase that does not
-#      exist, so the ORIGINAL wiring was unrunnable -- but the predicate holds
-#      against the real codebase and is now asserted there (case_inv7 below).
-#      The other scripts that name the ledger (clear-review-marker.sh,
-#      critic-panel.sh, cr-scores.sh, cr-tune.sh, known-findings.sh,
-#      cr-pending-audit.sh) READ it, or shell out to ledger-append.sh -- which
-#      is evidence FOR the chokepoint, not against it.
-#
-# Each case runs in its own re-exec'd child (`--run-case <name>`) under
-# `timeout`, so a hang fails loudly instead of burning wall clock unbounded
-# (scripts/test-check-ci.sh has no such bound and that has cost
-# real time). Child exit codes: 0 pass, anything else (incl. a
-# `timeout`-imposed 124/137) fail.
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL SKIP_CR CR_PROFILE
@@ -72,9 +10,14 @@ CLEAR="$SCRIPT_DIR/clear-review-marker.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
 
-FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
+# shellcheck source=scripts/lib/prim.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/prim.sh" || exit 1
+fixture_base=$(tmpdir) || exit 1
+FIXTURE_LIST="$fixture_base/paths"
+: > "$FIXTURE_LIST" || exit 1
 _d=''
-trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
+trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -rf "$fixture_base"' EXIT
 tracked_fixture_dir() {
     local d
     d=$(fixture_mktemp_dir) || return 1
