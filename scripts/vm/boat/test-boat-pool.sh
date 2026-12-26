@@ -891,7 +891,7 @@ after_the_yeses() {
 set_a_during_the_grant() {
     # shellcheck disable=SC2329
     later_records() {
-        record y-oc6 '.note = "again" | .date = "2026-12-19T11:30:00Z"'
+        record y-oc6 '.plan_key = "plan_A" | .date = "2026-12-19T11:30:00Z"'
         record y-oc1 '.date = "2026-12-19T11:45:00Z"'
     }
     after_the_yeses
@@ -910,6 +910,14 @@ newer_oc6_gone_during_the_check() {
         real_boat_start_gates_missing "$@" || rc=$?
         mv "$CASE/z-oc6.json" "$CASE/evidence/gates/z-oc6.json"
         return "$rc"
+    }
+}
+new_plan_at_the_match() {
+    eval "real_$(declare -f boat_plan_fits)"
+    # shellcheck disable=SC2329
+    boat_plan_fits() {
+        record y-oc6 '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"'
+        real_boat_plan_fits "$@"
     }
 }
 grant_now() (
@@ -1118,6 +1126,14 @@ ROWS
     check "b5: a newer oc6 of the same set during the grant: said" test "$row" = "gate oc6 changed during the grant"
     check "b5: a newer oc6 of the same set during the grant: a gate's status" test "$change" = 5
     check "b5: a newer oc6 of the same set during the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-match
+    paid_limits plan_B 7 100
+    row="$(grant_now new_plan_at_the_match)"
+    change=$?
+    check "b5: the approval changes before the plan is matched: the one reading refuses" test "$row" = "plan-mismatch plan_B"
+    check "b5: the approval changes before the plan is matched: a refusal's status" test "$change" = 4
+    check "b5: the approval changes before the plan is matched: no start is recorded" test ! -e "$CASE/granted.json"
 
     paid100_case b5-withdrawn
     rm "$CASE/evidence/gates/y-oc6.json"

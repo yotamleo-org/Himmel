@@ -223,7 +223,7 @@ boat_grant() {
     [ "$(boat_oc6)" = "$money" ] || { echo "gate oc6 changed during the grant"; return 5; }
     [ "$(boat_oc1 paid100)" = "$account" ] || { echo "gate oc1 changed during the grant"; return 5; }
     if reason="$(boat_paid100_pair_missing "$money" "$account")"; then echo "gate $reason is not yes"; return 5; fi
-    reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
+    reason="$(boat_plan_fits paid100 "$limits" price "$money")" || { echo "$reason"; return 4; }
     caps="$(boat_plan_limits paid100 "$(jq -r .plan_key <<<"$money")" 2>/dev/null)" || { echo "$caps"; return 4; }
     wallet="$(jq -e .wallet_dollars <<<"$account")" || { echo missing-counter; return 4; }
     open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
@@ -272,6 +272,10 @@ boat_price() {
     jq -e '.usd_hour // empty' <<<"$own" || { echo "own-limits: $(dirname "$BOAT_STATE")/boat-limits.json has no usd_hour for ${key:-$1}"; return 1; }
 }
 
+boat_minute_cap() {
+    jq -n --arg p "$1" --argjson a "$2" --argjson l "$3" '$l.starts.minute.limit * ([$a.minute_share // $a.share, (if $p == "paid100" then 1 else 0.8 end)] | min) | floor'
+}
+
 boat_reservation() {
     jq -cn --argjson w "$1" --argjson m "$2" --argjson p "$3" '{wall: $w, weighted: ($w * $m), hours: ($w * $m / 3600), usd: ($w * $m / 3600 * $p)}'
 }
@@ -291,6 +295,7 @@ boat_admission() {
         def unbooked: [open[] | select(.written_off != true)];
         def num: type == "number";
         def reasons:
+            (if ($allow.usd_hour | num) and $r.hours * $allow.usd_hour <= $r.usd then empty else "price-changed" end),
             (if $at > $now or $now - $at > 30 then "stale-limits" else empty end),
             ungranted(if ($l.canStart == true and ($l.billingStatus == "active" or ($plan == "trial" and $l.billingStatus == "trialing")) and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
             ungranted(if $l.nextStartDollars == 0 then empty else "next-start-paid" end),

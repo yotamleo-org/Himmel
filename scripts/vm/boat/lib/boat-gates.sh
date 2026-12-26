@@ -46,7 +46,7 @@ boat_plan_fits() {
     case "$plan" in
         trial) record='{"plan_key":"trial"}' ;;
         paid20) record="$(boat_oc3)" || record='{}' ;;
-        paid100) record="$(boat_oc6)" || record='{}' ;;
+        paid100) record="${4:-$(boat_oc6)}" || record='{}' ;;
         *) record='{}' ;;
     esac
     jq -e --arg p "$plan" --arg ask "$ask" --argjson r "${record:-null}" '

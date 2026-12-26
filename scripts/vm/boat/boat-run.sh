@@ -1069,7 +1069,7 @@ cmd_run() {
     log_event start "$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" '{run_id: $r, plan: $p}')"
     golden || die $? "the golden sandbox failed"
     for n in ${waves//,/ }; do
-        [ "$first" = 1 ] || { most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" 2>/dev/null)" || die 4 "$most"; wait_minute $(($(jq --argjson l "$LIMITS" '$l.starts.minute.limit * (.minute_share // .share) | floor' <<<"$most" || echo 0) - n)) || die 4 "no room in the minute window"; }
+        [ "$first" = 1 ] || { most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" 2>/dev/null)" || die 4 "$most"; most="$(boat_minute_cap "$PLAN" "$most" "$LIMITS")" || die 4 "the minute limit cannot be read"; wait_minute $((most - n)) || die 4 "no room in the minute window"; }
         jobs=()
         for ((k = 1; k <= n; k++)); do
             fork_job "w$n-$k" || die $? "fork failed"

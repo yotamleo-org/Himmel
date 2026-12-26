@@ -144,11 +144,12 @@ numbers here are made up:
   half). `boat-run.sh` needs it for its dollar budgets and starts nothing without
   it.
 
-The file and its folder must be yours, not writable by group or others, and not a
-link. Where the file is read, an entry that is unusable starts nothing and the
-message names the file. Without an entry, a plan approved by an `oc6` record gets
-half of Boat's limits and one sandbox at a time in the warm pool; every other
-plan starts nothing. The warm pool reads the file for `oc6` plans only.
+A file that exists, and its folder, must be yours, not writable by group or
+others, and not a link. Where the file is read, an entry that is unusable starts
+nothing and the message names the file. Without an entry, a plan approved by an
+`oc6` record gets half of Boat's limits and one sandbox at a time in the warm
+pool; a single run of any other plan starts nothing. The warm pool reads the file
+for `oc6` plans only.
 
 ### Security-posture audit
 

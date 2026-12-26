@@ -210,7 +210,14 @@ echo '{"trial":{"share":1,"active":3,"usd_hour":0.1},"plan_mid":{"share":1,"acti
 own boat_price trial; check "own-limits: the price is the plan's own" answered "0:0.1"
 own boat_price paid20; check "own-limits: the smaller paid plan's price is under the key of its yes" answered "0:0.2"
 own boat_reservation 3600 0.5 0.1; check "own-limits: the reservation is priced by it" jq -e '.usd == 0.05' "$WORK/out"
+own boat_minute_cap trial '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a smaller plan's wave waits at the 80 percent that stops its start" answered "0:9"
+own boat_minute_cap paid100 '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: an oc6 plan's wave waits at its own share" answered "0:12"
+echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
+booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
+booked 0.05; check "own-limits: a price raised since the booking is refused" answered "4:price-changed"
+booked 0.1; check "own-limits: the booked price passes that check" answered "4:account-cannot-start"
 echo '{"trial":{"share":1,"active":3}}' >"$ol/boat-limits.json"
+booked 0.1; check "own-limits: a price removed since the booking is refused" answered "4:price-changed"
 own boat_price trial; check "own-limits: no price is refused, the file and the field named" answered "1:own-limits: $ol/boat-limits.json has no usd_hour for trial"
 echo '{}' >"$ol/boat-limits.json"
 admit trial; check "own-limits: a trial with no entry is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
@@ -241,8 +248,8 @@ if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
 fi
 
-if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+if ! { unshare -rnm true && { [ -x /usr/bin/sshd ] || [ -x /usr/sbin/sshd ]; } && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
+    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, sshd, python3 or ssh-keygen here"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit

@@ -138,7 +138,7 @@ may_use() {
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     if [ "$PLAN" = paid100 ]; then
         most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")")" || die 2 "$most"
-        most="$(jq '.active | floor' <<<"$most")"
+        most="$(jq '.active | floor' <<<"$most")" || die 2 "own-limits: the machine count cannot be read"
         [ "$MAX" -le "$most" ] || MAX="$most"
     fi
     return 0
