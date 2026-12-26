@@ -76,7 +76,7 @@ for them records what the harness does, not a tier.
    every harness** — the safety net.
 
 **Prioritization (operator, 2026-06-21).** **Codex is primary** (operator has
-Codex-primary users; free OAuth usage via hermes). **Cursor** is a reasonable
+Codex-primary users; free OAuth usage via hermes). **Grok Build** is a reasonable
 second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
@@ -240,17 +240,20 @@ which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
 for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
-**Non-exit-2 outcomes are swallowed, not passed through:**
+**A guardrail that gives no verdict refuses the call too:** before a tool call
+or a permission request, any exit code other than 0 and 2 becomes the same deny
+JSON, after the rest of the chain has run. The reason names the guardrail ("no
+verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
+that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
+`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+**An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
 forwards guardrail stdout to Codex's stdout — an allow, a warn-only message, or empty
 output is captured and re-emitted only on the adapter's OWN stderr, and
-execution proceeds. The adapter always exits 0 on this path: the
-guardrail's own non-2 exit code is deliberately NOT propagated, because Codex
-renders any nonzero non-deny hook as a "failed" banner even though the tool
-call still proceeds regardless — spurious noise for a guardrail that simply
-exited nonzero. Only a BLOCK — a guardrail exit 2, or an explicit stdout
-`permissionDecision:"deny"` — reaches Codex, as deny JSON.
+execution proceeds. The adapter always exits 0: the guardrail's own exit code is
+never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
+as deny JSON like an exit 2.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
