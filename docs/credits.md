@@ -21,15 +21,15 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | animejs-skills | https://github.com/BowTiedSwan/animejs-skills | BowTiedSwan | Unknown (not declared upstream) | cf2bed8d6654a6cfd02d3ff11b74ff3a7a7631e2 |
 | anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | c82f95bc9d46711013adb11f692bcd915f559ce0 |
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
-| archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 | fdca69ddb12499a0f1c9264f1857a8410bf3df49 |
+| archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 | 61a8366a3cb50b2c6c69a0b9570adce324bcce15 |
 | builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 19f45ceeab049e49a6689eee51ff1fe81959f018 |
-| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
+| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | 5e321f1b03a1154ea7a09576ee654ed05514bbe2 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | d493a68c765801dc4dd656f023d30534df41f51a |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 987b52658a9dd4f1677a9fdd44c26c41d259bda4 |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
-| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | f2a50de0df80919bea4a498af1c7d2b38bce5ebf |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 1a77754d9e40ecf82849bd55bd5917dc2116cf1c |
+| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 82d613b20ae1ef6e8c1951232d8f8edabf784f95 |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 3925157a3b3e931f5e8fc8538d2c6ba73568f2b8 |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
@@ -49,16 +49,16 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | motion-lexicon | https://github.com/Ryan-yang125/motion-lexicon | Ryan-yang125 | MIT | v6.0.0 |
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
 | plannotator-effective-html | https://github.com/yotamleo-org/effective-html | plannotator | MIT | 7aa4900cb2ca4765e09a23b6438550f1101dcc9f |
-| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 38dad6e1e3c7f0c430a87903b3237f52922e0f4c |
+| platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 571fd52e2d9705253a73b8f919a424ff95ad5bbe |
 | popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | qmd | https://github.com/tobi/qmd | tobi (upstream) / yotamleo (fork) | MIT | [Fork pin](../scripts/lib/qmd-bin.sh) |
 | shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | MIT | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
 | taste-skill-core | https://github.com/Leonxlnx/taste-skill | Leonxlnx | MIT | 952435f63acece7d2fcb4b4d3c1786c1c43603e0 |
 | telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | Anthropic (upstream) / yotamleo (fork) | Apache-2.0 | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
-| threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 0e181866f095b5f06d005133876e926515390d95 |
+| threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 9dd1234d3a3bbc23be6d0d46bce63c2962b940c6 |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | nextlevelbuilder | MIT | v2.15.0 |
-| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 8091f22aaf303843caf45528541f746b4767e3de |
+| unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 86c7e48a902b3ebab404a79489efdf16ae068773 |
 
 ## Standalone skill families
 

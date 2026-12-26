@@ -113,8 +113,8 @@ Feed the answers to `effort-assess` (`ticket --low .. --high .. --g1 .. --deps .
 Save its JSON next to the spec. A refused estimate (`dod.failed`) means fix the
 answers (split, or go plan-first), not quote it.
 
-**Stop condition:** the frontier is empty — every branch visited, nothing
-silently assumed. Do not advance to 1b until the operator confirms you have
+**Stop condition:** the frontier is empty — every branch visited, every fact
+looked up, nothing silently assumed. Do not advance to 1b until the operator confirms you have
 reached a shared understanding.
 
 `autonomous` mode has no operator to answer: still build the tree and still

@@ -159,6 +159,15 @@ The script now follows a link before it applies the `..` after it, as the
 system does when it opens the file, and refuses a `..` after a link with no
 target. Drop it when upstream does the same. A re-vendor copies upstream over it.
 
+deviation=skills/finishing-a-development-branch/SKILL.md marker=--ignored
+
+Deviation: upstream removes a worktree without listing its ignored files. Step 2 and
+Step 6 now list every ignored entry and keep the worktree unless it is released.
+A re-vendor copies upstream over it: redo it.
+
+The grilling completion line also takes "every fact looked up" from
+`mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194`.
+
 ## Findings on obra/superpowers 7.1.0
 
 Five review findings on text copied from 7.1.0. Upstream's `dev` branch had
@@ -166,7 +175,7 @@ repaired none of them on 2026-12-25. Check each again at the next re-vendor.
 
 | Finding | Place in 7.1.0 | Decision |
 |---|---|---|
-| Cleanup deletes ignored files unasked | `finishing-a-development-branch/SKILL.md`, Step 6 | not repaired here: a separate change to Step 6 lists ignored files |
+| Cleanup deletes ignored files unasked | `finishing-a-development-branch/SKILL.md`, Step 6 | repaired here, row above |
 | A worktree that starts from a newer remote main passes the base check | `using-git-worktrees/SKILL.md`, Step 1a | won't fix: nothing is lost, and it matters only for work on an older branch |
 | No brief for later tasks once a task has deleted the plan | `subagent-driven-development/scripts/task-brief` | won't fix: it stops with an error, and a repair has to keep a copy of the plan |
 | `..` behind a link names another plan | `subagent-driven-development/scripts/sdd-workspace` | repaired here, row above |

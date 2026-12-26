@@ -11,7 +11,7 @@ description: Sharpen the project domain model. Use when discussing codebase term
 > himmel's `docs/glossary.md`, in its own table format (one definition per term,
 > an alias points at the canonical term); (2) the multi-context `GLOSSARY-MAP.md`
 > structure and the ADR guidance are dropped (`ADR-FORMAT.md` is not vendored,
-> himmel keeps decision records in the state repo); (3) frontmatter `description`
+> himmel keeps decision records in the state repo); the section "Qualify generic nouns" is taken from commit `688f28b1fffc493a91d0d92f4a41ec1a8a853194`; (3) frontmatter `description`
 > trimmed to match; (4) this header. Re-sync by diffing against the pinned path.
 
 # Domain Modeling
@@ -31,6 +31,10 @@ When the user uses a term that conflicts with the existing language in `docs/glo
 ### Sharpen fuzzy language
 
 When the user uses vague or overloaded terms, propose a precise canonical term. "You're saying 'account': do you mean the Customer or the User? Those are different things."
+
+### Qualify generic nouns
+
+When a generic noun (action, event, status, type) would mean two things in one context, **qualify** it with the concept that owns it: **Message Action**, not **Action**. Across contexts, leave it bare: the context already **qualifies** it.
 
 ### Discuss concrete scenarios
 

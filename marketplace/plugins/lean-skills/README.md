@@ -180,7 +180,7 @@ miss a companion file nobody had enumerated. Instead, `scripts/upstreams.json`
 carries two `tag_release`/`mode: base` rows:
 
 ```text
-superpowers-skills   obra/superpowers      synced_base 7.0.2
+superpowers-skills   obra/superpowers      synced_base 7.1.0
 mattpocock-skills     mattpocock/skills     synced_base 1.3.2
 ```
 

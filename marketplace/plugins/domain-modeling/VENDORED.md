@@ -12,6 +12,9 @@ this plugin so a profile can select it.
 | `skills/domain-modeling/GLOSSARY-FORMAT.md` | `GLOSSARY-FORMAT.md` | retargeted at `docs/glossary.md` and its table format; header names source and sha |
 | `LICENSE` | `LICENSE` | none (verbatim) |
 
+The "Qualify generic nouns" section of `SKILL.md` comes from commit
+`688f28b1fffc493a91d0d92f4a41ec1a8a853194`.
+
 Not vendored: `ADR-FORMAT.md` (himmel keeps decision records in the state repo)
 and the upstream `grill-with-docs` wrapper. The manifest and README here are
 himmel's own.

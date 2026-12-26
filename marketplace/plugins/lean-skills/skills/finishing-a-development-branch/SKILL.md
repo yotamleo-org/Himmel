@@ -74,6 +74,16 @@ persisted `--project-dir` brainstorm session) counts alongside the
 `git status` listing above and stops cleanup until your human partner
 decides (see Step 6).
 
+`git worktree remove` also deletes every ignored file without refusing. List
+them all:
+
+```bash
+git status --porcelain --ignored
+```
+
+Show your human partner every `!!` line. Each one counts alongside the listing
+above and stops cleanup; without an answer, keep the worktree.
+
 This determines which menu to show and how cleanup works:
 
 | State | Menu | Cleanup |
@@ -191,7 +201,9 @@ Run the block below only when both Step 2 checks, re-run against
 `"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
 `find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
 print nothing (`git worktree remove` deletes `.superpowers/` without
-refusing):
+refusing), and every `!!` line of
+`git -C "$WORKTREE_PATH" status --porcelain --ignored` has been shown to your
+human partner and released:
 
 ```bash
 git worktree remove "$WORKTREE_PATH"

@@ -206,9 +206,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/emilkowalski/skills.git",
-        "sha": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf"
+        "sha": "82d613b20ae1ef6e8c1951232d8f8edabf784f95"
       },
-      "description": "[emilkowalski/skills, MIT, vendor + attribution only, no carried delta] Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). Manifest-less upstream, so the entry is strict:false with no skills list. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to a full commit sha (upstream has no release tag) per himmel supply-chain policy. Pilot entry of the design kit.",
+      "description": "[emilkowalski/skills, MIT, vendor + attribution only, no carried delta] Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). Upstream's manifest declares no components, so the entry is strict:false with no skills list. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to a full commit sha (upstream has no release tag) per himmel supply-chain policy. Pilot entry of the design kit.",
       "strict": false,
       "author": {
         "name": "Emil Kowalski",
@@ -236,7 +236,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/Leonxlnx/cook.git",
-        "sha": "b23cac6fd9439dfddcab61b14808e7bf72549b46"
+        "sha": "5e321f1b03a1154ea7a09576ee654ed05514bbe2"
       },
       "description": "[Leonxlnx/cook, MIT, vendor + attribution only, no carried delta] Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). Operator-approved. Root-skill shape UNPROVEN. Explicit HTTPS git url, pinned to a full sha b23cac6fd943 per himmel supply-chain policy. Design kit, design profile.",
       "strict": false,
@@ -332,7 +332,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/CloudAI-X/threejs-skills.git",
-        "sha": "0e181866f095b5f06d005133876e926515390d95"
+        "sha": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6"
       },
       "description": "[CloudAI-X/threejs-skills, MIT per upstream README (no LICENSE file), vendor + attribution only, no carried delta] Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). Explicit HTTPS git url, pinned to a full sha 0e181866f095 per himmel supply-chain policy. Design kit, design-3d profile.",
       "strict": false,
@@ -365,7 +365,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/ehmo/platform-design-skills.git",
-        "sha": "38dad6e1e3c7f0c430a87903b3237f52922e0f4c"
+        "sha": "571fd52e2d9705253a73b8f919a424ff95ad5bbe"
       },
       "description": "[ehmo/platform-design-skills, MIT, vendor + attribution only, no carried delta] Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). Accessibility source of the kit. Explicit HTTPS git url, pinned to a full sha 38dad6e1e3c7 per himmel supply-chain policy. Design kit, design-a11y profile.",
       "strict": false,
@@ -380,9 +380,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/cathrynlavery/diagram-design.git",
-        "sha": "d493a68c765801dc4dd656f023d30534df41f51a"
+        "sha": "987b52658a9dd4f1677a9fdd44c26c41d259bda4"
       },
-      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha d493a68c765801dc4dd656f023d30534df41f51a per himmel supply-chain policy. Design kit, design-diagram profile.",
+      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha 987b52658a9dd4f1677a9fdd44c26c41d259bda4 per himmel supply-chain policy. Design kit, design-diagram profile.",
       "author": {
         "name": "cathrynlavery",
         "url": "https://github.com/cathrynlavery"
@@ -395,9 +395,9 @@
         "source": "git-subdir",
         "url": "https://github.com/tt-a1i/archify.git",
         "path": "archify",
-        "sha": "fdca69ddb12499a0f1c9264f1857a8410bf3df49"
+        "sha": "61a8366a3cb50b2c6c69a0b9570adce324bcce15"
       },
-      "description": "[tt-a1i/archify, Apache-2.0 (historical MIT preserved), vendor + attribution only, no carried delta] Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. Root-skill shape: git-subdir path archify (SKILL.md at the subdir root; the companion archify-pr skill is not packaged). Runtime is local Node; a bounded 24 h update-awareness check calls archify.si and is disabled with ARCHIFY_UPDATE_CHECK_DISABLED=1. Explicit HTTPS git url, pinned to a full sha fdca69ddb12499a0f1c9264f1857a8410bf3df49 per himmel supply-chain policy. Design kit, design-diagram add-on only (UNPROVEN shape, never the design core).",
+      "description": "[tt-a1i/archify, Apache-2.0 (historical MIT preserved), vendor + attribution only, no carried delta] Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. Root-skill shape: git-subdir path archify (SKILL.md at the subdir root; the companion archify-pr skill is not packaged). Runtime is local Node; a bounded 24 h update-awareness check calls archify.si and is disabled with ARCHIFY_UPDATE_CHECK_DISABLED=1. Explicit HTTPS git url, pinned to a full sha 61a8366a3cb50b2c6c69a0b9570adce324bcce15 per himmel supply-chain policy. Design kit, design-diagram add-on only (UNPROVEN shape, never the design core).",
       "strict": false,
       "skills": [
         "./"
@@ -462,7 +462,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/heydamir/unslop.git",
-        "sha": "8091f22aaf303843caf45528541f746b4767e3de"
+        "sha": "86c7e48a902b3ebab404a79489efdf16ae068773"
       },
       "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 8091f22aaf30 per himmel supply-chain policy. Design kit, design profile.",
       "strict": true,
@@ -638,9 +638,9 @@
         "source": "git-subdir",
         "url": "https://github.com/upstash/context7.git",
         "path": "skills/find-docs",
-        "sha": "1a77754d9e40ecf82849bd55bd5917dc2116cf1c"
+        "sha": "3925157a3b3e931f5e8fc8538d2c6ba73568f2b8"
       },
-      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 1a77754d9e40ecf82849bd55bd5917dc2116cf1c per himmel supply-chain policy. Enabled by the `user` profile only.",
+      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 3925157a3b3e931f5e8fc8538d2c6ba73568f2b8 per himmel supply-chain policy. Enabled by the `user` profile only.",
       "strict": false,
       "skills": [
         "./"
