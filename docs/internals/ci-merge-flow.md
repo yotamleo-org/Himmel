@@ -168,7 +168,9 @@ and re-running its checks, which loses no recall because the classification stay
 `INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow nothing refuses a merge.
+prints the next command. In shadow the gate's answer refuses no merge; a caller still
+refuses when the base changed or cannot be read, or when the gate library or its phase
+cannot be read.
 
 `merge-on-green.sh` makes three checks through `scripts/lib/interaction-call.sh`: an
 early gate call after the static re-check, a late tip check plus gate call just before
@@ -188,9 +190,10 @@ residual window is the gap between the final tip check and the forge accepting t
 a push to the PR head, or a retarget, in that gap is caught by the head and base-name
 checks after the merge and receipted as `head-mismatch` or `base-mismatch`, not prevented.
 A push to the base branch in that gap is not detected: the base tip is read once, as for
-the static re-check. `dependabot-go.sh`, `pr-merge.sh` and
-`go-gate.sh` do not call the gate yet; wiring them, and flipping the constant to enforce,
-are separate later changes.
+the static re-check. `dependabot-go.sh` and `pr-merge.sh` call the gate before their merge,
+and the sweep and `pr-merge`'s `--admin` retry refuse, in shadow too, when the base changed
+or cannot be read (`pr-merge` exits 10). `go-gate.sh` does not call the gate yet; wiring it,
+and flipping the constant to enforce, are later changes.
 
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.

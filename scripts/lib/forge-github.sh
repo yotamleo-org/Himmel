@@ -122,13 +122,20 @@ _gh_is_cosmetic_branch_delete() {
 
 gh_forge_pr_merge() {
     local number="$1" head="${2:-}"
-    local out
+    local out rc=0
     if [ -z "$head" ]; then
         echo "ERR forge(github): refusing to merge PR #$number without a vetted head SHA — the head binding is mandatory." >&2
         return 4
     fi
     local -a match=(--match-head-commit "$head")
-    if out=$(_gh pr merge "$number" --squash --delete-branch "${match[@]+"${match[@]}"}" 2>&1); then
+    if declare -F forge_pre_merge_attempt >/dev/null 2>&1; then
+        forge_pre_merge_attempt "$number" "$head" 1 || return 10
+    fi
+    out=$(_gh pr merge "$number" --squash --delete-branch "${match[@]+"${match[@]}"}" 2>&1) || rc=$?
+    if declare -F forge_post_merge_attempt >/dev/null 2>&1; then
+        forge_post_merge_attempt "$number" "$head" 1 "$rc" "$out" >/dev/null 2>&1 || true
+    fi
+    if [ "$rc" -eq 0 ]; then
         echo "forge(github): merged PR #$number${head:+ (bound to vetted head $head)}"
         return 0
     fi
@@ -141,8 +148,16 @@ gh_forge_pr_merge() {
         printf '%s\n' "$out" >&2
         return 4
     fi
+    if declare -F forge_pre_merge_attempt >/dev/null 2>&1; then
+        forge_pre_merge_attempt "$number" "$head" 2 || return 10
+    fi
     echo "forge(github): plain merge failed; GH_ADMIN_MERGE_OK=1 — retrying with --admin" >&2
-    if out=$(_gh pr merge "$number" --squash --admin --delete-branch "${match[@]+"${match[@]}"}" 2>&1); then
+    rc=0
+    out=$(_gh pr merge "$number" --squash --admin --delete-branch "${match[@]+"${match[@]}"}" 2>&1) || rc=$?
+    if declare -F forge_post_merge_attempt >/dev/null 2>&1; then
+        forge_post_merge_attempt "$number" "$head" 2 "$rc" "$out" >/dev/null 2>&1 || true
+    fi
+    if [ "$rc" -eq 0 ]; then
         echo "forge(github): merged PR #$number (--admin fallback${head:+, bound to vetted head $head})"
         return 0
     fi
