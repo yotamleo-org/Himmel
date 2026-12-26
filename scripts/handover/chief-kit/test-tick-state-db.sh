@@ -404,12 +404,18 @@ POOL
     cat > "$SCR/tk8-pool12.old" <<'POOL'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
 POOL
+    cat > "$SCR/tk8-pool13.new" <<'POOL'
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
+POOL
+    cat > "$SCR/tk8-pool13.old" <<'POOL'
+    launch="${doc%/*}/launch-$label.sh"
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in map(str, range(1, 13)):
+for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
