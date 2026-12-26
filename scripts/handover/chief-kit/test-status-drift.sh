@@ -307,10 +307,10 @@ touch "$FX/list.limit"
 sweep
 check "2b: a sweep of many ticket keys is not unknown" "$(grep -c 'unknown (snapshot' "$tmp/sout")" 0
 check "2b: every ticket key is asked for, in batches" "$(grep '^list' "$STUB_LOG" | grep -oE "$JIRA_PROJECT_KEY-7[0-9]{3}" | sort -u | wc -l | tr -d ' ')" 250
-jl "$JIRA_PROJECT_KEY-7001" "In Progress"
-printf '%s\tTask\tDone\tsummary\n' "$JIRA_PROJECT_KEY-7001" > "$FX/list.later"
+jl "$JIRA_PROJECT_KEY-7250" "In Progress"
+printf '%s\tTask\tDone\tsummary\n' "$JIRA_PROJECT_KEY-7250" > "$FX/list.later"
 rm -rf "$tmp/snap-dup"; sweep --snapshot-out "$tmp/snap-dup"
-check "2b: the later row of a ticket wins" "$(awk -F'\t' -v k="$JIRA_PROJECT_KEY-7001" '$1 == k { print $3 }' "$tmp/snap-dup/jira.tsv")" Done
+check "2b: the later row of a ticket wins" "$(awk -F'\t' -v k="$JIRA_PROJECT_KEY-7250" '$1 == k { print $3 }' "$tmp/snap-dup/jira.tsv")" Done
 rm -f "$FX/list.later"
 
 reset "In Review"; owned "$K" LIVE '{"state":"live","lock_seen":true,"lock_gone_sweeps":0,"prs":{"7":{"head":"aaa111","ci":"pending","red_latch":false,"open":true}}}'
