@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again
+# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a transcript of more than five megabytes is read in pieces of at most four, of which the view keeps less than a tenth
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::folds.set(journal, f);
-# not-shown: the live station's rebuild cost and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, and macOS (https://bun.sh)
+# mutate: scripts/config-ui/agui/fleet.ts::if (e.type === "TOOL_CALL_RESULT") kept
+# not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, and macOS (https://bun.sh)
 # tools: bun
 set -u
 umask 077
@@ -70,7 +70,7 @@ console.log(`a session added while the transcript keeps growing shows up: ${show
 if (!shown) problems.push("a new session never showed up");
 s.stop();
 
-const { foldStats, readFleet, resetFolds } = await import(pathToFileURL(resolve("scripts/config-ui/agui/fleet.ts")).href);
+const { fold, foldStats, readFleet, realFs, realTail, resetFolds } = await import(pathToFileURL(resolve("scripts/config-ui/agui/fleet.ts")).href);
 resetFolds();
 const herd = Array.from({ length: 20 }, (_, i) => i + 10);
 setSessions(...herd);
@@ -85,11 +85,36 @@ console.log(`twenty sessions, nothing new: transcripts read once: ${first > 0 &&
 if (first === 0) problems.push("the first Fleet read took no transcript byte");
 if (second > 0) problems.push("a second Fleet read took transcript bytes again");
 
+resetFolds();
+let open = 0, most = 0, reads = 0;
+const tail = async (path: string, from: number) => {
+  reads++;
+  most = Math.max(most, ++open);
+  try { return await realTail(path, from); } finally { open--; }
+};
+await readFleet({ script, env, home, now: Date.now(), redact: (v: string) => v, fsx: { ...realFs, tail } });
+console.log(`twenty sessions, first read: each transcript once, at most two at a time: ${reads === herd.length && most <= 2 ? "yes" : "no"}`);
+if (reads !== herd.length || most > 2) problems.push("the first Fleet read did not go two transcripts at a time");
+
+const big = join(slug, "big.jsonl"), MB = 1024 * 1024;
+writeFileSync(big, Array.from({ length: 1000 }, (_, i) => JSON.stringify({ type: "assistant", timestamp: new Date(1e12 + i).toISOString(), message: { id: `b${i}`, role: "assistant", content: [{ type: "tool_use", id: `c${i}`, name: "Bash", input: { description: "a call" } }] } }) + "\n"
+  + JSON.stringify({ type: "user", timestamp: new Date(1e12 + i).toISOString(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: `c${i}`, content: "a result ".repeat(600) }] } }) + "\n").join(""));
+let size = 0, largest = 0;
+const { view } = await fold(big, async (path: string, from: number) => {
+  const r = await realTail(path, from);
+  size += r?.chunk.length ?? 0; largest = Math.max(largest, r?.chunk.length ?? 0);
+  return r;
+});
+const held = JSON.stringify(view).length;
+console.log(`a transcript of more than five megabytes: pieces of at most four: ${size > 5 * MB && largest <= 4 * MB ? "yes" : "no"}, the view keeps less than a tenth: ${held < size / 10 ? "yes" : "no"}`);
+if (size <= 5 * MB || largest > 4 * MB) problems.push("a big transcript was not read in pieces");
+if (held >= size / 10) problems.push("the view keeps the tool results");
+
 if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
 process.exit(0);
 TS
 
-out="$(bun "$w/check.ts" "$w" 2>&1)"
+out="$(HOME="$w" bun "$w/check.ts" "$w" 2>&1)"
 rc=$?
 printf '%s\n' "$out"
 [ "$rc" -eq 0 ] || fail "$(printf '%s\n' "$out" | grep '^PROBLEMS:' | head -1 | cut -c1-200 || true) (exit $rc)"
