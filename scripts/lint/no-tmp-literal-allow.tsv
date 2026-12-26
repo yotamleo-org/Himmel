@@ -53,7 +53,6 @@
 ^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
 ^scripts/test-uninstall\.sh$	an empty /tmp/\.git	diagnostic failure message naming a common stray-git location
 ^scripts/vm/lib/assert-provenance\.sh$	^INV="\$\{INV_BASE:-/tmp\}"$	runs inside the throwaway test VM guest, not on the host
-^scripts/vm/test-after-report\.sh$	/tmp/quiet-run-ar-acme-2623-	asserts the log path pattern produced inside the test VM guest
 ^scripts/vm/test-inventory\.sh$	"/tmp/inv-\$L[AB]/home\.sha"	compares inventory files collected inside the test VM guest
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
 ^scripts/ci/run-shell-tests\.sh$	^[ ]*(--tmpfs /tmp --tmpfs /run\)|_sbx=\("\$\{_sbx_head\[@\]\}" --bind "\$_tmp/\.vartmp" /var/tmp\))$	Decision 2104: private bwrap guest-namespace mount points only, never host /tmp
@@ -74,4 +73,6 @@
 ^scripts/himmel-doctor\.sh$	^ *type="\$\("\$stat_bin" -f -c %T /tmp 2>/dev/null\)" \|\| type=""$|^ *emit (WARN|OK) C48-tmp-usage "/tmp is \$\{pct\}% full \$limit"( "run: bash \$REPO_ROOT/scripts/tmp-reap\.sh [^"$`/]*")?$	check C48 measures how full /tmp is and names it
 ^scripts/test-himmel-doctor\.sh$	^echo "== C48: a RAM-disk /tmp [^"$`/]*"$|^t="\$\(mktemp -d "\$\{TMPDIR:-/tmp\}/himmel-doctor-c48\.XXXXXX"\)" \|\| \{ echo "FAIL: mktemp -d failed"; exit 1; \}$|^printf '#!/bin/sh\\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\\necho "x 100 0 0 \$\{C48_PCT\}%% /tmp"\\n' > "\$t/df"$|^ *c48_row "[^"`(/]*" [0-9]+ [^ /]+ "(WARN|OK  ) C48-tmp-usage: /tmp is [0-9]+% full [^"`/]*"( bsd-stat)?$	the C48 rows check that message with a stubbed df and stat
 ^scripts/evidence/drivers/himmel/11581\.sh$	^# evidence:|^echo "x 100 0 0 \$\{PCT\}% /tmp"$	the claim header and the stubbed df line name the path C48 measures
+^scripts/lib/suite-semaphore\.sh$	^    printf '/tmp/himmel-suite-semaphore-%s\.d\\n' "\$\(id -u\)"$	temporary, until no copy from before the move runs any more: the old slot folder, where a run also takes its slot so older copies share one budget
+^scripts/vm/lib/vm-clone\.sh$	^    printf '/tmp\\n'$	temporary, until no copy from before the move runs any more: the old slot-lock location, where a run also locks its slot so older copies see it
 ^scripts/cr/pr-check-offbox-keeper\.sh$	^for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do \[ ! -d "\$folder" \] \|\| shared\+=\("\$folder"\); done$	the folders the keeper clears of a run's files on the test machine; it uses none of them as scratch

@@ -42,7 +42,7 @@ guard_take() {
 
 guard_drop() { [ -z "$GFD" ] || exec {GFD}>&-; GFD=""; }
 
-detached() ( [ -z "$GFD" ] || exec {GFD}>&-; [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-; "$@" )
+detached() ( [ -z "$GFD" ] || exec {GFD}>&-; slot_close; "$@" )
 
 vbox() { detached "${HIMMEL_VERIFY_VBOX:-VBoxManage}" "$@"; }
 
@@ -67,20 +67,12 @@ t2_prepare_guest() {
 }
 
 lx_slot_lock_shared() {
-    local lockfile dir
-    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
-    case "$1" in
-        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
-        *) lockfile="$dir/himmel-vm-$1.lock" ;;
-    esac
-    exec {SLOT_FD}>>"$lockfile" || return 1
-    # prim-ok: non-blocking shared or exclusive slot hold kept for the whole job; with_lock only blocks inside a subshell
-    flock -n "$2" "$SLOT_FD" || { say "$1: the clone slot is held"; exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
+    slot_open "$1" || return 1
+    slot_flock -n "$2" || { say "$1: the clone slot is held"; slot_close; return 1; }
 }
 
 t2_unjoin() {
-    [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-
-    SLOT_FD=""
+    slot_close
     guard_drop
 }
 
@@ -92,12 +84,10 @@ t2_join() {
     guard_take "$VM" || { say "timed out waiting for $VM"; return 3; }
     lx_slot_lock_shared "$VM" "$mode" || { guard_drop; return 3; }
     if [ -e "$T2_STATE/$VM.dirty" ]; then
-        # prim-ok: upgrades the slot fd this job already holds; with_lock cannot convert a held lock
-        flock -n -x "$SLOT_FD" || { say "$VM is dirty and still in use"; t2_unjoin; return 3; }
+        slot_flock -n -x || { say "$VM is dirty and still in use"; t2_unjoin; return 3; }
         t2_restore || { t2_unjoin; return 4; }
         rm -f "$T2_STATE/$VM.dirty" "$T2_STATE/$VM.booted" "$T2_STATE/$VM.joined"
-        # prim-ok: returns the held slot fd to its job mode; with_lock cannot convert a held lock
-        flock "$mode" "$SLOT_FD"
+        slot_flock "$mode" || { say "$VM: cannot restore the slot lock mode"; t2_unjoin; return 3; }
     fi
     vm_running "$VM"
     running=$?
@@ -157,8 +147,7 @@ t2_release() {
         JOB_USER=""
     fi
     [ -n "$GFD" ] || guard_take "$VM" || say "releasing $VM without its guard lock"
-    # prim-ok: last-job-out test on the held slot fd; with_lock cannot convert a held lock
-    if flock -n -x "$SLOT_FD"; then
+    if slot_flock -n -x; then
         local dropped=1 off=1
         lease drop "$VM" >/dev/null 2>&1 || { dropped=0; say "could not drop the lease on $VM"; }
         if [ -e "$T2_STATE/$VM.dirty" ]; then

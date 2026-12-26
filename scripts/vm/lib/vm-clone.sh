@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # vm-clone.sh — SOURCED library: the VirtualBox linked-clone / restore / ssh primitives shared by after-report.sh and its siblings.
 # Sets no shell options and installs no traps; the caller sources port-alloc.sh and vm-lock.sh first and may define fail().
+# A clone slot is held on fd 201 (state folder) and fd 202 (old place, vm_ar_old_lock_file); llm-slim-vm.sh closes both for its child.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 
@@ -42,31 +43,75 @@ $code
 " "$REPO_ROOT" "$@"
 }
 
+vm_legacy_tmp() {
+    printf '/tmp\n'
+}
+
+vm_private_dir() {
+    [ ! -L "$1" ] || return 1
+    [ -d "$1" ] || { mkdir -p "${1%/*}" && mkdir -m 700 "$1"; } 2>/dev/null
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && chmod 700 "$1" 2>/dev/null
+}
+
+_vm_lock_file_ok() {
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -O "$1" ]; }; then
+        echo "ERROR: vm-clone: refusing lock file $1: a symbolic link or not owned by this user" >&2
+        return 1
+    fi
+}
+
+vm_ar_lock_file() {
+    local dir
+    if [ -n "${HIMMEL_VM_AR_LOCK_DIR:-}" ]; then
+        mkdir -p "$HIMMEL_VM_AR_LOCK_DIR" || { echo "ERROR: vm-clone: cannot create lock directory $HIMMEL_VM_AR_LOCK_DIR" >&2; return 1; }
+        printf '%s/%s\n' "$HIMMEL_VM_AR_LOCK_DIR" "$1"
+        return 0
+    fi
+    if [ -z "${HOME:-}" ]; then
+        dir="$(vm_legacy_tmp)"
+    else
+        dir="$HOME/.himmel/state/vm-locks"
+        vm_private_dir "$dir" || { echo "ERROR: vm-clone: refusing lock directory $dir: a symbolic link, not owned by this user, or not creatable with mode 700" >&2; return 1; }
+    fi
+    _vm_lock_file_ok "$dir/$1" || return 1
+    printf '%s/%s\n' "$dir" "$1"
+}
+
+vm_ar_old_lock_file() {
+    local old
+    [ -z "${HIMMEL_VM_AR_LOCK_DIR:-}" ] && [ -n "${HOME:-}" ] || return 0
+    old="$(vm_legacy_tmp)/$1"
+    _vm_lock_file_ok "$old" || return 1
+    printf '%s\n' "$old"
+}
+
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
+    local max="${HIMMEL_VM_AR_MAX:-2}" slot_wait deadline i lockfile old
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
     command -v flock >/dev/null 2>&1 || _vm_fail "'flock' not found on PATH — required to claim a clone slot (scripts/vm/after-report.sh's platform guard assumes it; install util-linux or equivalent)"
-    lock_dir="${HIMMEL_VM_AR_LOCK_DIR:-/tmp}"
-    mkdir -p "$lock_dir" || _vm_fail "cannot create lock directory $lock_dir"
     slot_wait="${HIMMEL_VM_AR_SLOT_WAIT:-7200}"
     CLONE_IDX=""
     CLONE_FD=""
+    CLONE_OLD_FD=""
     deadline=$(( $(date +%s) + slot_wait ))
     while [ -z "$CLONE_IDX" ]; do
         i=1
         while [ "$i" -le "$max" ]; do
-            lockfile="$lock_dir/himmel-vm-ar-$i.lock"
-            fd=$(( 200 + i ))
-            eval "exec $fd>$(printf '%q' "$lockfile")" 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
-            # prim-ok: nonblocking multi-slot probe retains the winning fd in the caller; with_lock blocks inside a subshell.
-            if flock -n "$fd"; then
+            lockfile=$(vm_ar_lock_file "himmel-vm-ar-$i.lock") || _vm_fail "cannot use the lock file of clone slot $i"
+            old=$(vm_ar_old_lock_file "himmel-vm-ar-$i.lock") || _vm_fail "cannot use the old lock file of clone slot $i"
+            { exec 201>"$lockfile"; } 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
+            [ -z "$old" ] || { exec 202>"$old"; } 2>/dev/null || _vm_fail "cannot open lock file $old"
+            # prim-ok: nonblocking multi-slot probe retains the winning fds in the caller; with_lock blocks inside a subshell.
+            if flock -n 201 && { [ -z "$old" ] || flock -n 202; }; then
                 CLONE_IDX=$i
-                CLONE_FD=$fd
+                CLONE_FD=201
+                [ -z "$old" ] || CLONE_OLD_FD=202
                 break
             fi
-            eval "exec $fd>&-"
+            [ -z "$old" ] || exec 202>&-
+            exec 201>&-
             i=$((i + 1))
         done
         if [ -n "$CLONE_IDX" ]; then
@@ -80,8 +125,10 @@ vm_slot_acquire() {
 
 vm_slot_release() {
     if [ -n "${CLONE_FD:-}" ]; then
-        eval "exec $CLONE_FD>&-" 2>/dev/null || true
+        [ -z "${CLONE_OLD_FD:-}" ] || exec 202>&-
+        exec 201>&-
         CLONE_FD=""
+        CLONE_OLD_FD=""
     fi
 }
 

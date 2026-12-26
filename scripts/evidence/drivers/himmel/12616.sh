@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The T3 lifecycle harness's macOS leftovers scan stays quiet under the guest zsh when no himmel file exists and still reports one that does, and its adopter-settings compare ignores the empty enabledPlugins and extraKnownMarketplaces that claude plugin marketplace remove leaves while still flagging a real leftover entry.
 # verify: fix
-# mutate: scripts/verify/t3-lifecycle-vm.sh:501
+# mutate: scripts/verify/t3-lifecycle-vm.sh::vmux "bash -c $(printf '%q' "$scan")"
 # not-shown: a real macOS Tart guest and the claude CLI that writes the empty containers, which a local zsh and a hand-written settings.json stand in for (zsh NOMATCH: https://zsh.sourceforge.io/Doc/Release/Options.html)
 set -uo pipefail
 umask 077

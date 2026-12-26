@@ -2,7 +2,7 @@
 # Tests for scripts/lib/suite-semaphore.sh, the machine-wide suite concurrency
 # budget, through its two chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh.
-# shellcheck disable=SC2329  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
+# shellcheck disable=SC2329,SC2016,SC2012  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -1947,6 +1947,422 @@ if [ "$HWAIT" = 0 ] && [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
     pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
 else
     fail "heavy-lint cap: holders timed out=$HWAIT (want 0), third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
+fi
+
+SEM_LIB_DEF="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+DH="$SCRATCH/dflt"
+mkdir -p "$DH"
+
+def_env() {
+    local tag="$1"; shift
+    env -u HIMMEL_SUITE_SEMAPHORE_DIR -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT HOME="$DH/$tag/home" HIMMEL_SUITE_SLOTS=1 \
+        LIB="$SEM_LIB_DEF" LEGACY="$DH/$tag/old" bash -c '. "$LIB"; _suite_sem_legacy_dir() { printf "%s\n" "$LEGACY"; }; eval "$1"' _ "$1"
+}
+mode_of() { ls -ld "$1" 2>/dev/null | cut -c1-10; }
+
+OLD_LIB="$SCRATCH/old-copy.sh"
+cat >"$OLD_LIB" <<'EOS'
+suite_sem_dir() {
+    printf '%s\n' "${HIMMEL_SUITE_SEMAPHORE_DIR:?}"
+}
+
+_suite_sem_uint() {
+    case "$1" in
+        ''|*[!0-9]*) printf '%s\n' "$2" ;;
+        *) if [ "$((10#$1))" -gt 0 ]; then printf '%s\n' "$((10#$1))"; else printf '%s\n' "$2"; fi ;;
+    esac
+}
+
+_suite_sem_ppid() {
+    local pid="$1" line
+    if [ -r "/proc/$pid/status" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                PPid:*) line=${line#PPid:}; printf '%s\n' "${line//[!0-9]/}"; return 0 ;;
+            esac
+        done <"/proc/$pid/status"
+        return 0
+    fi
+    line=$(ps -o ppid= -p "$pid" 2>/dev/null) || line=''
+    printf '%s\n' "${line//[!0-9]/}"
+}
+
+_suite_sem_is_ancestor() {
+    local want="$1" cur="$$" hops=0
+    while [ -n "$cur" ] && [ "$cur" != "0" ] && [ "$hops" -lt 64 ]; do
+        [ "$cur" = "$want" ] && return 0
+        [ "$cur" = "1" ] && return 1
+        cur=$(_suite_sem_ppid "$cur")
+        hops=$((hops + 1))
+    done
+    return 1
+}
+
+_suite_sem_read_owner() {
+    local line
+    SO_PID=''; SO_ID=''; SO_LABEL=''; SO_STARTED=''; SO_DETAIL=''
+    [ -f "$1/owner" ] || return 1
+    while IFS= read -r line; do
+        case "$line" in
+            pid=*)     SO_PID=${line#pid=} ;;
+            identity=*) SO_ID=${line#identity=} ;;
+            label=*)   SO_LABEL=${line#label=} ;;
+            started=*) SO_STARTED=${line#started=} ;;
+            detail=*)  SO_DETAIL=${line#detail=} ;;
+        esac
+    done <"$1/owner"
+    return 0
+}
+
+_suite_sem_stale() {
+    local slot="$1" ttl now rc=0
+    SUITE_SEM_STALE_WHY=''
+    if ! _suite_sem_read_owner "$slot"; then
+        if [ -n "$(find "$slot" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then  # gnu-ok: -maxdepth/-mmin are BSD find too; bash has no mtime-age test
+            SUITE_SEM_STALE_WHY='no owner record for over a minute'
+            return 0
+        fi
+        return 1
+    fi
+    case "$SO_PID" in
+        ''|*[!0-9]*) SUITE_SEM_STALE_WHY='owner record has no valid pid'; return 0 ;;
+    esac
+    proc_tree_liveness_matches "$SO_PID" "$SO_ID" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        SUITE_SEM_STALE_WHY="owner pid $SO_PID is gone or now names another process"
+        return 0
+    fi
+    ttl=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_TTL:-}" 14400)
+    now=$(date +%s)
+    case "$SO_STARTED" in ''|*[!0-9]*) SO_STARTED=0 ;; esac
+    if [ $((now - SO_STARTED)) -gt "$ttl" ]; then
+        SUITE_SEM_STALE_WHY="older than HIMMEL_SUITE_SLOT_TTL=${ttl}s"
+        return 0
+    fi
+    return 1
+}
+
+_suite_sem_reclaim() {
+    local slot="$1" guard="$1.reclaim" tomb
+    if ! mkdir "$guard" 2>/dev/null; then
+        if [ -d "$guard" ]; then
+            [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$guard" 2>/dev/null  # gnu-ok: -maxdepth/-mmin are BSD find too
+            return 1
+        fi
+        if ! mkdir "$guard" 2>/dev/null; then
+            [ -d "$guard" ] && return 1
+            return 3
+        fi
+    fi
+    if _suite_sem_stale "$slot"; then
+        tomb="$slot.tomb.$$.$RANDOM"
+        if mv "$slot" "$tomb" 2>/dev/null; then
+            rm -rf "$tomb"
+            printf 'suite-semaphore: reclaimed %s (%s; label %s)\n' \
+                "${slot##*/}" "$SUITE_SEM_STALE_WHY" "${SO_LABEL:-?}" >&2
+        fi
+    fi
+    rmdir "$guard" 2>/dev/null
+    return 0
+}
+
+_suite_sem_held_ok() {
+    local held="${HIMMEL_SUITE_SLOT_HELD:-}" dir
+    [ -n "$held" ] || return 1
+    dir=$(suite_sem_dir)
+    case "$held" in "$dir"/slot-*) ;; *) return 1 ;; esac
+    case "${held#"$dir"/slot-}" in ''|*[!0-9]*) return 1 ;; esac
+    _suite_sem_read_owner "$held" || return 1
+    case "$SO_PID" in ''|*[!0-9]*) return 1 ;; esac
+    _suite_sem_is_ancestor "$SO_PID" || return 1
+    proc_tree_liveness_matches "$SO_PID" "$SO_ID"
+}
+
+_suite_sem_try() {
+    local slot="$1" label="$2" id detail
+    mkdir "$slot" 2>/dev/null || return 1
+    id=$(proc_tree_process_identity "$$") || id=''
+    detail=$(printf '%s' "${HIMMEL_SUITE_SLOT_DETAIL:-}" | LC_ALL=C tr -d '[:cntrl:]')
+    detail=${detail:0:200}
+    [ -z "$detail" ] || detail="detail=$detail"$'\n'
+    if ! { printf 'pid=%s\nidentity=%s\nlabel=%s\nstarted=%s\n%s' \
+        "$$" "$id" "$label" "$(date +%s)" "$detail" >"$slot/owner.tmp" \
+        && mv "$slot/owner.tmp" "$slot/owner"; }; then
+        rmdir "$slot" 2>/dev/null || rm -rf "$slot" 2>/dev/null
+        return 1
+    fi
+    SUITE_SEM_SLOT="$slot"
+    SUITE_SEM_OWNER_PID="$$"
+    export HIMMEL_SUITE_SLOT_HELD="$slot"
+    return 0
+}
+
+_suite_sem_try_all() {
+    local dir="$1" n="$2" label="$3" i=1 rc
+    while [ "$i" -le "$n" ]; do
+        _suite_sem_try "$dir/slot-$i" "$label" && return 0
+        if _suite_sem_stale "$dir/slot-$i"; then
+            if _suite_sem_reclaim "$dir/slot-$i"; then rc=0; else rc=$?; fi
+            if [ "$rc" -eq 3 ]; then
+                printf 'ERR suite-semaphore: cannot create the reclaim guard %s.reclaim (permission or IO failure, not contention)\n' "$dir/slot-$i" >&2
+                return 2
+            fi
+            _suite_sem_try "$dir/slot-$i" "$label" && return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+suite_sem_release() {
+    [ -n "$SUITE_SEM_SLOT" ] || return 0
+    if _suite_sem_read_owner "$SUITE_SEM_SLOT" && [ "$SO_PID" = "$SUITE_SEM_OWNER_PID" ]; then
+        rm -rf "$SUITE_SEM_SLOT"
+    fi
+    SUITE_SEM_SLOT=''
+    return 0
+}
+
+old_take() { mkdir -p "$1" && _suite_sem_try_all "$1" "$2" suite; }
+suite_sem_heavy_release() { return 0; }
+EOS
+
+unset HIMMEL_SUITE_SLOT_TTL
+
+old_env() {
+    local tag="$1"; shift
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$DH/$tag/old" LEGACY="$DH/$tag/old" OLD_LIB="$OLD_LIB" \
+        PROC_LIB="$REPO_ROOT/scripts/lib/proc-tree.sh" bash -c '. "$PROC_LIB"; . "$OLD_LIB"; eval "$1"' _ "$1"
+}
+
+HOLD_ON='; : > "$LEGACY.up"; while [ ! -e "$LEGACY.stop" ]; do sleep 0.1; done'
+hold_with() {
+    local env_fn="$1" tag="$2" body="$3"
+    rm -f "$DH/$tag/old.up" "$DH/$tag/old.stop"
+    "$env_fn" "$tag" "{ $body; } || exit 9$HOLD_ON; suite_sem_release; suite_sem_heavy_release 2>/dev/null" >/dev/null 2>&1 &
+    HOLD_PID=$!
+    BG_PIDS="$BG_PIDS $HOLD_PID"
+    wait_file "$DH/$tag/old.up"
+}
+hold_end() { : > "$DH/$1/old.stop"; wait "$HOLD_PID" 2>/dev/null || fail "the holder for $1 did not end cleanly"; }
+rc_of() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; printf '%s' "$rc"; }
+new_place() { printf '%s\n' "$DH/$1/home/.himmel/state/suite-semaphore"; }
+dead_slot() {
+    mkdir -p "$1"
+    printf 'pid=%s\nidentity=posix:not-this-process\nlabel=suite\nstarted=%s\n' "$$" "$(date +%s)" > "$1/owner"
+}
+
+got=$(HIMMEL_SUITE_SEMAPHORE_DIR="$DH/switch" bash -c '. "$1"; suite_sem_dir' _ "$SEM_LIB_DEF")
+if [ "$got" = "$DH/switch" ]; then pass "the switch folder is used when set"; else fail "switch: got $got"; fi
+
+if grep -q '^_suite_sem_legacy_dir()' "$SEM_LIB_DEF"; then
+mkdir -p "$DH/fresh/home"
+got=$(def_env fresh 'suite_sem_dir')
+if [ "$got" = "$DH/fresh/home/.himmel/state/suite-semaphore" ]; then
+    pass "no switch and no old folder: the slots live below the state folder"
+    FRC=0; def_env fresh 'suite_sem_acquire suite hint && suite_sem_release' >/dev/null 2>&1 || FRC=$?
+    if [ "$FRC" = 0 ] && [ "$(mode_of "$got")" = "drwx------" ] && [ "$(mode_of "$DH/fresh/old")" = "drwx------" ] \
+        && [ ! -e "$got/slot-1" ] && [ ! -e "$DH/fresh/old/slot-1" ]; then
+        pass "both folders are created for the owner only and a release leaves no slot in either"
+    else
+        fail "both folders: rc=$FRC new=$(mode_of "$got") old=$(mode_of "$DH/fresh/old") left=$(ls -A "$got" "$DH/fresh/old" 2>&1 | tr '\n' ' ')"
+    fi
+else
+    fail "no switch and no old folder: expected the state folder, got $got"
+fi
+
+mkdir -p "$DH/shared/home" "$DH/shared/old"
+if [ "$(def_env shared 'suite_sem_dir')" = "$DH/shared/old" ]; then
+    pass "readers get the old folder while it exists, because every holder has a slot there"
+else
+    fail "readers get the old folder while it exists: got $(def_env shared 'suite_sem_dir')"
+fi
+
+hold_with old_env shared 'old_take "$LEGACY" 1' || fail "the old copy did not take its slot"
+NEWP=$(new_place shared)
+ERR=$(def_env shared 'suite_sem_acquire suite hint' 2>&1 >/dev/null); ORC=$?
+HELD_PID=$(sed -n 's/^pid=//p' "$DH/shared/old/slot-1/owner")
+two=$(def_env shared 'HIMMEL_SUITE_SLOTS=2; suite_sem_acquire suite hint >/dev/null 2>&1 && ls -d "$SUITE_SEM_SLOT" "$LEGACY"/slot-* "${SUITE_SEM_SLOT%/*}"/slot-* | sort -u | tr "\n" " "; suite_sem_release')
+if [ "$ORC" = 75 ] && [ -d "$NEWP" ] && [ ! -e "$NEWP/slot-1" ]; then
+    pass "a run that finds the old half taken gives back its new half"
+else
+    fail "old half taken: rc=$ORC (want 75), new place: $(ls -A "$NEWP" 2>&1 | tr '\n' ' ')"
+fi
+if [ -n "$HELD_PID" ] && grep -q "slot-1: pid $HELD_PID, label suite" <<<"$ERR"; then
+    pass "the busy report names an old copy's holder"
+else
+    fail "the busy report does not name pid ${HELD_PID:-none}: $ERR"
+fi
+if [ "$two" = "$(printf '%s\n' "$DH/shared/old/slot-1" "$DH/shared/old/slot-2" "$NEWP/slot-2" | sort -u | tr '\n' ' ')" ]; then
+    pass "beside an old copy's slot 1 a new run holds slot 2 in both places"
+else
+    fail "slot 2 beside an old copy: held $two"
+fi
+
+if ! mkdir "$NEWP/slot-1.reclaim" || [ ! -d "$NEWP/slot-1.reclaim" ]; then
+    fail "could not create a fresh reclaim guard for slot 1"
+else
+    ORC=$(rc_of def_env shared 'suite_sem_acquire suite hint')
+    if [ "$ORC" = 75 ] && [ ! -e "$NEWP/slot-1" ] && [ -d "$NEWP/slot-1.reclaim" ] \
+        && grep -Fxq "pid=$HELD_PID" "$DH/shared/old/slot-1/owner"; then
+        pass "a refused run gives back its new half and leaves the guard and old holder in place"
+    else
+        fail "old half taken with a reclaim guard: rc=$ORC (want 75), new place: $(ls -A "$NEWP" 2>&1 | tr '\n' ' ')"
+    fi
+fi
+hold_end shared
+
+mkdir -p "$DH/pair/home"
+hold_with def_env pair 'suite_sem_acquire suite hint' || fail "the new run did not take its slot"
+P1=$(rc_of old_env pair 'old_take "$LEGACY" 1; rc=$?; suite_sem_release; exit "$rc"')
+P2=$(rc_of def_env pair 'suite_sem_acquire suite hint')
+hold_end pair
+P3=$(rc_of old_env pair 'old_take "$LEGACY" 1; rc=$?; suite_sem_release; exit "$rc"')
+if [ "$P1 $P2 $P3" = "1 75 0" ]; then
+    pass "a new run holds the only slot: neither an old copy nor a third run gets it, and its end frees it for the old copy"
+else
+    fail "a new run holds the only slot: old copy rc=$P1 (want 1), third run rc=$P2 (want 75), old copy after the end rc=$P3 (want 0)"
+fi
+
+for tag in deadnew deadold deadboth; do
+    mkdir -p "$DH/$tag/home"
+    NEWP=$(new_place "$tag")
+    [ "$tag" = deadold ] || dead_slot "$NEWP/slot-1"
+    [ "$tag" = deadnew ] || dead_slot "$DH/$tag/old/slot-1"
+    got=$(def_env "$tag" 'suite_sem_acquire suite hint 2>/dev/null || exit $?
+        for f in "$HOME/.himmel/state/suite-semaphore" "$LEGACY"; do grep -cx "pid=$$" "$f/slot-1/owner" 2>&1; done | tr "\n" " "')
+    if [ "$got" = "1 1 " ]; then
+        pass "a dead holder's slot is reclaimed in both places ($tag)"
+    else
+        fail "dead holder $tag: owner records of the new run: $got"
+    fi
+done
+
+mkdir -p "$DH/heavy/home"
+def_heavy() { HIMMEL_HEAVY_LINT_SLOTS=1 HIMMEL_HEAVY_LINT_WAIT=1 HIMMEL_HEAVY_LINT_HELD='' def_env "$@"; }
+hold_with def_heavy heavy 'suite_sem_heavy_acquire heavy-lint hint' || fail "the new run did not take the heavy-lint slot"
+P1=$(rc_of old_env heavy 'old_take "$LEGACY/heavy-lint" 1; rc=$?; suite_sem_release; exit "$rc"')
+P2=$(rc_of def_heavy heavy 'suite_sem_heavy_acquire heavy-lint hint')
+hold_end heavy
+hold_with old_env heavy 'old_take "$LEGACY/heavy-lint" 1' || fail "the old copy did not take the heavy-lint slot"
+P3=$(rc_of def_heavy heavy 'suite_sem_heavy_acquire heavy-lint hint')
+hold_end heavy
+P4=$(rc_of def_heavy heavy 'suite_sem_heavy_acquire heavy-lint hint && suite_sem_heavy_release && [ ! -e "$LEGACY/heavy-lint/slot-1" ]')
+if [ "$P1 $P2 $P3 $P4" = "1 75 75 0" ]; then
+    pass "heavy-lint: an old and a new run never hold the only slot together"
+else
+    fail "heavy-lint: old beside new rc=$P1 (want 1), third rc=$P2 (want 75), new beside old rc=$P3 (want 75), after both rc=$P4 (want 0)"
+fi
+
+mkdir -p "$DH/ranked/home"
+hold_with def_env ranked 'suite_sem_acquire_ranked suite hint 5' || fail "the ranked run did not take its slot"
+P1=$(rc_of old_env ranked 'old_take "$LEGACY" 1; rc=$?; suite_sem_release; exit "$rc"')
+hold_end ranked
+hold_with old_env ranked 'old_take "$LEGACY" 1' || fail "the old copy did not take its slot after the ranked run"
+P2=$(rc_of def_env ranked 'suite_sem_acquire_ranked suite hint 5')
+hold_end ranked
+P3=$(rc_of def_env ranked 'suite_sem_acquire_ranked suite hint 5 && suite_sem_release && [ ! -e "$LEGACY/slot-1" ]')
+if [ "$P1 $P2 $P3" = "1 75 0" ]; then
+    pass "ranked: an old and a new run never hold the only slot together"
+else
+    fail "ranked: old beside new rc=$P1 (want 1), new beside old rc=$P2 (want 75), after both rc=$P3 (want 0)"
+fi
+
+mkdir -p "$DH/lost/home"
+got=$(def_env lost '_suite_sem_note_seen() { rm -rf "$HOME/.himmel/state/suite-semaphore/slot-1"; }
+    suite_sem_acquire_ranked suite hint 5 2>/dev/null; echo "rc=$?"; ls -d "$LEGACY/slot-1" 2>/dev/null')
+if [ "$got" = "rc=75" ]; then
+    pass "ranked: a run that lost its new half gives back the old one"
+else
+    fail "ranked: after the new half was lost: $got"
+fi
+
+mkdir -p "$DH/child/home" "$DH/child/other"
+got=$(def_env child 'suite_sem_acquire suite hint || exit 9
+    HOME="$LEGACY/../other" LIB="$LIB" LEGACY="$LEGACY" bash -c ". \"\$LIB\"; _suite_sem_legacy_dir() { printf \"%s\\n\" \"\$LEGACY\"; }; _suite_sem_held_ok" && echo new
+    HIMMEL_SUITE_SEMAPHORE_DIR="$LEGACY" bash -c ". \"\$1\"; . \"\$2\"; _suite_sem_held_ok" _ "${LIB%/*}/proc-tree.sh" "'"$OLD_LIB"'" && echo old')
+if [ "$got" = "$(printf 'new\nold')" ]; then
+    pass "a child of a new run counts as holding, with another HOME and as an old copy too"
+else
+    fail "children of a new run that count as holding: ${got:-none}"
+fi
+got=$(old_env child 'old_take "$LEGACY" 1 || exit 9
+    env -u HIMMEL_SUITE_SEMAPHORE_DIR HOME="$LEGACY/../home" LIB="'"$SEM_LIB_DEF"'" bash -c ". \"\$LIB\"; _suite_sem_legacy_dir() { printf \"%s\\n\" \"\$LEGACY\"; }; _suite_sem_held_ok" && echo held')
+if [ "$got" = held ]; then
+    pass "a new copy started by an old one counts as holding"
+else
+    fail "a new copy started by an old one does not count as holding"
+fi
+
+mkdir -p "$DH/one/home"
+got=$(def_env one 'export HIMMEL_SUITE_SEMAPHORE_DIR="$LEGACY.switch"; suite_sem_acquire suite hint && printf "%s" "$HIMMEL_SUITE_SLOT_HELD"')
+if [ "$got" = "$DH/one/old.switch/slot-1" ] && [ ! -e "$DH/one/old" ] && [ ! -e "$DH/one/home/.himmel" ]; then
+    pass "with the switch set a run uses that one place only"
+else
+    fail "with the switch set: held $got, also there: $(ls -A "$DH/one" "$DH/one/home" | tr '\n' ' ')"
+fi
+
+mkdir -p "$DH/nested/home"
+got=$(def_env nested 'suite_sem_acquire suite hint || exit 9; mkdir -p "$LEGACY"; _suite_sem_held_ok && echo held')
+if [ "$got" = held ]; then
+    pass "a slot taken below the state folder stays held when the old folder appears"
+else
+    fail "held slot after the old folder appeared: $got"
+fi
+
+mkdir -p "$DH/link/home" "$DH/link/target"
+ln -s "$DH/link/target" "$DH/link/old"
+mkdir -p "$DH/slink/home/.himmel/state" "$DH/slink/target"
+ln -s "$DH/slink/target" "$DH/slink/home/.himmel/state/suite-semaphore"
+for tag in link slink; do
+    ERR=$(def_env "$tag" 'suite_sem_acquire suite hint' 2>&1 >/dev/null); RC=$?
+    if [ "$RC" = 2 ] && grep -q 'symbolic link' <<<"$ERR" && [ -z "$(ls -A "$DH/$tag/target")" ]; then
+        pass "a default folder that is a symbolic link is refused ($tag)"
+    else
+        fail "symlink $tag: rc=$RC err=$ERR"
+    fi
+done
+if [ -O /usr ]; then
+    echo "SKIP: running as the owner of /usr, the foreign-owner row cannot run"
+else
+    mkdir -p "$DH/foreign/home"
+    ERR=$(env -u HIMMEL_SUITE_SEMAPHORE_DIR -u HIMMEL_SUITE_SLOT_HELD HOME="$DH/foreign/home" LIB="$SEM_LIB_DEF" \
+        bash -c '. "$LIB"; _suite_sem_legacy_dir() { echo /usr; }; suite_sem_acquire suite hint' 2>&1); RC=$?
+    if [ "$RC" = 2 ] && grep -q 'not owned' <<<"$ERR"; then
+        pass "a default folder owned by somebody else is refused"
+    else
+        fail "foreign owner: rc=$RC err=$ERR"
+    fi
+fi
+
+mkdir -p "$DH/rank/home"
+if def_env rank 'suite_sem_acquire_ranked suite hint 5 >/dev/null 2>&1 &&
+    [ -d "$LEGACY/queue/seq.d" ] && [ ! -e "$HOME/.himmel/state/suite-semaphore/queue" ]
+    rc=$?
+    suite_sem_release
+    exit "$rc"'; then
+    pass "a ranked run waits in the queue that older copies use"
+else
+    fail "ranked run did not acquire a slot through the shared queue (rc=$?)"
+fi
+
+mkdir -p "$DH/guard/home"
+got=$(def_env guard 'suite_sem_acquire suite hint || exit 9; slot=$SUITE_SEM_SLOT; mkdir "$slot.reclaim"; suite_sem_release; [ -d "$slot" ] && echo kept')
+if [ "$got" = kept ]; then
+    pass "a release does not delete a slot while a reclaim holds its guard"
+else
+    fail "release under a reclaim guard deleted the slot (got '$got')"
+fi
+
+mkdir -p "$DH/lost/home"
+got=$(def_env lost 'suite_sem_acquire suite hint || exit 9; slot=$SUITE_SEM_SLOT; printf "pid=%s\nidentity=posix:somebody-else\n" "$$" > "$slot/owner"; _SQ_QUEUE=$HOME; _SQ_ID=mine; _suite_sem_note_grant 2>/dev/null; [ -d "$slot" ] && echo kept')
+if [ "$got" = kept ]; then
+    pass "a lost grant leaves a slot with another identity alone"
+else
+    fail "lost grant deleted a slot that failed the identity check (got '$got')"
+fi
+else
+    fail "no switch and no old folder: the default does not move below the state folder (no _suite_sem_legacy_dir in the lib)"
 fi
 
 if [ "$FAILED" -eq 0 ]; then
