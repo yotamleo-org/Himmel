@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case...]
+# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -2200,6 +2200,14 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_only() {
+    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
+        SKIPPED=$((SKIPPED + 1))
+        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
+    else
+        "$@"
+    fi
+}
 
 build_tree && build_tools && build_anchor || { echo "FAIL set-up"; exit 1; }
 BASE="$(git -C "$WORK/tree" rev-parse HEAD)" && git clone -q --bare "$WORK/tree" "$WORK/public.git" && git clone -q "$WORK/public.git" "$WORK/template" &&
@@ -2208,20 +2216,16 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$#" -gt 0 ]; then
+if [ "$*" = guest-cases ]; then
+    # shellcheck disable=SC2086
+    guest_only run_lanes $GUEST_CASES
+elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
     run_cases $STATION_CASES
-    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
-        SKIPPED=$((SKIPPED + 1))
-        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
-    else
-        # shellcheck disable=SC2086
-        run_lanes $GUEST_CASES
-        # shellcheck disable=SC2086
-        run_cases $ACCOUNT_CASES
-    fi
+    # shellcheck disable=SC2086
+    guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086
