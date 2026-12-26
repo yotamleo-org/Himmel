@@ -32,6 +32,7 @@
     "workflowGuards": { "subagent_park": true }
   },
   "features": {},
+  "station": { "heal": "on" },
   "t3": {
     "instance_allowlist": ["placeholder"],
     "instance_narrow": ["placeholder"],

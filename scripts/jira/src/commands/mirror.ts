@@ -212,6 +212,42 @@ async function inChunks<T>(items: T[], size: number, fn: (t: T) => Promise<void>
   for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn));
 }
 
+async function writeIssueFile(root: string, issue: MirrorIssue, ctx: RunContext, req: Req): Promise<boolean> {
+  const c = issue.fields.comment;
+  const embedded = c?.comments ?? [];
+  const comments =
+    (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
+  const path = join(root, `${issue.key}.md`);
+  const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  const held = /^updated: "(.+)"$/m.exec(old ?? '')?.[1];
+  if (ctx.lastSync && held && Date.parse(held) > Date.parse(issue.fields.updated ?? '')) return false;
+  const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), ctx);
+  if (old === md) return false;
+  writeFileAtomic(path, md);
+  return true;
+}
+
+export const REFRESH_DEADLINE_MS = 10_000;
+
+export async function refreshMirrorKeys(keys: string[], req: Req): Promise<void> {
+  const signal = AbortSignal.timeout(REFRESH_DEADLINE_MS);
+  const bounded = (<T>(method: string, path: string, body?: unknown) => req<T>(method, path, body, undefined, { signal })) as Req;
+  for (const key of new Set(keys.map((k) => k.toUpperCase()))) {
+    try {
+      const project = key.slice(0, key.lastIndexOf('-'));
+      const root = defaultRoot(project);
+      const cursor = readCursor(root);
+      if (!cursor || (cursor.project !== undefined && cursor.project !== project)) continue;
+      const issue = await bounded<MirrorIssue>('GET', `/issue/${key}?fields=${fieldList()}`);
+      if (issue.key !== key) throw new Error(`Jira answered as ${issue.key}`);
+      const me = await myself(bounded).then((m) => m.accountId || null, () => null);
+      await writeIssueFile(root, issue, { now: new Date(), lastSync: cursor.querySince ?? cursor.lastSync, me, fleetIds: fleetAssignees() }, bounded);
+    } catch (err) {
+      process.stderr.write(`jira mirror: ${key} not refreshed (${err instanceof Error ? err.message : String(err)}); the write itself succeeded\n`);
+    }
+  }
+}
+
 const localKeys = (root: string, project?: string): string[] =>
   existsSync(root)
     ? readdirSync(root)
@@ -262,18 +298,8 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
 
   const writeIssue = async (issue: MirrorIssue): Promise<void> => {
     res.fetched++;
-    const c = issue.fields.comment;
-    const embedded = c?.comments ?? [];
-    const comments =
-      (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
-    const path = join(root, `${issue.key}.md`);
-    const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: now(), lastSync, me, fleetIds });
-    if (old === md) res.unchanged++;
-    else {
-      writeFileAtomic(path, md);
-      res.written++;
-    }
+    if (await writeIssueFile(root, issue, { now: now(), lastSync, me, fleetIds }, req)) res.written++;
+    else res.unchanged++;
   };
 
   await searchPages(jql, fieldList(), req, async (issues) => {

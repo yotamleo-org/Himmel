@@ -13,6 +13,11 @@ W="$(mktemp -d "$TMP_ROOT/pulse-test.XXXXXX")" || { echo "FAIL: mktemp -d failed
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W" HIMMEL_TEST_FIXTURE=1
+export JIRA_PROJECT_KEY=ACME
+unset HIMMEL_JIRA_MIRROR TICK_DOCTOR_TTL_MIN
+COPY="$HOME/.himmel/state/jira-mirror/ACME"
+# shellcheck source=../lib/state-health.sh
+. "$REPO_ROOT/scripts/lib/state-health.sh"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
@@ -29,7 +34,16 @@ stub() {
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$PULSE_CALLS"\n[ -z "${%s:-}" ] || exit "$%s"\nexit 0\n' "$1" "$2" "$2" > "$W/$1"
     chmod +x "$W/$1"
 }
-stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub focus FOCUS_RC; stub board BOARD_RC; stub branches BRANCHES_RC
+stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub board BOARD_RC; stub branches BRANCHES_RC
+cat > "$W/jira" <<'EOF'
+#!/usr/bin/env bash
+echo "jira $JIRA_PROJECT_KEY $*" >> "$PULSE_CALLS"
+case "$1" in
+    mirror) exit "${JIRA_RC:-0}" ;;
+    versions) printf '%s' "${VER_OUT-v-new}"; exit "${VER_RC:-0}" ;;
+esac
+EOF
+chmod +x "$W/jira"
 cat > "$W/alert" <<'EOF'
 #!/usr/bin/env bash
 echo "alert $*" >> "$PULSE_CALLS"
@@ -46,11 +60,11 @@ esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
-export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_FOCUS="$W/focus" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
+export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -58,15 +72,14 @@ check "1 a first run exits 0" "$rc" 0
 check "1 and prints nothing" "$out" ""
 contains "1 the usage build is called with its budget" "$calls" "usage --budget-seconds 90"
 contains "1 the checkpoint gets the chief's bucket" "$calls" "chiefload --bucket $W/bucket --live-checkpoint"
-contains "1 the focus page gets the newest active chief doc" "$calls" "focus --doc $W/bucket/chief-a.md"
-contains "1 the board gets it too" "$calls" "board --doc $W/bucket/chief-a.md"
+contains "1 the board gets the newest active chief doc" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
 contains "1 the close sweep drains" "$calls" "sweep"
 now_arg="$(printf '%s\n' "$calls" | sed -n 's/^owed .*--now \([^ ]*\) .*/\1/p')"
 check "1 the owed events get the time as a whole number" "$(printf '%s' "$now_arg" | grep -cE '^[0-9]+$')" 1
 contains "1 the branch list of the primary checkout gets its daily start" "$calls" "branches collect --background --repo $REPO_ROOT"
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
-for id in station_sync owe_spool usage chief_load focus_state board_json branch_list; do
+for id in station_sync jira_copy owe_spool usage chief_load board_json branch_list; do
     contains "1 $id has its own health record, rc 0" "$(cat "$H/$id.json" 2>/dev/null)" '"last_rc":0'
 done
 contains "1 the first run only baselines the station head" "$(cat "$H/station_sync.json")" "skipped:baseline"
@@ -91,9 +104,14 @@ contains "2 and does not stamp the heal as freshly ok" "$(cat "$H/station_heal.j
 FETCH_RC=7 run_pulse
 check "2 a failed fetch exits 1" "$rc" 1
 
-fresh; run_pulse
-contains "3 with no chief doc the focus step records a skip, not a failure" "$(cat "$H/focus_state.json")" "skipped:no-chief-doc"
-check "3 and the pulse still exits 0" "$rc" 0
+fresh; run_pulse; run_pulse
+check "3 with no chief doc the pulse still exits 0" "$rc" 0
+lacks "3 and sends no failure alert" "$calls" "alert fail"
+health="$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")"
+for id in owe_spool chief_load board_json; do
+    contains "3 two passes with no chief doc give a warning for $id" "$health" "WARN $id skipped_x2"
+    contains "3 and the record of $id says why" "$(cat "$H/$id.json" 2>/dev/null)" "skipped:no-chief-doc"
+done
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 fresh; USAGE_RC=3 run_pulse
@@ -107,8 +125,10 @@ contains "4 a clean run clears the alert" "$calls" "alert clear station-pulse"
 fresh; OWED_RC=5 run_pulse
 contains "4 a failing owed-events read is a failure of the spool step" "$out" "owe_spool rc=5"
 lacks "4 and the sweep is not run after it" "$calls" "sweep"
-fresh; BOARD_RC=1 FOCUS_RC=1 run_pulse
-contains "4 two failures are both named" "$out" "focus_state rc=1; board_json rc=1"
+mkdir -p "$COPY"; : > "$COPY/.cursor.json"
+fresh; BOARD_RC=1 JIRA_RC=1 run_pulse
+contains "4 two failures are both named" "$out" "jira_copy rc=1; board_json rc=1"
+rm -rf "$HOME/.himmel/state/jira-mirror"
 fresh; BRANCHES_RC=6 run_pulse
 contains "4 a branch list that could not be started is named" "$out" "branch_list rc=6"
 
@@ -243,7 +263,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2970 s" "$((steps_sum + to_sum))" 2970
+check "15 the budgets the script spends sum to the worst case of 2910 s" "$((steps_sum + to_sum))" 2910
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -391,7 +411,7 @@ out="$(PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
 check "28 status prints its last-write time where date has no -d" "$(printf '%s' "$out" | grep -cE 'last write: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)')" 1
 rm -f "$SC_ENABLED" "$PULSE_STATE_DIR/state-pulse.log"
 
-fresh; ALERT_RC=3 BOARD_RC=3 run_pulse
+fresh; ALERT_RC=3 BOARD_RC=1 run_pulse
 check "29 a failing alert call leaves the failed run at exit 1" "$rc" 1
 contains "29 and says on stderr that the alert was not delivered" "$out" "the alert call failed rc=3"
 fresh; ALERT_RC=3 run_pulse
@@ -414,7 +434,7 @@ check "30 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l |
 out="$(PATH="$W/noflock" bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
 check "30 a dry run refuses too" "$rc" 2
 
-mkdir -p "$W/node/scripts/hooks"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/node/scripts/hooks/"
+mkdir -p "$W/node/scripts/hooks"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/node/scripts/hooks/"; ln -s "$REPO_ROOT/scripts/lib" "$W/node/scripts/lib"
 run_node() { out="$(PULSE_REPO="$W/node" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; rm -f "$W/node/package.json"; run_node
@@ -439,9 +459,126 @@ fresh; run_node
 check "31 a restored checkout passes again" "$rc" 0
 contains "31 and clears the alert" "$calls" "alert clear station-pulse"
 
+rm -f "$SC_DOWN" "$SC_ENABLED"
+mkdir -p "$COPY"; : > "$COPY/.cursor.json"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"
+echo v-old > "$COPY.versions.tsv"
+rm -rf "$PULSE_STATE_DIR/usage"
+fresh; run_pulse
+check "32 with no chief doc the copy step still runs, rc 0" "$rc" 0
+contains "32 it renews the copy of the project" "$calls" "jira ACME mirror --root $COPY"
+check "32 and replaces the version list after a good answer" "$(cat "$COPY.versions.tsv")" v-new
+for bad in "VER_OUT=" "VER_RC=1"; do
+    echo v-old > "$COPY.versions.tsv"
+    fresh; export "${bad?}"; run_pulse
+    check "33 $bad keeps the old version list" "$(cat "$COPY.versions.tsv")" v-old
+    check "33 $bad fails the pulse" "$rc" 1
+    contains "33 $bad names the step" "$out" "jira_copy rc=1"
+    check "33 $bad leaves no temporary file" "$(find "${COPY%/*}" -name 'ACME.versions.tsv.*' | wc -l | tr -d ' ')" 0
+done
+fresh; JIRA_RC=4 run_pulse
+contains "34 a failing copy step is named" "$out" "jira_copy rc=4"
+lacks "34 and asks for no version list" "$calls" "jira ACME versions"
+contains "34 and the other steps still run" "$calls" "usage --budget-seconds"
+contains "34 and alerts" "$calls" "alert fail station-pulse jira_copy rc=4"
+rm -rf "$HOME/.himmel/state/jira-mirror"
+fresh; run_pulse
+check "35 no copy folder is a quiet skip" "$rc" 0
+lacks "35 and never starts a first fill" "$calls" "jira "
+contains "35 and records why" "$(cat "$H/jira_copy.json" 2>/dev/null)" "skipped:no-copy"
+lacks "35 and the registry says nothing about it" "$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")" "jira_copy"
+mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+
+mkdir -p "$W/fr/scripts/hooks" "$W/fr/scripts/handover/chief-kit"
+ln -s "$REPO_ROOT/scripts/lib" "$W/fr/scripts/lib"
+cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/fr/scripts/hooks/"
+for f in focus-refresh status-sweep; do
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\necho "started %s" >> "$PULSE_CALLS"\n' "$f" > "$W/fr/scripts/handover/chief-kit/$f.sh"
+done
+mkdir -p "$COPY"; : > "$COPY/.cursor.json"
+fresh; out="$(PULSE_REPO="$W/fr" PULSE_JIRA='' bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "36 a copy with no built Jira command is a quiet skip" "$rc" 0
+contains "36 and records why" "$(cat "$H/jira_copy.json" 2>/dev/null)" "skipped:no-jira-command"
+contains "36 and the skip is counted" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"consecutive_skips":1'
+contains "36 control: the chief and its doc are registered" "$calls" "board --doc $W/bucket/chief-a.md"
+lacks "36 a pulse run with a chief doc starts neither focus-refresh.sh nor status-sweep.sh" "$calls" "started "
+out="$(PULSE_REPO="$W/fr" PULSE_JIRA='' bash "$SCRIPT" run 2>&1)"; rc=$?
+check "36 a second run still exits 0" "$rc" 0
+contains "36 and counts two skips" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"consecutive_skips":2'
+contains "36 and the registry names the step" "$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")" "WARN jira_copy skipped_x2"
+rm -rf "$HOME/.himmel/state/jira-mirror"
+
+fresh; out="$(PULSE_OWED='' HANDOVER_DIR="$W/bucket" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "37 the real owed-events call passes with a chief doc" "$rc" 0
+contains "37 and the spool step ends good" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":0'
+contains "37 and goes on to the close sweep" "$calls" "sweep "
+
+CFG="$HOME/.himmel/config.json"; SINCE="$PULSE_STATE_DIR/station-heal-off-since"
+heal_run() { fresh; rm -f "$PULSE_STATE_DIR/state-pulse.log"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
+mkdir -p "$HOME/.himmel"
+echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; rm -f "$SINCE"; heal_run
+lacks "38 station.heal off starts no heal" "$calls" "--heal"
+check "38 and the pulse passes" "$rc" 0
+lacks "38 and sends no alert" "$calls" "alert fail"
+contains "38 the record is a skip with its reason" "$(cat "$H/station_heal.json" 2>/dev/null)" '"note":"skipped:station.heal is off"'
+contains "38 and never good" "$(cat "$H/station_heal.json" 2>/dev/null)" '"last_ok_ts":0'
+contains "38 the pulse log says it" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "station_heal skipped: station.heal is off"
+check "38 and keeps the time it began" "$(grep -cE '^[0-9]+$' "$SINCE" 2>/dev/null)" 1
+echo 1000 > "$SINCE"; heal_run
+check "38 a later pulse keeps the first time" "$(cat "$SINCE" 2>/dev/null)" 1000
+for c in on unset; do
+    case "$c" in on) echo '{"version":1,"station":{"heal":"on"}}' > "$CFG" ;; unset) echo '{"version":1}' > "$CFG" ;; esac
+    echo 1000 > "$SINCE"; heal_run
+    contains "39 $c: the heal is started as before" "$calls" "sync --heal"
+    check "39 $c: and the since file is gone" "$([ -e "$SINCE" ] && echo yes || echo no)" no
+done
+echo '{"version":1,"station":{"heal":"maybe"}}' > "$CFG"; heal_run
+lacks "40 an invalid value starts no heal" "$calls" "--heal"
+check "40 and does not fail the pulse" "$rc" 0
+contains "40 and is named" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:station.heal is not on or off"
+echo 'not json' > "$CFG"; heal_run
+lacks "40 an unreadable file starts no heal" "$calls" "--heal"
+contains "40 and is named too" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:config.json cannot be read"
+rm -f "$CFG"; ln -s "$W/no-such-config.json" "$CFG"; heal_run
+lacks "40 a link with no target starts no heal" "$calls" "--heal"
+contains "40 and reads as an unreadable file" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:config.json cannot be read"
+rm -f "$CFG"
+echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; run_pulse
+contains "41 the sync after a merge is not touched by the setting" "$calls" "sync --files"
+rm -f "$CFG" "$SINCE"
+
+for p in board usage; do
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\necho "%s ttl=${TICK_DOCTOR_TTL_MIN-unset}" >> "$PULSE_CALLS"\nexit "${PROBE_%s_RC:-0}"\n' "$p" "$p" > "$W/probe-$p"
+    chmod +x "$W/probe-$p"
+done
+probe_run() { fresh; rm -rf "$PULSE_STATE_DIR/usage"; rm -f "$PULSE_STATE_DIR/state-pulse.log"; out="$(PROBE_board_RC="$1" PULSE_BOARD="$W/probe-board" PULSE_USAGE="$W/probe-usage" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
+for n in 3 124; do
+    probe_run "$n"
+    check "42 a board exit $n does not fail the pulse" "$rc" 0
+    lacks "42 board exit $n sends no alert" "$calls" "alert fail"
+    contains "42 board exit $n is a skip with its reason" "$(cat "$H/board_json.json" 2>/dev/null)" '"note":"skipped:board too slow, not refreshed"'
+    contains "42 board exit $n is never good" "$(cat "$H/board_json.json" 2>/dev/null)" '"last_ok_ts":0'
+    contains "42 board exit $n is in the pulse log" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "board_json skipped: board too slow"
+done
+probe_run 1
+check "43 control: a board exit 1 still fails the pulse" "$rc" 1
+contains "43 and alerts" "$calls" "alert fail station-pulse board_json rc=1"
+contains "44 the board is started with no doctor in its tick" "$calls" "board ttl=0"
+contains "44 and no other step is" "$calls" "usage ttl=unset"
+
+mkdir -p "$W/nj/scripts/hooks"
+cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/nj/scripts/hooks/"
+fresh; out="$(PULSE_REPO="$W/nj" bash "$SCRIPT" run 2>&1)"
+contains "45 a project library that cannot be loaded fails the copy step" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"last_rc":1'
+contains "45 and the run names it" "$out" "jira_copy rc=1"
+lacks "45 and it is not read as no copy" "$(cat "$H/jira_copy.json" 2>/dev/null)" "skipped:no-copy"
+
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
 fresh; PULSE_BOARD="$W/board-env" run_pulse
-contains "32 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
+contains "46 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
