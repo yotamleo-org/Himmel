@@ -11,7 +11,7 @@
 # control: the pre-change once-per-streak waiter fails the re-wake rows).
 #
 # Linux-only: this suite uses GNU
-# timeout and stat -c.
+# stat -c.
 #
 # Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh (this file runs part a; test-chief-wait-pool-b.sh runs part b)
 # shellcheck disable=SC2059
@@ -34,7 +34,7 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 check() {
-    if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
+    if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')$(cat "$WORK/waited" 2>/dev/null)"; fi
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-pool-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
@@ -103,34 +103,50 @@ calls() { if [ -f "$STUB/calls" ]; then wc -l < "$STUB/calls" | tr -d ' '; else 
 wakes() { grep -c '^WAKE underfilled' "$1" 2>/dev/null; }
 
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-arm() { timeout "$3" bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm() { looks "$3" bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null; rc=$?; }
 ticks() { if [ -f "$STUB/ticks" ]; then wc -l < "$STUB/ticks" | tr -d ' '; else echo 0; fi; }
-arm_quiet() {
-    local pid i=0 t0
-    t0="$(ticks)"
-    bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null &
+count_looks() {
+    begun=0
+    [ ! -f "$1" ] || while read -r _; do begun=$((begun + 1)); done < "$1"
+}
+looks() {
+    local least=$(( $1 * 10 )) log="" word prev="" pid i=0 before begun t0=$SECONDS end=0
+    shift
+    for word in "$@"; do
+        [ "$prev" != "$WAIT" ] || log="$word.wait.ticklog"
+        prev="$word"
+    done
+    count_looks "$log"; before=$begun
+    "$@" &
     pid=$!
-    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$(( $3 * 10 ))" ] && [ "$(( $(ticks) - t0 ))" -lt 3 ]; do sleep 0.1; i=$((i + 1)); done
-    if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; rc=$?; return; fi
-    kill "$pid" 2>/dev/null; rc=124; i=0
+    while kill -0 "$pid" 2>/dev/null; do
+        count_looks "$log"
+        if [ "$i" -ge "$least" ] && [ "$((begun - before))" -gt 3 ]; then end=124; break; fi
+        if [ "$((SECONDS - t0))" -ge 120 ]; then end=98; break; fi
+        sleep 0.1; i=$((i + 1))
+    done
+    count_looks "$log"
+    printf ' [the last wait took %s s, the waiter began %s looks]' "$((SECONDS - t0))" "$((begun - before))" > "$WORK/waited"
+    if [ "$end" -eq 0 ]; then wait "$pid"; return "$?"; fi
+    kill "$pid" 2>/dev/null; i=0
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
     if kill -0 "$pid" 2>/dev/null; then
-        printf 'arm_quiet: waiter %s survived TERM for 10 s (inbox %s)\n' "$pid" "$1"
-        grep -E '^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):' "/proc/$pid/status"
-        ps -A -o pid,ppid,stat,wchan,args | awk -v p="$pid" '$1 == p || $2 == p'
-        kill -KILL "$pid" 2>/dev/null; rc=99
+        {
+            printf '\nlooks: waiter %s survived TERM for 10 s (log %s)\n' "$pid" "$log"
+            grep -E '^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):' "/proc/$pid/status"
+            ps -A -o pid,ppid,stat,wchan,args | awk -v p="$pid" '$1 == p || $2 == p'
+        } >> "$WORK/waited"
+        kill -KILL "$pid" 2>/dev/null; end=99
     fi
     wait "$pid" 2>/dev/null
+    return "$end"
 }
+arm_quiet() { arm "$1" "$2" 0; }
 
 run_to_wake() {
-    local out="$1" err="$2" pid i=0
+    local out="$1" err="$2"
     shift 2
-    bash "$WAIT" "$@" > "$out" 2> "$err" &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 0.2; i=$((i + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=124
-    else wait "$pid"; rc=$?; fi
+    looks 120 bash "$WAIT" "$@" > "$out" 2> "$err"; rc=$?
     digest_rc=$rc
 }
 
@@ -147,7 +163,7 @@ rm -f "$STUB/stall" "$STUB/stalled"
 
 housekeeping_cases() (
     local digest_rc
-    export HOUSEKEEPING_DIGEST_SECS=2 WAIT_SWEEP_SEC=1
+    export HOUSEKEEPING_DIGEST_SECS=15 WAIT_SWEEP_SEC=1
     cat > "$STUB/digest-tick.sh" <<'EOF'
 #!/usr/bin/env bash
 [ ! -f "$STUB/stall" ] || { read -r stall < "$STUB/stall"; sleep "$stall"; : > "$STUB/stalled"; }
@@ -171,7 +187,7 @@ EOF
     export CHIEF_WAIT_TICK="$STUB/digest-tick.sh" WAIT_SWEEP_CMD="$STUB/digest-sweep.sh"
     printf '# chief\n\n## Results\n' > "$WORK/digest-chief.md"
     I="$(new_inbox digest)"
-    timeout 9 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/digest.out" 2> "$WORK/digest.err"; digest_rc=$?
+    looks 30 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/digest.out" 2> "$WORK/digest.err"; digest_rc=$?
     check '(8197) two housekeeping events inside one window give one wake' '0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/digest.out"):$(grep -c '^WAKE housekeeping .*status-sweep.*tick' "$WORK/digest.out")"
     check '(8197) the digest includes both event payloads and no board-stale row' '1:1:0' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/digest.out"):$(grep -c '^tick changed=tails ' "$WORK/digest.out"):$(grep -c 'board-stale' "$WORK/digest.out")"
 
@@ -180,28 +196,28 @@ EOF
     I="$(new_inbox urgent)"
     printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
     date +%s > "$I.wait.housekeeping.since"
-    timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/urgent.out" 2> "$WORK/urgent.err"; digest_rc=$?
+    looks 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/urgent.out" 2> "$WORK/urgent.err"; digest_rc=$?
     check '(8197) a BLOCKED event wakes on its first changed sample, not after the housekeeping window' '0:1' "$digest_rc:$(grep -c '^WAKE tick .*tails' "$WORK/urgent.out")"
     check '(8197) an urgent exit carries the queued housekeeping and empties the buffer' '1:no' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/urgent.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
     printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
-    timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/resume.out" 2> "$WORK/resume.err"; digest_rc=$?
+    looks 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/resume.out" 2> "$WORK/resume.err"; digest_rc=$?
     check '(8197) a re-arm emits the due retained digest even when the tick fails' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/resume.out"):$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/resume.out")"
 
     unset HOUSEKEEPING_DIGEST_SECS
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox defaultwindow)"
-    timeout 10 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
+    looks 10 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
     check '(8197) the default window buffers housekeeping instead of waking at once' '124:0:yes' "$digest_rc:$(grep -c '^WAKE ' "$WORK/default.out"):$([ -s "$I.wait.housekeeping" ] && echo yes)"
     printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' >> "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 901 ))" > "$I.wait.housekeeping.since"
-    timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/defaultdue.out" 2> "$WORK/defaultdue.err"; digest_rc=$?
+    looks 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/defaultdue.out" 2> "$WORK/defaultdue.err"; digest_rc=$?
     check '(8197) the default window expires after 900 seconds' '0:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/defaultdue.out")"
 
     export HOUSEKEEPING_DIGEST_SECS=0
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox unbatched)"
-    timeout 20 bash "$WAIT" "$I" --workers N1.md > "$WORK/unbatched.out" 2> "$WORK/unbatched.err"; digest_rc=$?
+    looks 20 bash "$WAIT" "$I" --workers N1.md > "$WORK/unbatched.out" 2> "$WORK/unbatched.err"; digest_rc=$?
     check '(8197) zero disables batching and preserves the original wake line' '0:WAKE tick changed=tails usage=PROCEED' "$digest_rc:$(head -n1 "$WORK/unbatched.out")"
 
     local digest_case digest_kind
@@ -240,7 +256,7 @@ EOF
         printf 'focus=%s\n' "$focus_state" > "$STUB/focus.state"
         I="$(new_inbox "focus-$focus_state")"
         printf '%s\n' "$(( $(date +%s) - 61 ))" > "$I.wait.sweep"
-        timeout 4 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/focus-$focus_state.out" 2> "$WORK/focus-$focus_state.err"; digest_rc=$?
+        looks 4 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/focus-$focus_state.out" 2> "$WORK/focus-$focus_state.err"; digest_rc=$?
         check "(8197) $focus_state wakes immediately when a status sweep is buffered" "0:WAKE focus $focus_state" "$digest_rc:$(head -n 1 "$WORK/focus-$focus_state.out")"
         check "(8197) $focus_state carries the simultaneous status sweep and empties the buffer" '1:no' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/focus-$focus_state.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
     done
@@ -251,7 +267,7 @@ EOF
     warn_poll() {
         printf 'focus=%s\n' "$1" > "$STUB/focus.state"
         printf '%s\n' "$(( $(date +%s) - 61 ))" > "$I.wait.sweep"
-        timeout 3 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/$2.out" 2> "$WORK/$2.err"; digest_rc=$?
+        HOUSEKEEPING_DIGEST_SECS=900 looks 3 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/$2.out" 2> "$WORK/$2.err"; digest_rc=$?
     }
     warn_poll 'WARN:cycle ZZ-1,ZZ-2' warn-cycle-first
     check '(9982) focus=WARN:cycle with two keys wakes once with the keys and the fix' '0:1:1' "$digest_rc:$(grep -c '^WAKE focus WARN:cycle ZZ-1,ZZ-2 ' "$WORK/warn-cycle-first.out"):$(grep -c 'cut or justify' "$WORK/warn-cycle-first.out")"
@@ -286,9 +302,9 @@ exec "$DIGEST_REAL_CAT" "$@"
 EOF
     chmod +x "$STUB/readfail/cat"
     export CHIEF_WAIT_TICK="$STUB/off.sh"
-    PATH="$STUB/readfail:$PATH" timeout 2 bash "$WAIT" "$I" --workers N1.md > "$WORK/readfailure.out" 2> "$WORK/readfailure.err"; digest_rc=$?
+    PATH="$STUB/readfail:$PATH" looks 2 bash "$WAIT" "$I" --workers N1.md > "$WORK/readfailure.out" 2> "$WORK/readfailure.err"; digest_rc=$?
     check '(8197) a failed payload read emits no wake and retains the queue' '124:0:yes' "$digest_rc:$(grep -c '^WAKE ' "$WORK/readfailure.out"):$([ -s "$I.wait.housekeeping" ] && echo yes)"
-    timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/readrecover.out" 2> "$WORK/readrecover.err"; digest_rc=$?
+    looks 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/readrecover.out" 2> "$WORK/readrecover.err"; digest_rc=$?
     check '(8197) the next arm delivers the retained payload after reads recover' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/readrecover.out"):$(grep -c '^status-sweep .*retained-payload' "$WORK/readrecover.out")"
 
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
@@ -296,19 +312,19 @@ EOF
 #!/usr/bin/env bash
 cat "$STUB/okcap.line"
 EOF
-    export CHIEF_WAIT_TICK="$STUB/okcap-tick.sh" HOUSEKEEPING_DIGEST_SECS=30
+    export CHIEF_WAIT_TICK="$STUB/okcap-tick.sh" HOUSEKEEPING_DIGEST_SECS=900
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolhk)"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk1.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk1.out" 2>/dev/null; digest_rc=$?
     check '(8197) the first sight of an unresolved pool at capacity=ok rides the next wake, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk1.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
-    timeout 6 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk2.out" 2>/dev/null; digest_rc=$?
+    looks 6 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk2.out" 2>/dev/null; digest_rc=$?
     check '(8197) an unchanged unresolved pool does not wake again, it joins the digest' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n# disposition '"$KP"'-17 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk3.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a changed unresolved set at capacity=ok replaces the queued line, no wake' '124:0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk3.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping"):$(grep -c "$KP-17" "$I.wait.housekeeping")"
-    CHIEF_WAIT_ARM_SEC=603 timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk4.out" 2>/dev/null; digest_rc=$?
+    CHIEF_WAIT_ARM_SEC=603 looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk4.out" 2>/dev/null; digest_rc=$?
     check '(8197) the arm-end flush carries the buffered pool-unresolved line' '0:1' "$digest_rc:$(grep -c '^WAKE housekeeping at=arm-end kinds=pool-unresolved' "$WORK/poolhk4.out")"
-    HOUSEKEEPING_DIGEST_SECS=0 timeout 6 bash "$WAIT" "$(new_inbox poolhk0)" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk0.out" 2>/dev/null; digest_rc=$?
+    HOUSEKEEPING_DIGEST_SECS=0 looks 6 bash "$WAIT" "$(new_inbox poolhk0)" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk0.out" 2>/dev/null; digest_rc=$?
     check '(8197) zero keeps the unbatched pool-unresolved wake' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk0.out")"
     rm -f "$STUB/dispositions"
 
@@ -316,45 +332,45 @@ EOF
     export CHIEF_WAIT_UNOWNED_REWAKE_MIN=1
     unowned_hk '#2575:12m'
     I="$(new_inbox unownedhk)"
-    timeout 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk1.out" 2>/dev/null; digest_rc=$?
+    looks 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk1.out" 2>/dev/null; digest_rc=$?
     check '(8934) the first sight of an unowned PR joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk1.out"):$(grep -c '^unowned-prs #2575:12m' "$I.wait.housekeeping")"
     touch -d '2 hours ago' "$I.wait.unowned"
     unowned_hk '#2575:13m'
-    timeout 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk2.out" 2>/dev/null; digest_rc=$?
+    looks 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk2.out" 2>/dev/null; digest_rc=$?
     check '(8197) the same unowned set past its re-wake window joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk2.out"):$(grep -c '^unowned-prs #2575:13m' "$I.wait.housekeeping")"
     unowned_hk '#2575:14m,#2600:15m'
-    timeout 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk3.out" 2>/dev/null; digest_rc=$?
+    looks 6 bash "$WAIT" "$I" --workers N1.md > "$WORK/unhk3.out" 2>/dev/null; digest_rc=$?
     check '(8934) a PR joining the unowned set joins the digest, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/unhk3.out"):$(grep -c '^unowned-prs #2575:14m,#2600:15m' "$I.wait.housekeeping")"
     unset CHIEF_WAIT_UNOWNED_REWAKE_MIN
 
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolcap)"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap1.out" 2>/dev/null
-    timeout 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap2.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap1.out" 2>/dev/null
+    looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap2.out" 2>/dev/null; digest_rc=$?
     check '(8197) setup: the unchanged unresolved set at capacity=ok joins the digest' '124:0' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolcap2.out")"
     cp "$STUB/tick.line" "$STUB/okcap.line"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap3.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolcap3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a move to capacity=UNDERFILLED with an unchanged unresolved set wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved capacity=UNDERFILLED:7' "$WORK/poolcap3.out")"
 
     sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/okcap.line"
     printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
     I="$(new_inbox poolkey)"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey1.out" 2>/dev/null
-    timeout 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey2.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey1.out" 2>/dev/null
+    looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey2.out" 2>/dev/null; digest_rc=$?
     check '(8197) setup: the unchanged pool and unresolved set join the digest' '124:0' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolkey2.out")"
     printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\t'"$KP"'-9002\tMedium\tv1\tsecond\tfiles=b.sh\n' > "$STUB/pool.rows"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey3.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a new dispatchable key with stale unresolved lines at capacity=ok replaces the queued line, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolkey3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     rm -f "$STUB/pool.rows"
 
     I="$(new_inbox poolreturn)"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret1.out" 2>/dev/null
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret1.out" 2>/dev/null
     : > "$STUB/dispositions"
-    timeout 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret2.out" 2>/dev/null; digest_rc=$?
+    looks 5 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret2.out" 2>/dev/null; digest_rc=$?
     check '(8197) a resolved pool clears the digest signature' '124:no' "$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
     printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
+    looks 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
     check '(8197) a returning unresolved set at capacity=ok is queued again, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolret3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     rm -f "$STUB/dispositions"
     [ "$fails" -eq 0 ]
@@ -382,7 +398,7 @@ check "(rp) a pool that grows from empty wakes (rc 0)" "0" "$rc"
 check "(rp) the re-wake is an underfilled wake" "1" "$(wakes "$WORK/rp3.out")"
 check "(rp) and it lists the new pool rows" "2" "$(grep -c "^LOCAL.$KP-900[12]" "$WORK/rp3.out")"
 
-arm_quiet "$I" "$WORK/rp4.out" 4
+arm_quiet "$I" "$WORK/rp4.out"
 check "(rp) the same pool on the next arm is one wake per change (rc 124)" "124" "$rc"
 
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\t'"$KP"'-9003\tMedium\tv1\tthird\tfiles=c.sh\n' > "$STUB/pool.rows"
@@ -397,7 +413,7 @@ check "(rp) a failed probe never wakes (rc 124)" "124" "$rc"
 check "(rp) and the failed probe did run" "yes" "$([ "$(calls)" -gt "$c0" ] && echo yes)"
 rm -f "$STUB/pool.fail"
 : > "$STUB/pool.partial"
-arm_quiet "$I" "$WORK/rp6b.out" 4
+arm_quiet "$I" "$WORK/rp6b.out"
 check "(rp) a timed-out probe's partial rows never wake (rc 124)" "124" "$rc"
 rm -f "$STUB/pool.partial"
 : > "$STUB/pool.slow"
@@ -406,11 +422,11 @@ arm "$I" "$WORK/rp6c.out" 10
 check "(rp) a stalled probe never wakes (rc 124)" "124" "$rc"
 check "(rp) a stalled probe is cut at CHIEF_WAIT_REPOOL_TIMEOUT, so the next probe still starts" "yes" "$([ "$(( $(calls) - c0 ))" -ge 2 ] && echo yes)"
 rm -f "$STUB/pool.slow"
-arm_quiet "$I" "$WORK/rp7.out" 4
+arm_quiet "$I" "$WORK/rp7.out"
 check "(rp) a failed probe leaves the saved pool alone: the same pool stays quiet (rc 124)" "124" "$rc"
 
 rm -f "$STUB/pool.rows"
-arm_quiet "$I" "$WORK/rp8.out" 4
+arm_quiet "$I" "$WORK/rp8.out"
 check "(rp) a pool that empties does not wake (rc 124)" "124" "$rc"
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 arm "$I" "$WORK/rp9.out" 6
@@ -432,9 +448,11 @@ CHIEF_WAIT_UNDERFILL_REPOOL_SEC=4 arm "$I" "$WORK/rptouch1.out" 6
 c0="$(calls)"
 CHIEF_WAIT_UNDERFILL_REPOOL_SEC=4 arm "$I" "$WORK/rptouch2.out" 9
 n="$(( $(calls) - c0 ))"
+read -r _ _ _ _ waited_s _ < "$WORK/waited"
+n_max=$(( (waited_s + 1) / 4 + 1 ))
 check "(rp-cad) an unchanged pool never wakes (rc 124)" "124" "$rc"
 check "(rp-cad) a due probe with no change restarts the clock: probed at least once" "yes" "$([ "$n" -ge 1 ] && echo yes)"
-check "(rp-cad) and not on every tick of the next 9 s (at most 3 probes, got $n)" "yes" "$([ "$n" -le 3 ] && echo yes)"
+check "(rp-cad) and not on every tick of the next $waited_s s (at most $n_max probes, got $n)" "yes" "$([ "$n" -le "$n_max" ] && echo yes)"
 
 sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 arm "$I" "$WORK/rpok1.out" 3
@@ -496,7 +514,7 @@ for n in $(seq 1 56); do
 done
 printf '# chief\n\n## Live state\n\n## Results\n' > "$WORK/replay-chief.md"
 I="$(new_inbox replay)"
-timeout 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replay1.out" 2>/dev/null; rc=$?
+looks 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replay1.out" 2>/dev/null; rc=$?
 check '(replay) undispositioned tickets wake pool-unresolved' 1 "$(grep -c '^WAKE pool-unresolved .*pool=56/4/21/35' "$WORK/replay1.out")"
 check '(replay) BLOCKED keys are named by class' 1 "$(grep -c "^# pool-unresolved classification $KP-16 " "$WORK/replay1.out")"
 check '(replay) listed but undispatched keys remain unresolved' 1 "$(grep -c "^# pool-unresolved listed $KP-35 " "$WORK/replay1.out")"
@@ -504,32 +522,32 @@ arm "$I" "$WORK/replay2.out" 4
 check '(replay) an unchanged unresolved set joins the digest on the bounded cadence, no wake (8197)' 0:1 "$(grep -c '^WAKE ' "$WORK/replay2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
 sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox replayfull)"
-timeout 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replayfull.out" 2>/dev/null; rc=$?
+looks 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replayfull.out" 2>/dev/null; rc=$?
 check '(replay) a full fleet still reports an unresolved version pool: queued for the next wake, no wake' '0:1' "$(grep -c '^WAKE ' "$WORK/replayfull.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
 {
     printf '# chief\n\n## Live state\n'
     for n in $(seq 16 28) $(seq 31 52); do printf 'pool-disposition: HIMMEL-%s question operator decision 268\n' "$n"; done
     printf '\n## Results\n'
 } > "$WORK/replay-chief.md"
-timeout 4 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replaydone.out" 2>/dev/null; rc=$?
+looks 4 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replaydone.out" 2>/dev/null; rc=$?
 check '(replay) when every key is dispositioned the pool wake stops' 124 "$rc"
 sed 's/ capacity=[^ ]*/ capacity=UNDERFILLED:7/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox replaydoneunderfill)"
-timeout 4 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replaydoneunderfill.out" 2>/dev/null; rc=$?
+looks 4 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replaydoneunderfill.out" 2>/dev/null; rc=$?
 check '(replay) a fully dispositioned pool also stays quiet when underfilled' 124 "$rc"
 
 : > "$STUB/tick.fail"
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-16 question operator decision 268\n\n## Results\n' > "$WORK/tf-chief.md"
 printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n# disposition '"$KP"'-77 listed LOCAL\n' > "$STUB/dispositions"
 I="$(new_inbox tickfail)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfail.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 8 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfail.out" 2>/dev/null; rc=$?
 check '(tf) a failing tick sample with an unresolved pool still wakes (rc 0)' 0 "$rc"
 check '(tf) the wake is pool-unresolved and says the tick failed' 1 "$(grep -c '^WAKE pool-unresolved capacity=? ' "$WORK/tickfail.out")"
 check '(tf) the failure stands in for the tick line' 'tick-fail samples=1 step=tick-exit:1' "$(sed -n 2p "$WORK/tickfail.out")"
 check '(tf) the wake names the unresolved key' 1 "$(grep -c "^# pool-unresolved listed $KP-77 " "$WORK/tickfail.out")"
 printf '# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
 I="$(new_inbox tickfailquiet)"
-timeout 4 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfailquiet.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 4 bash "$WAIT" "$I" --doc "$WORK/tf-chief.md" --workers N1.md > "$WORK/tickfailquiet.out" 2>/dev/null; rc=$?
 check '(tf) a failing tick with a dispositioned pool stays quiet' 124 "$rc"
 rm -f "$STUB/tick.fail"
 rm -f "$STUB/dispositions"
@@ -542,7 +560,7 @@ READINESS_NOW_EPOCH=1800000000 HIMMEL_RELEASE_STATE_DIR="$W1/rel" bash "$HERE/re
 printf '# chief\n\n## Live state\n\n## Results\n' > "$W1/chief.md"
 printf '# dropped from v1: 2 of 2 To Do (listed 2)\n# disposition '"$KP"'-8001 listed LOCAL\n# disposition '"$KP"'-8005 listed LOCAL\n' > "$STUB/dispositions"
 w1_wait() {
-    NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 timeout 8 bash "$WAIT" "$(new_inbox "$1")" --doc "$W1/chief.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+    NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 looks 8 bash "$WAIT" "$(new_inbox "$1")" --doc "$W1/chief.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null
 }
 w1_wait w1-record
 w1_n() { grep -c "^# pool-unresolved $2 HIMMEL-$3 " "$WORK/$1.out"; }
@@ -560,7 +578,7 @@ w2_record() {
     READINESS_NOW_EPOCH=1800000000 HIMMEL_RELEASE_STATE_DIR="$W1/rel" bash "$HERE/readiness.sh" append v1 $KP-8002 d --evidence x --by fixture --mirror "$W1/mirror/HIMMEL" > /dev/null 2>&1
 }
 w2_wait() {
-    NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 timeout "$2" bash "$WAIT" "$(new_inbox "$1")" --doc "${3:-$W1/chief.md}" --workers N1.md > "$WORK/$1.out" 2> /dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+    NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH=1800007200 looks "$2" bash "$WAIT" "$(new_inbox "$1")" --doc "${3:-$W1/chief.md}" --workers N1.md > "$WORK/$1.out" 2> /dev/null
 }
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$W1/chief-u.md"
 w2_record
@@ -578,7 +596,7 @@ check '(W2) the pool-unresolved wake lists the c and d rows' 2 "$(grep -c "^# re
 check '(W2) it is the pool-unresolved wake' 1 "$(grep -c '^WAKE pool-unresolved ' "$WORK/w2-unres.out")"
 printf '# dropped from v1: 3 of 3 To Do (listed 3)\n# disposition '"$KP"'-8001 listed LOCAL\n# disposition '"$KP"'-8002 listed LOCAL\n# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 I="$(new_inbox w3-record)"
-w3_arm() { NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH="${W3_EPOCH:-1800007200}" timeout "$2" bash "$WAIT" "$I" --doc "$W1/chief-u.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
+w3_arm() { NEXT_DISPATCH_MIRROR="$W1/mirror/HIMMEL" HIMMEL_RELEASE_STATE_DIR="$W1/rel" READINESS_NOW_EPOCH="${W3_EPOCH:-1800007200}" looks "$2" bash "$WAIT" "$I" --doc "$W1/chief-u.md" --workers N1.md > "$WORK/$1.out" 2> /dev/null; rc=$?; }
 w3_arm w3-first 8
 check '(W3) the first sample with the record wakes once' "0:1" "$rc:$(grep -c '^WAKE ' "$WORK/w3-first.out")"
 w3_arm w3-second 5
@@ -612,7 +630,7 @@ export TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/l
 export CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh"
 hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rpreal)"
-timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/rpreal.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/rpreal.out" 2>/dev/null; rc=$?
 check "(rp-real) the real dispatcher's pool wakes the waiter (rc 0)" "0" "$rc"
 check "(rp-real) the pool in the wake block equals a hand run with the same flags" "$hand" "$(sed '1,2d;/^# version backlog/,$d;/^# rows left in /,$d;/^# disposition /d;/^# pool-unresolved /d;/^# dispatchable in /d' "$WORK/rpreal.out")"
 check "(rp-real) the hand run lists the pool head" "1" "$(printf '%s\n' "$hand" | grep -c "$KP-1	")"
@@ -623,7 +641,7 @@ printf '# worker\n' > "$WORK/${KP}-1-held-worker.md"
 printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WORK/fleet-held.json"
 hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" </dev/null 2>/dev/null)"
 I="$(new_inbox rplegs)"
-timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet-held.json" > "$WORK/rplegs.out" 2>/dev/null; rc=$?
 check "(rp-workers) the hand run keeps the held worker's ticket out of the pool" "0" "$(printf '%s\n' "$hand" | grep -c "$KP-1	")"
 check "(rp-workers) and lists the other pool head" "1" "$(printf '%s\n' "$hand" | grep -c "$KP-3	")"
 check "(rp-workers) the pool in the wake block equals that hand run" "$hand" "$(sed '1,2d;/^# version backlog/,$d;/^# rows left in /,$d;/^# disposition /d;/^# pool-unresolved /d;/^# dispatchable in /d' "$WORK/rplegs.out")"
@@ -643,7 +661,7 @@ WP_LINE="# owner unknown: the chief on HIMMEL-nextleg-2026-11-17A-wp (manifest H
 : > "$WPLOG"
 hand="$(bash "$HERE/next-dispatchable.sh" --priority-pool-only --top 7 --doc "$WORK/chief.md" --workers-from "$WPOWN" </dev/null 2>/dev/null)"
 I="$(new_inbox wp1a)"
-CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp1a.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp1a.out" 2>/dev/null; rc=$?
 : > "$WPD/wp1a.log"; cp "$WPLOG" "$WPD/wp1a.log"
 check "9335 WP1.a: the waiter exits 0 with a wake" "0" "$rc"
 check "9335 WP1.a: the first line is the pool-unresolved wake" "WAKE pool-unresolved" "$(sed -n 1p "$WPD/wp1a.out" | cut -c1-20)"
@@ -666,7 +684,7 @@ mkdir -p "$WPD/mirror2" && cp -R "$M" "$WPD/mirror2/HIMMEL"
 printf 'v1.0.1\ttrue\t2026-01-01\n' > "$WPD/mirror2/HIMMEL.versions.tsv"
 : > "$WPLOG"
 I="$(new_inbox wp2)"
-NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2.out" 2>/dev/null; rc=$?
 cp "$WPLOG" "$WPD/wp2.log"
 check "9335 WP2: the waiter exits 0 with a wake" "0" "$rc"
 check "9335 WP2: the wake block holds no drop summary, so pass 2 runs" "0" "$(grep -c '^# dropped from' "$WPD/wp2.out" || true)"
@@ -678,7 +696,7 @@ check "9335 WP2: the version backlog lists no ticket row" "0" "$(wp_rows "$(sed 
 printf '{"schema":1,"workers":[]}\n' > "$WPSIB"
 : > "$WPLOG"
 I="$(new_inbox wp2c)"
-NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2c.out" 2>/dev/null
+NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2c.out" 2>/dev/null
 check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL?${TAB}${KP}-2" || true)"
 check "9335 WP2.ctl: with a valid sibling manifest there is no owner-unknown line" "0" "$(grep -c '^# owner unknown' "$WPD/wp2c.out" || true)"
 
@@ -699,7 +717,7 @@ cp "$STUB/tick.line" "$WP1D/tick.line.saved"
 sed 's/capacity=UNDERFILLED:7/capacity=UNDERFILLED:2/' "$WP1D/tick.line.saved" > "$STUB/tick.line"
 I="$(new_inbox wp10769)"
 git init -q -b main "$WP1D/git" && git -C "$WP1D/git" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "fixture main"
-NEXT_DISPATCH_GIT_DIR="$WP1D/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+NEXT_DISPATCH_GIT_DIR="$WP1D/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?
 cp "$WP1D/tick.line.saved" "$STUB/tick.line"
 check "10769 T-WP1: the waiter exits 0 with an underfilled wake" "0:WAKE underfilled" "$rc:$(head -n1 "$WP1D/wake.out" | cut -c1-16)"
 check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL?.$KP-7101")"
@@ -766,7 +784,7 @@ printf '#!/usr/bin/env bash\ncase "$*" in *rateLimit* | "api -i user"*) printf "
 chmod +x "$WORK/gh-out"
 I="$(new_inbox t7b-real)"
 CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-out" HIMMEL_QUOTA_DIR="$WORK/t7b-quota" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 \
-    timeout 30 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+    looks 30 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real.out" 2>/dev/null; rc=$?
 check "(T7b) the real dispatcher paused on quota wakes with stale rows (rc 0)" "0" "$rc"
 check "(T7b) the wake names the stale rows" "1" "$(grep -c '^WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=[1-9][0-9]* prs=none keys=' "$WORK/t7b-real.out")"
 check "(T7b) with exit reason wake-pool-ghpaused" "1" "$(grep -c 'exit=wake-pool-ghpaused$' "$I.wait")"
@@ -774,7 +792,7 @@ check "(T7b) and no underfill marker" "no" "$([ -e "$I.wait.underfill" ] && echo
 check "(T7b) the real dispatcher's pause is read as paused" "pool=paused" "$(cat "$I.wait.poolpaused" 2>/dev/null)"
 I="$(new_inbox t7b-real-off)"
 NEXT_DISPATCH_STALE_BUDGET=0 CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-out" HIMMEL_QUOTA_DIR="$WORK/t7b-quota" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 \
-    timeout 10 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real-off.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+    looks 10 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/t7b-real-off.out" 2>/dev/null; rc=$?
 check "(t7b-real-off) with no stale pass the paused pool wakes nothing (rc 124)" "124" "$rc"
 check "(t7b-real-off) and is read as paused" "pool=paused" "$(cat "$I.wait.poolpaused" 2>/dev/null)"
 
@@ -872,7 +890,7 @@ st_first() {
     local name="$1"; shift
     : > "$STUB/deadlines"
     I="$(new_inbox "$name")"
-    env "$@" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 timeout 15 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1  # gnu-ok: Linux-only kit
+    looks 15 env "$@" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1
     st_deadline
 }
 check "(stale-deadline-env) a first sample passes 400" "400" "$(st_first dl-first)"
@@ -883,7 +901,7 @@ st_repool() {
     : > "$STUB/deadlines"
     I="$(new_inbox "$1")"
     printf ''"$KP"'-9999\n' > "$I.wait.underfill"; touch -d "@$st_old" "$I.wait.underfill"  # gnu-ok: Linux-only kit
-    CHIEF_WAIT_REPOOL_TIMEOUT="$2" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 timeout 15 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1  # gnu-ok: Linux-only kit
+    CHIEF_WAIT_REPOOL_TIMEOUT="$2" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 looks 15 bash "$WAIT" "$I" --workers N1.md > /dev/null 2>&1
     st_deadline
 }
 check "(stale-deadline-env) a repool probe passes 100" "100" "$(st_repool dl-repool 120)"
@@ -910,7 +928,7 @@ printf ''"$KP"'-9999\n' > "$I.wait.underfill"; touch -d "@$st_old" "$I.wait.unde
 st_t0=$(date +%s)
 CW_TAG="$st_tag" CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" NEXT_DISPATCH_GH_CMD="$WORK/gh-files-stall" HIMMEL_QUOTA_DIR="$WORK/stale-real-quota" \
     CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 CHIEF_WAIT_REPOOL_TIMEOUT=30 \
-    timeout 40 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/stale-repool-real.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+    looks 40 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/stale-repool-real.out" 2>/dev/null; rc=$?
 st_secs=$(( $(date +%s) - st_t0 ))
 check "(stale-repool-real) the waiter wakes (rc 0)" "0" "$rc"
 check "(stale-repool-real) with the stale line" "1" "$(grep -c '^WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=[1-9]' "$WORK/stale-repool-real.out")"
@@ -925,7 +943,7 @@ for n in 10 11 12 13 14; do mk "HIMMEL-$n" '[]' "plain task $n" "Edit scripts/li
 printf 'v1.0.1\tfalse\t\n' > "$WORK/mirror-lp/HIMMEL.versions.tsv"
 export NEXT_DISPATCH_MIRROR="$M"
 I="$(new_inbox lp)"
-timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp.out" 2>/dev/null; rc=$?
 check "(lp) the LOW pool wakes the waiter (rc 0)" "0" "$rc"
 check "(lp) the pool rows are listed" "2" "$(grep -c '^LOCAL?.HIMMEL-[13]	' "$WORK/lp.out")"
 check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LOCAL?.$KP-1[0-4]	" "$WORK/lp.out")"
@@ -945,7 +963,7 @@ sed 's/\["v1.0.1"\]/["v1.0.2"]/' "$M/${KP}-20.md" > "$M/${KP}-20.md.tmp" && mv "
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\n' > "$WORK/mirror-lp2/HIMMEL.versions.tsv"
 export NEXT_DISPATCH_MIRROR="$M"
 I="$(new_inbox lp2)"
-timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp2.out" 2>/dev/null; rc=$?
 check "(8134) the current-version rows are listed before the later-version pool row" "${KP}-10,${KP}-11,${KP}-20" "$(grep '^LOCAL' "$WORK/lp2.out" | cut -f2 | paste -sd, -)"
 check "(8134) the later-version pool row has its own heading after the current one" "yes" "$([ "$(grep -n '^# dispatchable in v1.0.1' "$WORK/lp2.out" | head -n1 | cut -d: -f1)" -lt "$(grep -n '^# dispatchable in other versions' "$WORK/lp2.out" | head -n1 | cut -d: -f1)" ] && echo yes)"
 
@@ -973,7 +991,7 @@ stale_line '1:'"$KP"'-7120'
 arm "$I" "$WORK/st1.out" 15
 check "(6604) a stale disposition key wakes the waiter (rc 0)" "0" "$rc"
 check "(6604) the wake names the key" "WAKE pool-stale ${KP}-7120" "$(head -n1 "$WORK/st1.out")"
-arm_quiet "$I" "$WORK/st2.out" 4
+arm_quiet "$I" "$WORK/st2.out"
 check "(6604) the same stale key does not wake again on a re-arm" "124" "$rc"
 stale_line '2:'"$KP"'-7120,'"$KP"'-6866'
 arm "$I" "$WORK/st3.out" 15
@@ -990,14 +1008,14 @@ I2="$(new_inbox st-holds)"
 stale_line "$hs_val"
 arm "$I2" "$WORK/sh1.out" 15
 check "(9853) one pool-stale wake per newly stale key: the outside-PR hold wakes" "WAKE pool-stale ${KP}-9190" "$(head -n1 "$WORK/sh1.out")"
-arm_quiet "$I2" "$WORK/sh2.out" 4
+arm_quiet "$I2" "$WORK/sh2.out"
 check "(9853) one pool-stale wake per newly stale key: the same stale set does not wake again" "124" "$rc"
 stale_line '?'
-arm_quiet "$I" "$WORK/st4.out" 4
+arm_quiet "$I" "$WORK/st4.out"
 check "(6604) an unreadable blocker (?) never wakes" "124" "$rc"
 check "(6604) an unreadable blocker keeps the marker" "yes" "$([ -e "$I.wait.stale" ] && echo yes)"
 stale_line '0'
-arm_quiet "$I" "$WORK/st5.out" 4
+arm_quiet "$I" "$WORK/st5.out"
 check "(6604) pool-stale=0 never wakes" "124" "$rc"
 check "(6604) pool-stale=0 clears the marker" "no" "$([ -e "$I.wait.stale" ] && echo yes || echo no)"
 stale_line '1:'"$KP"'-7120'
@@ -1009,14 +1027,14 @@ stale_line '1:'"$KP"'-7120'
 arm "$I" "$WORK/sm1.out" 15
 check "(6604) the first stale key wakes (rc 0)" "0" "$rc"
 sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line.orig" > "$STUB/tick.line"
-arm_quiet "$I" "$WORK/sm2.out" 4
+arm_quiet "$I" "$WORK/sm2.out"
 check "(6604) a tick without the field never wakes (rc 124)" "124" "$rc"
 check "(6604) a tick without the field keeps the marker" "yes" "$([ -e "$I.wait.stale" ] && echo yes)"
 stale_line 'skip'
 arm "$I" "$WORK/sm3.out" 4
 check "(6604) pool-stale=skip keeps the marker" "yes" "$([ -e "$I.wait.stale" ] && echo yes)"
 stale_line '1:'"$KP"'-7120'
-arm_quiet "$I" "$WORK/sm4.out" 4
+arm_quiet "$I" "$WORK/sm4.out"
 check "(6604) the key reported before the gap does not re-wake after it (rc 124)" "124" "$rc"
 
 I="$(new_inbox st3)"
@@ -1027,10 +1045,10 @@ stale_line '1:'"$KP"'-6866,?'
 arm "$I" "$WORK/sp2.out" 15
 check "(6604) a later partial read wakes only for the key it adds" "WAKE pool-stale ${KP}-6866" "$(head -n1 "$WORK/sp2.out")"
 stale_line '1:'"$KP"'-7120,?'
-arm_quiet "$I" "$WORK/sp3.out" 4
+arm_quiet "$I" "$WORK/sp3.out"
 check "(6604) a partial read never shrinks the marker: the first key stays quiet (rc 124)" "124" "$rc"
 stale_line '2:'"$KP"'-7120,'"$KP"'-6866'
-arm_quiet "$I" "$WORK/sp4.out" 4
+arm_quiet "$I" "$WORK/sp4.out"
 check "(6604) the full read afterwards wakes nothing twice (rc 124)" "124" "$rc"
 cp "$STUB/tick.line.orig" "$STUB/tick.line"
 
@@ -1040,16 +1058,7 @@ rf_doc="$WORK/rf/chief-rf.md"
 printf '# chief\n' > "$rf_doc"
 rf_tsv="$TICK_STATE_DIR/rm-refused-chief-rf.tsv"
 rf_line() { sed "s/capacity=UNDERFILLED:7/capacity=ok${1:+ rm-refused=$1}/" "$STUB/tick.line.orig" > "$STUB/tick.line"; }
-rf_arm() {
-    local pid i=0 t0 cut=0
-    [ "$3" -gt 4 ] || cut=3
-    t0="$(ticks)"
-    HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$1" --doc "$rf_doc" --workers N1.md > "$2" 2>/dev/null &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$(( $3 * 10 ))" ] && { [ "$cut" -eq 0 ] || [ "$(( $(ticks) - t0 ))" -lt "$cut" ]; }; do sleep 0.1; i=$((i + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=124
-    else wait "$pid"; rc=$?; fi
-}
+rf_arm() { HOUSEKEEPING_DIGEST_SECS=0 looks "$3" bash "$WAIT" "$1" --doc "$rf_doc" --workers N1.md > "$2" 2>/dev/null; rc=$?; }
 rf_wakes() { grep '^WAKE ' "$1" | paste -sd'|' -; }
 rf_seen() {
     local b
@@ -1198,7 +1207,7 @@ arm "$I" "$WORK/series1.out" 8
 check "(8349) a pool with a SERIES row wakes (rc 0)" "0" "$rc"
 check "(8349) the SERIES row is classed once, under its own heading" "1:1" "$(grep -c '^# dispatchable as one series worker' "$WORK/series1.out"):$(grep -c "^SERIES.LOCAL.$KP-9101,$KP-9102" "$WORK/series1.out")"
 check "(8349) dispatchable= counts the series' tickets" "1" "$(head -n1 "$WORK/series1.out" | grep -c 'dispatchable=3')"
-arm_quiet "$I" "$WORK/series2.out" 4
+arm_quiet "$I" "$WORK/series2.out"
 check "(8349) the same series pool does not wake again (rc 124)" "124" "$rc"
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nSERIES\tLOCAL\t'"$KP"'-9101,'"$KP"'-9103\tHigh\tv1\tfiles=s.sh\n' > "$STUB/pool.rows"
 arm "$I" "$WORK/series3.out" 15
@@ -1229,16 +1238,16 @@ printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows
 printf '# disposition '"$KP"'-9001 listed LOCAL\n# disposition '"$KP"'-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
 printf '# chief\n\n## Live state\n\n## Results\n' > "$WORK/k9181-open.md"
 I="$(new_inbox keysunres)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/k9181a.out" 2>/dev/null
+looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/k9181a.out" 2>/dev/null
 check "(9181) a pool-unresolved wake on numeric counts names the dispatchable keys" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=2/0/0/2 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/k9181a.out")"
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\npool-disposition: '"$KP"'-16 question operator decision 268\n\n## Results\n' > "$WORK/k9181-carried.md"
 I="$(new_inbox keyscarried)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-carried.md" --workers N1.md > "$WORK/k9181b.out" 2>/dev/null
+looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-carried.md" --workers N1.md > "$WORK/k9181b.out" 2>/dev/null
 check "(9181) a carried disposition on every key still wakes an underfilled fleet that lists work" "WAKE underfilled capacity=UNDERFILLED:7 pool=2/0/2/0 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/k9181b.out")"
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 : > "$STUB/pass2.fail"
 I="$(new_inbox pass2fail)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/k9181c.out" 2>/dev/null
+looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/k9181c.out" 2>/dev/null
 check "(9181) a failed second pass says backlog=unread and never prints dispatchable=0" "WAKE underfilled capacity=UNDERFILLED:7 pool=? backlog=unread" "$(head -n1 "$WORK/k9181c.out")"
 rm -f "$STUB/pass2.fail"
 
@@ -1247,7 +1256,7 @@ printf '# dropped from v1: 1 of 3 To Do (blocker 1)\nLOCAL\t'"$KP"'-9001\tMedium
 printf 'LOCAL\t'"$KP"'-9005\tLow\tv2\tlater\tfiles=e.sh\n' > "$STUB/pass2.rows"
 printf '# disposition '"$KP"'-9001 listed LOCAL\n# disposition '"$KP"'-9010 blocker '"$KP"'-1 (In Progress, live)\n' > "$STUB/dispositions"
 I="$(new_inbox declared)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/declared.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/declared.out" 2>/dev/null
 check "(declared) the wake counts only the version's own row" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=2/0/1/1 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/declared.out")"
 check "(declared) a later-version row is not offered" "0" "$(grep -c 'files=e.sh' "$WORK/declared.out")"
 check "(declared) no version backlog block is printed" "0" "$(grep -c '^# version backlog' "$WORK/declared.out")"
@@ -1256,7 +1265,7 @@ rm -f "$STUB/pass2.rows" "$STUB/dispositions"
 
 printf 'RESUME\t'"$KP"'-9020\tMedium\tv1\tresume\tfiles=r.sh\tstatus=In Progress\tlast=-\n' > "$STUB/pool.rows"
 I="$(new_inbox resume-short)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/resume-short.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/resume-short.out" 2>/dev/null
 check "(resume) a short pool of RESUME rows reads above zero" "WAKE underfilled capacity=UNDERFILLED:7 pool=? dispatchable=1 keys=${KP}-9020" "$(head -n1 "$WORK/resume-short.out")"
 : > "$STUB/pool.rows"; : > "$WORK/resume-full.md"
 printf '# chief\n\n## Live state\n' > "$WORK/resume-full.md"
@@ -1267,7 +1276,7 @@ for n in 31 32 33 34 35 36 37; do
 done
 printf '\n## Results\n' >> "$WORK/resume-full.md"
 I="$(new_inbox resume-full)"
-timeout 8 bash "$WAIT" "$I" --doc "$WORK/resume-full.md" --workers N1.md > "$WORK/resume-full.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 8 bash "$WAIT" "$I" --doc "$WORK/resume-full.md" --workers N1.md > "$WORK/resume-full.out" 2>/dev/null
 check "(resume) a full pool of dispositioned RESUME rows reads above zero" "WAKE underfilled capacity=UNDERFILLED:7 pool=7/0/7/0 dispatchable=7 keys=${KP}-9031,${KP}-9032,${KP}-9033,${KP}-9034,${KP}-9035,${KP}-9036,${KP}-9037" "$(head -n1 "$WORK/resume-full.out")"
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 
@@ -1276,7 +1285,7 @@ printf '#!/bin/sh\nexit 1\n' > "$STUB/nopy/python3"
 chmod +x "$STUB/nopy/python3"
 printf 'LOCAL\t'"$KP"'-9040\tMedium\tv1\tfirst\tfiles=u.sh\n' > "$STUB/pool.rows"
 I="$(new_inbox unread-summary)"
-PATH="$STUB/nopy:$PATH" timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/unread-summary.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+PATH="$STUB/nopy:$PATH" looks 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/unread-summary.out" 2>/dev/null
 check "(unread) a pool the tick cannot read says backlog=unread and never prints dispatchable=0" "WAKE underfilled capacity=UNDERFILLED:7 backlog=unread" "$(head -n1 "$WORK/unread-summary.out")"
 rm -f "$STUB/pool.rows"
 
@@ -1346,7 +1355,7 @@ s2w_seq() {
         sf="$(s2w_produce "$doc" "$fail" "$repo")"
         s2w_line[i]="$(bash "$HERE/tick.sh" --pool-dispositions --doc "$doc" < "$S2/rows" 2>/dev/null | grep "^# pool-unresolved stale $key ")"
         s2w_det[i]="$(grep "^STALE-DISPOSITION $key " "$sf" 2>/dev/null)"
-        timeout 6 bash "$WAIT" "$inbox" --doc "$doc" --workers N1.md > "$S2/$name-$i.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+        looks 6 bash "$WAIT" "$inbox" --doc "$doc" --workers N1.md > "$S2/$name-$i.out" 2>/dev/null
         s2w_rcs="${s2w_rcs}${s2w_rcs:+:}$?"
         s2w_wakes=$((s2w_wakes + $(grep -c '^WAKE pool-unresolved' "$S2/$name-$i.out")))
         [ "$i" -eq 1 ] || s2w_other=$((s2w_other + $(grep -c '^WAKE ' "$S2/$name-$i.out")))
@@ -1357,7 +1366,7 @@ s2w_doc "$S2/ho/r9.md"
 export TICK_STATE_DIR="$S2/st-r9"; rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR"
 s2w_produce "$S2/ho/r9.md" "" > /dev/null
 I="$(new_inbox s2-r9)"
-timeout 6 bash "$WAIT" "$I" --doc "$S2/ho/r9.md" --workers N1.md > "$S2/r9.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+looks 6 bash "$WAIT" "$I" --doc "$S2/ho/r9.md" --workers N1.md > "$S2/r9.out" 2>/dev/null
 p141='^# pool-unresolved stale '"$KP"'-141 '
 check "(R9) the waiter's pool pass lists a stale key as pool-unresolved" 1 "$(grep -c "$p141" "$S2/r9.out")"
 check "(R9) the wake is pool-unresolved" 1 "$(grep -c '^WAKE pool-unresolved ' "$S2/r9.out")"
@@ -1374,7 +1383,7 @@ s2w_doc "$S2/ho/r9c-chief.md"
 export TICK_STATE_DIR="$S2/st-r9c"; rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR"
 s2w_produce "$S2/ho/r9c-chief.md" "" > /dev/null
 I="$(new_inbox s2-r9c)"
-HANDOVER_DIR="$S2/ho" timeout 6 bash "$WAIT" "$I" --doc r9c-chief.md --workers N1.md > "$S2/r9c.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+HANDOVER_DIR="$S2/ho" looks 6 bash "$WAIT" "$I" --doc r9c-chief.md --workers N1.md > "$S2/r9c.out" 2>/dev/null
 check "(R9c) a relative --doc under HANDOVER_DIR finds the same file" 1 "$(grep -c "$p141" "$S2/r9c.out")"
 
 git init -q -b main "$S2/repo" && git -C "$S2/repo" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m c0
@@ -1408,10 +1417,10 @@ t11_wait() {
     I="$(new_inbox "t11-$1")"; : > "$I.announced"; : > "$T11/$1.log"
     d="$WORK/t11-$1/worker-N1-x.md"; printf '# worker on branch docs/x\n\n## Results\n- 11:00 READY 77 %s GREEN\n' "$T11_SHA" > "$d"
     m="$WORK/t11-$1/fleet.json"; printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d" > "$m"
-    env -u GH_READ_OFF -u himmel_github_token_vm2 -u GH_TOKEN PATH="$T11/bin:$PATH" GH_READ_ENV_ROOT="$2" T11_LOG="$T11/$1.log" \
+    looks 8 env -u GH_READ_OFF -u himmel_github_token_vm2 -u GH_TOKEN PATH="$T11/bin:$PATH" GH_READ_ENV_ROOT="$2" T11_LOG="$T11/$1.log" \
         HIMMEL_QUOTA_DIR="$T11/quota" HIMMEL_REPO="$T11/repo" HIMMEL_FLAG_AUTO_GO=off CHIEF_WAIT_TICK="$T11/tick.sh" \
         CHIEF_WAIT_READY_CHECK="$T11/ready-check.sh" CHIEF_WAIT_DISPOSITION="$T11/disposition.sh" \
-        timeout 8 bash "$WAIT" "$I" --workers-from "$m" > "$T11/$1.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+        bash "$WAIT" "$I" --workers-from "$m" > "$T11/$1.out" 2>/dev/null
     t11_out="$(grep '^WAKE ready ' "$T11/$1.out")"
 }
 t11_wait read "$T11/root"
@@ -1445,7 +1454,7 @@ check '(10944 W1) at full capacity a held key wakes' '0:WAKE held-priority n=1 '
 check '(10944 W1) the wake names the merged-no-remainder fix' 1 "$(grep -c "^fix merged-no-remainder: a Remaining: or deferred line in the merged PR's body, or close$" "$WORK/hh-w1.first")"
 check '(11834 P2) and no wake text names a no-scope fix' 0 "$(grep -c 'fix no-scope' "$WORK/hh-w1.first")"
 check '(10944 W1) and writes neither the housekeeping buffer nor the digest' 'absent:absent' "$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
-arm_quiet "$I" "$WORK/hh-w2.out" 8
+arm_quiet "$I" "$WORK/hh-w2.out"
 check '(10944 W2) the same set inside the window does not wake' '124:0:absent:absent' "$rc:$(hh_wakes "$WORK/hh-w2.out"):$(hh_quiet "$I.wait.housekeeping"):$(hh_quiet "$I.wait.digest")"
 CHIEF_WAIT_HELDHI_REWAKE_MIN=0 arm "$I" "$WORK/hh-w3.out" 20
 check '(10944 W3) past the rewake window the same set wakes again' '0:1' "$rc:$(hh_wakes "$WORK/hh-w3.out")"
@@ -1458,7 +1467,7 @@ touch -d '5 minutes ago' "$I.wait.heldhi"
 hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 for hh_set in $KP-2,$KP-1 $KP-1; do
     hh_line FULL "held-hi=$hh_set" "$hh_s1"
-    arm_quiet "$I" "$WORK/hh-w8.out" 8
+    arm_quiet "$I" "$WORK/hh-w8.out"
     check "(10944 W8) $hh_set inside the window does not wake" '124:0' "$rc:$(hh_wakes "$WORK/hh-w8.out")"
 done
 check '(10944 W8) the marker holds the shrunk set and keeps its clock' "$KP-1:$hh_mtime" "$(cat "$I.wait.heldhi" 2>/dev/null):$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
@@ -1466,10 +1475,10 @@ hh_first w5
 touch -d '5 minutes ago' "$I.wait.heldhi"
 hh_mtime="$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 hh_line FULL 'held-hi=?'
-arm_quiet "$I" "$WORK/hh-w5.out" 8
+arm_quiet "$I" "$WORK/hh-w5.out"
 check '(10944 W5) an unknown set neither wakes nor touches the marker' "124:0:$KP-1:$hh_mtime" "$rc:$(hh_wakes "$WORK/hh-w5.out"):$(cat "$I.wait.heldhi" 2>/dev/null):$(stat -c %Y "$I.wait.heldhi" 2>/dev/null)"  # gnu-ok: Linux-only kit
 hh_line FULL
-arm_quiet "$I" "$WORK/hh-w6.out" 8
+arm_quiet "$I" "$WORK/hh-w6.out"
 check '(10944 W6) an absent field removes the marker without a wake' '124:0:absent' "$rc:$(hh_wakes "$WORK/hh-w6.out"):$(hh_quiet "$I.wait.heldhi")"
 I="$(new_inbox hh-w7)"
 hh_line UNDERFILLED:3 'held-hi='"$KP"'-1' "$hh_s1"
@@ -1481,12 +1490,12 @@ arm "$I" "$WORK/hh-w10.out" 20
 check '(10944) a long set names ten keys and counts the rest' 'WAKE held-priority n=12 '"$KP"'-1,'"$KP"'-2,'"$KP"'-3,'"$KP"'-4,'"$KP"'-5,'"$KP"'-6,'"$KP"'-7,'"$KP"'-8,'"$KP"'-9,'"$KP"'-10 +2 more' "$(grep '^WAKE ' "$WORK/hh-w10.out" | head -n 1)"
 I="$(new_inbox hh-c5)"
 hh_line FULL 'close-cand='"$KP"'-102'
-arm_quiet "$I" "$WORK/hh-c5.out" 8
+arm_quiet "$I" "$WORK/hh-c5.out"
 check '(10944 C5) a close candidate queues one housekeeping line and no wake' '124:0:1' "$rc:$(grep -c '^WAKE ' "$WORK/hh-c5.out"):$(grep -c "^close-candidate $KP-102\$" "$I.wait.housekeeping" 2>/dev/null)"
-arm_quiet "$I" "$WORK/hh-c5b.out" 8
+arm_quiet "$I" "$WORK/hh-c5b.out"
 check '(10944 C5) the same value is queued once' 1 "$(grep -c '^close-candidate ' "$I.wait.housekeeping" 2>/dev/null)"
 hh_line FULL 'close-cand='"$KP"'-102,'"$KP"'-103'
-arm_quiet "$I" "$WORK/hh-c5c.out" 8
+arm_quiet "$I" "$WORK/hh-c5c.out"
 check '(10944 C5) a changed value is queued again, still without a wake' '124:2' "$rc:$(grep -c '^close-candidate ' "$I.wait.housekeeping" 2>/dev/null)"
 
 du="$WORK/du"; DUM="$du/mirror/HIMMEL"; mkdir -p "$du/rel/v1.1.3" "$du/state" "$du/quota" "$DUM"
@@ -1506,14 +1515,15 @@ EOF
 chmod +x "$du/gh"; printf 'ok\n' > "$du/gh.mode"; printf 'OPEN\n' > "$du/gh.state"
 sed 's/capacity=UNDERFILLED:7/capacity=ok/' "$STUB/tick.line" > "$STUB/du.line"
 printf '#!/usr/bin/env bash\ncat "%s/du.line"\n' "$STUB" > "$STUB/du-tick.sh"
-du_env() { env TICK_NOW="$du_now" TICK_STATE_DIR="$du/state" HIMMEL_RELEASE_STATE_DIR="$du/rel" NEXT_DISPATCH_MIRROR="$DUM" \
-    TICK_GH_CMD="$du/gh" HIMMEL_QUOTA_DIR="$du/quota" JIRA_PROJECT_KEY="$KP" DU_GH="$du" "$@"; }
+du_vars=(TICK_NOW="$du_now" TICK_STATE_DIR="$du/state" HIMMEL_RELEASE_STATE_DIR="$du/rel" NEXT_DISPATCH_MIRROR="$DUM"
+    TICK_GH_CMD="$du/gh" HIMMEL_QUOTA_DIR="$du/quota" JIRA_PROJECT_KEY="$KP" DU_GH="$du")
+du_env() { env "${du_vars[@]}" "$@"; }
 du_holds() {
     jq -n --arg t "$du_now" '{ts: $t, status: "OK", asks_operator_keys: [], words_records: []}' > "$du/state/release-state-$du_stem.json"
     du_env bash "$HERE/tick.sh" --pool-holds --doc "$du_doc" --open-prs "$du/open.tsv" --workers-from "$du/manifest.json" > /dev/null 2>&1
 }
 du_arm() {
-    du_env CHIEF_WAIT_TICK="$STUB/du-tick.sh" HOUSEKEEPING_DIGEST_SECS=30 timeout "$2" bash "$WAIT" "$du_inbox" --doc "$du_doc" --workers N1.md > "$1" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+    looks "$2" env "${du_vars[@]}" CHIEF_WAIT_TICK="$STUB/du-tick.sh" HOUSEKEEPING_DIGEST_SECS=900 bash "$WAIT" "$du_inbox" --doc "$du_doc" --workers N1.md > "$1" 2>/dev/null; rc=$?
 }
 du_wakes() { printf '%s:%s' "$rc" "$(grep -c '^WAKE ' "$1")"; }
 
@@ -1583,7 +1593,7 @@ printf '# chief\n\n## Live state\n\n- priority: \nfill-order: %s r1\n' "$FW/reco
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=UNDERFILLED:7 gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
 rm -f "$STUB/pool.rows" "$STUB/pool.paused" "$STUB/dispositions"
 I="$(new_inbox fw12097)"
-NEXT_DISPATCH_MIRROR="$FW/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" timeout 20 bash "$WAIT" "$I" --doc "$FW/chief.md" --workers-from "$WORK/fleet.json" > "$FW/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+NEXT_DISPATCH_MIRROR="$FW/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" looks 20 bash "$WAIT" "$I" --doc "$FW/chief.md" --workers-from "$WORK/fleet.json" > "$FW/wake.out" 2>/dev/null; rc=$?
 check "12097 fill-order-header: the waiter wakes (rc 0)" "0" "$rc"
 check "12097 fill-order-header: the wake text carries the record's header once" "1" "$(grep -c "^# fill-order r1 $FW/record.jsonl overlay=none\$" "$FW/wake.out")"
 fw_k1=${KP}-9301; fw_k2=${KP}-9302
@@ -1592,11 +1602,11 @@ check "12097 fill-order-header: a parked unowned In Progress key adds no unresol
 check "12097 fill-order-header: the parked To Do key carries the held-by-fill-order disposition" "1" "$(grep -c "^# disposition ${KP}-9301 held by fill-order r1: bucket held (waits on operator)\$" "$FW/wake.out")"
 printf '%s\n' '# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged' > "$STUB/pool.paused"
 I="$(new_inbox fw12097-pause)"
-CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=0 timeout 4 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/pause.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=0 looks 4 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/pause.out" 2>/dev/null; rc=$?
 check "12097 fill-order-header control: a # quota-pause on line 1 still pauses the pool (rc 124, no wake)" "124:pool=paused" "$rc:$(cat "$I.wait.poolpaused" 2>/dev/null)"
 st_paused 9301 9303
 I="$(new_inbox fw12097-stale)"
-CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 timeout 15 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/stale.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 looks 15 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/stale.out" 2>/dev/null; rc=$?
 check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=${KP}-9301,${KP}-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
 rm -f "$STUB/pool.paused"
 
@@ -1605,7 +1615,7 @@ if _part a; then
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf '# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 idle_doc() { printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$1"; }
-idle_arm() { timeout "$3" bash "$WAIT" "$1" --doc "$2" --workers N1.md > "$4" 2>/dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
+idle_arm() { looks "$3" bash "$WAIT" "$1" --doc "$2" --workers N1.md > "$4" 2>/dev/null; rc=$?; }
 export CHIEF_WAIT_DISPATCH_LOG="$WORK/idle-dispatch.jsonl"
 : > "$CHIEF_WAIT_DISPATCH_LOG"
 export CHIEF_WAIT_IDLE_SLOT_MIN=0
