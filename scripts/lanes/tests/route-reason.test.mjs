@@ -116,7 +116,7 @@ test('8 and 10b KEEP wins before reading a reason, with and without a keep line'
     verify([...cross, ...flags, '--class', 'salus', reason], 'deviation');
     verify([...up, ...flags], 'no-reason');
     writeFileSync(env.CODEX_USAGE_CACHE, JSON.stringify({ capturedAt: new Date().toISOString(),
-      limits: [{ usedPercent: 99, windowDurationMins: 10080, resetsAt: new Date(Date.now() + 3600000).toISOString() }] }));
+      limits: [{ usedPercent: 100, windowDurationMins: 10080, resetsAt: new Date(Date.now() + 3600000).toISOString() }] }));
     try { verify([...cross, ...flags, '--class', 'himmel-code', reason], 'bank-spent'); }
     finally { writeFileSync(env.CODEX_USAGE_CACHE, '{}'); }
   }
