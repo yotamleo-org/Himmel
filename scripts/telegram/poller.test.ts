@@ -7,7 +7,7 @@ import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDi
 import type { BridgeSpawn, PermissionMode } from "./run";
 import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
-import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
+import { GROUP_ANONYMOUS_BOT_ID, cwdForChat, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
 import type { TriageVerdict } from "./triage";
 import { makeConfigRestoreGate } from "./config-restore-route";
@@ -2769,6 +2769,28 @@ test("a REFUSED cwd route never lands in the vault, never bypasses, never files"
   expect(seen.mode).toBeUndefined();
   expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8803" });
   expect(seen.prompt).not.toContain("into the Obsidian vault");
+});
+
+test("real gate functions: a group cwd that is not an absolute path runs in the checkout and files nothing; no cwd key uses the default vault", async () => {
+  const spawnFor = async (group: object) => {
+    const r = root(); await seedChat(r, "group_-8804", -8804);
+    const { seen, runImpl } = spawnSpy();
+    const access = { defaultVault: "/luna", groups: { "-8804": group } } as any;
+    await makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, (id) => vaultForChat(access, id), undefined, (id) => cwdForChat(access, id), undefined, access)("group_-8804");
+    return seen;
+  };
+  for (const cwd of ["C:/work", "work", "", 7, null]) {
+    const seen = await spawnFor({ cwd });
+    expect(seen.cwd).toBe("/repo");
+    expect(seen.mode).toBeUndefined();
+    expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8804" });
+    expect(seen.prompt).not.toContain("into the Obsidian vault");
+  }
+  const control = await spawnFor({});
+  expect(control.cwd).toBe("/luna");
+  expect(control.mode).toBe("dontAsk");
+  expect(control.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8804" });
+  expect(control.prompt).toContain("into the Obsidian vault");
 });
 
 test("handleInbound: a NON-operator cannot use the model tag (it stays ordinary text)", async () => {

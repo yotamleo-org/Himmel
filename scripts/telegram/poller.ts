@@ -1290,8 +1290,10 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     if (isTicket && !(await pendingHasOperatorLine(sd, 0))) return;
     const vault = (vaultFor && parked ? vaultFor(parked.chat_id) : null) || null;
     const configuredCwd = (cwdFor && parked ? cwdFor(parked.chat_id) : null) || null;
-    const routeRefused = !!configuredCwd && !hasReadOnlyFloor(configuredCwd);
-    if (routeRefused) logRedacted(`[poller] cwd route REFUSED for ${session}: '${configuredCwd}' has no verifiable read-only floor (a .claude/settings.json registering a PreToolUse hook whose script exists) — the route is dropped and the session runs in the himmel checkout with no bypass (check the access.json cwd path)`);
+    const groupPolicy = access?.groups?.[String(parked?.chat_id)];
+    const cwdRejected = !!cwdFor && !configuredCwd && Object.prototype.hasOwnProperty.call(groupPolicy ?? {}, "cwd");
+    const routeRefused = cwdRejected || (!!configuredCwd && !hasReadOnlyFloor(configuredCwd));
+    if (routeRefused) logRedacted(`[poller] cwd route REFUSED for ${session}: ${cwdRejected ? `${JSON.stringify(groupPolicy?.cwd)} is not an absolute path` : `'${configuredCwd}' has no verifiable read-only floor (a .claude/settings.json registering a PreToolUse hook whose script exists)`} — the route is dropped and the session runs in the himmel checkout with no bypass (check the access.json cwd path)`);
     const routedCwd = routeRefused ? null : configuredCwd;
     let sessionCwd: string, permissionMode: PermissionMode | undefined,
         extraEnv: Record<string, string> | undefined, filingVault: string | null;
