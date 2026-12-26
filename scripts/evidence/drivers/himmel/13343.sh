@@ -2,7 +2,7 @@
 # evidence: A shell-suite run with one job that is stopped with TERM leaves neither the running suite nor its children alive, including a child in a process group of its own.
 # verify: fix
 # mutate: scripts/ci/run-shell-tests.sh::got[pid[i]] = 1; want[pid[i]] = 1
-# not-shown: INT, HUP, several jobs, the lock and the slot; a child in its own process group under several jobs; Git Bash on Windows, whose ps has no -o (https://cygwin.com/cygwin-ug-net/ps.html)
+# not-shown: INT, HUP, several jobs, the lock and the slot; a child in its own process group under several jobs
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
