@@ -1,58 +1,6 @@
 #!/usr/bin/env bash
-# guard-t3-thread-tools.sh — PreToolUse hook on the T3 Code MCP tools (mcp__t3-code__* from
-# Claude and Antigravity, mcp__t3_code__* and mcp__t3_code_direct__* from Codex): refuses
-# a T3 Code tool call that names a bypass provider instance, or one off the
-# optional narrowing list, or that sets a -chief or -console thread title.
-#
-# Pull-request tools (rule t3-pr-route): pull_request_create, pull_request_review and
-# pull_request_merge are refused on all three prefixes, whatever tool_input holds, before
-# the input walk. himmel's review, GO and trust-path gates sit on the shell route, which a
-# T3 tool call skips, so the refusal names that route. The refusal row's title is the
-# tool name, never the PR title.
-#
-# Bypass instance: an entry in T3's settings file
-# (${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json, .providerInstances) whose
-# env / environment (on the instance or its config) names a *_OK or *BYPASS*
-# variable (any case) or a flag in scripts/himmelctl/lib/bypass-flags.json, is
-# malformed (entry, config, environment entry name or launchArgs), or whose launchArgs carry
-# --dangerously-skip-permissions or bypassPermissions. A maintainer-profile instance
-# (claudeAgent_maintainer-hooks or claudeAgent_maintainer-billed, each with an optional
-# _relay suffix) is a bypass instance by id. Any other instance id is
-# allowed, from any provider to any provider.
-#
-# Own settings: a Claude instance (driver claudeAgent, or no driver and an id of
-# claudeAgent or claudeAgent_*) is refused unless each of its launchArgs and
-# config.launchArgs is empty or exactly "--settings <D>/<h>/<n>.json", optionally
-# followed by " --mcp-config <D>/mcp-<h2>/<n2>.mcp.json --strict-mcp-config", the
-# line scripts/t3/provider-instances.sh writes. <D> is
-# ${HIMMEL_PROFILE_SETTINGS_DIR:-$HOME/.himmel/launch-profiles}, matched as a string
-# prefix and usable only when canonical (absolute, [A-Za-z0-9._/-], no //, no
-# trailing /, no . or .. segment). For a named id each file must be a readable
-# regular file whose sha256 starts with its <h>/<h2>. Rule own-settings-instance;
-# a non-canonical <D> or no sha256 tool is own-settings-unverifiable. A <n> of
-# maintainer-hooks or maintainer-billed (any case) is a maintainer instance.
-# A refusal line prints a value only when it is a path, never inline JSON, a
-# file's content or a flag's value.
-#
-# Narrowing: .t3.instance_narrow in $HOME/.himmel/config.json, an array of
-# strings; an absent file or key narrows nothing. .t3.instance_allowlist is not read.
-#
-# Harness registry (scripts/harnesses): an incomplete or missing descriptor does
-# not refuse a launch; only an unreadable registry does.
-#
-# Security fence, fail-closed: missing jq, a payload that does not parse, an
-# unreadable or malformed T3 settings file, bypass registry or harness registry,
-# and a malformed or symlinked narrowing config are refused.
-#
-# Refusal row: each refusal appends one JSONL row (ts, host, guard, rule, instance,
-# thread title; never a settings value) to ${HIMMEL_GUARD_REFUSALS_LOG:-
-# ~/.himmel/state/guard-refusals.jsonl}. The write is fail-open and runs after the
-# refusal is decided, so the exit code and stderr are unchanged.
-#
-# Bypass: T3_THREAD_TOOLS_OK=1 in the launching shell; the allow is printed to
-# stderr.
-#
-# Hook I/O: JSON on stdin; exit 0 allow, exit 2 refuse (stderr shown).
+# guard-t3-thread-tools.sh: PreToolUse check on the T3 Code tools; JSON on stdin, exit 0 allows, exit 2 refuses with the reason on stderr.
+# The rules stand in docs/internals/enforcement.md, section guard-t3-thread-tools.sh.
 set -uo pipefail
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
@@ -80,6 +28,52 @@ record_refusal() {
             --arg rule "$1" --arg instance "$(cap "$2")" --arg title "$(cap "$title")" \
             '{v:1, ts:$ts, host:$host, source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >>"$REFUSALS"
     ) >/dev/null 2>&1 || true
+}
+
+record_old_send() {
+    (
+        umask 077
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
+        { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0
+        cap() { printf '%s' "$(redact "$1")" | tr '\n\r' '  ' | cut -c1-200; }
+        mkdir -p "$(dirname "$REFUSALS")" || exit 0
+        [ ! -e "$REFUSALS" ] || [ -f "$REFUSALS" ] || exit 0
+        host=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown) # swallow-ok: the host is a label, unknown stands in
+        jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$host" \
+            --arg rule "$1" --arg answer "$2" --arg title "$(cap "$3")" --arg reason "$(cap "$4")" \
+            '{v:1, ts:$ts, host:$host, source:"guard-t3-thread-tools", kind:"old-thread", guard:"guard-t3-thread-tools", rule:$rule, answer:$answer, title:$title, reason:$reason}' >>"$REFUSALS"
+    ) >/dev/null 2>&1 || true
+}
+
+old_send=""
+judge_old_send() {
+    local rule title reason say
+    case "$old_send" in '{"rule": "'*) ;; *) return 0 ;; esac
+    rule="${old_send#*: \"}"
+    rule="old-thread-${rule%%\"*}"
+    title=$(jq -r '.title' <<<"$old_send" 2>/dev/null) || title="" # swallow-ok: a title that cannot be read is an empty field
+    reason=$(jq -r '.reason // ""' <<<"$old_send" 2>/dev/null) || reason="" # swallow-ok: no readable reason counts as none
+    if [ -n "$reason" ]; then
+        record_old_send "$rule" passed "$title" "$reason"
+        return 0
+    fi
+    if [ "${T3_THREAD_TOOLS_OK:-0}" = "1" ]; then
+        echo "guard-t3-thread-tools: override: allowed $tool (rule $rule) (T3_THREAD_TOOLS_OK=1)" >&2
+        return 0
+    fi
+    say=$(jq -er '
+        def span: if . < 120 then "\(.) minutes" elif . < 2880 then "\(. / 60 | floor) hours" else "\(. / 1440 | floor) days" end;
+        (.title[0:120] | tojson) as $t
+        | (if .to then "Write to \(.to.title[0:120] | tojson), \(.to.id). " else "" end) as $to
+        | "Not sent: "
+          + if .rule == "queue-full" then "\($t) has \(.waiting) waiting messages already. Send it with mode \"steer\", then it is read in the turn that runs now. "
+            elif .rule == "archived" then "\($t) is archived. " + (if .now == null then "Who holds the role can\u0027t be told. " else $to end)
+            elif .rule == "epoch" then "\($t) belongs to epoch \(.epoch), and it is epoch \(.now) now. " + $to
+            else "\($t) has been silent for \(.silent_minutes | span) and holds no role. " + $to end
+          + "If you mean this thread, add a line \"REASON: <why>\" to the message."' <<<"$old_send" 2>/dev/null) || return 0
+    record_old_send "$rule" refused "$title" ""
+    printf 'BLOCKED: guard-t3-thread-tools refused %s (rule %s).\n%s\n' "$tool" "$rule" "$say" >&2
+    exit 2
 }
 
 refuse() {
@@ -401,10 +395,18 @@ if [ "$needs_lib" = 1 ]; then
     if [ -n "$thread_ids" ]; then
         while IFS=$'\t' read -r tkind tval; do
             [ -n "$tkind" ] || continue
-            verdict=uncertain tinst=""
+            verdict=uncertain tinst="" found=""
             if [ "$tkind" = s ]; then
                 tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
-                if t3m_id_wellformed "$tid" && tinst=$(t3m_thread_instance "$tid"); then
+                case "$t3_tool" in
+                    t3_thread_send | t3_thread_send_attachments)
+                        if found=$(t3m_send_lookup "$tid" <<<"$input"); then
+                            tinst="${found%%$'\n'*}"
+                            case "$found" in *$'\n'*) old_send="${found#*$'\n'}" ;; esac
+                        fi ;;
+                    *) tinst=$(t3m_thread_instance "$tid") || tinst="" ;;
+                esac
+                if [ -n "$tinst" ]; then
                     t3m_instance_is_maintainer "$tinst"; vr=$?
                     case "$vr" in 0) verdict=maintainer ;; 1) verdict=pass ;; esac
                 fi
@@ -447,7 +449,7 @@ if [ "$needs_lib" = 1 ]; then
     fi
 fi
 
-[ -n "$findings" ] || exit 0
+[ -n "$findings" ] || { judge_old_send; exit 0; }
 
 narrow="" narrow_err="" bypass='{}' settings_err="" drivers='{}' harnesses='[]' harness_err=""
 case "$findings" in
@@ -658,4 +660,5 @@ if [ -n "$bad_titles" ]; then
 ${bad_titles}A T3 thread is named as a chief (a -chief or -console suffix) only by the operator in the T3 UI,
 because the chief guards trust that name as the session's identity. Pick a title without that suffix." chief-title "" "$bad_title_vals"
 fi
+judge_old_send
 exit 0
