@@ -473,6 +473,7 @@ ensure_deps() {
 
 run_suite() {
     local path="$1" cmd d
+    unset GIT_NO_REPLACE_OBJECTS
     case "$path" in
         ./*) path="${path#./}" ;;
     esac

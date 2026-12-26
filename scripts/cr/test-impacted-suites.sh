@@ -4304,6 +4304,8 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+mkf scripts/test-replace-env.sh '[ -z "${GIT_NO_REPLACE_OBJECTS+set}" ]'
+if ( cd "$FX" && bash "$IS" --run scripts/test-replace-env.sh >/dev/null 2>&1 ); then pass "14067 a suite that --run starts reads replacement objects as git does by default"; else fail "14067 --run handed GIT_NO_REPLACE_OBJECTS to the suite it started"; fi
 fi
 
 if _part b; then
