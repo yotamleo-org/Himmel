@@ -39,12 +39,12 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
     mkdirSync(store);
     writeFileSync(join(store, "records.jsonl"), "");
     const now = Math.floor(Date.now() / 1000), day = 86400;
-    const left: Record<string, string> = { A: "0", C: "80.00" };
+    const left: Record<string, string> = { A: "0", B: "20.00" };
     const identity = (a: string) => ({ organization_id: `org-${a}`, cycle_id: "c" });
     writeFileSync(config, JSON.stringify({ version: 1, ledger_path: join(dir, "ledger.json"), accounts: Object.fromEntries(
-      Object.keys(left).map((a) => [a, { ...identity(a), cap_usd: "200.00", reset_at: "2099-01-01T00:00:00Z" }])) }));
+      Object.keys(left).map((a) => [a, { ...identity(a), cap_usd: "50.00", reset_at: "2099-01-01T00:00:00Z" }])) }));
     writeFileSync(snapshot, JSON.stringify({ version: 1, accounts: Object.fromEntries(Object.keys(left).map((a) => [a, { ...identity(a),
-      grant_usd: "200.00", remaining_usd: left[a], starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now }])) }));
+      grant_usd: "50.00", remaining_usd: left[a], starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now }])) }));
     [store, config, snapshot, join(dir, "no-t3")].forEach((value, i) => { process.env[CREDIT_KEYS[i]] = value; });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -52,7 +52,7 @@ test("the credit table on a phone splits no word and keeps the mark in view", as
     await page.goto(h.url);
     await openPage(page, "cost");
     const card = page.locator("[data-credit-card]");
-    await expect(card.locator('tr[data-credit="C"][data-state="alert"]')).toBeVisible();
+    await expect(card.locator('tr[data-credit="B"][data-state="alert"]')).toBeVisible();
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(process.env.E2E_SHOTS ?? dir, "credit-390.png") });
 
