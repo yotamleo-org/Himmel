@@ -78,7 +78,6 @@ make_fake_gh() {
   cat > "$f" <<'FAKE'
 #!/usr/bin/env bash
 set -uo pipefail
-unset TEST_HIMMEL_ROOT
 state="$(cd "$(dirname "$0")" && pwd)"
 world="$state/world.json"
 echo "$*" >> "$state/calls"

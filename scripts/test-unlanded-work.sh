@@ -797,7 +797,7 @@ echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--health --tsv -> rc2"; else fail "--health --tsv -> rc=$rc"; fi
 
-echo "== squash-merged rebased branch whose file later changed on main -> LANDED-ELSEWHERE by patch-id =="
+echo "== squash-merged rebased branch whose file later changed on main -> STALE by patch-id =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7649-rename-bundle"
 commit_dated "$t/repo" 50 rename.md "rename bundle content" "feat: rename bundle"
@@ -813,14 +813,15 @@ git -C "$t/repo" branch -q -D "feat/${kp}-7649-rename-bundle-r2"
 commit_dated "$t/repo" 10 rename.md $'rename bundle content\nupdated later on main' "chore: follow-up edit"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "feat/${kp}-7649-rename-bundle")"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id'; then
-    pass "rebased squash-merged branch -> LANDED-ELSEWHERE by patch-id"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$row" '^LANDED-ELSEWHERE' && grepq "$ev" -F 'patch-id'; then
+    pass "rebased squash-merged branch -> STALE with patch-id"
 else
     fail "rebased squash-merged branch -> $row"
 fi
 rm -rf "$t"
 
-echo "== rebased branch whose line edit survived an adjacent context edit on main -> LANDED-ELSEWHERE by patch-id =="
+echo "== rebased branch whose line edit survived an adjacent context edit on main -> STALE by patch-id =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 commit_dated "$t/repo" 60 ctx.md $'ctx1\nold\nctx2' "chore: seed ctx.md"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7650-adjacent-survives"
@@ -831,8 +832,9 @@ commit_dated "$t/repo" 35 ctx.md $'ctx1\nnew\nctx2' "chore: squash merge middle 
 commit_dated "$t/repo" 30 ctx.md $'ctx1-edited\nnew\nctx2' "chore: edit adjacent line only"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "feat/${kp}-7650-adjacent-survives")"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id matches commit'; then
-    pass "rebased branch whose landed line survived adjacent context edit -> LANDED-ELSEWHERE"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$row" '^LANDED-ELSEWHERE' && grepq "$ev" -F 'patch-id'; then
+    pass "rebased branch whose landed line survived adjacent context edit -> STALE with patch-id"
 else
     fail "adjacent context edit with surviving line -> $row"
 fi
@@ -923,62 +925,48 @@ if grepq "$r_ws" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_ws" '^LANDED-ELSEWHE
 if grepq "$r_mrg" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_mrg" '^LANDED-ELSEWHERE'; then pass "control: branch with unlanded merge-conflict resolution stays unlanded/stale"; else fail "merge resolution -> $r_mrg"; fi
 if grepq "$r_undo" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_undo" '^LANDED-ELSEWHERE'; then pass "control: hand-made undo without revert marker stays unlanded/stale"; else fail "hand-made undo -> $r_undo"; fi
 if grepq "$r_adj" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_adj" '^LANDED-ELSEWHERE'; then pass "control: manual undo with adjacent context edit stays unlanded/stale"; else fail "adjacent context undo -> $r_adj"; fi
-if grepq "$r_utf8" '^LANDED-ELSEWHERE' && grepq "$r_utf8" -F 'patch-id'; then pass "non-ASCII path café.md -> LANDED-ELSEWHERE by patch-id"; else fail "utf8 path -> $r_utf8"; fi
+ev_utf8="$(printf '%s' "$r_utf8" | cut -f6)"
+if grepq "$r_utf8" -E '^STALE'$'\t' && ! grepq "$r_utf8" '^LANDED-ELSEWHERE' && grepq "$ev_utf8" -F 'patch-id'; then pass "non-ASCII path café.md -> STALE with patch-id"; else fail "utf8 path -> $r_utf8"; fi
 rm -rf "$t"
 
-echo "== patch-id fail-closed controls: mode change reversed and git read failure during survival check =="
+echo "== two equal commits, one landed -> present and never LANDED-ELSEWHERE =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
-commit_dated "$t/repo" 60 mode.sh "echo old" "chore: seed mode.sh"
-commit_dated "$t/repo" 60 del.md $'keep1\nremove-me\nkeep2' "chore: seed del.md"
-
-git -C "$t/repo" checkout -q -b "feat/${kp}-7659-mode"
-printf 'echo new\n' > "$t/repo/mode.sh"
-chmod +x "$t/repo/mode.sh"
-git -C "$t/repo" add mode.sh
-git -C "$t/repo" commit -q -m "feat: update text and +x mode"
+base_dup=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+c1_dup=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+c2_dup=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nK\nd\ne\nf'
+commit_dated "$t/repo" 60 dup.txt "$base_dup" "chore: seed dup.txt"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7661-two-equal"
+commit_dated "$t/repo" 50 dup.txt "$c1_dup" "feat: add K to first block"
+commit_dated "$t/repo" 45 dup.txt "$c2_dup" "feat: add K to second block"
 git -C "$t/repo" checkout -q main
-printf 'echo new\n' > "$t/repo/mode.sh"
-chmod +x "$t/repo/mode.sh"
-git -C "$t/repo" add mode.sh
-git -C "$t/repo" commit -q -m "chore: land text and +x mode"
-chmod -x "$t/repo/mode.sh"
-printf 'echo new\necho extra\n' > "$t/repo/mode.sh"
-git -C "$t/repo" add mode.sh
-git -C "$t/repo" commit -q -m "chore: drop +x mode and append line"
-
-git -C "$t/repo" checkout -q -b "feat/${kp}-7660-gitfail"
-commit_dated "$t/repo" 50 del.md $'keep1\nkeep2' "feat: remove middle line"
-git -C "$t/repo" checkout -q main
-commit_dated "$t/repo" 40 del.md $'keep1\nkeep2' "chore: land deletion"
-commit_dated "$t/repo" 30 del.md $'keep1-edited\nremove-me\nkeep2' "chore: re-add line and edit context"
-
+commit_dated "$t/repo" 30 dup.txt "$c1_dup" "chore: land first block"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-r_mode="$(tsv_row "$out" "feat/${kp}-7659-mode")"
-if grepq "$r_mode" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_mode" '^LANDED-ELSEWHERE'; then
-    pass "control: mode-change commit never marked LANDED-ELSEWHERE"
+row="$(tsv_row "$out" "feat/${kp}-7661-two-equal")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE'; then
+    pass "two equal commits, one landed -> present and not LANDED-ELSEWHERE"
 else
-    fail "mode-change commit -> $r_mode"
+    fail "two equal commits, one landed -> $row"
 fi
+rm -rf "$t"
 
-mkdir -p "$t/bin"
-real_git="$(command -v git)"
-cat > "$t/bin/git" <<EOF
-#!/bin/sh
-case " \$* " in
-  *" -U0 "*)
-    case " \$* " in
-      *" diff "*|*" log "*) exit 1 ;;
-    esac ;;
-esac
-exec "$real_git" "\$@"
-EOF
-chmod +x "$t/bin/git"
-out_gf="$(cd "$t/repo" && PATH="$t/bin:$PATH" bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-r_gf="$(tsv_row "$out_gf" "feat/${kp}-7660-gitfail")"
-if grepq "$r_gf" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_gf" '^LANDED-ELSEWHERE'; then
-    pass "control: git read failure during survival check fails closed (not LANDED-ELSEWHERE)"
+echo "== squash without a key -> STALE, AGED 0, patch-id in evidence =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 60 earlier.md "earlier ticket work" "fix: [${KP}-7662] earlier slice"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7662-squash-nokey"
+commit_dated "$t/repo" 50 squash.md "squash without key content" "feat: add squash file"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-7662-squash-nokey" >/dev/null
+ts_sq=$(( $(date +%s) - 30 * 3600 ))
+GIT_AUTHOR_DATE="@$ts_sq +0000" GIT_COMMITTER_DATE="@$ts_sq +0000" git -C "$t/repo" commit -q -m "chore: land change without key"
+commit_dated "$t/repo" 10 squash.md $'squash without key content\nlater edit on main' "chore: later edit"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7662-squash-nokey")"
+aged="$(printf '%s' "$row" | cut -f5)"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && [ "$aged" = "0" ] && grepq "$ev" -F 'patch-id'; then
+    pass "squash without a key -> STALE, AGED 0, patch-id in evidence"
 else
-    fail "git read failure -> $r_gf"
+    fail "squash without a key -> $row"
 fi
 rm -rf "$t"
 

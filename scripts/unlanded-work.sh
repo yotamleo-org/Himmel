@@ -30,9 +30,8 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
 
 Read-only and advisory: always exits 0 unless the command line itself is bad
 (exit 2) or --health found an alarm (exit 1). Never touches a worktree, never
-deletes a branch. When in doubt (e.g. a deleted common line re-added elsewhere
-or separate commits editing the same line), patch-id checks fail safe and
-classify the branch as not landed.
+deletes a branch. A patch-id match with a commit on the base is only named as
+a probable landing (class STALE); it never yields a drop command.
 EOF
 }
 
@@ -104,54 +103,11 @@ forward_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check - >/dev/null 2>&1
 }
 
-commit_still_live() {
-    local sha="$1" inv_pid="$2"
-    shift 2
-    local diff_file="$work_dir/csl.diff" del_file="$work_dir/csl.del" add_file="$work_dir/csl.add"
-    local rev_hit empty_diff added_n=0 deleted_n=0 blamed_n=0 f n
-    rev_hit="$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" || return 1
-    [ -n "$rev_hit" ] && return 1
-    if [ -n "$inv_pid" ]; then
-        git --literal-pathspecs log --no-merges -p "${sha}..${BASE}" -- "$@" > "$work_dir/csl.log" 2>/dev/null || return 1
-        git patch-id --verbatim < "$work_dir/csl.log" 2>/dev/null \
-            | awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}' && return 1
-    fi
-    git --literal-pathspecs show --format= -p -U0 "$sha" -- "$@" > "$diff_file" 2>/dev/null || return 1
-    grep -qE '^(old|new) mode ' "$diff_file" && return 1
-    added_n="$(awk '/^\+/ && !/^\+\+\+ / {c++} END {print c+0}' "$diff_file")"
-    deleted_n="$(awk '/^-/ && !/^--- / {c++} END {print c+0}' "$diff_file")"
-    if [ "$added_n" -eq 0 ] && [ "$deleted_n" -eq 0 ]; then
-        empty_diff="$(git --literal-pathspecs diff "${sha}..${BASE}" -- "$@" 2>/dev/null)" || return 1
-        [ -z "$empty_diff" ] || return 1
-        return 0
-    fi
-    if [ "$added_n" -gt 0 ]; then
-        for f in "$@"; do
-            git cat-file -e "${BASE}:${f}" 2>/dev/null || continue
-            git --literal-pathspecs blame --line-porcelain "$BASE" -- "$f" > "$work_dir/csl.blame" 2>/dev/null || return 1
-            n="$(grep -c "^${sha} " "$work_dir/csl.blame" || true)"
-            blamed_n=$((blamed_n + n))
-        done
-        [ "$blamed_n" -eq "$added_n" ] || return 1
-    fi
-    if [ "$deleted_n" -gt 0 ]; then
-        awk '/^-/ && !/^--- / {print substr($0, 2)}' "$diff_file" > "$del_file"
-        git --literal-pathspecs diff -U0 "${sha}..${BASE}" -- "$@" > "$work_dir/csl.d1" 2>/dev/null || return 1
-        git --literal-pathspecs log --no-merges -p -U0 "${sha}..${BASE}" -- "$@" > "$work_dir/csl.d2" 2>/dev/null || return 1
-        awk '/^\+/ && !/^\+\+\+ / {print substr($0, 2)}' "$work_dir/csl.d1" "$work_dir/csl.d2" > "$add_file"
-        if [ -s "$add_file" ] && awk 'NR==FNR {d[$0]=1; next} ($0 in d) {found=1; exit} END {exit !found}' "$del_file" "$add_file"; then
-            return 1
-        fi
-    fi
-    return 0
-}
-
 patch_id_landed() {
-    local branch="$1" mb f branch_pid inv_pid all_ok has_commit c cpid cinv match_sha
-    local -a files=() c_files=()
+    local branch="$1" mb f branch_pid match_sha=""
+    local -a files=()
     PATCH_ID_EVIDENCE=""
     mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || return 1
-    git diff --numstat "${mb}..${branch}" 2>/dev/null | grep -q $'^-\t-\t' && return 1
     while IFS= read -r -d '' f; do
         [ -n "$f" ] && files+=("$f")
     done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
@@ -162,39 +118,8 @@ patch_id_landed() {
     git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
 
     branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-    inv_pid="$(git diff "${branch}..${mb}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-    if [ -n "$branch_pid" ]; then
-        match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && commit_still_live "$match_sha" "$inv_pid" "${files[@]}"; then
-            PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE"
-            return 0
-        fi
-    fi
-
-    [ "$(git rev-list --merges --count "${mb}..${branch}" 2>/dev/null)" = "0" ] || return 1
-
-    all_ok=1; has_commit=0
-    while IFS= read -r c; do
-        [ -n "$c" ] || continue
-        git diff-tree --no-commit-id --numstat --root -r "$c" 2>/dev/null | grep -q $'^-\t-\t' && { all_ok=0; break; }
-        cpid="$(git diff-tree -p --root "$c" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-        [ -n "$cpid" ] || continue
-        has_commit=1
-        c_files=()
-        while IFS= read -r -d '' f; do
-            [ -n "$f" ] && c_files+=("$f")
-        done < <(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r --root -z "$c" 2>/dev/null)
-        cinv="$(git diff "${c}" "${c}^" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-        match_sha="$(awk -v p="$cpid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && [ "${#c_files[@]}" -gt 0 ] && commit_still_live "$match_sha" "$cinv" "${c_files[@]}"; then
-            continue
-        fi
-        all_ok=0; break
-    done < <(git rev-list --no-merges "${mb}..${branch}" 2>/dev/null)
-    if [ "$has_commit" -eq 1 ] && [ "$all_ok" -eq 1 ]; then
-        PATCH_ID_EVIDENCE="commit patch-ids match landed work on $BASE_BARE"
-        return 0
-    fi
+    [ -n "$branch_pid" ] && match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
+    if [ -n "$match_sha" ]; then PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE; probably landed there, compare before dropping"; return 0; fi
     return 1
 }
 
@@ -429,9 +354,6 @@ while IFS= read -r branch; do
                 evidence="partial: $key on main as $key_sha"
             fi
             [ "$age_hours" -gt "$AGE_THRESHOLD" ] && aged=1
-        elif patch_id_landed "$branch"; then
-            class="LANDED-ELSEWHERE"
-            evidence="$PATCH_ID_EVIDENCE"
         else
             if [ -n "$key_sha" ]; then
                 missing_files="$(comm -23 \
@@ -450,6 +372,7 @@ while IFS= read -r branch; do
                 class="STALE"
                 evidence="delta conflicts with main; no ${key:-ticket} commit on main"
             fi
+            if [ "$class" != "LANDED-ELSEWHERE" ] && patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
     fi
 
