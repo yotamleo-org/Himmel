@@ -355,6 +355,7 @@ s2rows() {
     export HANDOVER_DIR="$root"
     b="$root/u/b"; mkdir -p "$b"
     : > "$b/core-gate.jsonl"
+    HANDOVER_DIR="$root" bash "$HERE/worker-token.sh" mint "$b/$KP-9000-seed.md" seed >/dev/null 2>&1 || fail "$tag: the token record could not be seeded"
     m="$(mf "$b/$s2chief.fleet.json")"
     before="$(s2ls "$b")"
     o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/one.json" "$b" --manifest "$m")"; rc=$?
