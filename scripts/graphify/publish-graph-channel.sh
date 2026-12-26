@@ -62,7 +62,8 @@ printf '%s\n' "$BAC" > "$STAGE/built_at_commit" || refuse 5 "could not write bui
 python3 -c 'import json,sys
 raw = open(sys.argv[1], "rb").read()
 body = json.dumps(json.loads(raw), ensure_ascii=raw.isascii(), separators=(",", ":")).encode("utf-8")
-open(sys.argv[1], "wb").write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
+with open(sys.argv[1], "wb") as out:
+    out.write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
     || refuse 2 "graph.json could not be written without blanks"
 
 for f in $FILES built_at_commit; do
