@@ -60,7 +60,7 @@ mkdir "$tree" "$tree/b" "$tree/f" "$tree/n" "$tree/m" || refuse "scratch-unavail
 : > "$FIND"
 
 cat > "$HELP" <<'JS'
-import { readFileSync, readdirSync, writeFileSync, openSync, closeSync, fstatSync, ftruncateSync, constants } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, openSync, closeSync, fstatSync, statSync, ftruncateSync, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 const [cmd, ...a] = process.argv.slice(2);
@@ -168,6 +168,23 @@ if (cmd === 'list') {
         if (!b) continue;
         b.toString('utf8').split('\n').forEach((l, i) => { if (redact(l) !== l) emit('redact-residue', f, i + 1); });
     }
+} else if (cmd === 'gl') {
+    const [rep, rc, err, root, ...files] = a;
+    const listed = new Set(files);
+    let j = null;
+    try { j = JSON.parse(rd(rep).toString('utf8')); } catch { j = null; }
+    if (!Array.isArray(j) || (rc === '0') !== (j.length === 0)) process.exit(3);
+    const got = new Set();
+    for (const e of j) {
+        const r = e && e.RuleID, p = e && e.File;
+        const f = typeof p === 'string' && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : '';
+        if (typeof r !== 'string' || !/^\S+$/.test(r) || !listed.has(f)) process.exit(3);
+        got.add(`${f}\t${r}`);
+    }
+    const want = files.filter((f) => !f.endsWith('.png')).reduce((n, f) => n + statSync(f).size, 0);
+    const seen = /scanned ~([0-9]+) bytes/.exec(String(rd(err)));
+    if (seen && Number(seen[1]) === want) out.push('ok', ...[...got].sort());
+    else out.push('slow');
 } else if (cmd === 'meta') {
     let m = null;
     try { m = JSON.parse(rd(a[0]).toString('utf8')); } catch { m = null; }
@@ -378,24 +395,50 @@ run_scan --no-entropy ${sh_args[@]+"${sh_args[@]}"} -- ${NOISE[@]+"${NOISE[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 
-gl_n=0
-for l in ${FILES[@]+"${FILES[@]}"}; do
-    gl_n=$((gl_n + 1))
-    { bash "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$ROOT/.gitleaks.toml" "$tree/$l" > "$gate_tmp/gl.$gl_n.out" 2>/dev/null; printf '%s\n' "$?" > "$gate_tmp/gl.$gl_n.rc"; } &
-    [ $((gl_n % 8)) -ne 0 ] || wait
-done
-wait
-gl_n=0
-for l in ${FILES[@]+"${FILES[@]}"}; do
-    gl_n=$((gl_n + 1))
-    rc="$(cat "$gate_tmp/gl.$gl_n.rc" 2>/dev/null)"; g="$(cat "$gate_tmp/gl.$gl_n.out" 2>/dev/null)"
-    case "$rc" in
-        0) ;;
-        1) case "$g" in "GITLEAKS FINDING "?*) ;; *) refuse "scanner-error" ;; esac
-           for r in $(printf '%s\n' "${g#GITLEAKS FINDING }" | tr ',' ' '); do add_finding "gitleaks:$r" "${l#?/}"; done ;;
-        *) refuse "tool-missing gitleaks" ;;
+gl_per_file() {
+    local l r rc g gl_n=0
+    for l in ${FILES[@]+"${FILES[@]}"}; do
+        gl_n=$((gl_n + 1))
+        { bash "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$ROOT/.gitleaks.toml" "$tree/$l" > "$gate_tmp/gl.$gl_n.out" 2>/dev/null; printf '%s\n' "$?" > "$gate_tmp/gl.$gl_n.rc"; } &
+        [ $((gl_n % 8)) -ne 0 ] || wait
+    done
+    wait
+    gl_n=0
+    for l in ${FILES[@]+"${FILES[@]}"}; do
+        gl_n=$((gl_n + 1))
+        rc="$(cat "$gate_tmp/gl.$gl_n.rc" 2>/dev/null)"; g="$(cat "$gate_tmp/gl.$gl_n.out" 2>/dev/null)"
+        case "$rc" in
+            0) ;;
+            1) case "$g" in "GITLEAKS FINDING "?*) ;; *) refuse "scanner-error" ;; esac
+               for r in $(printf '%s\n' "${g#GITLEAKS FINDING }" | tr ',' ' '); do add_finding "gitleaks:$r" "${l#?/}"; done ;;
+            *) refuse "tool-missing gitleaks" ;;
+        esac
+    done
+}
+if [ "${#FILES[@]}" -gt 0 ]; then
+    gl_dir="$gate_tmp/scan"
+    mkdir "$gl_dir" || refuse "scratch-unavailable"
+    for l in "${FILES[@]}"; do
+        [ -d "$gl_dir/${l%/*}" ] || mkdir -p "$gl_dir/${l%/*}" || refuse "scratch-unavailable"
+        cat "$tree/$l" > "$gl_dir/$l" 2>/dev/null || refuse "scratch-unavailable"
+    done
+    [ "$(find "$gl_dir" -type f | wc -l)" -eq "${#FILES[@]}" ] || refuse "scratch-unavailable"
+    gitleaks detect --no-git --no-banner --redact -f json -r "$gate_tmp/gl.json" --config "$ROOT/.gitleaks.toml" --source "$gl_dir" >/dev/null 2>"$gate_tmp/gl.err"
+    gl_rc=$?
+    case "$gl_rc" in 0|1) ;; *) refuse "tool-missing gitleaks" ;; esac
+    gl_out="$(helper gl "$gate_tmp/gl.json" "$gl_rc" "$gate_tmp/gl.err" "$gl_dir" "${FILES[@]}")" || refuse "scanner-error"
+    case "$gl_out" in
+        slow) gl_per_file ;;
+        ok*)
+            printf '%s\n' "$gl_out" > "$gate_tmp/gl.found" || refuse "scratch-unavailable"
+            for l in "${FILES[@]}"; do
+                while IFS="$(printf '\t')" read -r f r; do
+                    [ "$f" != "$l" ] || add_finding "gitleaks:$r" "${l#?/}"
+                done < "$gate_tmp/gl.found" || refuse "scratch-unavailable"
+            done ;;
+        *) refuse "scanner-error" ;;
     esac
-done
+fi
 
 if [ "${#FILES[@]}" -gt 0 ]; then
     unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
