@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: when a test leaves a repository of its own in the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; all over stand-ins for the machine and its user.
+# evidence: when a test leaves a .git entry of its own below the top folder of the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; all over stand-ins for the machine and its user.
 # verify: fix
 # mutate: scripts/cr/pr-check-offbox-keeper.sh::left=$(sudo -n test ! -L "$co" && sudo -n find "$co"
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
@@ -44,8 +44,11 @@ run "$case_dir/suite.sh" left-behind
 shown "left-behind: control: a repository that the test removes changes nothing"
 shown "left-behind: a repository that the test leaves makes it red"
 run scripts/cr/test-pr-check-offbox.sh left-repository
-for row in "control: one that the test removes counts" "a folder: the test is red" "a file: the test is red" "a look that fails: the test is red" "a link for the checkout: the test is red" "a folder: the checkout is not measured"; do
-    shown "left-repository: $row"
+shown "left-repository: control: one that the test removes counts"
+shown "left-repository: control: the checkout was measured"
+for left in "a folder" "a file" "a look that fails" "a link for the checkout"; do
+    shown "left-repository: $left: the test is red"
+    shown "left-repository: $left: the checkout is not measured"
 done
 
 echo "EVIDENCE-CLAIM holds"
