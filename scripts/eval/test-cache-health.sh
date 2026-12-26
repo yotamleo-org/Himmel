@@ -291,6 +291,7 @@ check "dry run with a failing check still exits non-zero" 2 $?
 CACHE_HEALTH_ROOT="$W/no-such-root" bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cadf.out" 2>&1
 check "real run with a failing check exits 1" 1 $?
 has "real run raises the shared failure alert" "cache-health" "$W/alerts.log"
+has "the failure alert names the hourly job's log file" "/cache-health-cadence.log" "$W/alerts.log"
 rm -f "$W/alerts.log"
 bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cad2.out" 2>&1
 [ ! -e "$W/tg" ] && pass "second cadence run is silent" || fail "cadence repeated the alert"
