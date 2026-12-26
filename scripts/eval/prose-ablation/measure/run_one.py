@@ -87,7 +87,7 @@ def main(argv):
     with open(prompt_file) as f:
         prompt = f.read()
     plan = isolation.plan_run(run_dir, plugins, list(settings.get("enabledPlugins") or {}), prompt,
-                              model=os.environ.get("ABL_MODEL", "claude-sonnet-5-5"), effort=os.environ.get("ABL_EFFORT", "medium"),
+                              model=os.environ.get("ABL_MODEL", "claude-sonnet-5-6"), effort=os.environ.get("ABL_EFFORT", "medium"),
                               max_usd=os.environ.get("ABL_MAX_USD", "12"), base_env=os.environ,
                               real_config_dir=os.path.join(os.environ["HOME"], ".claude"))
     bad = isolation.violations(plan, plugins, os.environ["HOME"])

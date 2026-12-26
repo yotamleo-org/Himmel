@@ -24,7 +24,7 @@ cfg="$(jq -cn --arg repo "$run/repo" --arg tmp "$run/tmp" --argjson off "$off" '
   sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
             filesystem: {allowWrite: [$repo, $tmp]}, network: {allowedDomains: []}}}')"
 echo "plugins-disabled: $off" >"$run/isolation.txt"
-model="${ABL_MODEL:-claude-sonnet-5-5}"; effort="${ABL_EFFORT:-medium}"
+model="${ABL_MODEL:-claude-sonnet-5-6}"; effort="${ABL_EFFORT:-medium}"
 # read-sink-ok: operator-set eval prompt, fed to claude -p as text and never written out
 prompt="$(cat "${ABL_PROMPT:-$here/prompt-$task.md}")" || exit 2
 cd "$run/repo" || exit 2

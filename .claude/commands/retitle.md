@@ -1,5 +1,5 @@
 ---
-description: Suggest a /rename name.
+description: Suggest a /rename name. Use when the session name no longer fits the work.
 argument-hint: [TICKET-ID ...]
 ---
 
