@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# unrecorded-merges.sh [--last <n>] [--dry-run] - report merges without a recorded approval to the chief.
+# standalone-cli: chief — check merges for recorded approvals between handovers
 # Exit: 0 all recorded, 1 at least one without a record, 2 usage or something was not checked.
 # The trust list read is today's, for older merges too.
 set -uo pipefail
@@ -40,6 +40,21 @@ meta=$("$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWith
 read -r nwo base <<<"$meta"
 [ -n "$nwo" ] && [ -n "$base" ] || not_checked "cannot read the repository"
 
+list_merges() {
+    "$GH_BIN" pr list --state merged --base "$base" --limit "$1" --search "$2" \
+        --json number,headRefOid,mergedAt,updatedAt,changedFiles </dev/null
+}
+
+daily_merges() {
+    local window batch
+    while read -r window; do
+        batch=$(list_merges 1000 "merged:$window") || not_checked "cannot list merges in $window"
+        jq -e 'type == "array" and length < 1000' <<<"$batch" >/dev/null \
+            || not_checked "invalid list or 1000 results in $window"
+        printf '%s\n' "$batch"
+    done
+}
+
 scan() {
 cursor="" reported="" since=""
 if [ -e "$STATE" ]; then
@@ -50,24 +65,24 @@ fi
 started=$(jq -rn 'now | todate') || not_checked "jq failed"
 [ -z "$cursor" ] || since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
 
-search="sort:updated-desc" limit=200
 if [ -z "$last" ] && [ -n "$cursor" ]; then
-    search="merged:>=$since $search"
+    list=$(jq -rn --arg start "$since" --arg until_utc "$started" '
+        ($until_utc | fromdate) as $stop |
+        range(($start | fromdate); $stop; 86400) as $t |
+        "\($t | todate)..\([$t + 86400, $stop] | min | todate)"' \
+        | daily_merges | jq -s 'add // [] | unique_by(.number)') \
+        || not_checked "cannot complete the daily merge searches"
 else
     last=${last:-50}
     [ "$last" -le 250 ] || not_checked "--last takes at most 250"
     limit=$((last * 4))
-fi
-list=$("$GH_BIN" pr list --state merged --base "$base" --limit "$limit" --search "$search" \
-    --json number,headRefOid,mergedAt,updatedAt,changedFiles) || not_checked "cannot list the merged pull requests"
-if [ -z "$last" ]; then
-    [ "$(jq length <<<"$list")" -lt "$limit" ] || not_checked "more than $limit merges since $cursor; run with --last"
-else
+    list=$(list_merges "$limit" "sort:updated-desc") || not_checked "cannot list the merged pull requests"
     jq -e --argjson n "$last" --argjson l "$limit" 'length < $l
         or (([.[].mergedAt] | sort | reverse | .[$n - 1]) >= ([.[].updatedAt] | min))' <<<"$list" >/dev/null \
-        || not_checked "$limit pull requests are not enough to tell the last $last merges; ask for more with --last"
+        || not_checked "$limit pull requests are not enough to identify the last $last merges"
 fi
-rows=$(jq -r --arg n "${last:-$limit}" 'sort_by(.mergedAt) | reverse | .[:($n | tonumber)] | reverse
+rows=$(jq -r --arg n "$last" 'sort_by(.mergedAt)
+    | if $n == "" then . else reverse | .[:($n | tonumber)] | reverse end
     | .[] | "\(.number) \(.headRefOid) \(.mergedAt) \(.changedFiles)"' <<<"$list") \
     || not_checked "cannot parse the list of merged pull requests"
 
@@ -124,12 +139,9 @@ done 3<<<"$rows"
 
 echo "unrecorded-merges: $checked checked, $missed without a recorded approval, $unchecked not checked"
 if [ "$dry" -eq 0 ]; then
-    short=0
-    if [ -n "$last" ] && [ -n "$cursor" ]; then
-        read -r _ _ oldest _ <<<"$rows"
-        [ "$(grep -c . <<<"$rows")" -lt "$last" ] || [[ ! $oldest > $since ]] || short=1
+    if [ "$unchecked" -eq 0 ] && { [ -z "$last" ] || [ -z "$cursor" ]; }; then
+        cursor=$started
     fi
-    [ "$unchecked" -gt 0 ] || [ "$short" -eq 1 ] || cursor=$started
     body=$(grep '^reported ' <<<"$reported")
     [ -z "$cursor" ] || body="cursor $cursor"$'\n'"$body"
     if ! { mkdir -p "$CP_DIR" && staged=$(mktemp "$STATE.XXXXXX") \
