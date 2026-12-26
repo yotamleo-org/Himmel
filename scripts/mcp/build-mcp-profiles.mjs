@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// build-mcp-profiles.mjs — MCP fleet tiered management.
-// Emits per-lane MINIMAL `--strict-mcp-config --mcp-config <file>` profiles so a session loads only the servers it needs.
-// Committed: this generator, profiles.json and the README. Generated and gitignored: .claude/mcp-profiles/local.<name>.json (machine paths and secrets).
-// Server specs resolve from ~/.claude.json, then ~/.config/himmel/mcp-on-demand.json, then PLUGIN_SERVERS below.
+// build-mcp-profiles.mjs — writes minimal per-lane `--strict-mcp-config` profiles; secret values go to 0600 files.
 // Usage: node scripts/mcp/build-mcp-profiles.mjs [--list]. Cross-platform: pure node, no shell.
 
 import { createHash } from "node:crypto";
