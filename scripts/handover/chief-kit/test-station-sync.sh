@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/test-station-sync.sh - hermetic suite for station-sync.sh.
 # himmel-update.sh, the template upgrader and the qmd clone are stubs (SS_UPDATE, SS_UPGRADE, SS_QMD_CLONE).
+# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
