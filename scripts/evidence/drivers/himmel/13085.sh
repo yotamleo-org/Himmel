@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: priority.sh, run by Bash (https://www.gnu.org/software/bash/manual/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line in front is refused unless it names the one that steps back, a parked line leaves the front, and the order of an earlier time can be read back
+# evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line in front is refused unless it names the one that steps back, a parked line leaves the front, and the order of an earlier time can be read back
 # not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and a dispatcher that takes its order from the lines, which does not exist yet
 # verify: feature
 # tools: node
@@ -19,7 +19,7 @@ mkdir "$w/home" || fail "no scratch directory"
 export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state"
 node scripts/state/himmel-state.mjs enable >/dev/null || fail "no state database"
 
-order() { bash scripts/handover/chief-kit/priority.sh "$@"; }
+order() { node scripts/state/lines.mjs "$@"; }
 front() { order shift --front "$1" --by chief --why asked --owner lead "${@:2}"; }
 
 for what in a b c d e; do front "$what" >/dev/null || fail "line $what was not taken"; done

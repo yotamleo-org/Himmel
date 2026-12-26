@@ -1,4 +1,4 @@
-// The verbs of priority.sh over the lines of the order of work: rows of type line, written only through `himmel-state row line`.
+// The lines of the order of work: rows of type line, written only through `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,9 +8,9 @@ const CLI = path.join(HERE, 'himmel-state.mjs');
 const PRIORITY = path.join(HERE, '../handover/chief-kit/priority.sh');
 const PLACES = ['front', 'behind', 'parked'];
 const USAGE = [
-  'usage: priority.sh shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>]',
-  '       priority.sh state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>]',
-  '       priority.sh log | at <time> | import-lines --by <thread> --owner <who>',
+  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>]',
+  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>]',
+  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
 const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--role'];
