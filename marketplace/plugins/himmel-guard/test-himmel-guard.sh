@@ -86,6 +86,13 @@ EOF
 for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
     want 2 "$(dg_rc "$c" PATH="$tmp/fake:$PATH" GREP_OPTIONS=-v)" "13189 GREP_OPTIONS=-v still refuses: $c"
 done
+mkdir "$tmp/noexec"
+for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$tmp/noexec/$t"; done
+printf '#!/bin/sh\n' > "$tmp/noexec/grep"
+for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
+    want 2 "$(dg_rc "$c" PATH="$tmp/noexec")" "13189 a grep file without the execute bit refuses: $c"
+done
+want 0 "$(dg_rc 'git status' PATH="$tmp/noexec")" "13189 the same folder, an ordinary command"
 
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"

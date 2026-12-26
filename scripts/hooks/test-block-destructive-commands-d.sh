@@ -549,6 +549,16 @@ for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
     printf '%s' "$(j_bash "$c")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake:$_tools" GREP_OPTIONS=-v bash "$HOOK" >/dev/null 2>&1
     assert_rc "13189 GREP_OPTIONS=-v still refuses: $c" 2 "$?"
 done
+mkdir "$_fake/noexec"
+for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$_fake/noexec/$t"; done
+printf '#!/bin/sh\n' > "$_fake/noexec/grep"
+_noexec() { printf '%s' "$(j_bash "$1")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake/noexec" bash "$HOOK" >/dev/null 2>&1; }
+for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
+    _rc=0; _noexec "$c" || _rc=$?
+    assert_rc "13189 a grep file without the execute bit refuses: $c" 2 "$_rc"
+done
+_rc=0; _noexec 'git status' || _rc=$?
+assert_rc "13189 the same folder, an ordinary command" 0 "$_rc"
 rm -rf "$_fake"
 
 _msg=$(printf '%s' "$(j_bash 'find /srv/x -exec rm -rf {} ;')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" 2>&1 >/dev/null)

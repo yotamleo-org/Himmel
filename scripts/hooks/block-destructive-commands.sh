@@ -187,10 +187,10 @@ RMPOS_FLAG="(${_rmpos_flag})"
 if [[ $cmd_lc =~ $_rmpos_text ]]; then
     RMPOS_FLAG=
 fi
-_rm_at() { [[ $1 =~ ${RMPOS}$2 ]] || { [ -n "$RMPOS_FLAG" ] && [[ $1 =~ ${RMPOS_FLAG}$2 ]]; }; }
+_rm_at() { [[ $1 =~ $2 ]] || { [ -n "$RMPOS_FLAG" ] && [[ $1 =~ ${RMPOS_FLAG}${2:${#RMPOS}} ]]; }; }
 _ere() {
     local rc=0
-    printf '%s' "$1" | grep -E -e "$2" >/dev/null || rc=${PIPESTATUS[1]}
+    printf '%s' "$1" | { set +e; grep -E -e "$2"; } >/dev/null || rc=${PIPESTATUS[1]}
     case $rc in 0|1) return "$rc" ;; esac
     deny "grep ended with code $rc while searching"
 }
@@ -355,11 +355,11 @@ if [[ $rm_scrub_raw == *'<<'* ]]; then
 fi
 rm_scrub="${rm_scrub_raw//$'\n'/;}"
 fi
-RM_R_PAT='rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
+RM_R_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})['\''"]?-[[:alnum:]_]*r'
 if _rm_at "$rm_scrub" "$RM_R_PAT"; then
     deny "recursive rm"
 fi
-RM_RECURSIVE_PAT='rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
+RM_RECURSIVE_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-]|$).*--r[a-z-]*([^[:alnum:]_-]|$)'
 _rm_long_hit=0
 if _rm_at "$rm_scrub" "$RM_RECURSIVE_PAT"; then
     _rm_long_hit=1
@@ -384,7 +384,7 @@ if [[ $rm_join == *'$'* ]]; then
 fi
 _sq="'"
 RM_ANSIC_ESC_PAT="(^|[^[:alnum:]_.-])rm(\\.exe)?([^|;&]*)\\\$${_sq}[^${_sq}]*\\\\"
-RM_OPT_DOLLAR_PAT='rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
+RM_OPT_DOLLAR_PAT="${RMPOS}"'rm(\.exe)?([^[:alnum:]_.-][^|;&]*)?([[:space:]]|\$\{ifs\})-[^[:space:]|;&]*\$'
 for _rm_src in "${_rm_srcs[@]}"; do
 if [[ $_rm_src =~ $RM_ANSIC_ESC_PAT ]]; then
     deny "recursive rm (ANSI-C escape in rm argument)"
@@ -412,7 +412,7 @@ if [[ $rm_norm == *xargs*rm* ]] && { _ere "$rm_norm" "$XARGS_RM_PAT" || _ere "$_
     deny "mass delete (xargs rm)"
 fi
 done
-RM_CONT_PAT='rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
+RM_CONT_PAT="${RMPOS}"'rm(\.exe)?[[:space:]]*\\[[:space:]]*;+[[:space:]]*-[[:alnum:]_]*r'
 for _rm_src in "${_rm_srcs[@]}"; do
 if _rm_at "$_rm_src" "$RM_CONT_PAT"; then
     deny "recursive rm (line continuation)"
