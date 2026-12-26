@@ -395,7 +395,7 @@ s17_clear
 S17_CHANGED="(the PR changed it: a CI line does not count, run it locally)"
 git -C "$S17R" checkout -q -f "$S17_BASE"
 mkdir -p "$S17R/scripts/ci" "$S17R/scripts/qa" "$S17R/scripts/pathfile" "$S17R/scripts/model"
-printf '^scripts/trustlisted/\n' > "$S17R/scripts/ci/ci-trust-paths.txt"
+printf '^scripts/trustlisted/\n^scripts/lib/s17-lib\n' > "$S17R/scripts/ci/ci-trust-paths.txt"
 printf '^scripts/corefile/\n' > "$S17R/scripts/ci/ci-trust-paths-core.txt"
 printf '^scripts/pathfile/\n' > "$S17R/scripts/ci/core-paths.txt"
 printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.txt"}]}}]}\n' > "$S17R/scripts/qa/model-registry.json"
@@ -480,6 +480,51 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_B"; STUB_JS_MANIFEST_DIR="$S17_JSM_SKIP";
 s17_at "$S17_HGJS"
 contains "19 WB a touched JS suite with only a skip line: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (the PR changed it and run 555 has no ran-0 row for it)"
 s17_clear
+
+
+# shellcheck source=scripts/lib/signed-yes-fixture.sh
+. "$HERE/../../lib/signed-yes-fixture.sh"
+S17_YB="feat/${kpl}-100-thing"
+S17_HGTRUST=$(s17_gh_head "$S17_A" scripts/lib/s17-lib.sh)
+git -C "$S17R" checkout -q -B "$S17_YB"
+sy_setup "$(cd "$HERE/../../.." && pwd)" "$S17R"
+trap 'sy_gone; rm -rf "$tmp"' EXIT
+: > "$S17R/.git/cr-critic-scores.jsonl"
+SY_BRANCH=$S17_YB; export SY_BRANCH
+sy_author; check "19 PR set-up: the branch has an author" "$?" 0
+S17_AUTHOR=$(cat "$S17R/.git/cr-critic-scores.jsonl")
+git -C "$S17R" checkout -q --detach
+s17_yes_at() {
+    S17_ROWS_PRE=$S17_AUTHOR; STUB_FILES="$S17_A
+$2"
+    RUN_HOME="$SY_HOME" RUN_LAUNCH_CACHE="$SY/cache"
+    export "${SY_ENV[@]}"
+    s17_at "$1"
+    unset "${SY_ENV[@]%%=*}" RUN_HOME RUN_LAUNCH_CACHE
+}
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR3 a trust file without a judge's yes: point 12 says yes" "$out" "TRUST-PATH: yes"
+contains "19 PR3 a trust file without a judge's yes: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+sy_yes pr1 "$S17_HGTRUST" "$S17_YB" "$PR"; check "19 PR1 set-up: a signed yes" "$?" 0
+sy_yes pr2 "$S17_HGCORE" "$S17_YB" "$PR"; check "19 PR2 set-up: a signed yes" "$?" 0
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR1 the same with the yes for this pull request: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
+s17_yes_at "$S17_HGCORE" scripts/pathfile/a.txt
+contains "19 PR2 a core file with the yes: passes" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_RUN_HEAD_SHA="$S17_GB"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, green at another head: refused" "$(line17 "$out")" "(no settled CI run (run 555 is not at ${S17_HGTRUST:0:7}))"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_SKIPA"
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, only a skip line: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A ("
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_TRUST_LIST_FAIL=1
+s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
+contains "19 PR4 the yes, point 12 says nothing: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear
+sy_gone
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

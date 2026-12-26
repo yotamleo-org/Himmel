@@ -52,6 +52,7 @@ func RunConfig(args []string, stdout io.Writer) error {
 		}
 		o.Project = wd
 	}
+	o.BehaviourDir = os.Getenv("HIMMEL_CONFIG_DIR")
 	r, err := config.Load(o)
 	if err != nil {
 		return err

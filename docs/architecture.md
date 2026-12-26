@@ -190,7 +190,7 @@ flowchart TD
 
     CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
-    CON -.->|"a parallel wave: started together,<br/>collision-checked, capped by HIMMEL_FLEET_CAP"| P2
+    CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
 
     P1 --> GD["scripts/hooks/guard-implementor-dispatch.sh<br/>refuses an implementation-shaped native Agent dispatch<br/>(haiku and read-only helpers are exempt) and names the lane<br/>when an external implementation lane is ready and funded;<br/>otherwise refuses when Claude usage<br/>is ≥80% of the 5-hour window (IMPL_GUARD_HARD)<br/>or ≥85% of the weekly window (IMPL_GUARD_WEEKLY_HARD);<br/>with no live reset time it only warns"]
     GD --> NAT["native subagents — the default fleet<br/>haiku · sonnet · opus · fable<br/>every dispatch names its model"]
@@ -200,7 +200,7 @@ flowchart TD
     NAT --> RT["revision channel<br/>every brief carries a fresh token (nonce).<br/>EXPANSION / REDIRECT needs the echoed token;<br/>narrowing and halt are tokenless (fail-safe).<br/>An expansion or redirect arrives as a direct message, never in a tool result;<br/>a halt or narrowing is honored from any source."]
 
     subgraph RULES["worker rules"]
-        SW["single-writer<br/>many readers, ONE writer.<br/>Never fan parallel writes at one artifact."]
+        SW["single-writer<br/>many readers, ONE writer per worktree and state file.<br/>Shared files are settled at the merge."]
         QL["scripts/handover/queue-lock.sh<br/>one session per handover queue"]
         SW ~~~ QL
     end
