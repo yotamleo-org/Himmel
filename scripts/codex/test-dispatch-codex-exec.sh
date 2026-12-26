@@ -2026,7 +2026,7 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       fs.writeFileSync(path.join(dir, "sent"), "");
       if (moment === "twice") {
         if (!await until(() => fs.existsSync(path.join(dir, "held2")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held again");
-        try { process.kill(child.pid, signal); } catch {}
+        try { process.kill(child.pid, signal); } catch { bad.push("second signal not sent"); }
         fs.writeFileSync(path.join(dir, "sent2"), "");
       }
       if (!await until(() => rc !== undefined, 30000)) bad.push("launcher still running");
@@ -2034,6 +2034,7 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       if (pid && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
       try { process.kill(-child.pid, "SIGKILL"); } catch {}
       if (entries(jobs)) bad.push("live job entry");
+      if (moment === "twice" && !entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
       if (!read(path.join(dir, "ledger")).includes('"ev":"end"')) bad.push("no end row");
       if (rc !== CODE[signal]) bad.push(`exit ${rc}`);
       console.log(`${moment} ${signal}|${bad.join(", ") || "ok"}`);
@@ -2046,7 +2047,7 @@ node "$TMP/stops/window.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/
 for stop in SIGTERM SIGINT SIGHUP; do
   if grep -qx "early $stop|ok" "$TMP/stops/window"; then pass "23a $stop before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $stop: $(cat "$TMP/stops/window")"; fi
   if grep -qx "late $stop|ok" "$TMP/stops/window"; then pass "23b $stop as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $stop: $(cat "$TMP/stops/window")"; fi
-  if grep -qx "twice $stop|ok" "$TMP/stops/window"; then pass "23c $stop again as the clean-up of a deferred stop begins: codex ends, the job entry closes"; else fail "23c $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "twice $stop|ok" "$TMP/stops/window"; then pass "23c $stop again as the clean-up of a deferred stop begins: codex ends, the job entry is kept as failed"; else fail "23c $stop: $(cat "$TMP/stops/window")"; fi
 done
 
 echo
