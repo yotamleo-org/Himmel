@@ -95,8 +95,9 @@ so a worktree edit cannot widen it) and the PR targets the adapter's GO base
    It names who really wrote the branch ([the chief override](t3-threads.md)).
 2. Start the approval **in that worktree**, naming it again with `--checkout`, because
    the route check reads the author record from the repository of the folder
-   `go.sh` is started in:
-   `bash <primary checkout>/scripts/handover/chief-kit/go.sh --repo <owner/repo> --checkout <that worktree> --trust-reviewed <judge-qid> <pr> <head>`
+   `go.sh` is started in. The command is written from the primary checkout; in that
+   worktree, put the primary checkout's full path before `scripts/`:
+   `bash scripts/handover/chief-kit/go.sh --repo <owner/repo> --checkout <that worktree> --trust-reviewed <judge-qid> <pr> <head>`
    (exit 6 not allowlisted or the harness repo itself, 7 PR not OPEN, CLEAN and on the adapter branch at that head
    or a review thread still open, 5 no signed judge GO).
 3. From the primary checkout: `bash scripts/handover/merge-fork-pr.sh [--jira-transition] <owner/repo> <pr> <head>`
