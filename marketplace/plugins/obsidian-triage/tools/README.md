@@ -31,8 +31,8 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
 deleted or moved since stays gone. A note is replaced by hard link, so a folder
 that cannot hold hard links is left untouched and named. The
   fetched text ends at a `## Source` link to the clip's own address; a note without
-  that is named and left alone. A save that collides with the write is kept in the
-  note or in a `.kept-` file beside it, and the file is named. The replaced file
+  that is named and left alone. A save that collides with the write stays in the
+  note or in the replaced file, and then the message says where. The replaced file
   itself is never deleted: it moves to `replaced/` in that run's backup folder,
   or stays beside the note when that folder is on another disk.
   Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
