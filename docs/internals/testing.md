@@ -498,11 +498,11 @@ claude-startup group runs it on every PR through `scripts/ci/claude-startup-row.
 `suite-coverage.sh` says so. Every other `SKIP_LIST` suite is still uncovered.
 Look it up instead of recalling it: `bash scripts/handover/suite-coverage.sh
 <suite>...` parses `run-shell-tests.sh` (SKIP_LIST, the `extended` tier table and
-the per-suite cap function) and answers per suite — runs in PR CI / nightly only
-(extended tier) / runs in PR CI (ci-quick claude-startup group) / not run in CI
+the per-suite cap function) and `suite-tiers.tsv`, and answers per suite — runs in PR CI /
+runs in PR CI (extended tier) / not in PR CI (tier daily) / not in PR CI for certain (tier quarantine: only when the runner's selection reaches it) / runs in PR CI (ci-quick claude-startup group) / not run in CI
 (SKIP_LIST) / superseded by its `--only` wrappers
 (e.g. `test-arm-resume.sh` → `test-arm-resume-fast.sh` per PR and
-`test-arm-resume-1879.sh` nightly at a 1700 s cap). Nothing in that answer is
+`test-arm-resume-1879.sh` at a 1700 s cap). Nothing in that answer is
 hand-copied, so it cannot drift from the runner.
 
 ## Shard assignment — the duration ledger

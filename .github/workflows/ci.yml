@@ -1510,6 +1510,87 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  other-js-suites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [api, judge, plugins]
+    env:
+      HIMMEL_REPO: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Report dir and a commit identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/js-suite-report"
+          git config user.name ci
+          git config user.email ci@localhost
+      - name: bubblewrap with unprivileged user namespaces
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 13
+        run: |
+          bash .github/scripts/apt-install.sh bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+      - name: Pinned TLA+ checker on Java 21
+        if: matrix.pkg != 'api'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          echo "$sum  $jar" | sha256sum -c -
+          "$JAVA_HOME_21_X64/bin/java" -version
+          echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
+          echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/api -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/bun -- bun test ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-other.xml"
+      - if: ${{ !cancelled() && matrix.pkg == 'judge' }}
+        run: ls scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/judge -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs
+      - name: claude-hud and statechart packages
+        if: matrix.pkg == 'plugins'
+        timeout-minutes: 5
+        run: |
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/claude-hud
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/pstack/skills/statechart/scripts
+        run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts
+      - name: JS suite manifest
+        if: ${{ !cancelled() }}
+        run: |
+          case "${{ matrix.pkg }}" in
+            api) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" . --report bun "$RUNNER_TEMP/js-suite-report/bun-other.xml" .) ;;
+            judge) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" .) ;;
+            *) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" .) ;;
+          esac
+          node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-other-js-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: Upload JS suite manifest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-suite-manifest-other-js-suites-${{ matrix.pkg }}
+          path: js-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
   guardrail-matrices:
     name: guardrail-matrices
     # Runs as the guardrail-matrices step group of ci-quick; this job only carries the
@@ -2419,7 +2500,7 @@ jobs:
         run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, leak-classes, lint, node-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2428,7 +2509,7 @@ jobs:
       - name: Every required job succeeded and no other job failed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites leak-classes lint node-suites secret-scan security-scan shell-unit unchecked-mktemp-range
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
           OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
         run: |
           rc=0

@@ -299,7 +299,7 @@ step_of() {
 }
 unquote() { sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
 nodecond="!(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false')"
-for job in lanes-and-trust-suites bun-suites node-suites; do
+for job in lanes-and-trust-suites bun-suites node-suites other-js-suites; do
   blk=$(job_block "$job")
   if grep -qF 'mkdir -p "$RUNNER_TEMP/js-suite-report"' <<< "$blk"; then ok "W1 $job: has the report-dir mkdir step"
   else bad "W1 $job: no mkdir -p \"\$RUNNER_TEMP/js-suite-report\" step"; fi
@@ -363,7 +363,7 @@ for kv in "-p:$pc" "-name:$nc"; do
   else bad "W2 ${fr_f##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
 done
 w2_n=0
-for job in lanes-and-trust-suites bun-suites node-suites; do
+for job in lanes-and-trust-suites bun-suites node-suites other-js-suites; do
   ustep=$(step_of "$job" 'name: js-suite-manifest-' | sed 's/\${{ matrix\.pkg }}/x/g')
   art_x=$(sed -nE 's/^[[:space:]]+name: (js-suite-manifest-[^[:space:]]+)$/\1/p' <<< "$ustep" | head -n 1)
   out=$(step_of "$job" 'scripts/ci/js-suite-manifest.mjs' | sed 's/\${{ matrix\.pkg }}/x/g' | grep -oE -- '--out [^ ]+' | head -n 1 | sed 's/^--out //')
@@ -378,7 +378,7 @@ for job in lanes-and-trust-suites bun-suites node-suites; do
       *) bad "W2 $job: artifact $art does not name its job as js-suite-manifest-${job}[-\${{ matrix.pkg }}]" ;; esac
   else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
 done
-[ "$w2_n" = 3 ] || bad "W2: $w2_n of 3 JS jobs checked"
+[ "$w2_n" = 4 ] || bad "W2: $w2_n of 4 JS jobs checked"
 
 if python3 -I - "$CI_YML" "$T" "$ROOT/scripts/ci/fixtures/js-suite-manifest/expected-suites.json" <<'PY'
 import collections, json, os, re, subprocess, sys
