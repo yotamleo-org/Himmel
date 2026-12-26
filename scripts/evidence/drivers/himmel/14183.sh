@@ -29,6 +29,6 @@ rc=$?
 echo "wait on an Agent id: exit $rc"
 [ "$rc" = 2 ] || fail "a wait on an Agent id passed"
 wired=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("steer-t3-tool-calls.sh"))) | .matcher' "${hook%/*}/hooks.json")
-echo "wired for: $wired"
 [ "$wired" = mcp__t3-code__t3_background_wait ] || fail "the check is not wired for the wait alone"
+echo "wired for: the wait alone"
 echo 'EVIDENCE-CLAIM holds'
