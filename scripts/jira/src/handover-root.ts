@@ -27,7 +27,9 @@ export function behaviourKey(
     const value = readDotenvKey(file, key);
     if (value) return value;
   }
-  return readDotenvKey(dotenvPath ?? join(primaryCheckout(), '.env'), key);
+  const installFile = dotenvPath ?? join(primaryCheckout(), '.env');
+  if (!dotenvPath && process.env.JIRA_TEST_NO_INSTALL_ENV) return undefined;
+  return readDotenvKey(installFile, key);
 }
 
 function primaryCheckout(): string {

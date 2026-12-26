@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -633,6 +633,14 @@ rc=0; out=$(go31 77 "$SHA") || rc=$?
 check    "9479: both callees rc 0 -> exit 0" "$rc" "0"
 check    "9479: both callees rc 0 -> a GO" "$(gofiles31)" "1"
 
+seen31="$S31/scripts/handover/chief-kit/live.seen"
+fresh31; rm -f "$seen31"
+rc=0; out=$(unset READY_CHECK_LIVE_VERIFY; go31 77 "$SHA") || rc=$?
+check    "P26 an approval hands the ready check 0" "$(cat "$seen31" 2>/dev/null)" "0"
+fresh31; rm -f "$seen31"
+rc=0; out=$(READY_CHECK_LIVE_VERIFY=1 go31 77 "$SHA") || rc=$?
+check    "P26 a 1 in the caller's environment is not handed on" "$(cat "$seen31" 2>/dev/null)" "0"
+
 fresh31
 rc=0; out=$(STUB_GH_RL=1 go31 77 "$SHA") || rc=$?
 check    "9479 I4: a refused repo view -> exit 11" "$rc" "11"
@@ -653,8 +661,33 @@ fresh31
 rc=0; out=$(STUB_RC_SLEEP=20 GO_DEADLINE=2 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut before the mv -> exit 11" "$rc" "11"
 check    "9479: a cut before the mv writes no GO" "$(gofiles31)" "0"
-check    "9479 I4: a cut leaves a marker keyed <pr>.<head>" "$(find "$Q31/blocked" -type f -name "77.$SHA" 2>/dev/null | wc -l | tr -d ' ')" "1"
+check    "11402: a cut with no timed-out read leaves no stall marker" "$(find "$Q31/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 contains "9479: a cut names GO_DEADLINE" "$out" "GO_DEADLINE"
+contains "11402: a cut names the local work" "$out" "no GitHub read had timed out"
+check    "11402: a cut prints no GH-STALL line" "$(printf '%s\n' "$out" | grep -c GH-STALL)" "0"
+fresh31
+GO_TIMEOUT31="$(command -v timeout)"  # gnu-ok: Linux-only kit
+mkdir -p "$S31/tbin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncase " $* " in *"/go.sh "*) printf "%%s\\n" "$3" >> "%s/bounds" ;; esac\nexec "%s" "$@"\n' "$S31/tbin" "$GO_TIMEOUT31" > "$S31/tbin/timeout"
+chmod +x "$S31/tbin/timeout"
+rc=0; out=$(PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+check    "11402: the default bound is 570 s, ready-check's 450 s and 120 s more" "$rc|$(cat "$S31/tbin/bounds" 2>/dev/null)" "0|570"
+fresh31; rm -f "$S31/tbin/bounds"
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 240))" PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+gd_seen=$(cat "$S31/tbin/bounds" 2>/dev/null)
+check    "11402 F2: in the waiter's relay go.sh ends 30 s before it" "$rc $([ "${gd_seen:-0}" -ge 200 ] && [ "${gd_seen:-0}" -le 210 ] && echo inside || echo "bound $gd_seen")" "0 inside"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 34))" STUB_RC_SLEEP=12 go31 77 "$SHA") || rc=$?
+check    "11402 F2: no GO is written in the last 30 s of a relay" "$rc $(gofiles31)" "11 0"
+contains "11402 F2: and nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged, no GO written"
+fresh31
+relay31=$(($(date +%s) + 60))
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$relay31" STUB_WV_SLEEP=70 go31 77 "$SHA") || rc=$?
+check    "11402 F2: after a written GO go.sh returns with time left to deliver it" "$rc $(gofiles31) $([ $((relay31 - $(date +%s))) -ge 15 ] && echo left || echo none)" "0 1 left"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))" go31 77 "$SHA") || rc=$?
+check    "11402 F2: a relay with no time left writes no GO" "$rc $(gofiles31)" "11 0"
 fresh31
 rc=0; out=$(STUB_WV_SLEEP=60 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut after the mv -> exit 0" "$rc" "0"
@@ -762,6 +795,43 @@ check "11770-e: a NO-GO at A and a later GO at B allow the plain GO at B" "$(go3
 check "11770-f: ...and refuse it at A (exit 10, no GO)" "$(go34 "$A29")" "10:none"
 rm -rf "$V29"
 
+
+go56() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$B29" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes "$@" 93 "$B29" >/dev/null 2>"$GO_TMP/go56.err" ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$B29" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$B29"
+}
+rm -rf "$V29"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""
+check    "11956-G1: a NO-GO at A refuses the plain GO at B" "$(go56)" "10:none"
+contains "11956-G1: the refusal names K" "$(cat "$GO_TMP/go56.err")" "verdict K holds a NO-GO for the earlier head"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G2: a judge GO at B clears it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"
+check    "11956-G3: no NO-GO, the plain GO is written" "$(go56)" "0:go"
+git clone -q "$fx29" "$GO_TMP/clone56"
+Q56=$(git -C "$GO_TMP/clone56" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit-tree -p "$A29" -m q "$A29^{tree}")
+hv29 K judge "**NO-GO** for head \`$Q56\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G4: a NO-GO at a missing commit refuses" "$(go56 --trust-reviewed J)" "10:none"
+contains "11956-G4: the order cannot be told" "$(cat "$GO_TMP/go56.err")" "cannot tell whether"
+fx29_git fetch -q "$GO_TMP/clone56" "$Q56"
+check    "11956-G5: after the fetch the GO at B covers it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"; mkdir -p "$GO_TMP/shim56"
+hv29 L judge "**NO-GO** for head \`$B29\`." "$T3_29" ""; rm -rf "$GO_TMP/land56"; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") [ ! -d "%s" ] || { cp -R "%s"/. "%s"/; rm -rf "%s"; } ;; esac\nexec "%s" "$@"\n' \
+  "$B29" "$A29" "$GO_TMP/land56" "$GO_TMP/land56" "$V29" "$GO_TMP/land56" "$(command -v git)" > "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G6: a NO-GO landing at B during the order question about A refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+check    "11956-G6: the record landed" "$([ -d "$GO_TMP/land56" ] && echo waiting || echo landed)" "landed"
+rm -rf "$V29"
+hv29 L judge "**NO-GO** for head \`$A29\`." "$T3_29" ""; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$P29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$A29\`." "$T2_29" ""
+sed "s/$B29 $A29/$B29 $P29/" "$GO_TMP/shim56/git" > "$GO_TMP/shim56/git.new"; mv "$GO_TMP/shim56/git.new" "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G7 control: J's GO at A covers the NO-GO at its parent" "$(go56)" "0:go"
+check    "11956-G7: a NO-GO landing at A during the order question about its parent refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+contains "11956-G7: L landed and is named" "$(cat "$GO_TMP/go56.err")" "verdict L holds a NO-GO for the earlier head ${A29:0:8}"
+rm -rf "$V29"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

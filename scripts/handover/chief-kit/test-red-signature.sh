@@ -16,8 +16,10 @@ mkdir "$T/bin" "$T/jobs"
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 for a in "$@"; do url="$a"; done
-id="${url%/logs}"
-cat "$RS_JOBS/${id##*/}.log"
+kind="${url##*/}"
+id="${url%/*}"
+[ "$kind" = logs ] && kind=log
+cat "$RS_JOBS/${id##*/}.$kind"
 EOF
 chmod +x "$T/bin/gh" || exit 1
 
@@ -29,7 +31,7 @@ suite=scripts/ci/test-run-shell-tests.sh
 fails=0
 ok() { echo "  PASS  $1"; }
 no() { echo "  FAIL  $1"; printf '%s\n' "$out" | cut -c1-240 | sed 's/^/        /'; fails=$((fails + 1)); }
-run() { out="$(PATH="$T/bin:$PATH" RS_JOBS="$T/jobs" TMPDIR="$T" bash "$tool" "$@" 2>&1)"; rc=$?; }
+run() { out="$(PATH="$T/bin:$PATH" RS_JOBS="$T/jobs" TMPDIR="$T" RED_PART_STATE="$T/told" bash "$tool" "$@" 2>&1)"; rc=$?; }
 is() {
   if [ "$rc" = "$2" ] && [ "$(printf '%s\n' "$out" | head -n 1)" = "$3" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi
 }
@@ -350,6 +352,68 @@ run 51
 exits "a log with no failed suite is exit 2" 2
 run '1;id'
 exits "a job id that is not a number is refused" 2
+
+link() { printf 'https://github.com/o/r/actions/runs/%s/job/%s' "$1" "$2"; }
+lacks() { if grep -qF -- "$2" <<< "$out"; then no "$1"; else ok "$1"; fi; }
+quiet() { if [ "$rc" = 3 ] && ! grep -qv -e '^gh: ' -e '^$' <<< "$out"; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
+
+run --tell 'shell-unit (3)' "$(link 7 $bait)"
+is "the first red part of a run is told" 0 'RED on GitHub, run 7:'
+has "the part and its link are named" "shell-unit (3)  $(link 7 $bait)"
+has "the test and the line are named" "  $suite: 40a(b): queued=1"
+run --tell 'shell-unit (5)' "$(link 7 $lock)"
+quiet "a second red of the run is not told at once"
+run --tell --end 'shell-unit (3)' "$(link 7 $bait)" 'shell-unit (5)' "$(link 7 $lock)"
+is "the later reds come at the end" 0 'RED on GitHub, run 7, further parts:'
+has "the later part is named" "shell-unit (5)  "
+lacks "the part already told is left out" "shell-unit (3)  "
+run --tell --end 'shell-unit (3)' "$(link 7 $bait)" 'shell-unit (5)' "$(link 7 $lock)"
+quiet "the end of a run is told once"
+
+run --tell capped "$(link 8 41)"
+has "a suite at its cap is out of time" "  scripts/a/test-a.sh: out of time, "
+{ block 124 '  PASS  9'; summary; } > "$T/jobs/91.log"
+run --tell killed "$(link 9 91)"
+has "a suite killed by the clock is out of time" "  $suite: out of time, line not read"
+
+run --tell 'lint (cancelled)' "$(link 10 $bait)"
+quiet "a cancelled part brings no message"
+stopped='2026-01-01T00:00:00.0Z ##[error]The operation was canceled.'
+echo "$stopped" > "$T/jobs/92.log"
+printf '[{"message":"%s"},{"message":"The operation was canceled."}]' 'The job has exceeded the maximum execution time of 15m0s' > "$T/jobs/92.annotations"
+run --tell 'lanes (cancelled)' "$(link 11 92)"
+has "a part stopped at its own limit is out of time" "  out of time: the part reached its own limit"
+echo "$stopped" > "$T/jobs/94.log"
+echo '[{"message":"The operation was canceled."}]' > "$T/jobs/94.annotations"
+run --tell 'lanes (cancelled)' "$(link 17 94)"
+quiet "a cancelled part that reached no limit stays quiet"
+cp "$T/jobs/92.annotations" "$T/jobs/996.annotations"
+run --tell 'lanes (cancelled)' "$(link 18 996)"
+has "a part at its limit with no log is still out of time" "  out of time: the part reached its own limit"
+echo "##[error]The action 'Run tests' has timed out after 5 minutes." > "$T/jobs/95.log"
+run --tell lanes "$(link 19 95)"
+has "a step stopped at its own limit is out of time" "  out of time: the part reached its own limit"
+
+printf '%s\n' 'ok 1 - reads' 'not ok 2 - writes the row' > "$T/jobs/93.log"
+run --tell jira-node "$(link 12 93)"
+has "a part that is no shell suite shows its failing line" "  not ok 2 - writes the row"
+run --tell gone "$(link 13 999)"
+has "a log that cannot be fetched is still told" "  test and line not read: the log could not be fetched"
+cp "$T/jobs/93.log" "$T/jobs/999.log"
+run --tell --end gone "$(link 13 999)"
+has "a log that came later is told at the end" "  not ok 2 - writes the row"
+run --tell --end lost "$(link 16 997)"
+has "a log that never comes is named once at the end" "  test and line not read: the log could not be fetched"
+run --tell --end lost "$(link 16 997)"
+quiet "and not a second time"
+run --tell 'gone (cancelled)' "$(link 14 998)"
+quiet "a cancelled part with no log brings no message"
+run --tell jira-node "$(link 15 93)#step:4:1"
+has "a link with a step on it is read" "  not ok 2 - writes the row"
+run --tell odd https://example.invalid/check/1
+is "a check that is no part of a run is named as not read" 0 'not read, not a part of a run: https://example.invalid/check/1'
+run --tell odd
+exits "a part without its link is refused" 2
 
 if [ "$fails" -eq 0 ]; then echo "OK: all red-signature cases passed"; else echo "FAIL: $fails case(s) failed"; fi
 [ "$fails" -eq 0 ]

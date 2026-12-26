@@ -38,7 +38,9 @@ but the hand-off ones; its deny names your mode and exactly what unlocks it.
   missing Jira mirror) goes into your `BLOCKED` bullet for your chief, which always
   passes. `scripts/handover/hop-brief.py write`
   writes that brief from your transcript with no model call (its newest chief
-  message carried whole, tokens scrubbed); `hop-brief.py verify` checks it.
+  message carried whole, tokens scrubbed; a message whose sender the transcript does
+  not name, and that no marker rule places, is listed as sender unknown for you to
+  check, by its id only when it does not fit); `hop-brief.py verify` checks it.
 
 In both modes a last marker of `WRAPPED` unlocks everything; `BLOCKED` frees
 only the hand-off calls and reads, so a worker that cannot commit or push sends

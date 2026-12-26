@@ -614,6 +614,23 @@ run_cfg_q6 set tracker.teamMode maybe
 grep -qE '^HIMMEL_TRACKER_TEAM_MODE=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ6: a refused set leaves himmel.conf as it was"
 echo "ok: caseQ6 tracker.teamMode set/get round-trips HIMMEL_TRACKER_TEAM_MODE and refuses other values"
 
+run_cfg_q6 get status.operatorView
+[ "$CFG_RC" -eq 0 ] && [ "$CFG_OUT" = off ] || fail "caseQ7: an unset status.operatorView reads off (got rc=$CFG_RC: $CFG_OUT)"
+run_cfg_q6 set status.operatorView on
+[ "$CFG_RC" -eq 0 ] || fail "caseQ7: set status.operatorView on should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=on$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: himmel.conf should carry HIMMEL_STATUS_OPERATOR_VIEW=on (got: $(cat "$_hQ6/.himmel/himmel.conf" 2>&1))"
+run_cfg_q6 get status.operatorView
+[ "$CFG_OUT" = on ] || fail "caseQ7: status.operatorView reads back on (got: $CFG_OUT)"
+run_cfg_q6 set status.operatorView off
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: himmel.conf should carry HIMMEL_STATUS_OPERATOR_VIEW=off"
+run_cfg_q6 set status.operatorView maybe
+[ "$CFG_RC" -eq 2 ] || fail "caseQ7: a value other than on/off is refused with rc 2 (got rc=$CFG_RC): $CFG_OUT"
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: a refused set leaves himmel.conf as it was"
+run_cfg_q6 reset status.operatorView
+[ "$CFG_RC" -eq 0 ] || fail "caseQ7: reset status.operatorView should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q 'HIMMEL_STATUS_OPERATOR_VIEW' "$_hQ6/.himmel/himmel.conf" && fail "caseQ7: reset takes the key out of himmel.conf"
+echo "ok: caseQ7 status.operatorView set/get/reset round-trips HIMMEL_STATUS_OPERATOR_VIEW and refuses other values"
+
 fxR="$work/fixtureR"; build_fixture "$fxR"
 _hR="$work/home-R-$$-$RANDOM"; mkdir -p "$_hR"
 confR="$_hR/.himmel/himmel.conf"

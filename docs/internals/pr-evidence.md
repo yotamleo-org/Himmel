@@ -44,12 +44,36 @@ The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDEN
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 
+A driver prints no web address, long path or generated name; it prints a short fixed word for it, such as `W` for its temporary folder. The publish scan refuses a run of 24 or more mixed characters without a space. In the script's own text it also refuses a name ending in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` whose value runs to 8 or more characters, counting text behind it: give it a line of its own with a short quoted value, such as `NAME="abc"`. It refuses a path with `/home/`, `.himmel` or `.env` in it too, also under a made-up home. Before asking for a recording, scan both with `node <primary checkout>/scripts/evidence/secret-scan.mjs`: `--driver <script>` for the script, `--raw <saved output>` for its output.
+
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
 - **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
+
+### On a rented test machine
+
+Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
+
+```bash
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit > pr.json
+record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
+```
+
+`--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
+
+Recordings can also be made on a second kind of rented test machine, and the evidence names it. One script, run where `gh` works, does both sides and, when the driver has a `# mutate:` line, the planted fault:
+
+```bash
+record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]
+compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <dir>/boat.json [--mutant <dir>/mutant]
+```
+
+The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
+
+With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried.
 
 ## Verify mode
 
@@ -94,6 +118,8 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 ## Toolchain pin
 
 The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py` and `mutate-resolve.awk`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
+
+One run uses one `main` commit, fixed by the Before side. Give the After side that commit with `--main-commit <sha>` (the 40 hex after `main@` in the Before side's `side.json`). The commit must be on `origin/main`, and the recorder files must be the same there, at the `main` tip and on disk. `compose.mjs` then builds although `main` has moved on. Halves that name different commits are refused, and so is a `--boat-record` whose command ran at another commit than the halves name.
 
 ## Leak layers
 

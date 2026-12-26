@@ -7,6 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -213,6 +214,150 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
       unmount();
     }
   });
+});
+
+const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
+const WORK = {
+  lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "nobody", who: "", since: ago(9) })],
+  lost: 0, unstarted: [], running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
+};
+const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
+
+test("13885: a silent improvement is in the answer about what is stuck, and is counted once", () => {
+  const quiet = { ...WORK.faster[0], id: "quiet", why: "silent" };
+  expect(nowWords(withWork({ dropped: [], running: [quiet], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+  expect(nowWords(withWork({ dropped: [], running: [], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+});
+
+test("13885: the first view answers three questions in sentences", () => {
+  const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
+  expect(nowWords(withWork({}, asks), NOW)).toEqual({
+    now: "1 piece of work is being done, and 1 waits for something. First in line: Piece f1. 1 change was merged today, the last one: The month opens at once.",
+    you: "1 thing waits for you now. First: Swap the account. 1 more can wait: steps that come later and questions.",
+    stuck: "Nobody works on 2 pieces of work yet. The chief hands them out.",
+  });
+  expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }), NOW)).toEqual({
+    now: "1 piece of work is being done, and 1 waits for something. Nothing was merged today yet.", you: "Nothing waits for you right now.",
+    stuck: "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
+  });
+  const blind = withWork({ merged: [] });
+  blind.sources.git = { state: "error", stale: false } as never;
+  expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
+  expect((nowView(blind, { all: "" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+});
+
+test("13885: a list that is missing, not read or old never reads as good news", () => {
+  const none = { dropped: [], running: [], waiting: [], faster: [], merged: [] }, fine = { ledger: ago(0.2) }, noLedger = "The list of open work cannot be read here.";
+  const later = [{ id: "b", text: "Read it", now: false }], good = /Nothing waits|Nothing\. Every|0 pieces|Nothing was merged|Nothing yet/;
+  const cases: [string, object, object, object[], string, Record<string, string>][] = [
+    ["A no list of open work", { lists: { needs: ago(0.2) } }, {}, later, "", { now: `${noLedger} What was merged today is not known: the list was last read before today.`, stuck: noLedger }],
+    ["B the ledger cannot be read", { lists: fine }, { state: "failed" }, [], "", { you: "This list could not be read." }],
+    ["C the questions are still being read", { lists: fine }, { state: "ok", reading: ["questions"] }, [], "", { you: "The open questions are still being read." }],
+    ["D some places could not be read", { lists: fine }, { state: "ok", outsideMissing: true }, [], "", { you: "Some places could not be read, so this list may be incomplete." }],
+    ["E the operator's list is nine days old", { lists: { ...fine, needs: ago(216) } }, { state: "ok" }, later, "you", {}],
+    ["F main was read yesterday", { lists: fine }, { state: "absent" }, [], "", { now: "0 pieces of work are being done, and 0 wait for something. What was merged today is not known: the list was last read before today.", you: "There is no list for you on this machine." }],
+    ["the list of open work is old", { lists: { ...fine, ledger: ago(5) } }, { state: "ok" }, [], "stuck", {}],
+  ];
+  for (const [name, work, owed, asks, old, words] of cases) {
+    const m = { ...withWork({ ...none, ...work }, asks), owed } as ReturnType<typeof withWork>;
+    m.sources.git = { state: "ok", at: ago(20), stale: false };
+    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, answer = (id: string) => el.marked("answer", id)[0];
+    for (const [id, text] of Object.entries(words)) {
+      expect([name, id, answer(id).tags("p")[0].textContent]).toEqual([name, id, text]);
+      if (id !== "now" || name.startsWith("A")) expect([name, answer(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
+    }
+    if (old) expect([name, answer(old).textContent]).toEqual([name, expect.stringContaining("It is old, so this may not be true any more.")]);
+    expect([name, el.marked("block", "merged")[0].textContent]).toEqual([name, expect.stringContaining("Merged today –Not known")]);
+    if (name.startsWith("A")) for (const id of ["dropped", "running", "waiting"]) expect([id, el.marked("block", id)[0].tags("h2")[0].textContent]).toEqual([id, expect.stringMatching(/ –$/)]);
+  }
+});
+
+test("13885: a database that can no longer be read gives no all-clear from what was read before", () => {
+  const lost = "The list of open work could not be read again just now, so this is how it was before.";
+  const calm = withWork({ dropped: [], faster: [] }), busy = withWork({});
+  for (const m of [calm, busy]) m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
+  expect(nowWords(calm, NOW).stuck).toBe(`${lost} Nothing was stuck then.`);
+  expect(nowWords(calm, NOW).now).toStartWith(`${lost} 1 piece of work is being done`);
+  expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 2 pieces of work yet.`);
+});
+
+test("13885: the order of work with rows that name nobody gives no all-clear", () => {
+  expect(nowWords(withWork({ dropped: [], faster: [piece("f1", { who: "" }), piece("f2", { who: "" })] }), NOW).stuck).toBe("Nothing on the list of open work is stuck. The order of work names nobody for 2 pieces of work.");
+});
+
+test("13885: a lost database with left-out rows does not say that nothing was stuck", () => {
+  const m = withWork({ dropped: [], faster: [], lost: 2 });
+  m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
+  expect(nowWords(m, NOW).stuck).not.toContain("Nothing was stuck then.");
+});
+
+test("13885: rows that were left out give no all-clear for every piece of work", () => {
+  expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
+});
+
+test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
+  const text = (work: object) => {
+    const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
+    return { el, block: (id: string) => el.marked("block", id)[0], written: (id: string) => el.marked("block", id)[0].find((e) => !!e.dataset.list)[0] };
+  };
+  const fresh = text({});
+  expect(fresh.el.find((e) => !!e.dataset.block).map((b) => [b.dataset.block, b.tags("h2")[0].textContent])).toEqual([
+    ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["merged", "Merged today 1"]]);
+  for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
+  expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*nobody has itlast word 9 hours ago/);
+  const more_rows = text({ unstarted: [piece("u1", { state: "open" })], running: [piece("s1", { why: "silent" })], lost: 2 });
+  expect(more_rows.block("unstarted").textContent).toContain("not started");
+  expect(more_rows.block("running").textContent).toContain("silent");
+  expect(nowWords(withWork({ lost: 2 }), NOW).now).toContain("2 pieces of work of the list could not be taken in and are not on this page.");
+  const more = (id: string) => fresh.block(id).tags("details").map((d) => d.textContent);
+  expect([more("running"), more("waiting"), more("faster")]).toEqual([["MoreNext: measure it · PROJ-7"], ["MoreWaits for: a turn"], []]);
+  expect(fresh.block("running").tags("small")[0].textContent).toBe("With builder-1");
+  expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
+  const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
+  expect(old.block("faster").find((e) => !!e.dataset.list).map((e) => e.dataset.list)).toEqual(["order", "ledger"]);
+  expect(text({ dropped: [piece("d3", { why: "nobody", who: "", state: "open" })] }).block("dropped").textContent).toContain("nobody has it");
+  for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
+});
+
+test("13885: a long list shows eight rows, and one press shows all", () => {
+  const running = Array.from({ length: 11 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
+  const drawn = (all: string) => (nowView(withWork({ running }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "running")[0];
+  expect(drawn("").tags("li")).toHaveLength(8);
+  drawn("").tags("button")[0].onclick!();
+  expect(went).toEqual([{ all: "running" }]);
+  expect(drawn("running").tags("li")).toHaveLength(11);
+});
+
+test("13885: a row's More stays open when the page draws itself again", () => {
+  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "running")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
+  const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
+  expect([details().open, press(true), press(false)]).toEqual([false, true, false]);
+});
+
+test("13885: outside text stays text in the first view, and ages and titles read as words", () => {
+  const rows = [piece("x", { text: HOSTILE, who: HOSTILE, next: HOSTILE, waits: HOSTILE })];
+  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "" }, () => {}, NOW) as unknown as El;
+  expect(el.textContent).toContain(HOSTILE);
+  expect(el.tags("img")).toEqual([]);
+  expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ageWords(m * 60_000))).toEqual(["less than a minute", "1 minute", "59 minutes", "1 hour", "47 hours", "2 days"]);
+  expect(["feat(ci): [PROJ-1] the page opens", "fix!: PROJ-2: a line", "Plain words"].map(plainTitle)).toEqual(["The page opens", "A line", "Plain words"]);
+});
+
+test("13885: the page opens on Now where there is work to show, and on Breakdown where there is none", async () => {
+  for (const [work, title, other] of [[WORK, "Where things stand", "Outside the promises"], [null, "Outside the promises", "Where things stand"]] as const) {
+    for (const hash of ["#/status", "#/status?view=now"]) await onPage(hash, async () => Response.json({ ...fixture.model, work }), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.textContent).toContain(title);
+        expect(host.textContent).not.toContain(other);
+        expect(host.marked("stView", "now")).toHaveLength(work ? 1 : 0);
+      } finally {
+        unmount();
+      }
+    });
+  }
 });
 
 test("the browser test drives every view the page offers", () => {
@@ -437,6 +582,39 @@ test("13493: a screen reader gets the whole list's promise sentence as text, onc
   };
   expect(heard(model.promises)).toEqual([[first.text], 0]);
   expect(heard(model.promises.map((p) => ({ ...p, part: "Also in this version" })))).toEqual([[], 0]);
+});
+
+test("13885: a check that finds nothing new leaves the cards of Needs you as they are", async () => {
+  const work = { ...WORK, lists: { needs: new Date().toISOString() } }, asks = [{ id: "a", no: "1", part: "Now", now: true, text: "Try it", todo: "`run --month`", also: [], covers: [] }];
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, work, asks }), async (host, serve) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const card = () => host.find((e) => e.dataset.ask === "a")[0], before = card();
+      expect(before.tags("button")).toHaveLength(1);
+      serve(async () => new Response(null, { status: 304 }));
+      await status.load();
+      expect(card() === before).toBe(true);
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("13085: the Status page lists the order of work with a title, a state and a link per ticket", async () => {
+  const order = { title: "What hurts most, in this order", rows: [{ title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }] };
+  await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      for (const words of ["What hurts most, in this order", "Counting is wrong", "in review"]) expect(box.textContent).toContain(words);
+      expect(box.tags("a").map((a) => a.href)).toEqual(["#/status?v=v0.9.1&view=breakdown&t=PROJ-2", "#/status?v=v0.9.1&view=breakdown&t=PROJ-4"]);
+    } finally {
+      unmount();
+    }
+  });
 });
 
 test("13493: a flat list repeats everything in every row, as before (control)", () => {

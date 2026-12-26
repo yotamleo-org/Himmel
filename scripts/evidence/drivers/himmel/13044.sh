@@ -24,6 +24,7 @@ for t in pre-commit systemctl; do
 done
 cat > "$w/bin/claude" <<STUB
 #!/usr/bin/env bash
+if [ "\$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; fi
 if [ "\$1 \$2" = "plugin list" ]; then
     jq -r '.enabledPlugins | keys[]' "$w/himmel/docs/setup/settings-template.json"
 fi

@@ -35,3 +35,15 @@ test('a dot-prefixed entry that holds a SKILL.md, or links to one, is still flag
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('keys are hidden in a hook command', () => {
+  const key = 'AK' + 'IA' + 'Z7Q2'.repeat(4);
+  const token = 'gh' + 'p_' + 'abcdefghij'.repeat(4).slice(0, 36);
+  const other = 'gh' + 'p_7' + 'abcdefghij'.repeat(2);
+  for (const value of ['mcp__x__' + key, 'n_' + key, '7' + key, 'n' + key, 'n_' + token, '7' + token, 'n_' + other, '7' + other]) {
+    assert.equal(filter.redact('run ' + value).includes(value.slice(-12)), false, value.slice(0, 3));
+  }
+  for (const plain of ['highp_fragmentShaderUniforms', 'my_pk_columns_in_the_table', 'the task-list-of-every-thing', 'SLOVAKIAREPUBLICANDNEIGHBOURS', 'my_github_pat_rotation_check_for_all_workers']) {
+    assert.equal(filter.redact(plain), plain);
+  }
+});

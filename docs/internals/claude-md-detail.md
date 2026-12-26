@@ -34,9 +34,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
-  belong in the **first commit**, written after genuinely testing and reviewing
-  (the pre-push gate fires too late to teach this). Never recover with a
-  reactive `git commit --amend`; recovery:
+  belong in a commit of the branch, best the first, written after genuinely
+  testing and reviewing. Any commit that isn't a merge counts. A missing one gets
+  a new commit, never a rewritten one (`git commit --amend`); recovery:
   [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
@@ -122,7 +122,8 @@ the main conversation's model, so a Haiku spawn can raise cost. A Haiku helper
 that should not spawn uses `haiku-worker` (`.claude/agents/haiku-worker.md`,
 Agent disallowed). Decision 2074 lifted the old guard deny. [prose]
 **Single-writer** — many readers,
-one writer, never fan parallel writes at one shared artifact. **salus dev/impl
+one writer per working tree and per state document. The same repo file in two
+worktrees is dealt with at the merge. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI

@@ -471,7 +471,7 @@ scripts/handover/chief-kit/test-action-zero.sh	7
 scripts/handover/chief-kit/test-append-results.sh	51
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	299
+scripts/handover/chief-kit/test-auto-go-d.sh	178
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board-section.sh	3
 scripts/handover/chief-kit/test-board.sh	94
@@ -1170,6 +1170,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
+scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
@@ -1248,6 +1249,7 @@ scripts/test-worktree-verbs.sh	38
 scripts/testing/test-added-unwired-prepush.sh	1
 scripts/testing/test-check-added-unwired.sh	2
 scripts/testing/test-documented-commands.sh	117
+scripts/testing/test-flow-commit-push.sh	15
 scripts/testing/test-unwired-hooks.sh	1
 scripts/tests/test-setup-hooks-guardrail.sh	1
 scripts/upstream/test-run-target-tests.sh	1
@@ -1584,6 +1586,8 @@ scripts/evidence/test-secret-scan.sh	11
 scripts/evidence/test-verify.sh	56
 scripts/guardrails/test-adopter-corpus-zero-refusals.sh	14
 scripts/handover/chief-kit/test-auto-go-e.sh	211
+scripts/handover/chief-kit/test-auto-go-f.sh	139
+scripts/handover/chief-kit/test-auto-go-g.sh	225
 scripts/handover/chief-kit/test-chief-duty-sweep.sh	69
 scripts/handover/chief-kit/test-chief-load-row.sh	10
 scripts/handover/chief-kit/test-chief-wait-ask-drift.sh	22

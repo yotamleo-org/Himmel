@@ -133,6 +133,7 @@ The accepted value depends on the path:
 | `initiative.<step>` | `on` / `off` | Initiative auto-ship steps (`HIMMEL_INITIATIVE` steps) |
 | `lanes.<id>` | `on` / `off` | Delegation lanes |
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
+| `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, marks the operator view of the Status page; not set means `off`; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
 | `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only |
 | `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only |

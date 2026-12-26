@@ -309,17 +309,25 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   let text = "";
   for (let i = 20_164; i >= 0; i--) text += at(i);
   writeFileSync(h.samples, text);
-  const child = `
-    const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});
-    const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);
+  const hwm = `const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);`;
+  const measured = (script: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `${hwm}\n${script}`]);
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return JSON.parse(r.stdout.toString());
+  };
+  const load = `const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});`;
+  measured(`${load}\nconsole.log(0);`);
+  const empty = measured("console.log(hwm());");
+  const kb = measured(`
+    ${load}
     const before = hwm();
     prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
-    console.log(JSON.stringify({ before, after: hwm() }));`;
-  const kb = JSON.parse(Bun.spawnSync([process.execPath, "-e", child]).stdout.toString());
-  console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${kb.before} kB before, ${kb.after} kB after`);
+    console.log(JSON.stringify({ before, after: hwm() }));`);
+  console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${empty} kB in an empty Bun, ${kb.before} kB before, ${kb.after} kB after`);
   expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
+  expect(empty).toBeGreaterThan(0);
   expect(kb.after - kb.before).toBeLessThan(8 * 1024);
-  expect(kb.after).toBeLessThan(48 * 1024);
+  expect(kb.after - empty).toBeLessThan(15 * 1024);
 }, 60_000);
 
 linux("ticking over a long history stays under the service's 64 MiB of anonymous memory", () => {
@@ -440,13 +448,13 @@ const fleetHits = (r: ReturnType<typeof fl>[]) => r.map((cur, i) => abortSignals
 test("abort signal d: five minutes without a fleet answer once himmel-ui is capped gives one abort", () => {
   const r = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, false));
   expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
-  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
+  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/mode unanswered for 5 min" }]);
 });
 
 test("abort signal d treats an unreadable fleet answer as silence, so a missing UI token still aborts after 5 minutes", () => {
   const r = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => fl(m, null));
   expect(fleetHits(r)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
-  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" }]);
+  expect(abortSignals(r.slice(0, 5), r[5], [], [])).toEqual([{ unit: "himmel-ui.service", class: "unknown", reason: "/api/mode unanswered for 5 min" }]);
   expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, m === 3 ? true : null)))).toEqual([0, 0, 0, 0, 0, 0, 0]);
   expect(fleetHits([0, 1, 2, 3, 4, 5, 6].map((m) => fl(m, null, { capped: false })))).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
@@ -512,9 +520,9 @@ linux("tick records fleet_ok and the windowed peak, and a silent fleet behind a 
   expect(rows.length).toBe(8);
   expect(rows.every((r) => r.fleet_ok === false && r.groups["himmel-ui.service"].peak === 321)).toBe(true);
   const aborts = lines(h.events).filter((r) => r.cause === "abort");
-  expect(aborts.map((r) => [r.unit, r.reason])).toEqual([["himmel-ui.service", "/api/agui/fleet unanswered for 5 min"]]);
+  expect(aborts.map((r) => [r.unit, r.reason])).toEqual([["himmel-ui.service", "/api/mode unanswered for 5 min"]]);
   expect(sent.length).toBe(1);
-  expect(sent[0][2]).toContain("/api/agui/fleet");
+  expect(sent[0][2]).toContain("/api/mode");
   expect(sent[0][2]).toContain("himmelctl cgroup status");
   tick({ ...o, fleet: null });
   expect(lines(h.samples).pop().fleet_ok).toBeNull();
@@ -539,7 +547,7 @@ function fleetHome(token: string | null, port: number) {
   return h;
 }
 
-test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused and no token", async () => {
+test("fleetAnswers asks /api/mode with the UI token: ok, not ok, refused and no token", async () => {
   const seen: Array<string | null> = [];
   let status = 200;
   const server = Bun.serve({ port: 0, fetch: (req) => { seen.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response("{}", { status }); } });
@@ -547,7 +555,7 @@ test("fleetAnswers asks /api/agui/fleet with the UI token: ok, not ok, refused a
   try {
     const h = fleetHome("t0k", port);
     expect(await fleetAnswers(h.env)).toBe(true);
-    expect(seen).toEqual(["/api/agui/fleet t0k"]);
+    expect(seen).toEqual(["/api/mode t0k"]);
     status = 500;
     expect(await fleetAnswers(h.env)).toBe(false);
     expect(await fleetAnswers(fleetHome(null, port).env)).toBeNull();
@@ -564,7 +572,7 @@ test("fleetAnswers does not follow a redirect with the token and reports not ok"
   const first = Bun.serve({ port: 0, fetch: (req) => { asked.push(`${new URL(req.url).pathname} ${req.headers.get("x-himmel-token")}`); return new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/leak` } }); } });
   try {
     expect(await fleetAnswers(fleetHome("t0k", first.port as number).env)).toBe(false);
-    expect(asked).toEqual(["/api/agui/fleet t0k"]);
+    expect(asked).toEqual(["/api/mode t0k"]);
     expect(seen).toEqual([]);
   } finally {
     first.stop(true);
