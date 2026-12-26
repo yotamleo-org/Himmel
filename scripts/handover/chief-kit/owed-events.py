@@ -10,8 +10,8 @@ Legacy keyed rows without either surface as notices only. Proof rows never enter
 The original row ID is the notification input. Only proof-launch.sh builds briefs
 and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
-`proof-wake-read-failed` notice a day, a row held by a staging need one open `proof-staged` notice (after its ack, again in
-an ISO week later than the one it was raised in) and, for an operator or Mac need, one operator-digest row with the plain-words ask. A notice closes
+`proof-wake-read-failed` notice a day, a row held by a staging need one open `proof-staged` notice (again seven days
+after its ack, for the same need) and, for an operator or Mac need, one operator-digest row with the plain-words ask. A notice closes
 with its source. --repo is the checkout whose origin/main the event wakes read; without it only now, date and load wakes are read.
 
 The `spool` verb writes the owed lines of a partial merge to the station spool, one
@@ -49,6 +49,10 @@ UNREAD_TEXT = 'the owed lines of this partial merge could not be read: read the 
 
 def utc_stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def iso_week(epoch):
+    return '%d-W%02d' % datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).date().isocalendar()[:2]
 
 
 def spool_lock(fd):
@@ -312,11 +316,13 @@ def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, 
     return bad
 
 
-def owe_runner(bucket):
+def owe_runner(bucket, now=None):
+    env = {**os.environ, 'OWE_NOW_EPOCH': str(now)} if now is not None else None
+
     def owe(*args, metadata=None):
         p = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', bucket],
                            input=json.dumps(metadata) if metadata is not None else None,
-                           text=True, capture_output=True)
+                           text=True, capture_output=True, env=env)
         if p.returncode:
             raise ValueError('owed events: ' + p.stderr.strip())
         return p.stdout.strip()
@@ -381,7 +387,7 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
     import proof_wake
     is_proof_row = proof_wake.is_proof_row
 
-    owe = owe_runner(bucket)
+    owe = owe_runner(bucket, now)
 
     spool_bad = drain(owe, bucket, spool, project, chief, handover_root)
     rows = json.loads(owe('list', '--all', '--json'))
@@ -436,7 +442,10 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         all_staged = notices('proof-staged', row['id'])
         waiting = [r for r in all_staged if not r['closed']]
         if not waiting:
-            if any(r['closed'] and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400 for r in all_staged):
+            if any(r['closed']
+                   and r.get('identity') == identity_of('proof-staged', [row['id'], need, iso_week(r.get('epoch', 0))])
+                   and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400
+                   for r in all_staged):
                 return None
             return notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week])
         for older in waiting[:-1]:
@@ -461,7 +470,7 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         return item
 
     today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
-    week = '%d-W%02d' % today.isocalendar()[:2]
+    week = iso_week(now)
     groups, failed = proof_wake.fired(rows, repo, now)
     fired_ids = {r["id"] for g in groups for r in g["rows"]}
     launchable_ids = {r["id"] for g in groups for r in g["rows"] if not r["staged"]}

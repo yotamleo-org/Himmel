@@ -668,6 +668,22 @@ class ProofNotices(unittest.TestCase):
         self.run_events(now=w2 + 7 * 86400)
         self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'returns once 7 days have passed since close')
 
+    def test_staged_notice_with_changed_need_is_raised_within_seven_days(self):
+        rid = self.proof_row('ask Goomal to run it on the Mac station')
+        self.run_events()
+        first = self.notices('proof-staged')[0]['id']
+        self.owe('close', '--id', first, '--key', 'seen', now=self.now)
+        ledger = self.b / 'owed.jsonl'
+        lines = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+        for rec in lines:
+            if rec.get('op') == 'add' and rec.get('id') == rid:
+                rec['text'] = 'run it with a GitHub token'
+        ledger.write_text(''.join(json.dumps(rec) + '\n' for rec in lines))
+        self.run_events(now=self.now + 3600)
+        opened = self.open_notices('proof-staged')
+        self.assertEqual([r['source_id'] for r in opened], [rid], 'a changed need must raise a new notice immediately')
+        self.assertIn('gh-token', opened[0]['text'])
+
     def close_proof(self, rid):
         self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
