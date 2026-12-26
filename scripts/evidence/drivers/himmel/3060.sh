@@ -47,8 +47,8 @@ front = (
     b"---\r\n"
 )
 body = (
-    b"Windows line one with https://github.com/aa/hot and https://github.com/bb/win.\r\n"
-    b"Windows line two with utf8 \xc3\xa9 and trailing spaces  \r\n"
+    b"Carriage-return line one with https://github.com/aa/hot and https://github.com/bb/win.\r\n"
+    b"Carriage-return line two with utf8 \xc3\xa9 and trailing spaces  \r\n"
 )
 Path(sys.argv[1]).write_bytes(front + body)
 Path(sys.argv[2]).write_bytes(body)
