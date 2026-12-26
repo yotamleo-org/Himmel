@@ -263,9 +263,11 @@ MARK_JQ='def arg_step($c):
     "--system-prompt-file", "--append-system-prompt-file", "--model", "--fallback-model",
     "--agent", "--agents", "--add-dir", "--plugin-dir", "--allowedTools", "--allowed-tools",
     "--disallowedTools", "--disallowed-tools", "--tools", "--permission-mode", "--effort",
-    "--output-format", "--input-format", "--json-schema", "--resume", "--session-id",
+    "--output-format", "--input-format", "--json-schema", "--session-id",
     "--name", "--setting-sources", "--permission-prompt-tool", "--debug-file", "--file",
-    "--max-turns", "--max-budget-usd", "--betas", "--teammate-mode");
+    "--max-turns", "--max-budget-usd", "--betas", "--teammate-mode", "--autocompact",
+    "--environment", "--permission-prompts", "--plugin-url",
+    "--remote-control-session-name-prefix", "--system-prompt-snapshot");
   def settings_arg: reduce arg_words[] as $w ({};
       if .done then .
       elif .flag and (($w | startswith("--") | not) or (.flag | value_flag)) then (if .flag == "--settings" then .value = $w else . end) | .flag = null
