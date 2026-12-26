@@ -22,7 +22,7 @@ PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
-PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, (([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length) + (if .mergeable == "CONFLICTING" then 1 else 0 end)), (.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(","))] | @tsv'
+PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
@@ -39,6 +39,44 @@ alert_fail() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "read the log, then run the cadence's $4 verb by hand"
 }
 
+read_prs() {
+    local repo="$1" errf="$2" try
+    PR_TIMEOUT="${STATE_FEED_READ_TIMEOUT:-30}"
+    case "$PR_TIMEOUT" in ''|*[!0-9]*|0) PR_TIMEOUT=30 ;; esac
+    for try in 1 2; do
+        PR_RC=0
+        PR_ROWS="$(cd "$repo" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$PR_TIMEOUT" "$GH_READ" pr list --limit 200 \
+            --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,headRefOid,createdAt \
+            --jq "$PR_JQ" 2>"$errf")" || PR_RC=$?
+        cat "$errf" >&2
+        [ "$PR_RC" -ne 0 ] || return 0
+        echo "WARN state-feed: PR list read $try of 2 failed (rc=$PR_RC)"
+    done
+    PR_ROWS=""
+    PR_CAUSE="$(tail -n 1 "$errf")"
+    case "$PR_RC" in 124|137) PR_CAUSE="no answer within ${PR_TIMEOUT}s" ;; esac
+}
+
+read_alarm() {
+    local after="${STATE_FEED_ALARM_AFTER:-3}" n now good age="no good answer yet"
+    case "$after" in ''|*[!0-9]*|0) after=3 ;; esac
+    now="$(date +%s)"
+    if [ "$PR_RC" -eq 0 ]; then
+        rm -f "$STATE_DIR/read-misses"
+        printf '%s\n' "$now" >"$STATE_DIR/read-good"
+        bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-feed-read
+        return 0
+    fi
+    n="$(cat "$STATE_DIR/read-misses" 2>/dev/null)"
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    n=$((n + 1))
+    printf '%s\n' "$n" >"$STATE_DIR/read-misses" || n="$after"
+    [ "$n" -ge "$after" ] || return 0
+    good="$(cat "$STATE_DIR/read-good" 2>/dev/null)"
+    case "$good" in ''|*[!0-9]*) ;; *) age="last good answer $(( (now - good) / 60 )) min ago" ;; esac
+    alert_fail state-feed-read "GitHub gave no pull request list" "$n runs in a row without one, $age; last error: ${PR_CAUSE:-none printed}" run
+}
+
 work_dir() {
     [ -z "${STATE_FEED_WORK_DIR:-}" ] || { printf '%s\n' "$STATE_FEED_WORK_DIR"; return 0; }
     (
@@ -49,7 +87,7 @@ work_dir() {
 }
 
 cmd_run() {
-    local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 prs prc=0 step
+    local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 errf step
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo|--doc) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }
@@ -61,20 +99,22 @@ cmd_run() {
     t0=$SECONDS
     { read -r mono0 _ </proc/uptime; } 2>/dev/null || mono0=""
 
-    prs="$(cd "$repo" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 60 "$GH_READ" pr list --limit 200 \
-        --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable \
-        --jq "$PR_JQ")" || prc=$?
-    [ "$prc" -eq 0 ] || { prs=""; rc=1; echo "ERR state-feed: the PR list read failed (rc=$prc); feeding read-ok=0"; }
+    errf="$STATE_DIR/read.err"
+    mkdir -p "$STATE_DIR" && [ -w "$STATE_DIR" ] || errf=/dev/null
+    read_prs "$repo" "$errf"
+    [ "$PR_RC" -eq 0 ] || echo "ERR state-feed: the PR list read failed (rc=$PR_RC); feeding read-ok=0"
+    read_alarm
     [ ! -e "${STATE_FEED_MIGRATE_SWITCH:-${HOME:-}/.himmel/state/cp/on.state-migrate}" ] \
         || timeout -k 5 120 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" migrate pending || { echo "ERR state-feed: the schema migration failed"; rc=1; }
-    step=(--repo-dir "$repo" --read-ok "$((prc == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
+    step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
-    printf '%s\n' "$prs" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
+    printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
     timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
         return "$rc"
@@ -175,7 +215,7 @@ install_job() {
     {
         printf '#!/usr/bin/env bash\n# state-feed-cadence runner — generated by state-feed-cadence.sh arm\n'
         printf 'PATH=%q\nexport PATH\n' "$PATH"
-        for v in GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA; do
+        for v in GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER; do
             [ -z "${!v:-}" ] || printf '%s=%q\nexport %s\n' "$v" "${!v}" "$v"
         done
         printf 'log=%q\n' "$LOG"
