@@ -54,9 +54,17 @@ SH
 chmod +x bin/gh scripts/check-ci.sh || setup_error
 git add -A scripts bin || setup_error
 printf '2026-12-01T10:00:00+00:00 | %s | full | origin | refs/heads/topic | .git/origin.git | %s\n' "$tip" "$base" > .git/cr-pending/topic || setup_error
-row() { printf '%s\n' "$1" >> .git/cr-critic-scores.jsonl || setup_error; }
-row '{"kind":"score","ts":"2026-12-01T10:30:00Z","branch":"topic","head":"'"$tip"'","model":"codex"}'
-row '{"kind":"finding","branch":"topic","head":"'"$tip"'","model":"codex","finding_id":"codex-1","severity":"sug","file":"g.sh","line":1,"verdict":"fixed"}'
+mkdir -p .git/clock || setup_error
+record() {
+    printf '#!/usr/bin/env bash\necho %s\n' "2026-12-01T$1:00Z" > .git/clock/date || setup_error
+    chmod +x .git/clock/date || setup_error
+    shift
+    PATH="$repo/.git/clock:$PATH" CR_LEDGER="$repo/.git/cr-critic-scores.jsonl" \
+        bash "$tree/scripts/cr/ledger-append.sh" "$@" --branch topic --head "$tip" --model codex \
+        > .git/record.out 2>&1 || { cat .git/record.out >&2; setup_error; }
+}
+record 10:30 score --raw-path g.sh --critical 0 --important 0 --suggestions 1
+record 10:30 finding --id codex-1 --severity sug --file g.sh --line 1 --verdict fixed
 
 gate() {
     rc=0
@@ -86,8 +94,8 @@ grep -q 'REFUSED reason=no-responders' .git/out || fail "the clear did not refus
 ! grep -q 'missing-variant-sweep' .git/out || fail "the clear went past the first floor"
 
 echo "2. the three steps are done and a PR opens with CI still running"
-row '{"kind":"avail","head":"'"$tip"'","model":"codex","status":"ok"}'
-row '{"kind":"preflight","ts":"2026-12-01T10:00:00Z","branch":"topic","head":"'"$tip"'"}'
+record 10:30 avail --status ok
+record 10:00 preflight
 printf 'SWEEP [codex-1@%s] class=fixture-class :: sites=g.sh, f.txt\n' "$tip" > .git/cr-class-sweeps/topic || setup_error
 : > .git/pr-open || setup_error
 echo pending > .git/ci-state || setup_error
