@@ -464,6 +464,55 @@ fix_sides
 run
 has "26p3: a config-ui module not on the backend allowlist is still unread even with a driver" "$OUT" "unread ui-not-judged"
 
+SYNC=templates/luna-second-brain/optional/plugins/github-sync
+styles_begin() {
+    local s
+    reset_sides
+    pr_begin
+    for s in "$SYNC/styles.css" "$@"; do put "$s" "p {}"; done
+    git add -A && git commit -q -m "chore: stylesheets on the base"
+    PRB=$(git rev-parse HEAD)
+    put scripts/x/run.sh "echo changed"; drv 9001 fix
+    fix_sides
+}
+styles_begin; git rm -q "$SYNC/styles.css"; pr_end
+run
+lacks "26p11: the deleted GitHub Sync stylesheet asks for no picture" "$OUT" "ui-not-judged"
+has "26p11: and the driver verdict is a pass" "$OUT" "[PASS] 26. verified: fix TEST-9001"
+
+styles_begin; put "$SYNC/styles.css" "p { color: red }"; pr_end
+run
+has "26p12: the same stylesheet changed, not deleted, still asks for a picture" "$OUT" "unread ui-not-judged"
+
+styles_begin; git mv "$SYNC/styles.css" "$SYNC/style.css"; pr_end
+run
+has "26p13: the same stylesheet moved to another name still asks for a picture" "$OUT" "unread ui-not-judged"
+
+for f in "$SYNC/other.css" "$SYNC/styles.scss" "$SYNC-2/styles.css" "x/$SYNC/styles.css" site/src/trail/trail.css scripts/config-ui/public/app.js; do
+    styles_begin "$f"; git rm -q "$f"; pr_end
+    run
+    has "26p14: another deleted page file still asks for a picture: $f" "$OUT" "unread ui-not-judged"
+done
+
+styles_begin "$SYNC/other.css"; git rm -q "$SYNC/styles.css" "$SYNC/other.css"; pr_end
+run
+has "26p15: another stylesheet deleted beside it still asks for a picture" "$OUT" "unread ui-not-judged"
+
+EXCUSED="$( { git -C "$ROOT" ls-files; printf '%s\n' "$SYNC/styles.css"; } | python3 -I -B -c '
+import argparse, importlib.util, sys
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("verify", root + "/scripts/evidence/verify.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+v = mod.Verifier(argparse.Namespace(anchor=root, replay=False, profile="ready"))
+paths = sorted(set(sys.stdin.read().split("\n")) - {""})
+pages = [p for p in paths if mod.asks_for_a_picture(v, p, [])]
+print("many page files" if len(pages) > 20 else "too few page files: %d" % len(pages))
+print("\n".join(p for p in pages if not mod.asks_for_a_picture(v, p, [p])))
+' "$ROOT" 2>/dev/null)"
+check "26p16: of all page files in this checkout, only that one asks for no picture when it is deleted" "$EXCUSED" "many page files
+$SYNC/styles.css"
+
 EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
 [ -d "$EVSCR" ] || (umask 077 && mkdir -p "$EVSCR") || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
 EVD="$(mktemp -d "$EVSCR/test-check26.XXXXXX")" || { echo "FAIL - no evidence scratch" >&2; exit 1; }
