@@ -157,7 +157,7 @@ function timeline(sections, day, shifts) {
   const chiefLanes = lanes.map((l, i) => lane(i ? "" : "chiefs", l.segs, i ? null : say(segs.length, "chief", segs.map((c) => c.title)))).join("");
   const later = shifts.length - inWin.length, off = (ch ? ch.rows.length : 0) - segs.length;
   const left = [later && `${later} earlier shift${later === 1 ? "" : "s"}`, off && `${off} chief${off === 1 ? "" : "s"}`].filter(Boolean);
-  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables below, not on this chart.` : ""}`;
+  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables, not on this chart.` : ""}`;
   return `<div class="rp-tl" role="group" aria-label="${esc(`Shifts and chiefs from ${win}`)}"><p class="sub rp-tlcap">${esc(cap)}</p>${lane("shifts", bands, say(inWin.length, "shift", inWin.map((s) => `${s.name} ${s.span}`)))}${chiefLanes}${axis}</div>`;
 }
 

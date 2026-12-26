@@ -42,7 +42,7 @@ the ticket open for its remainder or owed proof.
 
 The chief starts workers in parallel waves. A file that another worker or an
 open PR also changes is shown beside the ticket and does not keep it off the
-dispatch list. While workers run, each file still has one writer at a time. The
+dispatch list. Each working tree still has one writer. The
 later PR merges the latest main in, and its description says which conflicts it
 resolved. `HIMMEL_FLEET_CAP` caps how many sessions run at once; a worker launch
 past it is refused. A PR that conflicts with main and has no worker is flagged

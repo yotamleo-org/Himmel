@@ -49,6 +49,7 @@ write_stub() {
 # `marketplace remove` of a marketplace the scope's settings do not declare
 # fails ("not declared in <scope> settings"), as the real CLI does.
 set -u
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 st="$STUB_STATE"
 n=$(( $(cat "$st/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$st/calls"
 printf '%s\n' "$*" >> "$st/log"

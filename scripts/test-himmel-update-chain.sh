@@ -115,9 +115,46 @@ make_mock_clone() {
 }
 
 make_claude_stub() {
-    printf '#!/bin/sh\nexit %s\n' "$2" > "$1"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit %s\n' "$2" > "$1"
     chmod +x "$1"
 }
+
+echo "Test 0: a Claude Code below the floor of the guard chain -> nothing is pulled"
+make_mock_clone
+head_0=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
+fake_home_0="$TMP/fake-home-test0"; mkdir -p "$fake_home_0"
+defbranch0=$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)
+git -C "$CHECKOUT_DIR" push --quiet origin "HEAD:$defbranch0"
+pusher0="$TMP/pusher0"
+git clone --quiet "$(dirname "$CHECKOUT_DIR")/upstream.git" "$pusher0"
+git -C "$pusher0" config user.email "test@test.test"; git -C "$pusher0" config user.name "Test"
+printf 'new\n' > "$pusher0/upstream-0.txt"
+git -C "$pusher0" add upstream-0.txt
+git -C "$pusher0" commit --quiet -m upstream-0
+git -C "$pusher0" push --quiet origin "HEAD:$defbranch0"
+run_0() {
+    rc=0
+    out=$(USERPROFILE='' HOME="$fake_home_0" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-test0" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$fake_home_0/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_0/.claude" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc=$?
+}
+for v in 2.1.294 ""; do
+    printf '#!/bin/sh\necho "%s"\n' "$v" > "$TMP/claude-test0"; chmod +x "$TMP/claude-test0"
+    for args in "" "--only pull"; do
+        # shellcheck disable=SC2086
+        run_0 $args
+        assert_eq "Claude Code '$v' ($args): exits 1" "1" "$rc"
+        assert_contains "Claude Code '$v' ($args): says that nothing was pulled and names the floor" "nothing was pulled.*2.1.295" "$out"
+        assert_eq "Claude Code '$v' ($args): the checkout stays" "$head_0" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+    done
+    run_0 --only clis
+    assert_not_contains "Claude Code '$v': --only clis is not held back" "nothing was pulled" "$out"
+done
+printf '#!/bin/sh\necho "2.1.295 (Claude Code)"\n' > "$TMP/claude-test0"
+run_0 --only pull
+assert_eq "Claude Code at the floor: --only pull exits 0" "0" "$rc"
+assert_eq "Claude Code at the floor: the pull lands" "new" "$(cat "$CHECKOUT_DIR/upstream-0.txt" 2>&1)"
 
 echo "Test 1: dirty tree -> refuses before any pull, exits non-zero"
 make_mock_clone
@@ -201,7 +238,7 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
+echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
 bare5="$TMP/bare5/NousResearch/hermes-agent.git"
@@ -228,8 +265,8 @@ out=$(USERPROFILE='' HOME="$fake_home_5" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_5"
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "hermes fail: rc non-zero" "1" "$rc"
 assert_contains "hermes fail: hermes reported failed" "hermes  *failed" "$out"
-assert_contains "hermes fail: luna_template not-attempted" "luna_template  *not-attempted" "$out"
-assert_not_contains "hermes fail: never reached step [6/6]" "\\[6/6\\]" "$out"
+assert_contains "hermes fail: the luna_template step still ran" "luna_template  *skipped" "$out"
+assert_contains "hermes fail: the error names hermes" "update: the hermes step failed" "$out"
 assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
