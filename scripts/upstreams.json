@@ -231,7 +231,7 @@
       "kind": "tag_release",
       "mode": "base",
       "tracked_repo": "oven-sh/bun",
-      "synced_base": "1.4.5",
+      "synced_base": "1.5.0",
       "latest_source": "release",
       "tag_prefix": "bun-v",
       "version_pin": {
@@ -246,7 +246,7 @@
       "kind": "tag_release",
       "mode": "base",
       "tracked_repo": "anthropics/claude-code",
-      "synced_base": "2.1.337",
+      "synced_base": "2.1.357",
       "latest_source": "release",
       "version_pin": {
         "file": "scripts/machine-setup/installer-pins.sh",

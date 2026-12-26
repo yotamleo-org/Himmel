@@ -16,14 +16,14 @@ check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/installer-pins.XXXXXX") || exit 1; trap 'rm -rf "$work"' EXIT
 
-FIXTURE_BUN_SHASUMS='94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip'
-FIXTURE_UV_SHA256='f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv-x86_64-unknown-linux-gnu.tar.gz'
-FIXTURE_RTK_CHECKSUMS='76d354e8ba3761d07d426122ea3561613419e8554dd72c426e791fcff1cc3864  rtk_1.3.0-1_amd64.deb'
-FIXTURE_NODE_TARBALL='9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1  node-v26.14.0-linux-x64.tar.xz'
-FIXTURE_NODE_BIN='60d8c15fd5297c82b93afb606a1031a05abff9d2b7d00dc7db1a280198a774bb  node-v26.14.0-linux-x64/bin/node'
-FIXTURE_CLAUDE_MANIFEST_LINUX_X64='e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282'
-FIXTURE_NVM_INSTALL='045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  install.sh'
-FIXTURE_NVM_TAG_COMMIT='4e8758a801eea9479b32a904f31093e410ddaba4'
+FIXTURE_BUN_SHASUMS='a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e  bun-linux-x64.zip'
+FIXTURE_UV_SHA256='5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9  uv-x86_64-unknown-linux-gnu.tar.gz'
+FIXTURE_RTK_CHECKSUMS='3dcbde4faf990e725cbfc2407351eac682fa8d65f2580f426d7de1509b8e0a5e  rtk_1.4.0-1_amd64.deb'
+FIXTURE_NODE_TARBALL='382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae  node-v26.15.1-linux-x64.tar.xz'
+FIXTURE_NODE_BIN='6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a33  node-v26.15.1-linux-x64/bin/node'
+FIXTURE_CLAUDE_MANIFEST_LINUX_X64='13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62'
+FIXTURE_NVM_INSTALL='0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80  install.sh'
+FIXTURE_NVM_TAG_COMMIT='2c3c81460220c3164d991cfcd68f130dc85e25e2'
 FIXTURE_CERTIFI_WHEEL='7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f'
 FIXTURE_CERTIFI_SDIST='af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e'
 FIXTURE_TLA2TOOLS='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar'
@@ -50,15 +50,15 @@ if [ -f "$pins" ]; then
   # shellcheck disable=SC1090
   . "$pins"
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
-  check "uv version 0.13.13"   test "${UV_VERSION:-}" = "0.13.13"
-  check "bun sha256 (1.4.5)"   test "$(bun_sha256 1.4.5 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
+  check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"
+  check "bun sha256 (1.5.0)"   test "$(bun_sha256 1.5.0 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
   check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
   check "node binary sha256"   test "${NODE_BIN_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64/bin/node" = "$FIXTURE_NODE_BIN"
   check "claude linux-x64 sha256" test "${CLAUDE_LINUX_X64_SHA256:-}" = "$FIXTURE_CLAUDE_MANIFEST_LINUX_X64"
   check "nvm install.sh sha256" test "${NVM_INSTALL_SHA256:-}  install.sh" = "$FIXTURE_NVM_INSTALL"
   check "nvm tag commit"       test "${NVM_COMMIT:-}" = "$FIXTURE_NVM_TAG_COMMIT"
-  check "nvm tag v0.41.0"      test "${NVM_TAG:-}" = "v0.41.0"
+  check "nvm tag v0.42.0"      test "${NVM_TAG:-}" = "v0.42.0"
   check "tla2tools sha256 (1.7.4)" test "${TLA2TOOLS_SHA256:-}  tla2tools.jar" = "$FIXTURE_TLA2TOOLS"
   check "tla2tools version 1.7.4"  test "${TLA2TOOLS_VERSION:-}" = "1.7.4"
   check "run.ts TLC_SHA256 equals the tla2tools pin" grep -qF "const TLC_SHA256 = \"$TLA2TOOLS_SHA256\";" "$repo_root/marketplace/plugins/pstack/skills/statechart/scripts/run.ts"

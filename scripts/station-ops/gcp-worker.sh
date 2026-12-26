@@ -8,8 +8,8 @@ CRED_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9
 FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY"
 GCLOUD="${GCLOUD:-gcloud}"
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUN_VERSION=1.4.5
-BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+BUN_VERSION=1.5.0
+BUN_SHA256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
 # shellcheck source=../machine-setup/installer-pins.sh
 . "$HERE/../machine-setup/installer-pins.sh" || { echo "gcp-worker: cannot load scripts/machine-setup/installer-pins.sh" >&2; exit 1; }
 

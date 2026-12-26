@@ -197,14 +197,14 @@ run_shfmt() {
   OUT="$(cd "$S" && HOME="$RT" RUNNER_TEMP="$T/not-the-cache-dir" GITHUB_ENV="$T/ge" GITHUB_PATH="$T/gp" CURL_LOG="$CURL_LOG" CURL_FAIL="$2" PATH="$T/shim:$PATH" bash -e -c 'set -a; . "$0"; . "$1"' "$T/ge-src" "$SH_RUN" 2>&1)"; RC=$?
 }
 ( cd "$S" && RUNNER_TEMP="$T/rt-rec" GITHUB_ENV="$T/ge-src" bash -e "$SH_REC" ) 2>/dev/null
-if grep -qx 'SHFMT_VER=3.14.1' "$T/ge-src" 2>/dev/null; then pass "version-record step exports SHFMT_VER"; else fail "SHFMT_VER not recorded: $(cat "$T/ge-src" 2>/dev/null)"; fi
+if grep -qx 'SHFMT_VER=3.15.0' "$T/ge-src" 2>/dev/null; then pass "version-record step exports SHFMT_VER"; else fail "SHFMT_VER not recorded: $(cat "$T/ge-src" 2>/dev/null)"; fi
 
 run_shfmt hit 1
 if [ "$RC" -eq 0 ] && [ ! -e "$CURL_LOG" ]; then pass "shfmt cache hit: no call to GitHub releases"; else fail "hit -> rc=$RC: $OUT"; fi
 run_shfmt none 1
 if [ "$RC" -ne 0 ] && [ -e "$CURL_LOG" ]; then pass "shfmt cache miss with the download down fails"; else fail "miss+down -> rc=$RC: $OUT"; fi
 n_infra="$(printf '%s\n' "$OUT" | grep -c 'infra')"
-case "$OUT" in *"https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64"*) url_ok=1 ;; *) url_ok=0 ;; esac
+case "$OUT" in *"https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64"*) url_ok=1 ;; *) url_ok=0 ;; esac
 if [ "$n_infra" -eq 1 ] && [ "$url_ok" -eq 1 ]; then pass "miss during an outage prints ONE infra line naming the URL"; else fail "infra line count=$n_infra url_ok=$url_ok: $OUT"; fi
 run_shfmt none 0
 if [ "$RC" -eq 0 ] && [ -x "$CDIR/shfmt" ] && grep -qx "$CDIR" "$T/gp"; then pass "shfmt cache miss with the host up downloads into the cached path, verifies and puts it on PATH"; else fail "miss+up -> rc=$RC: $OUT"; fi

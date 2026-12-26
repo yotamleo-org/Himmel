@@ -409,7 +409,7 @@ cd marketplace/plugins/obsidian-triage/tools
 bun install
 ```
 
-`package.json` still lists `playwright@1.65.2`, but no script here imports it; page fetches go through Scrapling (`yt-scrapling-meta.py`) and yt-dlp. Bun runtime preferred; `node` (>=20) also works.
+`package.json` still lists `playwright@1.66.1`, but no script here imports it; page fetches go through Scrapling (`yt-scrapling-meta.py`) and yt-dlp. Bun runtime preferred; `node` (>=20) also works.
 
 `node_modules/` is gitignored ("source files only ship in git"), so a
 git-derived copy of this directory (notably the Claude plugin cache

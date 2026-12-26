@@ -3,13 +3,13 @@
 # Shared by guest-provision.sh, gcp-image.sh and gcp-runner-startup.sh. Flags: --dry-run prints every command and runs none; --verify exits 1 unless every tool and the runner's linger are present.
 set -uo pipefail
 
-NODE_VERSION=26.13.1
-NODE_SHA256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
-BUN_VERSION=1.4.5
-BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+NODE_VERSION=26.15.1
+NODE_SHA256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+BUN_VERSION=1.5.0
+BUN_SHA256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
 GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-PLAYWRIGHT_VERSION=1.65.2
+PLAYWRIGHT_VERSION=1.66.1
 BROWSERS=/opt/playwright
 W=/var/cache/check25
 TOOLS="gitleaks node npm bun chromium bwrap ffmpeg ffprobe shellcheck systemd-run loginctl"
