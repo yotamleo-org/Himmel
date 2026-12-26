@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: the chief-route.ts reply command in docs/handover/chief-sections/owed.md skips empty and whitespace-only draft files, sends a non-empty draft once, and himmel-ops plugin.json matches docs/tooling-catalog.md.
-# mutate: marketplace/plugins/himmel-ops/.claude-plugin/plugin.json::"version": "0.4.300"
+# mutate: marketplace/plugins/himmel-ops/.claude-plugin/plugin.json::"version": "0.4.
 # not-shown: live Telegram delivery and real chief-route.ts execution (a stand-in bun on PATH records calls), and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 
