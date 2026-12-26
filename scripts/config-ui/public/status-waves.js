@@ -1,5 +1,6 @@
 // The Waves view: open tickets by the depth of their blockers. Wave 0 runs or can start now; each wave waits for the one before it.
 import { filters, match } from "./status-breakdown.js";
+import { unreadMark } from "./status.js";
 import { btn, columns, flowHead, fmt, isOpen, jiraLink, kept, make, many, prLink, stageOf, swatch, tip } from "./status-live.js";
 
 /**
@@ -106,7 +107,7 @@ function chart(model, ui, go, { layer, loops }, edges, nodes, here, by) {
     paths.push([a, b, p]);
   }
   dag.append(svg);
-  const cards = new Map(), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
+  const unread = new Set(model.stages.filter((s) => s.unread).map((s) => s.id)), cards = new Map(), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
   for (const k of nodes) {
     const t = by.get(k), o = model.outside[k], ghost = !here.has(k), title = t?.title ?? o.title, step = t && (labels.get(t.step) ?? t.step);
     const n = px(make("div", classes("w21-nd", ghost && "w21-out", dim(k) && "w21-dim")), { left: pos.get(k).x, top: pos.get(k).y });
@@ -114,7 +115,7 @@ function chart(model, ui, go, { layer, loops }, edges, nodes, here, by) {
     n.dataset.ticket = k;
     small.append(make("span", "", !ghost ? step : t ? `Outside these filters · ${step}` : o.version ? `Other version · ${o.version}` : "In no version"), jiraLink(model, k));
     for (const pr of t?.prs ?? []) small.append(prLink(model, pr));
-    n.append(swatch(t ? stageOf(t) : "todo"), name, small);
+    n.append(t && unread.has(stageOf(t)) ? unreadMark() : swatch(t ? stageOf(t) : "todo"), name, small);
     cards.set(k, n);
     dag.append(n);
     const hot = (on) => {

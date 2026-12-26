@@ -91,7 +91,7 @@ check "a comma-then-space --arms cannot skip the opt-in: exit 2, no call" "2 0" 
 export HIMMEL_BILLED_OK=1
 bash "$RUN" --out "$WORK/o3" --fixtures "$FX" --arms sonnet,haiku >"$WORK/o3.log" 2>&1
 check "model arms exit 0" "0" "$?"
-check "sonnet arm: 9 calls on claude-sonnet-5-5, all pass" "9 9" "$(grep -c '^claude-sonnet-5-5$' "$STUB_LOG") $(grep -c '^sonnet PASS' "$WORK/o3.log")"
+check "sonnet arm: 9 calls on claude-sonnet-5-6, all pass" "9 9" "$(grep -c '^claude-sonnet-5-6$' "$STUB_LOG") $(grep -c '^sonnet PASS' "$WORK/o3.log")"
 check "haiku arm: 9 calls on claude-haiku-5-5, all pass" "9 9" "$(grep -c '^claude-haiku-5-5$' "$STUB_LOG") $(grep -c '^haiku PASS' "$WORK/o3.log")"
 check "every model call: no tools, dontAsk, low effort, the budget cap, no session kept, stream-json verbose output, user settings only, strict MCP, and the relay prompt as the system prompt" "True dontAsk 1 low True stream-json True user True True" "$(python3 -I -c 'import json,sys
 a = json.loads(open(sys.argv[1]).readline())

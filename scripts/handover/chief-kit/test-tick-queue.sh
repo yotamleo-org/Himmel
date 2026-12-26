@@ -147,5 +147,18 @@ NEXT_DISPATCH_DEADLINE=400 TQ_MIN=600 tick_q > /dev/null; settle
 check 'T14: a caller deadline over the cap is cut to 270' 270 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
 rm -f "$base".*
 
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nm=pool; case " $* " in *" --resume-only "*) m=resume ;; esac\necho "start $m" >> "$TQ_ARGS.order"\nsleep 2\necho "end $m" >> "$TQ_ARGS.order"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
+order() { tr '\n' ' ' < "$TQ_ARGS.order" | sed 's/ $//'; }
+rm -f "$base".* "$TS"/tick-resume-*; : > "$TQ_ARGS.order"
+TICK_SECTION_WAIT=0 TQ_MIN=600 tick_q > /dev/null; settle
+check 'T15 RED: the resume scan and the pool scan never run at the same time' 'start resume end resume start pool end pool' "$(order)"
+
+rm -f "$base".* "$TS"/tick-resume-*; : > "$TQ_ARGS.order"; seed "$QF/expected.txt"
+t16="$(TICK_NO_SCAN=1 TICK_SECTION_WAIT=0 TQ_MIN=0 tick_q --emit-fp)"; sleep 1
+check 'T16 RED: TICK_NO_SCAN=1 starts no scan' '' "$(order)"
+check 'T16: and still serves the last snapshot' "$(cat "$QF/expected.txt")" "$(after_fp "$t16")"
+rm -f "$base".*
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

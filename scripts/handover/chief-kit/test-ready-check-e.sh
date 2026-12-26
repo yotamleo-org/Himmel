@@ -328,6 +328,7 @@ out_reset; out_unlist
 out="$(run_out)"
 contains "T1.46 an unlisted author with an unreadable CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
 notcontains "T1.46 an unreadable CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."
+opt_read "check 16h, the CodeRabbit status" '/statuses' same run_out
 out="$(STUB_CR_STATUSES='[]' run_out)"
 contains "T1.46 an unlisted author with no CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is absent"
 notcontains "T1.46 a missing CodeRabbit status never FAILs 16h" "$out" "[FAIL] 16h."

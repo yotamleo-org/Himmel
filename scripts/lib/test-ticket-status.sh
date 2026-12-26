@@ -11,6 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ticket-status-test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
+tmp=$(cd "$tmp" && pwd -P) || exit 1
 fails=0
 check() {
     if [ "$2" = "$3" ]; then
