@@ -32,6 +32,7 @@ case " $* " in
         if [ -n "${SHIM_RIVAL:-}" ] && mkdir "$SHIM_RIVAL" 2>/dev/null; then
             SHIM_RIVAL='' SHIM_HALF=1 bash "$SHIM_TOOL" --source "$SHIM_SRC" --dest "$SHIM_DEST" >/dev/null 2>&1
         fi
+        exit 0
         ;;
     *" -c "*)
         if [ -n "${SHIM_HALF:-}" ]; then
