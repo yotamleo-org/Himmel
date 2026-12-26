@@ -561,10 +561,9 @@ print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_only")" "[('arch-mod
   mkdir -p "$tmp/sym-real/sub/dir" "$tmp/sym-real/sub/store"
   cp "$ARCH_DIR/cr-critic-scores.2026-12-10.jsonl.zst" "$tmp/sym-real/sub/store/"
   ln -s "$tmp/sym-real/sub/dir" "$tmp/sym-dir-link"
-  ln -s "../store/cr-critic-scores.jsonl" "$tmp/sym-real/sub/dir/hop2.jsonl"
-  ln -s "$tmp/sym-dir-link/hop2.jsonl" "$tmp/hop1.jsonl"
+  ln -s "sym-dir-link/../store/cr-critic-scores.jsonl" "$tmp/hop1.jsonl"
   arch_sym="$(CR_LEDGER="$tmp/hop1.jsonl" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
-  check "ARCH6 multi-hop dangling symlink through symlinked dir with .. resolves sibling archives" "$(python3 -I -c 'import json,sys
+  check "ARCH6 dangling symlink traversing symlinked dir before .. resolves sibling archives" "$(python3 -I -c 'import json,sys
 d=json.loads(sys.argv[1])
 print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_sym")" "[('arch-model', 1)]"
   if [ "$(id -u)" -ne 0 ]; then
@@ -575,7 +574,8 @@ print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_sym")" "[('arch-mode
     check "ARCH7 unreadable ledger directory fails closed with exit 2" "$arch_perm_rc" "2"
   fi
   mkdir -p "$tmp/empty-arch"
-  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"
+  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"; zrc=$?
+  check "ARCH8 fixture empty .jsonl.zst created cleanly" "$zrc" "0"
   CR_LEDGER="$tmp/empty-arch/cr-critic-scores.jsonl" bash "$CS" --json >/dev/null 2>&1; arch_empty_rc=$?
   check "ARCH8 empty .jsonl.zst archive fails closed with exit 2" "$arch_empty_rc" "2"
   printf 'not-valid-zstd' > "$ARCH_DIR/cr-critic-scores.2026-12-11.jsonl.zst"

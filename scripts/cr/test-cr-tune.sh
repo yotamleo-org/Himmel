@@ -126,10 +126,9 @@ if command -v zstd >/dev/null 2>&1; then
   mkdir -p "$tmp/sym-real/sub/dir" "$tmp/sym-real/sub/store"
   cp "$arch_dir/cr-critic-scores.2026-12-10.jsonl.zst" "$tmp/sym-real/sub/store/"
   ln -s "$tmp/sym-real/sub/dir" "$tmp/sym-dir-link"
-  ln -s "../store/cr-critic-scores.jsonl" "$tmp/sym-real/sub/dir/hop2.jsonl"
-  ln -s "$tmp/sym-dir-link/hop2.jsonl" "$tmp/hop1.jsonl"
+  ln -s "sym-dir-link/../store/cr-critic-scores.jsonl" "$tmp/hop1.jsonl"
   out_sym="$(CR_LEDGER="$tmp/hop1.jsonl" bash "$SCRIPT" 2>&1)"
-  contains "archive: multi-hop dangling symlink through symlinked dir with .. resolves sibling archives" "$out_sym" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
+  contains "archive: dangling symlink traversing symlinked dir before .. resolves sibling archives" "$out_sym" "archTune: n=3 agreed=0 (0%) disproved=3 (100%)"
   if [ "$(id -u)" -ne 0 ]; then
     mkdir -p "$tmp/no-list-dir"
     chmod 000 "$tmp/no-list-dir"
@@ -138,7 +137,8 @@ if command -v zstd >/dev/null 2>&1; then
     check "archive: unreadable ledger directory fails closed with exit 2" "$perm_rc" "2"
   fi
   mkdir -p "$tmp/empty-arch"
-  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"
+  : | zstd -cq > "$tmp/empty-arch/cr-critic-scores.2026-12-10.jsonl.zst"; zrc=$?
+  check "archive: empty .jsonl.zst fixture created cleanly" "$zrc" "0"
   CR_LEDGER="$tmp/empty-arch/cr-critic-scores.jsonl" bash "$SCRIPT" >/dev/null 2>&1
   check "archive: empty .jsonl.zst fails closed with exit 2" "$?" "2"
   printf 'bad-zstd' > "$arch_dir/cr-critic-scores.2026-12-11.jsonl.zst"

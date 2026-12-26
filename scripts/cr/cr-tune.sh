@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # Single quotes in node -e intentional (shell vars set via env)
 # scripts/cr/cr-tune.sh — CR self-evolution ledger miner (read-only). Usage: cr-tune.sh [--window N] [--min-cite N] [--json]; reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl) and sibling <stem>.*.jsonl.zst archives.
-# Output: per-model verdict stats, severity calibration flags, disproved clusters with citations, and re-litigation signals (--json prints {models, calibration, clusters, relitigation}). Exit: 0 success (incl. empty ledger), 2 usage error or unreadable archive/directory.
+# Output: per-model verdict stats, severity calibration flags, disproved clusters with citations, and re-litigation signals (--json prints {models, calibration, clusters, relitigation}). Exit: 0 success (incl. empty ledger), 2 usage error, missing zstd, or unreadable/empty archive or directory.
 set -uo pipefail
 
 WINDOW=0
@@ -25,16 +25,27 @@ if [ -n "$ledger" ]; then
   LEDGER="$ledger" MERGED="$merged_ledger" node -e '
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const lp = process.env.LEDGER, out = process.env.MERGED;
-const resolveParent = (p) => {
-  const d = path.dirname(p);
-  try { return fs.realpathSync(d); } catch (err) {
-    if (err && err.code === "ENOENT") return d;
+const resolveDir = (p) => {
+  try { return fs.realpathSync(p); } catch (err) {
+    if (err && err.code === "ENOENT") return p;
     console.error("cr-tune.sh: cannot resolve ledger directory: " + (err && err.message || err));
     process.exit(2);
   }
 };
-let cur = lp;
-for (let hop = 0; hop < 40; hop++) {
+const stepPath = (baseDir, rel) => {
+  const parts = rel.split(path.sep);
+  let acc = path.isAbsolute(rel) ? path.parse(rel).root : resolveDir(baseDir);
+  for (let i = 0; i < parts.length - 1; i++) {
+    const seg = parts[i];
+    if (!seg || seg === ".") continue;
+    acc = seg === ".." ? path.dirname(resolveDir(acc)) : resolveDir(path.join(acc, seg));
+  }
+  const last = parts[parts.length - 1];
+  if (!last || last === ".") return acc;
+  return last === ".." ? path.dirname(resolveDir(acc)) : path.join(resolveDir(acc), last);
+};
+let cur = stepPath(process.cwd(), lp);
+for (let hop = 0; ; hop++) {
   let st;
   try { st = fs.lstatSync(cur); } catch (err) {
     if (err && err.code === "ENOENT") break;
@@ -42,18 +53,18 @@ for (let hop = 0; hop < 40; hop++) {
     process.exit(2);
   }
   if (!st.isSymbolicLink()) break;
+  if (hop >= 40) {
+    console.error("cr-tune.sh: too many symbolic links resolving ledger path");
+    process.exit(2);
+  }
   let link;
   try { link = fs.readlinkSync(cur); } catch (err) {
     console.error("cr-tune.sh: cannot read ledger symlink: " + (err && err.message || err));
     process.exit(2);
   }
-  cur = path.resolve(resolveParent(cur), link);
-  if (hop === 39) {
-    console.error("cr-tune.sh: too many symbolic links resolving ledger path");
-    process.exit(2);
-  }
+  cur = stepPath(path.dirname(cur), link);
 }
-const dir = resolveParent(cur), name = path.basename(cur);
+const dir = resolveDir(path.dirname(cur)), name = path.basename(cur);
 const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
 let archives = [];
 try {
