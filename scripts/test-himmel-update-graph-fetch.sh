@@ -49,7 +49,7 @@ export CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-dedupe"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 export CADENCE_ALERT_SEND_CMD="$TMP/alert-send.sh"
 export GIT_CONFIG_NOSYSTEM=1
-unset HIMMEL_UPDATE_GRAPH_MAX_BYTES GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHIND HIMMEL_UPDATE_GRAPH_REMOTE GRAPH_CHANNEL_REMOTE GRAPH_CHANNEL_GITLEAKS
+unset HIMMEL_UPDATE_GRAPH_MAX_BYTES GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GRAPH_CHANNEL_UNPACK_LIMIT HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHIND HIMMEL_UPDATE_GRAPH_REMOTE GRAPH_CHANNEL_REMOTE GRAPH_CHANNEL_GITLEAKS
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
 # shellcheck disable=SC2016  # the fake expands $1 when it runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "%s/alert-sent.log"\n' "$TMP" > "$CADENCE_ALERT_SEND_CMD"
@@ -346,7 +346,8 @@ if sys.argv[3] == "broken":
 gz = "0" * 64 if sys.argv[3] == "bad-packed" else hashlib.sha256(body).hexdigest()
 js = "0" * 64 if sys.argv[3] == "bad-content" else hashlib.sha256(raw).hexdigest()
 open(sys.argv[1], "wb").write(body)
-open(sys.argv[2], "w").write("%s  graph.json.gz\n%s  graph.json\n" % (gz, js))' "$TMP/p.gz" "$TMP/p.sums" "${2:-good}"
+open(sys.argv[2], "w").write("%s  graph.json.gz\n%s  graph.json\n" % (gz, js))' "$TMP/p.gz" "$TMP/p.sums" "${2:-good}" \
+        || { echo "FAIL: could not pack the planted graph (${2:-good})"; exit 1; }
 }
 plant_packed() {
     local tree c
@@ -356,9 +357,9 @@ plant_packed() {
         printf '100644 blob %s\tgraph.json.gz\n' "$(git -C "$BARE" hash-object -w -- "$TMP/p.gz")"
         [ "${1:-}" = no-sums ] || printf '100644 blob %s\tgraph.json.sha256\n' "$(git -C "$BARE" hash-object -w -- "$TMP/p.sums")"
         printf '100644 blob %s\tmanifest.json\n' "$(printf '{}\n' | git -C "$BARE" hash-object -w --stdin)"
-    } | git -C "$BARE" mktree)"
-    c="$(gitq -C "$BARE" commit-tree "$tree" -m "chore: planted packed")"
-    git -C "$BARE" update-ref refs/heads/graph-data "$c"
+    } | git -C "$BARE" mktree)" || { echo "FAIL: could not build the planted tree"; exit 1; }
+    c="$(gitq -C "$BARE" commit-tree "$tree" -m "chore: planted packed")" || { echo "FAIL: could not commit the planted tree"; exit 1; }
+    git -C "$BARE" update-ref refs/heads/graph-data "$c" || { echo "FAIL: could not plant graph-data"; exit 1; }
 }
 PACKED_JSON="{\"nodes\":[{\"id\":\"from-packed\"}],\"built_at_commit\":\"$SEED_SHA\"}"
 
@@ -439,6 +440,11 @@ pack "$PACKED_JSON"; plant_packed no-sums
 refused_packed "no checksum file" "graph-data has no graph.json.sha256"
 pack "$PACKED_JSON"; plant_packed
 HIMMEL_UPDATE_GRAPH_MAX_BYTES=10 refused_packed "too large" "graph.json.gz unpacks to more than 10 bytes"
+mkdir -p "$TMP/grep-err"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *var/folders*/graph.json) exit 2 ;; esac' "exec '$(command -v grep)' \"\$@\"" > "$TMP/grep-err/grep"
+chmod +x "$TMP/grep-err/grep"
+pack "$PACKED_JSON"; plant_packed
+PATH="$TMP/grep-err:$PATH" refused_packed "search error" "the fetched graph.json could not be searched for host paths (grep exit 2)"
 
 git -C "$BARE" update-ref refs/heads/graph-data "$DATA_TIP"
 

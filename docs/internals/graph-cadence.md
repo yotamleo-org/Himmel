@@ -282,9 +282,12 @@ secret scans read that plain form, before it is packed.
 
 The graph goes up twice: as `graph.json.gz` (gzip level 9, with no time and no
 file name inside, so an unchanged graph gives the same bytes) and, while it is
-below the limit, as plain `graph.json`. `graph.json.sha256` holds the SHA-256 of
-the packed file and of its unpacked content. Once the plain file is above the
-limit, only the packed one is published, and the publisher says so.
+at or below the limit, as plain `graph.json`. `graph.json.sha256` holds the
+SHA-256 of the packed file and of its unpacked content. Once the plain file is
+above the limit, only the packed one is published, and the publisher says so. A
+graph above the 512 MiB that `himmel-update.sh` unpacks is not published at all
+(`GRAPH_CHANNEL_UNPACK_LIMIT` lowers it for a test). Neither side takes a
+host-path search that failed for a clean file.
 
 Before the push the publisher compares every file with the limit. A file other
 than the plain `graph.json` that is above it stops the publication: nothing is

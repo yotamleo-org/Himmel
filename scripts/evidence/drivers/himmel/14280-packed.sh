@@ -12,7 +12,7 @@ w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
 bad=0
 export HOME="$w/home" CLAUDE_CONFIG_DIR="$w/no-claude" HIMMELCTL_CACHE_DIR="$w/cache" GIT_CONFIG_NOSYSTEM=1
-unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHIND HIMMEL_UPDATE_GRAPH_MAX_BYTES HIMMEL_UPDATE_GRAPH_REMOTE
+unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GRAPH_CHANNEL_UNPACK_LIMIT GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_GRAPH_MAX_BEHIND HIMMEL_UPDATE_GRAPH_MAX_BYTES HIMMEL_UPDATE_GRAPH_REMOTE
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" "$w/src" || exit 2
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/stub"
 chmod +x "$w/stub" || exit 2
@@ -50,7 +50,7 @@ adopter() {
 update() { (cd "$w/ado" && bash scripts/himmel-update.sh --only graph) > "$w/update.log" 2>&1; }
 
 adopter || exit 2
-update
+update || { echo "update from the packed graph: exit $?"; bad=1; }
 if cmp -s "$w/src/graph.json" "$w/ado/graphify-out/graph.json"; then
     echo 'update from the packed graph: installed, equal to the source'
 else
@@ -63,7 +63,7 @@ tree=$(awk -v blob="$wrong" -F'\t' '$2 == "graph.json.sha256" { print "100644 bl
 commit=$(gitq -C "$w/origin.git" commit-tree "$tree" -m "chore: wrong checksum") || exit 2
 git -C "$w/origin.git" update-ref refs/heads/graph-data "$commit" || exit 2
 adopter || exit 2
-update
+update || { echo "update with a wrong checksum: exit $?"; bad=1; }
 grep -oE 'graph\.json\.gz does not match its checksum' "$w/update.log" || bad=1
 [ "$(cat "$w/ado/graphify-out/graph.json")" = last-good-graph ] || bad=1
 

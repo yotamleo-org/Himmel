@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish-graph-channel.sh — publish one himmel graph (graph.json, GRAPH_REPORT.md, manifest.json, built_at_commit) as one orphan commit on the graph-data branch that adopters fetch in himmel-update.sh.
+# publish-graph-channel.sh — publish one himmel graph (graph.json.gz with graph.json.sha256, plain graph.json while it is at or below the size limit, GRAPH_REPORT.md, manifest.json, built_at_commit) as one orphan commit on the graph-data branch that adopters fetch in himmel-update.sh.
 # Refuses an unpublishable graph or a gitleaks/host-path hit and pushes nothing when the tree matches the tip; every failure raises a cadence alert (graph-channel-publish).
 # Usage: publish-graph-channel.sh --src <graphify-out dir> --repo <checkout> [--remote <name|url>] [--log <path>]; exit 0 ok, 1 usage, 2 unpublishable, 3 scan hit, 4 scan failed, 5 git/push failed.
 set -uo pipefail
@@ -15,6 +15,7 @@ GITLEAKS="${GRAPH_CHANNEL_GITLEAKS:-gitleaks}"
 FILES="graph.json GRAPH_REPORT.md manifest.json"
 SIZE_LIMIT="${GRAPH_CHANNEL_SIZE_LIMIT:-104857600}"
 SIZE_WARN="${GRAPH_CHANNEL_SIZE_WARN:-94371840}"
+UNPACK_LIMIT="${GRAPH_CHANNEL_UNPACK_LIMIT:-536870912}"
 HOST_PATH_RE='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
 
 SRC="" REPO="" REMOTE="${GRAPH_CHANNEL_REMOTE:-origin}" LOG="-"
@@ -67,9 +68,10 @@ with open(sys.argv[1], "wb") as out:
     || refuse 2 "graph.json could not be written without blanks"
 
 for f in $FILES built_at_commit; do
-    if grep -Eq -- "$HOST_PATH_RE" "$STAGE/$f"; then
-        refuse 3 "file=$f rule=host-path"
-    fi
+    hp_rc=0
+    grep -Eq -- "$HOST_PATH_RE" "$STAGE/$f" || hp_rc=$?
+    [ "$hp_rc" != 0 ] || refuse 3 "file=$f rule=host-path"
+    [ "$hp_rc" = 1 ] || refuse 4 "file=$f rule=host-path-error (grep exited $hp_rc, the file was not searched)"
 done
 command -v "$GITLEAKS" >/dev/null 2>&1 || refuse 4 "file=all rule=gitleaks-missing (no gitleaks on PATH, the scan cannot run)"
 REPORT="$STAGE.gitleaks.json"
@@ -110,9 +112,12 @@ PLAIN=graph.json
 for f in $FILES built_at_commit graph.json.gz graph.json.sha256; do
     size="$(wc -c < "$STAGE/$f")" || refuse 5 "could not read the size of $f"
     size="${size//[[:space:]]/}"
+    if [ "$f" = graph.json ] && [ "$size" -gt "$UNPACK_LIMIT" ]; then
+        refuse 2 "file=$f rule=unpack-limit: $size bytes is more than the $UNPACK_LIMIT bytes himmel-update.sh unpacks, nothing is pushed and the last published graph stays"
+    fi
     if [ "$f" = graph.json ] && [ "$size" -gt "$SIZE_LIMIT" ]; then
         PLAIN=""
-        echo "publish-graph-channel: WARNING graph.json is $size bytes, above the limit of $SIZE_LIMIT bytes: only graph.json.gz is published, and a himmel-update.sh that cannot read it stays AST-only" >&2
+        echo "publish-graph-channel: WARNING graph.json is $size bytes, above the limit of $SIZE_LIMIT bytes: it is left out and graph.json.gz stands for it, which a himmel-update.sh that cannot read it does not take" >&2
         continue
     fi
     [ "$size" -le "$SIZE_LIMIT" ] || refuse 2 "file=$f rule=size-limit: $size bytes is above the limit of $SIZE_LIMIT bytes, nothing is pushed and the last published graph stays"

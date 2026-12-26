@@ -2789,8 +2789,12 @@ if want.get("graph.json") != got.hexdigest():
             git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
                 || { _graph_ast_only "graph-data has no $f"; return 0; }
         fi
-        if grep -Eq -- "$host_re" "$stage/$f"; then
+        local hp_rc=0
+        grep -Eq -- "$host_re" "$stage/$f" || hp_rc=$?
+        if [ "$hp_rc" = 0 ]; then
             _graph_ast_only "the fetched $f holds a host path (rule host-path)"; return 0
+        elif [ "$hp_rc" != 1 ]; then
+            _graph_ast_only "the fetched $f could not be searched for host paths (grep exit $hp_rc)"; return 0
         fi
     done
     gbac=$(bash "$ROOT/scripts/graphify/check-graph-freshness.sh" --out "$stage" --print-built-at 2>/dev/null) || gbac=""

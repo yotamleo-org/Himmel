@@ -13,7 +13,7 @@ command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"
 
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
-unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN
+unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GRAPH_CHANNEL_UNPACK_LIMIT
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-publish-channel.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -166,7 +166,7 @@ builtins.open = opener
 PY
 FLUSH_TIP="$(tip)"
 printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "flush"}\n' "$SEED_SHA" > "$SRC/graph.json"
-PYTHONPATH="$TMP/full-disk" run_publish
+FULL_FILE=graph.json PYTHONPATH="$TMP/full-disk" run_publish
 check_eq "a failed flush is refused rc 2" 2 "$PUB_RC"
 check_has "the refusal says the graph was not written" "graph.json could not be written without blanks" "$PUB_OUT"
 check_eq "a failed flush leaves the published graph" "$FLUSH_TIP" "$(tip)"
@@ -176,6 +176,28 @@ for full in graph.json.gz graph.json.sha256; do
     check_has "$full: the refusal says the graph was not packed" "graph.json could not be packed" "$PUB_OUT"
     check_eq "a failed flush of $full leaves the published graph" "$FLUSH_TIP" "$(tip)"
 done
+
+echo "a host-path search that fails publishes nothing"
+mkdir -p "$TMP/grep-err"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *var/folders*/graph.json) exit 2 ;; esac' "exec '$(command -v grep)' \"\$@\"" > "$TMP/grep-err/grep"
+chmod +x "$TMP/grep-err/grep"
+SEARCH_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "search"}\n' "$SEED_SHA" > "$SRC/graph.json"
+PATH="$TMP/grep-err:$PATH" run_publish
+check_eq "a failed host-path search is refused rc 4" 4 "$PUB_RC"
+check_has "the refusal says the file was not searched" "file=graph.json rule=host-path-error" "$PUB_OUT"
+check_eq "a failed host-path search leaves the published graph" "$SEARCH_TIP" "$(tip)"
+
+echo "a graph the updater would not unpack is not published"
+UNPACK_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "unpack"}\n' "$SEED_SHA" > "$SRC/graph.json"
+GRAPH_CHANNEL_UNPACK_LIMIT=10 run_publish
+check_eq "a graph above the unpack limit is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal names the unpack limit" "file=graph.json rule=unpack-limit" "$PUB_OUT"
+check_eq "a graph above the unpack limit leaves the published one" "$UNPACK_TIP" "$(tip)"
+PUB_CAP="$(sed -n 's/^UNPACK_LIMIT=.*:-\([0-9][0-9]*\)}"$/\1/p' "$PUBLISH")"
+UPD_CAP="$(sed -n 's/.*HIMMEL_UPDATE_GRAPH_MAX_BYTES:-\([0-9][0-9]*\)}.*/\1/p' "$(dirname "$PUBLISH")/../himmel-update.sh")"
+if [ -n "$UPD_CAP" ] && [ "$PUB_CAP" = "$UPD_CAP" ]; then ok "the publisher and the updater hold the same unpack limit"; else bad "unpack limits differ: publisher '$PUB_CAP', updater '$UPD_CAP'"; fi
 
 echo "the size limit and the warning, set low"
 SIZE_TIP="$(tip)"
@@ -204,7 +226,7 @@ PLAIN_LIMIT="$(($(published | wc -c) - 1))"
 GRAPH_CHANNEL_SIZE_LIMIT="$PLAIN_LIMIT" run_publish
 check_eq "a plain graph above the limit publishes rc 0" 0 "$PUB_RC"
 check_eq "only the packed graph goes up" "GRAPH_REPORT.md built_at_commit graph.json.gz graph.json.sha256 manifest.json " "$(on_branch)"
-check_has "the message says so" "above the limit of $PLAIN_LIMIT bytes: only graph.json.gz is published" "$PUB_OUT"
+check_has "the message says so" "above the limit of $PLAIN_LIMIT bytes: it is left out and graph.json.gz stands for it" "$PUB_OUT"
 run_publish
 
 echo "the same graph again is not pushed, a changed one is"
