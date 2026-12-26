@@ -345,6 +345,7 @@ assert_log_lacks "$S/calls.log" "mcp remove" "M13 the same URL in another spelli
 assert_count "$CFG" 'tool_timeout_sec = 90' "1" "M13 keeps the time limit"
 spelled M14 '  [mcp_servers."qmd"]' "  url = \"$QMD_URL\"" '  bearer_token_env_var = "QMD_HTTP_TOKEN"' '  "http_headers_helper" = "old"' '  enabled = false # off'
 assert_count "$CFG" 'http_headers_helper' "1" "M14 leaves one headers helper on an indented entry"
+assert_count "$CFG" "$HELPER_LINE" "1" "M14 the headers helper left is the new one"
 assert_log_lacks "$CFG" 'bearer_token_env_var' "M14 drops an indented sign-in variable"
 assert_log_lacks "$CFG" 'enabled' "M14 switches an indented disabled entry on"
 spelled M15 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" '  [mcp_servers.other]' 'bearer_token_env_var = "OTHER"' 'enabled = false'
@@ -352,9 +353,29 @@ assert_count "$CFG" 'bearer_token_env_var = "OTHER"' "1" "M15 leaves the next se
 assert_count "$CFG" 'enabled = false' "1" "M15 leaves the next server switched off"
 spelled M16 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" 'enabled = false' "http_headers_helper = 'QMD_HTTP_AUTH_FILE=\"$TMP/M16own/token\" bash \"$HELPER_SH\"'"
 assert_count "$CFG" "QMD_HTTP_AUTH_FILE=\"$TMP/M16own/token\"" "1" "M16 switching an entry on keeps its token file"
+assert_log_lacks "$CFG" 'enabled = false' "M16 switches the entry on"
 spelled M17 '[mcp_servers.qmd]' "url = \"$QMD_URL\"" 'own = [' '["a"],' ']' 'bearer_token_env_var = "QMD_HTTP_TOKEN"'
 assert_log_lacks "$CFG" 'bearer_token_env_var' "M17 a list over several lines does not end the entry"
 assert_count "$CFG" '["a"],' "1" "M17 keeps the list"
+S="$TMP/M18"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+printf '[mcp_servers.qmd]\nurl = "%s"\nhttp_headers_helper = %s\n' "$QMD_URL" "'QMD_HTTP_AUTH_FILE=\"$TMP/M18own/token\" bash \"$HELPER_SH\"'" > "$CFG"
+QMD_HTTP_AUTH_FILE="$H/.config/qmd/http-token" HOME="$H" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || fail "M18 the installer failed"
+assert_count "$CFG" "$HELPER_LINE" "1" "M18 naming the default token file replaces the entry's own"
+spelled M19 '[mcp_servers.qmd]' 'url = "http://localhost:7777/mcp"' "http_headers_helper = 'QMD_HTTP_AUTH_FILE=\"$TMP/M19own/token\" bash \"$HELPER_SH\"'"
+assert_count "$CFG" "$HELPER_LINE" "1" "M19 another URL gets the default token file"
+assert_log_lacks "$CFG" "M19own" "M19 the old URL's token file is not sent to the new one"
+S="$TMP/M20"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+printf '[mcp_servers]\nqmd = { url = "%s", tool_timeout_sec = 90 }\n' "$QMD_URL" > "$CFG"; cp "$CFG" "$S/config.before"
+out="$(HOME="$H" run "$S" --plugins=himmel-ops 2>&1)" || fail "M20 the installer failed"
+assert_log_lacks "$S/calls.log" "mcp " "M20 an inline table entry is not removed or added again"
+if cmp -s "$CFG" "$S/config.before"; then pass "M20 an inline table entry is left as it is"; else fail "M20 config.toml was changed"; fi
+if grepq "$out" '^WARN .*not written as a \[mcp_servers.qmd\] table'; then pass "M20 says why"; else fail "M20 no WARN: $out"; fi
+spelled M20b "mcp_servers.qmd.url = \"$QMD_URL\""
+assert_log_lacks "$S/calls.log" "mcp " "M20b a dotted key entry is not removed or added again"
 
 old_entry() { printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$QMD_URL"; }
 S="$TMP/M10"; mk_state "$S"
@@ -377,6 +398,24 @@ printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
 mkdir -p "$TMP/codex-home"; old_entry > "$CFG"; cp "$CFG" "$S/config.before"
 rc=0; QMD_HTTP_AUTH_FILE="/x/it's/token" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || rc=$?
 if [ "$rc" -ne 0 ] && cmp -s "$CFG" "$S/config.before"; then pass "M11 a path the helper cannot carry leaves the working entry alone"; else fail "M11 rc=$rc, the entry was changed"; fi
+
+S="$TMP/M21"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+mkdir -p "$TMP/codex-home" "$TMP/race-bin"; old_entry > "$CFG"
+cat > "$TMP/race-bin/cp" <<EOF
+#!/bin/sh
+"$(command -v cp)" "\$@" || exit 1
+if [ "\$1" = -p ] && [ "\$2" = "$CFG" ] && [ ! -e "$S/saved" ]; then
+  : > "$S/saved"
+  printf '# saved meanwhile\n%s\n' "\$(cat "$CFG")" > "$CFG"
+fi
+EOF
+chmod +x "$TMP/race-bin/cp"
+HOME="$H" PATH="$TMP/race-bin:$PATH" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || fail "M21 the installer failed"
+if [ -e "$S/saved" ]; then pass "M21 control: a save happened during the rewrite"; else fail "M21 the save never happened"; fi
+assert_count "$CFG" "url = \"$QMD_URL\"" "1" "M21 a save during the rewrite costs no other setting"
+assert_log_lacks "$CFG" "bearer_token_env_var" "M21 the sign-in variable is the line dropped"
 
 S="$TMP/M12"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"

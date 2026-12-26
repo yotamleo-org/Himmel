@@ -2737,7 +2737,7 @@ fi
 printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
 printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
 out="$(c149_run other home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/"; then
+if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
     pass "C149 runs the script the entry names, so a broken one is a WARN"
 else
     fail "C149 broken script elsewhere -> $out"
@@ -2762,6 +2762,20 @@ if grepq "$out" 'WARN C149-codex-qmd-signin'; then
     pass "C149 an empty sign-in header is a WARN"
 else
     fail "C149 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c149_url" > "$t/static/config.toml"
+out="$(c149_run static home)"
+if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
+    pass "C149 an entry with its own headers helper is not called unsigned"
+else
+    fail "C149 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C149 --no-color 2>&1)"
+if grepq "$out" 'WARN C149-codex-qmd-signin'; then
+    pass "C149 still checks with --root at a project that has no scripts"
+else
+    fail "C149 bare root -> $out"
 fi
 rm -rf "$t"
 

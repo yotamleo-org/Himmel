@@ -60,11 +60,11 @@ bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=sample >/dev/null |
 cache="${CODEX_HOME}/plugins/cache/himmel/sample"
 echo "Codex cache after refresh: $(ls "$cache")"
 [ -d "$cache/2.0.0" ] && [ ! -d "$cache/1.0.0" ] || bad="$bad cache"
-if grep -q 'retired@himmel' "$CODEX_HOME/config.toml"; then
-    echo "Codex retired entry: kept"
-    bad="$bad retired-plugin"
-else
-    echo "Codex retired entry: removed"
-fi
+grep -q 'retired@himmel' "$CODEX_HOME/config.toml"
+case $? in
+    0) echo "Codex retired entry: kept"; bad="$bad retired-plugin" ;;
+    1) echo "Codex retired entry: removed" ;;
+    *) echo "Codex retired entry: config.toml not readable"; bad="$bad retired-plugin" ;;
+esac
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

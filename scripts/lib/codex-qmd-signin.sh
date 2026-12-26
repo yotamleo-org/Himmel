@@ -15,7 +15,7 @@ codex_qmd_parse() {
     fresh && /^[ \t]*\[/ {
       h = $0; sub(/^[ \t]*\[/, "", h); sub(/\].*$/, "", h)
       gsub(/[ \t]*\.[ \t]*/, ".", h); gsub(/^[ \t]+|[ \t]+$/, "", h); gsub("[\"" SQ "]", "", h)
-      on = (h == "mcp_servers.qmd")
+      on = (h == "mcp_servers.qmd"); tbl = h
       if (on) print NR "\ttable"
       if (index(h, "mcp_servers.qmd.") == 1) print NR "\tsub\t" substr(h, 17)
       next
@@ -35,6 +35,10 @@ codex_qmd_parse() {
         else if (c == "]" || c == "}") depth--
       }
       if (length(str) == 1) str = ""
+    }
+    fresh && !on && index(tbl, "mcp_servers.qmd.") != 1 && (eq = index($0, "=")) && eq < cut {
+      k = substr($0, 1, eq - 1); gsub("[ \t\"" SQ "]", "", k); p = (tbl == "" ? k : tbl "." k)
+      if (p == "mcp_servers.qmd" || index(p, "mcp_servers.qmd.") == 1 || (p == "mcp_servers" && substr($0, eq, cut - eq) ~ /qmd/)) print NR "\tother"
     }
     on && !fresh { print NR "\tmore\t" key }
     on && fresh {

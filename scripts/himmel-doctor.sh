@@ -6117,14 +6117,14 @@ check_c149_codex_qmd_signin() {
     fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) emit INFO "$id" "not checked on Windows"; return 0 ;; esac
     # shellcheck source=scripts/lib/codex-qmd-signin.sh
-    . "$REPO_ROOT/scripts/lib/codex-qmd-signin.sh"
+    . "$SELF_DIR/lib/codex-qmd-signin.sh"
     keys="$(codex_qmd_keys "$cfg")"
     grep -qx url <<< "$keys" || { emit INFO "$id" "no qmd server entry in $cfg -- nothing to sign in to"; return 0; }
     have="$(codex_qmd_helper "$cfg")"
     if grep -qx bearer_token_env_var <<< "$keys"; then
         emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
     elif [ -z "$have" ]; then
-        if grep -qE '^(env_)?http_headers($|\.)' <<< "$keys"; then
+        if grep -qE '^((env_)?http_headers($|\.)|http_headers_helper$)' <<< "$keys"; then
             emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
         else
             emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
@@ -6138,7 +6138,7 @@ check_c149_codex_qmd_signin() {
         elif codex_qmd_can_sign "$script" "$file"; then
             emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
         else
-            emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, or its mode is not 600)" \
+            emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, its mode is not 600, or the script fails)" \
                 "start the server once: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
         fi
     fi

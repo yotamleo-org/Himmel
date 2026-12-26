@@ -273,7 +273,8 @@ CODEX_CONFIG="$CODEX_ROOT/config.toml"
 qmd_have="$(codex_qmd_helper "$CODEX_CONFIG")"
 qmd_have_file=""
 case "$qmd_have" in *$'\n'*) qmd_have_file="${qmd_have#*$'\n'}" ;; esac
-if [ "$QMD_BY_HELPER" = 1 ] && [ -n "$qmd_have_file" ] && [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ]; then
+if [ "$QMD_BY_HELPER" = 1 ] && [ -n "$qmd_have_file" ] && [ -z "${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-}}" ] \
+  && [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ] && [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ]; then
   QMD_TOKEN_FILE="$qmd_have_file"
 fi
 
@@ -290,28 +291,36 @@ qmd_entry_is_set() {
 }
 
 set_qmd_helper() {
-  local target="$CODEX_CONFIG" link new at drop
+  local target="$CODEX_CONFIG" link new src at="" drop=""
   while [ -L "$target" ]; do
     link="$(readlink "$target")" || return 1
     case "$link" in /*) target="$link" ;; *) target="$(dirname "$target")/$link" ;; esac
   done
   new="$(mktemp "$target.himmel-XXXXXX")" || return 1
-  at="$(codex_qmd_parse "$target" | awk -F'\t' '$2=="table" && !n++ {print $1}')"
-  drop="$(codex_qmd_parse "$target" | awk -F'\t' '
-    (($2=="key" || $2=="more") && ($3=="bearer_token_env_var" || $3=="http_headers_helper")) || ($2=="key" && $3=="enabled" && $4=="false") {printf "%s ", $1}')"
-  if [ -n "$at" ] && cp -p "$target" "$new" && awk -v line="http_headers_helper = '$1'" -v at="$at" -v drop=" $drop" '
+  src="$(mktemp "$target.himmel-XXXXXX")" || { rm -f "$new"; return 1; }
+  if cp -p "$target" "$src"; then
+    at="$(codex_qmd_parse "$src" | awk -F'\t' '$2=="table" && !n++ {print $1}')"
+    drop="$(codex_qmd_parse "$src" | awk -F'\t' '
+      (($2=="key" || $2=="more") && ($3=="bearer_token_env_var" || $3=="http_headers_helper")) || ($2=="key" && $3=="enabled" && $4=="false") {printf "%s ", $1}')"
+  fi
+  if [ -n "$at" ] && cp -p "$src" "$new" && awk -v line="http_headers_helper = '$1'" -v at="$at" -v drop=" $drop" '
       index(drop, " " NR " ") { next }
       { print }
-      NR == at { print line }' "$target" > "$new" && mv "$new" "$target"; then
+      NR == at { print line }' "$src" > "$new" && mv "$new" "$target"; then
+    rm -f "$src"
     return 0
   fi
-  rm -f "$new"
+  rm -f "$new" "$src"
   echo "ERR: could not set the headers helper on [mcp_servers.qmd] in $CODEX_CONFIG" >&2
   return 1
 }
 
 if [ "$QMD_BY_HELPER" = 1 ]; then qmd_how="sign-in read from the token file when Codex connects"; else qmd_how="bearer from \$$QMD_TOKEN_ENV"; fi
-if qmd_entry_is_set; then
+qmd_other=0
+if [ "$QMD_BY_HELPER" = 1 ] && codex_qmd_parse "$CODEX_CONFIG" | awk -F'\t' '$2=="other"{f=1} END{exit !f}'; then
+  qmd_other=1
+  echo "WARN        : the qmd server in $CODEX_CONFIG is not written as a [mcp_servers.qmd] table; left as it is. Write it as that table and run this again."
+elif qmd_entry_is_set; then
   echo "UNCHANGED   : mcp server qmd -> $QMD_URL"
 else
   if [ "$DRY_RUN" = "1" ]; then
@@ -334,7 +343,9 @@ else
   changed=$((changed + 1))
 fi
 
-if [ "$QMD_BY_HELPER" = 1 ]; then
+if [ "$qmd_other" = 1 ]; then
+  :
+elif [ "$QMD_BY_HELPER" = 1 ]; then
   if ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
     echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start the server once: bash $(printf '%q' "$REPO_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")"
   fi
