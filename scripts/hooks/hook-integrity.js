@@ -469,17 +469,21 @@ function anchorTipNow(gitDir, ref) {
     const end = text.indexOf(` ${ref}\n`);
     return end < 0 ? '' : text.slice(text.lastIndexOf('\n', end) + 1, end);
   };
-  for (const [file, pick] of [[ref, (text) => text.trim()], ['packed-refs', inPacked]]) {
-    let sha = '';
+  const read = (file) => {
     try {
-      sha = pick(fs.readFileSync(path.join(gitDir, file), 'utf8'));
+      return fs.readFileSync(path.join(gitDir, file), 'utf8');
     } catch (e) {
-      if (e.code === 'ENOENT') continue;
+      return e.code === 'ENOENT' ? null : '';
     }
-    if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha)) return sha;
-    break;
+  };
+  let own = read(ref);
+  let packed = '';
+  if (own === null) {
+    packed = inPacked(read('packed-refs') || '');
+    own = read(ref);
   }
-  return gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', ref]));
+  const sha = own === null ? packed : own.trim();
+  return /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha) ? sha : '';
 }
 
 function underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, write) {
@@ -539,9 +543,11 @@ function resolveMismatchInner(context) {
     ]));
     if (!history) return deny('pinned blob is not on the anchor line');
 
+    const asked = anchorTipNow(gitDir, current.anchor_ref)
+      ? '' : gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     const basis = repinBasis(current, relPath);
     const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
-      if (anchorTipNow(gitDir, current.anchor_ref) !== tip) return RECORD_MOVED;
+      if ((anchorTipNow(gitDir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
       const next = { ...held, pins: { ...recordPins(held), [relPath]: actual }, anchor: tip };
       try {
         persistIntegrityRecord(recordPath, next);

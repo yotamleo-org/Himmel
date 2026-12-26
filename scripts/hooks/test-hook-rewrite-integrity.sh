@@ -3242,6 +3242,35 @@ expect_deny "R10047-9: a hook whose commit left the ref before the write is deni
 expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-9: the pin stays"
 if [ "$(record_anchor "$R47")" = "$A47" ]; then ok "R10047-9: the anchor stays"; else bad "R10047-9: anchor=$(record_anchor "$R47") want=$A47"; fi
 
+moving r47q
+D47="$(git -C "$FX_PROJ" commit-tree "$A47^{tree}" -m rewritten)"
+git -C "$FX_PROJ" pack-refs --all
+cat > "$FX/late.cjs" <<EOF
+const fs = require('node:fs');
+const read = fs.readFileSync;
+fs.readFileSync = (file, ...rest) => {
+  if (String(file).endsWith('/packed-refs') && fs.existsSync('$R47.lock') && !fs.existsSync('$FX/moved')) {
+    require('node:child_process').execFileSync('$REAL_GIT', ['-C', '$FX_PROJ', 'update-ref', '$FX_REF', '$D47']);
+    fs.writeFileSync('$FX/moved', '');
+  }
+  return read(file, ...rest);
+};
+EOF
+NODE_OPTIONS="--require=$FX/late.cjs" launch "$FX_PROJ" "$FX_OUT" s47 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+if [ -e "$FX/moved" ]; then ok "R10047-11: the ref got its own file while packed-refs was read"; else bad "R10047-11: the ref never got its own file"; fi
+expect_deny "R10047-11: a hook whose commit left the packed ref in that moment is denied" 'disk bytes are not on the first-parent anchor line'
+expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-11: the pin stays"
+
+moving r47y
+git -C "$FX_PROJ" update-ref refs/remotes/origin/real "$B47"
+git -C "$FX_PROJ" symbolic-ref "$FX_REF" refs/remotes/origin/real
+printf '#!/bin/sh\n: > "%s"\n[ ! -d "%s" ] || : > "%s"\nexec "%s" "$@"\n' \
+  "$FX/asked" "$R47.lock" "$FX/under-lock" "$REAL_GIT" > "$FX/bin/git"
+launch_moving
+expect_allow "R10047-12: a hook is allowed when the ref points to another ref"
+expect_pin "$R47" "$REL" "$BLOB_B47" "R10047-12: and its new pin is kept"
+if [ -e "$FX/asked" ] && [ ! -e "$FX/under-lock" ]; then ok "R10047-12: git is asked before the record lock, not under it"; else bad "R10047-12: git ran under the record lock, or never"; fi
+
 fixture r47s
 A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"
 B47="$(fx_commit B c2)"; fx_publish "$B47"; BLOB_B47="$(fx_blob)"

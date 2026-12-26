@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: hooks of one session verified at the same time after main moved them are all allowed; a tampered one, and one whose commit left main before the write, are denied.
 # verify: fix
-# mutate: scripts/hooks/hook-integrity.js::if (anchorTipNow(gitDir, current.anchor_ref) !== tip) return RECORD_MOVED;
+# mutate: scripts/hooks/hook-integrity.js::if ((anchorTipNow(gitDir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
 # not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, macOS, the adoption of unpinned sourced libs
 set -u
 
@@ -59,7 +59,7 @@ printf '{"anchor_ref":"refs/remotes/origin/main","anchor":"%s","git_dir":"%s","p
     "$anchor" "$proj/.git" "$pins" >"$w/pins/r.json"
 rewritten="$(g commit-tree "$anchor^{tree}" -m rewritten)"
 mkdir "$w/bin2"
-printf '#!/bin/sh\ncase "$*" in *--find-object=*) "%s" -C "%s" update-ref refs/remotes/origin/main "%s"; : >"%s" ;; esac\nexec "%s" "$@"\n' \
+printf '#!/bin/sh\ncase "$*" in *--find-object=*) "%s" -C "%s" update-ref refs/remotes/origin/main "%s" && : >"%s" ;; esac\nexec "%s" "$@"\n' \
     "$real" "$proj" "$rewritten" "$w/replaced" "$real" >"$w/bin2/git"
 chmod +x "$w/bin2/git"
 # shellcheck disable=SC2016
@@ -71,7 +71,11 @@ echo "h1, whose commit left main after the last read: ${gone//"$w"/scratch}"
 bad=""
 [ -e "$w/slowed" ] || bad="$bad git-was-not-slowed"
 [ -e "$w/replaced" ] || bad="$bad main-was-not-rewritten"
-case "$gone" in denied*) ;; *) bad="$bad a-hook-from-a-commit-that-left-main-is-allowed" ;; esac
+case "$gone" in
+    allowed) bad="$bad a-hook-from-a-commit-that-left-main-is-allowed" ;;
+    denied*'first-parent anchor line'*) ;;
+    *) bad="$bad h1-not-denied-for-its-commit" ;;
+esac
 [ "$allowed" -eq 19 ] || bad="$bad allowed=$allowed"
 [ "$locked" -eq 0 ] || bad="$bad lock-denied=$locked"
 case "$tampered" in *'first-parent anchor line'*) ;; *) bad="$bad tampered-not-denied-for-its-bytes" ;; esac
