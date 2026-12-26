@@ -29,7 +29,9 @@ esac
 FAKE
 chmod +x "$w/gh"
 
-out=$(bash "$sut" write --repo o/r --days 7 --until 2026-11-05T12:00:00Z --store "$w/store" --gh "$w/gh" 2>&1) || fail "ci-minutes.sh write failed: $out"
+out=$(bash "$sut" write --repo o/r --days 7 --until 2026-11-05T12:00:00Z --store "$w/store" --gh "$w/gh" 2>&1); rc=$?
+out=${out//"$w"/scratch}
+[ "$rc" -eq 0 ] || fail "ci-minutes.sh write failed: $out"
 echo "$out"
 grep -qF 'appended 0 run(s), refreshed 1 run(s)' <<< "$out" || fail "summary did not distinguish refreshed from appended: $out"
 echo "EVIDENCE-CLAIM holds"
