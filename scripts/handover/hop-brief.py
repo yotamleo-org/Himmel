@@ -59,7 +59,7 @@ PRIOR_ART = re.compile(r"^> \*\*Prior art( \([^)]*\))?:\*\*")
 OPERATOR_FILL = "- [ ] (paste the operator's request verbatim here -- do not paraphrase)"
 STEPS_FILL = "- [ ] (fill from the mission doc's step list)"
 RESULTS = "## Results (newest at the bottom)"
-SOURCE = re.compile(r"^source: session (\S+) transcript (.+) head ([0-9a-f]+) row (\d+) budget (\d+)$")
+SOURCE = re.compile(r"^source: session (\S+) transcript (.+) head ([0-9a-f]+) row (\d+) budget (\d+) chiefs (\S+)$")
 ITEM = re.compile(r"^item (L\d+) \(([a-z-]+)(, must-carry)?\)$")
 SCRUB = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
          "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
@@ -271,8 +271,8 @@ def cmd_write(a):
     out += field
     out += ["> predecessor doc: %s" % os.path.abspath(a.doc), ""]
     out += [HISTORY, ""]
-    out.append("source: session %s transcript %s head %s row %d budget %d"
-               % (session, os.path.abspath(a.transcript), head, last_row, budget))
+    out.append("source: session %s transcript %s head %s row %d budget %d chiefs %s"
+               % (session, os.path.abspath(a.transcript), head, last_row, budget, ",".join(chiefs)))
     out += [CARRY + line for line in facts]
     out += ["", "Carried items, oldest first:", ""]
     must = set(sel["must"])
@@ -345,7 +345,7 @@ def cmd_verify(a):
     if not os.path.isfile(a.transcript):
         raise Stop(3, "hop-brief: cannot read the transcript %s" % a.transcript)
     upto, budget = int(src.group(4)), int(src.group(5))
-    chiefs = td.chief_names(text)
+    chiefs = src.group(6).split(",")
     try:
         sel = select(rows_of(a.transcript, upto), chiefs, budget)
         tokened = handover_tokens.has_token(text)
@@ -356,6 +356,9 @@ def cmd_verify(a):
         return fail("empty", "-")
     if not sel["must"]:
         return fail("no-delivery", "-")
+    own = td.chief_names(text)[:1]
+    if not own or own[0] not in chiefs:
+        return fail("chief-chain", own[0] if own else "-")
     held = brief_items(lines)
     for iid in sel["must"]:
         if held.get(iid) != sel["texts"][iid]:
@@ -363,6 +366,8 @@ def cmd_verify(a):
     for iid, body in held.items():
         if sel["texts"].get(iid) != body:
             return fail("item-mismatch", iid)
+    if "selected: %d" % len(held) not in lines:
+        return fail("selected-count", "-")
     if tokened:
         return fail("token", "-")
     if tail_status(a.brief):
