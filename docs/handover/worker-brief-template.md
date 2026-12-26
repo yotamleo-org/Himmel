@@ -350,8 +350,10 @@ template_version: 3
 >    **Nothing is filed on a repo we do not own before a duplicate search.** Run
 >    `bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>"`,
 >    read the hits and record the chosen action (`new`, `comment` or `link`) with `--action`; a match gets a
->    comment or a link, not a new issue. The guard `guard-outside-issue-create.sh` refuses an outside create
->    unless a fresh record chose `new` and its query shares a keyword with the literal title.
+>    comment or a link, not a new issue. For `new`, reproduce the failure on the upstream default-branch
+>    HEAD and record it: `bash scripts/lib/outside-issue-search.sh --witness --repo <owner/repo> --ticket <KEY> --sha <HEAD sha> --command "<command>" --failure "<observed failure>"`.
+>    The guard `guard-outside-issue-create.sh` refuses an outside create unless a fresh record chose `new`,
+>    its query shares a keyword with the literal title and a fresh witness exists.
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>
@@ -444,7 +446,7 @@ Edit both together.
 | Base sha + ancestor check | A worker cut from the wrong base ships a PR that silently reverts a merge. |
 | RETASK token | Any text reaching the worker could re-task it; the nonce is what makes a revision authentic. |
 | Queue lock + release token | Two sessions edit one handover doc, and the later write wins silently. |
-| Explicit do-nots | Scope widens into a neighbouring worker's files and the fan-out collides. |
+| Explicit do-nots | Scope widens past the ticket into a neighbouring worker's job. |
 | Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time, at launch and at a context hand-off, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
 | Inherited PR block (resume or takeover only) | A resumed worker merges forward and pushes a PR the base has since made obsolete, because "no conflicts" reads as "still current". A takeover that rewrites the branch drops the original authors' credit. |
 | `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
