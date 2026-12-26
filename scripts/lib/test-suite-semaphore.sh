@@ -2198,6 +2198,18 @@ if [ "$two" = "$(printf '%s\n' "$DH/shared/old/slot-1" "$DH/shared/old/slot-2" "
 else
     fail "slot 2 beside an old copy: held $two"
 fi
+
+if ! mkdir "$NEWP/slot-1.reclaim" || [ ! -d "$NEWP/slot-1.reclaim" ]; then
+    fail "could not create a fresh reclaim guard for slot 1"
+else
+    ORC=$(rc_of def_env shared 'suite_sem_acquire suite hint')
+    if [ "$ORC" = 75 ] && [ ! -e "$NEWP/slot-1" ] && [ -d "$NEWP/slot-1.reclaim" ] \
+        && grep -Fxq "pid=$HELD_PID" "$DH/shared/old/slot-1/owner"; then
+        pass "a refused run gives back its new half and leaves the guard and old holder in place"
+    else
+        fail "old half taken with a reclaim guard: rc=$ORC (want 75), new place: $(ls -A "$NEWP" 2>&1 | tr '\n' ' ')"
+    fi
+fi
 hold_end shared
 
 mkdir -p "$DH/pair/home"
