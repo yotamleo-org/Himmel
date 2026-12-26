@@ -49,7 +49,6 @@ task silently vanishes.
 | `doctor` | `scripts/doctor-cadence.sh` | always | Daily `himmel-doctor` run from the primary checkout. A FAIL or a new WARN goes to Telegram and the statusline shows the counts. Report only, fixes nothing. Cron only (Linux, macOS) |
 | `rollup` | `scripts/eval/rollup-cadence.sh` | always | Weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read. Runs `weekly-rollup.py write --versions 2` from the primary checkout: git and local scripts only, no Claude session, no usage. Its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch. Until it has run, Trends says whether the job is off or on and not run yet |
 | `pull-cadence` | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact. No Claude session. Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
-| `backlog-reconcile` | `scripts/jira/reconcile-backlog-cadence.sh` | `JIRA_PROJECT_KEY` is set | Weekly (Monday 07:00 local) read-only Jira backlog reconciliation (`reconcile-backlog.mjs --dry-run`): writes JSONL proposals (`reconcile-YYYY-MM-DD.jsonl` and `latest.jsonl`) under `~/.himmel/state/reconcile-backlog/` without changing any ticket or calling a model. `arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit 10000]`, `run`, `status`, `disarm`; warns on stderr if `.total` reaches `--limit` |
 
 `morning-report` (`scripts/handover/morning-report-cadence.sh`) is not in the
 registry, so the install wizard does not offer it. It runs daily at 07:10 local
@@ -57,6 +56,15 @@ and writes `morning-report-<date>.md` into the handover root, with no Claude
 session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
 reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
+
+`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not in the registry
+either. It reads himmel's own commits and makes proposals only for a project that has a
+`targetStatus` in `scripts/jira/reconcile-config.json` (today `HIMMEL`). Switch it on by hand:
+`arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit N]` (default Monday 07:00 local,
+10,000 tickets; a run that reaches the limit warns). It runs `reconcile-backlog.mjs --dry-run`,
+changes no ticket and calls no model, and writes `reconcile-<date>.jsonl` and `latest.jsonl`
+under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.jsonl`;
+`status` shows the exit code of the last run.
 
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull

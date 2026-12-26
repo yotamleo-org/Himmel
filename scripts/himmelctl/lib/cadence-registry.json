@@ -89,14 +89,6 @@
       "description": "every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the focus page and the board; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line",
       "requires": "none",
       "recommended": false
-    },
-    {
-      "id": "backlog-reconcile",
-      "label": "weekly backlog reconciliation",
-      "script": "scripts/jira/reconcile-backlog-cadence.sh",
-      "description": "weekly (Monday 07:00) read-only Jira backlog reconciliation: writes JSONL disposition proposals under ~/.himmel/state/reconcile-backlog/latest.jsonl using --dry-run only; no model calls, changes no tickets",
-      "requires": "env:JIRA_PROJECT_KEY",
-      "recommended": false
     }
   ]
 }
