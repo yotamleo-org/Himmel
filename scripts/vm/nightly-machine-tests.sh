@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (linux-only): the Linux station's cron runs it against one of our Google machines.
 # Usage: nightly-machine-tests.sh run [--night] [--machine NAME:ZONE:PROJECT] [<commit>] | check | arm [--time HH:MM] [--machine ...] [--force] [--dry-run] | status | disarm [--dry-run]
-# Exit: run 0 green, 1 red or a report not delivered, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered; arm 0, 3 already armed, 4 crontab failed; 2 bad argument, or a missing tool or checkout.
+# Exit: run 0 green, 1 red, a report not delivered or a state file not written, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered or not recorded; arm 0, 3 already armed, 4 crontab or first night not written; 2 bad argument, or a missing tool or checkout.
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -23,6 +23,7 @@ TASK=HIMMEL-NightlyMachineTests
 TESTS="test-install-symmetry-vm.sh test-luna-upgrade-vm.sh"
 RUN_GRACE=$((5 * 3600))
 CLOCK_SLACK=$((3 * 3600))
+MISSED_MAX=7
 STARTED=0 SCRATCH="" machine=""
 
 say() { echo "$WORKER: $*"; }
@@ -40,8 +41,8 @@ report() {
         missing) title="a test did not run" todo="check the test machine and Google's pool settings, then run it by hand" ;;
         no-run) title="a night without a run" todo="run bash scripts/vm/nightly-machine-tests.sh status on the station" ;;
     esac
-    [ -f "$page" ] || printf '# Nightly machine tests: %s\n\n' "$title" >"$page" || return 1
-    printf -- '- %s %s\n' "$(date '+%F %T')" "$line" >>"$page" || return 1
+    [ -f "$page" ] || printf '# Nightly machine tests: %s\n\n' "$title" >>"$page" || return 1
+    grep -qsF -- " $line" "$page" || printf -- '- %s %s\n' "$(date '+%F %T')" "$line" >>"$page" || return 1
     CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$ALERT" fail "$WORKER" "$kind" "$page" "$title" "$todo"
 }
 
@@ -63,24 +64,43 @@ stamp() {
 
 first_night() {
     local at h m s due
-    at="$(now)"
+    at="${3:-$(now)}"
     read -r h m s <<<"$(date -d "@$at" '+%H %M %S' 2>/dev/null || date -r "$at" '+%H %M %S')"
     due=$((at - 10#$h * 3600 - 10#$m * 60 - 10#$s + $1 * 3600 + $2 * 60))
     [ "$due" -gt "$at" ] || due=$((due + 86400))
     printf '%s\n' "$due"
 }
 
+adopt_armed() {
+    local armed m h
+    armed="$(stamp armed)"
+    [ "$(stamp first-night)" = 0 ] && [ "$armed" -gt 0 ] || return 0
+    cron_read || return 1
+    read -r m h _ <<<"$(our_rows | grep "# $TASK\$")"
+    [ -n "$h" ] && first_night "$h" "$m" "$armed" >"$STATE_DIR/first-night" ||
+        { say "the first night of the schedule armed earlier is not recorded; run arm --force"; return 1; }
+}
+
+report_missed() {
+    local first="$1" latest="$2" last back due found=0
+    last="$(stamp last-night)"
+    for ((back = MISSED_MAX - 1; back >= 0; back--)); do
+        due=$((latest - back * 86400))
+        [ "$due" -ge "$first" ] && [ "$last" -lt $((due - CLOCK_SLACK)) ] && [ ! -e "$STATE_DIR/reported-$due" ] || continue
+        report no-run "no nightly run finished for the run due $(date -d "@$due" '+%F %H:%M' 2>/dev/null || date -r "$due" '+%F %H:%M')" &&
+            : >"$STATE_DIR/reported-$due" || return 1
+        found=3
+    done
+    return "$found"
+}
+
 check_missed() {
-    local first past due since
+    local first past
+    adopt_armed || return 1
     first="$(stamp first-night)"
     past=$(($(now) - RUN_GRACE - first))
     [ "$first" -gt 0 ] && [ "$past" -ge 0 ] || return 0
-    due=$((first + past / 86400 * 86400))
-    since=$((due - CLOCK_SLACK))
-    [ "$(stamp last-night)" -lt "$since" ] && [ "$(stamp reported-night)" -lt "$since" ] || return 0
-    report no-run "no nightly run finished for the run due $(date -d "@$due" '+%F %H:%M' 2>/dev/null || date -r "$due" '+%F %H:%M')" &&
-        printf '%s\n' "$due" >"$STATE_DIR/reported-night" || return 1
-    return 3
+    with_lock "$STATE_DIR/check.lock" report_missed "$first" $((first + past / 86400 * 86400))
 }
 
 far_script() {
@@ -246,7 +266,7 @@ cmd_run() {
     [ "$ANY_RED" = 0 ] || report red "$line" || undelivered=1
     [ "$ANY_MISSING" = 0 ] || report missing "$line" || undelivered=1
     [ "$undelivered" = 0 ] || { say "a report or its alert did not go out"; exit 1; }
-    [ "$night" = 0 ] || now >"$STATE_DIR/last-night"
+    [ "$night" = 0 ] || now >"$STATE_DIR/last-night" || { say "cannot write $STATE_DIR/last-night, so this night will read as missed"; exit 1; }
     case "$result" in
         green) [ -n "$ref" ] || close_reports; exit 0 ;;
         red) exit 1 ;;
@@ -325,7 +345,8 @@ cmd_arm() {
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || rc=$?
     [ "$rc" != 3 ] || exit 3
     [ "$rc" = 0 ] || exit 4
-    first_night "$hour" "$minute" >"$STATE_DIR/first-night"
+    first_night "$hour" "$minute" >"$STATE_DIR/first-night" ||
+        { echo "ERR $WORKER: the rows are armed but the first night is not written, so a missed night is not seen; fix $STATE_DIR and run arm --force" >&2; exit 4; }
     say "armed: the run at $time, the missed-run check 7 hours later"
 }
 
@@ -354,7 +375,7 @@ cmd_disarm() {
     fi
     [ $# = 0 ] || usage
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || exit 4
-    rm -f "$STATE_DIR/first-night" "$STATE_DIR/last-night" "$STATE_DIR/reported-night"
+    rm -f "$STATE_DIR/armed" "$STATE_DIR/first-night" "$STATE_DIR/last-night" "$STATE_DIR"/reported-*
     say "disarmed, the logs and reports stay in $STATE_DIR"
 }
 
@@ -362,7 +383,7 @@ sub="${1:-}"
 [ $# -eq 0 ] || shift
 case "$sub" in
     run) cmd_run "$@" ;;
-    check) mkdir -p "$STATE_DIR" || exit 3; check_missed ;;
+    check) mkdir -p "$STATE_DIR" || exit 1; check_missed ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;

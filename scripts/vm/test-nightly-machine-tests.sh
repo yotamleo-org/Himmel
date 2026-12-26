@@ -55,6 +55,7 @@ run="$case_dir/far/run.$$"
 mkdir -p "$run" && cp -R "$payload/." "$run/" && cd "$run" || exit 90
 PATH="$case_dir/farbin:$PATH" NIGHTLY_FAR_ID="$(cat "$case_dir/far/machine-id")" TMPDIR="$case_dir/far/scratch" exec "$@"'
     tool bin sender '[ ! -e "$case_dir/sender-down" ] || exit 1
+[ ! -e "$case_dir/sender-slow" ] || sleep 2
 echo "$1" >>"$case_dir/sent"'
     tool farbin sudo 'while :; do case "${1:-}" in -n | -H) shift ;; -u) shift 2 ;; *) break ;; esac; done
 exec "$@"'
@@ -227,6 +228,46 @@ check "a failed alert of the morning check ends red" [ "$rc" = 1 ]
 rm "$CASE/sender-down"
 NOW=8760000 run check
 check "and the night is reported once the sender is back" [ "$rc" = 3 ] && check "with one message" [ "$(sent)" = 1 ]
+check "and one entry in the report" [ "$(lines no-run)" = 1 ]
+
+new_case armed-by-the-older-script
+NOW=8712000 run arm
+rm -f "$STATE/first-night"
+echo 8712000 >"$STATE/armed"
+NOW=8759400 run check
+check "a schedule armed earlier gets the check" [ "$rc" = 3 ] && check "for its first night" [ "$(lines no-run)" = 1 ]
+run disarm
+check "disarm drops the older stamp too" [ ! -e "$STATE/armed" ]
+
+new_case several-nights
+NOW=8712000 run arm
+NOW=8925000 run check
+check "each missed night is reported" [ "$(lines no-run)" = 3 ] && check "with one message" [ "$(sent)" = 1 ]
+
+new_case many-nights
+NOW=8712000 run arm
+NOW=11344200 run check
+check "no more than a week of missed nights" [ "$(lines no-run)" = 7 ]
+
+new_case two-checks
+NOW=8712000 run arm
+touch "$CASE/sender-slow"
+NOW=8759400 run check &
+NOW=8759400 run check &
+wait
+check "two checks at once report once" [ "$(lines no-run)" = 1 ] && check "with one message" [ "$(sent)" = 1 ]
+
+new_case first-night-unwritable
+mkdir -p "$STATE/first-night"
+run arm
+check "arm ends red" [ "$rc" = 4 ]
+check "and says so" grep -q 'the first night is not written' "$CASE/out"
+
+new_case last-night-unwritable
+mkdir -p "$STATE/last-night"
+run run --night
+check "a green night that cannot be recorded ends red" [ "$rc" = 1 ]
+check "and says so" grep -q 'cannot write .*last-night' "$CASE/out"
 
 new_case filter-fails
 printf '%s\n' '0 1 * * * /usr/bin/true # another job' '*/5 * * * * /usr/bin/false' >"$CASE/cron"
