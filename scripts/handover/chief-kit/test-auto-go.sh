@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check()/contains(), as in test-ready-go.sh; the backticks in the Live state and RETASK fixtures are literal
 # Promise: auto-go.sh never answers WOULD-GO or writes a GO file unless every GO check holds.
-# test-auto-go.sh runs part a; test-auto-go-b.sh to -g.sh run --part b to g. One row per promise:
-#   1. usage: bad pr / sha / missing --doc --fleet --worker / no --dry-run / --repo -> exit 2.
-#   2. a chief-spawned worker or a relay -> exit 3 before anything is read or written.
-#   3. a clean READY: `WOULD-GO <pr> <head>`, one auto-go.jsonl row, no GO file.
-#   4. one negative row per check 1-4 and 6-8: `ESCALATE auto-go <n>` exit 10, an
-#      escalate audit row naming the check, no GO file. Check 5 (the judge) is slice
-#      A1b: here a trust-path hit already escalates at 5, so a dry run never predicts a
-#      GO the chief would not give.
-#   5. check 7 runs chain-plan-core.sh --go-check only when --graph lists the PR.
-#   6. the first failing check is the refusal; the audit trail appends one row per run.
-#   7. auto-go.sh reads no flag, is a trust path, and never writes a GO file.
-#
-# Platform guard: POSIX bash 3.2+, jq.
+# test-auto-go.sh runs part a; test-auto-go-b.sh to -g.sh run --part b to g.
 KP=HIMMEL
 set -uo pipefail
 auto_go_part=a
@@ -896,8 +884,6 @@ gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$NDOC" "$JUDGED"; noop
 sed '/^mac: /d' "$VDIR/qj/delta-noop-$NDOC.md" > "$tmp/unsigned-hop" && mv "$tmp/unsigned-hop" "$VDIR/qj/delta-noop-$NDOC.md"
 hrun "$NDOC2"; esc "carry with an unsigned intermediate record refuses" 5
 contains "carry names unauthenticated hop" "$OUT" "mac"
-# a carry never starts from a no-op record: HB sorts before JUDGED and rests on it, a later push HBN carries from the real GO,
-# in the dry run and in the real run alike
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
 drun "$HBN"; would "8717 a no-op head that sorts before the real GO head does not take the carry (dry run)" "$HBN"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; noop "$HB" "$JUDGED"
