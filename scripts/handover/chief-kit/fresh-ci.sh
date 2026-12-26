@@ -134,24 +134,28 @@ reopen_until_open() {
 trap '[ -z "$CLOSED" ] || reopen_until_open' EXIT
 
 cycle() {
-    local was=$head rc=0
+    local was=$head rc=0 stopped=0
     read_pr_computed || return 1
     check_pr || return 1
     [ "$head" = "$was" ] || { err "refused: the head changed while working ($was -> $head)"; return 1; }
-    trap '' HUP INT QUIT TERM PIPE
+    trap 'stopped=1' HUP INT QUIT TERM
+    trap '' PIPE
     CLOSED=$pr
     gh pr close "$pr" >/dev/null || rc=1
     reopen_until_open
     trap - HUP INT QUIT TERM PIPE
-    [ "$rc" -eq 0 ] || { err "close failed; the PR is open"; return 1; }
+    [ "$stopped" -eq 0 ] || { err "stopped by a signal; no further step or PR"; exit 1; }
     read_pr || return 1
+    [ "$state" != MERGED ] || { err "it was merged while working"; return 1; }
+    [ "$rc" -eq 0 ] || { err "close failed; the PR is open"; return 1; }
     [ "$head" = "$was" ] || { err "the head changed while working ($was -> $head); the PR is open and the push has its own run"; return 1; }
 }
 
 one_pr() {
     local state head base auto mergeable mc repo tip before
-    local n rows id num status concl created new_id new_num got stale=""
+    local n rows id num status concl created new_id new_num got stale="" start
     read_pr_computed && check_pr && main_tip && check_runs || return 1
+    start=$head
 
     if merge_is_fresh; then
         [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is on main $tip; would close, reopen"; return 0; }
@@ -165,7 +169,9 @@ one_pr() {
             [ "$n" -lt "$TRIES" ] || { err "GitHub built no merge commit on main $tip; the PR is open, no fresh run. Run this again."; return 1; }
             sleep "$WAIT"
             read_pr || return 1
+            [ "$state" != MERGED ] || { err "it was merged while working"; return 1; }
         done
+        [ "$head" = "$start" ] || { err "refused: the head changed while working ($start -> $head); the push has its own run"; return 1; }
         rows=$(list_runs) || { err "cannot read the CI runs"; return 1; }
         while IFS=$'\t' read -r id num status concl created; do
             [ -z "$id" ] || before="$before$id "
@@ -175,8 +181,9 @@ one_pr() {
     say "close and reopen, for a run on main $tip"
     cycle || return 1
 
-    new_id="" new_num="" got="" n=0
+    n=0
     while :; do
+        new_id="" new_num="" got=""
         rows=$(list_runs) || rows=""
         while IFS=$'\t' read -r id num status concl created; do
             [ -n "$id" ] && [ "$concl" != cancelled ] || continue
@@ -189,7 +196,7 @@ one_pr() {
             [ "$got" = "$tip" ] || main_tip || return 1
             [ "$got" != "$tip" ] || break
             stale="run $new_num tests main $got, not today's $tip; run this again"
-            before="$before$new_id " new_id="" got=""
+            before="$before$new_id " new_id=""
         fi
         n=$((n + 1))
         [ "$n" -lt "$TRIES" ] || break

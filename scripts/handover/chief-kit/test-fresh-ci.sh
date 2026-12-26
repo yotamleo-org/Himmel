@@ -33,17 +33,21 @@ case "$1 $2" in
     [ "$views" -le "$(get head_moves_after 999)" ] || head=$NEWHEAD
     auto=null; [ ! -e "$S/auto" ] || auto='{}'
     state=$(get "state$n" "$(get state OPEN)")
-    mc=aaaa; [ "$(get merge fresh)" = fresh ] || mc=bbbb
+    [ "$views" -le "$(get merged_after 999)" ] || state=MERGED
+    mc=aaaa; [ "$head" = "$HEAD" ] || mc=cccc
+    [ "$(get merge fresh)" = fresh ] && [ "$views" -gt "$(get rebuild_after 0)" ] || mc=bbbb
     mergeable=$(get mergeable MERGEABLE); [ "$views" -gt "$(get unknown_views 0)" ] || mergeable=UNKNOWN
     printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s","autoMergeRequest":%s,"mergeable":"'"$mergeable"'","potentialMergeCommit":{"oid":"%s"},"url":"https://github.com/o/r/pull/%s"}' \
         "$state" "$head" "$(get base main)" "$auto" "$mc" "$n" | out ;;
 'pr close')
+    [ ! -e "$S/merged_at_close" ] || { echo MERGED > "$S/state"; exit 1; }
     echo CLOSED > "$S/state"
     [ ! -e "$S/close_errors" ] || exit 1 ;;
 'pr reopen')
     [ ! -e "$S/signal" ] || { rm "$S/signal"; kill -TERM "$(cat "$S/pid")"; }
     left=$(get reopen_fails 0)
     if [ "$left" -gt 0 ]; then echo $((left - 1)) > "$S/reopen_fails"; exit 1; fi
+    [ "$(get state OPEN)" != MERGED ] || exit 1
     echo OPEN > "$S/state"
     echo "$(($(get cycles 0) + 1))" > "$S/cycles"
     get merge fresh >> "$S/run_bases"
@@ -54,15 +58,21 @@ case "$1 $2" in
     case "$path" in
     */git/ref/heads/main) echo "{\"object\":{\"sha\":\"$TIP\"}}" | out ;;
     */git/commits/aaaa) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$HEAD\"}]}" | out ;;
+    */git/commits/cccc) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$NEWHEAD\"}]}" | out ;;
     */git/commits/bbbb) echo "{\"parents\":[{\"sha\":\"$OLD\"},{\"sha\":\"$HEAD\"}]}" | out ;;
     */commits/$TIP) echo '{"commit":{"committer":{"date":"2030-01-02T00:00:00Z"}}}' | out ;;
     */actions/runs)
         {
             i=$(get cycles 0)
             lag=$(get lag 0)
+            concl=null
+            if [ "$i" -gt 0 ] && [ -e "$S/cancel_later" ]; then
+                [ ! -e "$S/listed" ] || concl='"cancelled"'
+                : > "$S/listed"
+            fi
             if [ "$i" -gt 0 ] && [ "$lag" -gt 0 ]; then echo $((lag - 1)) > "$S/lag"; i=$((i - 1)); fi
             while [ "$i" -gt 0 ]; do
-                echo "{\"id\":$((100 + i)),\"run_number\":$((10 + i)),\"path\":\".github/workflows/ci.yml\",\"status\":\"in_progress\",\"conclusion\":null,\"created_at\":\"2030-01-03T00:00:00Z\"}"
+                echo "{\"id\":$((100 + i)),\"run_number\":$((10 + i)),\"path\":\".github/workflows/ci.yml\",\"status\":\"in_progress\",\"conclusion\":$concl,\"created_at\":\"2030-01-03T00:00:00Z\"}"
                 i=$((i - 1))
             done
             [ ! -e "$S/old_run" ] || { read -r st co cr < "$S/old_run"
@@ -121,6 +131,20 @@ check "PR ends open after it" is_open
 fresh_case; : > "$TMP/s/signal"; set_ reopen_fails 2; run 7
 check "TERM in the middle: PR ends open" is_open
 check "TERM in the middle: reopen went on" [ "$(count 'pr reopen')" = 3 ]
+
+fresh_case; : > "$TMP/s/signal"; set_ merge stale; run 7 8
+check "TERM in the middle: no second cycle, no next PR, non-zero" [ "$rc:$(count 'pr close'):$(count 'pr view 8')" = 1:1:0 ]
+
+fresh_case; : > "$TMP/s/no_log"; : > "$TMP/s/cancel_later"; run 7
+check "new run cancelled later, none after it: not a success" [ "$rc:$(grep -c 'no new CI run appeared' "$TMP/out")" = 1:1 ]
+
+fresh_case; set_ merge stale; set_ rebuild_after 4; set_ head_moves_after 4; run 7
+check "head moved during the wait: refused before the second close" [ "$rc:$(count 'pr close'):$(grep -c 'head changed' "$TMP/out")" = 1:1:1 ]
+
+fresh_case; : > "$TMP/s/merged_at_close"; run 7
+check "merged at the close: said so, not called open" [ "$rc:$(grep -c 'merged while working' "$TMP/out"):$(grep -c 'PR is open' "$TMP/out")" = 1:1:0 ]
+fresh_case; set_ merge stale; set_ rebuild_after 999; set_ merged_after 4; run 7
+check "merged during the wait: stops, not waited for" [ "$rc:$(grep -c 'merged while working' "$TMP/out"):$(grep -c 'no merge commit' "$TMP/out")" = 1:1:0 ]
 
 fresh_case; : > "$TMP/s/signal"; set_ reopen_fails 300; FRESH_CI_REOPEN_SECS=0 run 7 8
 check "reopen refused for good: gives up" [ "$rc:$(count 'pr reopen')" = 1:1 ]
