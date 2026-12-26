@@ -57,6 +57,8 @@ check "a check without a verdict is an error member of a refused run" '.exit == 
 
 run allow.sh+allow.sh >/dev/null
 check "repeated member counts occurrences" '[.members[].occurrence] == [1,2]'
+check "run and member durations are nonnegative numbers" '
+  [.elapsed, .members[].elapsed] | all(type == "number" and . >= 0)'
 
 before="$(rows)"
 STDIN='{"hook_event_name":"PreToolUse","tool_name":"Bash"}' run allow.sh >/dev/null
@@ -75,6 +77,12 @@ else bad "RUN_HOOK_CHAIN_RUN_LOG override"; fi
 
 printf '%s' "$PRE" | RUN_HOOK_CHAIN_SKIP_LOG=1 RUN_HOOK_CHAIN_RUN_LOG="$T/both.jsonl" bash "$T/.codex/run-hook.sh" --sandbox deny.sh >/dev/null 2>&1
 is "$(wc -l < "$T/both.jsonl" 2>/dev/null | tr -d ' ')" 1 "RUN_HOOK_CHAIN_RUN_LOG wins when SKIP_LOG is also set"
+
+if (cd "$T" && RUN_HOOK_CHAIN_SKIP_LOG=1 RUN_HOOK_CHAIN_RUN_LOG=local.jsonl \
+    bash .codex/run-hook.sh --sandbox allow.sh <<<'{}' >/dev/null 2>&1) &&
+   jq -e '.origin == "test" and .callId == null and .event == null and .exit == 0' "$T/local.jsonl" >/dev/null; then
+  ok "a relative test log accepts a run without a call id or event"
+else bad "test log without call id or event"; fi
 
 if command -v timeout >/dev/null 2>&1 && mkfifo "$T/blocked.fifo" 2>/dev/null; then
   started="$(date +%s)"
@@ -118,6 +126,48 @@ if command -v node >/dev/null 2>&1; then
 else
   echo "  skip chain-incidents read (no node)"
 fi
+
+mkdir "$T/bin" || exit 1
+cat > "$T/counter" <<'COUNTER'
+#!/bin/sh
+name=${0##*/}
+printf '%s\n' "$name" >> "${0%/*}/counts" || exit 3
+PATH=${PATH#*:}
+export PATH
+exec "$name" "$@"
+COUNTER
+chmod +x "$T/counter" || exit 1
+for helper in date grep jq od tr dirname mkdir tee cat; do
+  ln -s "$T/counter" "$T/bin/$helper" || exit 1
+done
+cat > "$T/scripts/hooks/quiet.sh" <<'QUIET' || exit 1
+IFS= read -r line || :
+printf x >> "$CLAUDE_PROJECT_DIR/visited"
+QUIET
+count_helpers() {
+  local title="$1" payload="$2" skip="$3" logged="$4" answer initial limit=0
+  initial="$(rows)"
+  : > "$T/bin/counts" || exit 1
+  : > "$T/visited" || exit 1
+  if [ "$logged" -eq 1 ] && [ "${BASH_VERSINFO[0]}" -lt 5 ]; then limit=7; fi
+  if answer="$(PATH="$T/bin:$PATH" RUN_HOOK_CHAIN_SKIP_LOG="$skip" bash "$T/.codex/run-hook.sh" --sandbox \
+      quiet.sh+quiet.sh+quiet.sh+quiet.sh+quiet.sh <<< "$payload" 2>&1)" &&
+     [ -z "$answer" ] && [ "$(cat "$T/visited")" = xxxxx ] && [ "$(rows)" -eq "$((initial + logged))" ] &&
+     awk -v clocks="$limit" -v logged="$logged" '
+       { n[$0]++ }
+       END {
+         exit !(n["jq"] >= 1 && n["jq"] <= 1 + logged && n["cat"] <= 1 &&
+                n["date"] <= clocks && n["od"] <= logged && n["tee"] <= logged &&
+                !n["grep"] && !n["tr"] && !n["dirname"] && !n["mkdir"])
+       }' "$T/bin/counts"; then
+    ok "$title runs all five checks within the helper limits"
+  else bad "$title helper counts ($(sort "$T/bin/counts" | uniq -c))"; fi
+}
+count_helpers "logged call" "$PRE" "" 1
+count_helpers "skipped log" "$PRE" 1 0
+count_helpers "absent call id" '{"hook_event_name":"PreToolUse"}' "" 0
+count_helpers "invalid call id" '{"tool_use_id":"call_1\n"}' "" 0
+count_helpers "after the call" '{"hook_event_name":"PostToolUse","tool_use_id":"post"}' "" 0
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

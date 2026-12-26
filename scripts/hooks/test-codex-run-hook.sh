@@ -21,11 +21,13 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 [ -f "$WRAPPER" ] || { echo "wrapper not found: $WRAPPER" >&2; exit 1; }
 [ -f "$ADAPTER" ] || { echo "adapter not found: $ADAPTER" >&2; exit 1; }
 
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/.codex" "$T/scripts/hooks"
-cp "$WRAPPER" "$T/.codex/run-hook.sh"
-cp "$ADAPTER" "$T/.codex/codex-hook-adapter.sh"
-TC="$(cd "$T" && pwd)"
+. "$HOOKS/../lib/prim.sh"
+scratch="$(tmpdir)" || exit 1
+trap 'rm -rf "$scratch"' EXIT
+T="$scratch/project with spaces"
+mkdir -p "$T/.codex" "$T/scripts/hooks" || exit 1
+cp "$WRAPPER" "$ADAPTER" "$T/.codex/" || exit 1
+TC="$(cd "$T" && pwd)" || exit 1
 
 cat > "$T/scripts/hooks/dummy.sh" <<'EOF'
 read -r line || true
@@ -45,6 +47,11 @@ case "$out" in
   *"STDIN=[fromstdin]"*) ok "stdin forwarded to the guardrail (advisory stderr)";;
   *) bad "stdin forwarded ($out)";;
 esac
+
+relative="$(cd "$scratch" && bash 'project with spaces/.codex/run-hook.sh' --sandbox dummy.sh <<<'{}' 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$relative" = "PROJDIR=[$TC]"$'\n''STDIN=[{"himmel_lane":"codex"}]' ]; then
+  ok "a relative wrapper path with spaces finds its own project"
+else bad "relative wrapper path with spaces (rc=$rc, out=$relative)"; fi
 
 fout="$(printf 'fromstdin\n' | bash "$T/.codex/run-hook.sh" --sandbox dummy.sh 2>&1)"; frc=$?
 if [ "$frc" -eq 0 ]; then ok "explicit --sandbox flag -> adapter exits 0 (proceeds cleanly)"; else bad "explicit --sandbox flag -> adapter exits 0 (got $frc)"; fi
@@ -204,6 +211,7 @@ mk_member c2.sh 'exit 0'
 mk_member c3.sh 'exit 0'
 mk_member cdeny.sh 'echo "chain-deny-reason-xyz" >&2' 'exit 2'
 mk_member cdenyjson.sh 'printf %s "{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}"' 'exit 0'
+mk_member cblanks.sh 'printf "{\"hookSpecificOutput\":{\"permissionDecision\" \t: \t\"deny\"}}\n"'
 mk_member callow.sh 'printf %s "{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}"' 'exit 0'
 mk_member cinfo.sh 'echo "informational" >&2' 'exit 7'
 mk_member cctxa.sh 'echo CTX-A' 'exit 0'
@@ -234,6 +242,13 @@ run_chain 'c1.sh+cdenyjson.sh+c3.sh'
 if [ "$crc" -eq 0 ] && grepq "$cout" '"permissionDecision":"deny"' && [ "$clog" = "c1.sh cdenyjson.sh " ]; then
   ok "chain stdout-deny member short-circuits like exit 2"
 else bad "chain stdout-deny member short-circuits like exit 2 (rc=$crc, log='$clog', out=$cout)"; fi
+
+run_chain 'c1.sh+cblanks.sh+c3.sh'
+if [ "$crc" -eq 0 ] && [ "$clog" = "c1.sh cblanks.sh " ] &&
+   jq -e '.hookSpecificOutput | .permissionDecision == "deny" and
+     .permissionDecisionReason == "{\"hookSpecificOutput\":{\"permissionDecision\" \t: \t\"deny\"}}"' <<< "$cout" >/dev/null; then
+  ok "a JSON refusal with blanks on both sides of the colon keeps its text and stops the chain"
+else bad "JSON refusal with blanks on both sides (rc=$crc, log='$clog', out=$cout)"; fi
 
 run_chain 'callow.sh+c2.sh'
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "callow.sh c2.sh " ]; then
@@ -280,6 +295,24 @@ CHAIN_STDIN='payload-xyz' run_chain 'cstdin1.sh+cstdin2.sh'
 if grepq "$clog" -F -e 'S1=[payload-xyz]' && grepq "$clog" -F -e 'S2=[payload-xyz]'; then
   ok "chain replays the hook payload to every member"
 else bad "chain replays the hook payload to every member (log='$clog')"; fi
+
+cat > "$T/scripts/hooks/bytes.sh" <<'MEMBER'
+cat >> "$CHAIN_LOG" || exit 3
+printf '|' >> "$CHAIN_LOG" || exit 3
+exit 1
+MEMBER
+check_default_event() {
+  local title="$1" payload="$2" expected="$3"
+  CHAIN_STDIN="$payload" run_chain 'bytes.sh+bytes.sh'
+  if [ "$crc" -eq 0 ] && [ "$clog" = "$expected|$expected|" ] &&
+     jq -e '.hookSpecificOutput == {hookEventName:"PreToolUse",permissionDecision:"deny",
+       permissionDecisionReason:"no verdict from bytes.sh (exit 1), bytes.sh (exit 1); the call was not run. Try it once more, then tell the chief"}' <<< "$cout" >/dev/null; then
+    ok "$title reaches both checks byte for byte and an exit 1 refuses the call"
+  else bad "$title (rc=$crc, log='$clog', out=$cout)"; fi
+}
+broken=$'  unreadable\t{\n"hook_event_name":"PostToolUse"  '
+check_default_event "unreadable input" "$broken" "$broken"
+check_default_event "input without an event" '{ "tool_name": "Bash", "himmel_lane":"old" }' '{"tool_name":"Bash","himmel_lane":"codex"}'
 
 : > "$CHAIN_LOG"
 lcout="$(printf '%s' '{"hook_event_name":"SessionStart"}' | bash "$T/.codex/run-hook.sh" --sandbox --lifecycle 'cctxa.sh+cctxb.sh' 2>/dev/null)"; lcrc=$?
