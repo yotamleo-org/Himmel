@@ -6,7 +6,7 @@ import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestr
 import { appendOperator, loadOrThrow, locked, operatorFence, type Ctx, type Loaded } from './engine-core.js';
 import { contentSha, loadKey, readChain, readSigned, sha256, withLock } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
-import type { Declaration, OperatorRow } from './types.js';
+import { byTime, type Declaration, type OperatorRow } from './types.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -151,7 +151,7 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
     found.push(...mine);
   }
   if (!found.length) return { state: 'absent', anchor: { rows: 0 } };
-  found.sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
+  found.sort((a, b) => byTime(a.r.ts, b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
   const baseAt = found.map((x) => x.r.kind).lastIndexOf('allowance');
   const base = baseAt < 0 ? null : found[baseAt].r;
   const later = found.slice(baseAt + 1).map((x) => x.r).filter((r) => r.kind === 'allowance-top-up');

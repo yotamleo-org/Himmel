@@ -57,7 +57,11 @@ const check = (name: string, got: unknown, want: unknown) => {
 };
 try {
   check("no token", (await fetch(url)).status, 401);
-  const get = async (query: string) => (await fetch(url + query, { headers })).json() as Promise<any>;
+  const get = async (query: string) => {
+    let m = await (await fetch(url + query, { headers })).json() as any;
+    for (let i = 0; i < 300 && m.owed?.reading; i++) { await Bun.sleep(50); m = await (await fetch(url + query, { headers })).json(); }
+    return m;
+  };
   const open = await get(""), closed = await get("?part=closed");
   const step = (list: any[], key: string) => list.find((t: any) => t.key === key)?.step ?? null;
   check("sources", [open.sources?.jira?.state, open.sources?.db?.state], ["ok", "ok"]);
@@ -80,7 +84,7 @@ try {
     for (const m of (await r.text()).matchAll(/(?:from|import)\s*\(?\s*"\.?\/([\w-]+\.js)"/g)) if (!files.includes(m[1])) files.push(m[1]);
   }
   check("Status modules reached from app.js", files.filter((f) => f.startsWith("status")).map((f) => f.slice(0, -3)).sort(),
-    ["status", "status-breakdown", "status-live", "status-notes", "status-page", "status-ticket", "status-waves", "status-workflow"]);
+    ["status", "status-breakdown", "status-live", "status-notes", "status-now", "status-page", "status-ticket", "status-waves", "status-workflow"]);
   check("modules refused", refused, []);
 } finally {
   s.stop();
