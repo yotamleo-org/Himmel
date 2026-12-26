@@ -18,6 +18,7 @@ mkdir "$w/repo" || fail "fixture folder"
 tar -cf - scripts/docs scripts/lib scripts/hooks/check-tooling-catalog-drift.sh \
     scripts/hooks/test-check-tooling-catalog-drift.sh scripts/lanes/plugin-profiles.mjs \
     scripts/lanes/plugin-profiles.json scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json \
+    scripts/codex/codex-profiles.json \
     docs/setup/profiles docs/commands-catalog.md docs/profiles-catalog.md docs/assets/*.svg \
     .claude/commands .claude/agents marketplace/plugins/*/agents | tar -xf - -C "$w/repo" || fail "fixture copy"
 git -C "$w/repo" init -q || fail "fixture init"
