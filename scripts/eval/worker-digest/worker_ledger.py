@@ -18,7 +18,7 @@ WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one re
   class       "<failure>/<sub>", the digest's closed-list class
   failure     denied | suite | blocked | error | run_error | traj
   count, identical_retry, recovered, first_ts, last_ts
-  tool_call_ids  at most five tool-call ids
+  tool_call_ids  at most 200 tool-call ids
   final_red   suite rows only
   refusal_line  denied rows only, optional: the guard's already-redacted first refusal line from the
               hook-chain log (the first refused call that has one), at most 240 code points on one line,
@@ -39,7 +39,9 @@ IDEMPOTENCE (spec 5.3), all under a per-session flock at <state-dir>/<session>.l
   marker non-ok, new digest non-ok       -> append nothing
   an ok digest over a non-ok marker replaces the session's worker-failures rows (a partial
   digest's stale classes and counts go, other sessions' rows stay);
-  otherwise append only the worker-failures rows missing by (session, agent.id, class)
+  otherwise append only the worker-failures rows missing by (session, agent.id, class),
+  omitting any tool_call_id already recorded for the same failure class under another session
+  (rows without tool_call_ids stay as they are),
   and the eval-runs row unless an ok one, or one of a non-ok status beside a
   non-ok digest, is already there; then rewrite the marker.
 
@@ -224,8 +226,8 @@ def validate(row):
         if row[k] is not None and not _int(row[k], 0):
             p.append("%s must be epoch milliseconds or null" % k)
     ids = row["tool_call_ids"]
-    if not isinstance(ids, list) or len(ids) > 5 or not all(isinstance(i, str) and NAME.match(i) for i in ids):
-        p.append("tool_call_ids must be at most five ids")
+    if not isinstance(ids, list) or len(ids) > 200 or not all(isinstance(i, str) and NAME.match(i) for i in ids):
+        p.append("tool_call_ids must be at most 200 ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
     if "cause" in row and row["cause"] != "cgroup-oom":
@@ -277,10 +279,15 @@ def _dump(r):
     return (json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def _append(path, rows):
+def _append(path, rows, session=None):
     if not rows:
-        return
-    with _ledger_lock(path, fcntl.LOCK_SH):
+        return []
+    with _ledger_lock(path, fcntl.LOCK_EX if session else fcntl.LOCK_SH):
+        if session:
+            have = failure_keys(path, session)
+            rows = [r for r in _dedup_rows(rows, path, session) if (r["agent"]["id"], r["class"]) not in have]
+            if not rows:
+                return []
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             for r in rows:
@@ -289,12 +296,54 @@ def _append(path, rows):
                     raise OSError("short write to %s; the last row may be torn" % path)
         finally:
             os.close(fd)
+        return rows
+
+
+def other_session_call_ids(path, session):
+    seen = set()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(r, dict) and r.get("session") != session and isinstance(r.get("class"), str) and isinstance(r.get("tool_call_ids"), list):
+                    seen.update((r["class"], tid) for tid in r["tool_call_ids"] if isinstance(tid, str))
+    except FileNotFoundError:
+        pass
+    return seen
+
+
+def _dedup_rows(frows, path, session):
+    seen = other_session_call_ids(path, session) if any(r.get("tool_call_ids") for r in frows) else set()
+    if not seen:
+        return list(frows)
+    out = []
+    for r in frows:
+        ids = r.get("tool_call_ids") or []
+        if not ids:
+            out.append(r)
+            continue
+        kept = [tid for tid in ids if (r["class"], tid) not in seen]
+        dropped = len(ids) - len(kept)
+        if not dropped:
+            out.append(r)
+            continue
+        new_count = r["count"] - dropped
+        if new_count > 0:
+            nr = dict(r, count=new_count, tool_call_ids=kept)
+            if nr.get("identical_retry") is not None:
+                nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
+            out.append(nr)
+    return out
 
 
 def _replace_session(path, session, rows):
     """Drop every row of this session from the ledger, then add rows, atomically."""
     with _ledger_lock(path, fcntl.LOCK_EX):
-        tmp = path + ".tmp"
+        rows = _dedup_rows(rows, path, session)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
         with open(tmp, "wb") as out:
             try:
                 fh = open(path, "rb")
@@ -314,6 +363,7 @@ def _replace_session(path, session, rows):
             for r in rows:
                 out.write(_dump(r))
         os.replace(tmp, path)
+        return rows
 
 
 def failure_keys(path, session):
@@ -723,12 +773,9 @@ def record(digest, who, failures_ledger, eval_ledger):
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
         if status == "ok" and prev is not None:
-            add = frows
-            _replace_session(failures_ledger, session, add)
+            add = _replace_session(failures_ledger, session, frows)
         else:
-            have = failure_keys(failures_ledger, session)
-            add = [r for r in frows if (r["agent"]["id"], r["class"]) not in have]
-            _append(failures_ledger, add)
+            add = _append(failures_ledger, frows, session)
         seen = eval_statuses(eval_ledger, session)
         e = 0
         if not ("ok" in seen or (seen and status != "ok")):

@@ -63,7 +63,7 @@ const REPO = resolve(import.meta.dir, "../../..");
 const TRAJECTORY = join(REPO, "scripts/eval/lane-quality/trajectory.py");
 const MAX_BYTES = 200 * 1024 * 1024;
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const MAX_IDS = 5;
+const MAX_IDS = 200;
 const EXIT_CODES = join(REPO, "scripts/observability/exit-codes.json");
 const LEDGER_SLACK_MS = 10_000;
 

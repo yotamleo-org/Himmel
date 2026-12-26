@@ -112,7 +112,7 @@ srow() { jq -c --arg k "$1" --arg a "${2:-main}" '[.failures[] | select(.class =
 check "a relative --transcript still follows its subagent file" '[ "$(jq .stats.files "$TMP/split.json")" = 2 ] && [ -n "$(srow denied/permission-prompt sub02)$(srow suite/test-trajectory.sh sub02)" ]'
 check "final_red is per agent: main went green, the subagent stayed red" '[ "$(srow suite/test-trajectory.sh | jq -c "[.count, .final_red]")" = "[1,false]" ] && [ "$(srow suite/test-trajectory.sh sub02 | jq -c "[.count, .final_red]")" = "[1,true]" ]'
 check "two untracked suites on suite/other: one still red keeps the row final_red" '[ "$(srow suite/other | jq -c "[.count, .final_red]")" = "[2,true]" ]'
-check "the trajectory join covers denials past the five tool_call_ids kept" '[ "$(srow denied/read-clamp | jq -c "[.count, (.tool_call_ids | length), .recovered, .identical_retry]")" = "[6,5,false,1]" ]'
+check "the trajectory join covers all six denials and keeps all six tool_call_ids under the 200 cap" '[ "$(srow denied/read-clamp | jq -c "[.count, (.tool_call_ids | length), .recovered, .identical_retry]")" = "[6,6,false,1]" ]'
 mkdir -p "$TMP/fakebin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/fakebin/python3"
 chmod +x "$TMP/fakebin/python3"
@@ -149,8 +149,8 @@ S9B=4785c1a5-0000-4000-8000-000000000002
 cp "$FX/probe-errors.jsonl" "$TMP/$S9B.jsonl"
 digest "$TMP/$S9B.jsonl" >"$TMP/pe.json" 2>"$TMP/pe.err" || bad "digest of probe-errors.jsonl exits 0: $(head -c 300 "$TMP/pe.err")"
 perow() { jq -c --arg k "$1" '[.failures[] | select(.class == $k)] | .[0] // empty' "$TMP/pe.json"; }
-check "probes of a cleared marker, scratch file, ledger (GNU or macOS stat) or bare optional directory are error/Bash:expected-absent" '[ "$(perow error/Bash:expected-absent | jq -c "[.count, .tool_call_ids]")" = "[7,[\"toolu_p1\",\"toolu_p2\",\"toolu_p3\",\"toolu_p4\",\"toolu_p5\"]]" ]'
-check "a missing script, a bad repo path, a mixed miss, a missing brief by stat or cat, a second diagnostic on either side, a ledger outside .git, a look-alike directory and a later failing command stay error/Bash:no-such-file" '[ "$(perow error/Bash:no-such-file | jq -c "[.count, .tool_call_ids]")" = "[10,[\"toolu_r1\",\"toolu_r2\",\"toolu_r3\",\"toolu_r6\",\"toolu_m1\"]]" ]'
+check "probes of a cleared marker, scratch file, ledger (GNU or macOS stat) or bare optional directory are error/Bash:expected-absent" '[ "$(perow error/Bash:expected-absent | jq -c "[.count, .tool_call_ids]")" = "[7,[\"toolu_p1\",\"toolu_p2\",\"toolu_p3\",\"toolu_p4\",\"toolu_p5\",\"toolu_p6\",\"toolu_p7\"]]" ]'
+check "a missing script, a bad repo path, a mixed miss, a missing brief by stat or cat, a second diagnostic on either side, a ledger outside .git, a look-alike directory and a later failing command stay error/Bash:no-such-file" '[ "$(perow error/Bash:no-such-file | jq -c "[.count, .tool_call_ids]")" = "[10,[\"toolu_r1\",\"toolu_r2\",\"toolu_r3\",\"toolu_r6\",\"toolu_m1\",\"toolu_m2\",\"toolu_m3\",\"toolu_r4\",\"toolu_r5\",\"toolu_r7\"]]" ]'
 check "the old definition is still recoverable from tool health: the two classes sum to all seventeen misses" 'jq -e "[.tool_health[] | select(.tool == \"Bash\") | .classes | .[\"error/Bash:no-such-file\"] + .[\"error/Bash:expected-absent\"]] | add == 17" "$TMP/pe.json" >/dev/null'
 
 echo "10. by-design exit codes come from the registry, not the failure count"
