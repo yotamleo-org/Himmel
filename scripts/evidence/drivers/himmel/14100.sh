@@ -15,7 +15,8 @@ printf '%s\n' '{"type":"assistant","message":{"id":"m1","model":"claude-opus-5",
 doc="$(compgen -G "$fx/ACME-9003-*.md")" || fail "no fixture document"
 out="$(bash scripts/lanes/bench/scorecard/fleet-scorecard.sh --doc "$doc" --parent "$w/parent.jsonl" --tz UTC 2>&1)" || fail "the scorecard failed"
 line="$(grep '^- parent cost-eq ' <<<"$out")"
-echo "${line:-no parent line}"
+shown="${line:-no parent line}"
+echo "${shown//$w/W}"
 grep -q -E ': [0-9]+\.[0-9]k$' <<<"$line" || fail "no parent cost"
 
 block="$(bun -e 'import { composeWaiterBlock } from "./scripts/telegram/brief-blocks"; console.log(composeWaiterBlock())')" || fail "the brief block did not load"
