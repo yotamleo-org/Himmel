@@ -1463,7 +1463,9 @@ git -C "$V" pack-refs --all
 assert_unchecked "T97 an unread newest commit on a packed branch" "$(run_refusing '*"log -1 "*')"
 
 reads_vault beside; stage_again
-assert_unchecked "T98 a failed read of the focus-stage paths" "$(run_refusing '*"diff --cached --name-only -z"')"
+out="$(run_refusing '*"diff --cached --name-only -z"')"
+assert_has "T98 a failed read of the focus-stage paths is reported as not checked" "vault-stall: ALERT stuck-check-failed" "$out"
+assert_not_has "T98 and the pass names no hook result" "stall-but-pre-commit-passes" "$out"
 assert_eq "T98 the alert still stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
 
 mkvault
