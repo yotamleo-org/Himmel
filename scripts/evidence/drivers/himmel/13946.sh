@@ -180,13 +180,14 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/nest" HIM
     inner=$(HIMMEL_TMP_ROOT="$d" himmel_tmp_mkdir run tree) || exit 9
     mkdir -p "$inner/evidence" "$inner/tree-logs/deep" "$d/scripts/evidence" || exit 9
     echo e > "$inner/evidence/raw" && echo r > "$inner/tree-logs/deep/report" && echo s > "$d/scripts/evidence/source" || exit 9
+    ln -s raw "$inner/evidence/link" && mkdir "$inner/evidence/none" || exit 9
     own_tree_done "$inner" 3 "$d" 2>/dev/null
     own_tree_done "$d" 0 "$root" 2>/dev/null
     [ ! -e "$d" ] || printf "outer:stays "
-    cd "$root/tree-logs/${d##*/}" && find . -type f | LC_ALL=C sort | tr "\n" " "' _ "$src" "$work/nest" 2>&1) || bad="$bad nested-setup"
+    cd "$root/tree-logs/${d##*/}" && find . \( -type f -o -type l -o -type d -empty \) | LC_ALL=C sort | tr "\n" " " && printf "link:%s " "$(readlink run.??????/evidence/link)"' _ "$src" "$work/nest" 2>&1) || bad="$bad nested-setup"
 out=${out//run.??????/run.XXXXXX}
 echo "-- a red run inside a green one: $out"
-[ "$out" = "./run.XXXXXX/evidence/raw ./run.XXXXXX/tree-logs/deep/report " ] || bad="$bad nested"
+[ "$out" = "./run.XXXXXX/evidence/link ./run.XXXXXX/evidence/none ./run.XXXXXX/evidence/raw ./run.XXXXXX/tree-logs/deep/report link:raw " ] || bad="$bad nested"
 
 mkdir -p "$work/doubt/real" || fail "no unreadable folder"
 ln -s "$work/doubt/real" "$work/doubt/link" || fail "no linked folder"
@@ -197,7 +198,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/doubt/rea
     sleep() { :; }
     root=$2
     eval "real_$(declare -f own_tree_copy_out)"
-    for case in no-stat no-ls silent-search log-search link-root late-write; do
+    for case in no-stat no-ls no-program silent-search log-search link-root late-write; do
         root=$2 rc=0 holder=""
         [ "$case" != link-root ] || root=$3
         d=$(HIMMEL_TMP_ROOT="$root" himmel_tmp_mkdir run tree) || exit 9
@@ -205,18 +206,47 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/doubt/rea
         case "$case" in
             no-stat) rc=3; stat() { return 1; } ;;
             no-ls) rc=3; ls() { return 1; } ;;
+            no-program) rc=3; command() { [ "$*" != "-v btrfs" ] || return 1; builtin command "$@"; } ;;
             silent-search) pgrep() { return 1; }; find() { case "$1" in /proc/*) return 1 ;; esac; command find "$@"; } ;;
             log-search) find() { case "$1" in .) return 1 ;; esac; command find "$@"; } ;;
             link-root) (cd "$d" && exec "$(command -v -p sleep)" 60) >/dev/null 2>&1 & holder=$! ; command sleep 1 ;;
             late-write) own_tree_copy_out() { real_own_tree_copy_out "$@" && echo late >> "$1/run.log"; } ;;
         esac
         own_tree_done "$d" "$rc" "$root" 2>/dev/null
-        unset -f stat ls pgrep find
+        unset -f stat ls pgrep find command
         [ -z "$holder" ] || kill "$holder"
         if [ -e "$d" ]; then printf "%s:stays; " "$case"; else printf "%s:gone; " "$case"; fi
     done' _ "$src" "$work/doubt/real" "$work/doubt/link" 2>&1) || bad="$bad doubt-setup"
 echo "-- when a read fails: $out"
-[ "$out" = "no-stat:stays; no-ls:stays; silent-search:stays; log-search:stays; link-root:stays; late-write:stays; " ] || bad="$bad doubt"
+[ "$out" = "no-stat:stays; no-ls:stays; no-program:stays; silent-search:stays; log-search:stays; link-root:stays; late-write:stays; " ] || bad="$bad doubt"
+
+mkdir "$work/born" || fail "no start-time folder"
+: > "$work/btlog"
+"$(command -v -p sleep)" 60 >/dev/null 2>&1 &
+older=$!
+command -p sleep 1
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/born" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    root=$2
+    command -p sleep 1
+    "$(command -v -p sleep)" 60 >/dev/null 2>&1 &
+    younger=$!
+    sleep() { :; }
+    pgrep() { return 1; }
+    for case in older younger; do
+        who=$3
+        [ "$case" != younger ] || who=$younger
+        d=$(himmel_tmp_mkdir run tree) || exit 9
+        find() { case "$1" in /proc/*) echo "find: \047/proc/$who/cwd\047: Permission denied" >&2; return 1 ;; esac; command find "$@"; }
+        own_tree_done "$d" 0 "$root" 2>/dev/null
+        unset -f find
+        if [ -e "$d" ]; then printf "%s:stays; " "$case"; else printf "%s:gone; " "$case"; fi
+    done
+    kill "$younger"' _ "$src" "$work/born" "$older" 2>&1) || bad="$bad born-setup"
+kill "$older"
+echo "-- an unreadable process of ours, by when it started: $out"
+[ "$out" = "older:gone; younger:stays; " ] || bad="$bad born"
 
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"

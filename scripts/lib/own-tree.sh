@@ -31,16 +31,23 @@ own_tree_swap() {
 
 own_tree_is() {
     local ino fs
-    command -v btrfs >/dev/null 2>&1 && [ -d "$1" ] && [ ! -L "$1" ] || return 1
-    fs=$(stat -f -c %T "$1" 2>/dev/null) || return 2
-    [ "$fs" = btrfs ] || return 1
+    [ -d "$1" ] && [ ! -L "$1" ] || return 1
     ino=$(ls -di "$1" 2>/dev/null) || return 2
     ino=${ino%%/*}
-    [ "${ino//[!0-9]/}" = 256 ]
+    [ "${ino//[!0-9]/}" = 256 ] || return 1
+    fs=$(stat -f -c %T "$1" 2>/dev/null) || return 2
+    [ "$fs" = btrfs ]
+}
+
+own_tree_started() {
+    local stat fields
+    read -r stat 2>/dev/null < "/proc/$1/stat" || return 1
+    read -r -a fields <<<"${stat##*) }"
+    [ -n "${fields[19]:-}" ] && echo "${fields[19]}"
 }
 
 own_tree_busy() {
-    local held line pid real p rc=0
+    local held line pid real p born seen rc=0
     real=$(cd "$1" 2>/dev/null && pwd -P) || return 0
     for p in "$1" "$real"; do
         rc=0
@@ -62,35 +69,28 @@ own_tree_busy() {
         pid=${line#*/proc/}
         pid=${pid%%[!0-9]*}
         [ -O "/proc/$pid" ] || continue
-        grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null || return 0
+        grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null && continue
+        born=$(own_tree_started "$$") && seen=$(own_tree_started "$pid") && [ "$seen" -lt "$born" ] || return 0
     done <<<"$held"
     return 1
 }
 
 own_tree_logs() (
-    cd "$1" && find . \( -path ./evidence -o -path ./tree-logs \) -prune -o -type f \( -name '*.log' -o -path '*/run.??????/evidence/*' -o -path '*/run.??????/tree-logs/*' \) -print0
+    cd "$1" && find . \( -path ./evidence -o -path ./tree-logs -o -path '*/run.??????/evidence' -o -path '*/run.??????/tree-logs' \) -prune -print0 -o -type f -name '*.log' -print0
 )
 
 own_tree_copy_out() (
     set -o pipefail
     umask 077
-    for sub in evidence tree-logs; do
-        [ -d "$1/$sub" ] || continue
-        mkdir -p "$2" && cp -R -p "$1/$sub" "$2/" || exit 1
-    done
     own_tree_logs "$1" | while IFS= read -r -d '' f; do
-        mkdir -p "$2/${f%/*}" && cp -p "$1/$f" "$2/$f" || exit 1
+        mkdir -p "$2/${f%/*}" && cp -R -p "$1/$f" "$2/${f%/*}/" || exit 1
     done
 )
 
 own_tree_copied() (
     set -o pipefail
-    for sub in evidence tree-logs; do
-        [ -d "$1/$sub" ] || continue
-        diff -r -q --no-dereference "$1/$sub" "$2/$sub" >/dev/null 2>&1 || exit 1
-    done
     own_tree_logs "$1" | while IFS= read -r -d '' f; do
-        cmp -s "$1/$f" "$2/$f" || exit 1
+        diff -r -q --no-dereference "$1/$f" "$2/$f" >/dev/null 2>&1 || exit 1
     done
 )
 
