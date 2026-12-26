@@ -246,19 +246,19 @@ review "$C6b" --notify-cmd "$STUB/notify-fail" >"$C6b/run.out" 2>&1; rc=$?
 check "an undelivered line fails the run (rc 3), the digest still written" '[ "$rc" = 3 ] && [ -f "$C6b/out/failure-review-$DAY.md" ] && grep -q "NOT delivered" "$C6b/run.out"'
 
 echo "the review hands its gh stand-in to the router, and names the route of a collapsed class"
-C8="$TMP/c8"; mkdir -p "$C8/bin"
-for d in 09-30 10-05; do row "$C8/ledger.jsonl" N100 error/Other 0 "2026-${d}T10:00:00Z"; done
-jq -c '.leg = null' "$C8/ledger.jsonl" >"$C8/l.tmp" && mv "$C8/l.tmp" "$C8/ledger.jsonl"
-for i in 1 2 3; do row "$C8/ledger.jsonl" "N8$i" denied/classifier:aa; done
-printf '{"v":1,"classes":{"suite/test-quiet.sh":{"ticket":"ACME-9"}}}\n' >"$C8/state.json"
+CG="$TMP/cg"; mkdir -p "$CG/bin"
+for d in 09-30 10-05; do row "$CG/ledger.jsonl" N100 error/Other 0 "2026-${d}T10:00:00Z"; done
+jq -c '.leg = null' "$CG/ledger.jsonl" >"$CG/l.tmp" && mv "$CG/l.tmp" "$CG/ledger.jsonl"
+for i in 1 2 3; do row "$CG/ledger.jsonl" "N8$i" denied/classifier:aa; done
+printf '{"v":1,"classes":{"suite/test-quiet.sh":{"ticket":"ACME-9"}}}\n' >"$CG/state.json"
 printf 'ACME-9\tTask\tBacklog\tt\n' >"$STUB/list.out"
-printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$C8/path-gh.log" >"$C8/bin/gh"
-printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$C8/stub-gh.log" >"$C8/stub-gh"
-chmod +x "$C8/bin/gh" "$C8/stub-gh"
-HIMMEL_FAILURE_ROUTES_GO="$C8/go" PATH="$C8/bin:$PATH" FAILURE_REVIEW_GH="$C8/stub-gh" review "$C8" --live >"$C8/run.out" 2>&1
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/path-gh.log" >"$CG/bin/gh"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/stub-gh.log" >"$CG/stub-gh"
+chmod +x "$CG/bin/gh" "$CG/stub-gh"
+HIMMEL_FAILURE_ROUTES_GO="$CG/go" PATH="$CG/bin:$PATH" FAILURE_REVIEW_GH="$CG/stub-gh" review "$CG" --live >"$CG/run.out" 2>&1
 rm -f "$STUB/list.out"
-check "before the yes no gh from PATH is called, only the stand-in" '[ -s "$C8/stub-gh.log" ] && [ ! -e "$C8/path-gh.log" ]'
-check "the json carries the route of a collapsed class" 'jq -e ".classes[] | select(.class == \"denied/classifier:aa\") | .route == \"would-comment\"" "$C8/out/failure-review-$DAY.json" >/dev/null'
+check "before the yes no gh from PATH is called, only the stand-in" '[ -s "$CG/stub-gh.log" ] && [ ! -e "$CG/path-gh.log" ]'
+check "the json carries the route of a collapsed class" 'jq -e ".classes[] | select(.class == \"denied/classifier:aa\") | .route == \"would-comment\"" "$CG/out/failure-review-$DAY.json" >/dev/null'
 
 echo "7. the daily-note section is upserted, never duplicated"
 V="$TMP/vault"; mkdir -p "$V/50-Journal/Daily"
