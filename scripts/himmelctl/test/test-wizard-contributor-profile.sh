@@ -129,7 +129,7 @@ JSON
 run_contributor() {
   local _stub="$1" _home="$2" _fixture="$3" _profile="$4"; shift 4
   local _p
-  _p=$(build_path "$_stub" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh)
+  _p=$(build_path "$_stub" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh claude)
   make_git_stub "$_stub" "$_fixture"
   PATH="$_p" HOME="$_home" USERPROFILE="$(winpath "$_home")" LOCALAPPDATA="$(winpath "$_home/local")" \
     HERMES_HOME="$(winpath "$_home/local/hermes")" HERMES_PY="$(winpath "$_home/local/hermes/python")" \
@@ -369,7 +369,7 @@ hH="$work/h-home"; mkdir -p "$hH"
 fH="$work/h-fixture"; make_fixture "$fH"
 rm -f "$fH/scripts/setup.sh"
 cacheH="$work/h-cache"; mkdir -p "$cacheH"
-pH=$(build_path "$sH" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh)
+pH=$(build_path "$sH" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh claude)
 make_git_stub "$sH" "$fH"
 set +e
 outH=$(PATH="$pH" HOME="$hH" USERPROFILE="$(winpath "$hH")" LOCALAPPDATA="$(winpath "$hH/local")" \
