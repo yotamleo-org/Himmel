@@ -235,8 +235,7 @@ bash "$RUN" --out "$WORK/o-sym" --fixtures "$FX" --arms path >"$WORK/o-sym.log" 
 check "run: symlinked result file without fingerprint refuses resume with exit 2" "2 1" "$sym_rc $(grep -ci 'fingerprint' "$WORK/o-sym.log")"
 
 mkdir -p "$WORK/o-loop/path"
-ln -s "$WORK/o-loop/path/a-loop" "$WORK/o-loop/path/a-loop"
-cp "$WORK/o1/path/go-1.result.json" "$WORK/o-loop/path/z-go-1.result.json"
+ln -s "$WORK/o-loop/path/loop.result.json" "$WORK/o-loop/path/loop.result.json"
 bash "$RUN" --out "$WORK/o-loop" --fixtures "$FX" --arms path >"$WORK/o-loop.log" 2>&1; loop_rc=$?
 check "run: symlink loop in arm dir without fingerprint refuses resume with exit 2 and writes no fingerprint" "2 0" "$loop_rc $([ -f "$WORK/o-loop/path/.fingerprint" ] && echo 1 || echo 0)"
 
