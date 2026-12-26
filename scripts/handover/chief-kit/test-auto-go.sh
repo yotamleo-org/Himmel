@@ -853,6 +853,10 @@ git -C "$ANCHOR" update-ref refs/remotes/origin/main "$M13"
 gofresh; verdict qj "**GO** for head \`$U13\`."; noop "$V13" "$U13"
 run13 "$V13";  esc "13383 a refactoring with only a carry record at its head" 5
 contains "13383 ...and says that no judge ruled on this head" "$OUT" "no judge verdict rules GO for head $V13"
+gofresh; verdict qj "**GO** for head \`$U13\`."; noop "$V13" "$U13"; verdict qk "**GO** for head \`$V13\`."
+run13 "$V13"
+check    "13383 a carry record listed before a judge's GO at the same head: exit 0" "$RC" "0"
+contains "13383 a carry record listed before a judge's GO at the same head: the GO is trust-reviewed" "$(cat "$HANDOVER_DIR/.locks/go/77.$V13" 2>/dev/null)" "trust-reviewed=qk"
 git -C "$ANCHOR" update-ref refs/remotes/origin/main "$AMAIN"
 rgit push -qf origin "$MAINTIP:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 fi
