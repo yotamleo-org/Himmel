@@ -30,10 +30,10 @@ yes_to oc5 2026-12-19T09:00:00Z '{}'
 yes_to oc6 2026-12-19T10:00:00Z '{"price_dollars": 100, "limits_set": "A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
 yes_to oc1 2026-12-19T11:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 0}'
 hours_left() {
-    jq -cn --argjson h "$1" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 330,
+    jq -cn --argjson h "$1" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 500,
         sandboxPlanKey: "box_100", sandboxPlanDollars: 100, keepGoing: {mode: "fail"}, startLimitsWithWallet: null, wallet: {balanceDollars: 0},
         subscriptionCurrentPeriodEnd: "2027-01-20T00:00:00Z", planIncluded: {vmHoursRemaining: $h, periodEnd: "2027-01-20T00:00:00Z"},
-        starts: {minute: {limit: 33, used: 0}, hour: {limit: 231, used: 0}, day: {limit: 924, used: 0}}}' >"$fake/limits.json" || fail setup-limits
+        starts: {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}}}' >"$fake/limits.json" || fail setup-limits
 }
 acquire() {
     env -i PATH="$PATH" HOME="$case_dir/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
