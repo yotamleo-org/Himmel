@@ -821,6 +821,41 @@ check "known from the state file only" 'grep -q "denied/guard-never workers=3 re
 check "the unrelated open ticket gets no comment" '[ "$(calls comment)" = "$c46" ]'
 rm -f "$STUB/list.fl-denied-guard-nope" "$STUB/list."
 
+echo "a ticket titled with a guard's old -leg- name is the ticket of the renamed guard"
+F47="$TMP/f47"; mkdir -p "$F47"
+SAVE="$LED"; LED="$F47/l.jsonl"; for _ in 1 2 3; do row null denied/guard-worker-handoff 1; done; LED="$SAVE"
+printf 'ACME-9990\tTask\tTo Do\tQuality: workers retype past guard-leg-handoff its refusal text\n' >"$STUB/list.failure-loop"
+n47="$(calls create)"
+python3 "$REAL" route --ledger "$F47/l.jsonl" --state "$F47/s.json" --log "$F47/log" --inbox "$F47/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F47/out" 2>&1
+check "it is commented and no second ticket is filed" '[ "$(calls create)" = "$n47" ] && grep -q "denied/guard-worker-handoff workers=3 commented ACME-9990\$" "$F47/out"'
+rm -f "$STUB/list.failure-loop"
+
+echo "a backfill of a -leg- class finds the renamed guard's ticket, and an unreadable state does not stop it"
+F48="$TMP/f48"; mkdir -p "$F48"
+SAVE="$LED"; LED="$F48/l.jsonl"; for _ in 1 2 3; do row null denied/guard-leg-bfold 1; done; LED="$SAVE"
+capped() { jq -nc --arg c "$1" '{v:1, ts:"2026-10-07T00:00:00Z", host:"h", source:"scripts/eval/worker-digest/failure_router.py", kind:"route-decision", class:$c, workers:3, decision:"capped", ticket:null}'; }
+capped denied/guard-leg-bfold >"$F48/log"
+jq -n '{v:1, classes:{"denied/guard-worker-bfold":{ticket:"ACME-9991"}}}' >"$F48/s.json"
+printf 'ACME-9991\tTask\tTo Do\tx\n' >"$STUB/list.failure-loop"
+n48="$(calls create)"
+python3 "$REAL" route --backfill --ledger "$F48/l.jsonl" --state "$F48/s.json" --log "$F48/log" --inbox "$F48/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F48/out" 2>&1
+check "it is commented and no second ticket is filed" '[ "$(calls create)" = "$n48" ] && grep -q "denied/guard-leg-bfold workers=3 commented ACME-9991\$" "$F48/out"'
+rm -f "$STUB/list.failure-loop"
+capped error/Norows >"$F48/log2"; echo "not json" >"$F48/bad.json"
+python3 "$REAL" route --backfill --ledger "$F48/l.jsonl" --state "$F48/bad.json" --log "$F48/log2" --inbox "$F48/inbox2" --now "$NOW" --jira-bin "$STUB/jira" >"$F48/out2" 2>&1; rc=$?
+check "a pending class with no rows and an unreadable state is skipped, exit 0" '[ "$rc" = 0 ] && grep -q "error/Norows workers=0 skipped:state-unreadable" "$F48/out2"'
+
+echo "state kept under a cause's old class names carries over to the one kind"
+F49="$TMP/f49"; mkdir -p "$F49"
+SAVE="$LED"; LED="$F49/l.jsonl"; row null denied/classifier:one; row null denied/classifier:two; row null denied/classifier:three; LED="$SAVE"
+jq -n '{v:1, classes:{"denied/classifier:one":{inbox:true, ticket:"ACME-9992", last_comment_day:"2026-10-07"}, "denied/classifier:two":{ticket:"ACME-9993", last_comment_day:"2026-10-01"}}}' >"$F49/s.json"
+printf 'ACME-9992\tTask\tTo Do\tx\n' >"$STUB/list.failure-loop"
+c49="$(calls comment)"
+python3 "$REAL" route --ledger "$F49/l.jsonl" --state "$F49/s.json" --log "$F49/log" --inbox "$F49/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F49/out" 2>&1
+check "today's comment is remembered: no second one" '[ "$(calls comment)" = "$c49" ] && grep -q "denied/classifier:all workers=3 skipped:comment-daily ACME-9992\$" "$F49/out"'
+check "the inbox line is not written again" '[ "$(lines "$F49/inbox")" = 0 ]'
+rm -f "$STUB/list.failure-loop"
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"

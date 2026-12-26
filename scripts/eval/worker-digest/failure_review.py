@@ -93,7 +93,8 @@ def run_router(a):
     """(rc, decisions, inbox classes). Decisions are dicts {class, workers, decision, ticket}."""
     argv = ["route", "--now", failure_router.iso(a.now)]
     for flag, val in (("--ledger", a.ledger), ("--state", a.state), ("--log", a.log), ("--inbox", a.inbox),
-                      ("--table", a.table), ("--jira-bin", a.jira_bin)):
+                      ("--table", a.table), ("--jira-bin", a.jira_bin),
+                      ("--gh-bin", os.environ.get("FAILURE_REVIEW_GH"))):
         if val:
             argv += [flag, val]
     if not a.live:
@@ -205,7 +206,8 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     for c in classes:
         names = names_of(fails[c])
         rows_json.append({"class": c, "kind": c.split("/")[0], "rows": len(fails[c]), "workers": len(names),
-                          "workers_sample": names[:SAMPLE], "recurring": c not in new, "route": route.get(c)})
+                          "workers_sample": names[:SAMPLE], "recurring": c not in new,
+                          "route": route.get(c) or route.get(failure_router.cause_of(c))})
     data = {"window": {"start": failure_router.iso(since), "end": failure_router.iso(a.now)}, "mode": mode,
             "totals": {"rows": n, "classes": len(fails),
                        "workers": session_count(fails)},

@@ -481,14 +481,15 @@ def named(cls, every):
     """Failure-loop tickets whose title names this kind's guard or suite."""
     family, _, sub_name = cls.partition("/")
     if family == "denied":
-        name, marks = sub_name.partition(":")[0], DENIED_TITLES
+        name, marks = sub_name.partition(":")[0].replace("-leg-", "-worker-"), DENIED_TITLES
     elif family == "suite":
         name, marks = sub_name, ("left red",)
     else:
         return []
     rx = re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(plain_words(name)))
     return [k for k, (_, title) in sorted(every.items())
-            if any(m in title.lower() for m in marks) and rx.search(plain_words(title))]
+            if any(m in title.lower() for m in marks)
+            and rx.search(plain_words(title.replace("-leg-", "-worker-") if family == "denied" else title))]
 
 
 def script_of(cls):
@@ -565,6 +566,15 @@ def search(jbin, project, cls):
 def acted(c, workers):
     """Record the workers a decision acted on, so the same workers never fire twice but new ones do."""
     c["acted"] = sorted(set(c.get("acted", [])) | set(workers))
+
+
+def carried(classes, cls):
+    """What the entries under a cause's earlier class names already said."""
+    old = [c for k, c in sorted(classes.items()) if cause_of(k) == cls]
+    entry = {"inbox": True} if any(c.get("inbox") for c in old) else {}
+    last = max((c for c in old if c.get("last_comment_day")), key=lambda c: c["last_comment_day"], default={})
+    entry.update((k, last[k]) for k in ("ticket", "last_comment_day", "open_at") if last.get(k))
+    return entry
 
 
 def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, project, intent, collide=False,
@@ -919,7 +929,9 @@ def route(a):
             elif not fires[cls]:
                 special = ("skipped:noise" if counted else "skipped:no-evidence", None)
             n = len(workers)
-            c = state["classes"].setdefault(cls, {}) if state_ok else {}
+            if state_ok and cls not in state["classes"]:
+                state["classes"][cls] = carried(state["classes"], cls)
+            c = state["classes"][cls] if state_ok else {}
             if "last_legs" in c:
                 c.pop("last_legs")
             if not special and set(workers) <= set(c.get("acted", [])):
@@ -947,8 +959,8 @@ def route(a):
                 dec, ticket = special
             else:
                 dec, ticket = decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, project, intent,
-                                     len(slugs[slug(cls)]) > 1,
-                                     known.get(cls, []) + (named(cls, every) if every else []), None if every == () else every)
+                                     len(slugs.get(slug(cls), ())) > 1,
+                                     known.get(cause_of(cls), []) + (named(cls, every) if every else []), None if every == () else every)
             if a.dry_run:
                 print(json.dumps({"class": cls, "workers": n, "decision": dec, "ticket": ticket,
                                   "inbox": bool(inbox)}, separators=(",", ":")))
