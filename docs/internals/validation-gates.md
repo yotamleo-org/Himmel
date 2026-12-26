@@ -388,6 +388,10 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 
 A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
+One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
+path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt`, `core-paths.txt` or
+the model registry. There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
+`skip` line or a tier does not.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
