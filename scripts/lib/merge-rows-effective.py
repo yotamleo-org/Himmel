@@ -113,7 +113,7 @@ def main(argv):
     out = []
     for i, r in enumerate(rows):
         if is_pre_merge(r):
-            pr, head, repo = (str(r.get(f, '')) for f in ('pr', 'head', 'repo'))
+            key, pr, head, repo = (str(r.get(f, '')) for f in ('key', 'pr', 'head', 'repo'))
             later = settles[i]
             if later is not None:
                 keep = later.get('result') != 'not-merged'
