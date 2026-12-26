@@ -158,7 +158,7 @@ def index_existing_vault_repos(vault: Path) -> tuple[dict[str, str], dict[str, s
         rel_s = rel.as_posix()
         stem = md.stem.lower()
         try:
-            text = md.read_text(encoding="utf-8", errors="replace")
+            text = md.read_bytes().decode("utf-8", errors="replace")
         except OSError:
             continue
         _, fm_raw, _ = split_frontmatter(text)
@@ -230,9 +230,11 @@ def _clip_verdict_score(rel: str, fm: dict[str, str]) -> int:
 
 
 def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
+    if not fm_raw:
+        return []
     kept: list[str] = []
     skip_block = False
-    for line in fm_raw.splitlines():
+    for line in re.split(r"\r?\n", fm_raw):
         if skip_block:
             if line.startswith((" ", "\t")):
                 continue
@@ -248,11 +250,17 @@ def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
     return kept
 
 
-def _stamp_clip(path: Path, repos: list[str], *, lock_fn=None) -> bool:
-    st = path.stat()
-    raw_bytes = path.read_bytes()
-    text = raw_bytes.decode("utf-8", errors="replace")
-    nl = "\r\n" if "\r\n" in text else "\n"
+def _stamp_clip(
+    path: Path,
+    repos: list[str],
+    *,
+    lock_fn=None,
+    expected_bytes: bytes | None = None,
+) -> bool:
+    raw_bytes = path.read_bytes() if expected_bytes is None else expected_bytes
+    text = raw_bytes.decode("utf-8")
+    m_nl = re.search(r"\r\n|\n", text)
+    nl = m_nl.group(0) if m_nl else "\n"
     has_fm, fm_raw, body = split_frontmatter(text)
     if has_fm and parse_simple_fm(fm_raw).get("body_repos_extracted", "").lower() == "true":
         return False
@@ -273,8 +281,12 @@ def _stamp_clip(path: Path, repos: list[str], *, lock_fn=None) -> bool:
         new_fm = nl.join(extra)
         new_text = f"---{nl}{new_fm}{nl}---{nl}{text}"
 
-    ctx = lock_fn(path, expect=text) if lock_fn is not None else contextlib.nullcontext()
+    expect_text = text.replace("\r\n", "\n").replace("\r", "\n")
+    ctx = lock_fn(path, expect=expect_text) if lock_fn is not None else contextlib.nullcontext()
     with ctx:
+        if path.read_bytes() != raw_bytes:
+            raise RuntimeError("the clip changed since it was read")
+        st = path.stat()
         fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as fh:
@@ -323,13 +335,14 @@ def extract_and_rank_clip_body_repos(
     scanned = 0
     skipped_extracted = 0
     skipped_unharvested = 0
-    clip_records: list[tuple[Path, str, list[str]]] = []
+    clip_records: list[tuple[Path, str, list[str], bytes]] = []
 
     for clip in clips:
         try:
-            text = clip.read_text(encoding="utf-8", errors="replace")
+            raw_bytes = clip.read_bytes()
         except OSError:
             continue
+        text = raw_bytes.decode("utf-8", errors="replace")
         has_fm, fm_raw, body = split_frontmatter(text)
         fm = parse_simple_fm(fm_raw) if has_fm else {}
         rel = clip.relative_to(vault).as_posix()
@@ -358,7 +371,7 @@ def extract_and_rank_clip_body_repos(
             entry["clips"].add(rel)
             if author:
                 entry["authors"].add(author)
-        clip_records.append((clip, rel, repos))
+        clip_records.append((clip, rel, repos, raw_bytes))
 
     resolve_fn = resolver or (lambda s: resolve_github_repo(s, gh_bin=gh_bin))
     api_used = 0
@@ -482,9 +495,9 @@ def extract_and_rank_clip_body_repos(
     if not dry_run:
         if not resolve:
             stamping_skipped_reason = "resolve-redirects-off"
-            deferred_stamp_clips = sum(1 for _, _, repos in clip_records if repos)
+            deferred_stamp_clips = sum(1 for _, _, repos, _ in clip_records if repos)
         else:
-            for clip, rel, repos in clip_records:
+            for clip, rel, repos, raw_bytes in clip_records:
                 if not repos:
                     continue
                 if any(s in unresolved_slugs for s in repos):
@@ -499,7 +512,7 @@ def extract_and_rank_clip_body_repos(
                     deferred_stamp_clips += 1
                     continue
                 try:
-                    if _stamp_clip(clip, canon_repos, lock_fn=lock_fn):
+                    if _stamp_clip(clip, canon_repos, lock_fn=lock_fn, expected_bytes=raw_bytes):
                         stamped_clips += 1
                 except (OSError, TimeoutError, Exception) as exc:
                     stamp_errors.append({"clip": rel, "error": str(exc)})

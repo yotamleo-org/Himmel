@@ -219,5 +219,72 @@ check "rerun skips all 5 stamped clips, re-queries 0 api calls, and re-proposes 
     "$(jq -r '"\(.skipped_already_extracted)|\(.api_calls_used)|\(.missing | length)|\(.not_found | length)"' <<<"$out_rerun")" \
     "5|0|0|0"
 
+CRLF_VAULT="$TMP/vault-crlf"
+mkdir -p "$CRLF_VAULT/Clippings"
+CRLF_CLIP="$CRLF_VAULT/Clippings/crlf-post.md"
+python3 -I - "$CRLF_CLIP" "$TMP/crlf-body.orig" <<'PY'
+import sys
+from pathlib import Path
+
+front = (
+    b"---\r\n"
+    b"source: https://x.com/zoe/status/999\r\n"
+    b"author: zoe\r\n"
+    b"harvested_at: 2026-12-07\r\n"
+    b"---\r\n"
+)
+body = (
+    b"Windows line one with https://github.com/acme/hot-tool.\r\n"
+    b"Windows line two with utf8 \xc3\xa9 and trailing spaces   \r\n"
+)
+Path(sys.argv[1]).write_bytes(front + body)
+Path(sys.argv[2]).write_bytes(body)
+PY
+
+out_crlf1="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$CRLF_VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_crlf1=$?
+check "CRLF clip stamps cleanly with exit 0 and no stamp errors" \
+    "$rc_crlf1|$(jq -r '"\(.stamped_clips)|\(.stamp_errors | length)|\(.missing | length)|\(.missing[0].repo // "")"' <<<"$out_crlf1")" \
+    "0|1|0|1|acme/hot-tool"
+
+crlf_verify="$(python3 -I - "$CRLF_CLIP" "$TMP/crlf-body.orig" <<'PY'
+import sys
+from pathlib import Path
+
+raw = Path(sys.argv[1]).read_bytes()
+orig_body = Path(sys.argv[2]).read_bytes()
+crlf_count = raw.count(b"\r\n")
+lf_count = raw.count(b"\n")
+cr_count = raw.count(b"\r")
+all_crlf = crlf_count >= 6 and crlf_count == lf_count == cr_count
+marker = b"\r\n---\r\n"
+first = raw.find(b"---\r\n")
+close = raw.find(marker, 5)
+fm_ok = (
+    first == 0
+    and close > 0
+    and b"source: https://x.com/zoe/status/999\r\n" in raw[:close + 2]
+    and b"author: zoe\r\n" in raw[:close + 2]
+    and b"harvested_at: 2026-12-07\r\n" in raw[:close + 2]
+    and b"body_repos_extracted: true\r\n" in raw[:close + 2]
+    and b"body_repos:\r\n  - acme/hot-tool\r\n" in raw[:close + 2]
+)
+body_ok = close > 0 and raw[close + len(marker):] == orig_body
+print(f"{all_crlf}|{fm_ok}|{body_ok}")
+PY
+)"
+check "CRLF clip keeps CRLF line endings everywhere and identical body bytes after stamp" \
+    "$crlf_verify" \
+    "True|True|True"
+
+cp "$CRLF_CLIP" "$TMP/crlf-stamped.after1"
+out_crlf2="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$CRLF_VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
+rc_crlf2=$?
+cmp -s "$CRLF_CLIP" "$TMP/crlf-stamped.after1"
+crlf_same=$?
+check "second run on stamped CRLF clip changes nothing and makes 0 api calls" \
+    "$rc_crlf2|$(jq -r '"\(.stamped_clips)|\(.skipped_already_extracted)|\(.api_calls_used)|\(.missing | length)|\(.stamp_errors | length)"' <<<"$out_crlf2")|$crlf_same" \
+    "0|0|1|0|0|0|0"
+
 echo "test-clip-body-repos: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
