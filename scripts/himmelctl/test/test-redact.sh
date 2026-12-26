@@ -84,6 +84,64 @@ row('near miss: an mcp__ name with a random 40-char server segment masks', () =>
 row('near miss: an MCP name with a trailing random suffix masks', () => eq(redact('mcp__t3-code__t3_thread_organize-' + RAND40), REDACTED));
 row('control: an .env literal inside an MCP tool name still masks', () => eq(redact('mcp__t3-code__watch_pull_request', { literals: ['watch_pull'] }), 'mcp__t3-code__' + REDACTED + '_request'));
 
-console.log(fails ? fails + ' failure(s)' : 'all rows passed');
-process.exit(fails ? 1 : 0);
+const KEY = 'AK' + 'IA' + 'Z7Q2'.repeat(4);
+const LET = 'abcdefghij'.repeat(2);
+const SHAPES = {
+  'the cloud key': KEY,
+  'a code-host token': 'gh' + 'p_' + LET.repeat(2).slice(0, 36),
+  'a fine-grained code-host token': 'github' + '_pat_' + LET,
+  'a chat token': 'xo' + 'xb-' + LET,
+  'a model key': 's' + 'k-' + LET,
+  'a signed token': 'ey' + 'J' + LET + '.' + LET + '.' + LET,
+  'a bearer header': 'Bear' + 'er ' + LET,
+};
+const hides = (out, value) => eq(out.includes(value.slice(-12)), false, 'still readable');
+
+row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));
+row('keys row 2', () => eq(redact(KEY + '0123'), REDACTED));
+row('keys row 3', () => hides(redact('gh' + 'p_' + LET), LET));
+row('keys row 4', () => hides(redact('n_gh' + 'p_' + '7' + LET), LET));
+row('a value ending in _basic keeps the next setting hidden', () => hides(redact('method: client_secret_basic\nCLIENT_SECRET: ' + LET), LET));
+for (const [what, value] of Object.entries(SHAPES)) {
+  row('group A: ' + what, () => hides(redact('n_' + value), value));
+  row('group B: ' + what, () => hides(redact('7' + value), value));
+}
+for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token']) {
+  row('group C: ' + what, () => hides(redact('n' + SHAPES[what]), SHAPES[what]));
+}
+for (const what of ['the cloud key', 'a code-host token', 'a chat token']) {
+  row('group D: ' + what, () => hides(redact(SHAPES[what] + '_n'), SHAPES[what]));
+}
+
+const PLAIN = [
+  'highp_fragmentShaderUniforms',
+  'read_task-list-of-every-open-thing',
+  'the risk-assessment-for-next-month page',
+  'SLOVAKIAREPUBLICANDNEIGHBOURS',
+  'a_monkeyJsonParserThing.configuration.value',
+  'the standardbearer communications team',
+  'snake_case_name_of_a_setting',
+  'my_github_pat_rotation_check_for_all_workers',
+  'mcp__t3-code__watch_pull_request',
+  '828e3341329be53caec9326a35c968781ccf4145',
+];
+for (const text of PLAIN) row('control: stays readable: ' + text, () => eq(redact(text), text));
+row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d', { idKey: true }), '0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d'));
+
+(async () => {
+  const { pathToFileURL } = require('url');
+  const page = await import(pathToFileURL(path.join(process.env.RD_ROOT, 'scripts/handover/chief-kit/redact.mjs')));
+  row('page redactor: keys row 1', () => hides(page.redact('mcp__x__' + KEY), KEY));
+  for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token', 'a model key']) {
+    row('page redactor, group A: ' + what, () => hides(page.redact('n_' + SHAPES[what]), SHAPES[what]));
+    row('page redactor, group B: ' + what, () => hides(page.redact('7' + SHAPES[what]), SHAPES[what]));
+  }
+  for (const what of ['the cloud key', 'a code-host token', 'a fine-grained code-host token', 'a chat token']) {
+    row('page redactor, group C: ' + what, () => hides(page.redact('n' + SHAPES[what]), SHAPES[what]));
+  }
+  for (const text of PLAIN) row('page redactor control: stays readable: ' + text, () => eq(page.redact(text), text));
+
+  console.log(fails ? fails + ' failure(s)' : 'all rows passed');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.log('FAIL - page redactor: ' + e.message); process.exit(1); });
 NODE
