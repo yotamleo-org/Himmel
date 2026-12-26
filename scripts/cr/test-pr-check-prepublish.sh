@@ -2249,6 +2249,9 @@ PLACE
     done
     pg_change pg8p && sy_yes pg8 "$head" topic - && sy_forge pg8 pg8p '1; END {print "delta-scope: test-only"}' && pg_no "judges only a part"
     wb_row "PG8 a judgement of only a part: refused"
+    pg_change pg8l && sy_yes pg8 "$head" topic - && sy_forge pg8 pg8l '1; /^read the diff/ {print "delta-scope: test-only"; for (i = 0; i < 4000; i++) print "a line of evidence behind the mark, one of four thousand such lines"}' &&
+        [ "$(wc -c < "$(sy_file pg8l)")" -gt 262144 ] && pg_no "judges only a part"
+    wb_row "PG8 a judgement of only a part, the mark far ahead of the record's end: refused"
     pg_change pg8b && SY_BASE=feat/lower sy_yes pg8b "$head" topic - && grep -Fxq 'base: feat/lower' "$(sy_file pg8b)" && pg_no "read against another base than main"
     wb_row "PG8 a yes for the upper part of a stacked branch: refused"
     pg_change pg8m && SY_BASE=main sy_yes pg8m "$head" topic - && pg_ok

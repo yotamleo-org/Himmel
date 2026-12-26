@@ -95,7 +95,7 @@ tests_github_yes() (
                 else why=$said; fi
             elif grep -q '^pr:' <<< "$header" || ! grep -Fxq "branch: $branch" <<< "$header"; then why="$entry is not for branch $branch before its pull request"
             elif grep -q '^origin:' <<< "$header" && ! grep -Fxq "origin: $origin" <<< "$header"; then why="$entry is for another repository"
-            elif tr -d '\r' <<< "$snap" | grep -Eiq '^[[:blank:]]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[[:blank:]]*:|^delta:'; then why="$entry judges only a part"
+            elif grep -Eiq '^[[:blank:]]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[[:blank:]]*:|^delta:' <<< "${snap//$'\r'/}"; then why="$entry judges only a part"
             elif said=$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" "" "$checkout"); then echo "$entry"; exit 0
             else why=$said; fi
         done
