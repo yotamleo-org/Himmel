@@ -4297,6 +4297,7 @@ assert_rc "N1-18 control: the same alias inside the scratch cd form denies" 2 \
 assert_rc "N1-19 control: a one-argument pathlib .replace() whose literal holds a comma denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('x,' and '$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
 N1TT="$(env -u TMPDIR mktemp -d -t n1tmp.XXXXXX)" || { echo "FATAL: cannot make the N1TT folder" >&2; exit 1; }
+N1TT="$(cd -P "$N1TT" && pwd -P)" || { echo "FATAL: cannot resolve the N1TT folder" >&2; exit 1; }
 N1TH="$N1TT/home"
 mkdir -p "$N1TH/.gemini/config" "$N1TH/.t3/userdata" "$N1TH/himmel_tmp/n1" || { echo "FATAL: cannot build the N1TT fixture dirs" >&2; exit 1; }
 printf '{}\n' > "$N1TH/.t3/userdata/settings.json" || { echo "FATAL: cannot write the N1TT fixture" >&2; exit 1; }
