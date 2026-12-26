@@ -470,6 +470,32 @@ def _(w):
     check("the chief is still held, as it is for every other kind of message", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
 
 
+@case("person: a second waiting run carries its own time")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    older = {"taskId": "older-login", "awaited": True, "needsUserAction": True}
+    newer = {"taskId": "newer-login", "awaited": True, "needsUserAction": True}
+    w.list("kid", older)
+    w.look("--wake")
+    w.later(200)
+    w.look("--wake")
+    w.list("kid", older, newer)
+    w.look("--wake")
+    w.later(100)
+    tasks = json.loads((w.record() / "seen.json").read_text())["projects"]["p"]["threads"]["kid"]["tasks"]
+    older_ts = datetime.fromtimestamp(tasks["older-login"]["first"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    newer_ts = datetime.fromtimestamp(tasks["newer-login"]["first"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    w.look("--wake")
+    check("the second message names only the newer run and its own time",
+          ("person:woken", 2, ["newer-login"], newer_ts, True, True),
+          (w.verdicts().get("kid"), len(w.calls()), w.rows[0][4].split(","), w.rows[0][5],
+           f"since {newer_ts}, at background run newer-login," in w.messages()[-1],
+           older_ts not in w.messages()[-1]))
+
+
 @case("no loss")
 def _(w):
     for tid in ("finished", "in-turn"):

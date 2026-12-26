@@ -453,7 +453,8 @@ def judge(t3, thread, memory, options, now):
         else:
             verdict = cannot_hear(t3, chief, options.kept.get(chief, {})) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
         shown = due if verdict in ("wait", "wake") else sorted(keys)
-        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": wait["since"], "keys": due,
+        since = stamp(min(wait["tasks"][keys[key]]["first"] for key in shown))
+        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": since, "keys": due,
                      "noted": False, "to": chief, "parent": chief,
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
     return rows
