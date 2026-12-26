@@ -12,8 +12,10 @@ record has the shape of a Claude Code transcript row. The format is found from t
 Only messages map: the user's and the assistant's. Developer rows, tool calls and results, reasoning, compaction and
 handoff items are not mapped, and a user row the harness injected (AGENTS.md, environment context) is flagged isMeta.
 A message an agent relayed through T3 reaches the classifier under T3's own wrapper line, so it is never the operator's.
-A Codex user row records no sender (T3 passes a delegated-task wake and a leading `/` or `$word` relay unwrapped), so the
-row is flagged senderUnknown and the classifier never takes it for the operator's: only a prefix it recognises places it.
+A row is the operator's only when it carries origin.kind "human", the one positive signal a Claude Code row has too (a T3
+thread item gets it from its metadata, below). A Codex user row records no sender (T3 passes a delegated-task wake and a
+leading `/` or `$word` relay unwrapped), so it is flagged senderUnknown and carries no origin: only a prefix the
+classifier recognises places it.
 This module scrubs nothing: the brief writer scrubs every text it carries.
 """
 
@@ -50,8 +52,10 @@ def detect(path):
     return "claude"
 
 
-def _user(text, meta=False, sender_unknown=False):
+def _user(text, meta=False, sender_unknown=False, human=False):
     rec = {"type": "user", "message": {"role": "user", "content": text}}
+    if human:
+        rec["origin"] = {"kind": "human"}
     if meta:
         rec["isMeta"] = True
     if sender_unknown:
@@ -116,7 +120,7 @@ def t3_item_rows(path, upto=None):
         elif it.get("createdBy") == "user" and it.get("creationSource") in T3_HUMAN_SOURCES and not it.get("senderThreadId") \
                 and isinstance(it.get("messageId"), str) and it["messageId"] \
                 and not it["messageId"].startswith(T3_SERVER_MESSAGE_PREFIXES):
-            out.append((n, _user(text)))
+            out.append((n, _user(text, human=True)))
         else:
             sender = it.get("senderThreadId")
             head = td.T3_RELAY_HEAD.format(thread=sender) if isinstance(sender, str) and sender and '"' not in sender \
