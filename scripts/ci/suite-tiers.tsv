@@ -707,7 +707,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard

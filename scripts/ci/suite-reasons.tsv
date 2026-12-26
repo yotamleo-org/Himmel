@@ -2,12 +2,9 @@ skip	scripts/test-install-symmetry-vm.sh	drives a real VM over SSH
 skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
 skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
-skip	scripts/test-himmel-update-hermes.sh	needs the hermes runtime
 skip	scripts/hermes/test-invoke.sh	needs the hermes runtime
 skip	scripts/cr/test-hermes-critic.sh	integration: needs the hermes runtime (no keys on CI) — VM e2e covers it
-skip	scripts/handover/test-hop.sh	integration: needs a live 'claude' (--print relaunch) — VM e2e covers it
 skip	scripts/handover/test-arm-resume.sh	superseded by its two --only wrappers below, not a VM-coverage gap — per-section timing (2026-09-18) found the 2775s runtime (637/0/1) concentrated almost entirely in one section (real wall-clock wait loops); the other 91 sections (~200s) run per-PR via test-arm-resume-fast.sh and the slow section runs nightly via test-arm-resume-1879.sh (SUITE_TIER_DEFAULT extended below). This monolith stays skipped only so a bare run doesn't duplicate both wrappers' coverage; runnable individually
-skip	scripts/luna/test-pipeline-cadence.sh	integration: drives a live 'claude' (--settings fragment) — VM e2e covers it
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + OAuth credential; GATE probe run manually
 skip	scripts/testing/test-fakekey-claude-startup.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-claude-mock-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
@@ -15,7 +12,6 @@ skip	scripts/testing/test-mock-consult-sandbox.sh	needs the pinned claude CLI, b
 skip	scripts/testing/test-mock-hook-smoke.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-hook-live-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/test-plugin-test.sh	integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
-skip	scripts/hooks/test-block-write-into-main-checkout-forms.sh	quarantined, 603 s against the 600 s cap on Linux main shard 2 (run 40226871918, 3 attempts), every reached case passing; lifted when the split parts each run under 300 s on 3 consecutive main runs
 skip	scripts/vm/test-vm-clone-lib.sh	skipped off-Linux only — exercises vm-clone.sh's slot-acquire preflight (scripts/vm/lib/vm-clone.sh:133), which requires flock (util-linux, absent from stock macOS); its own CodeRabbit-reviewed comment (PR #2206, vm-clone.sh:123-132) documents this as "not a portability concern on THIS linux-only runner" — VM-clone infra is Linux-only by design; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
 skip	scripts/vm/test-provenance-roundtrip-dry.sh	skipped off-Linux only — same flock/Linux-only dependency as scripts/vm/test-vm-clone-lib.sh above (scripts/vm/lib/vm-clone.sh:133); same reason as the other off-Linux skips in this list
 skip	scripts/upstreams/test-apply-drift-bump.sh	skipped off-Linux only — same flock/Linux-only dependency as scripts/vm/test-vm-clone-lib.sh above (scripts/vm/lib/vm-clone.sh:133); same reason as the other off-Linux skips in this list

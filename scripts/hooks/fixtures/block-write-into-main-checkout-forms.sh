@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
-# Shard of test-block-write-into-main-checkout.sh (split, so each
-# suite stays under its CI per-suite cap): the shell-form rows (zsh/ANSI-C,
-# assignment prefixes, nested heredocs, arithmetic/array values, prefix words,
-# ~/ redirects) and the non-command payloads.
-# Same fixtures + harness as the parent suite via lib-test-write-fence.sh;
-# the FIXTURE RULE lives in test-block-write-into-main-checkout.sh.
-# shellcheck disable=SC2154  # pass/fail are defined by the sourced lib
-# shellcheck source=lib-test-write-fence.sh
-. "$(dirname "$0")/lib-test-write-fence.sh"
+# shellcheck disable=SC2154  # pass/fail are defined by lib-test-write-fence.sh
 
 _r4138() {
     local c="$3"
     c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"; c="${c//\\n/$'\n'}"; c="${c//\\t/$'\t'}"
     _subst_row "$1" "$2" "$c"
 }
-echo "== zsh \$\$', comments in substitutions, wrapped shells, \\x{…} and NUL =="
+
+_r4213() {
+    local c="$3"
+    c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"
+    _subst_row "$1, cwd /tmp" "$2" "$c" /tmp
+    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
+}
+
+_r4228q() {
+    local c="$3"
+    c="${c//@P@/$_PR}"
+    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
+}
+
 # shellcheck disable=SC2016,SC1003  # row templates are literal shell text
-{
+_forms_zsh() {
+echo "== zsh \$\$', comments in substitutions, wrapped shells, \\x{…} and NUL =="
 _r4138 "77a echo \$\$'\\'' then a redirect into the primary"          block 'echo $$'"'"'\'"'"''"'"' > @P@/f'
 _r4138 "77b x=\$\$\$\$'\\''; touch primary"                            block 'x=$$$$'"'"'\'"'"''"'"'; touch @P@/f'
 _r4138 "77c \$\$'\\'' inside a dq-quoted body"                         block 'x="$(echo $$'"'"'\'"'"''"'"' > @P@/f)"'
@@ -90,9 +96,9 @@ _r4138 "81g \\c<space> ends the name inside the primary"                block "e
 _r4138 "81h \\377 stays a byte, worktree write (ALLOW)"                 allow "echo x > \$'@W@/f\\377/../zz'"
 }
 
-echo "== 4145/4143 assignment prefix, nested heredoc bodies, quoted newlines =="
 # shellcheck disable=SC2016  # row templates are literal shell text
-{
+_forms_assign() {
+echo "== 4145/4143 assignment prefix, nested heredoc bodies, quoted newlines =="
 _r4138 "82a x=1 touch primary"                                         block 'x=1 touch @P@/x'
 _r4138 "82b x=\$((1<<2)) touch primary"                                block 'x=$((1<<2)) touch @P@/x'
 _r4138 "82c a[1<<2]=1 touch primary"                                   block 'a[1<<2]=1 touch @P@/x'
@@ -147,9 +153,9 @@ _r4138 "84i commit -m 'a NL touch primary' stays denied (raw reading, pin)" bloc
 _r4138 "84j git commit -m multi-line message (ALLOW)"                  allow 'git -C @W@ commit --allow-empty -m '"'"'fix: x\n\nbody it is\n'"'"''
 }
 
-echo "== 4174/4177 non-plain \$((…)), array values, continuations, case/esac tokens =="
 # shellcheck disable=SC2016  # row templates are literal shell text
-{
+_forms_arith() {
+echo "== 4174/4177 non-plain \$((…)), array values, continuations, case/esac tokens =="
 _r4138 "86a x=\$((1|2)) touch primary"                                 block 'x=$((1|2)) touch @P@/f'
 _r4138 "86b x=\$(( \$(echo 1) )) touch primary"                        block 'x=$(( $(echo 1) )) touch @P@/f'
 _r4138 "86c x=\$((1&2)) cp into the primary"                           block 'x=$((1&2)) cp @W@/README.md @P@/f'
@@ -187,15 +193,9 @@ _r4138 "88b dq \$(echo lowercase-esacs; cat <<E it's E); touch primary" block 'x
 _r4138 "88c dq \$(echo showcase; cat <<E it's E); touch worktree (ALLOW)" allow 'x="$(echo showcase; cat <<E\nit'"'"'s\nE\n)"; touch @W@/f'
 }
 
-echo "== 4228 prefix words before the verb, \${…}/\$[…] assignment values =="
 # shellcheck disable=SC2016  # row templates are literal shell text
-{
-_r4213() {
-    local c="$3"
-    c="${c//@P@/$_PR}"; c="${c//@W@/$_WR}"
-    _subst_row "$1, cwd /tmp" "$2" "$c" /tmp
-    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
-}
+_forms_prefix() {
+echo "== 4228 prefix words before the verb, \${…}/\$[…] assignment values =="
 _r4213 "93a { touch primary; }"                                        block '{ touch @P@/f; }'
 _r4213 "93b ! touch primary"                                           block '! touch @P@/f'
 _r4213 "93c ! x=1 touch primary"                                       block '! x=1 touch @P@/f'
@@ -287,6 +287,11 @@ _r4213 "98h x=\${y:-a;b} git -C primary log; touch primary"             block 'x
 _r4213 "98i x=\${y:-a|b} true; nice touch primary"                      block 'x=${y:-a|b} true; nice touch @P@/f'
 _r4213 "98j x=\${y:-a|b} true; git -C primary log | head (ALLOW)"       allow 'x=${y:-a|b} true; git -C @P@ log --oneline -1 | head -n 1'
 _r4213 "98k x=\${y:-a|b} true; echo ok (ALLOW)"                         allow 'x=${y:-a|b} true; echo ok'
+}
+
+# shellcheck disable=SC2016  # row templates are literal shell text
+_forms_quoted_args() {
+echo "== 4228 quoted option arguments and dash/hash spans =="
 _r4213 "99a exec -a dq-two-words touch primary"                            block 'exec -a "two words" touch @P@/f'
 _r4213 "99b exec -a sq-two-words touch primary"                            block 'exec -a '\''two words'\'' touch @P@/f'
 _r4213 "99c exec -a ansi-two-words touch primary"                          block 'exec -a $'\''two words'\'' touch @P@/f'
@@ -313,11 +318,6 @@ _r4213 "99w exec -a unclosed-quote touch primary"                          block
 _r4213 "99x exec -a dq-two-words cat primary (ALLOW)"                      allow 'exec -a "two words" cat @P@/f'
 _r4213 "99y env dq-assignment ls primary (ALLOW)"                          allow 'env "A=b c" ls @P@'
 _r4213 "99z env -C dq-tmp touch tmp (ALLOW)"                               allow 'env -C "/tmp" touch /tmp/f'
-_r4228q() {
-    local c="$3"
-    c="${c//@P@/$_PR}"
-    _subst_row "$1, cwd the primary" "$2" "$c" "$_PR"
-}
 _r4213 "100-dash-sq-touch-abs"                    block $'echo "${y:-\'}" ; x=$((1|2)) touch @P@/f ; : \'}\''
 _r4213 "100-dash-sq-bsnl-touch-abs"               block $'echo "${y:-\'}" ; x=$((1|2)) tou\\\nch @P@/f ; : \'}\''
 _r4228q "100-dash-sq-touch-rel"                    block $'echo "${y:-\'}" ; x=$((1|2)) touch f ; : \'}\''
@@ -381,6 +381,7 @@ _r4228q "100-pct-dq-sed-i-rel"                     block $'echo "${y%"}" ; x=$((
 _r4213 "100z dq-span with quote, ls primary (ALLOW)"           allow $'echo "${y:-\'}" ; x=$((1|2)) ls @P@ ; : \'}\''
 }
 
+_forms_home() {
 echo "== (a ~/ redirect target is cwd-independent; the cd guard must not read it as relative) =="
 _r4253() {
     check_both "4253 $1" "$2" \
@@ -427,10 +428,11 @@ _r4253 "v HOME=. : cd \"\$D\" && ls > ~/x; echo done denies" block "cd \"\$D\" &
 export HOME=home
 _r4253 "w HOME=home : cd \"\$D\" && ls > ~; echo done denies" block "cd \"\$D\" && ls > ~; echo done" "$FIX/wt"
 export HOME="$_SAVED_HOME_4253"
+}
 
-echo "== quoted / escaped spellings of a git read that runs a program =="
 # shellcheck disable=SC2016  # row templates are literal shell text
-{
+_forms_gitread() {
+echo "== quoted / escaped spellings of a git read that runs a program =="
 _r4138 "4504a -c \"core.pager=…\" (dq) git -C primary log"         block 'git -C @P@ -c "core.pager=sh -c x" log'
 _r4138 "4504b -c \$'core.pager=x' (ANSI-C) git -C primary log"      block "git -C @P@ -c \$'core.pager=x' log"
 _r4138 "4504c -c core.pag\\er=x (escaped) git -C primary log"       block 'git -C @P@ -c core.pag\er=x log'
@@ -443,6 +445,8 @@ _r4138 "4504i -c \"color.ui=never\" git -C primary log (ALLOW)"     allow 'git -
 _r4138 "4504j git -C primary diff \"--no-ext-diff\" (ALLOW)"        allow 'git -C @P@ diff "--no-ext-diff"'
 }
 
+# shellcheck disable=SC2016  # row templates are literal shell text
+_forms_loops() {
 echo "== loop keywords and read-only commands in a body, eval as a grep argument =="
 _r4476() {
     local c="$3"
@@ -450,8 +454,6 @@ _r4476() {
     _subst_row "$1 [cwd=primary]" "$2" "$c" "$_PR"
     _subst_row "$1 [cwd=worker]" "$2" "$c" "$_WR"
 }
-# shellcheck disable=SC2016  # row templates are literal shell text
-{
 _r4476 "4476a bash -c until [ … ]; do sleep; done (ALLOW)"      allow "bash -c 'until [ -e /tmp/github-4476 ]; do sleep 0.1; done'"
 _r4476 "4476b timeout bash -c until [ a -nt b ] (ALLOW)"         allow "timeout 5 bash -c 'until [ /tmp/github-a -nt /tmp/github-b ]; do sleep 0.1; done'"
 _r4476 "4476c bash -c while ! test -e; do sleep; done; echo (ALLOW)" allow "bash -c 'while ! test -e /tmp/github-4476; do sleep 1; done; echo ok'"
@@ -475,6 +477,7 @@ _r4476 "4476t grep '--filter=…' eval touch primary"              block "grep '
 _r4476 "4476u grep \\-\\-save-config eval touch primary"         block "grep \\-\\-save-config eval 'touch @P@/.github/f'"
 }
 
+_forms_tmp() {
 echo "== /tmp archive relief excludes a primary under /tmp =="
 _TP="$TMPFIX/primary"
 mkdir -p "$_TP/sub" "$TMPFIX/outside"
@@ -486,7 +489,9 @@ _subst_row "4598f tar -x -C outside under /tmp (ALLOW), cwd the primary" allow "
 _subst_row "4598g tar -x -C primary-under-tmp, cwd /tmp (row-28 parity ALLOW)" allow "git archive HEAD | tar -x -C $_TP" /tmp
 _subst_row "4598h cat > primary-under-tmp/f, cwd /tmp (row-28 parity ALLOW)"   allow "cat > $_TP/f" /tmp
 _subst_row "4598e tar -x -C outside under /tmp (ALLOW), cwd /tmp"    allow "git archive HEAD | tar -x -C $TMPFIX/outside" /tmp
+}
 
+_forms_linear() {
 echo "== large single-command payload is scanned in linear time =="
 _unit="the quick brown fox jumps over the lazy dog 0123456789 "
 _blob=""; while [ ${#_blob} -lt 5000 ]; do _blob="$_blob$_unit"; done
@@ -590,7 +595,9 @@ if _growth_ok "$_si_lin" "$_si_ctl"; then ok "5747 knockout: linear stand-in (${
 else bad "5747 knockout: linear stand-in (${_si_lin}s vs control ${_si_ctl}s) failed the growth check"; fi
 if _growth_ok "$_si_quad" "$_si_ctl"; then bad "5747 knockout: quadratic stand-in (${_si_quad}s vs control ${_si_ctl}s) passed the growth check"
 else ok "5747 knockout: quadratic stand-in (${_si_quad}s vs control ${_si_ctl}s) fails the growth check"; fi
+}
 
+_forms_nested() {
 echo "== nested-quote \${:-} redirect, truncate, tar -C, /tmp symlink into the primary =="
 _j4921() {
     printf '{"tool_name":"Bash","tool_input":{"command":%s,"cwd":"%s"}}' "$(printf '%s' "$1" | jq -Rs .)" "$2"
@@ -654,11 +661,11 @@ check_both "5747 E export H\`\`OME=primary; ls > ~/x (cwd=wt) denies" block \
     "$(_j4921 "export H\`\`OME=$FIX/primary; ls > ~/x" "$FIX/wt")"
 check_both "5747 E mirror: export H\`\`OME=primary; ls > /tmp file allows" allow \
     "$(_j4921 "export H\`\`OME=$FIX/primary; ls > $TMPFIX/f5747" "$FIX/wt")"
+}
 
+_forms_payloads() {
 echo "== non-command / non-Bash payloads (direct-exec only — sourced covered by test-block-terminal-write-fence.sh) =="
 check_one "no command -> block" "$DIRECT" block '{"tool_name":"Bash","tool_input":{}}'
 check_one "numeric command -> block" "$DIRECT" block '{"tool_name":"Bash","tool_input":{"command":5}}'
 check_one "non-terminal tool -> allow" "$DIRECT" allow '{"tool_name":"Read","tool_input":{"file_path":"/x/README.md"}}'
-
-printf '\n%d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
+}
