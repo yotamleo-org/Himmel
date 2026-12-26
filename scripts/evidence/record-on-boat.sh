@@ -36,7 +36,7 @@ for t in gh boat jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
 mkdir -p "$out/stage" || refuse "scratch-unavailable"
 
-view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName,commits)" || refuse "pr-metadata-unavailable"
+view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName)" || refuse "pr-metadata-unavailable"
 jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit, title}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
 base="$(jq -er '.baseRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
 head="$(jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
@@ -50,9 +50,11 @@ main="$(git -C "$ROOT" rev-parse -q --verify "$pin^{commit}")" || refuse "toolch
 upstream="$(git -C "$ROOT" rev-parse -q --verify "$default_pin^{commit}")" || refuse "toolchain-not-main $default_pin"
 
 listed="$(bash "$ROOT/scripts/vm/google/google-pool.sh" never-boat </dev/null)" && [[ "$listed" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || refuse "never-boat the-list-cannot-be-read"
-texts="$(jq -er '.headRefName, .title, .commits[].messageHeadline' <<<"$view")" || refuse "pr-metadata-unavailable"
+count="$(gh api "repos/$slug/pulls/$pr" | jq -er '.commits | numbers')" || refuse "pr-metadata-unavailable"
+commits="$(gh api --paginate "repos/$slug/pulls/$pr/commits?per_page=100" | jq -es 'add | arrays')" || refuse "pr-metadata-unavailable"
+texts="$(jq -er '.headRefName, .title' <<<"$view" && jq -r '.[].commit.message | split("\n")[0]' <<<"$commits")" || refuse "pr-metadata-unavailable"
 grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-ticket-cannot-be-told"
-jq -e --arg h "$head" 'any(.commits[]; .oid == $h)' <<<"$view" >/dev/null || refuse "never-boat the-ticket-cannot-be-told"
+jq -e --arg h "$head" --argjson n "$count" 'length == $n and any(.[]; .sha == $h)' <<<"$commits" >/dev/null || refuse "never-boat the-ticket-cannot-be-told"
 pinned="$(git -C "$ROOT" log --format=%s "$upstream..$main")" || refuse "never-boat the-ticket-cannot-be-told"
 numbers="$(printf '%s\n%s\n%s\n' "$texts" "$pinned" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
 listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"

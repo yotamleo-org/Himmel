@@ -6,15 +6,22 @@ set -uo pipefail
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-gen="$PWD/scripts/t3/provider-instances.sh"
-[ -f "$gen" ] || { echo "setup: provider-instances.sh absent"; exit 2; }
+tree="$PWD"
+[ -f "$tree/scripts/t3/provider-instances.sh" ] || { echo "setup: provider-instances.sh absent"; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "setup: jq absent"; exit 2; }
 
 w=$(mktemp -d "${TMPDIR:?}/ev-12821.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/codex/design" "$w/codex/creative" || { echo "setup: no fixture dirs"; exit 2; }
 printf '{}\n' >"$w/settings.json"
-cat >"$w/codex.sh" <<'EOF'
+setup() { echo "setup: $1"; exit 2; }
+r="$w/repo"
+mkdir -p "$r/scripts/himmelctl" || setup "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$r/scripts/$d" || setup "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$r/scripts/chokepoints.json" || setup "fixture checkout: chokepoints.json"
+cat >"$r/scripts/codex/codex-profiles.sh" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
   --list) echo design; echo creative ;;
@@ -24,12 +31,13 @@ case "$1" in
   --apply) : >"$CX_ROOT/$3/fresh" ;;
 esac
 EOF
-printf '#!/usr/bin/env bash\necho %s/x.json\n' "$w" >"$w/resolver.sh"
-chmod +x "$w/resolver.sh"
+printf '#!/usr/bin/env bash\necho %s/x.json\n' "$w" >"$r/scripts/lanes/profile-settings.sh"
+chmod +x "$r/scripts/lanes/profile-settings.sh"
+git -C "$r" init -q || setup "fixture checkout: git init"
 
 run() {
-    env -u CODEX_HOME -u T3CODE_HOME HOME="$w/home" CX_ROOT="$w/codex" T3_PI_CODEX_PROFILES="$w/codex.sh" \
-        T3_PI_RESOLVER="$w/resolver.sh" T3_PI_PROFILES=alpha bash "$gen" "$1" --settings-file "$w/settings.json" 2>&1
+    env -i PATH="$PATH" HOME="$w/home" TMPDIR="$TMPDIR" CX_ROOT="$w/codex" T3_PI_PROFILES=alpha \
+        bash "$r/scripts/t3/provider-instances.sh" "$1" --settings-file "$w/settings.json" 2>&1
 }
 fresh() { find "$w/codex" -name fresh | wc -l | tr -d ' '; }
 
