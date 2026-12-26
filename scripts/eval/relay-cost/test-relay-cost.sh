@@ -76,6 +76,9 @@ else:
 if os.environ.get("STUB_MODE") == "paraphrase":
     d["message"] = d["message"].replace("the", "a", 1)
 open(os.environ["STUB_LOG"], "a").write(sys.argv[sys.argv.index("--model") + 1] + "\n")
+if os.environ.get("STUB_SEES"):
+    seen = os.environ["STUB_SEES"]
+    open(seen + ".seen", "w").write(open(seen).read() if os.path.exists(seen) else "no log")
 if os.environ.get("STUB_MODE") == "noresult":
     print(json.dumps({"type": "system"})); sys.exit(0)
 is_err = os.environ.get("STUB_MODE") == "error"
@@ -99,7 +102,15 @@ check "haiku arm: 9 calls on claude-haiku-5-5, all pass" "9 9" "$(grep -c '^clau
 check "every model call: no tools, dontAsk, low effort, the budget cap, no session kept, stream-json verbose output, user settings only, strict MCP, and the relay prompt as the system prompt" "True dontAsk 1 low True stream-json True user True True" "$(python3 -I -c 'import json,sys
 a = json.loads(open(sys.argv[1]).readline())
 print(a[a.index("--tools") + 1] == "", a[a.index("--permission-mode") + 1], a[a.index("--max-budget-usd") + 1], a[a.index("--effort") + 1], "--no-session-persistence" in a, a[a.index("--output-format") + 1], "--verbose" in a, a[a.index("--setting-sources") + 1], "--strict-mcp-config" in a,a[a.index("--system-prompt") + 1].startswith("You are a message relay"))' "$STUB_ARGS")"
-check "the result row carries the priced usage" "460.0" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["cost_eq_cold"])' "$WORK/o3/sonnet/go-1.result.json")"
+check "the result row carries the priced usage: cold, warm and dollars" "460.0 230.0 0.001" "$(python3 -I -c 'import json,sys; r = json.load(open(sys.argv[1])); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])' "$WORK/o3/sonnet/go-1.result.json")"
+STUB_SEES="$WORK/o-seen/calls.log" bash "$RUN" --out "$WORK/o-seen" --fixtures "$FX" --arms sonnet --max-calls 1 >/dev/null 2>&1
+check "the attempt is in calls.log before the billed call starts" "sonnet succession-1" "$(cat "$WORK/o-seen/calls.log.seen")"
+MINI="$WORK/mini"; mkdir -p "$MINI/scripts/eval/relay-cost" "$MINI/scripts/lib"
+cp "$RUN" "$PY" "$MINI/scripts/eval/relay-cost/"; cp "$HERE"/../../lib/*.sh "$MINI/scripts/lib/"
+printf '#!/usr/bin/env bash\necho BANK-STALE\n' >"$MINI/scripts/lib/usage-preflight.sh"
+: >"$STUB_LOG"
+env -u RELAY_COST_PREFLIGHT bash "$MINI/scripts/eval/relay-cost/run.sh" --out "$WORK/o-pre" --fixtures "$FX" --arms sonnet >/dev/null 2>&1; pre_rc=$?
+check "without RELAY_COST_PREFLIGHT the checkout's own usage-preflight.sh decides: exit 3, no call" "3 0" "$pre_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
 : >"$STUB_LOG"
 bash "$RUN" --out "$WORK/o3" --fixtures "$FX" --arms sonnet,haiku >/dev/null 2>&1
 check "a rerun skips every finished (arm, fixture): no new call" "0" "$(wc -l <"$STUB_LOG" | tr -d ' ')"
@@ -157,6 +168,7 @@ mkrow "$WORK/rep2/script/go-1.result.json" go-1 1 0 0 0
 rep="$(python3 -I "$PY" report --runs "$WORK/rep" --fixtures "$FX")"
 check "report: the Sonnet row is its own 100%" "1" "$(printf '%s\n' "$rep" | grep -cF '| sonnet | 2 | 100% | 400 | 200 | 0.02000 | 100% | 100% |')"
 check "report: Haiku shows its half pass rate, its costs and 50% warm, 10% USD of Sonnet" "1" "$(printf '%s\n' "$rep" | grep -cF '| haiku | 2 | 50% | 300 | 100 | 0.00200 | 50% | 10% |')"
+check "report: the table per kind gives each option's pass rate and a dash for a kind without rows" "1 1 1" "$(printf '%s\n' "$rep" | grep -cF '| kind | sonnet pass | haiku pass |') $(printf '%s\n' "$rep" | grep -cF '| go | 100% | 50% |') $(printf '%s\n' "$rep" | grep -cF '| ruling | - | - |')"
 mkdir -p "$WORK/rep3/sonnet"
 mkrow "$WORK/rep3/sonnet/go-1.result.json" go-1 1 400 200 0.02
 python3 -I -c 'import json,sys; json.dump({"id": "go-2", "pass": False, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": None}, open(sys.argv[1], "w"))' "$WORK/rep3/sonnet/go-2.result.json"
@@ -202,7 +214,10 @@ mkdir -p "$WORK/o-leg/sonnet"
 : > "$WORK/o-leg/sonnet/succession-2.stream.jsonl"
 : > "$STUB_LOG"
 bash "$RUN" --out "$WORK/o-leg" --fixtures "$FX" --arms sonnet --max-calls 3 >/dev/null 2>&1; leg_rc=$?
-check "cap: legacy streams baseline plus new retry enforces cap without undercounting" "3 1" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
+check "cap: two legacy streams and a cap of three leave one call in the first run" "3 1" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
+: > "$STUB_LOG"
+bash "$RUN" --out "$WORK/o-leg" --fixtures "$FX" --arms sonnet --max-calls 3 >/dev/null 2>&1; leg_rc=$?
+check "cap: a second run counts the legacy stream its retry has overwritten and makes no call" "3 0" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
 
 mkdir -p "$WORK/o-ro/path/succession-1.result.json"
 bash "$RUN" --out "$WORK/o-ro" --fixtures "$FX" --arms path >"$WORK/o-ro.log" 2>&1; ro_rc=$?
@@ -274,6 +289,7 @@ print(a, b)' "$HERE")"
 mkdir -p "$WORK/main.repo/.git/worktrees/w2" "$WORK/wt2"
 printf '../..\n' >"$WORK/main.repo/.git/worktrees/w2/commondir"
 printf 'gitdir: %s\n' "$WORK/main.repo/.git/worktrees/w2" >"$WORK/wt2/.git"
-check "default_projects_dir: resolves git worktree to main checkout key" "$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost; print(os.path.basename(relay_cost.default_projects_dir(sys.argv[2])))' "$HERE" "$WORK/main.repo")" "$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost; print(os.path.basename(relay_cost.default_projects_dir(sys.argv[2])))' "$HERE" "$WORK/wt2")"
+wt_key="$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost; print(os.path.basename(relay_cost.default_projects_dir(sys.argv[2])))' "$HERE" "$WORK/wt2")"
+check "default_projects_dir: resolves git worktree to main checkout key" "-main-repo" "${wt_key:$((${#wt_key} > 10 ? ${#wt_key} - 10 : 0))}"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
