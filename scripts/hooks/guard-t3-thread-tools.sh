@@ -168,7 +168,7 @@ A schedule meant to run unbound passes bindToCurrentThread: false." non-fresh-bo
 fi
 t3_tool="${tool#"$p"}"
 agy_role=""
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; guard_dir="$here"
 lib_ok=0
 # shellcheck source=scripts/hooks/t3-maintainer-lib.sh
 # shellcheck disable=SC1091
@@ -244,7 +244,7 @@ chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
 
 chief_nearest_ok() {
-    local pid="${BASHPID:-$$}" n=0 count=0 st ppid kind
+    local pid="${BASHPID:-$$}" n=0 count=0 below="" st ppid kind exe comm
     [ -d /proc/self ] || { printf 0; return 0; }
     while :; do
         n=$((n + 1))
@@ -257,11 +257,19 @@ chief_nearest_ok() {
         case "$ppid" in '' | *[!0-9]*) printf 0; return 0 ;; esac
         # shellcheck disable=SC2218  # defined by the go-gate.sh load_go_gate sourced
         kind=$(_go_agy_kind /proc "$pid")
-        case "$kind" in agy | claude) count=$((count + 1)) ;; esac
+        if [ "$below" = claude ] && [ "$kind" != t3code ]; then printf 0; return 0; fi
+        below="$kind"
+        case "$kind" in
+            agy | claude) count=$((count + 1)) ;;
+            other)
+                exe=$(_go_agy_exe /proc "$pid") || exe=""
+                IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null || comm=""
+                if [ "${exe##*/}" = codex ] || [ "$comm" = codex ]; then count=$((count + 1)); fi ;;
+        esac
         if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
         pid="$ppid"
     done
-    if [ "$count" = 1 ]; then printf 1; else printf 0; fi
+    if [ "$count" = 1 ] && [ "$below" != claude ]; then printf 1; else printf 0; fi
 }
 
 caller_session() {
@@ -295,13 +303,11 @@ chief_gate() {
 }
 
 chief_verified() {
-    local nearest=0
     caller_session
     [ -z "$maint_route" ] || return 1
+    jq -e 'has("agent_id") | not' <<<"$input" >/dev/null 2>&1 || return 1
     declare -F agy_lane_role >/dev/null 2>&1 || load_go_gate
-    [ -n "$agy_role" ] || agy_role=$(agy_lane_role)
-    [ "$agy_role" != chief ] || nearest=$(chief_nearest_ok)
-    t3m_caller_is_chief "$agy_role" "$nearest" "$caller_sid"
+    t3m_caller_is_chief "$(chief_nearest_ok)" "$caller_sid" "$guard_dir/../.."
 }
 
 thread_exempt=0 inherit_tool=0 self_tool=0 sched_raw=""
@@ -371,6 +377,22 @@ if [ "$needs_lib" = 1 ]; then
                 || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
             if [ -n "$shape" ]; then
                 refuse "$tool by the chief (rule maintainer-chief-shape)" "a chief launch on claudeAgent_maintainer-hooks needs a new worktree, no remote environment, the Maintainer line and the RETASK marker line: $shape." maintainer-chief-shape
+            fi
+            work=$(jq -r --arg t "$t3_tool" '
+                (if $t == "t3_thread_launch" then .tool_input.message else .tool_input.task end)
+                | [split("\n")[] | select(startswith("> **Signed work:**"))]
+                | if length == 1 then .[0] else "" end
+                | capture("^> \\*\\*Signed work:\\*\\* (?<w>O-v[0-9][0-9.]*-[0-9]+|decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
+                | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
+            # shellcheck source=scripts/lib/handover-path.sh
+            # shellcheck disable=SC1091
+            work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
+            work_scope=$(go_verdict_scope "$guard_dir/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
+            held=""
+            if [ -z "$work" ] || [ -z "$work_root" ] || [ -z "$work_scope" ] \
+                || ! held=$(t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"); then
+                [ -z "$held" ] || refuse "$tool by the chief (rule maintainer-chief-unsigned)" "the chief signed this paper, and only the operator signs for $held. The operator can start this thread themselves in T3." maintainer-chief-unsigned
+                refuse "$tool by the chief (rule maintainer-chief-unsigned)" "a chief launch on claudeAgent_maintainer-hooks names its work and ticket in exactly one line, \"> **Signed work:** O-v<version>-<number> <KEY>\" or \"> **Signed work:** decision <number> <KEY>\". The paper must be signed for that ticket and not superseded in the release ledger, or the decision in force for it in rulings-in-force.jsonl." maintainer-chief-unsigned
             fi
             chief_maint_ok=1
         fi
