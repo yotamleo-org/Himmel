@@ -43,8 +43,11 @@ wait
 while IFS= read -r driver; do
     name="$(name_of "$driver")"
     calls="$(grep -c . "$w/$name/calls")"
-    outcome="exit $(cat "$w/$name/rc"): $(awk 'NF { last = $0 } END { print last }' "$w/$name/log")"
-    if [ "$outcome" != "exit 0: EVIDENCE-CLAIM holds" ]; then bad "$name does not hold, so its call count proves nothing: $outcome"; fi
+    outcome="exit $(cat "$w/$name/rc"): $(awk '/^EVIDENCE-CLAIM/ { last = $0 } END { print last }' "$w/$name/log")"
+    if [ "$outcome" != "exit 0: EVIDENCE-CLAIM holds" ]; then
+        bad "$name does not hold, so its call count proves nothing: $outcome"
+        grep -E -A6 '\(fail\)|^error|timed out' "$w/$name/log" | head -n 40 | sed 's/^/   | /'
+    fi
     if [ "$calls" -eq 0 ]; then pass "$name asks the key store 0 times"; else bad "$name asks the key store $calls times"; fi
 done <<< "$drivers"
 
