@@ -13,9 +13,18 @@
 # Linux-only: this suite uses GNU
 # timeout and stat -c.
 #
-# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh
+# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh (this file runs part a; test-chief-wait-pool-b.sh runs part b)
 # shellcheck disable=SC2059
 set -u
+pool_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) pool_part="$2" ;;
+        *) echo "test-chief-wait-pool.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$pool_part" = "$1" ]; }
 KP=HIMMEL
 kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -125,6 +134,7 @@ run_to_wake() {
     digest_rc=$rc
 }
 
+if _part a; then
 printf '4' > "$STUB/stall"
 tick_t0="$(ticks)"
 bash "$STUB/tick.sh" > /dev/null &
@@ -580,6 +590,8 @@ I="$(new_inbox w3-norecord)"
 w3_arm w3-norec 8
 check '(W3) without the record the same pool wakes once as well, with no held line' "0:1:0" "$rc:$(grep -c '^WAKE ' "$WORK/w3-norec.out"):$(grep -c '^# readiness' "$WORK/w3-norec.out")"
 rm -f "$STUB/dispositions" "$STUB/pool.rows"
+fi
+if _part b; then
 
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 mk() {
@@ -667,7 +679,7 @@ printf '{"schema":1,"workers":[]}\n' > "$WPSIB"
 : > "$WPLOG"
 I="$(new_inbox wp2c)"
 NEXT_DISPATCH_MIRROR="$WPD/mirror2/HIMMEL" CHIEF_WAIT_DISPATCH="$WPD/dispatch-log.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WPOWN" > "$WPD/wp2c.out" 2>/dev/null
-check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL${TAB}${KP}-2" || true)"
+check "9335 WP2.ctl: with a valid sibling manifest the version backlog lists $KP-2" "1" "$(sed -n '/^# version backlog/,$p' "$WPD/wp2c.out" | grep -cF -- "LOCAL?${TAB}${KP}-2" || true)"
 check "9335 WP2.ctl: with a valid sibling manifest there is no owner-unknown line" "0" "$(grep -c '^# owner unknown' "$WPD/wp2c.out" || true)"
 
 WP1D="$WORK/wp10769"; mkdir -p "$WP1D/mirror/HIMMEL"
@@ -690,7 +702,7 @@ git init -q -b main "$WP1D/git" && git -C "$WP1D/git" -c user.name=t -c user.ema
 NEXT_DISPATCH_GIT_DIR="$WP1D/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$WP1D/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$WP1D/dispatch.sh" timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WP1D/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 cp "$WP1D/tick.line.saved" "$STUB/tick.line"
 check "10769 T-WP1: the waiter exits 0 with an underfilled wake" "0:WAKE underfilled" "$rc:$(head -n1 "$WP1D/wake.out" | cut -c1-16)"
-check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL.$KP-7101")"
+check "10769 T-WP1: the pool pass lists F only" "1" "$(sed '/^# version backlog/,$d' "$WP1D/wake.out" | grep -c "^LOCAL?.$KP-7101")"
 check "10769 T-WP1: dispatchable= names F and R1, not R2 (the base counted 3)" "dispatchable=2 keys=${KP}-7101,${KP}-7102" "$(head -n1 "$WP1D/wake.out" | grep -o 'dispatchable=[0-9]* keys=[^ ]*')"
 
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
@@ -915,9 +927,9 @@ export NEXT_DISPATCH_MIRROR="$M"
 I="$(new_inbox lp)"
 timeout 20 bash "$WAIT" "$I" --doc "$WORK/chief.md" --workers-from "$WORK/fleet.json" > "$WORK/lp.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(lp) the LOW pool wakes the waiter (rc 0)" "0" "$rc"
-check "(lp) the pool rows are listed" "2" "$(grep -c '^LOCAL.HIMMEL-[13]	' "$WORK/lp.out")"
-check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LOCAL.$KP-1[0-4]	" "$WORK/lp.out")"
-check "(lp) a pool row is not listed twice" "1" "$(grep -c "^LOCAL.$KP-1	" "$WORK/lp.out")"
+check "(lp) the pool rows are listed" "2" "$(grep -c '^LOCAL?.HIMMEL-[13]	' "$WORK/lp.out")"
+check "(lp) every plain current-version To Do row is listed" "5" "$(grep -c "^LOCAL?.$KP-1[0-4]	" "$WORK/lp.out")"
+check "(lp) a pool row is not listed twice" "1" "$(grep -c "^LOCAL?.$KP-1	" "$WORK/lp.out")"
 check "(lp) a full pool runs no second pass, so the wake line carries no dispatchable count" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=7/0/0/7" "$(head -n1 "$WORK/lp.out")"
 
 check "(8134) the current-version rows sit under one '# dispatchable in <version>' heading" "1" "$(grep -c '^# dispatchable in v1.0.1' "$WORK/lp.out")"
@@ -1588,6 +1600,8 @@ CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHI
 check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=${KP}-9301,${KP}-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
 rm -f "$STUB/pool.paused"
 
+fi
+if _part a; then
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf '# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 idle_doc() { printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$1"; }
@@ -1698,5 +1712,6 @@ check "(10033) a record whose fifth line has no newline is removed" "absent" "$(
 unset CHIEF_WAIT_IDLE_SLOT_MIN CHIEF_WAIT_DISPATCH_LOG
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 
+fi
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

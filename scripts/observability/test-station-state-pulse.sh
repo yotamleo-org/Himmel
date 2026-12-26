@@ -29,7 +29,7 @@ stub() {
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$PULSE_CALLS"\n[ -z "${%s:-}" ] || exit "$%s"\nexit 0\n' "$1" "$2" "$2" > "$W/$1"
     chmod +x "$W/$1"
 }
-stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub focus FOCUS_RC; stub board BOARD_RC
+stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; stub chiefload CL_RC; stub focus FOCUS_RC; stub board BOARD_RC; stub branches BRANCHES_RC
 cat > "$W/alert" <<'EOF'
 #!/usr/bin/env bash
 echo "alert $*" >> "$PULSE_CALLS"
@@ -46,11 +46,11 @@ esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
-export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_FOCUS="$W/focus" PULSE_BOARD="$W/board" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
+export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_FOCUS="$W/focus" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC FETCH_RC ALERT_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -62,8 +62,11 @@ contains "1 the focus page gets the newest active chief doc" "$calls" "focus --d
 contains "1 the board gets it too" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
 contains "1 the close sweep drains" "$calls" "sweep"
+now_arg="$(printf '%s\n' "$calls" | sed -n 's/^owed .*--now \([^ ]*\) .*/\1/p')"
+check "1 the owed events get the time as a whole number" "$(printf '%s' "$now_arg" | grep -cE '^[0-9]+$')" 1
+contains "1 the branch list of the primary checkout gets its daily start" "$calls" "branches collect --background --repo $REPO_ROOT"
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
-for id in station_sync owe_spool usage chief_load focus_state board_json; do
+for id in station_sync owe_spool usage chief_load focus_state board_json branch_list; do
     contains "1 $id has its own health record, rc 0" "$(cat "$H/$id.json" 2>/dev/null)" '"last_rc":0'
 done
 contains "1 the first run only baselines the station head" "$(cat "$H/station_sync.json")" "skipped:baseline"
@@ -106,6 +109,8 @@ contains "4 a failing owed-events read is a failure of the spool step" "$out" "o
 lacks "4 and the sweep is not run after it" "$calls" "sweep"
 fresh; BOARD_RC=1 FOCUS_RC=1 run_pulse
 contains "4 two failures are both named" "$out" "focus_state rc=1; board_json rc=1"
+fresh; BRANCHES_RC=6 run_pulse
+contains "4 a branch list that could not be started is named" "$out" "branch_list rc=6"
 
 fresh; mkdir -p "$PULSE_STATE_DIR/usage/.lock"; run_pulse
 check "5 a locked usage store is a skip, not a failure" "$rc" 0
@@ -238,7 +243,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2910 s" "$((steps_sum + to_sum))" 2910
+check "15 the budgets the script spends sum to the worst case of 2970 s" "$((steps_sum + to_sum))" 2970
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -433,5 +438,10 @@ rm -f "$W/node/scripts/package.json" "$W/node/package.json"
 fresh; run_node
 check "31 a restored checkout passes again" "$rc" 0
 contains "31 and clears the alert" "$calls" "alert clear station-pulse"
+
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
+fresh; PULSE_BOARD="$W/board-env" run_pulse
+contains "32 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

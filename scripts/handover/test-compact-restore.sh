@@ -125,7 +125,7 @@ def tool_result(text):
     return {"type": "user", "isSidechain": False, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu-x", "content": [{"type": "text", "text": text}]}]}}
 t1 = txt("t1")
 ROWS = {
-    "operator": lambda: user("RULING-OP from the operator"),
+    "operator": lambda: dict(user("RULING-OP from the operator"), origin={"kind": "human"}),
     "relay-bus": lambda: hook(bus["relay"]),
     "relay-batch-peer": lambda: hook(bus["batch"]),
     "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
@@ -142,7 +142,7 @@ ROWS = {
     "relay-third": lambda: cs(P, txt("relay-sm.txt")),
     "relay-misnamed": lambda: cs(P, txt("relay-sm.txt"), name=O),
     "relay-own": lambda: asst(txt("relay-sm.txt")),
-    "relay-operator": lambda: user(txt("relay-sm.txt")),
+    "relay-operator": lambda: dict(user(txt("relay-sm.txt")), origin={"kind": "human"}),
     "relay-tool": lambda: tool_result(txt("relay-sm.txt")),
     "chief-ruling": lambda: cs(O, "RULING-C1 narrow to file x"),
     "succ-ruling": lambda: cs(N, "RULING-S1 from the successor"),
