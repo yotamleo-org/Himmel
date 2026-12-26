@@ -27,8 +27,8 @@ exec "$@"
 rc=$?
 if grep -qF 'HIMMEL_POLICY_FOLLOWS_HOME refused' "$w/transcript"; then fail "the fixture home was refused"; fi
 echo "dry run without our vault: exit $rc"
-grep -F 'personal/medical vault' "$w/transcript" | head -n 2
-grep -F 'DRY: phi-roots' "$w/transcript"
+grep -F 'personal/medical vault' "$w/transcript" | sed "s|$w|<scratch>|g" | head -n 2
+grep -F 'DRY: phi-roots' "$w/transcript" | sed "s|$w|<scratch>|g"
 [ "$rc" -eq 0 ] || fail "the dry run exited $rc"
 grep -qF "DRY: phi-roots -> append $w/private" "$w/transcript" || fail "the private folder was not asked for or not planned"
 echo "EVIDENCE-CLAIM holds"
