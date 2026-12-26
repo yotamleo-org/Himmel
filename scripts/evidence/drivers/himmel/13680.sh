@@ -18,6 +18,7 @@ cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$case_dir/bin/boat" || fail setup-
 chmod +x "$case_dir/bin/boat" || fail setup-cli
 echo '{"account_id":"acct_1","plan":"paid100"}' >"$case_dir/state/config.json"
 echo 1797768000 >"$case_dir/clock"
+echo '{"A":{"share":0.25,"active":7}}' >"$case_dir/boat-limits.json"
 
 yes_to() {
     jq -cn --arg g "$1" --arg d "$2" --argjson x "$3" \

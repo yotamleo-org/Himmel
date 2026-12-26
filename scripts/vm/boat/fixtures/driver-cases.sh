@@ -38,6 +38,7 @@ fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "
 
 setup() {
     mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/stubs" "$CASE/keyring" "$CASE/state"
+    echo '{"trial":{"share":1,"active":3},"paid20":{"share":1,"active":7},"A":{"share":0.25,"active":7},"B":{"share":0.5,"active":11},"C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"
     export HOME="$CASE/home-root" TMPDIR="$CASE/home-root/himmel_tmp/run.case"
     mkdir -p "$TMPDIR"
     printf '#!/bin/sh\necho "b false"\n' >"$CASE/stubs/busctl"
@@ -151,8 +152,8 @@ use_plan() { jq -c --arg p "$1" '.plan = $p' "$CASE/state/config.json" >"$CASE/c
 paid100_limits() {
     fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_100" | .sandboxPlanDollars = 100 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
         | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .wallet = {balanceDollars: 0}
-        | .keepGoing = {mode: "fail"} | .maxActiveSandboxes = 330 | .activeSandboxes = 0 | .nextStartDollars = 0
-        | .starts = {minute: {limit: 33, used: 0}, hour: {limit: 231, used: 0}, day: {limit: 924, used: 0}})'
+        | .keepGoing = {mode: "fail"} | .maxActiveSandboxes = 500 | .activeSandboxes = 0 | .nextStartDollars = 0
+        | .starts = {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}})'
     jq -c .limits "$CASE/fake.json" >"$CASE/limits.good"
 }
 good_limits() { fake ".limits = $(cat "$CASE/limits.good")"; }
@@ -526,11 +527,11 @@ admission)
     refuses '.subscriptionTrialEndsAt = "2026-12-20T12:30:00Z"' period-rollover
     refuses . local-window-minute "$T0" '{"minute": 0}'
     adm . "$T0" '{"minute": 99}'; ok "override-only-tightens control" rc_is 0
-    for i in 1 2 3 4; do boat_start_record "a$i" 60; boat_start_result "a$i" ok; done
+    for i in 1 2 3 4 5; do boat_start_record "a$i" 60; boat_start_result "a$i" ok; done
     export BOAT_NOW=$((T0 + 119)); refuses . local-window-minute $((T0 + 119))
     export BOAT_NOW=$((T0 + 120)); adm "." "$BOAT_NOW"; ok "window-minute-boundary-trial" rc_is 0
     export BOAT_NOW=$T0
-    boat_start_record a5 60
+    boat_start_record a6 60
     refuses '.starts.minute.used = 3' remote-window-minute ;;
 admission-budgets)
     boat enroll
@@ -1730,15 +1731,15 @@ paid100-b8-limits-and-the-pools-starts)
         ok "set $set, $text at $at: named" said "admission refused: $text"
         good_limits
     done <<'ROWS'
-A active-cap 6 activeSandboxes
-A remote-window-minute 9 starts.minute.used
-B active-cap 16 activeSandboxes
-B remote-window-day 739 starts.day.used
-C active-cap 40 activeSandboxes
-C remote-window-day 877 starts.day.used
+A active-cap 7 activeSandboxes
+A remote-window-minute 10 starts.minute.used
+B active-cap 11 activeSandboxes
+B remote-window-day 500 starts.day.used
+C active-cap 25 activeSandboxes
+C remote-window-day 997 starts.day.used
 ROWS
     yes100 oc6
-    fake '.limits.activeSandboxes = 5'
+    fake '.limits.activeSandboxes = 6'
     jq -cn --argjson t "$T0" '[{id: "s1-pool", at: $t}]' >"$CASE/granted.json"
     run100 1 pool
     ok "the pool's open start counts: exit 4" rc_is 4
@@ -1746,10 +1747,10 @@ ROWS
     ok "no start" test "$(count_req POST)" = 0
     rm "$CASE/granted.json"
     run100 1 below
-    ok "five machines at set A: exit 0" rc_is 0 ;;
+    ok "six machines at set A: exit 0" rc_is 0 ;;
 paid100-b8-second-try-with-five-machines)
     run_setup paid100
-    fake '.limits.activeSandboxes = 5 | .faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 1}]'
+    fake '.limits.activeSandboxes = 6 | .faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 1}]'
     run100 1 a
     ok "exit 0" rc_is 0
     ok "the create went out twice" test "$(count_req 'POST /sandboxes$')" = 2
@@ -1791,14 +1792,14 @@ paid100-b8-open-start-of-an-earlier-run)
     ok "no start is left recorded" granted_are '[]' ;;
 paid100-b9-hours)
     run_setup paid100
-    fake '.limits |= (.activeSandboxes = 5 | .planIncluded.vmHoursRemaining = 20.98)'
+    fake '.limits |= (.activeSandboxes = 6 | .planIncluded.vmHoursRemaining = 23.98)'
     run100 1 a
-    ok "a minute less than 21 hours: exit 4" rc_is 4
-    ok "a minute less than 21 hours: named" said "admission refused: included-hours"
-    ok "a minute less than 21 hours: no start" test "$(count_req POST)" = 0
-    fake '.limits.planIncluded.vmHoursRemaining = 21'
+    ok "a minute less than 24 hours: exit 4" rc_is 4
+    ok "a minute less than 24 hours: named" said "admission refused: included-hours"
+    ok "a minute less than 24 hours: no start" test "$(count_req POST)" = 0
+    fake '.limits.planIncluded.vmHoursRemaining = 24'
     run100 1 b
-    ok "21 hours: exit 0" rc_is 0 ;;
+    ok "24 hours: exit 0" rc_is 0 ;;
 paid100-b11-no-to-oc6-then-a-new-one | paid100-b11-new-oc6-and-a-damaged-state)
     seed_live100 false
     case "$NAME" in

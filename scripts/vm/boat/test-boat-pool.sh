@@ -838,10 +838,10 @@ yes100() {
     esac
 }
 paid_limits() {
-    jq -cn --arg k "$1" --argjson d "$2" --argjson h "$3" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 330,
+    jq -cn --arg k "$1" --argjson d "$2" --argjson h "$3" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 500,
         sandboxPlanKey: $k, sandboxPlanDollars: $d, keepGoing: {mode: "fail"}, startLimitsWithWallet: null, wallet: {balanceDollars: 0},
         subscriptionCurrentPeriodEnd: "2027-01-20T00:00:00Z", planIncluded: {vmHoursRemaining: $h, periodEnd: "2027-01-20T00:00:00Z"},
-        starts: {minute: {limit: 33, used: 0}, hour: {limit: 231, used: 0}, day: {limit: 924, used: 0}}}' >"$F/limits.json"
+        starts: {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}}}' >"$F/limits.json"
     cp "$F/limits.json" "$F/limits.good"
 }
 paid100_config() {
@@ -849,7 +849,9 @@ paid100_config() {
     use_plan paid100
     for g in go-live oc4 oc5 oc6 oc1; do yes100 "$g" "${1:-A}"; done
     paid_limits box_100 100 100
+    own_limits
 }
+own_limits() { echo '{"A":{"share":0.25,"active":7},"B":{"share":0.5,"active":11},"C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"; }
 paid100_case() { new_case "$1"; paid100_config "${2:-A}"; }
 paid20_case() {
     new_case "$1"
@@ -1253,18 +1255,18 @@ paid100_limits() {
             check "b8: set $set, $text at $below: it starts" rc_is 0
             good_limits
         done <<'ROWS'
-A active-cap 6
-A remote-window-minute 9
-A remote-window-hour 48
-A remote-window-day 160
-B active-cap 16
-B remote-window-minute 26
-B remote-window-hour 184
-B remote-window-day 739
-C active-cap 40
-C remote-window-minute 31
-C remote-window-hour 219
-C remote-window-day 877
+A active-cap 7
+A remote-window-minute 10
+A remote-window-hour 100
+A remote-window-day 250
+B active-cap 11
+B remote-window-minute 20
+B remote-window-hour 200
+B remote-window-day 500
+C active-cap 25
+C remote-window-minute 30
+C remote-window-hour 300
+C remote-window-day 997
 ROWS
     done
     paid100_case b8-own B
@@ -1272,28 +1274,45 @@ ROWS
     own_pool own
     refused "b8: Boat's own machine limit" active-cap
     good_limits
-    fake '.starts.minute = {limit: 10, used: 8}'
+    fake '.starts.minute = {limit: 10, used: 5}'
     own_pool own
-    refused "b8: 80 percent of Boat's own window" remote-window-minute
+    refused "b8: set B's own share of Boat's window" remote-window-minute
     paid100_case b8-share C
-    fake '.starts.minute = {limit: 20, used: 19}'
+    fake '.starts.minute = {limit: 20, used: 15}'
     own_pool own
-    refused "b8: set C, 95 percent of Boat's own window" remote-window-minute
-    fake '.starts.minute = {limit: 20, used: 18}'
+    refused "b8: set C's own share of Boat's window" remote-window-minute
+    fake '.starts.minute = {limit: 20, used: 14}'
     own_pool own
     check "b8: set C, one below that: it starts" rc_is 0
 
+    local bad
+    for bad in missing '{"C":{"share":2,"active":25}}' '{"C":{"share":0.75}}' 'not json'; do
+        i=$((i + 1))
+        paid100_case "b8-default-$i" C
+        if [ "$bad" = missing ]; then rm "$CASE/boat-limits.json"; else echo "$bad" >"$CASE/boat-limits.json"; fi
+        fake '.starts.minute.used = 20'
+        own_pool own
+        refused "b8: own limits $bad: half of Boat's window" remote-window-minute
+        check "b8: own limits $bad: it says so" said "using the careful default"
+        fake '.starts.minute.used = 19 | .activeSandboxes = 1'
+        own_pool own
+        refused "b8: own limits $bad: one machine at once" active-cap
+        fake '.activeSandboxes = 0'
+        own_pool own
+        check "b8: own limits $bad: below both, it starts" rc_is 0
+    done
+
     paid100_case b8-other
-    fake '.activeSandboxes = 5'
+    fake '.activeSandboxes = 6'
     grant_at r1-golden-0 "$T0"
     own_pool p
     refused "b8: a single run's open start counts" active-cap
     good_limits
-    fake '.starts.minute.used = 8'
+    fake '.starts.minute.used = 9'
     own_pool p
     refused "b8: a single run's open start counts in the window" remote-window-minute
     good_limits
-    fake '.activeSandboxes = 5'
+    fake '.activeSandboxes = 6'
     clock $((T0 + 840))
     own_pool p
     refused "b8: the record of an ended program after 14 minutes" active-cap
@@ -1303,7 +1322,7 @@ ROWS
     check "b8: that record is gone" granted_are '[]'
 
     paid100_case b8-eight
-    fake '.activeSandboxes = 5'
+    fake '.activeSandboxes = 6'
     hook on-new <<SH
 for _ in \$(seq 1200); do [ "\$(ls "$CASE"/rc.* 2>/dev/null | wc -l)" -lt 7 ] || break; sleep 0.05; done
 SH
@@ -1338,22 +1357,22 @@ SH
 
     paid100_case b9
     pool acquire --billed
-    fake '.activeSandboxes = 6 | .planIncluded.vmHoursRemaining = 21'
+    fake '.activeSandboxes = 7 | .planIncluded.vmHoursRemaining = 24'
     run -- true
-    check "b9: six machines and 21 hours at an extension: it goes on" rc_is 0
-    fake '.planIncluded.vmHoursRemaining = 20.98'
+    check "b9: seven machines and 24 hours at an extension: it goes on" rc_is 0
+    fake '.planIncluded.vmHoursRemaining = 23.98'
     : >"$F/calls.log"
     run -- true
     check "b9: a minute less at an extension: exit 125" rc_is 125
     check "b9: a minute less at an extension: named" said "boat-pool: admission refused: included-hours"
     check "b9: a minute less at an extension: no second try" not_called 'extend|new'
     check "b9: a minute less at an extension: the machine is deleted" gone bx_fake1
-    fake '.activeSandboxes = 5'
+    fake '.activeSandboxes = 6'
     own_pool p
-    refused "b9: five machines and a minute less than 21 hours at a start" included-hours
-    fake '.planIncluded.vmHoursRemaining = 21'
+    refused "b9: six machines and a minute less than 24 hours at a start" included-hours
+    fake '.planIncluded.vmHoursRemaining = 24'
     own_pool p
-    check "b9: five machines and 21 hours at a start: it starts" rc_is 0
+    check "b9: six machines and 24 hours at a start: it starts" rc_is 0
 
     paid100_case b9-between
     pool acquire --billed
@@ -1400,15 +1419,15 @@ SH
     check "b10: a refused start: no second try" test "$(grep -c 'admission refused' "$CASE/err")" = 1
 
     paid100_case b10-exchange
-    pool acquire --billed --count 5
+    pool acquire --billed --count 6
     pool acquire --billed --type default
     edit_state ".sandboxes |= map(if .type == \"small\" then .busy = {pid: $$, since: $T0, until: ($T0 + 5000)} else . end)"
-    fake '.activeSandboxes = 6 | .planIncluded.vmHoursRemaining = 20'
+    fake '.activeSandboxes = 7 | .planIncluded.vmHoursRemaining = 23'
     run --type small -- true
     check "b10: a refused exchange: exit 125" rc_is 125
-    check "b10: a refused exchange: the idle machine is kept" said "admission refused: included-hours; idle bx_fake6 is kept"
+    check "b10: a refused exchange: the idle machine is kept" said "admission refused: included-hours; idle bx_fake7 is kept"
     check "b10: a refused exchange: nothing is deleted" test ! -e "$F/ended.log"
-    fake '.planIncluded.vmHoursRemaining = 21'
+    fake '.planIncluded.vmHoursRemaining = 24'
     wrap_boat <<SH
 #!/usr/bin/env bash
 "$CASE/bin/boat.real" "\$@"
@@ -1420,13 +1439,13 @@ SH
 jq -c '.activeSandboxes += 1' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
 SH
     run --type small -- true
-    check "b10: six machines, one of them idle and of another kind: exit 0" rc_is 0
-    check "b10: it is exchanged" gone bx_fake6
+    check "b10: seven machines, one of them idle and of another kind: exit 0" rc_is 0
+    check "b10: it is exchanged" gone bx_fake7
     check "b10: no record is left" granted_are '[]'
-    check "b10: the pool stays at the plan's six" state_is '.sandboxes | length' 6
+    check "b10: the pool stays at its own seven" state_is '.sandboxes | length' 7
     edit_state ".sandboxes |= map(.busy = {pid: $$, since: $T0, until: ($T0 + 5000)})"
     run --max-sandboxes 12 -- true
-    check "b10: a full pool at the plan's six: its text" said "every sandbox is busy and the pool is full"
+    check "b10: a full pool at its own seven: its text" said "every sandbox is busy and the pool is full"
 }
 
 paid100_day() {
