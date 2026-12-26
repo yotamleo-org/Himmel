@@ -17,7 +17,7 @@ export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_s
 const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
-const OBJS = new Set(['witness', 'data']);
+const OBJS = new Set(['witness', 'data', 'log']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
@@ -60,9 +60,9 @@ export const BODY_SPECS = {
   'shadow.gap-open': spec('scope! why! since! until witness'),
   'shadow.gap-close': spec('scope! witness'),
   'shadow.clock-start': spec('generation'),
-  'row.open': spec('id! type! level data!'),
+  'row.open': spec('id! type! level data! state log'),
   'row.claim': spec('id! prev! state!'),
-  'row.set': spec('id! prev! state! data'),
+  'row.set': spec('id! prev! state! data log'),
   'row.close': spec('id! prev! state! data'),
 };
 
@@ -79,8 +79,9 @@ function changeRow(tx, row) {
   else if (row.kind === 'row.close') until = null;
   else if (b.state === 'open') { owner = null; until = null; }
   else if (owner === row.actor && until !== null) until = claimEnd(row.ts);
+  const { owner: named, ...data } = b.data ?? {};
   tx.run('UPDATE rows SET state=?, owner=?, claim_until=?, changed=?, body=?, event_id=? WHERE id=?',
-    [b.state, owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...b.data })), row.id, b.id]);
+    [b.state, named ?? owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...data })), row.id, b.id]);
 }
 
 const CTRL = /[\u0000-\u001f\u007f]/g;
@@ -368,8 +369,9 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
-    tx.run("INSERT INTO rows(type,id,state,level,opened,changed,body,event_id) VALUES (?,?,'open',?,?,?,?,?)",
-      [b.type, b.id, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(b.data)), row.id]);
+    const { owner, ...data } = b.data;
+    tx.run('INSERT INTO rows(type,id,state,owner,level,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [b.type, b.id, b.state ?? 'open', owner ?? null, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(data)), row.id]);
   },
   'row.claim': changeRow,
   'row.set': changeRow,
