@@ -44,12 +44,25 @@ The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDEN
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 
+A driver prints no web address, long path or generated name; it prints a short fixed word for it, such as `W` for its temporary folder. The publish scan refuses a run of 24 or more mixed characters without a space. In the script's own text it also refuses a name ending in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` whose value runs to 8 or more characters, counting text behind it: give it a line of its own with a short quoted value, such as `NAME="abc"`. It refuses a path with `/home/`, `.himmel` or `.env` in it too, also under a made-up home. Before asking for a recording, scan both with `node <primary checkout>/scripts/evidence/secret-scan.mjs`: `--driver <script>` for the script, `--raw <saved output>` for its output.
+
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
 - **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
+
+### On a rented test machine
+
+Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
+
+```bash
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit > pr.json
+record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
+```
+
+`--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
 
 ## Verify mode
 

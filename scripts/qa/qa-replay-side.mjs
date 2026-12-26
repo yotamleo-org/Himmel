@@ -94,6 +94,7 @@ export function replayer({ repo, base, head, work, settings, upstream, until = I
     const log = join(work, `npm-${side}-${installs.size}.log`);
     if (!isPlainDir(top, step.cwd ?? '')) return { ok: false, log: null };
     rmSync(join(dir, '.npmrc'), { recursive: true, force: true });
+    rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
     const box = sandbox({ writable: [run], readable: [process.execPath, PROXY] });
     const npm = ['npm', 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund'];
     const proxy = box === null ? null : await serveProxy(run, upstream);

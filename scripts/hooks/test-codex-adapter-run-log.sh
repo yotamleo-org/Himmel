@@ -53,7 +53,7 @@ is "$(rows)" 3 "a chain leaves one row, not one per member"
 check "chain row lists members up to the refusal" '[.members[] | "\(.member):\(.outcome)"] == ["allow.sh:allow","deny.sh:deny"]'
 
 run odd.sh >/dev/null
-check "non-zero advisory exit is an error member, not a deny" '.exit == 0 and .members[0].outcome == "error" and .members[0].reason == "EXIT=7"'
+check "a check without a verdict is an error member of a refused run" '.exit == 2 and .members[0].outcome == "error" and .members[0].reason == "EXIT=7"'
 
 run allow.sh+allow.sh >/dev/null
 check "repeated member counts occurrences" '[.members[].occurrence] == [1,2]'

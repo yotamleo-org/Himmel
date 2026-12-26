@@ -94,7 +94,38 @@ const reasonOf = (pos, i) => {
   return r;
 };
 
-function cmdMigrate() {
+function refuseWorktree(R) {
+  if (R.override) return;
+  let git;
+  try { git = fs.lstatSync(path.join(D.hooks.checkout(), '.git')); } catch { return; }
+  if (git.isFile()) throw new StateDbError('containment', 'the live database is not migrated from a worktree; run it from the primary checkout');
+}
+
+const isPending = (db) => {
+  let m;
+  try { m = metaOf(db); } catch (e) { if (/no such table/i.test(e.message)) return true; throw e; }
+  return pendingMigrations(m) > 0;
+};
+
+function cmdMigratePending() {
+  const { R, db } = open(false);
+  if (!db) return noDb();
+  if (!isPending(db)) return 0;
+  refuseWorktree(R);
+  const b = L.backup(R);
+  const kept = path.join(L.backupDir(R), `pre-migrate-${path.basename(b.file)}`);
+  fs.copyFileSync(b.file, kept);
+  fs.chmodSync(kept, 0o600);
+  const r = D.migrate(db);
+  reconcileHint(R, db);
+  out(`migrated: ${r.applied.join(', ')}; the database as it was is at ${kept}`);
+  return 0;
+}
+
+function cmdMigrate(pos) {
+  if (pos[1] === 'pending') return cmdMigratePending();
+  if (pos.length > 1) usage('migrate [pending]');
+  refuseWorktree(D.resolveRoot());
   const { R, db } = open(true);
   const r = D.migrate(db);
   reconcileHint(R, db);
@@ -103,6 +134,7 @@ function cmdMigrate() {
 }
 
 function cmdEnable() {
+  refuseWorktree(D.resolveRoot());
   const { R, db } = open(true);
   D.migrate(db);
   if (metaOf(db).enabled !== '1') {
@@ -201,12 +233,39 @@ function cmdGoStep([, op, ...args], flags) {
   if (op !== 'set' || !ticket || !/^[0-9]+$/.test(pr ?? '') || !head_sha || !step || rest.length) usage(GO_USAGE);
   const { R, db } = open(false);
   if (!db) throw new StateDbError('missing', 'no database');
-  const result = life(db, (tx) => {
-    if (txMeta(tx).enabled !== '1') throw new StateDbError('disabled', 'state is disabled');
-    return D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note }, { ...OPR, source_key: flags.sourceKey });
-  });
+  const result = D.transact(db, (tx) => { D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note }, { ...OPR, source_key: flags.sourceKey }); }, { rows: true });
   reconcileHint(R, db);
   out(JSON.stringify(result.ids[0] === undefined ? { duplicate: true } : { event_id: result.ids[0] }));
+  return 0;
+}
+
+const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
+const ROW_TEXT_MAX = 1000;
+function cmdRow([, op, json, ...rest]) {
+  if (rest.length || !['list', 'open', 'claim', 'release', 'answer', 'miss', 'deliver'].includes(op)) usage(ROW_USAGE);
+  let a;
+  try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
+  const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
+  if (op === 'list') {
+    const { db } = openRead();
+    if (!db) throw notReady();
+    const m = metaOf(db);
+    if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
+    out(JSON.stringify(D.listRows(db, { type: a.type, id: a.id })));
+    return 0;
+  }
+  const values = Object.values(a.data ?? {});
+  if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
+  if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  const { R, db } = open(false);
+  if (!db) throw notReady();
+  const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
+  try { out(JSON.stringify(D.writeRow(db, op, a, { check }))); } catch (e) {
+    if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
+    if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
+    if (e.code === 'disabled') throw notReady();
+    throw e;
+  }
   return 0;
 }
 
@@ -366,7 +425,8 @@ function cmdHealth(pos) {
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   switch (pos[0]) {
-    case 'migrate': return cmdMigrate();
+    case 'migrate': return cmdMigrate(pos);
+    case 'row': return cmdRow(pos);
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
@@ -385,7 +445,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
   }
 }
 

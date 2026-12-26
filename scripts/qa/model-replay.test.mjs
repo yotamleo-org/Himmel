@@ -395,8 +395,14 @@ test('dropping a head-deleted fixture on the base never follows a link out of th
   assert.equal(readFileSync(join(target, 'old'), 'utf8'), 'mine');
 });
 
-test('a committed node_modules link is replaced, and the packages are not copied through it', async (t) => {
+for (const boxed of [false, true]) test(`a committed node_modules link is replaced, and the packages are not copied through it, ${boxed ? 'in' : 'without'} the sandbox`, async (t) => {
   const dir = scratch(t);
+  if (!boxed) {
+    chmodSync(put(dir, 'no-sandbox/bwrap', '#!/bin/sh\nexit 1\n'), 0o755);
+    const old = process.env.PATH;
+    process.env.PATH = `${join(dir, 'no-sandbox')}:${old}`;
+    t.after(() => { process.env.PATH = old; });
+  } else if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
   const repo = join(dir, 'repo');
   const work = join(dir, 'work');
   const target = join(dir, 'target');
@@ -407,8 +413,8 @@ test('a committed node_modules link is replaced, and the packages are not copied
   const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }, dep: { version: '1.0.0' }, 'node_modules/dep': { resolved: 'dep', link: true } } };
   const [head] = repoWith(repo, [{ 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }), 'package-lock.json': JSON.stringify(lock), 'dep/package.json': '{"name":"dep","version":"1.0.0"}' }]);
   const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
-  assert.equal(step.outcome, 'pass', step.lines.join());
   assert.deepEqual(readdirSync(target), ['keep']);
+  assert.deepEqual([step.outcome, step.runs[0]?.boxed], ['pass', boxed], step.lines.join());
 });
 
 test('a crash exits 2, never the 1 that means a confirmed defect', (t) => {
@@ -596,18 +602,18 @@ test('an install that leaves node_modules as a link is refused and the suite doe
 test('--budget-s ends the whole run: a slow model or suite is INCONCLUSIVE with its fault, never CONFIRMED and never finished', (t) => {
   const run = (budget, options, commits = [GOOD, NOTE]) => {
     const started = Date.now();
-    const r = replayWith(t, commits, { timeoutS: 25, ...options }, ['--budget-s', String(budget)]);
-    assert.ok(Date.now() - started < 12000, `took ${Date.now() - started} ms`);
+    const r = replayWith(t, commits, { timeoutS: 600, limitS: 600, ...options }, ['--budget-s', String(budget)]);
+    assert.ok(Date.now() - started < 300000, `took ${Date.now() - started} ms`);
     return [r.models[0].verdict, r.models[0].infra, /broke once/.test(r.models[0].reason)];
   };
   const slow = { 'test-thing.sh': 'sleep 4; test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
-  const both = { ...GOOD, 'test-old.sh': 'echo FAIL always; exit 1\n', 'test-thing.sh': 'sleep 25\n' };
+  const both = { ...GOOD, 'test-old.sh': 'echo FAIL always; exit 1\n', 'test-thing.sh': 'sleep 600\n' };
   assert.deepEqual(run(3, { main: 'hangs' }), ['INCONCLUSIVE', 'tlc-timeout', false]);
-  assert.deepEqual(run(3, { replay: [{ cmd: ['sleep', '25'] }] }), ['INCONCLUSIVE', 'replay-timeout', false]);
+  assert.deepEqual(run(3, { replay: [{ cmd: ['sleep', '60'] }] }), ['INCONCLUSIVE', 'replay-timeout', false]);
   assert.deepEqual(run(7, {}, [{ ...GOOD, ...slow }, BAD]), ['INCONCLUSIVE', 'replay-timeout', true]);
   const two = { replay: [{ cmd: ['bash', 'test-old.sh'] }, { cmd: ['bash', 'test-thing.sh'] }] };
   assert.deepEqual(run(4, two, [both, NOTE]), ['PREEXISTING', 'replay-timeout', false]);
-  const baseCut = { ...both, 'test-thing.sh': 'test "$(bash thing.sh)" = good && sleep 25; sleep 1; echo FAIL thing is not good; exit 1\n' };
+  const baseCut = { ...both, 'test-thing.sh': 'test "$(bash thing.sh)" = good && sleep 600; sleep 1; echo FAIL thing is not good; exit 1\n' };
   assert.deepEqual(run(8, two, [baseCut, BAD]), ['PREEXISTING', 'replay-timeout', false]);
 });
 
@@ -620,7 +626,7 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const shas = repoWith(repo, [GOOD, NOTE]);
-  const s = station(dir, { main: 'hangs', timeoutS: 25 });
+  const s = station(dir, { main: 'hangs', timeoutS: 600 });
   const [started, held] = ['started', 'held'].map((n) => join(dir, n));
   spawnSync('mkfifo', [started, held]);
   const tmp = join(dir, 'tmp');

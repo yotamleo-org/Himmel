@@ -1,0 +1,78 @@
+// Promise: every open row is shown once, under who has it or that nobody has, and the operator's points keep their order and their commands.
+import { test, expect } from "bun:test";
+import type { DbRow } from "../status-db";
+import { needsOf, workOf } from "../status-work";
+
+const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+const asIs = (s: string) => s;
+const row = (id: string, state: string, body: Record<string, unknown> = {}, owner: string | null = null): DbRow => ({ id, type: "work", state, owner, changed: ago(0.5), body: { text: `Piece ${id}`, who: "builder-1", waits: "", next: "", where: "", kind: "work", since: ago(1), ...body } });
+const list = (text: string, hours: number): DbRow => ({ id: `l-${text}`, type: "list", state: "open", owner: null, changed: "", body: { text, written: ago(hours) } });
+const need = (id: string, place: number, body: Record<string, unknown> = {}): DbRow => ({ id, type: "need", state: "open", owner: null, changed: "", body: { text: `Point ${id}`, todo: "", part: "Now, when awake", no: String(place), place: String(place), ...body } });
+const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+
+test("without a list in the database there is no work to show, not an empty list", () => {
+  expect(workOf([], [], asIs, NOW)).toBeNull();
+  expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
+  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+});
+
+test("a row that somebody wrote without any copied list is shown all the same", () => {
+  const w = workOf([row("free", "open", { who: "" }), row("a", "claimed", {}, "thread-9")], [], asIs, NOW)!;
+  expect([w.lists, ids(w.dropped), ids(w.running)]).toEqual([{}, ["free"], ["a"]]);
+});
+
+test("each open piece is in one of dropped, not started, running and waiting, and only one without an owner is dropped", () => {
+  const w = workOf([
+    list("ledger", 1), row("fresh", "running"), row("late", "running", { since: ago(3.1) }), row("older", "running", { since: ago(2) }), row("queued", "waiting", { waits: "a turn", since: ago(90) }),
+    row("free", "open", { who: "" }), row("named", "open"), row("orphan", "waiting", { who: "", since: ago(5) }), row("nowho", "running", { who: "" }), row("ended", "letgo"),
+  ], [], asIs, NOW)!;
+  expect(w.running.map((r) => [r.id, r.why])).toEqual([["late", "silent"], ["older", undefined], ["fresh", undefined]]);
+  expect(ids(w.waiting)).toEqual(["queued"]);
+  expect(ids(w.unstarted)).toEqual(["named"]);
+  expect(ids(w.dropped)).toEqual(["orphan", "free", "nowho"]);
+});
+
+test("the count of rows that were left out comes with the list", () => {
+  const kept = list("ledger", 1);
+  kept.body.lost = "2";
+  expect(workOf([kept], [], asIs, NOW)!.lost).toBe(2);
+});
+
+test("a row that a worker took itself runs, with that worker and since that worker's last word", () => {
+  const w = workOf([list("ledger", 1), row("taken", "claimed", { since: ago(30) }, "thread-9"), row("direct", "running", { since: undefined })], [], asIs, NOW)!;
+  expect(w.running.map((r) => [r.id, r.state, r.who, r.since])).toEqual([["taken", "running", "thread-9", ago(0.5)], ["direct", "running", "builder-1", ago(0.5)]]);
+  expect(w.dropped).toEqual([]);
+});
+
+test("what makes our work faster: the order of work in its order, then the capabilities, which stay in the list of work too", () => {
+  const w = workOf([list("ledger", 1), row("cap", "running", { kind: "cap" }), row("second", "waiting", { kind: "improve", place: "2", who: "" }), row("first", "running", { kind: "improve", place: "1", who: "" }), row("tenth", "running", { kind: "improve", place: "10" })], [], asIs, NOW)!;
+  expect(ids(w.faster)).toEqual(["first", "second", "tenth", "cap"]);
+  expect(ids(w.running)).toEqual(["cap"]);
+  expect(w.dropped).toEqual([]);
+});
+
+test("a copied row that brings no time has no last word, until somebody takes it", () => {
+  const copied = { kind: "improve", since: undefined, src: "order:x" };
+  const w = workOf([list("order", 1), row("a", "running", copied), row("b", "claimed", copied, "thread-9")], [], asIs, NOW)!;
+  expect(w.faster.map((r) => [r.id, r.since])).toEqual([["a", null], ["b", ago(0.5)]]);
+});
+
+test("a ticket is a link of its own and not part of the words", () => {
+  const w = workOf([list("ledger", 1), row("a", "running", { text: "Draw the month (PROJ-12, PROJ-13) again", where: "PROJ-12 and #7" })], [], asIs, NOW)!;
+  expect(w.running[0]).toMatchObject({ text: "Draw the month again", key: "PROJ-12" });
+});
+
+test("the operator's points come in their order, without ticket numbers, and a command stays as it was written", () => {
+  const plain = (s: string) => s.replaceAll("/some/path", "a file"), redact = (s: string) => s.replaceAll("hunter2", "***");
+  const got = needsOf([
+    need("b", 10, { part: "Later" }), need("c", 2, { text: "Merge the calendar (PROJ-12)", todo: "Type `run /some/path PROJ-12` and see /some/path of PROJ-12" }), { ...need("gone", 1), state: "done" }, row("w", "open"), need("d", 3, { todo: "`login hunter2`" }),
+  ], redact, plain);
+  expect(got.map((a) => [a.id, a.no, a.part, a.now])).toEqual([["c", "2", "Now, when awake", true], ["d", "3", "Now, when awake", true], ["b", "10", "Later", false]]);
+  expect(got[0]).toMatchObject({ key: null, text: "Merge the calendar", todo: "Type `run /some/path PROJ-12` and see a file of" });
+  expect(got[1].todo).toBe("`login ***`");
+});
+
+test("an improvement that runs and was silent for hours is marked silent", () => {
+  const w = workOf([list("ledger", 1), row("quiet", "running", { kind: "improve", since: ago(4) }), row("lively", "running", { kind: "improve" }), row("order", "open", { kind: "improve", who: "" })], [], asIs, NOW)!;
+  expect(Object.fromEntries(w.faster.map((r) => [r.id, r.why]))).toEqual({ quiet: "silent", lively: undefined, order: undefined });
+});

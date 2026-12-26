@@ -20,7 +20,7 @@ FLOW_RUN_ROTATE_BYTES=10485760
 
 FLOW_RUN_TRUNCATION_SIGNATURE_RE='Background tasks still running.*terminating'
 
-FLOW_RUN_TRANSIENT_SIGNATURE_RE='API Error:.*([Ss]erver error|[Oo]verloaded|mid-response|5[0-9][0-9])'
+FLOW_RUN_TRANSIENT_SIGNATURE_RE='API Error:.*([Ss]erver error|[Oo]verloaded|mid-response|5[0-9][0-9])|Can'\''t read the current directory \(EINTR\)'
 
 FLOW_RUN_ATTEMPT_MARKER='cadence-attempt'
 
