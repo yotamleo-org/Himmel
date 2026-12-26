@@ -31,5 +31,8 @@ got_prom_expr="$(extract_expr "$prom" "- alert: HimmelObservabilityDarkData")"
 [ "$got_rules_expr" = "$want_expr" ] || fail "rules.yaml himmel_observability_dark_data expr mismatch: '$got_rules_expr'"
 [ "$got_prom_expr" = "$want_expr" ] || fail "alerts.rules.yml HimmelObservabilityDarkData expr mismatch: '$got_prom_expr'"
 
+grep -qF '"kind": "cadence:grafana-Observability_scrape_target_or_expected_metrics_absent"' scripts/telegram/message-classes.json \
+  || fail "message-classes.json has no class for the rule's alert"
+
 bash scripts/observability/test-promtool-validation.sh >/dev/null || fail "test-promtool-validation.sh failed"
 echo "EVIDENCE-CLAIM holds"
