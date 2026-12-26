@@ -703,19 +703,33 @@ tidy() {
     reap_pass quiet
     [ "$?" != 2 ] || die 2 "$MALFORMED"
 }
+launch_watcher() {
+    (trap '' HUP; trap - TERM; exec "$@" "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+}
+claim_watcher() {
+    local pid
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
+    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 1 ;; esac
+    printf '%s\n' "$$" >"$POOL/watcher.pid"
+}
 ensure_watcher() {
     local pid
-    local -a scope=()
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
-    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
-    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
-    if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
-        scope=(systemd-run --user --scope --quiet --collect --)
-    else
-        log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    with_lock "$POOL/watcher.lock" claim_watcher || return 0
+    if command -v systemd-run >/dev/null 2>&1; then
+        rm -f "$POOL/watcher.up"
+        launch_watcher systemd-run --user --scope --quiet --collect --
+        pid=$!
+        for _ in $(seq 100); do
+            kill -0 "$pid" 2>/dev/null && [ "$(cat "$POOL/watcher.up" 2>/dev/null)" != "$pid" ] || break
+            sleep 0.1
+        done
+        if [ "$(cat "$POOL/watcher.up" 2>/dev/null)" = "$pid" ]; then disown "$pid" 2>/dev/null; return 0; fi
+        kill "$pid" 2>/dev/null
     fi
-    (trap '' HUP; trap - TERM; exec ${scope[@]+"${scope[@]}"} "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+    log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    launch_watcher
     printf '%s\n' "$!" >"$POOL/watcher.pid"
     disown "$!" 2>/dev/null || true
 }
@@ -942,6 +956,7 @@ cmd_reap() {
         exit "$rc"
     fi
     printf '%s\n' "$$" >"$POOL/watcher.pid"
+    printf '%s\n' "$$" >"$POOL/watcher.up"
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"
