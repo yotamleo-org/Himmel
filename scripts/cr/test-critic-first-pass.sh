@@ -428,6 +428,14 @@ check "grok artifact-mode → no diff or context wording"           "$(printf '%
 pp_grok_art_nc="$(bash "$CFP" --artifact-mode --model grok-4.7 --slug s --print-prompt < "$ART" 2>/dev/null)"
 check "grok artifact-mode, no charter → intro names the artifact"  "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the artifact in <artifact></artifact>')" "1"
 check "grok artifact-mode, no charter → no diff-only intro"        "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the unified diff')" "0"
+for m in gemini-4-neon claude-opus-4-8 gpt-5.5 some/unknown-model; do
+    pp_nc="$(bash "$CFP" --artifact-mode --model "$m" --slug s --print-prompt < "$ART" 2>/dev/null)"
+    check "$m artifact-mode, no charter → intro names the artifact" "$(printf '%s\n' "$pp_nc" | grep -c 'Review ONLY the artifact')" "1"
+    check "$m artifact-mode, no charter → no diff-only intro"       "$(printf '%s\n' "$pp_nc" | grep -c 'Review ONLY the unified diff')" "0"
+done
+check "gemini does not say to report only defects"       "$(PP gemini-4-neon | grep -c 'Report only defects')" "0"
+check "gemini has no off-format say-so instruction"      "$(PP gemini-4-neon | grep -c 'say so instead of guessing')" "0"
+check "gemini routes weak evidence into a Suggestion"    "$(PP gemini-4-neon | grep -c 'as a Suggestion that names what is unconfirmed, unless the rules above keep its severity (security, data loss, a removed or weakened guard)')" "1"
 check "grok diff-mode keeps the diff intro"                        "$(PP grok-4.7 | grep -c 'Review ONLY the unified diff in <diff></diff>')" "1"
 check "grok diff-mode → cite check names diff or context"         "$(PP grok-4.7 | grep -c 'exists in the diff or the supplied context')" "1"
 check "d2: prompt drops diff-line citation clause" "$(printf '%s\n' "$pp_art" | grep -c 'new-file line numbers')" "0"
