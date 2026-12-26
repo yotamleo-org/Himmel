@@ -65,6 +65,8 @@ amend("feat/x", e.H3, "codex-1", { verdict: "agreed" });
 amend("", e.H2, "codex-1", { severity: "crit" });
 finding("feat/x", e.H3, "sug-1", { severity: "sug", file: "c.sh" });
 finding("feat/x", e.H3.slice(0, 10), "short-1", { severity: "imp", file: "s.sh" });
+avail("feat/x", e.H3.slice(0, 10), "short", "ok");
+put({ kind: "usage", branch: "feat/x", head: e.H3.slice(0, 10), model: "short", artifact: "diff", perspective: "off" });
 finding("other/n-1", e.H3, "codex-9", { severity: "crit", file: "d.sh" });
 put({ kind: "finding", head: e.H3, model: "codex", finding_id: "bare-1", severity: "crit", file: "e.sh", verdict: "agreed" });
 out.push(JSON.stringify({ mark: "LLROW", kind: "finding", branch: "feat/x", head: e.H3, model: "codex", finding_id: "esc-1",
@@ -149,7 +151,7 @@ while IFS= read -r a; do F+=("$a"); done < <(finding_args feat/x "$H3" codex-9 c
 appends "finding recorded on another branch at this head" "${F[@]}" --verdict agreed
 appends "finding repeated with other content" finding --branch feat/x --head "$H3" --model codex --id codex-2 --severity sug --file zz.sh --line 9 --verdict ""
 appends "finding against a legacy short head" finding --branch feat/x --head "$H3" --model codex --id short-1 --severity imp --file s.sh --line 1 --verdict agreed
-appends "new finding"finding --branch feat/x --head "$H3" --model codex --id new-1 --severity imp --file n.sh --line 2 --verdict ""
+appends "new finding" finding --branch feat/x --head "$H3" --model codex --id new-1 --severity imp --file n.sh --line 2 --verdict ""
 appends "amend with no --branch" amend --head "$H3" --id codex-9 --set verdict=agreed --reason r
 appends "amend of another branch's finding" amend --branch feat/x --head "$H3" --id codex-9 --set verdict=agreed --reason r
 appends "amend of an unknown finding" amend --branch feat/x --head "$H3" --id nope-1 --set verdict=agreed --reason r
@@ -159,6 +161,8 @@ appends "avail repeat" avail --branch feat/x --head "$H3" --model codex --status
 appends "avail downgrade" avail --branch feat/x --head "$H3" --model codex --status unavailable --reason timeout
 appends "avail new" avail --branch feat/x --head "$H3" --model kimi --status ok
 appends "usage" usage --branch feat/x --head "$H3" --model codex --prompt-chars 10 --response-chars 10
+appends "avail beside a short head" avail --branch feat/x --head "$H3" --model short --status unavailable --reason timeout
+appends "usage beside a short head" usage --branch feat/x --head "$H3" --model short --prompt-chars 10 --response-chars 10
 appends "attempt" attempt --branch feat/x --head "$H3" --model codex --status ok
 printf '%s\n' \
     "{\"id\":\"codex-9\",\"head\":\"$H3\",\"branch\":\"feat/x\",\"model\":\"codex\",\"severity\":\"crit\",\"file\":\"d.sh\",\"line\":1,\"verdict\":\"\"}" \

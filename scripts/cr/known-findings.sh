@@ -42,6 +42,10 @@ cat <<'USAGE'
 #   known-findings.sh --refresh [--learnings <export.csv>]   (also prints the promotion proposals; with
 #                                               --learnings also the feed: STALE / DEFERRED / STATUS-UNKNOWN /
 #                                               DUPLICATE / PROMOTE-HINT / PROPOSE-CLASS lines and a
+#                                               learnings_export rows/live_rows/stale_rows/unmatched_rows line)
+# Env: KNOWN_FINDINGS_PROMOTE_N / KNOWN_FINDINGS_PROMOTE_M (defaults for --min-recurrences, --min-branches),
+#      KNOWN_FINDINGS_FILE, CR_LEDGER
+# Exit: 0 (a match is not a failure), 2 usage / missing input / unknown detector type, 3 (--diff --area only) an open hit.
 USAGE
 }
 while [ $# -gt 0 ]; do
