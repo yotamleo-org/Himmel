@@ -396,6 +396,8 @@ scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-e.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-f.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window

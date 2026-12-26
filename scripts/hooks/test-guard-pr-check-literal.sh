@@ -21,8 +21,12 @@ ENV_LITERAL='bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS'
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 FAILED=0
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/guard-pr-check-literal.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+TMP_BASE="$(mktemp -d "${TMPDIR:?}/guard-pr-check-literal-XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+trap 'rmdir "$TMP_BASE"' EXIT
+mkdir -m 700 "$TMP_BASE-d" || { echo "FAIL mkdir $TMP_BASE-d"; exit 1; }
+TMP_ROOT="$TMP_BASE-d"
 trap 'rm -rf "$TMP_ROOT"' EXIT
+rmdir "$TMP_BASE" || { echo "FAIL rmdir $TMP_BASE"; exit 1; }
 mkdir "$TMP_ROOT/fx" || exit 1
 TMP="$(cd "$TMP_ROOT/fx" && pwd -P)"
 
@@ -978,15 +982,19 @@ run "4516: 32-deep chain (at the cap) judged as before -> allow" 0 \
 run "4516: 33-deep chain (one past the cap) -> deny" 2 \
     "$(payload "$(nest_chain 33)" "$WT")" "$HR"
 need_in_err "4516: 33-deep deny names the cap" "nested more than 32 levels"
-CHAIN_BUDGET_S=5
-[ "$(uname -s)" = Darwin ] && CHAIN_BUDGET_S=10
-T0=$SECONDS
-run "4516: 400-deep chain -> deny" 2 "$(payload "$(nest_chain 400)" "$WT")" "$HR"
+CHAIN_RATIO_MAX=12
+CHAIN_100="$(payload "$(nest_chain 100)" "$WT")"
+CHAIN_400="$(payload "$(nest_chain 400)" "$WT")"
+TIMEFORMAT=%R
+{ time run "4516: 100-deep chain -> deny" 2 "$CHAIN_100" "$HR"; } 2>"$TMP/t100"
+{ time run "4516: 400-deep chain -> deny" 2 "$CHAIN_400" "$HR"; } 2>"$TMP/t400"
+unset TIMEFORMAT
 need_in_err "4516: 400-deep deny names the cap" "nested more than 32 levels"
-if [ $((SECONDS - T0)) -le "$CHAIN_BUDGET_S" ]; then
-    echo "PASS 4516: 400-deep chain finished in $((SECONDS - T0))s (budget ${CHAIN_BUDGET_S}s)"
+T100="$(cat "$TMP/t100")" T400="$(cat "$TMP/t400")"
+if awk -v a="${T100/,/.}" -v b="${T400/,/.}" -v m="$CHAIN_RATIO_MAX" 'BEGIN { exit !(a > 0 && b <= m * a) }'; then
+    echo "PASS 4516: 400-deep chain took ${T400}s, 100-deep ${T100}s (at most ${CHAIN_RATIO_MAX} times)"
 else
-    echo "FAIL 4516: 400-deep chain took $((SECONDS - T0))s (want <= ${CHAIN_BUDGET_S}s)"
+    echo "FAIL 4516: 400-deep chain took ${T400}s, 100-deep ${T100}s (want at most ${CHAIN_RATIO_MAX} times)"
     FAILED=$((FAILED + 1))
 fi
 
@@ -3203,7 +3211,11 @@ JH_EV="$JH_ROOT/claude-$JH_U/j13150/evidence.md"
 JH_LEGACY=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL no legacy judge root"; exit 1; }
 JH_MADE=0
 [ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
-JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
+JH_BASE=$(mktemp -d "$JH_LEGACY/j13150-XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
+mkdir -m 700 "$JH_BASE-d" || { echo "FAIL mkdir for the 13150 legacy rows: $JH_BASE-d"; rmdir "$JH_BASE"; exit 1; }
+JH_LJ="$JH_BASE-d"
+trap 'rm -rf "$TMP_ROOT" "$JH_LJ"' EXIT
+rmdir "$JH_BASE" || { echo "FAIL rmdir $JH_BASE"; exit 1; }
 JH_BODY="Checked scripts/handover/chief-kit/go.sh:40 and scripts/cr/review-round.sh:2929.${NL}HIMMEL_CONSOLE_LEG=1 bash scripts/handover/merge-on-green.sh is the chief's; scripts/cr/write-verdicts.sh sweep is untouched."
 run "13150 evidence heredoc citing go.sh and review-round.sh, judge scratch root -> allow" 0 \
     "$(payload "cat > $JH_EV <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"

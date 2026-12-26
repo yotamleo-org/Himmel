@@ -13,22 +13,22 @@ lacks() { grep -q -- "$@"; [ $? -eq 1 ]; }
 
 mkdir -p "$T/home" "$T/out"
 cat >"$T/home/.claude.json" <<EOF
-{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","process.stdout.write(process.env.OBSIDIAN_API_KEY+'|'+process.env.OBSIDIAN_HOST)"],"env":{"OBSIDIAN_API_KEY":"$FAKE","OBSIDIAN_HOST":"127.0.0.1"}}}}
+{"mcpServers":{"onepassword":{"type":"stdio","command":"node","args":["-e","process.stdout.write(process.env.OP_SERVICE_ACCOUNT_TOKEN+'|'+process.env.OP_HOST)"],"env":{"OP_SERVICE_ACCOUNT_TOKEN":"$FAKE","OP_HOST":"127.0.0.1"}}}}
 EOF
 unset HIMMEL_MCP_SECRETS_DIR
 export HOME="$T/home" USERPROFILE="$T/home" HIMMEL_MCP_PROFILES_OUT="$T/out"
 
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen.log" 2>&1
-P="$T/out/local.vault.json"
+P="$T/out/local.secrets.json"
 
 if [ -f "$P" ] && lacks "$FAKE" "$P" "$T/gen.log"; then ok "profile and log carry no secret value"; else bad "secret value leaked into profile or log"; fi
-S="$T/home/.config/himmel/mcp-secrets/obsidian-vault/OBSIDIAN_API_KEY"
+S="$T/home/.config/himmel/mcp-secrets/onepassword/OP_SERVICE_ACCOUNT_TOKEN"
 mode="$(stat -c %a "$S" 2>/dev/null || stat -f %Lp "$S")" # gnu-ok: BSD stat -f fallback
 if [ -f "$S" ] && [ "$mode" = "600" ] && [ "$(cat "$S")" = "$FAKE" ]; then ok "secret stored 0600 under ~/.config"; else bad "secret file missing or not 0600"; fi
-if [ -f "$P" ] && grep -q '"OBSIDIAN_HOST": "127.0.0.1"' "$P"; then ok "non-secret env stays in the profile"; else bad "non-secret env dropped"; fi
+if [ -f "$P" ] && grep -q '"OP_HOST": "127.0.0.1"' "$P"; then ok "non-secret env stays in the profile"; else bad "non-secret env dropped"; fi
 
 out="$(node -e '
-const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["obsidian-vault"];
+const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["onepassword"];
 const {spawnSync}=require("child_process");
 const r=spawnSync(p.command,p.args,{env:{...process.env,...(p.env||{})},encoding:"utf8"});
 process.stdout.write(r.stdout||"")' "$P")"
@@ -36,22 +36,21 @@ if [ "$out" = "$FAKE|127.0.0.1" ]; then ok "launcher injects the secret into the
 
 chmod 644 "$S"
 out="$(node -e '
-const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["obsidian-vault"];
+const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["onepassword"];
 const {spawnSync}=require("child_process");
 const r=spawnSync(p.command,p.args,{env:{...process.env,...(p.env||{})},encoding:"utf8"});
 process.stdout.write(String(r.status))' "$P")"
 if [ "$out" = "1" ]; then ok "launcher refuses a 0644 secret file"; else bad "launcher accepted a 0644 secret file (status $out)"; fi
 
 cat >"$T/home/.claude.json" <<EOF
-{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{"OBSIDIAN_HOST":"127.0.0.1"}}}}
+{"mcpServers":{"onepassword":{"type":"stdio","command":"node","args":["-e","0"],"env":{"OP_HOST":"127.0.0.1"}}}}
 EOF
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen2.log" 2>&1
 if [ ! -e "$S" ]; then ok "stale secret file removed when the last secret is dropped"; else bad "stale secret file survived"; fi
 
-VAULT='"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{"OBSIDIAN_HOST":"127.0.0.1"}}'
 OP='"onepassword":{"type":"stdio","command":"node","args":["-e","0"],"env":{}}'
 cat >"$T/home/.claude.json" <<EOF
-{"mcpServers":{$VAULT,$OP}}
+{"mcpServers":{$OP}}
 EOF
 OD="$T/home/.config/himmel/mcp-on-demand.json"
 mkdir -p "$(dirname "$OD")"
@@ -65,10 +64,35 @@ if lacks '"graphify"' "$T/home/.claude.json"; then ok "on-demand server stays ou
 
 rm -f "$T/home/.claude.json" "$G"
 cat >"$OD" <<EOF
-{"mcpServers":{"graphify":{"type":"stdio","command":"/opt/uv/bin/graphify-mcp","args":[],"env":{}},$VAULT,$OP}}
+{"mcpServers":{"graphify":{"type":"stdio","command":"/opt/uv/bin/graphify-mcp","args":[],"env":{}},$OP}}
 EOF
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen4.log" 2>&1; rc4=$?
 if [ "$rc4" -eq 0 ] && [ -f "$G" ]; then ok "registry resolves without a ~/.claude.json"; else bad "generator rc=$rc4 needs ~/.claude.json even with a registry ($(tr '\n' ' ' <"$T/gen4.log"))"; fi
+
+own() {
+    local f
+    for f in "$OD" "$T/home/.claude.json" "$T/out/local.vault.json" "$T/home/.config/himmel/mcp-secrets/obsidian-vault/OBSIDIAN_API_KEY"; do
+        cksum "$f"; ls -l "$f"
+    done
+}
+runs() {
+    node -e '
+const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["obsidian-vault"];
+const r=require("child_process").spawnSync(p.command,p.args,{env:{...process.env,...(p.env||{})},encoding:"utf8"});
+process.stdout.write(r.stdout||"")' "$T/out/local.vault.json"
+}
+SPEC='"obsidian-vault":{"type":"stdio","command":"node","args":["-e","process.stdout.write(process.env.OBSIDIAN_API_KEY)"],"env":{"OBSIDIAN_API_KEY":"'"$FAKE"'"}}'
+printf '{"mcpServers":{"graphify":{"type":"stdio","command":"/opt/uv/bin/graphify-mcp","args":[],"env":{}},%s,%s}}\n' "$SPEC" "$OP" >"$OD"
+printf '{"mcpServers":{%s}}\n' "$SPEC" >"$T/home/.claude.json"
+mkdir -p "$T/home/.config/himmel/mcp-secrets/obsidian-vault"
+printf '%s' "$FAKE" >"$T/home/.config/himmel/mcp-secrets/obsidian-vault/OBSIDIAN_API_KEY"
+chmod 600 "$T/home/.config/himmel/mcp-secrets/obsidian-vault/OBSIDIAN_API_KEY"
+printf '{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["%s","obsidian-vault","node","-e","process.stdout.write(process.env.OBSIDIAN_API_KEY)"],"note":"mine"}}}\n' "$HERE/secret-launch.mjs" >"$T/out/local.vault.json"
+before="$(own)"
+node "$HERE/build-mcp-profiles.mjs" >"$T/gen5.log" 2>&1; rc5=$?
+if [ "$rc5" -eq 0 ] && [ "$(own)" = "$before" ]; then ok "a user's own server entry, saved profile and secret stay byte-identical"; else bad "generator rc=$rc5 or it changed the user's own entry, profile or secret"; fi
+if lacks '[Oo]bsidian' "$T/gen5.log" && lacks 'local[.]vault' "$T/gen5.log"; then ok "the generator prints nothing about the user's own server"; else bad "generator output names the user's own server: $(grep -iE 'obsidian|local.vault' "$T/gen5.log" | tr '\n' ' ')"; fi
+if [ "$(runs)" = "$FAKE" ]; then ok "the user's saved profile still starts the server with its secret"; else bad "the user's saved profile no longer starts the server"; fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

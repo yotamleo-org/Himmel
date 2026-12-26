@@ -7,8 +7,8 @@ session. Your **brief wins**; silence relaxes nothing. Read
 ## Who you are talking to
 
 Your chief is another Claude session. **Nobody reads your terminal.** Send every
-decision, question, blocker and permission problem to the chief over your channel
-(the block below) before improvising.
+blocker and permission problem to the chief over your channel;
+decide the rest yourself and say what you chose in your bullet.
 
 - **Never call `AskUserQuestion`.** [enforced: block-worker-askuserquestion]
 - **Never call `ScheduleWakeup`.** [enforced: guard-worker-wakeup]
