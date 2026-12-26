@@ -9,7 +9,7 @@ codex_qmd_token_file() {
   printf '%s\n' "${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd/http-token}}"
 }
 
-codex_qmd_table() { awk '/^\[/{on=($0=="[mcp_servers.qmd]")} on' "$1" 2>/dev/null || true; }
+codex_qmd_table() { awk '{sub(/\r$/,"")} /^\[/{on=($0 ~ /^\[mcp_servers\.qmd\][[:space:]]*(#.*)?$/)} on' "$1" 2>/dev/null || true; }
 
 codex_qmd_helper_command() {
   local script="$1" file="$2"

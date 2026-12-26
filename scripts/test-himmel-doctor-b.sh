@@ -2726,6 +2726,29 @@ if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
 else
     fail "C149 no entry -> $out"
 fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c149_run comment home)"
+if grepq "$out" 'OK   C149-codex-qmd-signin'; then
+    pass "C149 a table header with a comment is still the qmd entry"
+else
+    fail "C149 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c149_run other home)"
+if grepq "$out" 'WARN C149-codex-qmd-signin'; then
+    pass "C149 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C149 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c149_url" > "$t/static/config.toml"
+out="$(c149_run static home)"
+if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
+    pass "C149 an entry with its own header table is not called unsigned"
+else
+    fail "C149 header table -> $out"
+fi
 rm -rf "$t"
 
 rm -rf "${c40_t:-}"

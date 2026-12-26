@@ -6124,7 +6124,7 @@ check_c149_codex_qmd_signin() {
     if grep -q '^bearer_token_env_var' <<< "$table"; then
         emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
     elif [ -z "$have" ]; then
-        if grep -q '^http_headers' <<< "$table"; then
+        if grep -q '^http_headers' <<< "$table" || grep -qE '^\[mcp_servers\.qmd\.(env_)?http_headers\]' "$cfg"; then
             emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
         else
             emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
@@ -6135,7 +6135,7 @@ check_c149_codex_qmd_signin() {
         [ -n "$file" ] || file="$(codex_qmd_token_file_default)"
         if [ ! -f "$script" ]; then
             emit WARN "$id" "Codex cannot sign in to the qmd server: the headers script in its entry is gone ($script)" "$fix"
-        elif codex_qmd_can_sign "$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" "$file"; then
+        elif codex_qmd_can_sign "$script" "$file"; then
             emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
         else
             emit WARN "$id" "Codex cannot sign in to the qmd server: no usable token in $file (mode 600)" \

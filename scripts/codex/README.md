@@ -37,7 +37,8 @@ line endings). It is **idempotent** and **non-destructive**:
    entry to `marketplace/plugins/qmd/scripts/qmd-auth-headers.sh`, which Codex
    runs when it connects: the token is read from `~/.config/qmd/http-token` (mode
    600), and no variable has to reach Codex, however it was started. The config
-   holds the command, never the token. The installer warns when there is no usable
+   holds the command, never the token. An entry that already has this URL keeps
+   its other settings, such as time limits and tool rules. The installer warns when there is no usable
    token file, and `himmel-doctor` reports it as C149. A computer set up before
    this takes the change from one more installer run, then a restart of Codex and
    of whatever starts it (T3 Code). On Windows the entry still takes the token

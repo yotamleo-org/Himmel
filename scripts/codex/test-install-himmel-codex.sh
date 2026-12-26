@@ -283,11 +283,12 @@ S="$TMP/M6"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
 mkdir -p "$TMP/codex-home"
-printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$QMD_URL" > "$CFG"
+printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\ntool_timeout_sec = 90\nenabled_tools = ["query"]\n' "$QMD_URL" > "$CFG"
 out="$(run "$S" --plugins=himmel-ops --dry-run)"
 if grepq "$out" 'WOULD ADD   : mcp server qmd'; then pass "M6 --dry-run reports the old entry"; else fail "M6 --dry-run misses the old entry: $out"; fi
 run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp remove qmd" "M6 removes the old entry that takes a variable"
+assert_count   "$CFG" 'tool_timeout_sec = 90' "1" "M6 keeps the time limit of the entry"
+assert_count   "$CFG" 'enabled_tools = ["query"]' "1" "M6 keeps the tool rule of the entry"
 assert_count   "$CFG" "$HELPER_LINE" "1" "M6 sets the headers helper in its place"
 assert_log_lacks "$CFG" "bearer_token_env_var" "M6 drops the sign-in variable"
 
@@ -308,8 +309,8 @@ printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s\tnobearer\n' "$QMD_URL" > "$S/mcp.txt"
 mkdir -p "$TMP/codex-home"; printf '[mcp_servers.qmd]\nurl = "%s"\n' "$QMD_URL" > "$CFG"
 run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp remove qmd" "M8 removes a qmd entry that has the URL and no sign-in"
-assert_count   "$CFG" "$HELPER_LINE" "1" "M8 re-adds it with the headers helper"
+assert_log_lacks "$S/calls.log" "mcp remove" "M8 leaves in place a qmd entry that has the URL and no sign-in"
+assert_count     "$CFG" "$HELPER_LINE" "1" "M8 gives it the headers helper"
 
 S="$TMP/M9"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
@@ -327,9 +328,38 @@ S="$TMP/M8c"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 printf 'qmd\t%s\tdisabled\n' "$QMD_URL" > "$S/mcp.txt"
 mkdir -p "$TMP/codex-home"
-printf '[mcp_servers.qmd]\nurl = "%s"\nenabled = false\n%s\n' "$QMD_URL" "$HELPER_LINE" > "$CFG"
+printf '[mcp_servers.qmd]\nurl = "%s"\nenabled=false # off for now\n%s\n' "$QMD_URL" "$HELPER_LINE" > "$CFG"
 run "$S" --plugins=himmel-ops >/dev/null
-assert_log_has "$S/calls.log" "mcp add qmd --url $QMD_URL" "M8c replaces a disabled qmd entry"
+assert_log_lacks "$CFG" "enabled=false" "M8c switches a disabled qmd entry on"
+
+old_entry() { printf '[mcp_servers.qmd]\nurl = "%s"\nbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$QMD_URL"; }
+S="$TMP/M10"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+mkdir -p "$TMP/codex-home" "$TMP/M10real"
+old_entry > "$TMP/M10real/config.toml"
+ln -s "$TMP/M10real/config.toml" "$CFG"
+printf 'another writer\n' > "$CFG.himmel-new"
+ln "$TMP/M10real/config.toml" "$TMP/M10real/first"
+run "$S" --plugins=himmel-ops >/dev/null
+if [ -L "$CFG" ]; then pass "M10 a linked config.toml stays a link"; else fail "M10 the link is gone"; fi
+assert_count "$TMP/M10real/config.toml" "$HELPER_LINE" "1" "M10 the helper is in the target of the link"
+if [ ! "$TMP/M10real/config.toml" -ef "$TMP/M10real/first" ]; then pass "M10 the target is replaced by rename, never cut short in place"; else fail "M10 the target was rewritten in place"; fi
+if grep -qx 'another writer' "$CFG.himmel-new" 2>/dev/null; then pass "M10 another writer's staging file is left alone"; else fail "M10 another writer's staging file was taken"; fi
+rm -f "$CFG" "$CFG.himmel-new"
+
+S="$TMP/M11"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+printf 'qmd\t%s\n' "$QMD_URL" > "$S/mcp.txt"
+mkdir -p "$TMP/codex-home"; old_entry > "$CFG"; cp "$CFG" "$S/config.before"
+rc=0; QMD_HTTP_AUTH_FILE="/x/it's/token" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || rc=$?
+if [ "$rc" -ne 0 ] && cmp -s "$CFG" "$S/config.before"; then pass "M11 a path the helper cannot carry leaves the working entry alone"; else fail "M11 rc=$rc, the entry was changed"; fi
+
+S="$TMP/M12"; mk_state "$S"
+printf 'himmel\n' > "$S/marketplaces.txt"
+mkdir -p "$TMP/codex-home"
+printf '[mcp_servers.qmd]\nurl = "%s"\nhttp_headers_helper = %s\n' "$QMD_URL" "'QMD_HTTP_AUTH_FILE=\"$TMP/M12gone/token\" bash \"$HELPER_SH\"'" > "$CFG"
+out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$H" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
+if grepq "$out" -F "no usable token in $TMP/M12gone/token"; then pass "M12 WARNs about the token file the entry really names"; else fail "M12 no WARN about the entry's token file: $out"; fi
 S="$TMP/M9"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 mkdir -p "$TMP/win-bin"
