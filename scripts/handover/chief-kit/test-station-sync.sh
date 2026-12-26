@@ -32,6 +32,7 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$(
 cat > "$W/update" <<'EOF2'
 #!/usr/bin/env bash
 echo "update $*" >> "$SS_CALLS"
+[ -z "${SS_T_SEEN:-}" ] || cat "$SS_STATE" > "$SS_T_SEEN"
 if [ "$1 $2" = "--only ${SS_T_FAIL:-}" ]; then
     # the real --only layout: the step's own error first, the status table after it
     printf '%s\n' "==> config UI rebuild" "    error: bun build exploded" "==> update chain status" \
@@ -65,7 +66,8 @@ EOF2
 : > "$W/dry-clean"
 mkdir -p "$W/vault"
 export SS_UPDATE="$W/update" SS_UPGRADE="$W/upgrade" SS_CALLS="$W/calls" SS_STATE="$W/state" \
-       SS_PRIMARY="$W" SS_VAULT="$W/vault" SS_QMD_CLONE="$W/no-such-clone" SS_T_DRYRUN="$W/dry-clean"
+       SS_PRIMARY="$W" SS_VAULT="$W/vault" SS_QMD_CLONE="$W/no-such-clone" SS_T_DRYRUN="$W/dry-clean" \
+       SS_SYSTEMCTL="$W/no-systemctl"
 export HIMMEL_USAGE_STORE="$W/usage-store" SS_UCALLS="$W/ucalls" SS_TCALLS="$W/tcalls"
 cat > "$W/usage-compute" <<'EOF2'
 #!/usr/bin/env bash
@@ -271,11 +273,19 @@ unit="$(basename "$HERE/../../telegram/systemd/telegram-bridge.service")"
 cat > "$W/systemctl" <<'EOF2'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$SS_SC_CALLS"
-[ "$2" = "is-enabled" ] && exit "${SS_T_ENABLED:-0}"
+[ "$2" = "is-enabled" ] && { echo "${SS_T_ENABLED_SAYS:-}"; exit "${SS_T_ENABLED:-0}"; }
+[ "$2" != "show" ] || echo "${SS_T_MONO:-}"
 exit 0
 EOF2
 chmod +x "$W/systemctl"
 export SS_SYSTEMCTL="$W/systemctl" SS_SC_CALLS="$W/sc-calls"
+P="$W/primary"; REC="$W/bridge-restart.sha"
+git init -q "$P"
+pgit() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+pcommit() { mkdir -p "$P/$(dirname "$1")"; echo x >> "$P/$1"; pgit add -A; pgit commit -qm "$1"; pgit update-ref refs/remotes/origin/main HEAD; }
+pahead() { pcommit "$1"; pgit reset -q --hard HEAD~1; }
+pcommit README.md
+export SS_PRIMARY="$P"
 run_bridge() {
     : > "$SS_CALLS"; rm -f "$SS_STATE"
     export SS_T_VERSIONS="$W/ver-current"
@@ -288,13 +298,14 @@ contains "18 lanes path restarts the bridge" "$sc" "systemctl --user restart $un
 contains "18 step line" "$out" "STEP bridge_restart rc=0"
 check "18 one restart" "$(grep -c ' restart ' "$SS_SC_CALLS")" 1
 if [ -s "$W/bridge-restart.ts" ]; then echo "ok - 18 debounce stamp written"; else echo "FAIL - 18 debounce stamp written"; fails=$((fails+1)); fi
+pcommit scripts/telegram/poller.ts
 run_bridge scripts/telegram/poller.ts
 check "19 second sync inside 10 min: still one restart" "$(grep -c ' restart ' "$SS_SC_CALLS")" 1
 contains "19 skip names the debounce" "$out" "SKIP bridge_restart debounce"
 echo 1 > "$W/bridge-restart.ts"
 run_bridge scripts/lib/foo.sh
 check "20 stale stamp: restarts again" "$(grep -c ' restart ' "$SS_SC_CALLS")" 2
-rm -f "$W/bridge-restart.ts"; : > "$SS_SC_CALLS"
+rm -f "$W/bridge-restart.ts" "$REC"; : > "$SS_SC_CALLS"
 run_bridge docs/x.md scripts/handover/foo.sh
 lacks "21 outside the three dirs: no restart" "$sc" " restart "
 contains "21 skip names the reason" "$out" "SKIP bridge_restart no-bridge-path"
@@ -309,7 +320,7 @@ cat > "$W/systemctl-fail" <<'EOF2'
 exit 0
 EOF2
 chmod +x "$W/systemctl-fail"
-rm -f "$W/bridge-restart.ts"
+rm -f "$W/bridge-restart.ts" "$REC"
 SS_SYSTEMCTL="$W/systemctl-fail" run_bridge scripts/lanes/a.json
 contains "24 failed restart is reported" "$out" "STEP bridge_restart rc=1"
 contains "24 failed restart is not OK" "$out" "STATION=BEHIND:bridge_restart-failed"
@@ -318,6 +329,177 @@ rm -f "$W/bridge-restart.ts"; : > "$SS_SC_CALLS"
 SS_T_ENABLED=1 run_bridge scripts/lanes/a.json
 lacks "22 unit not enabled: no restart" "$sc" " restart "
 contains "22 skip names the reason" "$out" "SKIP bridge_restart unit-not-enabled"
+
+sync_again() {
+    : > "$SS_CALLS"; export SS_T_VERSIONS="$W/ver-current"
+    : > "$W/files"; [ "$#" -eq 0 ] || printf '%s\n' "$@" > "$W/files"
+    out="$(bash "$SCRIPT" --files "$W/files" 2>&1)"; rc=$?
+}
+restarts() { grep -c ' restart ' "$SS_SC_CALLS"; }
+phead() { pgit rev-parse HEAD; }
+remembered() { head -n 1 "$REC" 2>/dev/null; } # read-sink-ok: a file of this suite's own scratch folder
+fresh_bridge() { rm -f "$REC" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
+age_stamp() { echo $(($(date +%s) - 601)) > "$W/bridge-restart.ts"; }
+
+fresh_bridge; phead > "$REC"
+pahead scripts/telegram/a.ts
+sync_again scripts/telegram/a.ts
+check "a merge not in the checkout: no restart" "$(restarts)" 0
+contains "a and a line says why" "$out" "SKIP bridge_restart merge-not-in-checkout"
+check "a state is BEHIND with the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a checkout moved, empty file list: exactly one restart" "$(restarts)" 1
+check "a the marker is gone" "$(cat "$SS_STATE")" "ok"
+check "a the new commit is remembered" "$(remembered)" "$(phead)"
+sync_again
+check "a and no second restart" "$(restarts)" 1
+
+fresh_bridge
+pahead scripts/lanes/a.json
+sync_again scripts/lanes/a.json
+check "a2 nothing remembered yet, merge not in the checkout: no restart" "$(restarts)" 0
+check "a2 state carries the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a2 the marker alone owes the restart" "$(restarts)" 1
+check "a2 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge; phead > "$REC"
+pahead scripts/lib/unfetched.sh
+oid="$(pgit rev-parse refs/remotes/origin/main)"
+pgit update-ref refs/remotes/origin/main HEAD
+gh_merge() { printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) echo "PR-MERGE %s %s" ;; esac\necho %s\n' "$1" "$2" "$3" > "$W/gh-merge"; }
+gh_merge main "$oid" scripts/lib/unfetched.sh
+chmod +x "$W/gh-merge"
+out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 2>&1)"
+check "a3 the PR's merge commit is not in HEAD: no restart" "$(restarts)" 0
+check "a3 state carries the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+fresh_bridge
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 >/dev/null 2>&1
+sync_again
+check "a4 retry, nothing remembered, origin/main still old: no restart of the old code" "$(restarts)" 0
+check "a4 and the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only "$oid"
+sync_again
+check "a4 the merge has arrived: exactly one restart" "$(restarts)" 1
+check "a4 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge; phead > "$REC"
+pahead scripts/lib/release-only.sh
+gh_merge release/1 "$(pgit rev-parse refs/remotes/origin/main)" scripts/lib/release-only.sh
+pgit update-ref refs/remotes/origin/main HEAD
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 10 >/dev/null 2>&1
+check "a6 a merge into another branch owes nothing here" "$(cat "$SS_STATE")" "ok"
+pcommit scripts/lib/after-release.sh
+sync_again scripts/lib/after-release.sh
+check "a6 and holds no later restart" "$(restarts)" 1
+check "a6 and leaves no marker" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+gh_merge main "" scripts/lib/unnamed.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
+sync_again
+check "a7 GitHub names no merge commit yet: no restart of the old code" "$(restarts)" 0
+check "a7 and the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pcommit scripts/lib/unnamed.sh
+sync_again
+check "a7 the merge has arrived: one restart" "$(restarts)" 1
+check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pcommit docs/before.md
+pahead scripts/lib/awaited.sh; oid="$(pgit rev-parse refs/remotes/origin/main)"
+pgit reset -q --hard HEAD~1; pgit update-ref refs/remotes/origin/main HEAD
+gh_merge main "$oid" scripts/lib/awaited.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 12 >/dev/null 2>&1
+pgit merge -q --ff-only "$oid~1"; pgit update-ref refs/remotes/origin/main HEAD
+sync_again
+check "a9 the checkout moves by another merge only: the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only "$oid"; pgit update-ref refs/remotes/origin/main HEAD
+sync_again
+check "a9 the awaited merge is here: one restart and no marker" "$(restarts) $(cat "$SS_STATE")" "1 ok"
+
+fresh_bridge
+pahead scripts/lib/killed.sh
+sync_again scripts/lib/killed.sh
+echo BEHIND:pending > "$SS_STATE"
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a8 a killed sync lost the marker: the arrived merge still restarts" "$(restarts)" 1
+pgit update-ref refs/remotes/origin/main HEAD
+
+fresh_bridge; echo BEHIND:bridge_restart-waiting > "$SS_STATE"
+SS_T_ENABLED=1 SS_T_ENABLED_SAYS="" sync_again
+check "a5 systemctl gives no answer: the owed restart stays owed" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+SS_T_ENABLED=1 SS_T_ENABLED_SAYS=disabled sync_again
+check "a5 control: a disabled unit owes nothing" "$(cat "$SS_STATE")" "ok"
+check "a5 and neither restarts" "$(restarts)" 0
+
+fresh_bridge; phead > "$REC"
+pcommit scripts/lanes/one.json
+sync_again scripts/lanes/one.json
+check "b first of two merges: one restart at once" "$(restarts)" 1
+pcommit scripts/lanes/two.json
+sync_again scripts/lanes/two.json
+check "b second inside ten minutes: held" "$(restarts)" 1
+check "b the held restart is in the state" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+age_stamp
+SS_T_SEEN="$W/seen" sync_again
+check "b while a sync runs the state is exactly BEHIND:pending, as chief-wait.sh and worker-event.sh read it" "$(cat "$W/seen")" "BEHIND:pending"
+check "b after the window, without a third merge: restarts" "$(restarts)" 2
+check "b the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge; phead > "$REC"; before="$(phead)"
+pcommit scripts/lib/c.sh
+SS_SYSTEMCTL="$W/systemctl-fail" sync_again scripts/lib/c.sh
+check "c failed restart: nothing remembered" "$(remembered)" "$before"
+check "c the state says so" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-failed"
+sync_again
+check "c the next run tries again" "$(restarts)" 1
+check "c and clears the state" "$(cat "$SS_STATE")" "ok"
+fresh_bridge
+SS_SYSTEMCTL="$W/systemctl-fail" sync_again scripts/lib/c.sh
+check "c2 failed with nothing remembered: still nothing" "$([ -e "$REC" ] && echo yes || echo no)" no
+sync_again
+check "c2 the next run tries again without a file list" "$(restarts)" 1
+
+fresh_bridge; phead > "$REC"
+pcommit docs/d.md
+sync_again docs/d.md
+check "d a merge outside the three paths: no restart" "$(restarts)" 0
+contains "d skip names the reason" "$out" "SKIP bridge_restart no-bridge-change"
+check "d no marker" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge; phead > "$REC"
+pcommit scripts/lib/e.sh
+echo 08 > "$W/bridge-restart.ts"
+sync_again
+check "e a stamp of 08: restarts" "$(restarts)" 1
+lacks "e and no arithmetic error" "$out" "value too great"
+
+fresh_bridge; phead > "$REC"
+pcommit scripts/lib/f.sh
+printf 'BEHIND:jira_cli,bridge_restart-waiting\n' > "$SS_STATE"; rm -f "$W/station-heal.ts"
+export SS_T_VERSIONS="$W/ver-current"; : > "$SS_CALLS"
+out="$(bash "$SCRIPT" --heal --bucket "$W/bucket-f" --chief c 2>&1)"
+check "f a heal restarts nothing" "$(restarts)" 0
+check "f a heal keeps the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+printf 'BEHIND:jira_cli,bridge_restart-failed\n' > "$SS_STATE"; rm -f "$W/station-heal.ts"
+out="$(bash "$SCRIPT" --heal --bucket "$W/bucket-f" --chief c 2>&1)"
+check "f and keeps a failed marker as found" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-failed"
+
+fresh_bridge; mkdir -p "$W/not-a-repo"
+SS_PRIMARY="$W/not-a-repo" sync_again docs/x.md
+check "g git cannot answer: never OK" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+check "g and no restart" "$(restarts)" 0
+
+fresh_bridge
+SS_T_MONO=4242 sync_again scripts/lib/h.sh
+check "h the start's monotonic stamp is remembered" "$(sed -n 2p "$REC")" 4242
+
+fresh_bridge
+export SS_SYSTEMCTL="$W/no-systemctl" SS_PRIMARY="$W"
 
 mkbypass() {
     cat > "$W/$1" <<EOF2
@@ -418,7 +600,7 @@ exit 0
 EOF2
 chmod +x "$W/update-direct"
 export SYS_CALLS="$W/sys.calls"; : > "$SYS_CALLS"
-PATH="$W/sysbin:$PATH" SS_SYSTEMCTL="$W/sysbin/systemctl" run "$W/ver-current" scripts/station-ops/bypass-launchd.sh
+PATH="$W/sysbin:$PATH" SS_PRIMARY="$P" SS_SYSTEMCTL="$W/sysbin/systemctl" run "$W/ver-current" scripts/station-ops/bypass-launchd.sh
 contains "R3 the stubbed run completed" "$out" "STATION=OK"
 lacks "R3 the sync names neither unit" "$(cat "$W/sys.calls")" "bypass-launchd"
 PATH="$W/sysbin:$PATH" bash "$W/update-direct" --only bypass_daemon
@@ -501,11 +683,11 @@ check "35 main spent: the PR sync exits 0" "$rc" 0
 contains "35 main spent: the PR files read returns the paths, so the marketplace step runs" "$calls" "update --only marketplace"
 contains "35 main spent: the station is ok" "$out" "STATION=OK"
 lacks "35 main spent: no gh-pr-view failure" "$out" "STATION=failed:gh-pr-view"
-check "35 main spent: the PR read logs tok=read" "$(logn '^tok=read argv=pr view 7 --json files ')" 1
+check "35 main spent: the PR read logs tok=read" "$(logn '^tok=read argv=pr view 7 --json [A-Za-z,]*files')" 1
 check "35 main spent: no read logs tok=main" "$(logn '^tok=main ')" 0
 tt_pr "$W/emptyroot"
 contains "36 control, no read token: the marketplace step runs" "$calls" "update --only marketplace"
-check "36 control: the PR read logs tok=main" "$(logn '^tok=main argv=pr view 7 --json files ')" 1
+check "36 control: the PR read logs tok=main" "$(logn '^tok=main argv=pr view 7 --json [A-Za-z,]*files')" 1
 check "36 control: no call logs tok=read" "$(logn '^tok=read ')" 0
 
 HV="$W/heal-versions"

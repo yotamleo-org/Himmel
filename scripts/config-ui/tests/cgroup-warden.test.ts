@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { homeGrants, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
+import { homeGrants, keptFleet, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
 
 const G = 1024 ** 3;
 const M = 1024 ** 2;
@@ -31,20 +31,19 @@ function box(opts: BoxOpts = {}) {
   const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
   const homes = opts.homes ?? { aa: Object.keys(SCOPES) };
   const where: Record<string, string> = {};
-  const add = (h: string, u: string) => {
-    const d = join(agents, `app-t3code-agents-${h}.slice`, u);
-    mkdirSync(d, { recursive: true });
-    const [cur, swap] = opts.usage?.[u] ?? [G, 0];
-    for (const [f, v] of [["memory.current", cur], ["memory.swap.current", swap], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(d, f), `${v}\n`);
-    writeFileSync(join(d, "cgroup.procs"), `${SCOPES[u].join("\n")}\n`);
-    where[u] = d;
-  };
   for (const [h, units] of Object.entries(homes)) {
     const slice = join(agents, `app-t3code-agents-${h}.slice`);
     mkdirSync(slice, { recursive: true });
     writeFileSync(join(slice, "memory.low"), "0\n");
     where[`app-t3code-agents-${h}.slice`] = slice;
-    for (const u of units) add(h, u);
+    for (const u of units) {
+      const d = join(slice, u);
+      mkdirSync(d, { recursive: true });
+      const [cur, swap] = opts.usage?.[u] ?? [G, 0];
+      for (const [f, v] of [["memory.current", cur], ["memory.swap.current", swap], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(d, f), `${v}\n`);
+      writeFileSync(join(d, "cgroup.procs"), `${SCOPES[u].join("\n")}\n`);
+      where[u] = d;
+    }
   }
   if (opts.batch) {
     where["himmel-batch.slice"] = join(root, "himmel.slice", "himmel-batch.slice");
@@ -80,7 +79,7 @@ function box(opts: BoxOpts = {}) {
   };
   const read = (f: string) => readFileSync(join(dir, ".himmel", f), "utf8");
   const rows = (f: string) => read(f).trim().split("\n").map((l) => JSON.parse(l));
-  return { dir, calls, adj, o, read, rows, add, where, at: (u: string) => where[u] };
+  return { dir, calls, adj, o, read, rows, at: (u: string) => where[u] };
 }
 
 const propsOf = (b: ReturnType<typeof box>, unit: string) => {
@@ -232,6 +231,74 @@ describe("cgroup warden", () => {
       expect(b.calls).toEqual([]);
     });
   }
+
+  const asking = (b: ReturnType<typeof box>, answer: () => unknown = () => FLEET) => {
+    const t = { now: 0, asked: 0 };
+    const fleet = keptFleet(async () => { t.asked++; return answer(); }, join(b.dir, "cg"), () => t.now);
+    const at = async (now: number) => {
+      t.now = now;
+      await tick({ ...b.o, fleet });
+      return t.asked;
+    };
+    return { at };
+  };
+  const scopes = (...units: string[]) => ({ homes: { aa: units } });
+
+  test("the fleet answer is kept for a minute at most while every scope is known", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
+    expect([await at(0), await at(5_000), await at(55_000), await at(60_000), await at(65_000)]).toEqual([1, 1, 1, 2, 2]);
+  });
+
+  for (const [name, answer] of [["a failed answer", null], ["an empty answer", { t3Tree: { nodes: [] }, t3Threads: [] }]] as const) {
+    test(`${name} is never kept`, async () => {
+      const { at } = asking(box(scopes("t3code-claude-b1.scope")), () => answer);
+      expect([await at(0), await at(5_000), await at(10_000)]).toEqual([1, 2, 3]);
+    });
+  }
+
+  test("a new heavy process in a new scope is asked about, classed and capped on the first pass that sees it", async () => {
+    const b = box(scopes("t3code-claude-c1.scope"));
+    let answer: unknown = { ...FLEET, t3Threads: FLEET.t3Threads.filter((t: { pids: number[] }) => !t.pids.includes(1301)) };
+    const { at } = asking(b, () => answer);
+    await at(0);
+    const dir = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice", "t3code-claude-b1.scope");
+    mkdirSync(dir);
+    for (const [f, v] of [["memory.current", G], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(dir, f), `${v}\n`);
+    writeFileSync(join(dir, "cgroup.procs"), "1301\n1302\n");
+    b.o.systemctl = (args) => { b.calls.push(args); return true; };
+    b.calls.length = 0;
+    answer = FLEET;
+    expect(await at(5_000)).toBe(2);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual(WORKER);
+  });
+
+  test("a scope the answer does not know is asked about every pass while it is new, then once a minute", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-none.scope")));
+    expect([await at(0), await at(5_000), await at(30_000), await at(35_000), await at(40_000), await at(95_000)]).toEqual([1, 2, 3, 3, 3, 4]);
+  });
+
+  test("a process the kept answer knows as shared, moved into a worker's scope, lifts the cap without a new ask", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const { at } = asking(b);
+    await at(0);
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1801\n");
+    b.calls.length = 0;
+    expect(await at(5_000)).toBe(1);
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryMax).toBe("infinity");
+  });
+
+  test("a new process in a scope that can hold several threads is asked about at once, in any other known scope it is not", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const t3Threads = [{ threadId: "fx-builder", pids: [1301, 1302] }, { threadId: "fx-shared-a", pids: [1801, 1802] }];
+    const { at } = asking(b, () => ({ t3Tree: FLEET.t3Tree, t3Threads }));
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    await at(0);
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1303\n");
+    expect(await at(5_000)).toBe(1);
+    writeFileSync(join(agents, "t3code-codex-sh.scope", "cgroup.procs"), "1801\n1802\n1803\n");
+    expect(await at(10_000)).toBe(2);
+  });
 
   test("an absent registry is an empty one", async () => {
     const b = box({ chiefs: null });
@@ -468,216 +535,5 @@ describe("cgroup warden", () => {
     const dir = mkdtempSync(join(tmpdir(), "warden-"));
     expect(await main({ env: { HOME: dir }, once: true })).toBe(0);
     expect(existsSync(join(dir, ".himmel"))).toBe(false);
-  });
-});
-
-describe("cgroup warden asks for the Fleet view only when it needs it", () => {
-  const CHIEF = "t3code-claude-c1.scope", WORKER_UNIT = "t3code-claude-b1.scope", JUDGE = "t3code-claude-j1.scope", HOME_SLICE = "app-t3code-agents-aa.slice";
-  const withRole = (threadId: string, role: string) => ({ ...FLEET, t3Tree: { ...FLEET.t3Tree, nodes: FLEET.t3Tree.nodes.map((n: { threadId: string }) => (n.threadId === threadId ? { ...n, role } : n)) } });
-  const withoutThread = (threadId: string) => ({ ...FLEET, t3Threads: FLEET.t3Threads.filter((t: { threadId: string }) => t.threadId !== threadId) });
-
-  function run(units = [CHIEF, WORKER_UNIT, JUDGE]) {
-    const b = box({ batch: true, homes: { aa: units } });
-    const r = {
-      b, view: FLEET as unknown, asked: 0, clock: Date.parse("2026-12-24T06:00:00Z"),
-      async pass(after = 5_000) {
-        r.clock += after;
-        r.asked = 0;
-        b.calls.length = 0;
-        for (const pid of Object.keys(b.adj)) delete b.adj[Number(pid)];
-        await tick(b.o);
-        return r.asked;
-      },
-      async passes(n: number) {
-        const asked: number[] = [];
-        for (let i = 0; i < n; i++) asked.push(await r.pass());
-        return asked;
-      },
-      reset: (unit: string, file: string, value: string) => writeFileSync(join(b.at(unit), file), `${value}\n`),
-      classes: () => JSON.parse(b.read("state/cgroup-warden/classes.json")),
-    };
-    b.o.now = () => r.clock;
-    b.o.fleet = async () => { r.asked++; return r.view; };
-    return r;
-  }
-  const times = (n: number, v: number) => Array<number>(n).fill(v);
-
-  test("a settled station is asked about once in 60 seconds, and again at 60 seconds", async () => {
-    const r = run();
-    expect(await r.passes(13)).toEqual([1, ...times(11, 0), 1]);
-    expect(r.b.calls).toEqual([]);
-  });
-
-  test("a system clock that was set back does not stretch the life of a kept answer", async () => {
-    const r = run();
-    delete r.b.o.now;
-    const realNow = Date.now, realElapsed = performance.now;
-    let wall = realNow(), elapsed = 1_000;
-    try {
-      Date.now = () => wall;
-      performance.now = () => elapsed;
-      const asked = [await r.pass()];
-      wall -= 30_000;
-      for (let i = 0; i < 12; i++) {
-        wall += 5_000;
-        elapsed += 5_000;
-        asked.push(await r.pass());
-      }
-      expect(asked).toEqual([1, ...times(11, 0), 1]);
-    } finally {
-      Date.now = realNow;
-      performance.now = realElapsed;
-    }
-  });
-
-  test("an answer that seems to come from later than now is not used again", async () => {
-    const r = run();
-    expect(await r.passes(2)).toEqual([1, 0]);
-    expect(await r.pass(-3_600_000)).toBe(1);
-  });
-
-  test("a worker that is registered as a chief loses its limit in the next pass", async () => {
-    const r = run();
-    expect(await r.passes(2)).toEqual([1, 0]);
-    writeFileSync(join(r.b.dir, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "fx-builder" } } }));
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100", MemoryLow: `${3 * G}` });
-  });
-
-  test("a new worker group is asked about and limited in the pass that first sees it", async () => {
-    const r = run([CHIEF, JUDGE]);
-    expect(await r.passes(3)).toEqual([1, 0, 0]);
-    r.b.add("aa", WORKER_UNIT);
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual(WORKER);
-    expect(await r.pass()).toBe(0);
-  });
-
-  test("a group that went is asked about in the pass that misses it", async () => {
-    const r = run();
-    expect(await r.passes(3)).toEqual([1, 0, 0]);
-    rmSync(r.b.at(JUDGE), { recursive: true });
-    expect(await r.passes(2)).toEqual([1, 0]);
-    expect(Object.keys(r.classes()).sort()).toEqual([WORKER_UNIT, CHIEF]);
-  });
-
-  test("a new group the view does not know yet is limited in the pass where the view first knows it", async () => {
-    const r = run([CHIEF, JUDGE]);
-    r.view = withoutThread("fx-builder");
-    expect(await r.passes(2)).toEqual([1, 0]);
-    r.b.add("aa", WORKER_UNIT);
-    expect(await r.passes(2)).toEqual([1, 1]);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual({});
-    r.view = FLEET;
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual(WORKER);
-    expect(await r.pass()).toBe(0);
-  });
-
-  test("a worker that starts again under the same group name is asked about and limited in the pass that first sees it", async () => {
-    const r = run();
-    expect((await r.passes(14)).slice(-2)).toEqual([1, 0]);
-    r.reset(WORKER_UNIT, "memory.max", "max");
-    r.reset(WORKER_UNIT, "cgroup.procs", "9001");
-    r.view = { ...FLEET, t3Threads: FLEET.t3Threads.map((t: { threadId: string }) => (t.threadId === "fx-builder" ? { ...t, pids: [9001] } : t)) };
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual(WORKER);
-  });
-
-  test("a group that was empty for one pass counts as new once it has processes again", async () => {
-    const r = run();
-    expect((await r.passes(14)).slice(-2)).toEqual([1, 0]);
-    writeFileSync(join(r.b.at(WORKER_UNIT), "cgroup.procs"), "");
-    expect(await r.pass()).toBe(0);
-    writeFileSync(join(r.b.at(WORKER_UNIT), "cgroup.procs"), "9001\n");
-    expect(await r.pass()).toBe(1);
-  });
-
-  test("a new group that stays unknown stops causing calls after 60 seconds", async () => {
-    const r = run([CHIEF, JUDGE]);
-    expect(await r.passes(2)).toEqual([1, 0]);
-    r.b.add("aa", "t3code-claude-none.scope");
-    expect(await r.passes(24)).toEqual([...times(12, 1), ...times(11, 0), 1]);
-  });
-
-  test("a limit due for a worker that is a chief by now protects it instead", async () => {
-    const r = run();
-    expect(await r.passes(2)).toEqual([1, 0]);
-    r.view = withRole("fx-builder", "chief");
-    r.reset(WORKER_UNIT, "memory.max", "max");
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual({ MemoryLow: `${3 * G}` });
-    expect(r.b.adj).toEqual({});
-    expect(await r.pass()).toBe(0);
-  });
-
-  test("a change due elsewhere lifts the limit of a worker that is a chief by now", async () => {
-    const r = run();
-    expect(await r.passes(2)).toEqual([1, 0]);
-    r.view = withRole("fx-builder", "chief");
-    r.reset("himmel-batch.slice", "memory.max", "max");
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, WORKER_UNIT)).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100", MemoryLow: `${3 * G}` });
-    expect(r.b.adj).toEqual({ 1301: "300", 1302: "300" });
-  });
-
-  test("protection due for a chief that is a worker by now limits it instead", async () => {
-    const r = run();
-    expect(await r.passes(2)).toEqual([1, 0]);
-    r.view = withRole("fx-chief", "builder");
-    r.reset(CHIEF, "memory.low", "0");
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(r.b, CHIEF)).toEqual(WORKER);
-    expect(propsOf(r.b, HOME_SLICE)).toEqual({ MemoryLow: "0" });
-    expect(r.b.adj).toEqual({ 1101: "700", 1102: "700" });
-  });
-
-  test("when the call right before an action fails, only the kill and Chrome are handled, and the next pass acts", async () => {
-    const r = run();
-    const { b } = r;
-    const chrome = "app-com.google.Chrome-1234.scope";
-    const ooms: { unit: string; ts: number }[] = [];
-    let journalReads = 0;
-    b.o.journal = () => { journalReads++; return ooms; };
-    const kills = () => b.rows("cgroup-events.jsonl").filter((e) => e.cause === "cgroup-oom");
-    expect(await r.passes(2)).toEqual([1, 0]);
-
-    b.where[chrome] = join(b.o.cgroupRoot!, "app.slice", chrome);
-    mkdirSync(b.at(chrome));
-    r.reset(chrome, "memory.low", "0");
-    writeFileSync(join(b.dir, ".himmel", "state", "cgroup-warden.desktop-on"), "");
-    const classes = join(b.dir, ".himmel", "state", "cgroup-warden", "classes.json");
-    writeFileSync(classes, '{ "old": "chief" }');
-    ooms.push({ unit: WORKER_UNIT, ts: r.clock });
-    r.reset(WORKER_UNIT, "memory.max", "max");
-    r.view = null;
-    journalReads = 0;
-    expect(await r.pass()).toBe(1);
-    expect(b.calls).toEqual([["--user", "set-property", "--runtime", chrome, `MemoryLow=${4 * G}`]]);
-    expect(b.adj).toEqual({});
-    expect(readFileSync(classes, "utf8")).toBe('{ "old": "chief" }');
-    expect(journalReads).toBe(1);
-    expect(kills()).toHaveLength(1);
-    expect(kills()[0]).toMatchObject({ unit: WORKER_UNIT, class: "worker", threadId: "fx-builder" });
-
-    r.reset(WORKER_UNIT, "memory.max", `${16 * G}`);
-    expect(await r.pass()).toBe(1);
-    r.view = FLEET;
-    r.reset(WORKER_UNIT, "memory.max", "max");
-    expect(await r.pass()).toBe(1);
-    expect(propsOf(b, WORKER_UNIT)).toEqual(WORKER);
-    expect(r.classes()[WORKER_UNIT]).toBe("worker");
-    expect(kills()).toHaveLength(1);
-  });
-
-  test("a role change where nothing is due is seen after 60 seconds at the latest", async () => {
-    const r = run();
-    expect(await r.pass()).toBe(1);
-    r.view = withRole("fx-builder", "maintainer");
-    expect(await r.passes(11)).toEqual(times(11, 0));
-    expect(r.classes()[WORKER_UNIT]).toBe("worker");
-    expect(await r.pass()).toBe(1);
-    expect(r.classes()[WORKER_UNIT]).toBe("unknown");
-    expect(r.b.calls).toEqual([]);
   });
 });

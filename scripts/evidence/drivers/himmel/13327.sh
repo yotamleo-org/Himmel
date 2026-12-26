@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a transcript of more than five megabytes is read in pieces of at most four, of which the view keeps less than a tenth; the memory watchdog asks for that view once in twelve settled passes five seconds apart, and sets a limit that comes due only after a fresh answer, by the role in that answer
+# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a transcript of more than five megabytes is read in pieces of at most four, of which the view keeps less than a tenth
 # verify: fix
 # mutate: scripts/config-ui/agui/fleet.ts::if (e.type === "TOOL_CALL_RESULT") kept
-# not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, macOS (https://bun.sh), and real systemd scopes under the watchdog
+# not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, and macOS (https://bun.sh)
 # tools: bun
 set -u
 umask 077
@@ -114,70 +114,9 @@ if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.
 process.exit(0);
 TS
 
-cat > "$w/warden.ts" <<'TS'
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-
-const { tick } = await import(pathToFileURL(resolve("scripts/station-ops/cgroup-warden.ts")).href);
-const base = join(process.argv[2], "warden"), cg = join(base, "cg");
-const slice = join(cg, "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
-const dirs: Record<string, string> = { "app-t3code-agents-aa.slice": slice };
-const put = (unit: string, file: string, value: string | number) => writeFileSync(join(dirs[unit], file), `${value}\n`);
-const threads = [["chief", 101], ["builder", 102]] as const;
-for (const [name, pid] of threads) {
-  const unit = `t3code-claude-${name}.scope`;
-  dirs[unit] = join(slice, unit);
-  mkdirSync(dirs[unit], { recursive: true });
-  for (const [f, v] of [["memory.current", 1e9], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0], ["cgroup.procs", pid]] as const) put(unit, f, v);
-}
-const files: Record<string, (v: string) => [string, string]> = {
-  MemoryLow: (v) => ["memory.low", v], MemoryHigh: (v) => ["memory.high", v === "infinity" ? "max" : v], MemoryMax: (v) => ["memory.max", v === "infinity" ? "max" : v],
-  CPUWeight: (v) => ["cpu.weight", v], IOWeight: (v) => ["io.weight", `default ${v}`], CPUQuota: (v) => ["cpu.max", `${Number(v.slice(0, -1)) * 1000} 100000`],
-};
-let clock = Date.parse("2026-12-24T06:00:00Z"), asked = 0, role = "builder";
-const log: string[] = [];
-const o = {
-  env: { HOME: base }, cgroupRoot: cg, host: { cpus: 32, mem: 46 * 1024 ** 3 }, now: () => clock, setOomAdj: () => {}, journal: () => [],
-  fleet: async () => {
-    asked++;
-    log.push("ask");
-    return { t3Tree: { nodes: threads.map(([name]) => ({ threadId: name, parent: null, role: name === "builder" ? role : name })) }, t3Threads: threads.map(([name, pid]) => ({ threadId: name, pids: [pid] })) };
-  },
-  systemctl: (args: string[]) => {
-    const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
-    for (const p of props) { const [k, v] = p.split("="); if (files[k]) put(unit, ...files[k](v)); }
-    log.push(`${unit.replace(/^t3code-claude-|\.(scope|slice)$/g, "")}: ${props.map((p) => p.split("=")[0]).join(" ")}`);
-    return true;
-  },
-};
-const pass = async () => { log.length = 0; await tick(o); clock += 5_000; return log.join(" "); };
-
-const problems: string[] = [];
-await pass();
-for (let i = 1; i < 12; i++) await pass();
-console.log(`calls for the view in twelve settled passes: ${asked}`);
-if (asked !== 1) problems.push(`twelve settled passes asked ${asked} times`);
-await pass();
-const limit = "builder: MemoryHigh MemoryMax MemorySwapMax CPUWeight";
-put("t3code-claude-builder.scope", "memory.max", "max");
-const again = await pass();
-console.log(`a lost limit of a worker: ${again}`);
-if (again !== `ask ${limit}`) problems.push("a lost limit was not set again right after a fresh answer");
-put("t3code-claude-builder.scope", "memory.max", "max");
-role = "chief";
-const promoted = await pass();
-console.log(`the same, but the worker is a chief by now: ${promoted}`);
-if (!promoted.startsWith("ask ") || !promoted.includes("builder: MemoryLow") || promoted.includes("MemoryMax")) problems.push("the watchdog acted on the old role");
-if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
-process.exit(0);
-TS
-
-for part in check warden; do
-    out="$(HOME="$w" bun "$w/$part.ts" "$w" 2>&1)"
-    rc=$?
-    printf '%s\n' "$out"
-    [ "$rc" -eq 0 ] || fail "$(printf '%s\n' "$out" | grep '^PROBLEMS:' | head -1 | cut -c1-200 || true) (exit $rc)"
-done
+out="$(HOME="$w" bun "$w/check.ts" "$w" 2>&1)"
+rc=$?
+printf '%s\n' "$out"
+[ "$rc" -eq 0 ] || fail "$(printf '%s\n' "$out" | grep '^PROBLEMS:' | head -1 | cut -c1-200 || true) (exit $rc)"
 echo "EVIDENCE-CLAIM holds"
 exit 0

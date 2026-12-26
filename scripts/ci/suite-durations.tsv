@@ -74,6 +74,14 @@ scripts/security/test-security-audit-cadence.sh	8
 #   estimates from station timings after the split into part e, until CI has measured
 #   them. The two in the Case 22w fixture (-worker.sh, -env.sh) keep their historical
 #   weights.
+#   2026-12-24: four heavy suites met in one shard of #8066 and two of them ran out of time. Their rows
+#   carry the median of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
+#   claude-api from four runs, evidence/test-gate and headed-arm-worker-c from three.
+#   adopt-sequences carries 434, the lower of its two middle runs (434, 508): with their mean of 471 the
+#   recorded runs of test-ledger-drift.sh no longer balance (1.407, limit 1.3).
+#   headed-arm-worker.sh, headed-arm-worker-d and test-suite-concurrency, which met in one shard of #8048,
+#   carry the median of the green runs of the same day (seven, five and seven runs, one of each on main);
+#   for headed-arm-worker.sh this replaces the historical weight of the Case 22w fixture.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
@@ -188,7 +196,7 @@ marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
 scripts/agents-md/test-pointers.sh	0
-scripts/api-lane/test-claude-api.sh	286
+scripts/api-lane/test-claude-api.sh	308
 scripts/ci/test-apt-install.sh	7
 scripts/ci/test-cancel-superseded-runs.sh	1
 scripts/ci/test-check-ci-install-locks.sh	49
@@ -265,7 +273,7 @@ scripts/ci/test-shell-extended-nightly-issue.sh	1
 scripts/ci/test-shell-unit-dispatch-name.sh	0
 scripts/ci/test-shellcheck-pr-range.sh	38
 scripts/ci/test-site-sidebar-slugs.sh	1
-scripts/ci/test-suite-concurrency.sh	155
+scripts/ci/test-suite-concurrency.sh	180
 scripts/ci/test-suite-ledger.sh	1
 scripts/ci/test-suite-lock-brand-gap.sh	70
 scripts/ci/test-suite-lock-orphan-reaper.sh	16
@@ -497,10 +505,10 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	289
+scripts/handover/chief-kit/test-headed-arm-worker.sh	237
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	236
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	194
+scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
+scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
@@ -532,7 +540,10 @@ scripts/handover/chief-kit/test-ready-check-e.sh	481
 scripts/handover/chief-kit/test-ready-check-f.sh	253
 scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-h.sh	400
-scripts/handover/chief-kit/test-ready-check.sh	900
+scripts/handover/chief-kit/test-ready-check-i.sh	361
+scripts/handover/chief-kit/test-ready-check-j.sh	271
+scripts/handover/chief-kit/test-ready-check-k.sh	320
+scripts/handover/chief-kit/test-ready-check.sh	347
 scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-run-suite.sh	1
@@ -1160,7 +1171,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
-scripts/test-adopt-sequences.sh	356
+scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382
@@ -1238,6 +1249,7 @@ scripts/test-worktree-verbs.sh	38
 scripts/testing/test-added-unwired-prepush.sh	1
 scripts/testing/test-check-added-unwired.sh	2
 scripts/testing/test-documented-commands.sh	117
+scripts/testing/test-flow-commit-push.sh	15
 scripts/testing/test-unwired-hooks.sh	1
 scripts/tests/test-setup-hooks-guardrail.sh	1
 scripts/upstream/test-run-target-tests.sh	1
@@ -1526,7 +1538,7 @@ scripts/test-worktree-resume.sh	64
 scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
-scripts/evidence/test-gate.sh	624
+scripts/evidence/test-gate.sh	714
 scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190

@@ -544,6 +544,21 @@ refused "(h) isCrossRepository=true refuses with fork-pr" 1 fork-pr
 printf '{"state":"OPEN","baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
 tgh
 refused "(h) a PR answer without isCrossRepository fails closed with fork-pr" 1 fork-pr
+prjson() { printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$1" "$2" > "$GH/pr.json"; }
+rented='j.recorded_on="google"'
+reset; mkgh r1; mt_ok r1; stamp "$rented"
+prjson "$HEAD40" "$HEAD40"
+tgh
+refused "14011 GitHub names another base: stale-base" 1 stale-base
+[ "$(opcount release_create)" -eq 0 ] && [ "$(opcount release_upload)" -eq 0 ] && [ "$(opcount comment_post)" -eq 0 ] && pass "14011 stale-base: nothing uploaded" || bad "14011 stale-base wrote"
+reset; mkgh r2; mt_ok r2; stamp "$rented"
+prjson "$BASE40" "$BASE40"
+tgh
+refused "14011 GitHub names another head: stale-head, as before" 1 stale-head
+reset; mkgh r3; mt_ok r3; stamp "$rented"
+tgh
+[ "$RC" -eq 0 ] && [ "$(opcount release_upload)" -eq 1 ] && pass "14011 a rented recording with GitHub's base unchanged is published" || bad "14011 rented publish (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+
 reset; mkgh h2; mt_ok h2
 mkdir "$B/published.json"
 tgh

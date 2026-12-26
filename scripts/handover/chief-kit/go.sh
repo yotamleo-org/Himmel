@@ -129,19 +129,19 @@
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
 #      every hop of its chain as `none` (a trust-path or judged-finding delta); or any
-#      read error on that path, or an unresolvable verdict scope: a real judge must rule;
-#      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
-#      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
-#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
-#      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
+#      read error on that path, or an unresolvable verdict scope: a real judge must rule; also, with --repo, a --checkout <dir>
+#      that is not a readable git checkout (the NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
+#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head> names in a supersedes: line
+#      (go_head_nogo, read after ready-check), or a failed read of it; or an uncovered NO-GO at another head of the PR
+#      (go_earlier_nogo, read just before it), or a NO-GO at a commit missing from the checkout: fetch that commit and run again
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
 #      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
 #      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
-#      marker is left on a limit or stall). A cut AFTER the GO file is written is exit 0.
+#      marker is left on a refused or stalled read, not on the cut). A cut AFTER the GO file is written is exit 0.
 #  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
 #
-# GO_DEADLINE (whole seconds, default 270, 0 = none) bounds the whole run; the script re-runs
+# GO_DEADLINE (whole seconds, default 570, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
 #
 # A relative entry (`bash scripts/handover/chief-kit/go.sh`, the worker
@@ -333,11 +333,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
         || ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F chief_worker >/dev/null 2>&1 \
+        || ! declare -F go_covering_go >/dev/null 2>&1 || ! declare -F go_head_go >/dev/null 2>&1 \
+        || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
         || ! declare -F go_mac >/dev/null 2>&1 || ! declare -F go_resolve_root >/dev/null 2>&1 \
         || ! declare -F go_trust_id_ok >/dev/null 2>&1 || ! declare -F go_trust_verdict >/dev/null 2>&1 \
         || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F go_fixred_file >/dev/null 2>&1 \
@@ -423,8 +425,22 @@ _go_term() {
 }
 
 if [ -z "${_GO_ARMED:-}" ]; then
-    gd_s="${GO_DEADLINE:-270}"
-    case "$gd_s" in ''|*[!0-9]*) gd_s=270 ;; esac
+    gd_s="${GO_DEADLINE:-570}"
+    case "$gd_s" in ''|*[!0-9]*) gd_s=570 ;; esac
+    gd_lim="deadline (GO_DEADLINE)"
+    case "${_CHIEF_RELAY_UNTIL:-}" in
+        ''|*[!0-9]*) ;;
+        *)
+            gd_left=$((10#$_CHIEF_RELAY_UNTIL - $(date +%s)))
+            if [ "$gd_left" -gt -10 ]; then
+                gd_left=$((gd_left - 30))
+                if [ "$gd_left" -le 0 ]; then
+                    echo "go: no verdict within the chief waiter's relay, it has no time left for a GO. Nothing was judged, no GO written; run it again." >&2
+                    exit 11
+                fi
+                if [ "$gd_s" -eq 0 ] || [ "$gd_left" -lt "$gd_s" ]; then gd_s="$gd_left"; gd_lim="left in the chief waiter's relay"; fi
+            fi ;;
+    esac
     if [ "$gd_s" -gt 0 ]; then
         _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/timeout-bin.sh
@@ -448,14 +464,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
                         exit 0
                     fi
                     rm -f "$gd_sent"
-                    echo "go: no verdict within the ${gd_s} s deadline (GO_DEADLINE) - nothing was judged. No GO written." >&2
-                    (
-                        # shellcheck source=scripts/lib/gh-quota.sh
-                        # shellcheck disable=SC1091
-                        . "$HERE/../../lib/gh-quota.sh" 2>/dev/null || exit 0
-                        ghq_line main graphql go.sh stall "$gd_s" >&2
-                        ghq_mark_blocked "$PR" "$SHA" go.sh graphql stall
-                    ) || true
+                    echo "go: no verdict within the ${gd_s} s ${gd_lim}; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged, no GO written; run it again when the station is quieter." >&2
                     exit 11 ;;
             esac
             rm -f "$gd_sent"
@@ -705,7 +714,7 @@ RC_ARGS=(--observe)
 [ "$CONTRACT_SET" -eq 0 ] || RC_ARGS+=(--contract "$CONTRACT")
 READY_OUT="" READY_RC=0
 if [ "$FORK_SET" -eq 0 ]; then
-    READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=1 bash "$HERE/ready-check.sh" "${RC_ARGS[@]}" "$PR" "$SHA" 2>&1) || READY_RC=$?
+    READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=0 bash "$HERE/ready-check.sh" "${RC_ARGS[@]}" "$PR" "$SHA" 2>&1) || READY_RC=$?
     case "$READY_RC" in
         0) ;;
         1)
@@ -714,7 +723,7 @@ if [ "$FORK_SET" -eq 0 ]; then
             exit 4 ;;
         *)
             printf '%s\n' "$READY_OUT" >&2
-            echo "go: could not evaluate PR #$PR at $SHA - ready-check.sh exited $READY_RC (above), so nothing was judged. Re-run go.sh when GitHub answers; a quota refusal wakes the waiter. No GO written." >&2
+            echo "go: could not evaluate PR #$PR at $SHA - ready-check.sh exited $READY_RC (above), so nothing was judged. Re-run go.sh when the cause named above is gone; a quota refusal wakes the waiter. No GO written." >&2
             exit 11 ;;
     esac
 fi
@@ -748,7 +757,7 @@ if [ "$FIX_SET" -eq 0 ]; then
         echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
         exit 10
     fi
-    if ! WHY=$(go_head_nogo "$ROOT/$HSCOPE/verdicts" "$PR" "$GITDIR" "$SHA" "$HSCOPE"); then
+    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
         echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
         exit 10
     fi

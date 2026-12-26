@@ -6,7 +6,7 @@ set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-unset CR_PROFILE CRITIC_PANEL_TIERS CRITIC_LEDGER_APPEND CR_LEDGER \
+unset HIMMEL_REPO CR_PROFILE CRITIC_PANEL_TIERS CRITIC_LEDGER_APPEND CR_LEDGER \
     CRITIC_FIRST_PASS CRITICS_JSON CRITIC_PARALLEL CRITIC_TIMEOUT_SECS \
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS CRITIC_PANEL_STARTED_AT \
     CR_TRIVIALITY_OVERRIDE 2>/dev/null || true
@@ -2645,13 +2645,26 @@ check "V4: the Gemini critic runs once" "$(fm_lines "$fm/gem-v4.log")" "1"
 check "V4: the call is exactly -p, the row's model, its 1.00 cap, the himmel-code corpus and the inference purpose" "$(cat "$fm/gem-v4.log")" "-p --model $fm_gem_model --max-budget-usd 1.00 --corpus himmel-code --purpose inference"
 check "V4: the launcher accepted those arguments" "$(fm_count "$fm/err-v4" 'unexpected launcher arguments')" "0"
 
-check "V5: the shipped standby list is the one gemini-api row" "$(node -e '
-  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby;
-  const r = s[0] || {};
-  process.stdout.write([s.length, r.slug, r.provider, r.route_provider, r.max_budget_usd, r.origin_nwo].join("|"));' "$HERE/critics.json")" "1|gemini-api|gemini-api|gemini-api|1|yotamleo-org/himmel"
-check "V5: no OpenAI or Claude standby row" "$(node -e '
-  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).standby;
-  process.stdout.write(String(s.filter((r) => /openai|claude|anthropic|gpt/i.test([r.slug, r.provider, r.model].join(" "))).length));' "$HERE/critics.json")" "0"
+fm_shipped() {
+    node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(String(eval(process.argv[2])));' "$HERE/critics.json" "$1"
+}
+check "V5: exactly one row with the standby role, gemini-api with its cap and repo" "$(fm_shipped '
+  const s = r.standby.filter((x) => !x.roles || x.roles.includes("standby"));
+  const g = s[0] || {};
+  [s.length, g.slug, g.provider, g.route_provider, g.max_budget_usd, g.origin_nwo].join("|")')" "1|gemini-api|gemini-api|gemini-api|1|yotamleo-org/himmel"
+check "V5: no OpenAI or Claude row with the standby role" "$(fm_shipped '
+  r.standby.filter((x) => (!x.roles || x.roles.includes("standby")) && /openai|claude|anthropic|gpt/i.test([x.slug, x.provider, x.model].join(" "))).length')" "0"
+check "QC1: the shipped pair_scope is blast (decision 1997, R2)" "$(fm_shipped 'r.pair_scope')" "blast"
+check "QC2: gemini-api carries the pair role and its reserve (R1a)" "$(fm_shipped '
+  const g = r.standby.find((x) => x.slug === "gemini-api"); [(g.roles || []).join(","), g.standby_reserve_usd].join("|")')" "standby,pair|25"
+check "QC3: exactly one claude-pair row, pair role only, subscription (R1b)" "$(fm_shipped '
+  const c = r.standby.filter((x) => x.slug === "claude-pair"); const x = c[0] || {};
+  [c.length, (x.roles || []).join(","), x.provider, x.route_provider, x.model, x.effort].join("|")')" "1|pair|claude-subscription|claude-subscription|claude-opus-5-6|medium"
+check "QC5: critic-pair reads the shipped registry: pair roles and every paid row reserved" "$(node -e '
+  const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+  const pair = reg.standby.filter((x) => P.roles(x, reg).includes("pair"));
+  const bad = pair.filter((x) => x.provider === "gemini-api" && !(x.standby_reserve_usd > 0));
+  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/critic-pair.cjs" "$HERE/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
 
 for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path"; do
     if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi
