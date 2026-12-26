@@ -83,7 +83,7 @@ class Remarks(unittest.TestCase):
     def start(self, session, **env):
         return subprocess.run(
             [sys.executable, str(self.tool), "hook"], input=json.dumps({"session_id": session}), capture_output=True,
-            text=True, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
+            text=True, timeout=60, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
 
     def silent_git(self):
         folder = self.work / "bin"
@@ -184,6 +184,100 @@ class Remarks(unittest.TestCase):
                 self.assertEqual(self.run_tool_at(bucket, *since).returncode, 0)
                 self.assertEqual([m["id"] for m in self.stored(bucket)], ["a", "b"])
 
+    def test_done_needs_a_place_that_is_there(self):
+        self.say("a", "made-up remark")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual(self.run_tool("row", "--msg", "m1", "--ask", "lamp", "--state", "open").stdout, "i1\n")
+        self.assertEqual(self.run_tool("row", "--msg", "m1", "--ask", "kettle", "--state", "replaced", "--where", "i1").stdout, "i2\n")
+        for where in ("i1", "i2", "i9", "docs/made-up/none.md", "specs/none.md", "himmel/none.md", "/made-up/none.md"):
+            with self.subTest(where):
+                refused = self.run_tool("row", "--item", "i1", "--state", "done", "--where", where)
+                self.assertNotEqual(refused.returncode, 0, refused.stdout)
+                self.assertIn("needs --where", refused.stderr)
+        for where in ("scripts/lib/redact.sh:3", "himmel/scripts/lib/redact.sh", str(self.tool)):
+            with self.subTest(where):
+                self.assertEqual(self.run_tool("row", "--item", "i1", "--state", "done", "--where", where).stdout, "i1\n")
+
+    def test_a_corrected_text_is_not_a_repeat(self):
+        block = "for lamp in made_up_lamps:\n    lamp.turn(blue)\n    kettle.warm(lamp)\nprint(made_up_lamps, made_up_kettle)"
+        corrected = block.replace("    kettle", "kettle")
+        for hour, text in enumerate((block, corrected, "    " + block, block + "\n", corrected)):
+            self.say(f"a{hour}", text, at=f"2030-01-02T1{hour}:00:00Z")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual([m.get("repeat_of") for m in self.stored()], [None, None, None, "m1", "m2"])
+        self.assertIn("NOT HANDLED m2", self.run_tool("list").stdout)
+
+    def test_a_repeat_of_the_longer_text(self):
+        for hour, text in enumerate((LONG, LONG + "\nand dim it at night", LONG + "\nand dim it at night")):
+            self.say(f"a{hour}", text, at=f"2030-01-02T1{hour}:00:00Z")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual([m.get("repeat_of") for m in self.stored()], [None, None, "m2"])
+
+    def test_a_row_follows_its_message(self):
+        self.say("a", "made-up lamp")
+        self.say("b", "made-up kettle", at="2030-01-02T11:00:00Z")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.run_tool("row", "--msg", "m1", "--ask", "lamp", "--state", "open")
+        kept = self.stored()[1]
+        (self.work / "remarks" / "messages.jsonl").write_text(json.dumps({**kept, "n": "m1"}) + "\n")
+        listed = self.run_tool("list").stdout
+        self.assertIn("NOT HANDLED m1", listed)
+        self.assertIn("(message lost) lamp", listed)
+        self.run_tool("collect")
+        listed = self.run_tool("list").stdout
+        self.assertIn("(m2) lamp", listed)
+        self.assertNotIn("NOT HANDLED m2", listed)
+
+    def test_an_earlier_since_keeps_the_newest_in_view(self):
+        self.sessions()
+        bucket = self.work / "someone" / "project"
+        bucket.mkdir(parents=True)
+        for day, word in ((1, "old"), (2, "new")):
+            for number in range(8):
+                self.say(f"{word}{number}", f"{word} ask {number}", at=f"2030-01-0{day}T10:0{number}:00Z")
+        self.run_tool_at(bucket, "collect", "--since", "2030-01-02T00:00")
+        self.assertIn("8 new", self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00").stdout)
+        shown = self.start("chief-session").stdout
+        self.assertIn("kept up to 2030-01-02T10:07:00Z", shown)
+        self.assertIn("new ask 7", shown)
+        self.assertNotIn("old ask", shown)
+
+    def test_the_boundary_is_never_half_written(self):
+        self.say("a", "made-up remark")
+        self.run_tool("collect", "--since", "2030-01-02T00:00")
+        since = self.work / "remarks" / "since"
+        before = since.stat()
+        self.assertEqual(self.run_tool("collect").returncode, 0)
+        self.assertEqual((since.stat().st_ino, since.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        with since.open() as reader:
+            self.run_tool("collect", "--since", "2030-01-01T00:00")
+            self.assertEqual(reader.read(), "2030-01-02T00:00\n")
+        self.assertEqual(since.read_text(), "2030-01-01T00:00\n")
+
+    def test_one_broken_message_does_not_stop_the_rest(self):
+        self.say("a", "made-up lamp")
+        for ident, payload in (("broken", "{"), ("list", "[]"), ("bare", "{}")):
+            self.store.execute("insert into orchestration_v2_projection_messages values(?,'t1','user','2030-01-02T11:00:00Z',?)",
+                               (ident, payload))
+        self.say("z", "made-up kettle", at="2030-01-02T12:00:00Z")
+        done = self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([m["id"] for m in self.stored()], ["a", "z"])
+        self.assertIn("message broken in the T3 store cannot be read", done.stderr)
+        self.assertIn("3 in the T3 store cannot be read", done.stdout)
+
+    def test_a_nul_is_kept_and_hides_no_secret(self):
+        token = "gh" + "p_" + "a1" * 18
+        self.say("a", "one\0two\n")
+        self.say("b", token[:12] + "\0" + token[12:], at="2030-01-02T11:00:00Z")
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertEqual([m["text"] for m in self.stored()], ["one\0two\n", "[REDACTED]"])
+
+    def test_a_file_without_words_is_named(self):
+        self.say("a", "", attachments=[{"name": "made-up.png"}])
+        self.run_tool("collect", "--since", "2030-01-01T00:00")
+        self.assertIn("[attached: made-up.png]", self.run_tool("list").stdout)
+
     def test_collect_row_list_find(self):
         self.say("a", LONG + "\n  second line")
         self.say("b", "from an agent", by="agent")
@@ -205,6 +299,7 @@ class Remarks(unittest.TestCase):
         for where in ((), ("--where", "soon"), ("--where", "n/a"), ("--where", "m3")):
             refused = self.run_tool("row", "--msg", "m1", "--ask", "blue lamp", "--state", "done", *where)
             self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("needs --where", refused.stderr)
         self.assertEqual(self.run_tool("row", "--msg", "m1", "--ask", "blue lamp", "--state", "open").stdout, "i1\n")
         listed = self.run_tool("list").stdout.splitlines()
         self.assertTrue(listed[0].startswith("NOT HANDLED m3 "), listed)
@@ -249,8 +344,8 @@ class Remarks(unittest.TestCase):
         for name in ("one.png", "two.png"):
             self.say(name, "", at="2030-01-02T16:00:00Z", attachments=[{"name": name}])
         self.assertIn("2 new", self.run_tool("collect").stdout)
-        self.run_tool("row", "--msg", "m1", "--ask", "first", "--state", "open")
-        self.run_tool("row", "--msg", "m2", "--ask", "third", "--state", "open")
+        for msg, ask, item in (("m1", "first", "i1"), ("m2", "third", "i2")):
+            self.assertEqual(self.run_tool("row", "--msg", msg, "--ask", ask, "--state", "open").stdout, item + "\n")
         rows = self.work / "remarks" / "rows.jsonl"
         rows.write_text(rows.read_text().replace('"item": "i1"', '"item": "i7"'))
         self.assertEqual(self.run_tool("row", "--msg", "m3", "--ask", "next", "--state", "open").stdout, "i8\n")
@@ -328,7 +423,7 @@ class Remarks(unittest.TestCase):
         self.assertEqual((other.returncode, other.stdout), (0, ""))
         gone = start("chief-session", T3_USERDATA=str(self.work / "none"))
         self.assertEqual((gone.returncode, gone.stdout), (0, ""))
-        unnamed = subprocess.run([sys.executable, str(self.tool), "hook"], input="{}", capture_output=True, text=True,
+        unnamed = subprocess.run([sys.executable, str(self.tool), "hook"], input="{}", capture_output=True, text=True, timeout=60,
                                  env={**os.environ, "T3_USERDATA": str(self.work)})
         self.assertEqual((unnamed.returncode, unnamed.stdout), (0, ""))
         with (bucket / "remarks" / ".lock").open("a") as lock:
