@@ -45,11 +45,11 @@ boat_plan_fits() {
     local plan="$1" limits="$2" ask="${3:-price}" record key
     case "$plan" in
         trial) record='{"plan_key":"trial"}' ;;
-        paid20) record="$(boat_oc1 paid20)" || record='{}' ;;
+        paid20) record="$(boat_oc3)" || record='{}' ;;
         paid100) record="$(boat_oc6)" || record='{}' ;;
         *) record='{}' ;;
     esac
-    jq -e --arg p "$plan" --arg ask "$ask" --argjson r "$record" '
+    jq -e --arg p "$plan" --arg ask "$ask" --argjson r "${record:-null}" '
         ($r.plan_key | type) == "string" and $r.plan_key != "" and .sandboxPlanKey == $r.plan_key
             and ($p == "trial" or ($r.plan_key != "trial" and (($ask == "key" and $p != "paid100")
                 or (($r.price_dollars | type) == "number" and .sandboxPlanDollars == $r.price_dollars))))' \
@@ -78,6 +78,7 @@ boat_plan_limits() {
             if length == 1 and (.[0] | type) == "object" then .[0] else error("not one object") end
             | if has($k) then .[$k]
                 | if (.share | part) and (.active | type == "number" and . >= 1 and . == floor)
+                      and ((has("usd_hour") | not) or (.usd_hour | type == "number" and . > 0))
                       and all(("minute_share", "hour_share", "day_share") as $f | select(has($f)) | .[$f]; part)
                   then . else error("bad entry") end
               else empty end' "$file" 2>/dev/null)" || { echo "own-limits: $file cannot be used for $key"; return 1; }
@@ -183,9 +184,15 @@ boat_oc6() {
     printf '%s\n' "$rec"
 }
 
+boat_oc3() {
+    local rec
+    rec="$(boat_gate_latest oc3 "$(boat_plan_filter paid20)")" || return 1
+    jq -ce 'select(.refused == null and .decision == "yes")' <<<"$rec"
+}
+
 boat_limits_key() {
     case "$1" in
-        paid20) boat_oc1 paid20 | jq -r '.plan_key // ""' ;;
+        paid20) boat_oc3 | jq -r '.plan_key // ""' ;;
         paid100) boat_oc6 | jq -r .plan_key ;;
     esac
 }

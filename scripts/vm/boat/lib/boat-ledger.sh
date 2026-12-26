@@ -265,8 +265,15 @@ boat_grant_done() {
     return "$rc"
 }
 
+boat_price() {
+    local key own
+    key="$(boat_limits_key "$1")"
+    own="$(boat_plan_limits "$1" "$key" 2>/dev/null)" || { echo "$own"; return 1; }
+    jq -e '.usd_hour // empty' <<<"$own" || { echo "own-limits: $(dirname "$BOAT_STATE")/boat-limits.json has no usd_hour for ${key:-$1}"; return 1; }
+}
+
 boat_reservation() {
-    jq -cn --argjson w "$1" --argjson m "$2" '{wall: $w, weighted: ($w * $m), hours: ($w * $m / 3600), usd: ($w * $m / 3600 * 0.036)}'
+    jq -cn --argjson w "$1" --argjson m "$2" --argjson p "$3" '{wall: $w, weighted: ($w * $m), hours: ($w * $m / 3600), usd: ($w * $m / 3600 * $p)}'
 }
 
 boat_admission() {

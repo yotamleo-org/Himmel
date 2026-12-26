@@ -718,7 +718,8 @@ dispatch() {
 }
 
 new_entry() {
-    local op="$1" role="$2" job="$3" ttl="$4" source="${5:-}" idem body
+    local op="$1" role="$2" job="$3" ttl="$4" source="${5:-}" idem body price
+    price="$(boat_price "$PLAN")" || die 4 "$price"
     idem="$RUN_ID-$role-${job:-0}"
     body="$(jq -cnS --arg op "$op" --arg idem "$idem" --arg run "$RUN_ID" --arg role "$role" --arg job "$job" --argjson ttl "$ttl" '
         {type: "small", ttlSeconds: $ttl,
@@ -730,7 +731,7 @@ new_entry() {
     boat_lock || die 5 "account lock"
     NEW="$(jq -r '.entries | length' <<<"$RUN")"
     RUN="$(jq -c --arg op "$op" --arg role "$role" --arg idem "$idem" --arg body "$body" --arg sha "$(boat_digest "$body")" --arg src "$source" \
-        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" "$(boat_size_factor small)")" \
+        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" "$(boat_size_factor small)" "$price")" \
         '.entries += [{op: $op, role: $role, state: "intent", ttl: $ttl, idempotency_key: $idem, body: $body, body_sha256: $sha, source: $src, attempts: [], reservation: $r}]' <<<"$RUN")"
     save_run
     boat_unlock
@@ -828,7 +829,6 @@ inventory_of() {
 
 golden() {
     local url reason id stop deadline rc
-    [ "$PLAN" != paid100 ] || boat_plan_limits paid100 "$(boat_limits_key paid100)" >/dev/null
     new_entry create golden "" 3600
     G="$NEW"
     dispatch "$G" || return

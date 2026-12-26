@@ -39,7 +39,7 @@ fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "
 
 setup() {
     mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/stubs" "$CASE/keyring" "$CASE/state"
-    echo '{"trial":{"share":1,"active":3},"plan_mid":{"share":1,"active":7},"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"
+    echo '{"trial":{"share":1,"active":3},"plan_mid":{"share":1,"active":7},"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' | jq -c 'map_values(.usd_hour = 0.1)' >"$CASE/boat-limits.json"
     export HOME="$CASE/home-root" TMPDIR="$CASE/home-root/himmel_tmp/run.case"
     mkdir -p "$TMPDIR"
     printf '#!/bin/sh\necho "b false"\n' >"$CASE/stubs/busctl"
@@ -135,8 +135,8 @@ successor() {
 starts() { grep -c . "$CASE/state/starts.jsonl"; }
 paid20_config() {
     jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
-    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c '. + {plan_key: "plan_mid", price_dollars: 3}')"
-    gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
+    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z '{"plan_key": "plan_mid", "price_dollars": 3}'
     fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "plan_mid" | .sandboxPlanDollars = 3 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
         | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
         | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
@@ -500,8 +500,10 @@ admission)
     boat enroll
     ok "enrolled" rc_is 0
     lib
-    r="$(boat_reservation 3600 0.5)"
-    ok "units-normalised" jq -e '.wall == 3600 and .weighted == 1800 and .hours == 0.5 and .usd == 0.018' <<<"$r"
+    r="$(boat_reservation 3600 0.5 0.1)"
+    ok "units-normalised" jq -e '.wall == 3600 and .weighted == 1800 and .hours == 0.5 and .usd == 0.05' <<<"$r"
+    p="$(boat_price trial)"; rc=$?
+    ok "the price is the plan's own" test "$rc:$p" = "0:0.1"
     adm() {
         boat_admission trial "$(limits | jq -c "${1:-.}")" "${2:-$T0}" "$r" "${3:-{\}}" '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"
         rc=$?
@@ -511,7 +513,7 @@ admission)
     adm '.billingStatus = "active"'; ok "an active trial account admits" rc_is 0
     refuses '.billingStatus = "past_due"' account-cannot-start
     refuses '.canStart = false' account-cannot-start
-    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z '{"plan_key": "plan_mid", "price_dollars": 3}'
+    gate oc3 oc3 paid20 yes 2026-12-19T09:00:00Z '{"plan_key": "plan_mid", "price_dollars": 3}'
     for row in active:0: trialing:4:account-cannot-start; do
         IFS=: read -r status want reason <<<"$row"
         boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
@@ -538,13 +540,20 @@ admission)
     echo '{}' >"$CASE/boat-limits.json"
     adm; ok "a trial with no entry is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial"
     boat_admission paid20 "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?
-    ok "a smaller paid plan with no entry is refused"test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for plan_mid"
+    ok "a smaller paid plan with no entry is refused" test"$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for plan_mid"
     rm "$CASE/boat-limits.json"
     adm; ok "a trial with no settings file is refused" test "$rc:$(cat "$CASE/out")" = "4:own-limits: $CASE/boat-limits.json has no entry for trial" ;;
+price-missing)
+    jq -c 'del(.trial.usd_hour)' "$CASE/boat-limits.json" >"$CASE/c" && mv "$CASE/c" "$CASE/boat-limits.json"
+    run_setup trial
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "a run with no price: exit 4" rc_is 4
+    ok "a run with no price: the file and the field are named" said "own-limits: $CASE/boat-limits.json has no usd_hour for trial"
+    ok "a run with no price: no start" test "$(count_req POST)" = 0 ;;
 admission-budgets)
     boat enroll
     lib
-    r="$(boat_reservation 3600 0.5)"
+    r="$(boat_reservation 3600 0.5 0.1)"
     seed() { boat_append run "$(jq -cn --arg id "$2" --argjson e "$1" '{run_id: $id, plan: "trial", account_id: "acct_1", key_id: "key_1", entries: $e}')"; }
     bud() { boat_admission trial "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":2,"month":7}' >"$CASE/out"; rc=$?; }
     seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":7},"row":"{\"ts\":\"2026-11-15T00:00:00Z\"}"}]' run0

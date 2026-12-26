@@ -858,8 +858,8 @@ paid20_case() {
     new_case "$1"
     use_plan paid20
     gate oc1p oc1 paid20 yes
-    record oc1p '.plan_key = "plan_mid" | .price_dollars = 3'
     gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
+    record oc3 '.plan_key = "plan_mid" | .price_dollars = 3'
     paid_limits plan_mid 3 100
 }
 good_limits() { cp "$F/limits.good" "$F/limits.json"; }
@@ -1328,6 +1328,24 @@ ROWS
     own_pool own
     check "b8: own limits others may write: exit 2" rc_is 2
     check "b8: own limits others may write: the file is named" said "own-limits: $CASE/boat-limits.json or its folder is not yours alone"
+    for row in "a link" "a dead link" "that cannot be read" "in a folder others may write"; do
+        rm -f "$CASE/boat-limits.json"
+        own_limits
+        case "$row" in
+            "a link") mv "$CASE/boat-limits.json" "$CASE/linked.json" && ln -s "$CASE/linked.json" "$CASE/boat-limits.json" ;;
+            "a dead link") rm "$CASE/boat-limits.json" && ln -s "$CASE/nowhere.json" "$CASE/boat-limits.json" ;;
+            "that cannot be read") chmod 000 "$CASE/boat-limits.json" ;;
+            *) chmod g+w "$CASE" ;;
+        esac
+        if [ "$row" = "that cannot be read" ] && [ -r "$CASE/boat-limits.json" ]; then
+            echo "  [SKIP] b8: own limits $row: this user reads every file"
+            continue
+        fi
+        own_pool own
+        check "b8: own limits $row: exit 2" rc_is 2
+        check "b8: own limits $row: the file is named" said "own-limits: $CASE/boat-limits.json or its folder is not yours alone"
+        chmod g-w "$CASE"
+    done
     check "b8: unusable own limits: no start" not_called new
 
     paid100_case b8-other
@@ -1731,11 +1749,19 @@ paid20_rows() {
     check "c1: no record of granted starts" test ! -e "$CASE/granted.json"
 
     paid20_case c0
-    record oc1p 'del(.plan_key)'
+    record oc3 'del(.plan_key)'
     pool acquire --billed
     check "c0: a paid20 yes that names no plan: exit 4" rc_is 4
     check "c0: a paid20 yes that names no plan: named" said "plan-mismatch"
     check "c0: a paid20 yes that names no plan: no start" not_called new
+
+    paid20_case c3
+    record oc1p '.plan_key = "plan_big" | .price_dollars = 11'
+    paid_limits plan_big 11 100
+    pool acquire --billed
+    check "c3: an account record naming another plan than the yes: exit 4" rc_is 4
+    check "c3: an account record naming another plan than the yes: named" said "plan-mismatch"
+    check "c3: an account record naming another plan than the yes: no start" not_called new
 
     paid20_case c2
     fake '.planIncluded.vmHoursRemaining = 0.5'
