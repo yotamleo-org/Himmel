@@ -440,15 +440,6 @@ if [ "$rc" -eq 1 ]; then pass "a reasonless SKIP on a spaced-path row is still n
 mkdir -p "$FX/.github/workflows"
 run_rc() { ( cd "$FX" && bash "$IS" --runner-check 2>&1 ); }
 
-unrun="$(
-    eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$IS")"
-    git -C "$REPO_ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$FX/js-tests" && [ -s "$FX/js-tests" ] || echo "the file list is empty"
-    while IFS= read -r f; do
-        runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
-    done < "$FX/js-tests"
-)"
-if [ -z "$unrun" ]; then pass "every tracked JS/TS test file has a CI runner"; else fail "JS/TS test files no CI job runs (add a job and its runner_for arm):$unrun"; fi
-
 apart_of() {
     python3 -I - "$REPO_ROOT" "$1" <<'PY'
 import pathlib, re, shlex, sys
@@ -473,6 +464,10 @@ for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
         for pat in line.strip()[:-1].split("|"):
             mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
+apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
+if not apart or not apart <= ran:
+    print("the job leaves out: %s" % sorted(apart - ran))
+ran -= apart
 if not globs or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY
@@ -484,7 +479,7 @@ out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
 rm -f "$FX/ci-dropped.yml"
 nested=""
-for f in scripts/api-lane/sub/x.test.mjs scripts/telemetry/tests/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
     bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
 done
@@ -2385,10 +2380,10 @@ fl_expect 'FL1a fast shell suite' '^LOCAL-FAST scripts/test-fl-fast\.sh '
 fl_expect 'FL1b slow shell suite' '^CI scripts/test-fl-slow\.sh$'
 fl_expect 'FL1c missing duration' '^CI scripts/test-fl-missing\.sh$'
 fl_expect 'FL1d skipped suite' '^LOCAL scripts/test-fl-vm\.sh \(not run in CI \(SKIP_LIST\)'
-fl_expect 'FL1e quarantine suite' '^CI scripts/test-fl-quarantine\.sh$'
+fl_expect 'FL1e quarantine suite' '^LOCAL scripts/test-fl-quarantine\.sh \(not in PR CI for certain'
 fl_expect 'FL1f changed suite' '^LOCAL scripts/test-fl-changed\.sh \(changed:'
 fl_expect 'FL1h tree invariant' '^LOCAL-FAST scripts/test-fl-invariant\.sh '
-fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 2 local, 5 to CI, 2 fast-local$'
+fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 3 local, 4 to CI, 2 fast-local$'
 for s in fast slow missing invariant changed; do printf 'SUITE scripts/test-fl-%s.sh = CI\n' "$s"; done > "$FLX/.git/wb-verdicts"
 printf 'SUITE scripts/test-fl-%s.sh = PASS\n' vm quarantine >> "$FLX/.git/wb-verdicts"
 out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLX/.git/wb-verdicts" 2>&1); rc=$?

@@ -33,9 +33,10 @@ find . -name node_modules -prune -o -type f -print | sed 's|^\./||' | grep -E '\
 [ -s "$w/tests" ] || broken "no test files listed"
 n=0
 while IFS= read -r f; do
+    case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
     runner_for "$f" >/dev/null 2>&1 || n=$((n + 1))
 done < "$w/tests"
-echo "JS/TS test files without a CI runner: $n"
+echo "JS/TS test files without a CI runner (scripts/telemetry/tests is read from the job below): $n"
 [ "$n" -eq 0 ] || bad="$bad unrun:$n"
 
 apart="$(python3 -I - "$src" <<'PY'
@@ -66,6 +67,10 @@ for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
         for pat in line.strip()[:-1].split("|"):
             mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
+apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
+if not apart or not apart <= ran:
+    print("the job leaves out: %s" % sorted(apart - ran))
+ran -= apart
 if not ran or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY

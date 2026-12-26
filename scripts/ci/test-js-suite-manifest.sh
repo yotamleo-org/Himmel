@@ -600,6 +600,16 @@ if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-su
   ok "W3: scripts/hooks/check-hook-lib-suites.sh matches scripts/ci/ci-trust-paths.txt"
 else bad "W3: scripts/hooks/check-hook-lib-suites.sh matches no pattern of scripts/ci/ci-trust-paths.txt"; fi
 
+unrun="$(
+    eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
+    git -C "$ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
+    while IFS= read -r f; do
+        case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
+        runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
+    done < "$T/js-tests"
+)"
+if [ -z "$unrun" ]; then ok "W4: every tracked JS/TS test file has a CI runner"; else bad "W4: JS/TS test files no CI job runs (add a job and its runner_for arm):$unrun"; fi
+
 if [ "$fails" -eq 0 ]; then echo "test-js-suite-manifest: all rows passed"; exit 0; fi
 echo "test-js-suite-manifest: $fails row(s) FAILED" >&2
 exit 1
