@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: staging a new install profile refuses a stale profiles catalog until the regenerated page is staged.
 # not-shown: hosted CI timing, shard scheduling and the other generated pages.
-# mutate: scripts/hooks/check-tooling-catalog-drift.sh:68
+# mutate: scripts/hooks/check-tooling-catalog-drift.sh:69
 set -Euo pipefail
 trap 'exit 2' ERR
 
@@ -14,11 +14,12 @@ page=docs/profiles-catalog.md
 work=$(tmpdir)
 trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
-mkdir -p scripts/{docs,lib,lanes,t3} docs/setup .claude
+mkdir -p scripts/{codex,docs,lib,lanes,t3} docs/setup .claude
 cp "$repo/$gen" "$repo/scripts/docs/gen-tooling-catalog.sh" scripts/docs/
 cp "$repo/scripts/lib/is-main.mjs" scripts/lib/
 cp "$repo/scripts/lanes/"{plugin-profiles.json,plugin-profiles.mjs,routing-table.json} scripts/lanes/
 cp "$repo/scripts/t3/antigravity-profiles.json" scripts/t3/
+cp "$repo/scripts/codex/codex-profiles.json" scripts/codex/
 cp -R "$repo/.claude/agents" .claude/
 for agents in "$repo"/marketplace/plugins/*/agents; do
     [ -d "$agents" ] || continue
