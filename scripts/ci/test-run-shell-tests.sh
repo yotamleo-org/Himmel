@@ -966,6 +966,8 @@ else
   check_timeout_2267 "/repo/scripts/ci/test-suite-concurrency.sh" "1500"
   check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
+  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
