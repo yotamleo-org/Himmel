@@ -81,6 +81,18 @@ class Source<T> {
   }
 }
 
+function newDroppedWork(kinds?: Record<string, { new: number }>): string {
+  const parts: string[] = [];
+  let total = 0;
+  for (const kind of ["working copies", "missing work", "unowned", "stalled", "unreferenced commits"]) {
+    const n = kinds?.[kind]?.new;
+    if (n === undefined || !Number.isSafeInteger(n) || n < 0) return "";
+    total += n;
+    if (n) parts.push(n + " " + kind);
+  }
+  return ", " + total + " new" + (parts.length ? ": " + parts.join(", ") : "");
+}
+
 /** Only emit known labels and counts. Reports can include private locations. */
 export function auditNotes(dir: string, now: number, workers = join(import.meta.dir, "../audits")): StatusModel["notes"] {
   const notes: StatusModel["notes"] = [];
@@ -90,12 +102,15 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
     let tone: "bad" | "info" = "bad";
     try {
       if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
-      const { state, count, complete } = JSON.parse(readFileSync(file, "utf8"));
+      const { state, count, complete, report } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
       else if (state === "ok" && count === 0) continue;
       else if (state === "unset") { text = "not set up"; tone = "info"; }
-      else if (state === "found" && Number.isSafeInteger(count) && count > 0) text = count + (count === 1 ? " item needs review" : " items need review");
+      else if (state === "found" && Number.isSafeInteger(count) && count > 0) {
+        text = count + (count === 1 ? " item needs review" : " items need review");
+        if (name === "dropped-work") text += newDroppedWork(report?.kinds);
+      }
       if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
     } catch { text = "the report could not be read"; }
     notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });

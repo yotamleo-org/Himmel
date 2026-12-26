@@ -98,10 +98,75 @@ jq '.attempt=1 | .report.steps[] |= (.[1]=1)' "$report" >"$tmp/edit"
 mv "$tmp/edit" "$report"
 python3 "$runner" --run
 jq -e '.count == 7 and .previous == 6' "$report"
+jq -e '.report.kinds.stalled.new == 1 and ([.report.kinds[].new] | add) == 1' "$report"
 jq '.complete=1 | .state="ok" | .count=0' "$report" >"$tmp/edit"
 mv "$tmp/edit" "$report"
 python3 "$runner" --watch
 grep -q 'no complete run in two days' "$tmp/sends"
+
+tip_tree="$(git rev-parse "$lost^{tree}")"
+make_tip() {
+    GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git commit-tree "$tip_tree" -p "$held" -p trunk -m "$2"
+}
+base="$(make_tip 2000-01-01T00:00:00Z 'review-round increment base')"
+other_date="$(make_tip 2000-01-02T00:00:00Z 'review-round increment base')"
+other_title="$(make_tip 2000-01-01T00:00:00Z 'review-round increment base revised')"
+next_check() {
+    jq '.attempt=1' "$report" >"$tmp/edit"
+    mv "$tmp/edit" "$report"
+    python3 "$runner" --run
+}
+jq --arg h "$held" '. + [range(10;35) | {number: ., headRefOid: $h}]' "$tmp/prs" >"$tmp/many"
+mv "$tmp/many" "$tmp/prs"
+next_check
+all="${report%.json}-all.txt"
+jq -e '.count == 34 and .report.kinds["missing work"].count == 1 and
+    .report.kinds["unreferenced commits"].new == 2 and .report.kinds.unowned.new == 25' "$report"
+grep -q '34 findings, 27 new: 25 unowned, 2 unreferenced commits on' "$tmp/sends"
+if grep -q "$base" "$all"; then echo 'FAIL counted review base'; red=1; fi
+grep -q "^unreferenced commits.*@$other_date" "$all"
+grep -q "^unreferenced commits.*@$other_title" "$all"
+cp "$all" "$tmp/baseline"
+mv "$tmp/prs" "$tmp/saved-prs"
+next_check
+jq -e '.state == "incomplete"' "$report"
+cmp "$tmp/baseline" "$all"
+jq --arg h "$held" '. + [{number: 99, headRefOid: $h}]' "$tmp/saved-prs" >"$tmp/prs"
+next_check
+jq -e '.count == 35 and .previous == 34 and ([.report.kinds[].new] | add) == 1 and
+    (.report.kinds.unowned | .new == 1 and (.first | length) == 20 and (.first[0][0] | startswith("PR #99 @")))' "$report"
+grep -q '35 findings, 1 new: 1 unowned on' "$tmp/sends"
+next_check
+jq -e '([.report.kinds[].new] | add) == 0' "$report"
+grep -q '35 findings, 0 new on' "$tmp/sends"
+
+mkdir "$tmp/fsck"
+cat >"$tmp/fsck/git" <<'STUB'
+#!/bin/sh
+if [ "$2" = fsck ]; then
+    echo attempt >>"$HOME/attempts"
+    if [ ! -e "$HOME/retried" ] || [ -e "$HOME/persistent" ]; then
+        touch "$HOME/retried"
+        exit 1
+    fi
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp/fsck/git"
+real_git="$(command -v git)"
+rc=0
+REAL_GIT="$real_git" PATH="$tmp/fsck:$PATH" python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 1 ]
+jq -e '.complete and .count == 35' "$tmp/result"
+[ "$(grep -c attempt "$HOME/attempts")" = 2 ]
+: >"$HOME/persistent"
+: >"$HOME/attempts"
+rc=0
+REAL_GIT="$real_git" PATH="$tmp/fsck:$PATH" python3 scripts/audits/dropped-work.py >"$tmp/result" || rc=$?
+[ "$rc" = 2 ]
+jq -e '.complete == false and (.unread | index("Git inventory") != null)' "$tmp/result"
+[ "$(grep -c attempt "$HOME/attempts")" = 2 ]
+
 printf '%s\n' '{"id":"e","owner":"Build","state":"waiting","ts":1}' >>"$tmp/status/ledger/ledger.jsonl"
 git switch -q --detach "$lost"
 echo more >later

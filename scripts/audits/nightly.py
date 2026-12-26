@@ -70,6 +70,22 @@ def fail(name, reason, day, log, todo):
     return ["fail", "audit-" + name, f"{reason} on {stamp}", str(log), "daily station audit", todo]
 
 
+def new_findings(report):
+    kinds = report.get("kinds") if isinstance(report, dict) else None
+    if not isinstance(kinds, dict):
+        return ""
+    total, parts = 0, []
+    for kind in ("working copies", "missing work", "unowned", "stalled", "unreferenced commits"):
+        group = kinds.get(kind)
+        n = group.get("new") if isinstance(group, dict) else None
+        if type(n) is not int or n < 0:
+            return ""
+        total += n
+        if n:
+            parts.append(f"{n} {kind}")
+    return f", {total} new" + (": " + ", ".join(parts) if parts else "")
+
+
 def notice(name, path, row, now):
     stale = not 0 <= now - row["complete"] < 2 * DAY
     state = row.get("state")
@@ -80,6 +96,8 @@ def notice(name, path, row, now):
         reason = "no complete run in two days"
     elif state == "found":
         reason = f'{row["count"]} findings'
+        if name == "dropped-work":
+            reason += new_findings(row.get("report"))
     return fail(name, reason, now if stale else row.get("attempt", now), path, "review the private report")
 
 
