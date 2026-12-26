@@ -1234,7 +1234,7 @@ if [ "\$1" != "cluster-only" ]; then
 else
   rm -f "\$target/graphify-out/.graphify_analysis.json"
 fi
-printf '{"nodes":[],"links":[]}' > "\$target/graphify-out/graph.json"
+printf '{"nodes":[{"id":"fresh","source_file":"notes/a.md"}],"links":[]}' > "\$target/graphify-out/graph.json"
 cat > "\$target/graphify-out/GRAPH_REPORT.md" <<'RPT'
 $REPORT_FIXTURE
 RPT

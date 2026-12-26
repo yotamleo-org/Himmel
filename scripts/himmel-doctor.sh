@@ -2084,7 +2084,7 @@ _c33_ledger_lock() {
 
 _c33_graph_size() {
     local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
-    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || return 0
+    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || { emit WARN C33-graph-size "graph size not compared: graph-size.py failed" "bash scripts/himmel-update.sh"; return 0; }
     [ -n "$line" ] || return 0
     local what="graph shrunk" when="if the shrink was wanted"
     case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac

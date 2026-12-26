@@ -15,7 +15,7 @@ export HOME="$WS/home"; mkdir -p "$HOME/.himmel" "$HOME/.claude"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$HOME/.himmel/config.json"
 export GRAPHIFY_LEDGER="$WS/egress.jsonl" CADENCE_ALERT_SEND_CMD=true CADENCE_ALERT_FILE="$WS/alerts.log" \
   CADENCE_ALERT_DEDUPE_DIR="$WS/dedupe" CADENCE_ALERT_SEND_FAILED_MARK="$WS/alert-failed"
-unset HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH GRAPHIFY_OUT GRAPHIFY_PROMOTE_MIN_RETAIN_PCT
+unset HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH GRAPHIFY_OUT GRAPHIFY_PROMOTE_MIN_RETAIN_PCT STUB_EMPTY
 unset OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL
 unset "${!ANTHROPIC_@}" "${!CLAUDE_CODE_USE_@}" "${!LQ_API_@}"
 
@@ -38,6 +38,8 @@ if n:
 else:
     nodes = [{"id": "sem-%s" % f, "label": "sem %s" % f, "source_file": "notes/%s" % f}
              for f in sorted(os.listdir(os.path.join(root, "notes"))) if f.endswith(".md")]
+    if os.environ.get("STUB_EMPTY"):
+        nodes = []
 json.dump({"nodes": nodes, "links": []}, open(os.path.join(root, "graphify-out", "graph.json"), "w"))
 PY
 printf '# Graph Report - X\n\n## Summary\n- 1 nodes\n\n## God Nodes\n1. `Core` - 1 edges\n' > "$target/graphify-out/GRAPH_REPORT.md"
@@ -78,6 +80,15 @@ out=$(refresh ok "$WS/ok"); rc=$?
   || fail "P3 expected a promote (rc=$rc): $out"
 [ "$(last_good "$WS/ok/graphify-out")" = 1 ] && pass "P4 the promote records the node count" \
   || fail "P4 last good is $(last_good "$WS/ok/graphify-out"), want 1"
+corpus_from_older_graphify "$WS/single" 1
+out=$(STUB_EMPTY=1 refresh single "$WS/single"); rc=$?
+{ [ "$rc" -ne 0 ] && grep -q 'REFUSING to promote.*nodes 1 -> 0' <<< "$out" && [ "$(count "$WS/single/graphify-out/graph.json")" = 1 ]; } \
+  && pass "P5 an empty graph does not replace a graph of 1 node" \
+  || fail "P5 rc=$rc nodes=$(count "$WS/single/graphify-out/graph.json"): $out"
+out=$(STUB_EMPTY=1 GRAPHIFY_PROMOTE_MIN_RETAIN_PCT=0 refresh single "$WS/single"); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(count "$WS/single/graphify-out/graph.json")" = 0 ]; } \
+  && pass "P6 a retain setting of 0 promotes an empty graph" \
+  || fail "P6 rc=$rc nodes=$(count "$WS/single/graphify-out/graph.json"): $out"
 
 echo "== promote over a graph that already shrank =="
 corpus_from_older_graphify "$WS/shr" 1
@@ -183,7 +194,7 @@ out=$(PATH="$WS/nohelper:$PATH" STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC5" 
 
 echo "== the record file =="
 R="$WS/rec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'keep\n' > "$WS/victim"
-out=$(bash -c 'ln -s "$1" "$2/.graphify_size.json.$$"; exec python3 "$3" record "$2"' _ "$WS/victim" "$R" "$HERE/graph-size.py" 2>&1); rc=$?
+out=$(bash -c 'ln -s "$1" "$2/.graphify_size.json.$$" && exec python3 "$3" record "$2"' _ "$WS/victim" "$R" "$HERE/graph-size.py" 2>&1); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(cat "$WS/victim")" = keep ] && [ "$(last_good "$R")" = 5 ]; } \
   && pass "R1 a planted link at the old temp name is not written through" || fail "R1 rc=$rc victim=$(cat "$WS/victim"): $out"
 R="$WS/mode"; mkdir -p "$R"; write_graph "$R/graph.json" 5
@@ -240,6 +251,23 @@ for n in true 1.5 -1 '"5"'; do
   python3 "$HERE/graph-size.py" last "$R" >/dev/null 2>&1; [ "$?" -eq 2 ] || taken="$taken $n"
 done
 [ -z "$taken" ] && pass "R12 only a count of 0 or more is a size record" || fail "R12 taken:$taken"
+R="$WS/held"; mkdir -p "$R/.promote.lock"; write_graph "$R/graph.json" 5
+printf '{"nodes": 100, "at": "2026-01-01T00:00:00Z"}\n' > "$R/.graphify_size.json"
+out=$(bash "$CHECK" --out "$R" --accept-size 2>&1); rc=$?
+{ [ "$rc" -ne 0 ] && [ "$(last_good "$R")" = 100 ] && [ -d "$R/.promote.lock" ]; } \
+  && pass "R13 --accept-size writes nothing while a rebuild holds the lock" || fail "R13 rc=$rc last good=$(last_good "$R"): $out"
+rmdir "$R/.promote.lock"
+out=$(bash "$CHECK" --out "$R" --accept-size 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 5 ] && [ ! -e "$R/.promote.lock" ]; } \
+  && pass "R14 with the lock free it records and lets the lock go" || fail "R14 rc=$rc: $out"
+R="$WS/taken"; mkdir -p "$R" "$WS/takeover"; write_graph "$R/graph.json" 5
+printf '#!/usr/bin/env bash\ncase "$*" in *"graph-size.py record"*) cp "%s/.promote.lock/owner" "%s/held-owner"; echo other > "%s/.promote.lock/owner" ;; esac\nexec "%s" "$@"\n' \
+  "$R" "$WS" "$R" "$(command -v python3)" > "$WS/takeover/python3"
+chmod +x "$WS/takeover/python3"
+out=$(PATH="$WS/takeover:$PATH" bash "$CHECK" --out "$R" --accept-size 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ -s "$WS/held-owner" ] && [ "$(cat "$R/.promote.lock/owner" 2>/dev/null)" = other ]; } \
+  && pass "R15 the lock is held while the size is written, and a lock taken over is left alone" \
+  || fail "R15 rc=$rc owner=$(cat "$R/.promote.lock/owner" 2>/dev/null): $out"
 
 echo "== freshness check =="
 C="$WS/chk"; O="$C/graphify-out"; mkdir -p "$O" "$C/notes"; printf '# a\n' > "$C/notes/a.md"
@@ -268,6 +296,11 @@ mkdir -p "$WS/handover"
 out=$(doctor)
 { grep -q 'WARN C33-graph-size' <<< "$out" && grep -q ' 7 nodes.* 100' <<< "$out" && grep -qF -- '--accept-size' <<< "$out"; } \
   && pass "D1 doctor warns with both numbers and what to do" || fail "D1: $out"
+mkdir -p "$WS/nocheck"
+printf '#!/usr/bin/env bash\ncase "$*" in *"graph-size.py check"*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$WS/nocheck/python3"
+chmod +x "$WS/nocheck/python3"
+out=$(PATH="$WS/nocheck:$PATH" doctor)
+grep -q 'WARN C33-graph-size.*graph-size.py failed' <<< "$out" && pass "D5 doctor warns when the size helper fails" || fail "D5: $out"
 rm -f "$O/graph.json"
 out=$(doctor)
 grep -q 'WARN C33-graph-size.* 0 nodes' <<< "$out" && pass "D2 a wiped graph is warned as 0 nodes" || fail "D2: $out"

@@ -110,6 +110,19 @@ if [ "$PRINT_BUILT_AT" -eq 1 ]; then
   exit 0
 fi
 if [ "$ACCEPT_SIZE" -eq 1 ]; then
+  # prim-ok: the owner-token directory protocol of refresh-graph-map.sh and ast-update.sh.
+  if ! mkdir "$OUT/.promote.lock" 2>/dev/null; then
+    if [ -d "$OUT/.promote.lock" ]; then
+      echo "check-graph-freshness: $OUT/.promote.lock is held, so nothing is accepted: rerun when the rebuild that holds it has ended (with no rebuild and no other --accept-size running, remove that directory)" >&2
+    else
+      echo "check-graph-freshness: cannot create $OUT/.promote.lock, so nothing is accepted: is $OUT there and writable?" >&2
+    fi
+    exit 2
+  fi
+  _cgf_token="$$-$RANDOM"
+  trap '[ "$(cat "$OUT/.promote.lock/owner" 2>/dev/null)" != "$_cgf_token" ] || rm -rf "$OUT/.promote.lock"' EXIT
+  printf '%s\n' "$_cgf_token" > "$OUT/.promote.lock/owner"
+  date -u +%s > "$OUT/.promote.lock/acquired"
   python3 "$HERE/graph-size.py" record "$OUT" || exit 2
   exit 0
 fi

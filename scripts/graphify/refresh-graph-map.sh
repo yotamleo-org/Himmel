@@ -1953,7 +1953,8 @@ if entries or gone:
 # no readable edge data never gates (the spec's "no prior signal" case falls
 # out for free; it never needs special-casing here).
 last_nodes = last - len(gone_ids)
-node_floor = max(cmp_nodes, last_nodes) * pct // 100
+node_base = max(cmp_nodes, last_nodes)
+node_floor = max(min(node_base, 1), node_base * pct // 100)
 link_floor = cmp_links * pct // 100
 shrunk = staged_nodes < node_floor or staged_links < link_floor
 print("%s %d %d %d %d %d %d" % ("SHRINK" if shrunk else "OK", prior_nodes, prior_links, prior_hyper, staged_nodes, staged_links, staged_hyper))
