@@ -83,15 +83,15 @@ row('near miss: an mcp__ name with a random 40-char tool segment masks', () => e
 const MIXED40 = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7c';
 const LONG_NEAR_MISSES = {
   'a 40-char mixed part behind a word': 'mcp__srv__get_' + MIXED40,
-  'a long base64 part': 'mcp__srv__get_' + 'QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4',
-  'a long hex part': 'mcp__srv__get_' + '828e3341329be53caec9326a35c968781ccf4145',
+  'a long base64 part': 'mcp__srv__get_' + Buffer.from('Aladdin:open sesame12345678').toString('base64'),
+  'a long hex part': 'mcp__srv__get_828e3341329be53caec9326a35c968781ccf4145',
   'a random key with one underscore': 'mcp__srv__' + MIXED40.slice(0, 20) + '_' + MIXED40.slice(20),
   'words with digits mixed in': 'mcp__srv__list_all_abc123def456_environment_values',
   'three short letter+digit ids (cap is two)': 'mcp__srv__list_all_environment_values_a1B2c_D3e4F_g5H6i',
   'a random key cut into short chunks': 'mcp__srv__a1B2c_D3e4F_g5H6i_J7k8L_m9N0o_P1q2R',
   'a 16-letter lowercase part (word limit is 15)': 'mcp__t3-code__get_environment_values_qzjxkvbnmwrtplkh',
   'two 16-digit parts (word limit is 15)': 'mcp__t3-code__get_value_1234567890123456_6543210987654321',
-  'a 24-char part behind a key prefix': 'mcp__srv__' + 'sk_' + 'live_' + MIXED40.slice(0, 24),
+  'a 24-char part behind a key prefix': 'mcp__srv__sk_live_' + MIXED40.slice(0, 24),
   'an empty part (trailing underscore)': 'mcp__t3-code__list_all_environment_preference_values_',
   'plain words behind a random server part': 'mcp__' + MIXED40.slice(0, 20) + '__list_environment_preference_vals',
   'plain words behind a random part after the server': 'mcp__t3-code__' + MIXED40.slice(0, 16) + '__list_environment_preference_vals',

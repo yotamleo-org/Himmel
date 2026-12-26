@@ -23,7 +23,7 @@ const misses = {
   'a random 40-character part': mixed,
   'a long hex part': 'get_' + '0123456789abcdef'.repeat(2),
   'a random part with one underscore': mixed.slice(0, 20) + '_' + mixed.slice(20),
-  'a key prefix with a random part': ['sk', 'live', mixed.slice(0, 24)].join('_'),
+  'a key prefix with a random part': 'sk_live_' + mixed.slice(0, 24),
   'words with digits mixed in': ['list', 'all', 'abc123def456', 'environment', 'values'].join('_'),
   'a random key cut into short chunks': Array(8).fill('a1B2c').join('_'),
 };
