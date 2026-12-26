@@ -22,11 +22,14 @@ git -C "$tmp/repo" config remote.origin.url "$tmp/origin"
 if go_origin_slug "$tmp/repo"; then exit 1; fi
 head=$(printf '%040d' 1)
 record() {
-    local f="$tmp/v/$1/$2.md" mac
     # shellcheck disable=SC2016
-    printf '## Verdict\n\n**%s** for head `%s`.\n\nbranch: %s\n\nEvidence.\n' "$3" "$head" "$4" > "$f"
+    put v "$1" "$2" "$(printf '## Verdict\n\n**%s** for head `%s`.\n\nbranch: %s\n\n%s' "$3" "$head" "$4" "${5:-Evidence.}")"
+}
+put() {
+    local f="$tmp/$1/$2/$3.md" mac
+    printf '%s\n' "$4" > "$f"
     # read-sink-ok: this fixture just wrote the record in its private directory.
-    mac=$(go_verdict_mac scope "$1" "$2" < "$f")
+    mac=$(go_verdict_mac scope "$2" "$3" < "$f")
     printf 'mac: %s\n' "$mac" >> "$f"
 }
 record a judge NO-GO feat/a
@@ -55,6 +58,60 @@ for item in "$@"; do
     file=${item##*/}
     go_verdict_mac_ok "$item" scope lane-pr8 "${file%.md}"
 done
+long=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "Evidence line %04d, long enough to make the record far larger than any pipe holds.\n", i }')
+[ "${#long}" -gt 300000 ]
+mkdir -p "$tmp/v/c" "$tmp/v/d" "$tmp/scope/verdicts/q"
+record c long NO-GO feat/long "$long"
+go_import_branch_nogos "$tmp/v" 9 feat/long scope
+go_verdict_mac_ok "$tmp/v/c/import-pr9-long.md" scope c import-pr9-long
+reads() {
+    local got rc=0
+    got=$(printf '%s' "$2" | "$1" /dev/stdin || rc=$?; printf 'x%s' "$rc") || return 1
+    [ "$got" = "$3x0" ]
+}
+nl=$'\n'
+several="written-at: 2026-12-24T01:02:03Z${nl}written-at: 2026-12-24T09:09:09Z${nl}## Verdict${nl}${nl}**NO-GO** one${nl}${nl}pr: 7${nl}branch: feat/a${nl}${nl}pr: 8${nl}## Verdict${nl}${nl}**GO** two${nl}${nl}pr: 9"
+for text in "$several" "$several$nl$long"; do
+    reads go_verdict_line "$text" "**NO-GO** one$nl"
+    reads go_header_lines "$text" "pr: 7${nl}branch: feat/a$nl"
+    reads go_written_at "$text" "2026-12-24T01:02:03Z$nl"
+done
+reads go_verdict_line "" "$nl"
+reads go_header_lines "" ""
+reads go_written_at "" ""
+put v d unruled "## Verdict${nl}${nl}No ruling yet.${nl}${nl}branch: feat/none${nl}${nl}$long"
+rc=0
+go_import_branch_nogos "$tmp/v" 9 feat/none scope || rc=$?
+[ "$rc" = 2 ]
+rc=0
+go_import_branch_nogos "$tmp/v" 9 feat/long scope "" "$tmp/v/c/absent.md" || rc=$?
+[ "$rc" = 2 ]
+for reader in go_verdict_line go_header_lines go_written_at; do
+    rc=0
+    "$reader" "$tmp/v/c/absent.md" || rc=$?
+    [ "$rc" = 2 ]
+done
+carried=$(printf '%040d' 2)
+root="writer-session: t3:s${nl}${nl}## Verdict${nl}${nl}**GO** for head \`$head\`.${nl}${nl}pr: 7${nl}branch: feat/a${nl}route_id: 0123456789ab${nl}${nl}"
+put scope/verdicts q "delta-noop-$carried" "## Verdict${nl}${nl}**GO** for head \`$carried\`.${nl}${nl}pr: 7${nl}delta: no-op${nl}delta-judged: $head${nl}delta-class: none"
+put scope/verdicts q short "${root}Evidence."
+# shellcheck disable=SC2329
+stubbed() (
+    go_verdict_scope() { printf scope; }
+    go_trust_policy() { mktemp "$tmp/policy.XXXXXX"; }
+    go_check_verdict_route() { return 0; }
+    go_noop_carry() { return 0; }
+    "$@"
+)
+noop_root=(go_cf_noop_root "$tmp" q 7 feat/a "$tmp/repo" "$carried" "$tmp")
+why=$(stubbed "${noop_root[@]}")
+case "$why" in "q "*" short "*) ;; *) exit 1 ;; esac
+put scope/verdicts q long "$root$long"
+rc=0
+why=$(stubbed "${noop_root[@]}") || rc=$?
+[ "$rc" = 1 ]
+case "$why" in "ambiguous root: 2 "*) ;; *) exit 1 ;; esac
+stubbed go_trust_verdict "$tmp" q "$head" "$tmp" 7
 chmod 000 "$tmp/v/b"
 rc=0
 go_import_branch_nogos "$tmp/v" 7 feat/a scope || rc=$?

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	_ "himmel/core/internal/cleangit"
 	"himmel/core/internal/config"
 )
 
@@ -22,7 +23,8 @@ const registryJSON = `{"guards": [
  {"id": "ctx-b", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "ctx-b.sh"},
  {"id": "raw", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "raw.sh"},
  {"id": "wf-deny", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-deny.sh", "legacyKey": "deny_key"},
- {"id": "wf-off", "tier": "workflow", "defaultMode": "off", "allowedModes": ["enforce", "warn", "off"], "script": "wf-off.sh"},
+ {"id": "wf-off", "tier": "workflow", "defaultMode": "off", "allowedModes": ["enforce", "warn", "off"], "script": "guard-worker-wakeup.sh"},
+ {"id": "wf-warn", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "guard-chief-dispatch.sh"},
  {"id": "wf-crash-must", "tier": "workflow", "mustRun": true, "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-crash-must.sh"},
  {"id": "wf-crash", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "wf-crash.sh"},
  {"id": "hard-crash", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "hard-crash.sh"},
@@ -45,7 +47,6 @@ var scripts = map[string]string{
 	"ctx-b.sh":         `echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"B","permissionDecision":"ask","permissionDecisionReason":"rb","extra":1},"systemMessage":"m","suppressOutput":true}'` + "\n",
 	"raw.sh":           `echo '{"suppressOutput":true,"systemMessage":"raw"}'` + "\n",
 	"wf-deny.sh":       "echo 'workflow says no' >&2; exit 2\n",
-	"wf-off.sh":        "echo 'off guard ran' >&2; exit 2\n",
 	"wf-crash-must.sh": "exit 7\n",
 	"wf-crash.sh":      "exit 7\n",
 	"hard-crash.sh":    "exit 7\n",
@@ -57,6 +58,9 @@ var scripts = map[string]string{
 	"guard-slow.sh":    "sleep 3\n",
 	"trig.sh":          "echo 'trigger fired' >&2; exit 2\n",
 	"dog-must.sh":      "exit 1\n",
+
+	"guard-worker-wakeup.sh":  "echo 'off guard ran' >&2; exit 2\n",
+	"guard-chief-dispatch.sh": "echo 'workflow says no' >&2; exit 2\n",
 }
 
 type fixture struct {
@@ -348,9 +352,9 @@ func TestFailDirection(t *testing.T) {
 		{"workflow guard missing refuses", []string{"wf-missing.sh"}, true, "chain member not found"},
 		{"unknown member is hard", []string{"not-in-registry.sh"}, true, "chain member not found"},
 		{"hard crash denies", []string{"hard-crash.sh"}, true, "exited rc=7"},
-		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard in enforce denies"},
+		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard that cannot run denies"},
 		{"workflow crash warns", []string{"wf-crash.sh"}, false, "exited rc=7"},
-		{"off guard is not selected", []string{"wf-off.sh"}, false, ""},
+		{"off guard is not selected", []string{"guard-worker-wakeup.sh"}, false, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -361,15 +365,15 @@ func TestFailDirection(t *testing.T) {
 		})
 	}
 	eng := filepath.Join(f.project, "engine.json")
-	f.write("engine.json", `{"schema":1,"id":"fixture","activated":true,"scope":"project-local","modes":{"wf-crash-must":"warn","wf-deny":"warn"}}`)
-	o := f.opts("claude", "PreToolUse", "wf-crash-must.sh", "wf-deny.sh")
+	f.write("engine.json", `{"schema":1,"id":"fixture","activated":true,"scope":"project-local","modes":{"wf-warn":"warn"}}`)
+	o := f.opts("claude", "PreToolUse", "wf-crash.sh", "guard-chief-dispatch.sh")
 	o.Config.EnginePath = eng
 	d := f.dispatch(o, bashCall("ls"))
 	if d.Deny {
-		t.Fatalf("under warn both must warn: %s", d.Stderr)
+		t.Fatalf("both must warn: %s", d.Stderr)
 	}
 	ctx, _ := hso(t, d.Stdout)["additionalContext"].(string)
-	if !strings.Contains(ctx, "wf-deny would deny (warn mode): workflow says no") || !strings.Contains(ctx, "wf-crash-must.sh exited") {
+	if !strings.Contains(ctx, "wf-warn would deny (warn mode): workflow says no") || !strings.Contains(ctx, "wf-crash.sh exited") {
 		t.Errorf("warnings ride in the context field: %q", ctx)
 	}
 }

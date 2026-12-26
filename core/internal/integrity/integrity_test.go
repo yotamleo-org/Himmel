@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	_ "himmel/core/internal/cleangit"
 )
 
 type fixture struct {

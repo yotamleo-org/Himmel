@@ -49,7 +49,8 @@ func TestBinaryAudit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(install, "runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(root, filepath.Join(install, "runtime", "current")); err != nil {
+	write(filepath.Join(root, "himmel"), "program")
+	if err := os.Symlink(filepath.Join(root, "himmel"), filepath.Join(install, "runtime", "active")); err != nil {
 		t.Fatal(err)
 	}
 	id := filepath.Join(root, ".git", "himmel", "project-id")
@@ -111,7 +112,8 @@ func TestBinaryAudit(t *testing.T) {
 			rc = exit.ExitCode()
 		}
 		var doc map[string]any
-		if rc != want || !strings.Contains(stderr.String(), reason) || want == 42 && (json.Unmarshal(stdout.Bytes(), &doc) != nil || doc == nil) || want != 42 && stdout.Len() != 0 {
+		denied := want == 42
+		if rc != want || !strings.Contains(stderr.String(), reason) || denied && (json.Unmarshal(stdout.Bytes(), &doc) != nil || doc == nil) || !denied && stdout.Len() != 0 {
 			t.Errorf("%s: rc=%d stdout=%.200s stderr=%.400s", label, rc, stdout.String(), stderr.String())
 			return
 		}
@@ -165,7 +167,7 @@ func TestBinaryAudit(t *testing.T) {
 	next()
 	clean := group("Bash", "slow", "scripts/hooks/slow.sh")
 	save(clean)
-	check("hard timeout", "claude", pre, payload("Bash", "sleep"), 42, "ETIMEDOUT", "RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=510")
+	check("hard timeout", "claude", pre, payload("Bash", "sleep"), 42, "ETIMEDOUT", "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS=4500", "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS=1000")
 	check("hard overflow", "claude", pre, payload("Bash", "flood"), 42, "ENOBUFS")
 	check("expired", "claude", pre, payload("Bash", "marker"), 42, "", "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS=1")
 	if _, err := os.Stat(filepath.Join(home, "started")); !os.IsNotExist(err) {
@@ -205,9 +207,10 @@ func TestBinaryAudit(t *testing.T) {
 	}
 
 	next()
-	current := filepath.Join(install, "runtime", "current")
-	remove(current)
-	release := filepath.Join(install, "runtime", "v1")
+	active := filepath.Join(install, "runtime", "active")
+	remove(active)
+	release := filepath.Join(install, "runtime", "store", "v1")
+	write(filepath.Join(release, "himmel"), "program")
 	files := map[string]string{}
 	publish := func(base, rel, body string) {
 		write(filepath.Join(base, rel), body)
@@ -218,16 +221,16 @@ func TestBinaryAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish(release, "scripts/harnesses/claude.json", string(desc))
-	publish(release, "scripts/guardrails/guards.json", `{"guards":[{"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"wf.sh"}]}`)
-	publish(release, "scripts/hooks/wf.sh", `echo "release witness $CLAUDE_PROJECT_DIR|$HIMMEL_HOOK_CWD" >&2; exit 2`)
-	publish(install, "projects/test/index.json", group("Bash", "wf", "scripts/hooks/wf.sh"))
-	publish(release, "registry/guards.index.json", group("Bash", "wf", "scripts/hooks/wf.sh"))
+	publish(release, "scripts/guardrails/guards.json", `{"guards":[{"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"block-subagent-park.sh"}]}`)
+	publish(release, "scripts/hooks/block-subagent-park.sh", `echo "release witness $CLAUDE_PROJECT_DIR|$HIMMEL_HOOK_CWD" >&2; exit 2`)
+	publish(install, "projects/test/index.json", group("Bash", "wf", "scripts/hooks/block-subagent-park.sh"))
+	publish(release, "registry/guards.index.json", group("Bash", "wf", "scripts/hooks/block-subagent-park.sh"))
 	manifest, err := json.Marshal(map[string]any{"files": files})
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(release, "manifest.json"), string(manifest))
-	if err := os.Symlink(release, current); err != nil {
+	if err := os.Symlink(filepath.Join(release, "himmel"), active); err != nil {
 		t.Fatal(err)
 	}
 	check("adopter default off", "claude", pre, payload("Bash", "ls"), 0, "")
