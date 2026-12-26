@@ -221,7 +221,7 @@ GCLOUD="$W/s4/stub/gcloud" \
 STATION_CHECK_ALERT_LIB="$W/s4/stub/alert-lib.sh" \
 GCP_WORKER_PROJECT="p1" \
 GCP_RUNNERS_PROJECT="p2" \
-GCP_RUNNERS_SA="ci@demo.invalid" \
+GCP_RUNNERS_SA="ci-demo" \
 bash scripts/state/station-checks.sh run --repo "$W/s4" >/dev/null 2>&1
 s4_rc=$?
 [ "$s4_rc" -eq 0 ] || fail "station-checks.sh exited $s4_rc"
