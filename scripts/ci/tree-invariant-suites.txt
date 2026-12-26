@@ -22,3 +22,4 @@ scripts/install/test-optional-tools.sh	^(scripts/install/(optional-tools\.json$|
 scripts/ci/test-check-no-absent-search-tools.sh	^(\.claude/agents/[^/]+\.md|marketplace/plugins/[^/]+/(agents/[^/]+\.md|hooks/[^/]+\.sh)|scripts/hooks/[^/]+\.sh|\.claude/settings\.json)$
 scripts/lanes/tests/profile-matrix.test.mjs	^(scripts/lanes/(profile-matrix\.(mjs|json)|plugin-profiles\.json)|marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json)$
 scripts/lint/test-check-state-db-writes.sh	^scripts/lint/check-state-db-writes\.sh$
+scripts/testing/test-flow-commit-push.sh	.
