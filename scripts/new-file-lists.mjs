@@ -16,6 +16,7 @@ const telegram = 'scripts/telegram/test-message-classes.sh';
 const table = 'scripts/telegram/message-classes.json';
 const bridge = 'docs/internals/telegram-bridge.md';
 const review = 'scripts/cr/test-pr-check-run.sh';
+const embeddedLists = [version, writers, telegram, review];
 const scratch = 'scripts/lint/no-tmp-literal-allow.tsv';
 const literalCheck = 'scripts/lint/check-no-tmp-literal.sh';
 const pages = 'site/allowlist.txt';
@@ -55,7 +56,9 @@ function snapshot(dir, { diff, tip }) {
     blobs.set(file, id);
   }
   const added = new Set(blobs.keys());
-  for (const file of [table, bridge, scratch, pages, site]) blobs.set(file, tip + ':' + file);
+  const lists = [table, bridge, scratch, pages, site];
+  if (tip) lists.push(...embeddedLists);
+  for (const file of lists) blobs.set(file, tip + ':' + file);
   const data = git(['cat-file', '--batch'], [...blobs.values()].join('\n') + '\n');
   const missing = new Set();
   let pos = 0;
@@ -82,6 +85,21 @@ function snapshot(dir, { diff, tip }) {
   return { added, missing };
 }
 
+function changedLists(dir, tip) {
+  if (!tip) {
+    if (process.cwd() !== root) return new Set();
+    const diff = git(['diff', '--name-only', '-z', '--no-ext-diff', '--no-textconv', '--', ...embeddedLists]);
+    return new Set(diff.toString().split('\0'));
+  }
+  return new Set(embeddedLists.filter((file) => {
+    try {
+      return !readFileSync(join(dir, file)).equals(readFileSync(join(root, file)));
+    } catch {
+      return true;
+    }
+  }));
+}
+
 function run(cmd, args, input, dir) {
   return new Promise((ok, fail) => {
     const proc = execFile(cmd, args, {
@@ -95,9 +113,7 @@ function run(cmd, args, input, dir) {
 async function report(dir, revs) {
   const { added, missing } = snapshot(dir, revs);
   const names = [...added].map((s) => s + '\n').join('');
-  const unstaged = !revs.tip && process.cwd() === root
-    ? new Set(git(['diff', '--name-only', '-z', '--no-ext-diff', '--no-textconv', '--', version, writers, telegram, review]).toString().split('\0'))
-    : new Set();
+  const changed = changedLists(dir, revs.tip);
   const gaps = new Set();
   const errors = [];
   let trusted;
@@ -117,9 +133,10 @@ async function report(dir, revs) {
     gaps.add(file + ' → ' + destination(list) + ' (' + reason + ')\n  ' + row);
   }
   async function check(script, deps, collect, args = []) {
-    const stale = (script === version ? [version, writers] : [script]).filter((file) => unstaged.has(file));
+    const stale = (script === version ? [version, writers] : [script]).filter((file) => changed.has(file));
     if (stale.length) {
-      errors.push('cannot run ' + script + ' — unstaged list changes in ' + stale.join(', '));
+      const reason = revs.tip ? 'list differs from tip in ' : 'unstaged list changes in ';
+      errors.push('cannot run ' + script + ' — ' + reason + stale.join(', '));
       return;
     }
     const absent = deps.filter((file) => missing.has(file));

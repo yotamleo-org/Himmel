@@ -16,15 +16,24 @@ fixture_enter_git_init_dir "$scratch" || exit 1
 git init -q || exit 1
 git config user.name Fixture || exit 1
 git config user.email fixture@example.invalid || exit 1
-mkdir -p scripts/telegram scripts/lint docs/internals site || exit 1
+mkdir -p scripts/telegram scripts/lint docs/internals docs/guide/archive site || exit 1
 table=scripts/telegram/message-classes.json
 bridge=docs/internals/telegram-bridge.md
 allow=scripts/lint/no-tmp-literal-allow.tsv
+version=scripts/jira/src/release/version-writes.test.ts
+writers=scripts/jira/src/release/version-writes.ts
+telegram=scripts/telegram/test-message-classes.sh
+review=scripts/cr/test-pr-check-run.sh
+for list in "$version" "$writers" "$telegram" "$review"; do
+    mkdir -p "${list%/*}" || exit 1
+    cp "$root/$list" "$list" || exit 1
+done
 printf '%s\n' '{"cap":400,"kinds":[]}' > "$table" || exit 1
 printf '%s\n' '| Kind | Class | Sender | Message |' > "$bridge" || exit 1
 cp "$root/$allow" "$allow" || exit 1
-printf '%s\n' "export default [{slug: 'guide/notes'}]" > site/astro.config.mjs || exit 1
-printf '%s\n' 'README.md' > site/allowlist.txt || exit 1
+printf '%s\n' '# Archive' > docs/guide/archive/README.md || exit 1
+printf '%s\n' "export default [{slug: 'guide/notes'}, {slug: 'guide/archive'}]" > site/astro.config.mjs || exit 1
+printf '%s\n' 'README.md' 'guide/archive/README.md' > site/allowlist.txt || exit 1
 git add . || exit 1
 git commit -qm base || exit 1
 
@@ -74,6 +83,7 @@ echo 'ok - the staged class decides the row even when the working table differs'
 
 mkdir -p docs/guide/notes scripts/lib || exit 1
 printf '%s\n' '# Notes' > docs/guide/notes/README.md || exit 1
+printf '%s\n' '# Archive' > docs/guide/archive.md || exit 1
 printf '%s\n' 'const versions = issue.fields.fixVersions;' > scripts/reader.ts || exit 1
 printf '%s\n' 'await setFixVersion(key, op, version);' > scripts/writer.ts || exit 1
 printf '%s\n' 'echo entry >> "$CR_LEDGER"' > scripts/record.sh || exit 1
@@ -83,6 +93,8 @@ git add docs/guide scripts/lib/test-reporter.sh scripts/reader.ts scripts/writer
 report 1
 has 'site/allowlist.txt'
 has 'guide/notes/README.md'
+if grep -Fq 'docs/guide/archive.md' <<< "$out"; then fail 'the allowlisted README already builds this slug'; fi
+echo 'ok - a new page sharing an existing sidebar slug needs no duplicate entry'
 has 'scripts/jira/src/release/version-writes.test.ts [protected'
 has "'scripts/reader.ts',"
 has 'scripts/jira/src/release/version-writes.ts [protected'
@@ -102,3 +114,27 @@ has 'cannot run'
 has "$allow"
 has "'scripts/reader.ts',"
 echo 'ok - an unavailable list is named alongside the other results'
+
+sed 's|scripts/lib/test-outside-contributors\.sh|scripts/lib/test-reporter.sh|g' "$root/$review" > "$review" || exit 1
+git add "$allow" "$review" || exit 1
+git commit -qm 'review exemptions' || exit 1
+report 2 --range HEAD~1
+has "cannot run $review — list differs from tip in $review"
+has "'scripts/reader.ts',"
+report 1 --range HEAD~2 --tip HEAD~1
+[ "$out" = "$staged" ] || fail 'the requested tip has matching lists'
+echo 'ok - a different review list leaves the version results and an earlier matching tip usable'
+
+cp "$root/$review" "$review" || exit 1
+sed "s|^const READ_ONLY = \[|const READ_ONLY = ['scripts/reader.ts',|" "$root/$version" > "$version" || exit 1
+sed 's|scripts/jira/src/commands/edit\.ts|scripts/writer.ts|g' "$root/$writers" > "$writers" || exit 1
+sed 's|^VARIABLE_SITES = {|VARIABLE_SITES = {"scripts/record.sh": [],|' "$root/$telegram" > "$telegram" || exit 1
+git add "$version" "$writers" "$telegram" "$review" || exit 1
+git commit -qm 'version and message lists' || exit 1
+report 2 --range HEAD~2 --tip HEAD
+has "cannot run $version — list differs from tip in $version, $writers"
+has "cannot run $telegram — list differs from tip in $telegram"
+has "'scripts/lib/test-reporter.sh') return 0 ;;"
+has 'guide/notes/README.md'
+has '^scripts/scratch\.sh$'
+echo 'ok - different version and message lists leave the review, sidebar and scratch results usable'

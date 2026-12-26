@@ -19,14 +19,16 @@ slug_of() {
 check() {
     local cfg="$1" allow="$2" rel built slug pages links
     pages=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$allow") || return 2
-    links=$(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg" | sed -e 's/^slug: .//' -e 's/.$//') || return 2
+    links=$(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg") || { [ "$?" -eq 1 ] || return 2; }
+    links=$(sed -e 's/^slug: .//' -e 's/.$//' <<< "$links") || return 2
     built=$'\nindex'
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
-        [ -f "$DOCS/$rel" ] || continue
+        [ "${3:-}" = --list-new-files ] || [ -f "$DOCS/$rel" ] || continue
         built="$built"$'\n'"$(slug_of "$rel")"
     done <<< "$pages"
     while IFS= read -r slug; do
+        [ -n "$slug" ] || continue
         if [[ "$built"$'\n' != *$'\n'"$slug"$'\n'* ]]; then
             echo "sidebar-slug-not-built:$slug"
         fi
@@ -35,8 +37,7 @@ check() {
 
 if [ "${1:-}" = --list-new-files ]; then
     [ "$#" -eq 2 ] || exit 2
-    DOCS="$2/docs"
-    missing=$(check "$2/site/astro.config.mjs" "$2/site/allowlist.txt") || exit 2
+    missing=$(check "$2/site/astro.config.mjs" "$2/site/allowlist.txt" "$1") || exit 2
     while IFS= read -r page; do
         case "$page" in
             docs/*.md)
@@ -70,6 +71,17 @@ if grep -qx 'sidebar-slug-not-built:no-such-page' <<< "$(check "$tmp/fake2.mjs" 
 
 grep -vxF 'credits.md' "$ALLOW" > "$tmp/allow.txt"
 if grep -qx 'sidebar-slug-not-built:credits' <<< "$(check "$CFG" "$tmp/allow.txt")"; then ok "control: dropped allowlist entry detected"; else bad "control: dropped allowlist entry NOT detected"; fi
+
+mkdir -p "$tmp/site" || exit 1
+: > "$tmp/site/allowlist.txt" || exit 1
+rc=0
+bash "$ROOT/scripts/ci/test-site-sidebar-slugs.sh" --list-new-files "$tmp" </dev/null >/dev/null 2>&1 || rc=$?
+printf '%s\n' 'export default []' > "$tmp/site/astro.config.mjs" || exit 1
+if [ "$rc" -eq 2 ] && got=$(check "$tmp/site/astro.config.mjs" "$tmp/site/allowlist.txt") && [ -z "$got" ]; then
+    ok "an empty sidebar has no missing slugs and an unreadable config returns 2"
+else
+    bad "expected no missing slugs for an empty sidebar and status 2 for an unreadable config"
+fi
 
 [ "$fails" -eq 0 ] || exit 1
 echo "all cases passed"
