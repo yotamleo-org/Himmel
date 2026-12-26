@@ -391,7 +391,7 @@ function groups(model, ui, go, board, tickets, opts) {
     g.append(head);
     if (state.shut) return g;
     g.append(...mine.slice(0, shown).map((t) => ticketRow(t, { ...opts, said: kept, gone, under }, go)));
-    if (mine.length > shown) g.append(btn("w21-more", `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
+    if (mine.length > shown) g.append(btn("w21-more", dark ? "Show more" : `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
     return g;
   }) };
 }
@@ -414,7 +414,7 @@ export function ticketList(model, ui, go, label, tickets, board) {
   f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
   f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
-  if (!per && rows.length > shown) f.append(btn("w21-more", `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
+  if (!per && rows.length > shown) f.append(btn("w21-more", asksUnread(model, ui) ? "Show more" : `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
     const pager = make("div", "w21-pager"), back = btn("", "Previous", () => go({ page: page - 1 })), next = btn("", "Next", () => go({ page: page + 1 }));
     back.disabled = page === 0;

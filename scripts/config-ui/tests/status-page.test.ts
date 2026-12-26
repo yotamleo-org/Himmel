@@ -216,7 +216,7 @@ test("the link beside an unread list opens a view that has Fleet health, also wh
       const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
       try {
         await status.load();
-        expect(host.textContent).toContain("Fleet health");
+        expect(host.marked("health", "1").map((box) => (box as unknown as { open: boolean }).open)).toEqual([true]);
       } finally {
         unmount();
       }
@@ -582,6 +582,14 @@ test("with a picked step whose stage is still being read, no group is given a to
   expect(headsIn(el)).toHaveLength(2);
   for (const head of headsIn(el)) expect(head).not.toMatch(/\d of \d/);
   for (const g of el.find((e) => e.className === "w21-grp")) expect(foldOf(g).find((e) => e.className === "w21-n")[0].textContent).not.toMatch(/\d/);
+});
+
+test("with a picked step whose stage is still being read, Show more counts nothing left", () => {
+  const unread = { ...like(500, (i) => (i % 2 ? { step: "review/open" } : {})) };
+  unread.stages = unread.stages.map((s) => (s.id === "review" ? { ...s, unread: true as const } : s));
+  const said = (ui: Patch) => draw(ui, unread).el.find((e) => e.className === "w21-more").map((b) => b.textContent);
+  expect(said({ by: "prio", step: "todo/design,review/open" })).toEqual(["Show more", "Show more"]);
+  expect(said({ step: "todo/design,review/open" })).toEqual(["Show more"]);
 });
 
 test("what every group shares stands once in the list's head, and its column is gone", () => {
