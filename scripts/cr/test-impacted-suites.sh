@@ -4519,10 +4519,10 @@ bt_git commit -q -m odd
 bt_change
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if [ "$(LC_ALL="$bt_l" locale 2>/dev/null | sed -n 's/^LC_CTYPE=//p' | tr -d '"')" = "$bt_l" ]; then bt_utf8="$bt_l"; break; fi
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
 if [ -z "$bt_utf8" ]; then
-    fail "batch: neither C.UTF-8 nor en_US.UTF-8 is reported as LC_CTYPE by locale on this host"
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
 else
     bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
