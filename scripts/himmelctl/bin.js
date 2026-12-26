@@ -3551,6 +3551,7 @@ function claudeVersionOk() {
 }
 
 async function cmdInstall(args) {
+  if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);
@@ -3601,7 +3602,6 @@ async function cmdInstall(args) {
   }
 
   if (!args.dryRun) {
-    if (!claudeVersionOk()) return 1;
     const isNewAdopter = !fs.existsSync(cachePath());
     if (answers.channel === undefined) {
       if (isNewAdopter) {

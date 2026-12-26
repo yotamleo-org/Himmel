@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # evidence: with a Claude Code that is too old, or gives no version, himmelctl install changes no file in either scope and ends by naming the same install command.
 # verify: fix
-# mutate: scripts/himmelctl/bin.js::if (!claudeVersionOk()) return 1;
+# mutate: scripts/himmelctl/bin.js::if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
 # not-shown: the wizard's questions, macOS, the finished install with a new enough version, and a real Claude Code (https://code.claude.com/docs/en/setup)
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -32,22 +32,22 @@ git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fa
 state() { ( cd "$1" && find . -type f -exec cksum {} + | LC_ALL=C sort -k3 ); }
 why=""
 run() {
-    local label="$1" scope="$2" version="$3" says="$4" d="$w/$1" rc n last
+    local label="$1" scope="$2" version="$3" says="$4" d="$w/$1" rc changed=yes last
     mkdir -p "$d/u/.claude" "$d/project" || fail "cannot build fixtures"
     git init -q "$d/project" || fail "cannot make the target project"
-    state "$d" > "$w/$label.before"
+    state "$d" > "$w/$label.before" || fail "$label: the files cannot be listed"
     (cd "$d/project" && env HOME="$d/u" CLAUDE_CONFIG_DIR="$d/u/.claude" HIMMELCTL_CACHE_DIR="$d/u/.claude/himmel" \
         HIMMEL_PROVENANCE_DIR="$d/u/prov" HIMMEL_LUNA_CONFIG_PATH="$d/u/config.json" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 \
         GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$d/u/.gitconfig" STAND_IN_VERSION="$version" \
         node "$src/scripts/himmelctl/bin.js" install --scope "$scope" > "$w/$label.out" 2>&1 </dev/null)
     rc=$?
-    state "$d" > "$w/$label.after"
-    n="$(LC_ALL=C comm -3 <(LC_ALL=C sort "$w/$label.before") <(LC_ALL=C sort "$w/$label.after") | grep -c . || true)"
-    echo "$label: himmelctl install exit $rc, any file changed: $([ "$n" = 0 ] && echo no || echo yes)"
+    state "$d" > "$w/$label.after" || fail "$label: the files cannot be listed"
+    cmp -s "$w/$label.before" "$w/$label.after" && changed=no
+    echo "$label: himmelctl install exit $rc, any file changed: $changed"
     [ "$rc" != 0 ] || why="$label: the install did not stop"
-    [ "$n" = 0 ] || why="$label: files changed before the install stopped"
+    [ "$changed" = no ] || why="$label: files changed before the install stopped"
     last="$(tail -n 1 "$w/$label.out")"
-    if grep -q "$says.*run the same install command again" <<<"$last" && ! grep -q 'himmelctl ensure' "$w/$label.out"; then
+    if grep -q "himmelctl install changed nothing.*$says.*run the same install command again" <<<"$last" && ! grep -q 'himmelctl ensure' "$w/$label.out"; then
         echo "$label: the last line says: $(grep -o "$says" <<<"$last"), run the same install command again"
     else
         echo "$label: the last line does not name the version and the same command"

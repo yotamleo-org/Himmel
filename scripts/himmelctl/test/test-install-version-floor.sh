@@ -32,7 +32,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 core_bin="$work/core-bin"; node_dir="$work/node-bin"
 extra_tools=(); command -v getent >/dev/null 2>&1 && extra_tools=(getent)
 build_hermetic_bin "$core_bin" bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
-  basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find env touch ls readlink realpath tee \
+  basename dirname mktemp dd sort cut xargs date stat uname id awk cmp cksum find env touch ls readlink realpath tee \
   "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)" ${extra_tools[@]+"${extra_tools[@]}"} || die "build_hermetic_bin"
 mkdir -p "$node_dir" || die "mkdir $node_dir"
 ln -s "$node_bin" "$node_dir/node" || die "link node"
@@ -72,15 +72,15 @@ install() {
   ( cd "$X/proj" && STUB_VERSION="$ver" "${noclaude[@]}" node "$wizard" install --scope "$scope" "$@" </dev/null ) > "$work/install.log" 2>&1
 }
 
-lacks() { [ -s "$work/install.log" ] && ! grep -q "$1" "$work/install.log"; }
+lacks() { grep -q "$1" "$work/install.log"; [ $? -eq 1 ] && [ -s "$work/install.log" ]; }
 warned() { [ "$1" -eq 0 ] && grep -q 'WARN .*2\.1\.294 is too old.*dry run: continuing' "$work/install.log"; }
 installed() { [ "$1" -eq 0 ] && [ -e "$HIMMELCTL_CACHE_DIR" ]; }
 
 refused() {
   local scope="$1" ver="$2" says="$3" rc=0 label="$1 scope, version '$2'"
-  snapshot > "$work/before"
+  snapshot > "$work/before" || die "snapshot"
   install "$scope" "$ver" || rc=$?
-  snapshot > "$work/after"
+  snapshot > "$work/after" || die "snapshot"
   check "$label: refused" "rc 0" [ "$rc" -ne 0 ]
   if [ -s "$work/before" ] && cmp -s "$work/before" "$work/after"; then pass "$label: no file changed"
   else fail "$label: no file changed" "$(diff "$work/before" "$work/after" | awk '{print $NF}' | head -8 | tr '\n' ' ')"; fi
@@ -92,13 +92,24 @@ refused() {
 
 for scope in user project; do
   fixture "$scope"
-  refused "$scope" 2.1.294 2.1.294
+  refused "$scope" 2.1.294 '2\.1\.294'
   refused "$scope" "" "cannot be read"
   rc=0; install "$scope" 2.1.294 --dry-run || rc=$?
   check "$scope scope: a dry run warns and goes on" "rc=$rc $(tail -n 3 "$work/install.log")" warned "$rc"
   rc=0; install "$scope" 2.1.295 || rc=$?
   check "$scope scope: exactly 2.1.295 installs after the refusals" "rc=$rc $(tail -n 5 "$work/install.log")" installed "$rc"
 done
+
+fixture early
+jq '.cadences = {"codex-sweep": "armed"}' "$W/docs/setup/profiles/adopter-user.install-profile.json" > "$X/home/old-profile.json" || die "old profile"
+snapshot > "$work/before" || die "snapshot"
+rc=0; ( cd "$X/proj" && STUB_VERSION=2.1.294 "${noclaude[@]}" node "$wizard" install --from-profile "$X/home/old-profile.json" </dev/null ) > "$work/install.log" 2>&1 || rc=$?
+snapshot > "$work/after" || die "snapshot"
+check "a saved profile with a retired cadence: refused" "rc 0" [ "$rc" -ne 0 ]
+check "a saved profile with a retired cadence: no file changed" "$(diff "$work/before" "$work/after" | head -4 | tr '\n' ' ')" cmp -s "$work/before" "$work/after"
+rc=0; ( cd "$X/proj" && HIMMELCTL_INTERACTIVE=1 STUB_VERSION=2.1.294 "${noclaude[@]}" node "$wizard" install </dev/null ) > "$work/install.log" 2>&1 || rc=$?
+check "with questions: refused" "rc 0" [ "$rc" -ne 0 ]
+check "with questions: refused before the first one" "$(head -n 3 "$work/install.log")" lacks 'preflight OK'
 
 fixture no-claude
 rm -f "$core_bin/claude"
