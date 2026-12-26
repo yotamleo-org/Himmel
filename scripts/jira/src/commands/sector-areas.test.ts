@@ -70,6 +70,7 @@ describe('sector areas', () => {
 
   it('refuses a duplicate add, case-insensitively', () => {
     expect(() => addArea('ship LOOP')).toThrow(/already/i);
+    expect(areasState().customised).toBe(false);
   });
 
   it('refuses removing or renaming an area that is not there', () => {
@@ -169,18 +170,6 @@ describe('sector areas', () => {
     removeArea('Billing desk');
     renameArea('ops', 'Platform');
     expect(read().jira?.sectorAreas).toEqual(['Platform']);
-  });
-
-  it.skipIf(process.platform === 'win32')('keeps a linked settings file a link', () => {
-    const target = join(home, 'kept-elsewhere.json');
-    writeFileSync(target, '{"other":1}');
-    symlinkSync(target, cfg);
-    addArea('Billing');
-    expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
-    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ other: 1, jira: { sectorAreas: [...SECTORS, 'Billing'] } });
-    rmSync(target);
-    expect(() => addArea('Payments')).toThrow(/link to a missing file/);
-    expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
   });
 
   it.each([

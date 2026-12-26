@@ -628,17 +628,7 @@ function validateChange(p, before, after, changed, quiet) {
   }
 }
 
-function linkTarget(p) {
-  if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) return p;
-  try {
-    return fs.realpathSync(p);
-  } catch (err) {
-    throw new Error(`luna-config: refusing to save ${p} — it is a link to a missing file: ${err.message}`);
-  }
-}
-
-function writeAtomic(link, doc, existed) {
-  const p = linkTarget(link);
+function writeAtomic(p, doc, existed) {
   const tmp = `${p}.tmp-${process.pid}`;
   const text = JSON.stringify(doc, null, 2) + '\n';
   let tmpRemovalRefused = false;

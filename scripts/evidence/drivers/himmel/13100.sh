@@ -19,20 +19,22 @@ mkdir -p "$HOME"
 repo="$PWD"
 person="$repo/scripts/himmelctl/test/fixtures/operator-proc-clean"
 agent="$w/agent-proc"
-cp -R "$person" "$agent"
-printf '{"CLAUDECODE":"1"}\n' > "$agent/environ.json"
-export HIMMELCTL_OPERATOR_PROC="$person" HIMMEL_PROVENANCE_DIR="$w/provenance" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no.env"
+cp -R "$person" "$agent" || exit 2
+printf '{"CLAUDECODE":"1"}\n' > "$agent/environ.json" || exit 2
+export HIMMELCTL_OPERATOR_PROC="$person" HIMMEL_PROVENANCE_DIR="$w/provenance" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no.env" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 echo "1. add a custom area, remove a recommended one, then read the list back"
 out="$(REPO="$repo" bun -e '
 const m = await import(process.env.REPO + "/scripts/jira/src/commands/sector-areas.ts");
+const { load } = await import(process.env.REPO + "/scripts/himmelctl/lib/luna-config.js");
 const before = m.effectiveAreas();
 m.addArea("  Billing ");
 m.removeArea("visibility");
 const after = m.effectiveAreas();
 console.log("before " + before.length + " after " + after.length);
 console.log("has Billing=" + after.includes("Billing") + " has Visibility=" + after.includes("Visibility"));
-const stored = () => JSON.stringify(m.areasState());
+const stored = () => JSON.stringify(load().jira?.sectorAreas);
+console.log("stored Billing=" + stored().includes("Billing"));
 const refuse = (label, why, f) => {
   const kept = stored();
   try { f(); console.log(label + " accepted"); } catch (e) { console.log(label + (why.test(e.message) ? " refused" : " failed: " + e.message)); }
@@ -51,7 +53,8 @@ printf '%s\n' "$out"
 echo "2. an agent tries to add an area"
 by_agent="$(HIMMELCTL_OPERATOR_PROC="$agent" REPO="$repo" bun -e '
 const m = await import(process.env.REPO + "/scripts/jira/src/commands/sector-areas.ts");
-const stored = () => JSON.stringify(m.areasState());
+const { load } = await import(process.env.REPO + "/scripts/himmelctl/lib/luna-config.js");
+const stored = () => JSON.stringify(load().jira?.sectorAreas);
 const kept = stored();
 try { m.addArea("Agents"); console.log("agent accepted"); } catch (e) { console.log(e.message.includes("jira sector areas add Agents") ? "agent refused" : "agent failed: " + e.message); }
 console.log(stored() === kept ? "agent unchanged" : "agent changed");
@@ -67,6 +70,7 @@ printf '%s\n' "$later"
 
 grep -qx 'before 9 after 9' <<< "$out" || fail "the list did not start as the nine recommended areas and end one added, one removed"
 grep -qx 'has Billing=true has Visibility=false' <<< "$out" || fail "the edit is not visible to a reader"
+grep -qx 'stored Billing=true' <<< "$out" || fail "the stored list does not hold the new area"
 grep -qx 'duplicate refused' <<< "$out" || fail "a duplicate area was accepted"
 grep -qx 'blank refused' <<< "$out" || fail "a blank area name was accepted"
 grep -qx 'missing refused' <<< "$out" || fail "removing a missing area was accepted"
