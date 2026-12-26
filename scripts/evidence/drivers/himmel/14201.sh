@@ -17,6 +17,8 @@ printf '#!/bin/sh\nexit 1\n' > "$work/no-sandbox/bwrap" || setup "no stand-in bw
 chmod +x "$work/no-sandbox/bwrap" || setup "no stand-in bwrap"
 echo mine > "$work/target/keep" || setup "no file behind the link"
 ln -s "$work/target" "$work/repo/node_modules" || setup "no link"
+snapshot() { (cd "$work/target" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort); }
+before="$(snapshot)" || setup "cannot read the folder behind the link"
 
 cat > "$work/replay.mjs" <<'JS'
 import { join } from 'node:path';
@@ -34,11 +36,11 @@ console.log(`replay: ${step.outcome}, ${step.runs[0]?.boxed === false ? 'without
 JS
 out="$(PATH="$work/no-sandbox:$PATH" HIMMEL_SUITE_SEMAPHORE_DIR="$work/slots" node "$work/replay.mjs" "$ROOT" "$work")" || setup "the replay did not finish"
 echo "$out"
-behind=gone
-[ -f "$work/target/keep" ] && behind=there
-echo "the file behind the link: $behind"
+behind=changed
+[ "$(snapshot)" = "$before" ] && behind=same
+echo "the folder behind the link: $behind"
 
 no() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-[ "$behind" = there ] || no "the replay deleted the file behind the link"
+[ "$behind" = same ] || no "the replay changed the folder behind the link"
 [ "$out" = 'replay: pass, without the sandbox' ] || no "the packages were not installed and replayed without the sandbox"
 echo "EVIDENCE-CLAIM holds"
