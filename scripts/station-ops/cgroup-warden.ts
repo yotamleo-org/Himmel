@@ -323,15 +323,42 @@ async function fetchFleet(env: Env): Promise<unknown> {
   }
 }
 
+const KEEP_MS = 60_000;
+const NEW_SCOPE_MS = 35_000;
+
+const SHARES_THREADS = /^t3code-(codex|acp)-/;
+
+export function keptFleet(ask: () => Promise<unknown>, root: string, now: () => number = () => performance.now()): () => Promise<unknown> {
+  let kept: { at: number; fleet: unknown; known: Set<number> } | null = null;
+  let unknownSince = new Map<string, number>();
+  return async () => {
+    const at = now();
+    const unknown = scan(root).scopes.flatMap((s) => {
+      const strangers = s.pids.filter((p) => !kept?.known.has(p));
+      if (SHARES_THREADS.test(s.unit)) return strangers.map((p) => `${s.unit}:${p}`);
+      return strangers.length === s.pids.length ? [s.unit] : [];
+    });
+    unknownSince = new Map(unknown.map((k) => [k, unknownSince.get(k) ?? at]));
+    const fresh = [...unknownSince.values()].some((since) => at - since < NEW_SCOPE_MS);
+    if (kept && !fresh && at - kept.at < KEEP_MS) return kept.fleet;
+    kept = null;
+    const fleet = await ask();
+    const f = fleet as { t3Tree?: { nodes?: unknown[] } | null; t3Threads?: { pids?: number[]; sharedPids?: number[] }[] | null } | null;
+    if (f?.t3Tree?.nodes?.length && f.t3Threads?.length) kept = { at, fleet, known: new Set(f.t3Threads.flatMap((t) => [...(t.pids ?? []), ...(t.sharedPids ?? [])])) };
+    return fleet;
+  };
+}
+
 export async function main(o: { env: Env; once?: boolean }): Promise<number> {
   if (!existsSync(unitFile(o.env))) {
     console.error(`cgroup-warden: not armed (${unitFile(o.env)} is missing): nothing classified`);
     return 0;
   }
   const state: State = {};
+  const fleet = keptFleet(() => fetchFleet(o.env), userRoot(o.env));
   for (;;) {
     try {
-      await tick({ env: o.env, fleet: () => fetchFleet(o.env), state });
+      await tick({ env: o.env, fleet, state });
     } catch (e) {
       console.error(`cgroup-warden: pass failed: ${e instanceof Error ? e.message : e}`);
     }

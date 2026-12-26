@@ -437,4 +437,9 @@ fresh; run_node
 check "31 a restored checkout passes again" "$rc" 0
 contains "31 and clears the alert" "$calls" "alert clear station-pulse"
 
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
+fresh; PULSE_BOARD="$W/board-env" run_pulse
+contains "32 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

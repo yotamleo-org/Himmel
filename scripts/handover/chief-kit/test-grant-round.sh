@@ -402,6 +402,63 @@ check "10578 grant-keeps-free: the grant exits 0" "$rc" 0
 check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
+T3ID=mcp:launch:abc%20def.1
+t3f() { printf '%s' "$vdir/$1/judge.md"; }
+t3wv() {
+    local q="$1" a="$2" h="$3"; shift 3
+    wv "$q" "$a" "$h" "$@" --thread-id "$T3ID" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write $q: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+}
+t3sign() {
+    local f body mac
+    f="$(t3f "$1")"
+    body="$(sed '$d' "$f" | sed "s|^writer-session: .*|writer-session: $2|")"
+    mac="$(
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        . "$REPO/scripts/lib/go-gate.sh" && printf '%s\n' "$body" | go_verdict_mac "$scope" "$1" judge
+    )" || { echo "FAIL: cannot sign $1"; fails=$((fails+1)); }
+    printf '%s\nmac: %s\n' "$body" "$mac" > "$f"
+}
+t3refuses() {
+    GR_ARGS=(501 "$SHA_A" "$2")
+    t3b="$(snap_state)"
+    rc=0; out=$(run 2>&1) || rc=$?
+    check "$1" "$rc" 4
+    contains "$1: for that reason" "$out" "$3"
+    check "$1: nothing changes" "$(snap_state)" "$t3b"
+}
+gh_json "$SHA_A"
+reset_state 3
+t3wv qt3 NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
+contains "13666 the real writer wrote a T3 session line" "$(cat "$(t3f qt3)")" "writer-session: t3:$T3ID"
+GR_ARGS=(501 "$SHA_A" qt3)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13666 PR form: a T3 record grants a round" "$rc" 0
+check "13666 PR form: the round drops to 2" "$(cat "$state/$BRANCH.round")" 2
+reset_state 1
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+t3wv qt3rb GO "$SHA_A" --pr 501 --branch "$BRANCH"
+GR_ARGS=(--rebaseline 501 "$SHA_A" qt3rb)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13666 PR form: a T3 record sets a new starting size" "$rc" 0
+check "13666 PR form: .size0 names the record" "$(cat "$state/$BRANCH.size0")" "rebase $SHA_A qt3rb/judge"
+reset_state 3
+t3wv qt3bad NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
+t3sign qt3bad 't3:a..b'
+t3refuses "13666 a signed T3 record with a malformed thread id refuses" qt3bad 'does not parse'
+t3wv qt3empty NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
+t3sign qt3empty 't3:'
+t3refuses "13666 a signed T3 record with an empty thread id refuses" qt3empty 'does not parse'
+t3wv qt3mac NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
+sed 's|^writer-session: .*|writer-session: t3:other|' "$(t3f qt3mac)" > "$tmp/t3mac" && cp "$tmp/t3mac" "$(t3f qt3mac)"
+t3refuses "13666 a T3 record without a valid signature refuses" qt3mac 'no signed write-verdict.sh record'
+t3wv qt3head NO-GO "$SHA_B" --pr 501 --branch "$BRANCH"
+t3refuses "13666 a T3 record for another head refuses" qt3head 'no signed write-verdict.sh record'
+t3wv qt3lib NO-GO "$SHA_A" --pr 501 --branch "$BRANCH"
+mv "$tmp/np/scripts/lib/t3-thread-id.sh" "$tmp/t3lib.away" || { echo "FAIL: cannot move the thread-id library"; fails=$((fails+1)); }
+t3refuses "13666 an unreadable thread-id library refuses a T3 record" qt3lib 'does not parse'
+mv "$tmp/t3lib.away" "$tmp/np/scripts/lib/t3-thread-id.sh"
+
 rb_arm() { reset_state "${1:-1}"; printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"; }
 gh_json "$SHA_A"
 rb_arm 1
@@ -665,6 +722,19 @@ GR_ARGS=(502 "$nb_tip2" qp3)
 rc=0; out=$(run 2>&1) || rc=$?
 check "13148 PR form: a NO-GO record at the unpushed local tip grants a round" "$rc" 0
 check "13148 PR form: the local-tip grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
+
+reset_state 3
+t3wv qt3br GO "$nb_tip2" --branch "$NB" --judge operator
+GR_ARGS=(--branch "$NB" "$nb_tip2" qt3br)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13666 branch form: a T3 record grants a round" "$rc" 0
+check "13666 branch form: the round drops to 2" "$(cat "$state/$BRANCH.round")" 2
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+t3wv qt3brrb GO "$nb_tip2" --branch "$NB"
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip2" qt3brrb)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13666 branch form: a T3 record sets a new starting size" "$rc" 0
+check "13666 branch form: .size0 names the record" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip2 qt3brrb/judge"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
