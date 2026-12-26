@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: tmp-reap --max-reap stops scanning once the budget is spent (no per-entry forks past it),
-# never reaps a top-level session.t3-* dir, keeps session dirs a live process, systemd unit, cadence
+# never reaps a top-level session.t3-* dir or anything in it, keeps session dirs a live process, systemd unit, cadence
 # script or LaunchAgent still names, reaps unreferenced dead ones whole, and runs no heredoc per entry.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -67,7 +67,7 @@ sleep 0.3
 reap >/dev/null
 check "the full run exits 0" "$?" 0
 exists "idle session.t3-claudeAgent survives" "$DK/session.t3-claudeAgent"
-absent "its stale unused child is reaped" "$DK/session.t3-claudeAgent/stale"
+exists "its stale unused child is kept" "$DK/session.t3-claudeAgent/stale/f"
 exists "its fresh child is kept" "$DK/session.t3-claudeAgent/fresh"
 exists "a dir a live process sits in survives" "$DK/session.live"
 exists "a dir a systemd user unit names survives" "$DK/session.unit"

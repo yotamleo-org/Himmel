@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the scratch cleanup keeps an entry of the temp folder that T3 sessions share for a day after its last change, and while it holds a registered worktree; an older one that nothing uses is still listed.
+# evidence: the scratch cleanup lists nothing inside the temp folder that T3 sessions share for deletion, however old the entry, and says that it keeps the folder.
 # verify: fix
-# mutate: scripts/tmp-reap.sh::else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
+# mutate: scripts/tmp-reap.sh::case "${e##*/}" in session.t3-*)
 # not-shown: a run with --apply, the warning about a growing pile, macOS, and entries held by a running process (https://man7.org/linux/man-pages/man5/proc.5.html)
 set -u
 
@@ -26,9 +26,7 @@ out="$(HOME="$tmp/home" HIMMEL_TMP_ROOT="$disk" TMP_REAP_REPO="$main" TMP_REAP_T
     bash "$repo/scripts/tmp-reap.sh" --dry-run 2>&1)" || fail "the dry run did not finish"
 printf '%s\n' "$out" | grep -F "$disk/" | sed "s|$tmp|<tmp>|g"
 
-verdict() { printf '%s\n' "$out" | grep -qF "$1 temp-root $shared/$2 ("; }
-verdict REAP old || fail "an old entry that nothing uses is not listed for deletion"
-verdict KEEP day || fail "an entry changed 23 hours ago is listed for deletion"
-verdict KEEP tree || fail "an entry that holds a registered worktree is listed for deletion"
+! printf '%s\n' "$out" | grep -qF "REAP temp-root $shared/" || fail "an entry of a shared session folder is listed for deletion"
+printf '%s\n' "$out" | grep -qF "KEEP temp-root $shared (" || fail "the shared folder is not reported as kept"
 
 echo "EVIDENCE-CLAIM holds"

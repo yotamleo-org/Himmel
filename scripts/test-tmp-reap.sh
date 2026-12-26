@@ -857,7 +857,7 @@ exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
 exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session.recent"
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
-absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
+exists "25. an old unused entry inside session.t3-* is kept" "$DK/session.t3-claudeAgent/stale/f"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"

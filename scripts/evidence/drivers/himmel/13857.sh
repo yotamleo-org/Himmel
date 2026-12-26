@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, files, working shims and entries of a shared session folder in use stay.
+# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, files, working shims, entries of a session folder in use and every entry of a T3 shared folder stay.
 # verify: fix
 # mutate: scripts/tmp-reap.sh::disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN"
 # not-shown: a run with --apply, and real process lists (https://man7.org/linux/man-pages/man5/proc.5.html); this one says it is macOS and has stand-ins for ps and lsof
@@ -18,6 +18,7 @@ chmod 700 "$shared/prim.aB3xY9" "$disk/prim.aB3xY9" "$disk/warden-review" || fai
 : > "$disk/gh-read.aB3xY9" || fail "the fixture file could not be made"
 ln -s "$tmp/gone" "$disk/codex-shim-1/codex" || fail "the dead link could not be made"
 ln -s "$tmp/bin/ps" "$disk/codex-shim-2/codex" || fail "the working link could not be made"
+mkdir -p "$disk/session.t3-x/prim.aB3xY9" || fail "the shared fixture could not be made"
 git init -q "$tmp/main" || fail "the fixture repository could not be made"
 printf '#!/bin/sh\necho "session TMPDIR=%s"\n' "$shared" > "$tmp/bin/ps"
 printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$tmp/bin/lsof"
@@ -35,5 +36,7 @@ for e in "$shared/prim.aB3xY9" "$disk/warden-review" "$disk/gh-read.aB3xY9" "$di
 done
 listed "$disk/prim.aB3xY9" || fail "an old test folder is not listed"
 listed "$disk/codex-shim-1" || fail "a shim whose link leads nowhere is not listed"
+
+! printf '%s\n' "$out" | grep -qF "REAP temp-root $disk/session.t3-x/" || fail "an entry of a T3 shared folder is listed for deletion"
 
 echo "EVIDENCE-CLAIM holds"

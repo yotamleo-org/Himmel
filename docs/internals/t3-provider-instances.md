@@ -88,10 +88,9 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   The permission names that computer's own number, so a copied home folder does not carry it.
   After `--allow`, each `--apply` run deletes at once and moves nothing aside first. The hourly job removes up to 5000
   entries in a run (`--max-reap 5000`); without that option a run has no limit.
-- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
-  without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
-  a file in it open or names it in its command line, and while the entry holds a registered worktree.
-- There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
+- `scripts/tmp-reap.sh` removes nothing inside these `session.t3-<id>` directories, whatever the age or name of an
+  entry, and keeps the directories. A temp root that lies inside one is not swept at all.
+- Directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
   open PR has that number, or when that cannot be read.
 - Directly in `<temp root>` it also removes a test folder (a name of the fixture families, ending in six letters and digits
   as `mktemp` ends it, with a capital and a small letter among them and not reading as a word such as `Phase2` or `Docker`, and mode 700 as `mktemp -d` makes it) after a day without a change, and a numbered `codex-shim-<number>`

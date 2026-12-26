@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: tmp-reap.sh keeps a ticket's scratch folder while a branch, worktree or open PR has its number, or that cannot be read,
-# gives the entries of the temp folder T3 sessions share a day before they go, warns when the pile it leaves grows,
+# removes nothing inside the temp folders T3 sessions share, warns when the pile it leaves grows,
 # and removes old test folders and dead codex shims from the himmel temp root.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -154,12 +154,13 @@ fresh; mk $K-9209; aged 4320 "$DK"; echo "$DK/$K-9209/new" > "$T/arrive"
 reap --apply > /dev/null; check "2. a file arriving while the remote answers: apply rc 0" "$?" 0
 exists "2. a file that arrives while the remote answers keeps the folder" "$DK/$K-9209/new"
 
-echo "== 3. the temp folder that T3 sessions share =="
+echo "== 3. nothing inside a temp folder that T3 sessions share is removed =="
 P=session.t3-p; Q=session.t3-q
 shared() {
     fresh
-    mk $P/old $P/day $P/inner $P/open $P/cwd $P/argv $P/env $P/below $P/tree $P/$K-9201 $P/$K-9209 $Q/named session.plain/child
+    mk $P/old $P/twoday $P/day $P/inner $P/open $P/cwd $P/argv $P/env $P/below $P/tree $P/$K-9201 $P/$K-9209 $Q/named session.plain/child session.other/old chief-route.old
     aged 4320 "$DK"
+    aged 2880 "$DK/$P/twoday"
     aged 1380 "$DK/$P/day"; aged 1380 "$DK/$P/inner/f"
     {
         echo "tool TMPDIR=$1/$P/env"
@@ -177,8 +178,11 @@ for root in "$DK" "$T/link"; do
     w="3. ${root##*/}"
     shared "$root"
     HIMMEL_TMP_ROOT="$root" reap --apply > /dev/null; check "$w: apply rc 0" "$?" 0
-    absent "$w: an old entry nothing uses goes (control)" "$DK/$P/old"
-    absent "$w: a ticket folder with no branch, worktree or PR goes (control)" "$DK/$P/$K-9209"
+    exists "$w: an entry untouched for two days in a shared folder stays" "$DK/$P/twoday/f"
+    exists "$w: an older entry there stays" "$DK/$P/old/f"
+    exists "$w: a ticket folder there with no branch, worktree or PR stays" "$DK/$P/$K-9209/f"
+    absent "$w: an old leftover outside the shared folders goes (control)" "$DK/chief-route.old"
+    absent "$w: an old entry of a session folder of another kind goes (control)" "$DK/session.other/old"
     exists "$w: the shared folder itself stays" "$DK/$P"
     exists "$w: an entry changed within a day stays" "$DK/$P/day"
     exists "$w: an old entry with a file changed within a day stays" "$DK/$P/inner"
@@ -195,6 +199,10 @@ done
 shared "$DK"; : > "$T/worktrees.fail"
 reap --apply > /dev/null; check "3. an unreadable worktree list: apply rc 0" "$?" 0
 exists "3. an unreadable worktree list keeps the entries" "$DK/$P/old"
+
+fresh; mk session.t3-p/chief-route.old; aged 4320 "$DK"
+HIMMEL_TMP_ROOT="$DK/$P" reap --apply > /dev/null; check "3. a temp root inside a shared folder: apply rc 0" "$?" 0
+exists "3. a temp root inside a shared folder removes nothing there" "$DK/$P/chief-route.old/f"
 
 echo "== 4. a growing pile raises the alert =="
 pile() { out="$(TMP_REAP_PILE_MAX=3 reap --apply "$@")"; }

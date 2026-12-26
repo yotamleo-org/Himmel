@@ -61,6 +61,7 @@ fi
 DISK_ALIAS="$DISK_ROOT"
 if [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then DISK_ROOT="$(cd "$DISK_ROOT" && pwd -P)" || DISK_ROOT=""; fi
 [ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
+case "$DISK_ROOT/" in */session.t3-*/*) DISK_ROOT="" ;; esac
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
 MANIFEST="$ARCHIVE/MANIFEST.jsonl"
@@ -670,6 +671,7 @@ disk_sweep() {
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
+                case "${e##*/}" in session.t3-*) KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a shared session folder, nothing in it is removed)\n' "$e"; continue ;; esac
                 idle="$DISK_SESSION_IDLE_MIN"; how=""
                 kids=("$e"/* "$e"/.[!.]* "$e"/..?*)
                 held=0
@@ -677,14 +679,13 @@ disk_sweep() {
                     if [ -e "$k" ] || [ -L "$k" ]; then held=1; break; fi
                 done
                 if [ "$held" = 0 ]; then idle="$DISK_AGE_MIN"; how=empty; fi
-                case "${e##*/}" in session.t3-*) idle="" ;; esac
-                if [ -n "$idle" ] && ! disk_in_use "$e" && ! disk_named "$e" && ! young "$e" "$idle"; then
+                if ! disk_in_use "$e" && ! disk_named "$e" && ! young "$e" "$idle"; then
                     disk_reap "$e" "idle $idle min" "$how"; continue
                 fi
                 if disk_named_dir "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$e"; continue; fi
                 for k in "${kids[@]}"; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
-                    if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
+                    disk_entry "$k"
                 done
                 ;;
             run.*|quiet-run-*.log) disk_entry "$e" ;;
