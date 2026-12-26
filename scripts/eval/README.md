@@ -779,9 +779,10 @@ without that `forkedFrom` mark still counts again, and if the parent session
 was never digested its copied calls are counted nowhere.
 
 Digest v4 marks this change. Rows recorded before it stay as they are, with
-the copied calls in them (about 11 % of the failures counted since
-15 December 2026 were copies). Rates from before and after the change are not
-comparable: while the chosen days hold both, the Tool health page says "mixed
+the copied calls in them (of what was listed from 15 to 25 December 2026,
+about 16 % of the failures and 25 % of the calls were copies); only
+`backfill --refresh` corrects them. Rates from before and after the change are
+not comparable: while the chosen days hold both, the Tool health page says "mixed
 definition versions, not a certified comparison", and the daily record of a
 day that holds both is `partial`.
 
