@@ -22,6 +22,8 @@ guardrail-block.mjs|CLI invoked by himmel-doctor.sh, himmel-update.sh and himmel
 simulate-memory-edit.js|module required by guard-memory-capture.sh
 t3-maintainer-lib.sh|sourced by guard-t3-thread-tools.sh, not a registered hook itself
 narrow-allow.mjs|operator-run settings narrowing chokepoint, invoked by hand
+commit-slot.sh|sourced by the git pre-commit hook after install-commit-slots.sh adds the line, not a registered hook
+install-commit-slots.sh|installer invoked from setup.sh, not a hook
 #
 # Shipped unwired on purpose, activation is an operator step:
 block-pr-check-args.sh|UserPromptExpansion fence shipped unwired, see docs/internals/enforcement.md
