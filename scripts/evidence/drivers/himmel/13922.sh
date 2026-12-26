@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 t=scripts/handover/test-unrecorded-merges.sh
 [ -f "$t" ] || fail "no report test at this ref"
 
-echo "1. bash $t"
+echo "1. the report test, with made-up merges"
 out="$(bash "$t" 2>&1)"
 rc=$?
 sed -n -e '/^PASS/p' -e 's/^\(FAIL: [^:]*\).*/\1/p' <<<"$out"
