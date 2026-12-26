@@ -9,7 +9,7 @@
 #   old    <test file>#<row label> of a small test that catches the same fault today, or -
 # A change to a file named in field 3 that moves a line mends the row in the same pull request.
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/cr/ledger-append.sh::nothing written (dedup on head+model).::+4	FAIL - review: the row binds the head, the model and status ok	scripts/cr/test-ledger-append.sh#avail write under the argv cap lands its row
-ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=1	FAIL - a: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-go.sh#4565: unreviewed head (no ledger ok row) -> exit 4
+ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::READY_OUT=$(cd "$GATE_DIR" && READY_CHECK_LIVE_VERIFY=	FAIL - a: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-go.sh#4565: unreviewed head (no ledger ok row) -> exit 4
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/go.sh::the diff touches a CI trust path). Have an independent judge::+1	FAIL - b: a plain GO on a trust-path PR is refused (exit 8)	scripts/handover/chief-kit/test-go.sh#6033: plain GO on $shape -> exit 8
 # not caught on 2026-12-25, reported
 ticket-to-merge	scripts/handover/test-workflow-chain-e2e.sh	scripts/handover/chief-kit/ready-check.sh::echo "[FAIL] 7. ticket coverage:${cov_bad#;}"::+5	FAIL - d: go.sh refuses on the failed ready-check (exit 4)	scripts/handover/chief-kit/test-ready-check-j.sh#coverage deferred to nonexistent key: exit 1
