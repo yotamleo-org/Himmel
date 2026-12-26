@@ -1,5 +1,5 @@
 // scripts/telegram/chief-heartbeat-watch.ts — bridge-side alert when a chief's chief-wait.sh heartbeat goes stale while the chief session still runs; pure code driven by the periodic timer in poller.ts's main().
-// Heartbeat contract (owned by chief-wait.sh): hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=<waiting|exited> [exit=<reason>], rewritten atomically on every poll.
+// Heartbeat contract (owned by chief-wait.sh): hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=<waiting|sampling|exited> [pred_hangs=<n>] [exit=<reason>], rewritten atomically on every poll.
 // A line that does not match the contract is read defensively and is never an alert; if the contract changes, send a FINDING to the chief, don't guess.
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,11 +11,11 @@ export type Heartbeat = {
   pid: number;
   key: string;
   tick: "ok" | "fail" | "-";
-  state: "waiting" | "exited";
+  state: "waiting" | "sampling" | "exited";
   reason?: string;
 };
 
-const HEARTBEAT_RE = /^hb=(\d+) pid=(\d+) key=(\S+) tick=(ok|fail|-) state=(waiting|exited)(?: exit=(\S+))?$/;
+const HEARTBEAT_RE = /^hb=(\d+) pid=(\d+) key=(\S+) tick=(ok|fail|-) state=(waiting|sampling|exited)(?: pred_hangs=\d+)?(?: exit=(\S+))?$/;
 
 export function parseHeartbeat(raw: string): Heartbeat | null {
   const m = HEARTBEAT_RE.exec(raw.trim());

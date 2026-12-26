@@ -547,9 +547,13 @@ head="$(nj field "$m" head)"; marker="$(nj field "$m" marker)"; pr="$(nj field "
 tp pr_view "$pr" "$slug" > "$run/scratch/pr.json" || tfail pr_view
 pr_lines="$(nj pr "$run/scratch/pr.json")" || tfail pr_view
 pr_cross="$(printf '%s\n' "$pr_lines" | sed -n 2p)"
+pr_base="$(printf '%s\n' "$pr_lines" | sed -n 3p)"
 pr_head="$(printf '%s\n' "$pr_lines" | sed -n 4p)"
 [ "$pr_cross" = false ] || reject "fork-pr"
 [ "$pr_head" = "$head" ] || reject "stale-head"
+if [ -n "$(nj field "$m" recorded_on)" ]; then
+    [ "$pr_base" = "$(nj field "$m" base)" ] || reject "stale-base"
+fi
 
 o="$(nj stage "$snap" "$upload" "$SNAPSHOT_MANIFEST_SHA256" copy 2>&1)" || relay "$o" 1
 
