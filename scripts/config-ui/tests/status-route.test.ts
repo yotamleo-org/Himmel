@@ -1,7 +1,7 @@
 // Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { startServer } from "../server";
@@ -25,7 +25,11 @@ function boot(o: Opts = {}) {
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const ask = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const raw = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const ask: typeof raw = async (...request) => {
+    for (let i = 0; !request[0]?.includes("part=chain") && i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
+    return raw(...request);
+  };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
   return { dir, db, src, clock, env, ask, model };
 }
@@ -101,6 +105,34 @@ test("a Jira copy that stopped syncing is stale", async () => {
   expect(m.notes.find((n) => n.id === "sources")!.refs).toEqual(["jira", "db"]);
   clock.ahead = 25 * HOUR;
   expect((await model()).sources.git.stale).toBe(true);
+});
+
+test("with work rows in the database the answer has the work, today's merges, and exactly the operator's own list", async () => {
+  const { model, ask } = boot({ db: { work: true } }), m = await model();
+  expect(Object.keys(m.work!.lists)).toEqual(["ledger", "needs", "order"]);
+  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Mail the weekly report", "Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
+  expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Print the calendar", "nobody"]]);
+  expect(m.work!.merged.map((p) => p.number)).toEqual([102, 101]);
+  expect(m.asks.map((a) => [a.no, a.text, a.now])).toEqual([["1", "Swap the account", true], ["2", "Try the new command", true], ["3", "Read the short text", false]]);
+  const needs = await (await ask("?part=needs")).json() as StatusModel;
+  expect(needs.asks).toEqual(m.asks);
+  expect((await boot().model()).work).toBeNull();
+});
+
+test("what is owed is as old as its ledger, not as the read of it", async () => {
+  const { model, src } = boot(), file = join(src!.bucket, "owed.jsonl"), old = new Date("2026-01-02T03:04:05.000Z");
+  utimesSync(file, old, old);
+  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
+});
+
+test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {
+  const { ask } = boot(), port = new URL((await ask()).url).port;
+  const get = (path: string, init: RequestInit = {}, host = `localhost:${port}`) => fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual", ...init, headers: { host, ...init.headers } });
+  const sent = await get("/?a=1");
+  expect([sent.status, sent.headers.get("location")]).toEqual([307, `http://127.0.0.1:${port}/?a=1`]);
+  expect((await get("/api/status", { headers: { "x-himmel-token": TOKEN } })).status).toBe(403);
+  expect((await get("/", { method: "POST" })).status).toBe(403);
+  for (const host of ["localhost", `localhost:${Number(port) + 1}`, `example.com:${port}`]) expect((await get("/", {}, host)).status).toBe(403);
 });
 
 const hashes = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile())
@@ -281,4 +313,48 @@ test("the Jira address is sent without an account, and a private value in a titl
   expect(m.tickets.find((t) => t.key === "PROJ-3")!.title).not.toContain(secret);
   expect(JSON.stringify(m)).not.toContain(secret);
   expect(m.tickets.find((t) => t.key === "PROJ-5")!.openSubtasks).toBe(0);
+});
+
+async function orderOf(rows: [title: string, keys: string[]][], o: Opts = {}) {
+  const b = boot({ ...o, env: { USER_SLUG: "tester", ...o.env } });
+  const overlay = { buckets: rows.map(([title, keys], n) => ({ id: `r${n}`, title, waves: [keys] })), kind: "pivot", opened: "2026-01-15", title: "What hurts most, in this order" };
+  const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => (a < z ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);
+  const cand = { overlay, plan: { buckets: [] } };
+  const confirm = createHash("sha256").update("0\n" + JSON.stringify(sorted(cand))).digest("hex").slice(0, 12);
+  const dir = join(b.dir, "handover", "tester", "himmel", "specs", "priority");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "fill-order.jsonl"), JSON.stringify({ rev: 1, prev: "", confirm, at: "2026-01-15T00:00:00Z", by: "t", decision: 1, words: "w", yes: "y", ...cand }) + "\n");
+  let order = (await b.model()).order;
+  for (let i = 0; i < 300 && !order; i++) { await Bun.sleep(50); order = (await b.model()).order; }
+  return order!;
+}
+
+test("13824: the time of the last change stays while the answer is the same", async () => {
+  const { model, clock } = boot();
+  type Changed = StatusModel & { changedAt: string };
+  const one = await model() as Changed;
+  clock.ahead += 61_000;
+  const two = await model() as Changed;
+  expect(two.generatedAt).not.toBe(one.generatedAt);
+  expect([one.changedAt, two.changedAt]).toEqual([one.generatedAt, one.generatedAt]);
+  const named = await model(`?version=${one.version!.name}`) as Changed;
+  expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
+});
+
+test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
+  expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
+    { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
+    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6", "PROJ-8"] },
+  ] });
+});
+
+test("13085: a row says nothing when the page knows no reason for it to wait", async () => {
+  const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
+  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys })));
+});
+
+test("13085: a blocked row says nothing when the sessions or the database cannot be read", async () => {
+  for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
+    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
+  }
 });

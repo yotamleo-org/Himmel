@@ -38,6 +38,13 @@ rc=0; out="$(run)" || rc=$?
 contains "26 live: an empty diff is not required" "$out" "[PASS] 26. not required (no runtime file)"
 check "26 live: exit 0" "$rc" "0"
 check "26 live: one ledger row, not-required" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "not-required "
+: > "$GH_LOG"
+rc=0; out="$(STUB_GH_124='--json author' run 2>&1)" || rc=$?
+check "11402 F1 check 26, the author: taken from the snapshot, never read again" "$rc $(grep -c -e '--json author' "$GH_LOG")" "0 0"
+printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
+export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
+opt_read "check 26, the renamed files of a Dependabot PR" '^T=15 .*previous_filename' same
+unset STUB_AUTHOR STUB_FILES
 
 git -C "$REPO" checkout -q -b c26-runtime
 mkdir -p "$REPO/data"
@@ -71,6 +78,11 @@ rc=0; out="$(run)" || rc=$?
 contains "26c enforce: a missing gate-mode FAILs the same PR" "$out" "[FAIL] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
 contains "26c enforce: and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "26c enforce: exit 1" "$rc" "1"
+export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
+opt_read "check 26 enforced, the renamed files of a Dependabot PR" '^T=15 .*previous_filename' 2
+unset STUB_AUTHOR STUB_FILES
+rm -f "$C26_LEDGER"
+rc=0; out="$(run)" || rc=$?
 check "26c enforce: the ledger row is fail" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "fail "
 
 printf 'enforce\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
