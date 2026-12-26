@@ -71,7 +71,7 @@ row('control: a secret assignment with a session-name-shaped value masks', () =>
   eq(redact('API_TOKEN=ACME-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
 });
 
-const MCP_NAMES = ['mcp__t3-code__t3_thread_organize', 'mcp__t3-code__watch_pull_request', 'mcp__t3-code__pull_request_checks', 'mcp__t3-code__t3_background_wait'];
+const MCP_NAMES = ['mcp__t3-code__t3_thread_organize', 'mcp__t3-code__watch_pull_request', 'mcp__t3-code__pull_request_checks', 'mcp__t3-code__t3_background_wait', 'mcp__t3-code__t3_environment_preferences_update'];
 for (const name of MCP_NAMES) {
   row('an MCP tool name stays readable: ' + name, () => eq(redact(name), name));
   row('an MCP tool name stays readable inside prose: ' + name, () => eq(redact('denied ' + name + ' twice'), 'denied ' + name + ' twice'));
@@ -80,7 +80,33 @@ row('redactDeep keeps an MCP tool name in a nested value', () => eq(redactDeep({
 row('an MCP tool name stays readable beside a masked secret', () => eq(redact(MCP_NAMES[1] + ' ' + RAND40), MCP_NAMES[1] + ' ' + REDACTED));
 row('near miss: an mcp__ prefix on a random run with no server/tool split masks', () => eq(redact('mcp__' + RAND40), REDACTED));
 row('near miss: an mcp__ name with a random 40-char tool segment masks', () => eq(redact('mcp__srv__' + RAND40), REDACTED));
-row('near miss: an mcp__ name with a random 40-char server segment masks', () => eq(redact('mcp__' + RAND40 + '__tool'), REDACTED));
+const MIXED40 = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7c';
+const LONG_NEAR_MISSES = {
+  'a 40-char mixed part behind a word': 'mcp__srv__get_' + MIXED40,
+  'a long base64 part': 'mcp__srv__get_' + 'QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4',
+  'a long hex part': 'mcp__srv__get_' + '828e3341329be53caec9326a35c968781ccf4145',
+  'a random key with one underscore': 'mcp__srv__' + MIXED40.slice(0, 20) + '_' + MIXED40.slice(20),
+  'words with digits mixed in': 'mcp__srv__list_all_abc123def456_environment_values',
+  'three short letter+digit ids (cap is two)': 'mcp__srv__list_all_environment_values_a1B2c_D3e4F_g5H6i',
+  'a random key cut into short chunks': 'mcp__srv__a1B2c_D3e4F_g5H6i_J7k8L_m9N0o_P1q2R',
+  'a 16-letter lowercase part (word limit is 15)': 'mcp__t3-code__get_environment_values_qzjxkvbnmwrtplkh',
+  'two 16-digit parts (word limit is 15)': 'mcp__t3-code__get_value_1234567890123456_6543210987654321',
+  'a 24-char part behind a key prefix': 'mcp__srv__' + 'sk_' + 'live_' + MIXED40.slice(0, 24),
+  'an empty part (trailing underscore)': 'mcp__t3-code__list_all_environment_preference_values_',
+  'plain words behind a random server part': 'mcp__' + MIXED40.slice(0, 20) + '__list_environment_preference_vals',
+  'plain words behind a random part after the server': 'mcp__t3-code__' + MIXED40.slice(0, 16) + '__list_environment_preference_vals',
+  'a 65-char name of plain words (name limit is 64)': 'mcp__t3-code__list_all_environment_preference_values_for_the_user',
+  'groups of digits': 'mcp__srv__get_values_123456789012_210987654321_555555',
+  'runs of capitals': 'mcp__srv__get_v2_ABCDEFGHIJKL_MNOPQRSTUVWX_ZYXWVU',
+};
+for (const [what, run] of Object.entries(LONG_NEAR_MISSES)) {
+  row('near miss: a long MCP tool segment with ' + what + ' masks', () => eq(redact(run), REDACTED));
+}
+const NAME64 = 'mcp__t3-code__list_all_environment_preference_values_for_the_org';
+row('a 64-char MCP name of plain words stays readable', () => { eq(NAME64.length, 64); eq(redact(NAME64), NAME64); });
+const WORD15 = 'mcp__t3-code__list_environment_authentications';
+row('a long MCP name with a 15-letter word stays readable', () => eq(redact(WORD15), WORD15));
+row('near miss: an mcp__ name with a random 40-char server segment masks',() => eq(redact('mcp__' + RAND40 + '__tool'), REDACTED));
 row('near miss: an MCP name with a trailing random suffix masks', () => eq(redact('mcp__t3-code__t3_thread_organize-' + RAND40), REDACTED));
 row('control: an .env literal inside an MCP tool name still masks', () => eq(redact('mcp__t3-code__watch_pull_request', { literals: ['watch_pull'] }), 'mcp__t3-code__' + REDACTED + '_request'));
 
