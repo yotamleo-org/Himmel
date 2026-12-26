@@ -53,7 +53,7 @@ for r in rows:
 open(d + "/console-p.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in rows + extra))
 open(d + "/leg-other.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
     {"type": "agent-name", "agentName": "ACME-3-N3-worker-other", "timestamp": "2026-10-19T10:06:00Z"},
-    {"type": "user", "timestamp": "2026-10-19T10:14:32Z", "message": {"content": "SUCCESSION from HIMMEL-nextleg-2026-10-19Q-roadmap-chief"}},
+    {"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-19T10:14:32Z", "message": {"content": "SUCCESSION from HIMMEL-nextleg-2026-10-19Q-roadmap-chief"}},
     {"type": "assistant", "timestamp": "2026-10-19T10:14:42Z", "message": {"id": "mx1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
 ]))
 PYEOF
@@ -69,7 +69,7 @@ if ! python3 - "$TMP/q" <<'PYEOF'
 import json, sys
 open(sys.argv[1] + "/leg-late.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
     {"type": "agent-name", "agentName": "ACME-4-N4-worker-late", "timestamp": "2026-10-19T10:05:00Z"},
-    {"type": "attachment", "timestamp": "2026-10-19T10:18:00Z", "attachment": {"type": "queued_command", "prompt": "SUCCESSION from HIMMEL-nextleg-2026-10-19A-roadmap-console"}},
+    {"type": "attachment", "timestamp": "2026-10-19T10:18:00Z", "attachment": {"type": "queued_command", "origin": {"kind": "human"}, "prompt": "SUCCESSION from HIMMEL-nextleg-2026-10-19A-roadmap-console"}},
     {"type": "assistant", "timestamp": "2026-10-19T10:18:10Z", "message": {"id": "mq1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
 ]))
 PYEOF

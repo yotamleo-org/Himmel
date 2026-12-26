@@ -154,7 +154,7 @@ EOF
 chmod +x "$WORK/gh" "$WORK/gh-fail" "$WORK/classify" "$WORK/classify-fail"
 printf '{"schema":1,"workers":[]}\n' > "$WORK/b/fleet.json"
 
-run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners "${KP}-999" "$@" 2>/dev/null; }
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --workers-from "$WORK/b/fleet.json" --owners "${KP}-999" "$@" 2>/dev/null; }
 rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
 first_row_line() { printf '%s\n' "$1" | grep -n -m1 -v '^#' | cut -d: -f1; }
 
@@ -272,17 +272,17 @@ case "$FO_PATH" in
         rm -f "$FO_PATH" ;;
     *) fail "I23 the path comes from priority.sh path under the fixture handover root and slug (got $FO_PATH); nothing written there" ;;
 esac
-out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
+out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --classify --owners ${KP}-999 --top 20 2>/dev/null)"
 check "I23 with no path that resolves the last line says absent none" "# fill-order absent none" "$(printf '%s\n' "$out5" | tail -n 1)"
 
 : > "$GH_LOG"
-out6="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" USER_SLUG='' bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
+out6="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" USER_SLUG='' bash "$SUT" --classify --owners ${KP}-999 --top 20 2>/dev/null)"
 check "I23 with USER_SLUG unset the prelude makes no forge lookup" "0" "$(grep -c -e '^api user' -e 'api user -q' "$GH_LOG")"
 has "I23 the run still names a default record or none" "$(printf '%s\n' "$out6" | tail -n 1)" "# fill-order absent "
 
 : > "$GH_LOG"; : > "$CLASSIFY_LOG"
 start_s="$(date +%s)"
-stale="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-fail" GH_CMD="$WORK/gh-fail" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-fail" GHQ_PROBE_TIMEOUT=2 bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners ${KP}-999 --top 20 2>/dev/null)"
+stale="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-fail" GH_CMD="$WORK/gh-fail" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-fail" GHQ_PROBE_TIMEOUT=2 bash "$SUT" --classify --workers-from "$WORK/b/fleet.json" --owners ${KP}-999 --top 20 2>/dev/null)"
 elapsed=$(( $(date +%s) - start_s ))
 has "I24 the failing gh pauses the run and the stale pass answers on line 2" "$(printf '%s\n' "$stale" | sed -n 2p)" "# stale-gh rows="
 [ "$elapsed" -le 5 ] && pass "I24 the whole paused run, stale pass included, ends within 5 s (${elapsed}s)" || fail "I24 the whole paused run ends within 5 s (${elapsed}s)"
