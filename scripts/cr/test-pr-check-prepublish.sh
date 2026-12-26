@@ -201,9 +201,11 @@ case "$1" in
             while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
             judged=$LOG.verdicts ;;
         esac
+        ci_bad=0
         for s in ${GH_LEAVES:-}; do
-            ! grep -Fxq "SUITE $s = CI" "$judged" || { echo "impacted-suites: CI NOT ACCEPTED $s (fixture)" >&2; exit 1; }
+            ! grep -Fxq "SUITE $s = CI" "$judged" || { echo "impacted-suites: CI NOT ACCEPTED $s (fixture)" >&2; ci_bad=1; }
         done
+        [ "$ci_bad" = 0 ] || exit 1
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
             taken='PASS|SKIP .+'
             case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
@@ -2215,6 +2217,9 @@ PLACE
     git checkout -q -f main
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != --root ] || shift 2' \
         'for s in "$@"; do case " ${GH_LEAVES:-} " in *" $s "*) echo "$s: not run in CI (fixture)" ;; *) echo "$s: runs in PR CI (cap 60s)" ;; esac; done' > scripts/handover/suite-coverage.sh
+    printf 'skip\t%s\t%s\n' scripts/handover/test-hop.sh fixture scripts/cr/test-hermes-critic.sh fixture \
+        scripts/test-luna-upgrade-vm.sh 'skipped off-Linux only (fixture)' > scripts/ci/suite-reasons.tsv
+    echo 'exit 9' > scripts/handover/test-hop.sh
     commit coverage
     git push -q origin main 2> /dev/null
     # shellcheck source=scripts/lib/signed-yes-fixture.sh
@@ -2329,7 +2334,7 @@ PLACE
     unset REMOTE GH_LEAVES
     pg_plain() {
         wb_new && echo work >> scripts/sample/code && commit plain && wb_check && wb_certified || return 1
-        sed -i.kept 's/^ran github /ran boat /' "$wcert" && rm -f "$wcert.kept" && pg_unverified invalid-format
+        sed -i.kept 's/^ran github /ran boat /' "$wcert" && rm -f "$wcert.kept" && pg_unverified "$near has no pass from boat"
     }
     pg_plain
     wb_row "PG17 no protected file and a hand-written ran boat: verify refuses"
@@ -2340,6 +2345,109 @@ PLACE
     wb_row "PG19 a GO of a plain Claude session without a route number: refused"
     pg_change pg20 && sy_yes pg20 "$head" topic - && pg_hand && GH_LEAVES=$near pg_unverified "GitHub leaves out $near"
     wb_row "PG20 a yes and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
+
+    hop=scripts/handover/test-hop.sh critic=scripts/cr/test-hermes-critic.sh cadence=scripts/luna/test-pipeline-cadence.sh upgrade=scripts/test-luna-upgrade-vm.sh
+    plain_body=$body
+    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade"; } > "$wb/body"
+    body=$wb/body
+    rs_change() {
+        local label=$1 f
+        shift
+        wb_new || return 1
+        for f in scripts/sample/code "$@"; do echo "echo $label" >> "$f" || return 1; done
+        commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
+    }
+    rs_yes() {
+        local qid=$1 at=$2 lines='print "tests-by-github: yes"' s
+        shift 2
+        for s in "$@"; do lines="$lines; print \"suite-skip: $s\""; done
+        sy_sign "$qid" GO "$at" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$lines}"
+    }
+    rs_still() { ! grep -Eq '^(ran|sent|record|replay|doccmd) ' "$LOG"; }
+    rs_ok() {
+        wb_check
+        wb_certified && grep -Fxq "ran skip $hop ruled skip, decision 2595, $1/judge" "$wcert" && grep -Fxq "ran github $near" "$wcert" &&
+            grep -Fxq "SUITE $hop = SKIP ruled chief decision 2595, $1/judge" "$LOG.verdicts" && rs_still
+    }
+    rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
+    export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
+
+    rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
+    wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"
+    rs_change rs2 "$listed" && rs_yes rs2 "$head" "$hop" && rs_ok rs2 && pg_verified
+    wb_row "RS2 the same with a protected file"
+    rs_change rs3 && rs_yes rs3 "$head" && rs_no "$hop" "does not say in its header: suite-skip: $hop"
+    wb_row "RS3 a GO without the line: refused and named"
+    rs_change rs3b && rs_yes rs3b "$head" "$hop" && echo later >> scripts/sample/code && commit later && head=$(git rev-parse HEAD) && rs_no "$hop" "no judge's signed GO names this version"
+    wb_row "RS3 the line for the commit before: refused and named"
+    rs_change rs3c && rs_yes rs3c "$head" && sy_forge rs3c rs3c "1; END {print \"suite-skip: $hop\"}" && rs_no "$hop" "does not say in its header: suite-skip: $hop"
+    wb_row "RS3 the line only in the text of the GO: refused and named"
+    rs_reason() { printf 'skip\t%s\tadded by the change\n' "$1" >> scripts/ci/suite-reasons.tsv && commit reason && head=$(git rev-parse HEAD); }
+    rs_change rs4 && rs_reason "$cadence" && rs_yes rs4 "$head" "$cadence" && PAR_LIST=$cadence GH_LEAVES=$cadence rs_no "$cadence" "not on main's skip list"
+    wb_row "RS4 only the change's own skip list holds the suite: refused and named"
+    rs_change rs4b && rs_yes rs4b "$head" "$upgrade" && PAR_LIST=$upgrade GH_LEAVES=$upgrade rs_no "$upgrade" "not on main's skip list"
+    wb_row "RS4 main skips the suite off Linux only: refused and named"
+    rs_change rs5 && rs_yes rs5 "$head" "$critic" && PAR_LIST=$critic GH_LEAVES=$critic rs_no "$critic" "no decision rules its skip"
+    wb_row "RS5 a suite main skips without a decision: refused and named"
+    rs_table() {
+        mkdir -p scripts/lib && { cat "$pg/scripts/lib/tests-github.sh" && printf "tests_github_rulings() { printf '%%s\\\\t2595\\\\n' %s; }\\n" "$critic"; } > scripts/lib/tests-github.sh &&
+            bash -n scripts/lib/tests-github.sh && commit table && head=$(git rev-parse HEAD)
+    }
+    rs_change rs5b && rs_table && rs_yes rs5b "$head" "$critic" && PAR_LIST=$critic GH_LEAVES=$critic rs_no "$critic" "no decision rules its skip"
+    wb_row "RS5 the change adds the decision itself: refused and named"
+    for f in "$hop" scripts/ci/suite-reasons.tsv scripts/ci/run-shell-tests.sh; do
+        rs_change "rs6 $f" "$f" && rs_yes rs6 "$head" "$hop" && rs_no "$hop" "the change touches $f"
+        wb_row "RS6 the change touches $f: refused and named"
+    done
+    rs_change rs6r && git mv "$hop" scripts/handover/test-hopped.sh && commit rename && head=$(git rev-parse HEAD) && rs_yes rs6 "$head" "$hop" && rs_no "$hop" "the change touches $hop"
+    wb_row "RS6 the change renames the suite away: refused and named"
+    rs_change rs7 && rs_yes rs7 "$head" "$hop" && { body=$plain_body wb_check; wb_refused suites "Ruled skip: $hop"; } && rs_still
+    wb_row "RS7 the text does not say it: refused, and the missing line is printed"
+    rs_change rs8 && rs_yes rs8 "$head" "$hop" && sy_sign rs8n NO-GO "$head" topic - && rs_no "$hop" "says NO to this version"
+    wb_row "RS8 another judge's NO beside the GO: refused"
+    rs_change rs9 && pg_hand && sed -i.kept "s,^ran github $near\$,ran skip $near ruled skip\, decision 2595\, rs9/judge," "$wcert" && rm -f "$wcert.kept" &&
+        grep -q "^ran skip $near ruled skip, decision 2595, rs9/judge\$" "$wcert" && pg_unverified REFUSED
+    wb_row "RS9 a ruled skip written into the certificate by hand: verify refuses"
+    rs_change rs9b && rs_yes rs9b "$head" "$hop" && rs_ok rs9b && sy_drop rs9b && pg_unverified "$hop"
+    wb_row "RS9 the GO is taken away after the check: verify refuses and names the suite"
+    rs_change rs9c && pg_hand && GH_LEAVES=$near pg_unverified "GitHub leaves out $near"
+    wb_row "RS9 no protected file and a certificate that leaves to GitHub a suite GitHub does not run: verify refuses and names it"
+    for f in .git/cr-prepublish/topic.suites .git/cr-prepublish-google/topic; do
+        rs_change "rs10 $f" && rs_yes rs10 "$head" "$hop" && mkdir -p "${f%/*}" && printf '%s %s 1%s\n' "$head" "$hop" "$([ "$f" = .git/cr-prepublish/topic.suites ] || echo ' boat')" >> "$f" && rs_no "$hop" "it failed at this version"
+        wb_row "RS10 a failure of the suite at this version in $f: refused and named"
+    done
+    rs_change rs11 && rs_yes rs11a "$head" && rs_yes rs11b "$head" "$hop" && rs_ok rs11b && pg_verified
+    wb_row "RS11 two GOs, the first without the line: the second counts"
+    export REMOTE=1
+    rs_change rs12 && rs_yes rs12 "$head" "$hop" && GH_LEAVES="$hop $far" rs_no "$far" "no test machine is set" && [[ "$out" != *"no pass from a test machine: $hop"* ]]
+    wb_row "RS12 a ruled skip and a suite a machine can run, the setting off: refused, only the second is named"
+    rs_change rs12b && rs_yes rs12b "$head" "$hop" && GH_LEAVES="$hop $far" PG_PLACE=google wb_check && wb_certified && grep -Fxq "sent $far " "$LOG" &&
+        grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran skip $hop ruled skip, decision 2595, rs12b/judge" "$wcert" && GH_LEAVES="$hop $far" pg_verified
+    wb_row "RS12 the same with the setting on: only the second is sent"
+
+    unset PAR_LIST
+    export PG_PLACE=google GH_LEAVES=$far
+    rs_change rm1 && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" && grep -Fxq "ran boat $far" "$wcert" &&
+        grep -Fxq "ran github $near" "$wcert" && pg_verified && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ]
+    wb_row "RM1 no protected file: only the suite GitHub leaves out goes to a test machine, once, and verify accepts it"
+    for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here'; do
+        rs_change "rm2 ${answer%%\\*}" && PG_ANSWER=$answer pg_left "no pass from a test machine"
+        wb_row "RM2 no protected file, the suite comes back ${answer%%\\*}: refused and named"
+    done
+    rs_change rm2n && PG_RC=75 pg_left "no result from a test machine"
+    wb_row "RM2 no protected file, no answer from a test machine: refused and named"
+    rs_change rm2o && PG_PLACE='' pg_left "no test machine is set" && ! grep -q '^sent ' "$LOG"
+    wb_row "RM2 no protected file, the setting is off: refused and named"
+    re_awk() { printf '%s\n' '#!/usr/bin/env bash' "case \"\$*\" in *'$1'*) exit 2 ;; esac" "exec '$(type -P awk)' \"\$@\"" > "$tmp/bin/awk.new" && chmod +x "$tmp/bin/awk.new" && mv "$tmp/bin/awk.new" "$tmp/bin/awk"; }
+    rs_change re1 && re_awk LOCAL-FAST && { wb_check; rm -f "$tmp/bin/awk"; wb_refused suites "cannot be read"; }
+    wb_row "RE1 the fast class cannot be read: refused and said"
+    rm -f "$tmp/bin/awk"
+    unset GH_LEAVES
+    rs_change re1b && wb_check && wb_certified && re_awk quarantine && { pg_verify; rm -f "$tmp/bin/awk"; [ "$rc" != 0 ] && [[ "$out" == *"cannot be read"* ]]; }
+    wb_row "RE1 main's suite tiers cannot be read: verify refuses and says so"
+    rm -f "$tmp/bin/awk"
+    rs_change rn1 && export NO_ANSWER=1 && body=$plain_body wb_check && wb_certified && body=$plain_body pg_verified
+    wb_row "RN1 GitHub leaves out nothing: certified as before, and no GO is looked for"
     exit "$wbad"
 ) || fail "WB rows"
 [ "$part" = a ] || exit 0
