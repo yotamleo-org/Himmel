@@ -295,7 +295,7 @@ lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
 
-for n in 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+for n in $(seq 70 101); do mk "${KP}-$n" "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
 other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
 
 ## Ticket coverage
@@ -330,7 +330,8 @@ other done82 124 "${KP}-82"
 commit whole83 "fix(x): [${KP}-83] shipped (#125)"
 commit revert83 "Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
 commit whole84 "fix(x): [${KP}-84] shipped (#127)"
-sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
+sha84="$(git -C "$GR" rev-parse HEAD)" && [ -n "$sha84" ] || { sha84=unread; fail "I26 the fixture commit of the last own merge is read"; }
+sha84="${sha84:0:7}"
 other done84 128 "${KP}-84"
 commit whole85 "fix(x): [${KP}-85] shipped (#129)"
 commit revert85 "revert(x): [${KP}-85] withdraw it (#130)"
@@ -345,7 +346,69 @@ Completes ticket: no"
 commit inline87 "fix(x): [${KP}-87] a first slice (#133)
 
 Ticket: ${KP}-87. completes-ticket: no"
-own="$(run --top 40)" || fail "the own-work run failed"
+other cited88 134 "${KP}-88"
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-88 --text "run it on the other host" > /dev/null || fail "could not add the cited key's owed row"
+commit section89 "fix(x): [${KP}-89] a first slice (#135)
+
+## Ticket coverage
+
+- ${KP}-89 slice: done
+
+## Remaining
+
+- ${KP}-89 needs its second half."
+commit whole90 "fix(x): [${KP}-90] shipped (#136)"
+commit section90 "feat(x): [${KP}-999] a slice (#137)
+
+## Ticket coverage
+
+- ${KP}-90 slice: done
+
+## Remaining
+
+- ${KP}-90 needs its second half."
+commit wrapped91 "fix(x): [${KP}-91] a first slice (#138)
+
+## Ticket coverage
+
+- first slice: done
+
+Remaining:
+${KP}-91 needs its second half."
+commit whole92 "fix(x): [${KP}-92] shipped (#139)"
+other later92 140 "${KP}-92" "Completes ticket: yes (${KP}-999), follow-up tracked in ${KP}-92"
+other aside93 141 "the fix for ${KP}-93" "Completes ticket: yes (${KP}-999), follow-up tracked in ${KP}-93"
+commit whole94 "fix(x): [${KP}-94] shipped (#142)"
+other denied94 143 "${KP}-94" "completes-ticket: no (${KP}-94)"
+commit whole95 "fix(x): [${KP}-95] shipped (#144)"
+commit denied95 "feat(x): [${KP}-999] a slice (#145)
+
+completes-ticket: no (${KP}-95)"
+commit closes96 "feat(x): [${KP}-999] carries a fix (#146)
+
+Closes ${KP}-96"
+commit named97 "feat(x): [${KP}-999] carries another fix (#147)
+
+Completes ticket: yes (${KP}-97)"
+commit lower98 "feat(x): [${KP}-999] carries a third fix (#148)
+
+closes $(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')-98"
+commit mention99 "fix(x): [${KP}-99] documents the marker (#149)
+
+Document the \`completes-ticket: no\` marker."
+commit later100 "fix(x): [${KP}-100] a first slice (#150)
+
+completes-ticket: yes
+
+Ticket: ${KP}-100. completes-ticket: no"
+commit coded101 "fix(x): [${KP}-101] a first slice (#151)
+
+## Ticket coverage
+
+- ${KP}-101 slice: done
+
+- \`completes-ticket: no\`: the ticket stays open."
+own="$(run --top 60)" || fail "the own-work run failed"
 line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
 cited() { printf '# close-track\tCITED-DONE\t%s\t' "$1"; }
 lacks "I26 a slice's coverage line for another key is not merged-not-closed" "$own" "$(line ${KP}-70)"
@@ -374,7 +437,33 @@ lacks "I26 a revert(scope) title is not own work" "$own" "$(line ${KP}-85)"
 has "I26 a later merge that says it is not complete ends own work, coverage done or not" "$own" "$(cited ${KP}-86)its own merge says it is not complete, check before closing"
 has "I26 a verdict inside a sentence is read" "$own" "$(cited ${KP}-87)its own merge says it is not complete, check before closing"
 has "I26 the merged-not-closed row names the last own merge" "$own" "$(line ${KP}-84)merged on main ${sha84}"
+lacks "I26 a cited key with an open owed row is not cited-done" "$own" "$(cited ${KP}-88)"
+lacks "I26 a cited key with an open owed row is not listed" "$own" "$(line ${KP}-88)"
+for n in 89 90 91; do
+    lacks "I26 a merge's own remaining work holds ${KP}-$n back from the list" "$own" "$(line ${KP}-$n)"
+    lacks "I26 a merge's own remaining work holds ${KP}-$n back from cited-done" "$own" "$(cited ${KP}-$n)"
+done
+has "I26 an earlier own merge stands when a later verdict only mentions the key" "$own" "$(line ${KP}-92)"
+lacks "I26 a key later in a verdict line is not the merge's own work" "$own" "$(line ${KP}-93)"
+has "I26 a key later in a verdict line leaves it cited-done" "$own" "$(cited ${KP}-93)"
+for n in 94 95; do
+    has "I26 another merge's no verdict naming ${KP}-$n ends its candidate" "$own" "$(cited ${KP}-$n)another ticket's merge says it is not complete, check before closing"
+done
+has "I26 a Closes line with no coverage entry is listed" "$own" "$(line ${KP}-96)"
+has "I26 a named yes verdict with no coverage entry is listed" "$own" "$(line ${KP}-97)"
+has "I26 a lower-case Closes line is listed" "$own" "$(line ${KP}-98)"
+has "I26 a verdict quoted as code inside prose is no verdict" "$own" "$(line ${KP}-99)"
+has "I26 the last verdict wins over an earlier standalone yes" "$own" "$(cited ${KP}-100)its own merge says it is not complete, check before closing"
+has "I26 a verdict written as code at the start of its line is read" "$own" "$(cited ${KP}-101)its own merge says it is not complete, check before closing"
 rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
+
+decoy="$WORK/caller-repo"
+cp -R "$GR" "$decoy" || fail "could not build the caller repository"
+before="$(git -C "$decoy" rev-parse HEAD)"
+(cd "$HERE/../../.." && GIT_DIR="$decoy/.git" GIT_WORK_TREE="$decoy" TMPDIR="$WORK" bash scripts/evidence/drivers/himmel/12547.sh) > "$WORK/proof.out" 2>&1
+proof_rc=$?
+check "the proof script commits nothing into the caller's repository" "$before" "$(git -C "$decoy" rev-parse HEAD)"
+check "the proof script holds under a caller's GIT_DIR: $(tail -n 1 "$WORK/proof.out")" "0" "$proof_rc"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
