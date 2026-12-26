@@ -215,6 +215,12 @@ for seg in "${SCOPE%%/*}" "${SCOPE#*/}" verdicts "$QID"; do
     fi
 done
 re_session='^writer-session: [A-Za-z0-9-]+$'
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$LIB/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
+session_line_ok() {
+    case "$1" in 'writer-session: t3:'*) t3_thread_id_ok "${1#writer-session: t3:}" ;; *) [[ $1 =~ $re_session ]] ;; esac
+}
 re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 record=""
 for f in "$vdir"/*.md; do
@@ -235,7 +241,7 @@ for f in "$vdir"/*.md; do
 $snap
 EOF_SNAP
     if [ "$l1" != "# VERDICT $QID - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-        || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+        || ! session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
         echo "grant-round: $f does not parse as a write-verdict.sh record - qid $QID refused" >&2
         exit 4
     fi

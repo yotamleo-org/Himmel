@@ -2,6 +2,8 @@
 
 himmel's evals: each one measures one thing and writes its own output.
 
+A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](../lib/session_pick.py) which ones it may open, and opens no other.
+
 | Eval | Measures | Own output |
 |---|---|---|
 | `lane-quality/` | a lane or model on fixed tasks: acceptance, scope, judge scores, cost | `runs.jsonl` per sweep |
@@ -262,12 +264,12 @@ Two opt-in flags measure the cache the way a user meets it:
   `warm.tsv` show the difference. The run removes the session transcripts it created
   under the claude config dir.
 
-The full run is billed (about 300 sessions on Sonnet 5.5) and by hand:
+The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 
 ```bash
 HIMMEL_BILLED_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
-  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-5 \
+  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
   --pool 75 --n 75 --max-usd 32
 ```
 

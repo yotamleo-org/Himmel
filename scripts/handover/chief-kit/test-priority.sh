@@ -88,6 +88,13 @@ has "an unknown verb is named in the usage text" "$nv" "usage: priority.sh"
 absent="$(bash "$SUT" show 2>&1)"; check "show: an absent record exits 0" "0" "$?"
 has "show: an absent record says so" "$absent" "no fill-order record at $REC"
 check "show --line: an absent record prints nothing" "" "$(bash "$SUT" show --line)"
+echo '[]' > "$WORK/no-tickets.json"
+none="$(bash "$SUT" export-json 2>&1)"; check "export-json: an absent record exits 0" "0" "$?"
+check "export-json: an absent record is an empty order, the same as the parser's own" "$(bash "$SUT" export-json --tickets-json "$WORK/no-tickets.json")" "$none"
+has "export-json: an absent record is called absent" "$none" '"state": "absent"'
+noroot="$(env -u HIMMEL_FILL_ORDER HANDOVER_DIR="$WORK/no-such-root" bash "$SUT" export-json 2>/dev/null)"; check "export-json: no handover root exits 0" "0" "$?"
+check "export-json: no handover root is an empty order too" "$none" "$noroot"
+env -u HIMMEL_FILL_ORDER HANDOVER_DIR="$WORK/no-such-root" bash "$SUT" show >/dev/null 2>&1; check "show: no handover root stays a usage error (rc 2)" "2" "$?"
 
 out1="$(propose c1)"; check "propose: a valid candidate exits 0 against an absent record" "0" "$?"
 code1="$(printf '%s\n' "$out1" | sed -n 's/^confirm=//p')"
