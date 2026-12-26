@@ -13,9 +13,18 @@
 # Linux-only: this suite uses GNU
 # timeout and stat -c.
 #
-# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh
+# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh (this file runs part a; test-chief-wait-pool-b.sh runs part b)
 # shellcheck disable=SC2059
 set -u
+pool_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) pool_part="$2" ;;
+        *) echo "test-chief-wait-pool.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$pool_part" = "$1" ]; }
 KP=HIMMEL
 kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -125,6 +134,7 @@ run_to_wake() {
     digest_rc=$rc
 }
 
+if _part a; then
 printf '4' > "$STUB/stall"
 tick_t0="$(ticks)"
 bash "$STUB/tick.sh" > /dev/null &
@@ -580,6 +590,8 @@ I="$(new_inbox w3-norecord)"
 w3_arm w3-norec 8
 check '(W3) without the record the same pool wakes once as well, with no held line' "0:1:0" "$rc:$(grep -c '^WAKE ' "$WORK/w3-norec.out"):$(grep -c '^# readiness' "$WORK/w3-norec.out")"
 rm -f "$STUB/dispositions" "$STUB/pool.rows"
+fi
+if _part b; then
 
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 mk() {
@@ -1588,6 +1600,8 @@ CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHI
 check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=${KP}-9301,${KP}-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
 rm -f "$STUB/pool.paused"
 
+fi
+if _part a; then
 printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
 printf '# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 idle_doc() { printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$1"; }
@@ -1698,5 +1712,6 @@ check "(10033) a record whose fifth line has no newline is removed" "absent" "$(
 unset CHIEF_WAIT_IDLE_SLOT_MIN CHIEF_WAIT_DISPATCH_LOG
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 
+fi
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

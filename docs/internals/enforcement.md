@@ -2343,6 +2343,59 @@ costs a message rather than a cycle. The tokenizer is quote-naive by design,
 so a *multi-word* quoted pattern (`grep 'foo .env' f`) splits before the
 quote check and can still false-block; the same recoveries apply.
 
+**Words after a substitution belong to their command.** In
+`cat $(echo a) .env` the words behind the closing `)` or backtick are still
+operands of `cat`. The guard keeps one clause per segment and adds one more per
+command that continues after a `$(…)`, a backtick body, `<(…)`, `>(…)` or
+`$((…))`, joining the words before and after; the environment-dump and tracing
+checks read the same joined list. Two kinds of tail are left out of the joined
+clause: one glued to a word that started before the substitution
+(`logs/run-$(date).env.log` names no `.env.log`), and one that completes a `>`
+target or a `curl -o` / `wget -O` file (`cat x > "$(pwd)/.env"` writes it).
+
+**Text the tokenizer dropped is still checked for an environment dump.** When
+`guard_unwrap` had to replace each `${…}` to read a command, the dump and
+tracing checks also read the replaced bodies (`echo ${V:-$(printenv)}`). bash
+keeps a `#` that follows a closing substitution inside the word
+(`echo $(true)#; printenv` runs `printenv`), so the rest of that line is checked
+too. A `#` after a subshell `)`, inside quotes or after a space is a real
+comment or plain text and is left alone.
+
+**The pattern slot also closes on a brace and on `GREP_OPTIONS`.** When the
+quoted word is secret-shaped and a later word holds a `{`, the shfmt command
+model expands it; a word that becomes `-e`, `-f`, `--regexp`, `--file`,
+`--expression` or `--source` closes the slot (`grep -n '.env' {-,}e x`), and so
+does a model that cannot run. `f{1,2}` stays allowed. For grep, egrep and fgrep
+a `GREP_OPTIONS` word in the command, or a non-empty `GREP_OPTIONS` in the
+hook's environment, closes the slot as well.
+
+**A string another program runs is scanned as commands.** For each of these the
+guard cuts the string at the shell separators and runs the read and
+environment checks on every piece:
+
+- `ssh`: the words after the destination.
+- `su`, `runuser`: the value of `-c`, `--command`, `--session-command`.
+- `watch` (without `-x`): the words it runs.
+- `rbash`, `fish`, `csh`, `tcsh`: the word after `-c`.
+- a shell reading stdin: what `echo` or `printf` pipes into it, or its
+  here-string.
+- `python`, `node`, `awk` code that holds a shell-out word (python `os.system`
+  `os.popen` `os.exec` `os.spawn` `subprocess` `pty.spawn` `commands.`; node
+  `child_process` `execSync` `exec(` `execFile` `spawn`; awk `system` `getline`
+  `|`): each string literal, and all of them joined. awk `getline < "file"` is a
+  read of the file. A literal that is only `set`, `export`, `declare`,
+  `typeset` or `readonly` is not read as a dump, and `env` only when it follows
+  `(`.
+
+A glob in a reader's operand counts as secret for `ssh` always and for the
+others after a `cd`; a bare `*` component does not. Refused on purpose although
+nothing is read: `python3 -c "import subprocess; print('cat .env')"` and
+`ssh h 'grep -n ".env" notes.md; id'` (write `grep ".env" -n` in the body).
+
+A command that defines a function or runs `alias`, `eval`, `source` or `.`
+gets no pattern exemption, since any of them can give `grep` an option the
+guard cannot see.
+
 **A glued option value is scanned too.** The tokenizer above
 only ever matched whole shell words, so `grep --file=.env` and `grep -f.env`
 (bundled `-rf.env` too) — which make grep genuinely open and read that file

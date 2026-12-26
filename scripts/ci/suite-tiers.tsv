@@ -417,6 +417,7 @@ scripts/handover/chief-kit/test-chief-wait-c.sh	daily	timing suite, runs in the 
 scripts/handover/chief-kit/test-chief-wait-d.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
 scripts/handover/chief-kit/test-chief-wait-e.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
 scripts/handover/chief-kit/test-chief-wait-pool.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds, run 45534239589 rc 124 rows); was tier local
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh	daily	second part of test-chief-wait-pool.sh, same timing suite and job
 scripts/handover/chief-kit/test-chief-wait-r0.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
 scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds); was tier local
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
@@ -492,6 +493,7 @@ scripts/handover/chief-kit/test-tick-b.sh	local	behaviour suite, 0 catches in th
 scripts/handover/chief-kit/test-tick-busedge.sh	local	new since the audit, behaviour suite
 scripts/handover/chief-kit/test-tick-deadwin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tick-fields.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (5 reds); was tier local
+scripts/handover/chief-kit/test-tick-fields-b.sh	daily	second part of test-tick-fields.sh, same timing suite and job
 scripts/handover/chief-kit/test-tick-holds.sh	local	new, behaviour suite for tick.sh holds=
 scripts/handover/chief-kit/test-tick-nolive.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tick-pool-close.sh	local	behaviour suite split out of test-tick.sh, tick.sh held-hi, close-candidate and pool-dispositions
