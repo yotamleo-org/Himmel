@@ -781,11 +781,19 @@ chmod 755 "$d18/pgrep"
 KONSOLE_CMD="$d18/konsole" PGREP_CMD="$d18/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d18/locks" HEADED_ARM_PROC="$d18/proc" \
   bash "$SCRIPT" "HIMMEL-slow" "doc18.md" "$d18/signal-never" "$PAST" "$d18/log" >/dev/null 2>&1 &
 pid18=$!
-sleep 0.5
-if [ -d "$LOCK18" ]; then
-  echo "ok - slow startup: lock still held at 0.5s (not released before confirmation)"
+asked18() { local c; c="$(cat "$d18/post-launch-calls" 2>/dev/null)"; [ "${c:-0}" -ge 5 ]; }
+n18=0
+while [ "$n18" -lt 400 ] && ! asked18; do sleep 0.05; n18=$((n18+1)); done
+if [ ! -s "$d18/record" ]; then
+  echo "FAIL - slow startup: the stand-in konsole never wrote its record, so the lock could not be judged"
+  fails=$((fails+1))
+elif ! asked18; then
+  echo "FAIL - slow startup: the launcher did not look for the session 5 times, so the lock could not be judged"
+  fails=$((fails+1))
+elif [ -d "$LOCK18" ]; then
+  echo "ok - slow startup: lock still held while the session is unconfirmed (not released before confirmation)"
 else
-  echo "FAIL - slow startup: lock already released at 0.5s, before the session could be confirmed"
+  echo "FAIL - slow startup: lock already released before the session could be confirmed"
   fails=$((fails+1))
 fi
 wait "$pid18" 2>/dev/null; rc18=$?
