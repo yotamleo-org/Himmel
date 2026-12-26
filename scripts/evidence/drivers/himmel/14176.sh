@@ -14,23 +14,6 @@ tree="${EVIDENCE_REPO:-$PWD}"
 w="$(mktemp -d "${TMPDIR:?}/ev-14176.XXXXXX")" || fail "no scratch directory" # prim-ok: standalone evidence driver
 trap 'rm -rf "$w"' EXIT
 
-for gone in \
-  scripts/docs/check-old-terms.sh \
-  scripts/docs/test-check-old-terms.sh \
-  scripts/docs/old-terms-baseline.tsv; do
-  [ ! -e "$tree/$gone" ] || fail "removed file still exists: $gone"
-done
-
-grep -Fq 'check-old-terms' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions check-old-terms"
-grep -Fq 'old-terms-baseline' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions old-terms-baseline"
-grep -Fq 'scripts/ci/check-rename-diff.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-rename-diff.sh"
-grep -Fq 'scripts/ci/check-doc-literals.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-doc-literals.sh"
-grep -Fq 'check-old-terms' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references check-old-terms"
-grep -Fq 'old-terms-baseline' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references old-terms-baseline"
-
-grep -Fq 'prove is chief-only - a chief-spawned worker or relay' "$tree/scripts/handover/chief-kit/current-base-interaction.sh" \
-  || fail "current-base-interaction.sh missing repaired chief-only refusal"
-
 search_leftovers() {
   local root="$1"
   python3 -I - "$root" <<'PY'
@@ -70,7 +53,24 @@ sys.exit(1 if hits else 0)
 PY
 }
 
-out="$(search_leftovers "$tree")" || fail "unrepaired old-term leftovers remain: $out"
+out="$(search_leftovers "$tree")" || fail "$(printf '%s\n' "$out" | wc -l | tr -d ' ') old names are left in files that should be repaired."
+
+for gone in \
+  scripts/docs/check-old-terms.sh \
+  scripts/docs/test-check-old-terms.sh \
+  scripts/docs/old-terms-baseline.tsv; do
+  [ ! -e "$tree/$gone" ] || fail "removed file still exists: $gone"
+done
+
+grep -Fq 'check-old-terms' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions check-old-terms"
+grep -Fq 'old-terms-baseline' "$tree/docs/internals/rename-procedure.md" && fail "docs/internals/rename-procedure.md still mentions old-terms-baseline"
+grep -Fq 'scripts/ci/check-rename-diff.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-rename-diff.sh"
+grep -Fq 'scripts/ci/check-doc-literals.sh' "$tree/docs/internals/rename-procedure.md" || fail "docs/internals/rename-procedure.md lost check-doc-literals.sh"
+grep -Fq 'check-old-terms' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references check-old-terms"
+grep -Fq 'old-terms-baseline' "$tree/scripts/eval/prose-ablation/marks/D2-internals.tsv" && fail "D2-internals.tsv still references old-terms-baseline"
+
+grep -Fq 'prove is chief-only - a chief-spawned worker or relay' "$tree/scripts/handover/chief-kit/current-base-interaction.sh" \
+  || fail "current-base-interaction.sh missing repaired chief-only refusal"
 
 mkdir -p "$w/plant/docs/guide/dev-graph"
 printf '{"condition":"marker cleared via %s"}\n' "clear-cr-marker.sh" > "$w/plant/docs/guide/dev-graph/graph.json" # old-term-ok: planted old name control
