@@ -607,11 +607,11 @@ dir_holds() {
 
 _INDEX_START=""
 index_path_inside() {
-  local dir="$1" d dirs="" rc=0
+  local dir="$1" d dirs="" rc=1
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
   while IFS= read -r d; do
     [ -z "$d" ] || ! dir_holds "$dir" "$d" || return 0
-  done <<EOD
+  done <<EOD || rc=2
 $dirs
 $_INDEX_START
 EOD

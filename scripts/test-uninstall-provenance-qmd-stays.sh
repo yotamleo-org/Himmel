@@ -94,6 +94,13 @@ echo "==== RED42: INDEX_PATH leads into a folder that uninstall removes ===="
 _index42() { mkdir -p "$(dirname "$1")"; printf 'the user index\n' > "$1"; }
 _same42() { [ "$(cat "$1" 2>/dev/null)" = "the user index" ] && echo same || echo differs; } # read-sink-ok: every caller passes a path this suite made
 
+new_case no-index
+mkdir -p "$HOME/.claude/himmel"
+out42=$(unset INDEX_PATH; run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 INDEX_PATH unset: exit status" "$rc42" "0"
+check "RED42 INDEX_PATH unset: the cache folder goes" "$([ -e "$HOME/.claude/himmel" ] && echo left || echo gone)" "gone"
+check "RED42 INDEX_PATH unset: no folder is said to hold an index" "$(_has42 "$out42" "INDEX_PATH leads into it")" "0"
+
 new_case cache
 _index42 "$HOME/.claude/himmel/index.sqlite"
 out42=$(INDEX_PATH="$HOME/.claude/himmel/index.sqlite" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
