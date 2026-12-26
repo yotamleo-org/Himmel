@@ -976,6 +976,7 @@ if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
 if [ "$1 $2" = "--only config_ui" ]; then
     [ -z "${SS_T_UIFAIL:-}" ] || exit 1
     git -C "$SS_PRIMARY" rev-parse HEAD >> "$SS_UIBUILDS"
+    [ -z "${SS_T_PROBE:-}" ] || { flock -n "$SS_STATE.lock" true; echo "rc=$?" > "$SS_T_PROBE"; }
     rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
 fi
 exit 0
@@ -983,6 +984,12 @@ EOF2
 cat > "$W/gh-ui" <<'EOF2'
 #!/usr/bin/env bash
 [ -z "${SS_T_GHDOWN:-}" ] || exit 1
+if [ "$1" = api ]; then
+    case "$2" in *'path=scripts/config-ui&'*) ;; *) exit 1 ;; esac
+    [ -z "${SS_T_NEWEST:-}" ] || { echo "$SS_T_NEWEST"; exit 0; }
+    git -C "$(git -C "$SS_PRIMARY" remote get-url origin)" log -1 --format=%H main -- scripts/config-ui
+    exit
+fi
 echo "PR-MERGE ${SS_T_BASE:-main} ${SS_T_OID:-}"
 echo "${SS_T_PATH:-scripts/config-ui/server.ts}"
 EOF2
@@ -1125,8 +1132,26 @@ check "76 the next pulse builds the merged checkout" "$(cat "$SS_UIBUILDS") $(ma
 ui_reset
 ugit update-ref refs/remotes/origin/main "$oid7"
 mkdir "$CUI_OWED"
+check "77 setup: the list path is a directory" "$([ -d "$CUI_OWED" ] && echo yes || echo no)" yes
 ui_files
 check "77 an unwritable list cannot suppress a ready build" "$(cat "$SS_UIBUILDS") $(cat "$SS_STATE")" "$oid7 ok"
 rmdir "$CUI_OWED"
+
+ui_reset
+ucommit scripts/config-ui/a
+oid8="$(ugit rev-parse HEAD)"
+ucommit unrelated
+git -C "$W/ui-origin" fetch -q "$U" HEAD:refs/heads/main
+ugit reset -q --hard "$oid8"
+ui_files
+check "78 an unrelated commit behind the page merge does not delay the restart" "$(cat "$SS_UIBUILDS") $(mark) $(cat "$SS_STATE")" "$oid8 no ok"
+
+ui_reset
+SS_T_NEWEST=null ui_files
+check "79 an answer that names no commit keeps the notification" "$(builds) $(cat "$CUI_OWED" 2>/dev/null) $(cat "$SS_STATE")" "0 files BEHIND:config_ui-waiting"
+
+ui_reset
+SS_T_PROBE="$W/ui-probe" ui_files
+check "80 no second sync can add to the list between its read and its rewrite" "$(cat "$W/ui-probe" 2>/dev/null)" "rc=1"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

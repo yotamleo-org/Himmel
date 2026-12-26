@@ -159,17 +159,14 @@ cui_built() {
     [ "$built" = "$tree" ]
 }
 cui_files_commit() (
-    # shellcheck source=scripts/lib/portable-timeout.sh
-    . "$HERE/../../lib/portable-timeout.sh"
-    tip="$(GIT_TERMINAL_PROMPT=0 timeout 15 git -C "$PRIMARY" ls-remote --exit-code origin refs/heads/main 2>/dev/null)" || return 1 # swallow-ok: cui_check retains files and reports the missing commit
-    printf '%s\n' "${tip%%[[:space:]]*}"
+    cd "$PRIMARY" && GH_READ_TIMEOUT=15 "$GH" api 'repos/{owner}/{repo}/commits?sha=main&path=scripts/config-ui&per_page=1' --jq '.[0].sha' </dev/null 2>/dev/null
 )
 cui_check() {
     local line="$1" oid="$1" base="" ans
     case "$line" in
     files)
-        oid="$(cui_files_commit)" || oid="" # swallow-ok: keep the notification until main answers
-        [ -z "$oid" ] || line="$oid" ;;
+        oid="$(cui_files_commit)" || oid="" # swallow-ok: keep the notification until GitHub answers
+        case "$oid" in ''|*[!0-9a-f]*) oid="" ;; *) line="$oid" ;; esac ;;
     "pr "*)
         oid=""
         if ans="$(cui_query "${line#pr }")"; then
