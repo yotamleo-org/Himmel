@@ -1,0 +1,23 @@
+{
+  "session_id": "fixture-session",
+  "transcript_path": "/fixture/transcript.jsonl",
+  "cwd": "/fixture",
+  "scratchpad_dir": "/fixture/scratch",
+  "prompt_id": "fixture-prompt",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "sleep 25"
+  },
+  "tool_use_id": "toolu_fixture",
+  "error": "[Request interrupted by user for tool use]",
+  "is_interrupt": true
+}

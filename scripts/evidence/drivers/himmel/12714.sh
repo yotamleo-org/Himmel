@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: owe.sh without flock on the PATH (stock macOS) still creates the ledger on a first add, writes the row, and carries stdin metadata through its locked re-run.
 # verify: fix
-# mutate: scripts/handover/chief-kit/owe.sh:89
+# mutate: scripts/handover/chief-kit/owe.sh::printf '%s' "$METADATA_RAW" | OWE_LEDGER_LOCKED=1 with_lock
 set -u
 # not-shown: a real macOS host, where flock(1) is absent (https://man7.org/); the PATH is rebuilt without it
 

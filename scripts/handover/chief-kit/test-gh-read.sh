@@ -348,10 +348,31 @@ KEYTOK=ghp_KEYRINGDUMMY0123456789
 DOTTOK=ghp_DOTENVDUMMY0123456789
 : > "$W/seen"
 seen() { cat "$GHLOG" "$W/err" >> "$W/seen" 2>/dev/null; }
+MACSEC="" KC_HOME="$HOME"
+if [ "$(uname -s)" = Darwin ]; then
+    mkdir -p "$W/macsec" "$W/kchome/Library/Keychains" || exit 1
+    : >"$W/kchome/Library/Keychains/login.keychain-db"
+    cat >"$W/macsec/security" <<'STUB'
+#!/usr/bin/env bash
+verb="${1:-}"; shift
+case "$verb" in
+    show-keychain-info) [ "$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked)" != "b true" ] || exit 36 ;;
+    find-generic-password)
+        while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift ;; -a) key="$2"; shift ;; esac; shift; done
+        case "$svc" in himmel:project:*) exec secret-tool lookup service himmel key "$key" project "${svc#himmel:project:}" ;; esac
+        exec secret-tool lookup service himmel key "$key" scope user ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x "$W/macsec/security"
+    MACSEC="$W/macsec:" KC_HOME="$W/kchome"
+    [ "$(PATH="$MACSEC$PATH" command -v security)" = "$W/macsec/security" ] || { echo "FAIL - the security stand-in does not resolve first"; exit 1; }
+fi
 stub_keyring() {
     TMP="$1"; mkdir -p "$TMP"
     # shellcheck source=scripts/lib/fixtures/keyring-stub.sh
     . "$REPO/scripts/lib/fixtures/keyring-stub.sh"
+    export HOME="$KC_HOME" PATH="$MACSEC$PATH"
     kreset
     printf 'service=himmel key=himmel_github_token_vm2 scope=user\t%s\n' "$KEYTOK" > "$KSTUB_STORE"
 }
@@ -371,11 +392,7 @@ run_default() { : > "$GHLOG"; ( unset GH_READ_ENV_ROOT; bash "$W/tree/scripts/li
 run_default pr view 12
 check "N1 no fixture root: the default root's .env serves the token" "$DOTTOK" "$(last_tok)"; seen
 ( stub_keyring "$W/k2"; run_default pr view 12 )
-if [ "$(uname -s)" = Darwin ]; then
-    check "N2 no fixture root: the keyring is unsupported on Darwin, so .env serves the token" "$DOTTOK" "$(last_tok)"; seen
-else
-    check "N2 no fixture root: the keyring still beats .env" "$KEYTOK" "$(last_tok)"; seen
-fi
+check "N2 no fixture root: the keyring still beats .env" "$KEYTOK" "$(last_tok)"; seen
 # shellcheck disable=SC2031  # a second row-local export, not the F1 one
 ( stub_keyring "$W/k3"; export himmel_github_token_vm2="$AMBTOK"; run_default pr view 12 )
 check "N3 no fixture root: the environment still beats the keyring" "$AMBTOK" "$(last_tok)"; seen
@@ -815,7 +832,7 @@ WGHLOG="$W/wallet-gh.log"
 in_wallet() {
     : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/wallet.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
     GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" \
-        GH_READ_ENV_ROOT="$W/wallet-root" GH_READ_ENV_KEYRING=on PATH="$W/wallet:$PATH" "$@" >"$W/out" 2>"$W/err"
+        GH_READ_ENV_ROOT="$W/wallet-root" GH_READ_ENV_KEYRING=on HOME="$KC_HOME" PATH="$MACSEC$W/wallet:$PATH" "$@" >"$W/out" 2>"$W/err"
     WRC=$?
 }
 run_wallet() { in_wallet bash "$HELPER" "$@"; }
@@ -917,7 +934,7 @@ done
 printf 'UNRELATED_FIXTURE_KEY=1\n' > "$W/copy/.env"
 : > "$W/wallet.log"; : > "$WGHLOG"
 WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" GH_READ_ENV_KEYRING=on HIMMEL_SECRETS_KEYRING=off PATH="$W/wallet:$PATH" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" GH_READ_ENV_KEYRING=on HIMMEL_SECRETS_KEYRING=off HOME="$KC_HOME" PATH="$MACSEC$W/wallet:$PATH" \
     env -u GH_READ_ENV_ROOT -u CREDENTIALS_DIRECTORY -u himmel_github_token_vm2 -u himmel_github_token_vm \
     bash "$W/copy/scripts/lib/gh-read.sh" run view 5 >"$W/out" 2>"$W/err"
 check "PH18 no fixture root, GH_READ_ENV_KEYRING=on, the keyring off: 0 wallet starts, the main token" \
@@ -964,7 +981,7 @@ has "X6b the rate_limit call rode the read token" "tok=$READTOK argv=api rate_li
 has "X6c the read line shows the read token's count" "read: 4990/5000" "$(cat "$W/out")"
 
 rm -f "$W/wallet-dn/first.leak"
-LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$W/wallet:$PATH" bash "$HELPER" run view 5
+LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$MACSEC$W/wallet:$PATH" bash "$HELPER" run view 5
 check "X7 both names exported with fixture tokens on entry: the first child gh-read starts names neither (only the LEAK_PROBE control)" "LEAK_PROBE" "$(leaks "$W/wallet-dn/first.leak")"
 check "X7a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
 

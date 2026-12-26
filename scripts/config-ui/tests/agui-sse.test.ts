@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -19,7 +19,7 @@ let cleanup: (() => void)[] = [];
 afterEach(() => { for (const f of cleanup.reverse()) f(); cleanup = []; });
 
 function home(): string {
-  const h = mkdtempSync(join(tmpdir(), "agui-sse-"));
+  const h = mkdtempSync(join(realpathSync(tmpdir()), "agui-sse-"));
   cleanup.push(() => rmSync(h, { recursive: true, force: true }));
   mkdirSync(join(h, ".claude", "projects"), { recursive: true });
   return h;
