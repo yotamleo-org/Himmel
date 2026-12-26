@@ -210,6 +210,9 @@ while [ "$c" -lt "${#OK_NAMES[@]}" ] && [ "$END_FIRE" -eq 0 ]; do
       L:*) run_letters "$name" "$root" "${step#L:}" "$rf" ;;
       S) run_sub "$name" "$root" "$rf" ;;
     esac
+    grep -E '^semantic-merge: (left out|refused:) ' "$WORK/semantic.out" 2>/dev/null | sort -u \
+      | while IFS= read -r line; do say "$name ${line#semantic-merge: }"; done
+    : >"$WORK/semantic.out"
     word="$(head -n 1 "$rf" 2>/dev/null)"
     rej="$(sed -n '2s/^rejected //p' "$rf" 2>/dev/null | tr -cd 'A-Z,')"
     case "$word" in

@@ -46,6 +46,7 @@ echo "out=${GRAPHIFY_OUT:-}" >>"$FX/sem-out.log"
 env | sed 's/=.*//' | sort >"$FX/sem-env.$n"
 rf="" p=""
 for a in "$@"; do [ "$p" = --result-file ] && rf="$a"; p="$a"; done
+[ ! -f "$FX/sem-said" ] || cat "$FX/sem-said"
 line="$(head -n 1 "$FX/queue" 2>/dev/null)"
 tail -n +2 "$FX/queue" >"$FX/queue.t" 2>/dev/null && mv "$FX/queue.t" "$FX/queue"
 [ -n "$line" ] || line=no-op
@@ -323,6 +324,12 @@ queue locked no-op
 run_pass
 check "P10 locked lets the next corpus go" "$(nsem)" 2
 check "P10 locked sends no alert" "$(nsent)" 0
+new_fx p10s
+cfg '"primary":"C"' c1
+echo 'semantic-merge: left out 1 file(s) in x' >"$FX/sem-said"
+queue no-op
+run_pass
+has "14275 the line is kept" "$OUT" "- c1 left out 1 file(s)"
 
 new_fx p11
 cfg '"primary":"banana"' c1

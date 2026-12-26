@@ -10,6 +10,7 @@ pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
 WS="$(mktemp -d)"; trap 'rm -rf "$WS"' EXIT
+mkdir "$WS/home"; export HOME="$WS/home"; unset CLAUDE_GLM_CONFIG_DIR
 
 build_out() {
   mkdir -p "$1" "$2/notes"

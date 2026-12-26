@@ -182,6 +182,7 @@ chmod +x "$WS/bin/graphify"
 
 SCRIPT="$REPO/scripts/graphify/semantic-update.sh"
 export GRAPHIFY_LEDGER="$WS/ledger.jsonl" CLAUDE_GLM_CONFIG_DIR="$WS/glm" TMPDIR="$WS/tmp"
+mkdir "$WS/own-home"; export HOME="$WS/own-home"
 export GRAPHIFY_SEMANTIC_LOCK_WAIT=0
 unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY
 
@@ -436,6 +437,7 @@ ollama_refused T24-lan-host OLLAMA_HOST=192.0.2.5
 ollama_refused T25-ollama-com OLLAMA_BASE_URL=https://ollama.com/v1
 ollama_refused T26-cloud-model OLLAMA_MODEL=gpt-oss:120b-cloud
 ollama_refused T26b-cloud-tag OLLAMA_MODEL=glm-4.6:cloud
+ollama_refused 14275-cloud-latest OLLAMA_MODEL=gpt-oss-cloud:latest
 ollama_refused T27-garbage "OLLAMA_BASE_URL=not a url"
 ollama_refused T28-remote-base-loopback-host OLLAMA_BASE_URL=http://198.51.100.5:11434/v1 OLLAMA_HOST=127.0.0.1
 ollama_refused T28b-userinfo OLLAMA_BASE_URL=http://127.0.0.1@evil.example:11434/v1
@@ -444,6 +446,16 @@ echo "T29: salus root on the ollama path -> exit 2 before any copy"
 C29="$WS/c29"; new_corpus "$C29"; touch "$C29/.salus"; : > "$WS/calls.log"
 out=$(HOME="$WS/home" run --name t29 --corpus-root "$C29" --corpus-class himmel-code --backend ollama); rc=$?
 [ "$rc" -eq 2 ] && [ ! -s "$WS/calls.log" ] && [ -z "$(scratch)" ] && pass "T29 salus refused" || fail "T29 (rc=$rc): $out"
+
+echo "14275: a marked folder below the corpus is left out, and a list that can't be read stops the run"
+CN="$WS/c14275"; HN="$WS/home-14275"; mkdir -p "$HN"; new_corpus "$CN"; touch "$CN/sub/.salus"
+out=$(HOME="$HN" run --name t14275 --corpus-root "$CN" --corpus-class himmel-code); rc=$?
+got=$(ids "$CN")
+[ "$rc" -eq 0 ] && [ "$got" = "code_a head_a.md sem_a.md_alpha sem_b.md_beta" ] && pass "14275 only the other files are in the graph" || fail "14275 (rc=$rc) ids: $got / $out"
+grep -q 'left out 1 file(s)' <<< "$out" && pass "14275 one line says so" || fail "14275 no line: $out"
+mkdir -p "$HN/.config/himmel/phi/phi-roots"; printf 'alef\n' > "$CN/a.md"; : > "$WS/calls.log"
+out=$(HOME="$HN" run --name t14275 --corpus-root "$CN" --corpus-class himmel-code --result-file "$WS/r14275"); rc=$?
+[ "$rc" -eq 2 ] && [ "$(head -n 1 "$WS/r14275")" = corpus-failed ] && [ -z "$(scratch)" ] && ! grep -q '^graphify ' "$WS/calls.log" && pass "14275 list: exit 2, graphify not called" || fail "14275 list (rc=$rc): $out / $(cat "$WS/calls.log")"
 
 echo "T30: loopback OLLAMA_BASE_URL is accepted"
 C30="$WS/c30"; new_corpus "$C30"

@@ -163,7 +163,9 @@ The matrix defines *policy*; membership resolution stays with the guards.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
-until a later change re-points them. No PHI list leaves the old path, and no action
+until a later change re-points them. The two graph passes
+(`scripts/graphify/semantic-merge.py`) read the lists of every dir.
+No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
 guard. A root listed only under the neutral dir is **not enforced**, so
 `himmel-doctor` C27 reports it as a FAIL, with a count and never the entries.
@@ -271,9 +273,9 @@ graphify-classify.sh <abs-target>           -> the same, read against the config
   names `luna-personal`.
 - **Below the root:** a `.salus` or `.obsidian` anywhere under it, an entry of
   `phi-roots` or `egress-denylist` under it, the configured vault under it, or the
-  himmel checkout under it. A
-  subtree holding PHI would otherwise pass, because the semantic pass has no PHI
-  skip. An inline `handovers/` folder below the root is **not** a class (A8).
+  himmel checkout under it. The two graph passes leave such folders out on their
+  own; this class keeps the whole root out of the choice. An inline `handovers/`
+  folder below the root is **not** a class (A8).
 - **Fail-closed:** an unreadable PHI list, a bad marker or a subtree that cannot
   be read through exits 2, and the caller treats any non-zero exit as a refusal.
 - **The wrapper** clears the caller's `LUNA_VAULT`, `LUNA_VAULT_PATH` and

@@ -236,7 +236,8 @@ if [ "$BACKEND" = "ollama" ]; then
   export OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.6:27b}"
   ollama_endpoint_is_loopback \
     || { echo "semantic-update: refusing ollama: the endpoint (OLLAMA_BASE_URL, else OLLAMA_HOST) is not loopback or does not parse -- nothing copied" >&2; exit 2; }
-  case "$(printf '%s' "$OLLAMA_MODEL" | tr '[:upper:]' '[:lower:]')" in
+  _model="$(printf '%s' "$OLLAMA_MODEL" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${_model%:latest}" in
     *-cloud|*:cloud) echo "semantic-update: refusing ollama: OLLAMA_MODEL '$OLLAMA_MODEL' is an Ollama cloud model -- nothing copied" >&2; exit 2 ;;
   esac
   : "${OLLAMA_API_KEY:=ollama}"; export OLLAMA_API_KEY
@@ -300,7 +301,7 @@ fi
 PLAN="$WORK/plan.json"
 plan_or_noop() {
   if [ "$RESUME" -eq 1 ]; then cp "$PENDING/plan.json" "$PLAN"
-  else "${MERGE[@]}" plan --root "$CORPUS_ROOT" --out "$OUT_DIR" --max-files "$MAX_FILES" --plan "$PLAN"; fi
+  else "${MERGE[@]}" plan --root "$CORPUS_ROOT" --out "$OUT_DIR" --max-files "$MAX_FILES" --plan "$PLAN" --backend "$BACKEND" || { RESULT_WORD=corpus-failed; exit 2; }; fi
   read -r N_BATCH N_DELETED < <(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(len(p["batch"]),len(p["deleted"]))' "$PLAN")
   if [ "$N_BATCH" -eq 0 ] && [ "$N_DELETED" -eq 0 ]; then
     echo "semantic-update: corpus '$NAME' unchanged since the last semantic pass -- no-op"

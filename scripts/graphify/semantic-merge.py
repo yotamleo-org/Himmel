@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 MANIFEST = "semantic-manifest.json"
 RUNS = "semantic-runs.jsonl"
@@ -40,6 +41,108 @@ def noncontent(root, rel):
         if _VENDORED[key]:
             return True
     return False
+
+
+class NotSendable(Exception):
+    pass
+
+
+def present(path):
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        raise NotSendable("a folder can't be looked through") from exc
+    return True
+
+
+def folded(path):
+    return unicodedata.normalize("NFC", path.replace(os.sep, "/")).casefold()
+
+
+def first_line(path):
+    if not os.path.isfile(path):
+        raise NotSendable("a corpus marker can't be read")
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            return f.readline().strip().casefold()
+    except OSError as exc:
+        raise NotSendable("a corpus marker can't be read") from exc
+
+
+def listed_folders():
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "guardrails"))
+    try:
+        from phi_list_paths import phi_list_paths
+    except ImportError as exc:
+        raise NotSendable("scripts/guardrails/phi_list_paths.py is missing") from exc
+    folders = set()
+    for name in ("phi-roots", "egress-denylist"):
+        rc, paths, _ = phi_list_paths(name)
+        if rc == 2:
+            raise NotSendable("a folder list can't be looked up")
+        for path in paths:
+            if not os.path.isfile(path):
+                raise NotSendable("a folder list can't be read")
+            try:
+                with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                    lines = f.read().split("\n")
+            except OSError as exc:
+                raise NotSendable("a folder list can't be read") from exc
+            for number, line in enumerate(lines, 1):
+                line = line.strip().replace("\\", "/")
+                if not line or line.startswith("#"):
+                    continue
+                if not re.match(r"/|[A-Za-z]:/", line):
+                    raise NotSendable("line %d of %s is not a full path (a right line begins with / or with a drive such as C:/)" % (number, path))
+                folders.add(folded(line).rstrip("/"))
+                if os.path.isabs(line):
+                    folders.add(folded(os.path.realpath(line)).rstrip("/"))
+    return folders
+
+
+class Fenced:
+    def __init__(self):
+        self.listed = listed_folders()
+        self.marked = {}
+
+    def by_list(self, path):
+        path = folded(path)
+        return any(path == d or path.startswith(d + "/") for d in self.listed)
+
+    def by_marker(self, folder):
+        if folder not in self.marked:
+            up = os.path.dirname(folder)
+            corpus = os.path.join(folder, ".graphify-corpus")
+            self.marked[folder] = (
+                any(present(os.path.join(folder, m)) for m in (".salus", ".salus-profile"))
+                or (present(corpus) and first_line(corpus) == "salus")
+                or (up != folder and self.by_marker(up)))
+        return self.marked[folder]
+
+    def holds(self, path, folder):
+        real = os.path.realpath(path)
+        return (self.by_list(path) or self.by_list(real)
+                or self.by_marker(folder) or self.by_marker(os.path.realpath(folder)))
+
+
+def leave_out(root, rels, sends):
+    root = os.path.abspath(root)
+    try:
+        fence = Fenced()
+        if fence.holds(root, root):
+            raise NotSendable("the corpus is a folder that is not sent to a model")
+        kept = [rel for rel in rels
+                if not fence.holds(os.path.join(root, rel), os.path.dirname(os.path.join(root, rel)))]
+    except NotSendable:
+        if sends:
+            raise
+        return list(rels)
+    if len(kept) < len(rels):
+        print("semantic-merge: left out %d file(s) in folders that are not sent to a model" % (len(rels) - len(kept)), file=sys.stderr)
+    return kept
 
 
 def die(msg, rc=1):
@@ -121,28 +224,36 @@ def moved_stub(full):
         return False
 
 
-def corpus_files(root, out_name):
+def not_walked(exc):
+    raise NotSendable("a folder can't be looked through") from exc
+
+
+def corpus_files(root, out_name, sends=False, local=False):
     try:
-        raw = subprocess.run(
+        done = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
-            capture_output=True, check=True).stdout.decode("utf-8")
-        files = [p for p in raw.split("\0") if p]
+            capture_output=True, check=True, env=dict(os.environ, LC_ALL="C"))
+        if sends and b"could not open directory" in done.stderr:
+            raise NotSendable("a folder can't be looked through")
+        files = [p for p in done.stdout.decode("utf-8").split("\0") if p]
     except (subprocess.CalledProcessError, FileNotFoundError):
         files = []
-        for dp, dns, fns in os.walk(root):
+        for dp, dns, fns in os.walk(root, onerror=not_walked if sends else None):
             dns[:] = [d for d in dns if d not in (".git", out_name, "graphify-out")]
             for fn in fns:
                 if fn.endswith(".md"):
                     files.append(os.path.relpath(os.path.join(dp, fn), root))
     skip = ignored_dirs(root) + [out_name + "/", "graphify-out/"] + EXPORT_DIRS
     patterns = ignored_file_patterns(root)
-    keep = []
+    keep, wanted = [], []
     for rel in files:
         rel = rel.replace(os.sep, "/")
         if ignored_file(rel, patterns):
             continue
         if any(rel.startswith(d) for d in skip) or SEMANTIC_SKIP_DIRS & set(rel.split("/")[:-1]) or noncontent(root, rel):
             continue
+        wanted.append(rel)
+    for rel in wanted if local else leave_out(root, wanted, sends):
         full = os.path.join(root, rel)
         if os.path.isfile(full) and not os.path.islink(full) and not moved_stub(full):
             keep.append(rel)
@@ -161,16 +272,17 @@ def backed_off(rec, digest):
     return bool(rec) and rec.get("hash") == digest and rec.get("attempts", 0) >= MAX_ATTEMPTS
 
 
-def unstamped(a):
+def unstamped(a, sends=False, local=False):
     m = load_manifest(a.out)
     old, stuck = m.get("files", {}), m.get("stuck", {})
-    now = {rel: sha256(os.path.join(a.root, rel)) for rel in corpus_files(a.root, os.path.basename(a.out))}
+    now = {rel: sha256(os.path.join(a.root, rel)) for rel in corpus_files(a.root, os.path.basename(a.out), sends, local)}
     changed = [rel for rel in sorted(now) if old.get(rel) != now[rel]]
     return now, changed, [rel for rel in changed if backed_off(stuck.get(rel), now[rel])]
 
 
 def cmd_plan(a):
-    now, changed, skipped = unstamped(a)
+    local = a.backend == "ollama" and os.environ.get("GRAPHIFY_SALUS_LOCAL_OK") == "1"
+    now, changed, skipped = unstamped(a, sends=True, local=local)
     changed = [rel for rel in changed if rel not in skipped]
     m = load_manifest(a.out)
     deleted = sorted(rel for rel in set(m.get("files", {})) | set(m.get("stuck", {})) if rel not in now)
@@ -184,10 +296,9 @@ def cmd_plan(a):
 
 def cmd_noncontent_filter(a):
     data = sys.stdin.buffer.read().split(b"\0")
-    out = sys.stdout.buffer
-    for p in data:
-        if p and not noncontent(a.root, os.fsdecode(p)[2:] if p.startswith(b"./") else os.fsdecode(p)):
-            out.write(p + b"\0")
+    rels = {p: os.fsdecode(p)[2:] if p.startswith(b"./") else os.fsdecode(p) for p in data if p}
+    kept = set(leave_out(a.root, [rel for rel in rels.values() if not noncontent(a.root, rel)], sends=True))
+    sys.stdout.buffer.write(b"".join(p + b"\0" for p, rel in rels.items() if rel in kept))
 
 
 def cmd_status(a):
@@ -685,6 +796,7 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--max-files", type=int, required=True)
     p.add_argument("--plan", required=True)
+    p.add_argument("--backend", default="")
     s = sub.add_parser("seed")
     s.add_argument("--root", required=True)
     s.add_argument("--out", required=True)
@@ -732,6 +844,13 @@ def main():
     nf = sub.add_parser("noncontent-filter")
     nf.add_argument("--root", required=True)
     a = ap.parse_args()
+    try:
+        run(a)
+    except NotSendable as exc:
+        die("refused: %s; nothing was sent" % exc, 2)
+
+
+def run(a):
     {"plan": cmd_plan, "seed": cmd_seed, "merge": cmd_merge, "failrow": cmd_failrow, "restore": cmd_restore,
      "unrestore": cmd_unrestore,
      "prune": cmd_prune, "untracked": cmd_untracked, "status": cmd_status, "unstick": cmd_unstick, "held": cmd_held,
