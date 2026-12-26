@@ -230,11 +230,9 @@ step_jira_copy() {
 }
 
 step_spool() {
-    local repo="$1" bucket="$2" stem="$3" key root owed sweep rc=0 out
+    local repo="$1" bucket="$2" stem="$3" key root owed rc=0 out
     owed=(python3 -I "$repo/scripts/handover/chief-kit/owed-events.py")
     [ -z "${PULSE_OWED:-}" ] || owed=("$PULSE_OWED")
-    sweep=(bash "$repo/scripts/handover/chief-kit/close-sweep.sh" --drain)
-    [ -z "${PULSE_SWEEP:-}" ] || sweep=("$PULSE_SWEEP")
     if [ -z "$bucket" ]; then step_no_doc owe_spool; return 0; fi
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
     root="$(. "$repo/scripts/lib/handover-path.sh" >/dev/null 2>&1; handover_root 2>/dev/null)"
@@ -245,7 +243,7 @@ step_spool() {
         step_done owe_spool "$rc" "owed-events: $(printf '%s' "$out" | tail -n 3)"
         return 0
     fi
-    step_run owe_spool 120 "${sweep[@]}"
+    step_done owe_spool 0 ok
 }
 
 step_usage() {

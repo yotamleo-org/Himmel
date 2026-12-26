@@ -74,7 +74,7 @@ contains "1 the usage build is called with its budget" "$calls" "usage --budget-
 contains "1 the checkpoint gets the chief's bucket" "$calls" "chiefload --bucket $W/bucket --live-checkpoint"
 contains "1 the board gets the newest active chief doc" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
-contains "1 the close sweep drains" "$calls" "sweep"
+lacks "1 no clean-up of closed workers is started" "$calls" "sweep"
 contains "1 the branch list of the primary checkout gets its daily start" "$calls" "branches collect --background --repo $REPO_ROOT"
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
 for id in station_sync jira_copy owe_spool usage chief_load board_json branch_list; do
@@ -261,7 +261,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2910 s" "$((steps_sum + to_sum))" 2910
+check "15 the budgets the script spends sum to the worst case of 2790 s" "$((steps_sum + to_sum))" 2790
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -510,7 +510,7 @@ rm -rf "$HOME/.himmel/state/jira-mirror"
 fresh; out="$(PULSE_OWED='' HANDOVER_DIR="$W/bucket" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "37 the real owed-events call passes with a chief doc" "$rc" 0
 contains "37 and the spool step ends good" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":0'
-contains "37 and goes on to the close sweep" "$calls" "sweep "
+lacks "37 and starts no clean-up of closed workers" "$calls" "sweep "
 
 CFG="$HOME/.himmel/config.json"; SINCE="$PULSE_STATE_DIR/station-heal-off-since"
 heal_run() { fresh; rm -f "$PULSE_STATE_DIR/state-pulse.log"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
