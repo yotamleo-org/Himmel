@@ -301,6 +301,14 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
+gate_repo=$repo
+if [ -n "$repo" ] && { [ "$own_fork" = "1" ] || (_own_fork_listed "$(_nwo_key "$repo")"); }; then
+    named_url=$(printf '%s' "$go_meta" | jq -r '.url // empty') || named_url=""
+    case "$named_url" in
+        https://*/*/*/pull/*) gate_repo=${named_url%/pull/*} ;;
+        *) [ -z "$go_num" ] || _deny "cannot read the address of PR #$sel on the own fork $repo, so its reviews cannot be checked — refusing (GATE INTEGRITY). Retry, or use scripts/handover/merge-fork-pr.sh. (For help run: gh help pr merge)" ;;
+    esac
+fi
 if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
@@ -334,7 +342,7 @@ _strict_degrade() {
 
 reason=""
 rc=0
-reason=$(cr_merge_gate "$sel" "$repo" 2>"$gate_err") || rc=$?
+reason=$(cr_merge_gate "$sel" "$gate_repo" 2>"$gate_err") || rc=$?
 if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
