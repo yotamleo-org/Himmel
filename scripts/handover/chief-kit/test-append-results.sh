@@ -157,11 +157,11 @@ check "9: a one-letter lead is prose, appends" "$rc" 0
 if command -v gitleaks >/dev/null 2>&1; then
     d10="$tmp/d10.md"
     printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10"
-    lock_tok="cachyos-x8664""-pid2124755"
+    lock_tok="cachyos-x8664-pid2124755"
     rc=0; bash "$SCRIPT" "$d10" "LIVE — release-token: \`$lock_tok\`, base 96101f2c32c0ca668ba9e1e5f3415cb14db9572e" >/dev/null 2>&1 || rc=$?
     check "10: a grammar token and a sha append rc 0" "$rc" 0
     cp "$d10" "$tmp/d10.before"
-    key="AKIA""Z4X7Q2M3KDLPW3NB"
+    key="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
     rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"

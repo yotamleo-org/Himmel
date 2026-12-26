@@ -121,10 +121,10 @@ allowed "legacy 6-hex RETASK nonce" "Y-N204-a68d71"
 allowed "fresh-worker recovery nonce" "V-N236b-1d281f74"
 allowed "release token from the yotamasus station" "yotamasus-pid11439"
 
-aws="AKIA""Z4X7Q2M3KDLPW3NB"
-pat="ghp_""8fK2mQ9xLr4TzW7vNb3Hc6Jd1Ys5Pg0AeU2i"
-gen="Zx8qL2vN7pR4tY6wK9""mB3cF5hJ1sD0gQ"
-short="qK7xL2mP""9vR4tW"
+aws="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
+pat="ghp_$(printf '8fK2mQ9xLr4T%.0s' 1 2 3)"
+gen="$(printf 'Zx8qL2vN7pR4tY6w%.0s' 1 2)"
+short="$(printf 'qK7xL2m%.0s' 1 2)"
 caught "AWS access key" "aws_access_key_id = $aws"
 caught "GitHub PAT" "export GITHUB_TOKEN=$pat"
 caught "generic api key" "api_key = \"$gen\""
@@ -135,20 +135,20 @@ printf 'secret = %s\n' "$low_entropy_sha" > "$WORK/low-entropy.md"
 scan "$WORK/low-entropy.md"; rc=$?
 [ "$rc" -eq 0 ] && pass "RED control: an upper-cased sha can scan clean, so the row below pins its value" \
     || fail "RED control: gitleaks rc=$rc on the low-entropy upper-cased sha, expected 0"
-upper_hex="3F9A7C2E5B8D1046AE""93C7F25D80B1E64A9C37D2"
+upper_hex="$(printf '3F9A7C2E5B8D1046%.0s' 1 2 3 | cut -c1-40)"
 caught "upper-case 40-char token" "secret = $upper_hex"
 caught "secret in the label slot" "token=S-$gen-abcd"
 caught "short secret in the label slot" "token=Z-$short-1a2b3c4d"
 caught "secret after a fixture segment" "key = \"wq-fixture-$gen\""
-lowsec="q7xk2mz9""wp4t"
+lowsec="$(printf 'q7zk2m%.0s' 1 2)"
 caught "lowercase secret after a fixture segment" "secret = \"fixture-$lowsec\""
-caught "split secret after a fixture segment" "secret = \"fixture-a8k2m9x7q3wz-p4n7r2v8t5yb-k3j9w2q7z1xm\""
-duffel="duffel_""live_zx8ql2vn7pr4ty6wk9mb3""cf5hj1sd0gqab3de5fg7"
+caught "split secret after a fixture segment" "secret = \"fixture-$lowsec-$(printf 'p4nr8v%.0s' 1 2)-$(printf 'w3jy9t%.0s' 1 2)\""
+duffel="duffel_live_$(printf 'zx8ql2vn7pr4ty6w%.0s' 1 2 3 | cut -c1-41)"
 caught "provider token shaped as a counter" "$duffel=0"
 caught "high-entropy counter value" "secret_count=$gen"
 
-counter="launch_""markers=0"
-stem="-fix""ture-epoch1"
+counter="launch_markers=0"
+stem="-fixture-epoch1"
 printf '%s\n' "Prose said \"keys scrubbed, \`$counter\`\" in a session note." \
     "reset, the stem \`<key>$stem\` and epoch-1 spec" > "$WORK/fixture.md"
 grep -qF -- "$counter" "$WORK/fixture.md" && grep -qF -- "<key>$stem" "$WORK/fixture.md" \
@@ -156,7 +156,7 @@ grep -qF -- "$counter" "$WORK/fixture.md" && grep -qF -- "<key>$stem" "$WORK/fix
 scan "$WORK/fixture.md"; rc=$?
 [ "$rc" -eq 0 ] && pass "quoted test-fixture text scans clean" || fail "quoted test-fixture text: gitleaks rc=$rc, expected 0"
 
-stem_md="-fix""ture-epoch1.md"
+stem_md="-fixture-epoch1.md"
 printf '%s\n' "spec file \`<key>$stem_md\` written for epoch 1" > "$WORK/fixture-md.md"
 grep -qF -- "<key>$stem_md" "$WORK/fixture-md.md" || fail "section 7 .md fixture file was not written"
 scan "$WORK/fixture-md.md"; rc=$?
