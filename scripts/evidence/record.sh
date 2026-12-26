@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # record.sh - records one side of a PR evidence pair from one committed driver (D2).
 #   record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]
+#   --pr-data <file> (mode pr): the saved `gh pr view` answer, for a rented test machine that has no GitHub access.
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -18,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --mode pr ... --pr-data <file> [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -59,6 +60,7 @@ DARWIN_TRACE=none
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
 no_media=0 no_sandbox=0 gh_flag=0
 expect="" base="" mutate="" header_of="" probe_file=""
+pr_data="" test_machine="" recorded_on="" pr_data_sha256=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -76,6 +78,8 @@ while [ $# -gt 0 ]; do
         --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;
         --print-header) [ $# -ge 2 ] || usage; header_of="$2"; shift 2 ;;
         --probe) [ $# -ge 2 ] || usage; probe_file="$2"; shift 2 ;;
+        --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
+        --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
@@ -111,6 +115,10 @@ if [ -z "$probe_file" ]; then
         if [ "$mode" = proof ]; then
             [ "$side" = after ] && [ "$no_media" -eq 1 ] || usage
         fi
+        if [ -n "$pr_data" ]; then
+            [ "$mode" = pr ] && [ -z "$test_gh" ] && [ "$no_sandbox" -eq 0 ] || usage
+        fi
+        [ -z "$test_machine" ] || { [ -n "$pr_data" ] && [ -n "$pin_ref" ]; } || usage
         if [ -n "$test_gh" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
             [[ $ticket =~ ^TEST-[0-9]+$ ]] || refuse "invalid-test-gh"
@@ -118,6 +126,15 @@ if [ -z "$probe_file" ]; then
     fi
 fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+
+if [ -n "$pr_data" ]; then
+    product=""
+    IFS= read -r product 2>/dev/null < "${test_machine:-/sys/class/dmi/id/product_name}" || true
+    case "$product" in
+        "Google Compute Engine") recorded_on=google ;;
+        *) refuse "machine-not-rented" ;;
+    esac
+fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || ROOT=""
@@ -320,6 +337,21 @@ process.stdin.on('data', (d) => { s += d; }).on('end', () => {
     } catch { process.exit(1); }
 });
 JS
+cat > "$run/scratch/pr-data.mjs" <<'JS'
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const [file, pr, slug] = process.argv.slice(2);
+try {
+    const bytes = readFileSync(file);
+    const j = JSON.parse(bytes.toString('utf8'));
+    const hex = (v) => typeof v === 'string' && /^[0-9a-f]{40}$/.test(v);
+    const ok = j !== null && typeof j === 'object' && !Array.isArray(j)
+        && j.number === Number(pr) && typeof j.url === 'string' && j.url.toLowerCase() === `https://github.com/${slug}/pull/${pr}`.toLowerCase()
+        && typeof j.state === 'string' && typeof j.isCrossRepository === 'boolean' && hex(j.baseRefOid) && hex(j.headRefOid) && 'mergeCommit' in j;
+    if (!ok) process.exit(1);
+    process.stdout.write(`${createHash('sha256').update(bytes).digest('hex')}\n${JSON.stringify(j)}\n`);
+} catch { process.exit(1); }
+JS
 cat > "$run/scratch/evh.mjs" <<'JS'
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -346,6 +378,7 @@ if (cmd === 'hash') {
         stable: kv.stable === '1' ? { captures: 2, gap_ms: 500, byte_identical: true } : null,
         text_hashes: textHashes(),
         tools: (kv.tools || '').split(' ').filter(Boolean),
+        ...(kv.recorded_on ? { recorded_on: kv.recorded_on, pr_data_sha256: kv.pr_data_sha256 } : {}),
         ...(kv.platform === 'darwin' ? { platform: 'darwin', ...(kv.trace ? { trace: kv.trace } : {}) } : {}),
         ...(kv.mode === 'verify' && kv.platform !== 'darwin' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
         files: { 'transcript.txt': fileHash('transcript.txt'), 'screenshot.png': fileHash('screenshot.png'), 'recording.mp4': fileHash('recording.mp4') },
@@ -355,7 +388,11 @@ if (cmd === 'hash') {
 JS
 
 if [ "$no_sandbox" -eq 0 ] && [ "$mode" != verify ]; then
-    if [ -n "$test_gh" ]; then
+    if [ -n "$pr_data" ]; then
+        [ -f "$pr_data" ] || refuse "pr-metadata-unavailable"
+        data_out="$(node "$run/scratch/pr-data.mjs" "$pr_data" "$pr" "$slug" 2>/dev/null)" || refuse "pr-metadata-unavailable"
+        { IFS= read -r pr_data_sha256; IFS= read -r pr_json; } <<<"$data_out"
+    elif [ -n "$test_gh" ]; then
         pr_json="$(env -i HOME="$run/home" PATH="$PATH" node "$run/scratch/gh-read.mjs" "$real_dir" "$pr" "$slug" 2>/dev/null)" || refuse "pr-metadata-unavailable"
     else
         GH_BIN=""
@@ -694,6 +731,6 @@ fi
 
 node "$run/scratch/evh.mjs" side "$out" "mode=$mode" "side=$side" "recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "ref=$ref" \
     "driver_path=$driver_path" "driver_blob=$driver_blob" "driver_file=$run/ev/driver.sh" "exit=$drv_rc" "claim=$claim" \
-    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" \
+    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" "recorded_on=$recorded_on" "pr_data_sha256=$pr_data_sha256" \
     "platform=$plat" "trace=$([ "$plat" = darwin ] && [ "$mode" = verify ] && [ "$DARWIN_TRACE" = none ] && printf '%s' deferred-linux)" || refuse "scratch-unavailable"
 printf 'EVIDENCE-RECORDED side=%s claim=%s\n' "$side" "$claim_kind"

@@ -805,7 +805,9 @@ worktrees with no open PR and nothing holding them, and the live worktree count 
 reaches HIMMEL_WORKTREE_ALARM (70, the hard ceiling is 100). Shown only when non-zero or
 alarming, each with an `ACTION wt-orphans=…` line after the TICK line. TICK_FAST=1 (the board's tick)
 skips this read, the hourly prune below, queue latency (ciq=), the rm queue, leaks=,
-versionless-done= and vmismatch=, and changes no board-fp input. No probe spends more than a
+versionless-done= and vmismatch=, and changes no board-fp input. TICK_NO_SCAN=1 (the station
+pulse's board step) starts neither next-dispatchable scan and serves the last snapshot; the
+two scans otherwise run one at a time. No probe spends more than a
 quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
 runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
 it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
@@ -3163,7 +3165,7 @@ if [ -d "$nd_mirror" ] && command -v python3 >/dev/null 2>&1; then
     ow_ttl="${TICK_ORPHANS_TTL:-1800}"; case "$ow_ttl" in '' | *[!0-9]*) ow_ttl=1800 ;; esac
     # shellcheck disable=SC2016  # the inner script expands its own positional arguments
     # swallow-ok: a failed scan leaves the cache to age, and past its TTL it reads ?
-    tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
+    [ "${TICK_NO_SCAN:-0}" = 1 ] || tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
     if [ "$(sed -n 1p "$ow_base.rows" 2>/dev/null)" = '# tick-resume-scan ok' ]; then  # swallow-ok: no cache reads ?
         ow_age="$(tick_cache_age "$ow_base.rows")"
         [ -z "$ow_age" ] || orphans_wip_age="${ow_age}s"
@@ -3887,12 +3889,12 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         && read -r pd_fp_old < "$pd_base.fp" && [ "$pd_fp_old" = "$pd_fp" ] && touch "$pd_base.rows" 2>/dev/null; then
         pd_age=0
     fi
-    if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
+    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
         pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
         pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
-        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" flock -w 300 -E 75 "${ow_base:-$pd_base.resume}.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
         pd_wait="${TICK_POOL_WAIT:-10}"; case "$pd_wait" in '' | *[!0-9]*) pd_wait=10 ;; esac
         pd_wait="$(tick_bound "$pd_wait")"
         tick_now_s
