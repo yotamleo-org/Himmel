@@ -266,9 +266,10 @@ merged pull requests. `gh` tells, at most once a minute, whether the checks of a
 it conflicts; without it the page says "CI not known" instead of a zero.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has or whose owner
-has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
-today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
+going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has, work that has an
+owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
+work whose owner has been silent for over three hours is marked, stands first in its list and is counted as stuck. What a
+row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
 written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). When the feed
 cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
