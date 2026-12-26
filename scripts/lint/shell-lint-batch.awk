@@ -111,6 +111,7 @@ function has_prim_ok(s,   r) {
     r = scan_prim_ok(s, "", 0)
     if (r == "OK") return 1
     if (r == "'" || r == "\"") return (scan_prim_ok(s, r, 1) == "OK")
+    if (r == "" && match(s, /^[[:space:]]*['"]/)) return (scan_prim_ok(s, substr(s, RLENGTH, 1), 1) == "OK")
     return 0
 }
 
@@ -181,6 +182,7 @@ function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in
             }
         }
     }
+    scan_open = 1
     return n
 }
 
@@ -204,13 +206,14 @@ function scan_param_exp(s, start, n,   i, c, depth, q) {
             if (c == "'" || c == "\"") { q = c; continue }
             if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n); continue }
             if (c == "`") { i = scan_backtick(s, i, n); continue }
-            if (c == "{") depth++
-            else if (c == "}") {
+            if (c == "$" && substr(s, i + 1, 1) == "{") { depth++; i++; continue }
+            if (c == "}") {
                 depth--
                 if (depth == 0) return i
             }
         }
     }
+    scan_open = 1
     return n
 }
 
@@ -237,7 +240,7 @@ function extract_param_subs(s, start, endp,   i, c, q, sub_end, inner, res, clea
             if (c == "`") {
                 sub_end = scan_backtick(s, i, endp - 1)
                 inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
-                cleaned = "`" strip_prim_messages(inner) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, sub_end, 1) == "`" ? "`" : "")
                 res = res " " cleaned
                 i = sub_end
                 continue
@@ -258,7 +261,7 @@ function extract_param_subs(s, start, endp,   i, c, q, sub_end, inner, res, clea
             if (c == "`") {
                 sub_end = scan_backtick(s, i, endp - 1)
                 inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
-                cleaned = "`" strip_prim_messages(inner) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, sub_end, 1) == "`" ? "`" : "")
                 res = res " " cleaned
                 i = sub_end
                 continue
@@ -268,16 +271,22 @@ function extract_param_subs(s, start, endp,   i, c, q, sub_end, inner, res, clea
     return res
 }
 
+function unescape_backtick(s) {
+    gsub(/\\`/, "`", s)
+    return s
+}
+
 function scan_backtick(s, start, n,   i, c) {
     for (i = start + 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (c == "\\") { i++; continue }
         if (c == "`") return i
     }
+    scan_open = 1
     return n
 }
 
-function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, endp, inner, cleaned) {
+function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, raw, endp, inner, cleaned) {
     n = length(s)
     out = ""
     cmd_pos = 1
@@ -306,6 +315,9 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
             j = i
             while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
             while (j <= n && substr(s, j, 1) ~ /[><&-]/) j++
+            if (j - i >= 2 && (substr(s, j - 2, 2) == ">&" || substr(s, j - 2, 2) == "<&")) {
+                while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            }
             out = out substr(s, i, j - i)
             if (substr(s, j - 1, 1) ~ /[><]/) {
                 while (j <= n && substr(s, j, 1) ~ /[ \t]/) { out = out substr(s, j, 1); j++ }
@@ -352,6 +364,7 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
         }
         tok = ""
         keep = ""
+        raw = 0
         j = i
         while (j <= n) {
             c = substr(s, j, 1)
@@ -364,6 +377,7 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
             if (c == "$" && substr(s, j + 1, 1) == "'") {
                 tok = tok "$'"
                 j += 2
+                nxt = ""
                 while (j <= n) {
                     nxt = substr(s, j, 1)
                     if (nxt == "\\") {
@@ -375,10 +389,13 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                     j++
                     if (nxt == "'") break
                 }
+                if (nxt != "'") raw = 1
                 continue
             }
             if (c == "$" && substr(s, j + 1, 1) == "{") {
+                scan_open = 0
                 endp = scan_param_exp(s, j, n)
+                if (scan_open) raw = 1
                 tok = tok substr(s, j, endp - j + 1)
                 keep = keep extract_param_subs(s, j, endp)
                 j = endp + 1
@@ -392,6 +409,7 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                     j++
                 }
                 if (j <= n) { tok = tok "'"; j++ }
+                else raw = 1
                 continue
             }
             if (c == "\"") {
@@ -405,7 +423,9 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                         continue
                     }
                     if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                        scan_open = 0
                         endp = scan_cmdsub(s, j, n)
+                        if (scan_open) raw = 1
                         inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
                         cleaned = "$(" strip_prim_messages(inner) (substr(s, endp, 1) == ")" ? ")" : "")
                         tok = tok cleaned
@@ -414,9 +434,11 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                         continue
                     }
                     if (nxt == "`") {
+                        scan_open = 0
                         endp = scan_backtick(s, j, n)
+                        if (scan_open) raw = 1
                         inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
-                        cleaned = "`" strip_prim_messages(inner) (substr(s, endp, 1) == "`" ? "`" : "")
+                        cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, endp, 1) == "`" ? "`" : "")
                         tok = tok cleaned
                         keep = keep " " cleaned
                         j = endp + 1
@@ -426,10 +448,13 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                     j++
                 }
                 if (j <= n) { tok = tok "\""; j++ }
+                else raw = 1
                 continue
             }
             if (c == "$" && substr(s, j + 1, 1) == "(") {
+                scan_open = 0
                 endp = scan_cmdsub(s, j, n)
+                if (scan_open) raw = 1
                 inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
                 cleaned = "$(" strip_prim_messages(inner) (substr(s, endp, 1) == ")" ? ")" : "")
                 tok = tok cleaned
@@ -438,9 +463,11 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
                 continue
             }
             if (c == "`") {
+                scan_open = 0
                 endp = scan_backtick(s, j, n)
+                if (scan_open) raw = 1
                 inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
-                cleaned = "`" strip_prim_messages(inner) (substr(s, endp, 1) == "`" ? "`" : "")
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, endp, 1) == "`" ? "`" : "")
                 tok = tok cleaned
                 keep = keep " " cleaned
                 j = endp + 1
@@ -449,11 +476,12 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
             tok = tok c
             j++
         }
-        i = j
         if (in_msg) {
-            out = out (keep != "" ? keep : " ")
+            out = out (raw ? substr(s, i, j - i) : (keep != "" ? keep : " "))
+            i = j
             continue
         }
+        i = j
         if (cmd_pos) {
             if (tok == "echo" || tok == "printf") {
                 in_msg = 1
