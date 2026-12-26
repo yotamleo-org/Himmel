@@ -72,7 +72,9 @@ def strip_render_data(text):
     for i in range(0, len(pieces), 2):
         part, sep = pieces[i], "".join(pieces[i + 1:i + 2])
         start, at = at, at + len(part) + len(sep)
-        dump = len(marks) % 2 == 0 and not text[start + len(part):].strip() and _is_site_dump(part.strip("\r\n").rstrip())
+        line = part.strip("\r\n").rstrip()
+        dump = (line.startswith("{") and len(marks) % 2 == 0
+                and not text[start + len(part):].strip() and _is_site_dump(line))
         if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
             continue
