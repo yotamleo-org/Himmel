@@ -204,7 +204,7 @@ has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proo
 check "I16 the first open row is listed first" "owed:o1" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f4)"
 lacks "I16 the last proof is beyond the listing cap" "$out2" "${KP}-9099"
 check "I16 the header has the exact layout" "1" "$(printf '%s\n' "$out2" | grep -c '^# overdue-proof total=[0-9]* listed=[0-9]* cut=[0-9]*$')"
-has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=2 in-progress=1 partial-todo=1"
+has "I16 the close-track header names all seven subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=1 cited-done=1 in-progress=1 partial-todo=1"
 n_over="$(first_row_line "$out2")"
 n_last_section="$(printf '%s\n' "$out2" | grep -n -E "^# (overdue-proof|close-track)" | tail -n 1 | cut -d: -f1)"
 [ -n "$n_over" ] && [ -n "$n_last_section" ] && [ "$n_last_section" -lt "$n_over" ] && pass "I16 both sections print ahead of the first dispatchable row" || fail "I16 both sections print ahead of the first dispatchable row (last section line $n_last_section, first row line $n_over)"
@@ -294,6 +294,87 @@ done
 lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
+
+for n in 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
+
+## Ticket coverage
+
+- $3: done
+
+${4:-completes-ticket: yes}"; }
+other slice 110 "one small part of ${KP}-70"
+other sweep 111 "renamed the helpers of ${KP}-71"
+other handoff 112 "the follow-up now sits with ${KP}-72"
+commit owedrow "fix(x): [${KP}-73] shipped, a step still owed (#113)"
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-73 --text "run it on the other host" > /dev/null || fail "could not add the owed row"
+commit whole74 "fix(x): [${KP}-74] shipped (#114)"
+commit later74 "fix(x): [${KP}-999] later slice (#115)
+
+Remaining: ${KP}-74 needs its second half."
+other closes 116 "the fix for ${KP}-75" "Closes ${KP}-75"
+other named 117 "the fix for ${KP}-76" "Completes ticket: yes (${KP}-76)"
+other two 118 "the fix for ${KP}-77, ${KP}-78 and ${KP}-79" "Closes ${KP}-77 and ${KP}-78, which ${KP}-79 found."
+commit whole80 "fix(x): [${KP}-80] shipped (#119)"
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-999 --text "close ${KP}-80 once this is run" > /dev/null || fail "could not add the second owed row"
+commit whole81 "fix(x): [${KP}-81] shipped whole (#129)"
+commit slice81 "fix(x): [${KP}-81] a later part (#120)
+
+completes-ticket: no"
+other done81 121 "${KP}-81"
+commit whole82 "fix(x): [${KP}-82] shipped (#122)"
+commit later82 "fix(x): [${KP}-999] later slice (#123)
+
+Remaining: ${KP}-82 needs its second half."
+other done82 124 "${KP}-82"
+commit whole83 "fix(x): [${KP}-83] shipped (#125)"
+commit revert83 "Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
+commit whole84 "fix(x): [${KP}-84] shipped (#127)"
+sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
+other done84 128 "${KP}-84"
+commit whole85 "fix(x): [${KP}-85] shipped (#129)"
+commit revert85 "revert(x): [${KP}-85] withdraw it (#130)"
+commit whole86 "fix(x): [${KP}-86] shipped (#131)"
+commit slice86 "fix(x): [${KP}-86] a later slice (#132)
+
+## Ticket coverage
+
+- ${KP}-86 slice: done
+
+Completes ticket: no"
+commit inline87 "fix(x): [${KP}-87] a first slice (#133)
+
+Ticket: ${KP}-87. completes-ticket: no"
+own="$(run --top 40)" || fail "the own-work run failed"
+line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
+cited() { printf '# close-track\tCITED-DONE\t%s\t' "$1"; }
+lacks "I26 a slice's coverage line for another key is not merged-not-closed" "$own" "$(line ${KP}-70)"
+has "I26 a slice's coverage line for another key is cited-done" "$own" "$(cited ${KP}-70)"
+lacks "I26 a rename sweep that lists keys is not merged-not-closed" "$own" "$(line ${KP}-71)"
+has "I26 a rename sweep that lists keys is cited-done" "$own" "$(cited ${KP}-71)"
+lacks "I26 a PR that hands work to a key is not merged-not-closed" "$own" "$(line ${KP}-72)"
+has "I26 a PR that hands work to a key is cited-done" "$own" "$(cited ${KP}-72)"
+check "I26 the header counts the cited-done rows" "$(printf '%s\n' "$own" | grep -c "$(printf '# close-track\tCITED-DONE\t')")" "$(printf '%s\n' "$own" | sed -n 's/^# close-track total=.* cited-done=\([0-9]*\).*/\1/p')"
+lacks "I26 a key with an open owed row is not listed" "$own" "$(line ${KP}-73)"
+lacks "I26 a key with an open owed row is not cited-done" "$own" "$(cited ${KP}-73)"
+lacks "I26 a key a later Remaining: line names is not listed" "$own" "$(line ${KP}-74)"
+lacks "I26 a key a later Remaining: line names is not cited-done" "$own" "$(cited ${KP}-74)"
+has "I26 a Closes KEY line is listed" "$own" "$(line ${KP}-75)"
+has "I26 a Closes line naming two keys counts the first" "$own" "$(line ${KP}-77)"
+has "I26 a Closes line naming two keys counts the second" "$own" "$(line ${KP}-78)"
+lacks "I26 a key named later in the Closes sentence is not counted" "$own" "$(line ${KP}-79)"
+has "I26 a Completes ticket: yes line naming the key is listed" "$own" "$(line ${KP}-76)"
+has "I26 the subject key stays listed" "$own" "$(line ${KP}-30)"
+has "I26 an owed row of another key does not hold back a key its text names" "$own" "$(line ${KP}-80)"
+has "I26 a partial own merge then another ticket's done is cited-done" "$own" "$(cited ${KP}-81)"
+has "I26 a later done after a Remaining: line is cited-done" "$own" "$(cited ${KP}-82)"
+lacks "I26 a revert is not own work" "$own" "$(line ${KP}-83)"
+has "I26 a reverted ticket's row says so" "$own" "$(cited ${KP}-83)last merge is a revert, check before closing"
+lacks "I26 a revert(scope) title is not own work" "$own" "$(line ${KP}-85)"
+has "I26 a later merge that says it is not complete ends own work, coverage done or not" "$own" "$(cited ${KP}-86)its own merge says it is not complete, check before closing"
+has "I26 a verdict inside a sentence is read" "$own" "$(cited ${KP}-87)its own merge says it is not complete, check before closing"
+has "I26 the merged-not-closed row names the last own merge" "$own" "$(line ${KP}-84)merged on main ${sha84}"
+rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
