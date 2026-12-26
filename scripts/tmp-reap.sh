@@ -94,7 +94,7 @@ if [ -d "$SESSIONS" ]; then
         [ -f "$f" ] || continue
         SEEN_RECORDS="$SEEN_RECORDS
 $f $(record_time "$f")"
-        row="$(jq -r'[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
+        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
         sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
         [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
         case "$spid" in *[!0-9]*) spid="" ;; esac
