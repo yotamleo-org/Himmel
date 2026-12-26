@@ -5,6 +5,7 @@
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { loadPrices, priceFor, foldUsageCall, UsageError } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
+import { isCopied } from './copied-calls.mjs';
 
 export class InputError extends Error {
   constructor(exit, code, detail) {
@@ -114,6 +115,21 @@ function bump(agg, key, c, sign) {
   else Object.defineProperty(a.models, c.model, { value: n, enumerable: true, writable: true, configurable: true });
 }
 
+export function uncount(state, key) {
+  const entry = state.seen[key];
+  if (!(state.agg[entry.attr]?.calls > 0)) throw new Error(`the state of ${state.meta.session} has no sum for the call ${key}`);
+  bump(state.agg, entry.attr, contributionOf(entry), -1);
+  if (state.agg[entry.attr].calls === 0) delete state.agg[entry.attr];
+  state.seen[key] = { ...entry, attr: null, nano: 0, unpriced: 0 };
+}
+
+export function recount(state, key, { usage, nano, unpriced, model }) {
+  const { attr } = state.seen[key];
+  bump(state.agg, attr, contributionOf(state.seen[key]), -1);
+  Object.assign(state.seen[key], { usage, nano, unpriced, model });
+  bump(state.agg, attr, contributionOf(state.seen[key]), 1);
+}
+
 export function* chunkLines(path, length, base = 0) {
   const fd = openSync(path, 'r');
   try {
@@ -156,6 +172,7 @@ export function loadState(path) {
 export function applyChunk(state, { chunk, base = 0, start, end, meta, role, prices, fmt, intervals = null }) {
   const previous = { get: (k) => (Object.hasOwn(state.seen, k) ? state.seen[k] : null) };
   const advance = (message) => { const p = lastToolPhase(message.content); if (p !== null) state.last = p; };
+  const leaveOut = (message) => { state.copies = (state.copies ?? 0) + 1; advance(message); };
   for (const [line, rel] of chunkLines(chunk, end - start, base)) {
     if (!RELEVANT.test(line)) continue;
     let r;
@@ -163,6 +180,7 @@ export function applyChunk(state, { chunk, base = 0, start, end, meta, role, pri
     if (r === null || typeof r !== 'object') continue;
     const message = r.message;
     if (r.type === 'assistant' && message !== null && typeof message === 'object' && message.usage) {
+      if (isCopied(r)) { leaveOut(message); continue; }
       let folded;
       try { folded = foldUsageCall(previous, r, start + rel); } catch (e) {
         if (!(e instanceof UsageError)) throw e;

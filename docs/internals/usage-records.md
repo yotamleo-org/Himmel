@@ -84,7 +84,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
 | `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
-| `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript) and their tokens at each call's final usage |
+| `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript; a record that was copied from another transcript is no call) and their tokens at each call's final usage |
 | `usd` | the calls priced per model from `scripts/lanes/lib/model-prices.tsv`; `null` when no call was priced |
 | `mark` | `counted` (the phase is the session's whole class), `derived` (the phase is the last-tool rule), `unpriced` (some call's model has no price row; `usd` covers only the priced calls) |
 
@@ -104,7 +104,9 @@ session has that one phase; a chief or brief-drafter (and a subagent of a chief)
 (`<store>/phase-cost-state/`, one state file per transcript, named by a checksum of its path, the offset inside it), complete lines only (a last line with no newline waits), and appends a key's row only when
 its totals changed; the latest row for a (day, session, phase, account) is the total. What was
 emitted is kept per session in `<store>/phase-cost-state/emitted/`, one file per session.
-A key that disappears (a class change moved it) is closed with a zero row. The whole run
+A key that disappears (a class change moved it) is closed with a zero row. A deleted
+transcript is no such case: when another transcript of its session changes, the deleted
+one's saved state still counts, so a finished day keeps its rows. The whole run
 renices itself to 19 and, where `ionice` exists, to the idle io class. `--since` and
 the ticket selectors do not apply to phase-cost rows.
 
@@ -204,9 +206,9 @@ and a missing runtime fails closed (exit 1, nothing written), never open.
 
 **State schema 2** (`<store>/phase-cost-state/<key>.json`): `schema`, `off` (the saved
 byte offset), `last` (the last-tool cursor), `agg` (`day|phase|account` to `calls, i, o, cr, c5,
-c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
+c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`, and `copies` once a copied record was left out.
 `seen` holds, for each call, its ids, model, normalized counters, the `day|phase|account` of its
-first usage and its contribution in integer nanodollars. It holds no message text and no
+first usage (`null` when the call does not count here) and its contribution in integer nanodollars. It holds no message text and no
 title; a title is reduced to a class word (`chief`, `worker`, `other`) as it is read.
 
 **Final usage.** A call is one message id (else one request id, else one line by byte
@@ -219,6 +221,75 @@ other tools. A decrease wins too; an identical repeat changes nothing. A synthet
 malformed counter or two request ids for one message is refused: the call keeps its first
 answer and `refused` counts it. A tool block in a later streaming row still moves the
 cursor. Dollars are integer nanodollars from `model-prices.tsv`, never floating sums.
+
+**Copied calls.** When a thread is continued in a new session file, that file starts with the
+old records again, and each of them carries a top-level `forkedFrom`. Such a record
+is a copy (`scripts/usage/copied-calls.mjs`, the one rule for the
+collector, the correction below and `reread-report.sh`):
+its call counts in the transcript it was first written to and nowhere else, in the phase-cost
+rows, in the ticket totals (main and helper files) and in the `route-call` rows (a copied Agent
+or Task call is no new helper call). A copied tool block still moves the last-tool cursor, so
+the first new call of the continued file has the right phase. `copies` in the state is the
+number of copied records left out; a state without the field has left out none.
+Two limits: a call counts nowhere when its original was deleted, or lies outside `--projects`,
+before any run read it; and `reread-report.sh` also takes a record with another `sessionId` for a
+copy, which the collector and the correction don't.
+
+The first run with that rule writes its day to `<store>/copies-counted-until` (a new store
+gets `0000-00-00`) and no later run changes it. Up to that day the Cost page and the Morning
+report say that a day with Claude work in T3 Code can be too high; later days are counted right.
+
+**Correcting stored copies.** A store that was filled by a collector without that rule holds
+such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:
+
+```bash
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR            # print the change per day, write nothing
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR --apply    # make the change
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR --until 2026-12-23 --apply    # leave later days as they are
+node scripts/usage/correct-copies.mjs --store DIR --undo DIR/before-copies-<UTC time>
+```
+
+Run `usage-compute.sh` directly before it: a copy may already be stored while the original's
+last lines are not yet read, and such a call is decided by name. When the collector reads that
+original later, the call counts twice until the correction runs again. So run both once more
+afterwards; the correction must then say "nothing to do". When it printed
+"calls decided by name: 0", no call that stands in several files is of that kind. It can still miss
+one: a copy stored in one file only, whose original the collector hasn't read yet, is not
+compared with anything. It counts twice once the original is read, until the correction runs again.
+The number speaks of that one run: with `--until` it says nothing about shared copies of later days.
+
+It works from the states, since they outlive their transcripts. A message or request id that
+counts in several states keeps one of them: the one whose transcript holds the record without
+`forkedFrom`; if several do, a session's own file before a helper's, then the transcript whose
+first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
+In the last case the sums are right and the session may be the wrong one; the output counts
+these as "decided by name". Such a call takes the largest usage of the states that lose it (the
+dearer one when the sums are equal), because the original may have been collected before its last
+usage was written. When T3 moves a session file to another folder, the states of its
+older places are left out: only the one at the present place counts, or the longest if there is
+none yet, and the file is read where it lies now. A state whose rows were closed because its transcript is gone is
+left out of all this. A call without any id cannot be matched and stays.
+A helper file name that stands under two parents is left out of the correction, and the output
+counts those names. When a thread's main file is deleted while one of its helper files stays, the
+copies no longer hold its calls.
+
+The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own
+row program) in one staged commit, so a stop leaves the old or the new store, and the next run
+of either program finishes a staged commit. Ticket totals follow with the next collector run,
+which reads the changed sessions again; a session with no transcript left is not read again. With
+`--until`, a session that also holds copied calls of later days, in its own file or a helper's,
+keeps its ticket total until a correction with a later `--until` or without one covers those
+days, or until the session itself grows. The checkpoint marks it with `ticket_waits` until then, so
+that correction finds it even when it takes out no further call. A session that is read again follows the collector's
+rule: a copied call whose original no run has read is not in its ticket total, while the day rows
+keep the stored one.
+`route-call` rows that repeat a helper's tool id in another session are counted in the output and
+stay; a copied row whose original was never collected is not among them. `--apply`
+first copies the states, the checkpoint and the length of `records.jsonl` to
+`<store>/before-copies-<UTC time>/`; `--undo` puts them back as long as the collector has not
+written since, also in one staged commit. If it stops before the rows are cut, `usage-compute.sh`
+refuses the pending commit until `--undo` runs again. Nothing removes that folder; delete it when
+the figures are accepted. Without `--apply` nothing is shown when a collector run wrote meanwhile.
 
 **Old (schema 1) states.** A state with no `schema` field keeps a boolean seen map, which
 cannot be reused as contributions; the adapter refuses it with exit 3

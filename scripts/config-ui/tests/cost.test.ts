@@ -334,6 +334,12 @@ test("cost: a day with Claude work in T3 Code since the copies began says its su
     expect(readCost(env, day)).toMatchObject({ state: "ok", usd: 1 });
     expect(page(day)).not.toContain(TOO_HIGH);
   }
+  const until = join(env.HIMMEL_USAGE_STORE!, "copies-counted-until");
+  writeFileSync(until, `${days.copied}\n`);
+  expect(readCost(env, days.copied).tooHigh).toBe(TOO_HIGH);
+  writeFileSync(until, `${days.before}\n`);
+  expect(readCost(env, days.copied)).toMatchObject({ state: "ok", usd: 1 });
+  expect(page(days.copied)).not.toContain(TOO_HIGH);
 });
 
 test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
