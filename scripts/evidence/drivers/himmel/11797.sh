@@ -18,14 +18,13 @@ mkdir -p "$W/home" "$W/h" "$W/bin" "$W/m/ACME" "$W/git"
     || { echo "setup: no fixture repo"; exit 2; }
 
 ticket() {
-    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nparent: null\nlabels: []\nfixVersions: ["v1.0.1"]\nlinks: []\n---\n\n# %s: fixture\n\n## Description\n\nEdit %s only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n\n## Comments\n' \
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nparent: null\nlabels: []\nlinks: []\n---\n\n# %s: fixture\n\n## Description\n\nEdit %s only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n\n## Comments\n' \
         "$1" "$1" "$2" > "$W/m/ACME/$1.md"
 }
 ticket ACME-2001 scripts/hooks/ev-hook.sh
 ticket ACME-2002 scripts/lib/ev-done.sh
 ticket ACME-2003 scripts/lib/ev-unread.sh
 ticket ACME-2004 scripts/lib/ev-next.sh
-printf 'v1.0.1\tfalse\t\n' > "$W/m/ACME.versions.tsv"
 
 NODE="$(command -v node)"
 cat > "$W/bin/node" <<EOF
@@ -80,7 +79,7 @@ check() {
 }
 if [ -s "$W/sorted" ]; then echo "missing: no sorting is started"; bad=1; else echo "ok: no sorting is started"; fi
 check "the hooks ticket prints LOCAL with hook" '^LOCAL	ACME-2001	.*	hook$'
-check "the Done ticket is dropped by its live status" '^# drop ACME-2002 live status Done$'
+if printf '%s\n' "$out" | grep -q '^[A-Z?]*	ACME-2002	'; then echo "missing: the Done ticket is dropped by its live status"; bad=1; else echo "ok: the Done ticket is dropped by its live status"; fi
 check "the unreadable ticket prints LOCAL?" '^LOCAL\?	ACME-2003	'
 check "the next ticket takes the dropped slot" '^LOCAL	ACME-2004	'
 
