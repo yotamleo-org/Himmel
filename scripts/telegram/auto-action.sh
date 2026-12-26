@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # auto-action.sh <op> <arg> <time>. Privileged remote auto-action executor (B2): the trusted bridge invokes it directly after parsing a structured `/arm` command; the spawned claude agent is never in the trust path.
-# Resolves a ticket|path to a resume handover and shells arm-resume.sh. Exit: 0 armed, 1 bad input, 2 unknown op, 3 no handover or path outside handover_root, 4 ambiguous, 5 already armed, 6 arm-resume failed.
-# merge-public is a separate flow that relays merge-public-on-green.sh's own exit code (0 merged / 1 bad usage / 10-19 refusals). Seams: AUTO_ACTION_ARM_CMD, AUTO_ACTION_MERGE_PUBLIC_CMD.
+# Resolves a ticket|path to a resume handover and wakes the chief's T3 thread onto it with t3-send.sh, at once (a clock time is refused). Exit: 0 sent, 1 bad input, 2 unknown op, 3 no handover or path outside handover_root, 4 ambiguous, 5 already sent, 6 wake failed.
+# merge-public is a separate flow that relays merge-public-on-green.sh's own exit code (0 merged / 1 bad usage / 10-19 refusals). Seams: AUTO_ACTION_SEND_CMD, AUTO_ACTION_THREAD_CMD, AUTO_ACTION_MERGE_PUBLIC_CMD.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -157,10 +157,12 @@ fi
 case "$TIME" in
     smart|auto) ;;
     *)
-        if ! printf '%s' "$TIME" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$'; then
-            echo "ERR auto-action: bad time '$TIME' (expected HH:MM, 'auto', or 'smart')" >&2
-            exit 1
+        if grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$' <<<"$TIME"; then
+            echo "ERR auto-action: /arm sends to the chief at once and cannot wait for $TIME; send it again without a time" >&2
+        else
+            echo "ERR auto-action: bad time '$TIME' (expected 'auto' or 'smart')" >&2
         fi
+        exit 1
         ;;
 esac
 
@@ -217,18 +219,39 @@ fi
 
 echo "resolved=$(basename "$RESOLVED")"
 
-ARM_CMD="${AUTO_ACTION_ARM_CMD:-bash $SCRIPT_DIR/../handover/arm-resume.sh}"
-case "$TIME" in
-    smart|auto) ARM_LONG_GAP="" ;;
-    *)          ARM_LONG_GAP="--long-gap" ;;
-esac
+SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
+THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
-out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $ARM_CMD --handover "$RESOLVED" --time "$TIME" $ARM_LONG_GAP 2>&1)
-arm_rc=$?
+LOOKUP_ERR="$(mktemp -t auto-action-lookup.XXXXXX)" || exit 6
+lookup_rc=0
+THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>"$LOOKUP_ERR")" || lookup_rc=$?
+if [ "$lookup_rc" -ne 0 ]; then
+    if grep -q 'more than one' "$LOOKUP_ERR"; then
+        rm -f "$LOOKUP_ERR"
+        echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2
+        exit 6
+    fi
+    if [ "$lookup_rc" -ne 3 ]; then
+        rm -f "$LOOKUP_ERR"
+        echo "ERR auto-action: the chief registry is unreadable; nothing sent" >&2
+        exit 6
+    fi
+    THREAD="$($THREAD_CMD 2>/dev/null)" || THREAD=""
+fi
+rm -f "$LOOKUP_ERR"
+[ -n "$THREAD" ] || { echo "ERR auto-action: no active T3 chief thread to wake for $(basename "$RESOLVED")" >&2; exit 6; }
+MSG="$(mktemp -t auto-action-msg.XXXXXX)" || exit 6
+printf 'Operator /arm: load the handover %s and continue.\n' "$RESOLVED" > "$MSG" || { echo "ERR auto-action: cannot write the message; nothing sent" >&2; rm -f "$MSG"; exit 6; }
+# shellcheck disable=SC2086
+out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $SEND_CMD --refuse-settled "$THREAD" "$MSG" 2>&1)
+send_rc=$?
+rm -f "$MSG"
 
-case "$arm_rc" in
-    0) exit 0 ;;
-    3) echo "ERR auto-action: already armed for $(basename "$RESOLVED")" >&2; exit 5 ;;
-    9) echo "ERR auto-action: arm-resume refused the long gap (rc=9): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
-    *) echo "ERR auto-action: arm-resume failed (rc=$arm_rc): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
+case "$send_rc:$out" in
+    0:ALREADY_SENT*) echo "ERR auto-action: already sent for $(basename "$RESOLVED")" >&2; exit 5 ;;
+    0:*) case $'\n'$out in *$'\n'"sent $THREAD "*) exit 0 ;; esac
+         echo "ERR auto-action: the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat" >&2; exit 6 ;;
+    6:*) echo "ERR auto-action: the chief thread is settled; nothing sent. Unsettle it in T3 Code or register a new chief thread, then send /arm again" >&2; exit 6 ;;
+    12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) echo "ERR auto-action: the message may have been sent; look at the chief thread before you repeat" >&2; exit 6 ;;
+    *) echo "ERR auto-action: nothing sent (rc=$send_rc): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
 esac
