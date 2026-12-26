@@ -354,7 +354,7 @@ s2rows() {
     local tag="$1" lf="$2" af="$3" root="$WORK/s2-$1" b m before after o rc side
     export HANDOVER_DIR="$root"
     b="$root/u/b"; mkdir -p "$b"
-    : > "$b/core-gate.jsonl"; : > "$b/worker-tokens.jsonl"; : > "$b/worker-tokens.jsonl.lock"
+    : > "$b/core-gate.jsonl"
     m="$(mf "$b/$s2chief.fleet.json")"
     before="$(s2ls "$b")"
     o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/one.json" "$b" --manifest "$m")"; rc=$?
