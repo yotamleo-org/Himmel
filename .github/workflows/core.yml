@@ -73,7 +73,6 @@ jobs:
           rc=0
           out=$(bash scripts/himmel/test-config-sdk-resolve.sh 2>&1) || rc=$?
           printf '%s\n' "$out"
-          # the suite ends with 0 when it skips
           if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
   build:

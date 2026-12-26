@@ -71,7 +71,7 @@ log_today() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
 }
 
-# Claude Code blocks a call only on exit 2: https://docs.anthropic.com/en/docs/claude-code/hooks
+# https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
     local code=$1
     if single; then job=''; else [ -z "$job" ] || finish; fi
@@ -97,7 +97,7 @@ record_end() {
     exit "$2"
 }
 
-# Claude Code reads stdout as an answer on exit 0, so it is held until the code is known: https://docs.anthropic.com/en/docs/claude-code/hooks
+# https://docs.anthropic.com/en/docs/claude-code/hooks: stdout is read as an answer on exit 0, so it is held until the code is known
 today_runs() {
     local code
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
