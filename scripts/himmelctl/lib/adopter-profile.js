@@ -819,6 +819,7 @@ function buildSummary(answers, laneRows, opts) {
     manual.push({ what: 'always-on machine hardening', how: 'run the checklist printed above (himmelctl executed none of it)', note: '' });
   }
 
+  const retryInstall = 'resolve the issue, then run `himmelctl install` again';
   const configLoadFailed = Boolean(o.configLoadFailed);
   const lunaSupplied = Boolean(answers.luna) && typeof answers.luna.phiDeclared === 'boolean';
   const luna = answers.luna || { cadenceEnabled: false, phiDeclared: false };
@@ -862,14 +863,14 @@ function buildSummary(answers, laneRows, opts) {
             } else {
               manual.push({
                 what: `${label} — ${scriptBase} arm exited rc=${arm.rc}`,
-                how: `re-run \`himmelctl install --from-profile <cache>\` to retry, or run ${scriptBase} by hand`,
+                how: `${retryInstall} or run ${scriptBase} by hand`,
                 note: arm.argvDisplay,
               });
             }
           } else if (arm) {
             manual.push({
               what: `${label} — the arm step threw before it could run: ${arm.argvDisplay}`,
-              how: 're-run `himmelctl install --from-profile <cache>` once the underlying issue is resolved',
+              how: retryInstall,
               note: '',
             });
           } else if (dryRun) {
@@ -877,7 +878,7 @@ function buildSummary(answers, laneRows, opts) {
           } else {
             manual.push({
               what: `${label} — you answered ${isPipeline ? 'cadence=on' : 'armed'}, but the arm step never ran (see the WARN lines above for why — most likely a config save failure) — treat ${isPipeline ? 'cadence' : label} as NOT armed`,
-              how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+              how: retryInstall,
               note: '',
             });
           }
@@ -893,14 +894,14 @@ function buildSummary(answers, laneRows, opts) {
             } else {
               manual.push({
                 what: `${label} disarm — ${scriptBase} disarm exited rc=${disarm.rc}`,
-                how: `re-run \`himmelctl install --from-profile <cache>\` to retry, or run ${scriptBase} disarm by hand`,
+                how: `${retryInstall} or run ${scriptBase} disarm by hand`,
                 note: disarm.argvDisplay,
               });
             }
           } else if (luna.disarmCadence && disarm) {
             manual.push({
               what: `${label} — the disarm step threw before it could run: ${disarm.argvDisplay}`,
-              how: `re-run \`himmelctl install --from-profile <cache>\` once the underlying issue is resolved, or run ${scriptBase} disarm by hand`,
+              how: `${retryInstall} or run ${scriptBase} disarm by hand`,
               note: '',
             });
           } else if (luna.disarmCadence && dryRun) {
@@ -927,7 +928,7 @@ function buildSummary(answers, laneRows, opts) {
     } else if (luna.phiDeclared) {
       manual.push(o.configSaveOk === false ? {
         what: 'PHI declaration requested, but the config save failed — luna.phi.declared may NOT have been recorded (see the WARN lines above)',
-        how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+        how: retryInstall,
         note: '',
       } : {
         what: 'PHI trust markers (.salus / phi-roots / egress-denylist)',
@@ -969,7 +970,7 @@ function buildSummary(answers, laneRows, opts) {
       if (dryRun) {
         actions.push('secrets walk — would show the instruction card + probe for each secret');
       } else {
-        manual.push({ what: 'secrets walk requested, but it reported no results — treat as NOT run', how: 're-run `himmelctl install --from-profile <cache>`', note: '' });
+        manual.push({ what: 'secrets walk requested, but it reported no results — treat as NOT run', how: 'run `himmelctl install` again', note: '' });
       }
     }
   } else {
@@ -986,7 +987,7 @@ function buildSummary(answers, laneRows, opts) {
     if (o.configSaveOk === false) {
       manual.push({
         what: `telegram bridge config — NOT written (config save failed; see the WARN lines above): envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
-        how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+        how: retryInstall,
         note: '',
       });
     } else {
@@ -1002,7 +1003,7 @@ function buildSummary(answers, laneRows, opts) {
       if (r.actual === 'present') {
         skipped.push(`bridge probe ${key} — already ready (${r.detail})`);
       } else {
-        manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: 'resolve, then re-run install/status to re-check', note: '' });
+          manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: retryInstall, note: '' });
       }
     }
     if (bridge.installPersistence) {
@@ -1016,7 +1017,7 @@ function buildSummary(answers, laneRows, opts) {
         } else if (p.skipped) {
           manual.push({ what: `bridge persistence — SKIPPED: ${p.detail}`, how: 're-run install once the issue above is resolved', note: '' });
         } else if (p.partial) {
-          manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then re-run install/status to confirm', note: '' });
+            manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then run `himmelctl install` again to confirm', note: '' });
         } else {
           manual.push({ what: `bridge persistence NOT installed — ${p.detail}`, how: (p.actions || []).join('; ') || 'see docs/setup', note: '' });
         }
@@ -1034,7 +1035,7 @@ function buildSummary(answers, laneRows, opts) {
       } else {
         manual.push({
           what: 'bridge persistence requested, but the install step never ran — treat persistence as NOT installed',
-          how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+          how: retryInstall,
           note: '',
         });
       }

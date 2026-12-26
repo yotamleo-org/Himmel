@@ -28,19 +28,43 @@ sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 run_case() {
   local name="$1" rules="$2"; shift 2
-  c="$t/$name"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
+  c="$t/$name"; mkdir -p "$c/home" "$c/himmel/scripts" "$c/proj" "$c/cache" || fail "cannot create wizard fixture"
+  cat > "$c/himmel/scripts/adopt.sh" <<'STUB' || fail "cannot write adopt fixture"
+#!/usr/bin/env bash
+: > "$HIMMELCTL_REPO_ROOT/adopt-ran"
+STUB
   git -C "$c/himmel" init -q; printf '.env\n' > "$c/himmel/.gitignore"; git -C "$c/proj" init -q; printf '.env\n' > "$c/proj/.gitignore"
-  printf '%s' "$rules" > "$c/rules.json"
+  printf '%s' "$rules" > "$c/rules.json" || fail "cannot write wizard answers"
   rc=0
-  ( cd "$c/proj" && env "${scrub[@]}" \
+  ( cd "$c/proj" && env -i PATH="$PATH" TMPDIR="$c" \
       HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
+      HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$c/no-dotenv" \
+      HIMMEL_PROVENANCE_DIR="$c/prov" HIMMEL_SECRETS_KEYRING=off CLAUDE_GLM_CONFIG_DIR="$c/glm" \
       HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" \
+      HIMMELCTL_PROFILES_DIR="$c/profiles" HIMMELCTL_BIN_DIR="$c/bin" HIMMELCTL_UI_HANDOFF=0 \
       HIMMELCTL_INTERACTIVE=1 "$@" \
       python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 }
-answers() { jq -r "$1" "$c/cache/install-profile.json"; }
+answers() { jq -r "$1" "$c/profiles/${2:-answers}.install-profile.json"; }
 
-rules_j4='[["JIRA_API_TOKEN value", "'"$canary"'"],["JIRA_API_TOKEN \\[", "set"],["walk through secrets", "run"],["Proceed\\?", "n"]]'
+for answer in n y; do
+  run_case "confirm-$answer" '[["[?] scope ", "user"],["[?] lanes ", "none"],["Proceed[?]", "'"$answer"'"]]'
+  [ "$rc" -eq 0 ] || fail "confirm-$answer: wizard exited $rc, want 0"
+  grep -qF 'Proceed? [Y/n]' "$c/transcript" || fail "confirm-$answer: wizard did not ask for confirmation"
+  if [ "$answer" = n ]; then
+    grep -qF 'declined; nothing run' "$c/transcript" || fail "confirm-n: expected a decline"
+    [ ! -e "$c/himmel/adopt-ran" ] || fail "confirm-n: adopt ran"
+    [ ! -e "$c/cache/install-profile.json" ] || fail "confirm-n: a declined install wrote a record"
+    echo "ok: confirm-n exits zero without running adopt or recording an install"
+  else
+    [ -f "$c/himmel/adopt-ran" ] || fail "confirm-y: adopt did not run"
+    jq -e '.profile == "starter" and .scope == "user"' "$c/cache/install-profile.json" >/dev/null \
+      || fail "confirm-y: the install record must contain the confirmed answers"
+    echo "ok: confirm-y runs adopt and records the confirmed answers"
+  fi
+done
+
+rules_j4='[["JIRA_API_TOKEN value", "'"$canary"'"],["JIRA_API_TOKEN \\[", "set"],["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "answers"]]'
 
 printf 'typed: %s\n' "$canary" > "$t/echoed.txt"
 grep -qF "$canary" "$t/echoed.txt" || fail "control: the canary scan must find a planted echo"
@@ -55,18 +79,19 @@ grep -qF "•" "$c/transcript" || fail "j4: no mask character shown at the value
 grep -qxF "JIRA_API_TOKEN=$canary" "$c/himmel/.env" || fail "j4: store lacks the canary line"
 [ "$(mode_of "$c/himmel/.env")" = "600" ] || fail "j4: store mode is $(mode_of "$c/himmel/.env"), want 600"
 [ "$(answers '.secrets.JIRA_API_TOKEN')" = "set" ] || fail "j4: answers.secrets.JIRA_API_TOKEN is not 'set'"
-grep -qF "$canary" "$c/cache/install-profile.json" && fail "j4: the canary leaked into the answers file"
+grep -qF "$canary" "$c/profiles/answers.install-profile.json" && fail "j4: the canary leaked into the answers file"
 sum1=$(sha_of "$c/himmel/.env")
 echo "ok: J4 masked entry — no echo, store 0600 holds it, answers say set"
 
 rc=0
 ( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
-    python3 "$driver" "$c/transcript2" <(printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"]]') \
+    HIMMELCTL_PROFILES_DIR="$c/profiles" \
+    python3 "$driver" "$c/transcript2" <(printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "again"]]') \
     -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "j4 re-run: wizard exited $rc, want 0"
 [ "$(sha_of "$c/himmel/.env")" = "$sum1" ] || fail "j4: re-run changed the store (must stay byte-identical)"
-[ "$(answers '.secrets.JIRA_API_TOKEN')" = "kept" ] || fail "j4: re-run answers.secrets.JIRA_API_TOKEN is not 'kept'"
+[ "$(answers '.secrets.JIRA_API_TOKEN' again)" = "kept" ] || fail "j4: re-run answers.secrets.JIRA_API_TOKEN is not 'kept'"
 grep -qF "set (from himmel-env)" "$c/transcript2" || fail "j4: re-run did not show 'set (from himmel-env)'"
 grep -qF "$canary" "$c/transcript2" && fail "j4: re-run transcript shows the canary"
 echo "ok: J4 re-run — kept, store byte-identical"
@@ -77,10 +102,11 @@ c="$t/j6a"; mkdir -p "$c/home" "$c/himmel" "$c/proj" "$c/cache"
 git -C "$c/himmel" init -q; printf '.env\n' > "$c/himmel/.gitignore"; git -C "$c/proj" init -q; printf '.env\n' > "$c/proj/.gitignore"
 cp "$c/pre.env" "$c/himmel/.env"; chmod 600 "$c/himmel/.env"
 sum_pre=$(sha_of "$c/himmel/.env")
-printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"]]' > "$c/rules.json"
+printf '%s' '[["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "answers"]]' > "$c/rules.json"
 rc=0
 ( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
+    HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "j6a: wizard exited $rc, want 0"
 grep -qF "JIRA_BASE_URL [" "$c/transcript" && fail "j6a: config-class JIRA_BASE_URL was prompted as a secret"
@@ -97,6 +123,7 @@ printf '%s' "$rules_j4" > "$c/rules.json"
 rc=0
 ( cd "$c/proj" && env "${scrub[@]}" HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 \
+    HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "j6b: wizard exited $rc, want 0"
 [ ! -e "$c/himmel/.env" ] || fail "j6b: wrote a .env that git does not ignore"
@@ -110,6 +137,7 @@ printf '%s' "$rules_j4" > "$c/rules.json"
 rc=0
 ( cd "$c/proj" && HOME="$c/home" USERPROFILE="$c/home" HIMMELCTL_CACHE_DIR="$c/cache" \
     HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" HIMMELCTL_INTERACTIVE=1 CLAUDECODE=1 \
+    HIMMELCTL_PROFILES_DIR="$c/profiles" \
     python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 grep -qF "secrets step refused" "$c/transcript" || fail "cc: CLAUDECODE=1 did not refuse the secrets step"
 [ ! -e "$c/himmel/.env" ] || fail "cc: wrote a store file despite the refusal"
@@ -117,7 +145,7 @@ grep -qF "secrets step refused" "$c/transcript" || fail "cc: CLAUDECODE=1 did no
 echo "ok: CLAUDECODE=1 refuses the secrets step"
 
 bad="$t/bad-profile.json"
-jq --arg v "$canary" '.secrets = {"JIRA_API_TOKEN": $v}' "$t/j4/cache/install-profile.json" > "$bad"
+jq --arg v "$canary" '.secrets = {"JIRA_API_TOKEN": $v}' "$t/j4/profiles/again.install-profile.json" > "$bad"
 out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$bad" 2>&1) && rcb=0 || rcb=$?
 [ "$rcb" -ne 0 ] || fail "loadProfile: a value under secrets was accepted"
 printf '%s' "$out" | grep -qF "$canary" && fail "loadProfile: the refusal message echoed the value"

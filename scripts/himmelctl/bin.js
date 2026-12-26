@@ -3622,7 +3622,7 @@ async function cmdInstall(args) {
   }
 
   const rc = await runPlan(answers, args, graph);
-  if (rc === 0 && !args.dryRun) writeCache(answers);
+  if (rc === 0 && !args.dryRun && !args.declined) writeCache(answers);
   if (rc === 0 && !args.dryRun && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }

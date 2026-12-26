@@ -1421,6 +1421,14 @@ grepq "$manualBlockSaveFail" -F -- 'NOT written' \
   || fail "caseConfigSaveFailure [codex-2]: still-manual should say plainly the bridge config was NOT written (got: $manualBlockSaveFail)"
 echo "ok: caseConfigSaveFailure [codex-2] an enabled bridge whose config save failed is reported under still-manual, never under installed:"
 
+[ ! -e "$work/cache-savefail/install-profile.json" ] || fail "caseConfigSaveFailure: an incomplete install wrote a record"
+for step in 'luna cadence' 'telegram bridge config'; do
+  advice=$(grep -F -A 1 -- "  ! $step " <<< "$manualBlockSaveFail") || fail "caseConfigSaveFailure: no guidance for $step"
+  grepq "$advice" -F "run \`himmelctl install\` again" || fail "caseConfigSaveFailure: $step should recommend running the installer again"
+done
+grepq "$manualBlockSaveFail" -E -- '--from-profile <cache>|install/status' && fail "caseConfigSaveFailure: retry guidance assumes an install record"
+echo "ok: caseConfigSaveFailure directs the user back to the installer without a saved record"
+
 stubLF="$work/stubLF"; mkdir -p "$stubLF"
 pathLF=$(build_path "$stubLF" bash jq python3 npm -- python)
 make_git_stub "$stubLF" "https://github.com/someone/other-repo.git"
