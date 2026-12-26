@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: fresh-ci.sh never leaves a PR closed, refuses without touching it, and gives a run on today's main.
+# Promise: fresh-ci.sh never leaves a PR closed without saying so, refuses without touching it, and gives a run on today's main.
 # Stubbed gh; its --jq filters run through the real jq.
 set -uo pipefail
 
@@ -34,13 +34,16 @@ case "$1 $2" in
     auto=null; [ ! -e "$S/auto" ] || auto='{}'
     state=$(get "state$n" "$(get state OPEN)")
     [ "$views" -le "$(get merged_after 999)" ] || state=MERGED
+    [ "$views" -le "$(get closed_after 999)" ] || state=CLOSED
     mc=aaaa; [ "$head" = "$HEAD" ] || mc=cccc
     [ "$(get merge fresh)" = fresh ] && [ "$views" -gt "$(get rebuild_after 0)" ] || mc=bbbb
     mergeable=$(get mergeable MERGEABLE); [ "$views" -gt "$(get unknown_views 0)" ] || mergeable=UNKNOWN
     printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s","autoMergeRequest":%s,"mergeable":"'"$mergeable"'","potentialMergeCommit":{"oid":"%s"},"url":"https://github.com/o/r/pull/%s"}' \
-        "$state" "$head" "$(get base main)" "$auto" "$mc" "$n" | out ;;
+        "$state" "$head" "$(get base main)" "$auto" "$mc" "$n" | out
+    [ "$views" != "$(get close_lands_at -)" ] || echo CLOSED > "$S/state" ;;
 'pr close')
     [ ! -e "$S/merged_at_close" ] || { echo MERGED > "$S/state"; exit 1; }
+    [ ! -e "$S/late_close" ] || { echo "$(($(get views 0) + 1))" > "$S/close_lands_at"; exit 1; }
     echo CLOSED > "$S/state"
     [ ! -e "$S/close_errors" ] || exit 1 ;;
 'pr reopen')
@@ -56,12 +59,17 @@ case "$1 $2" in
     path=""
     for a in "$@"; do case "$a" in repos/*) path=$a ;; esac; done
     case "$path" in
-    */git/ref/heads/main) echo "{\"object\":{\"sha\":\"$TIP\"}}" | out ;;
+    */git/ref/heads/main)
+        tips=$(($(get tips 0) + 1)); echo "$tips" > "$S/tips"
+        [ "$tips" -le "$(get main_moves_after 999)" ] || TIP=5555555555555555555555555555555555555555
+        echo "{\"object\":{\"sha\":\"$TIP\"}}" | out ;;
     */git/commits/aaaa) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$HEAD\"}]}" | out ;;
     */git/commits/cccc) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$NEWHEAD\"}]}" | out ;;
     */git/commits/bbbb) echo "{\"parents\":[{\"sha\":\"$OLD\"},{\"sha\":\"$HEAD\"}]}" | out ;;
     */commits/$TIP) echo '{"commit":{"committer":{"date":"2030-01-02T00:00:00Z"}}}' | out ;;
     */actions/runs)
+        lists=$(($(get lists 0) + 1)); echo "$lists" > "$S/lists"
+        [ "$lists" -le "$(get list_fails_after 999)" ] || exit 1
         {
             i=$(get cycles 0)
             lag=$(get lag 0)
@@ -81,6 +89,7 @@ case "$1 $2" in
     */actions/runs/*/jobs*)
         id=${path#*/actions/runs/}; id=${id%%/*}
         [ ! -e "$S/no_log" ] || { echo '{"jobs":[]}' | out; exit 0; }
+        [ "$id" != "$(get no_log_id -)" ] || { echo '{"jobs":[]}' | out; exit 0; }
         echo "{\"jobs\":[{\"id\":$id,\"name\":\"plan\",\"status\":\"completed\"}]}" | out ;;
     */actions/jobs/*/logs)
         id=${path#*/actions/jobs/}; id=${id%%/*}
@@ -130,7 +139,7 @@ check "PR ends open after it" is_open
 
 fresh_case; : > "$TMP/s/signal"; set_ reopen_fails 2; run 7
 check "TERM in the middle: PR ends open" is_open
-check "TERM in the middle: reopen went on" [ "$(count 'pr reopen')" = 3 ]
+check "TERM in the middle: reopen went on" [ "$(count 'pr reopen')" = 4 ]
 
 fresh_case; : > "$TMP/s/signal"; set_ merge stale; run 7 8
 check "TERM in the middle: no second cycle, no next PR, non-zero" [ "$rc:$(count 'pr close'):$(count 'pr view 8')" = 1:1:0 ]
@@ -145,6 +154,19 @@ fresh_case; : > "$TMP/s/merged_at_close"; run 7
 check "merged at the close: said so, not called open" [ "$rc:$(grep -c 'merged while working' "$TMP/out"):$(grep -c 'PR is open' "$TMP/out")" = 1:1:0 ]
 fresh_case; set_ merge stale; set_ rebuild_after 999; set_ merged_after 4; run 7
 check "merged during the wait: stops, not waited for" [ "$rc:$(grep -c 'merged while working' "$TMP/out"):$(grep -c 'no merge commit' "$TMP/out")" = 1:1:0 ]
+
+fresh_case; : > "$TMP/s/late_close"; run 7
+check "close cut off, GitHub carries it out late: PR ends open" is_open
+fresh_case; set_ closed_after 3; run 7
+check "closed again after the reopen: said, with the command" said 'THE PR IS CLOSED.*gh pr reopen 7 --repo o/r'
+fresh_case; : > "$TMP/s/no_log"; : > "$TMP/s/cancel_later"; set_ closed_after 4; run 7
+check "closed when no run appeared: not called open" said 'THE PR IS CLOSED.*gh pr reopen 7 --repo o/r'
+fresh_case; : > "$TMP/s/no_log"; set_ list_fails_after 3; run 7
+check "last list of runs fails: says so, not that none appeared" [ "$rc:$(grep -c 'could not be read' "$TMP/out"):$(grep -c 'no new CI run' "$TMP/out")" = 1:1:0 ]
+fresh_case; set_ merge stale; set_ lag 2; set_ main_moves_after 2; set_ no_log_id 102; run 7
+check "main moves while polling: names the main of the reopen" said 'new run 12 (id 102); log not readable yet, its merge commit was on main 2222'
+fresh_case; set_ merge stale; set_ rebuild_after 999; set_ head_moves_after 4; run 7
+check "push without a new merge commit: head change, not a time limit" [ "$rc:$(grep -c 'head changed' "$TMP/out"):$(grep -c 'no merge commit' "$TMP/out")" = 1:1:0 ]
 
 fresh_case; : > "$TMP/s/signal"; set_ reopen_fails 300; FRESH_CI_REOPEN_SECS=0 run 7 8
 check "reopen refused for good: gives up" [ "$rc:$(count 'pr reopen')" = 1:1 ]

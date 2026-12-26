@@ -59,6 +59,11 @@ check_pr() {
     [ "$mergeable" != CONFLICTING ] || { err "refused: it conflicts with main, so no run can start"; return 1; }
 }
 
+still_open() {
+    [ "$state" != MERGED ] || { err "it was merged while working"; return 1; }
+    [ "$state" = OPEN ] || { err "THE PR IS $state. Reopen it: gh pr reopen $pr --repo $repo"; return 1; }
+}
+
 main_tip() {
     tip=$("$GH_READ_BIN" api "repos/$repo/git/ref/heads/main" --jq .object.sha) && [ -n "$tip" ] || { err "cannot read main"; return 1; }
 }
@@ -143,17 +148,22 @@ cycle() {
     CLOSED=$pr
     gh pr close "$pr" >/dev/null || rc=1
     reopen_until_open
+    if [ "$rc" -ne 0 ] || [ "$stopped" -ne 0 ]; then
+        sleep "$WAIT"
+        CLOSED=$pr
+        reopen_until_open
+    fi
     trap - HUP INT QUIT TERM PIPE
-    [ "$stopped" -eq 0 ] || { err "stopped by a signal; no further step or PR"; exit 1; }
+    [ "$stopped" -eq 0 ] || { err "stopped by a signal; no further step or PR. Check that it is open: gh pr view $pr --repo $repo"; exit 1; }
     read_pr || return 1
-    [ "$state" != MERGED ] || { err "it was merged while working"; return 1; }
+    still_open || return 1
     [ "$rc" -eq 0 ] || { err "close failed; the PR is open"; return 1; }
     [ "$head" = "$was" ] || { err "the head changed while working ($was -> $head); the PR is open and the push has its own run"; return 1; }
 }
 
 one_pr() {
     local state head base auto mergeable mc repo tip before
-    local n rows id num status concl created new_id new_num got stale="" start
+    local n rows id num status concl created new_id new_num got stale="" start built miss
     read_pr_computed && check_pr && main_tip && check_runs || return 1
     start=$head
 
@@ -169,9 +179,9 @@ one_pr() {
             [ "$n" -lt "$TRIES" ] || { err "GitHub built no merge commit on main $tip; the PR is open, no fresh run. Run this again."; return 1; }
             sleep "$WAIT"
             read_pr || return 1
-            [ "$state" != MERGED ] || { err "it was merged while working"; return 1; }
+            still_open || return 1
+            [ "$head" = "$start" ] || { err "refused: the head changed while working ($start -> $head); the push has its own run"; return 1; }
         done
-        [ "$head" = "$start" ] || { err "refused: the head changed while working ($start -> $head); the push has its own run"; return 1; }
         rows=$(list_runs) || { err "cannot read the CI runs"; return 1; }
         while IFS=$'\t' read -r id num status concl created; do
             [ -z "$id" ] || before="$before$id "
@@ -181,10 +191,11 @@ one_pr() {
     say "close and reopen, for a run on main $tip"
     cycle || return 1
 
+    built=$tip
     n=0
     while :; do
-        new_id="" new_num="" got=""
-        rows=$(list_runs) || rows=""
+        new_id="" new_num="" got="" miss="no new CI run appeared"
+        rows=$(list_runs) || { rows=""; miss="the CI runs could not be read, so a new run may be there"; }
         while IFS=$'\t' read -r id num status concl created; do
             [ -n "$id" ] && [ "$concl" != cancelled ] || continue
             case "$before" in *" $id "*) continue ;; esac
@@ -203,9 +214,9 @@ one_pr() {
         sleep "$WAIT"
     done
 
-    [ -n "$new_id" ] || { err "${stale:-no new CI run appeared}; the PR is open"; return 1; }
+    [ -n "$new_id" ] || { err "${stale:-$miss}"; read_pr && still_open; return 1; }
     if [ -z "$got" ]; then
-        say "new run $new_num (id $new_id); log not readable yet, its merge commit was on main $tip"
+        say "new run $new_num (id $new_id); log not readable yet, its merge commit was on main $built"
         return 0
     fi
     say "new run $new_num (id $new_id) tests main $got"

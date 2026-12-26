@@ -239,7 +239,7 @@ To drain the hosted CI queue on an operator order, run `bash scripts/handover/ch
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as
 Interfere With Workloads.
 
-To give open PRs a CI run on today's `main`, run `bash scripts/handover/chief-kit/fresh-ci.sh <pr>...` (`--dry-run` first to see the plan). It closes and reopens each PR, twice where GitHub's merge commit is behind `main`, and names the `main` commit the new run tests, which only the run's checkout log tells. It refuses, without closing, a PR that is not open, not based on `main`, armed for auto-merge, in conflict, or already green or running on today's `main`. If GitHub refuses the reopen for about 10 minutes, it stops with `THE PR IS CLOSED` and the command that reopens it.
+To give open PRs a CI run on today's `main`, run `bash scripts/handover/chief-kit/fresh-ci.sh <pr>...` (`--dry-run` first to see the plan). It closes and reopens each PR, twice where GitHub's merge commit is behind `main`, and names the `main` commit the new run tests, or says that the run's checkout log is not readable yet. It refuses, without closing, a PR that is not open, not based on `main`, armed for auto-merge, in conflict, or already green or running on today's `main`. If GitHub refuses the reopen for about 10 minutes, it stops with `THE PR IS CLOSED` and the command that reopens it.
 
 ## Outside-PR full review (ready-check item 16)
 
