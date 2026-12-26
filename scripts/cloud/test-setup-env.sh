@@ -69,6 +69,7 @@ case "$OUT" in *"step=plugin:himmel-ops action=skip"*2.1.294*2.1.295*"step=plugi
 printf '#!/bin/sh\nexit 1\n' > "$OLDC/claude"
 run "$OLDC" --dry-run --plugins himmel-ops
 case "$OUT" in *"step=plugin:himmel-ops action=skip"*"cannot be read"*) ok "an unreadable Claude Code gets no himmel-ops" ;; *) bad "unreadable Claude Code: $OUT" ;; esac
+case "$OUT" in *"run the cloud setup again"*) ok "the refusal names the setup as the thing to repeat" ;; *) bad "refusal text: $OUT" ;; esac
 printf '#!/bin/sh\necho "2.1.295 (Claude Code)"\n' > "$OLDC/claude"
 run "$OLDC" --dry-run --plugins himmel-ops
 case "$OUT" in *"step=plugin:himmel-ops action=install"*) ok "Claude Code at the floor gets himmel-ops" ;; *) bad "Claude Code at the floor: $OUT" ;; esac

@@ -333,6 +333,22 @@ else
 fi
 assert_contains "sw1: commit subject is a handover commit" "handover:" "$(git -C "$SW_REPO" log -1 --pretty=%s)"
 
+sw_prepare main
+git -C "$SW_REPO" branch -q --set-upstream-to=origin/main main
+echo "sw push" > "$SW_REPO/handovers/$SLUG/sw8.md"
+rc=0
+out=$(
+    cd "$HIMMEL_FAKE"
+    # shellcheck disable=SC2030,SC2031  # subshell-scoped export is intentional
+    export HANDOVER_DIR="$SW_REPO/handovers"
+    env GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=t@test.com \
+        GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=t@test.com \
+        /bin/bash "$SCRIPT_UNDER_TEST" "ACME-571 push" 2>&1
+) || rc=$?
+printf '%s\n' "$out" | awk '{print "  > "$0}'
+assert_rc "sw8: single-writer push under /bin/bash exits 0" "0" "$rc"
+assert_eq "sw8: remote main equals local main" "$(git -C "$SW_REPO" rev-parse main)" "$(git -C "$SW_ORIGIN" rev-parse main)"
+
 sw_prepare handover/ACME-571-x
 echo "sw parked" > "$SW_REPO/handovers/$SLUG/sw2.md"
 sw2_before=$(git -C "$SW_REPO" rev-parse HEAD)
