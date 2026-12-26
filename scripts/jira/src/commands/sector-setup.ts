@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import type { Command } from 'commander';
 import { request } from '../client.js';
-import { addArea, areasState, effectiveAreas, removeArea, renameArea } from './sector-areas.js';
+import { addArea, areasState, effectiveAreas, removeArea, renameArea, tidyName } from './sector-areas.js';
 import { SECTOR_OPT_OUT } from './sector.js';
 
 export const SECTOR_EXPLANATION = `A sector is a stable, coarse product area: the "where in the system" axis of a
@@ -119,15 +119,15 @@ export function registerSector(program: Command): void {
   areas
     .command('add <name>')
     .description('Add an area')
-    .action((name: string) => edit(`Added '${name.trim()}'.`, () => addArea(name)));
+    .action((name: string) => edit(`Added '${tidyName(name)}'.`, () => addArea(name)));
   areas
     .command('remove <name>')
     .description('Remove an area (recommended or your own)')
-    .action((name: string) => edit(`Removed '${name.trim()}'.`, () => removeArea(name), REMOVE_NOTE));
+    .action((name: string) => edit(`Removed '${tidyName(name)}'.`, () => removeArea(name), REMOVE_NOTE));
   areas
     .command('rename <from> <to>')
     .description('Rename an area')
-    .action((from: string, to: string) => edit(`Renamed '${from.trim()}' to '${to.trim()}'.`, () => renameArea(from, to), RENAME_NOTE));
+    .action((from: string, to: string) => edit(`Renamed '${tidyName(from)}' to '${tidyName(to)}'.`, () => renameArea(from, to), RENAME_NOTE));
 }
 
 const REMOVE_NOTE = 'Tickets already tagged with it keep their value; the Jira option is untouched.';

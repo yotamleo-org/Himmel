@@ -27,15 +27,29 @@ m.removeArea("visibility");
 const after = m.effectiveAreas();
 console.log("before " + before.length + " after " + after.length);
 console.log("has Billing=" + after.includes("Billing") + " has Visibility=" + after.includes("Visibility"));
-const refuse = (label, f) => { try { f(); console.log(label + " accepted"); } catch (e) { console.log(label + " refused"); } };
-refuse("duplicate", () => m.addArea("billing"));
-refuse("blank", () => m.addArea("   "));
-refuse("missing", () => m.removeArea("Nope"));
+const fs = require("fs");
+const stored = () => fs.readFileSync(process.env.HOME + "/.himmel/config.json", "utf8");
+const refuse = (label, why, f) => {
+  const kept = stored();
+  try { f(); console.log(label + " accepted"); } catch (e) { console.log(label + (why.test(e.message) ? " refused" : " failed: " + e.message)); }
+  console.log(label + (stored() === kept ? " unchanged" : " changed"));
+};
+refuse("duplicate", /already exists/, () => m.addArea("billing"));
+refuse("blank", /blank/, () => m.addArea("   "));
+refuse("missing", /no area/, () => m.removeArea("Nope"));
 for (const a of m.effectiveAreas().slice(1)) m.removeArea(a);
-refuse("last", () => m.removeArea(m.effectiveAreas()[0]));
+refuse("last", /last area/, () => m.removeArea(m.effectiveAreas()[0]));
 console.log("left " + m.effectiveAreas().length);
-' 2>&1)"
+console.log("kept " + m.effectiveAreas().join(","));
+' 2>&1)" || { printf '%s\n' "$out"; fail "the edit run ended with an error"; }
 printf '%s\n' "$out"
+
+echo "2. a second process reads the stored list"
+later="$(REPO="$repo" bun -e '
+const m = await import(process.env.REPO + "/scripts/jira/src/commands/sector-areas.ts");
+console.log("later " + m.effectiveAreas().join(","));
+' 2>&1)" || { printf '%s\n' "$later"; fail "the second process could not read the list"; }
+printf '%s\n' "$later"
 
 grep -qx 'before 9 after 9' <<< "$out" || fail "the list did not start as the nine recommended areas and end one added, one removed"
 grep -qx 'has Billing=true has Visibility=false' <<< "$out" || fail "the edit is not visible to a reader"
@@ -43,5 +57,10 @@ grep -qx 'duplicate refused' <<< "$out" || fail "a duplicate area was accepted"
 grep -qx 'blank refused' <<< "$out" || fail "a blank area name was accepted"
 grep -qx 'missing refused' <<< "$out" || fail "removing a missing area was accepted"
 grep -qx 'last refused' <<< "$out" || fail "the last area could be removed"
-grep -qx 'left 1' <<< "$out" || fail "a refused edit changed the stored list"
+for label in duplicate blank missing last; do
+  grep -qx "$label unchanged" <<< "$out" || fail "the refused $label edit changed the stored list"
+done
+grep -qx 'left 1' <<< "$out" || fail "the list did not end at one area"
+kept="$(sed -n 's/^kept //p' <<< "$out")"
+grep -qx "later $kept" <<< "$later" || fail "a second process does not see the stored list"
 echo "EVIDENCE-CLAIM holds"

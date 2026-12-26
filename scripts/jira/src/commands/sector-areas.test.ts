@@ -1,12 +1,18 @@
 // Promise: the sector area list is the user's to shape: it starts as the recommended defaults, a user can add, rename and remove areas (including defaults), bad edits fail closed and leave the config untouched, and every reader sees the customised list.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { addArea, effectiveAreas, removeArea, renameArea, areasState } from './sector-areas.js';
 import { registerSector, runSetup } from './sector-setup.js';
 import { SECTORS } from './sector.js';
+
+const audit = createRequire(import.meta.url)('../../../lib/config-audit.cjs') as { lock: (file: string) => void; unlock: (file: string) => void };
+const AUDIT_SH = fileURLToPath(new URL('../../../lib/config-audit.sh', import.meta.url));
 
 let home: string;
 let cfg: string;
@@ -71,7 +77,7 @@ describe('sector areas', () => {
   });
 
   it('refuses removing the last area and points at --opt-out', () => {
-    for (const s of SECTORS.slice(1)) removeArea(s);
+    writeFileSync(cfg, JSON.stringify({ jira: { sectorAreas: [SECTORS[0]] } }));
     expect(() => removeArea(SECTORS[0]!)).toThrow(/opt-out/);
     expect(effectiveAreas()).toEqual([SECTORS[0]]);
   });
@@ -96,6 +102,79 @@ describe('sector areas', () => {
     const text = out.join('\n');
     expect(text).toContain('- Billing');
     expect(text).not.toContain('- Deployment');
+    out.length = 0;
+    await runSetup({ dryRun: true, sectors: 'Only' });
+    expect(out.join('\n')).toContain('- Only');
+    expect(out.join('\n')).not.toContain('- Billing');
+  });
+
+  it('keeps an edit that another writer finished while this one waited for the lock', () => {
+    const real = audit.lock;
+    vi.spyOn(audit, 'lock').mockImplementationOnce((file) => {
+      writeFileSync(cfg, JSON.stringify({ other: 2, jira: { sectorAreas: ['Theirs'] } }));
+      real(file);
+    });
+    addArea('Mine');
+    expect(effectiveAreas()).toEqual(['Theirs', 'Mine']);
+    expect(read().other).toBe(2);
+  });
+
+  it('holds the settings lock until the edit is written, so a second writer is refused', () => {
+    const real = audit.unlock;
+    let second: number | null = null;
+    let written = '';
+    vi.spyOn(audit, 'unlock').mockImplementationOnce((file) => {
+      second = spawnSync('bash', [AUDIT_SH, 'lock', cfg, '--timeout', '0.2', '--pid', String(process.ppid)], {
+        env: { ...process.env, HIMMEL_CONFIG_DIR: join(home, '.himmel') },
+      }).status;
+      written = readFileSync(cfg, 'utf8');
+      real(file);
+    });
+    addArea('Mine');
+    expect(second).toBe(75);
+    expect(written).toContain('Mine');
+  });
+
+  it.skipIf(process.platform === 'win32').each([0o600, 0o640])('keeps the rights %i of the settings file', (mode) => {
+    writeFileSync(cfg, '{}');
+    chmodSync(cfg, mode);
+    addArea('Billing');
+    expect(statSync(cfg).mode & 0o777).toBe(mode);
+  });
+
+  it.each(['false', 'null', '[]', '"x"', '5'])('refuses a "jira" section that is %s and writes nothing', (section) => {
+    const before = `{"jira":${section}}`;
+    writeFileSync(cfg, before);
+    expect(() => addArea('X')).toThrow(/"jira" must be a JSON object/);
+    expect(readFileSync(cfg, 'utf8')).toBe(before);
+  });
+
+  it('renames and removes a name typed the way it was added', () => {
+    addArea('Build  Tools');
+    renameArea('Build  Tools', 'Release  Tools');
+    expect(effectiveAreas()).toContain('Release Tools');
+    removeArea('Release  Tools');
+    expect(effectiveAreas()).toEqual([...SECTORS]);
+  });
+
+  it('reads a doubled or padded stored name once, so the list can be repaired', () => {
+    writeFileSync(cfg, JSON.stringify({ jira: { sectorAreas: ['Ops', 'ops', ' Billing  desk '] } }));
+    expect(effectiveAreas()).toEqual(['Ops', 'Billing desk']);
+    removeArea('Billing desk');
+    renameArea('ops', 'Platform');
+    expect(read().jira?.sectorAreas).toEqual(['Platform']);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a linked settings file a link', () => {
+    const target = join(home, 'kept-elsewhere.json');
+    writeFileSync(target, '{"other":1}');
+    symlinkSync(target, cfg);
+    addArea('Billing');
+    expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ other: 1, jira: { sectorAreas: [...SECTORS, 'Billing'] } });
+    rmSync(target);
+    expect(() => addArea('Payments')).toThrow(/link to a missing file/);
+    expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
   });
 
   it('CLI: areas add / list / remove / rename', async () => {

@@ -100,7 +100,7 @@ export function configReport(confDir: string, envPath: string): ConfigReport {
   }
   try {
     const { areas, customised } = areasState();
-    lines.push(`sector areas: ${areas.join(', ')}`, `  source: ${customised ? 'jira.sectorAreas (customised; edit with jira sector areas)' : 'recommended defaults'}`);
+    lines.push(`sector areas: ${areas.join(', ')}`, `  source: ${customised ? `jira.sectorAreas in ${join(process.env.HOME || homedir(), '.himmel', 'config.json')} (customised; edit with jira sector areas)` : 'recommended defaults'}`);
   } catch (err) {
     lines.push(`sector areas: (unreadable: ${err instanceof Error ? err.message : String(err)})`);
   }
