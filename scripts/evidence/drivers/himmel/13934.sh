@@ -15,7 +15,7 @@ mkdir -p "$w/station" || exit 2
 cfg="$w/station/config.json"
 printf '{"version":1}\n' >"$cfg" || exit 2
 export HOME="$w" HIMMEL_CONFIG_DIR="$w/station" HIMMEL_CONFIG_AUDIT_DIR="$w/state" \
-    HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no.env" "HIMMEL_""LUNA_CONFIG_PATH"="$cfg"
+    HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no.env" HIMMEL_LUNA_CONFIG_PATH="$cfg"
 
 out=$(node scripts/himmelctl/bin.js config set policy.guards.read-clamp warn --dry-run 2>&1)
 rc=$?
