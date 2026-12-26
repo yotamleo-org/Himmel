@@ -345,7 +345,7 @@ def claims(report):
 
 SCRIPT_RE = re.compile(r"[\w.-]+\.(?:sh|py|mjs|js|ts)\b")
 AIM_RUNNERS = ("bash", "sh", "zsh", "source", "python", "python3", "node", "bun", "nice", "timeout")
-LEAD_RE = re.compile(r"""^\s*(?:(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;))|(?:[A-Za-z_]\w*=\S*))\s*""")
+LEAD_RE = re.compile(r"""^\s*(?:(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;))|(?:[A-Za-z_]\w*=(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])*))\s*""")
 
 
 def _aim(call):

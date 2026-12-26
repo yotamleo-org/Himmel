@@ -743,6 +743,30 @@ f40 Done 2026-10-11T12:00:00Z
 check "closed again, one failure does not reopen it on the earlier wave" 'grep -q "error/Twice workers=7 recurred-after-done ACME-9970" "$F40/out" && [ "$(lines "$STUB/transitions.log")" = "$t40" ]'
 rm -f "$STUB/list.fl-error-twice"
 
+echo "a guard ticket's route line is true of the three workers that filed it"
+F41="$TMP/f41"; mkdir -p "$F41"
+SAVE="$LED"; LED="$F41/l.jsonl"; for _ in 1 2 3; do row null denied/guard-echo 1; row null denied/guard-mute; done; LED="$SAVE"
+python3 "$REAL" route --ledger "$F41/l.jsonl" --state "$F41/s.json" --log "$F41/log" --inbox "$F41/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F41/out" 2>&1
+becho="$(grep -l -- '^- class: denied/guard-echo$' "$STUB"/body.create.*)"
+bmute="$(grep -l -- '^- class: denied/guard-mute$' "$STUB"/body.create.*)"
+check "with identical retries it takes the retry route and its playbook line" 'grep -q "^- route: denied/<hook> with identical retry recurred" "$becho" && grep -q "^- playbook entry names the hook: no\$" "$becho"'
+check "without them it says the workers were stopped, not ten or more" 'grep -q "^- route: denied/<hook> stopped 3 or more workers" "$bmute" && ! grep -q "10 or more" "$bmute"'
+
+echo "a failed failure-loop list is said with its reason, and an unreadable state file calls no Jira"
+F42="$TMP/f42"; mkdir -p "$F42"
+SAVE="$LED"; LED="$F42/l.jsonl"; for _ in 1 2 3; do row null error/Deaf; done; LED="$SAVE"
+cat >"$F42/jira" <<EOF6
+#!/usr/bin/env bash
+case "\$*" in *'labels = "failure-loop" '*) echo "HTTP 503: the list is down" >&2; exit 1 ;; esac
+exec "$STUB/jira" "\$@"
+EOF6
+chmod +x "$F42/jira"
+python3 "$REAL" route --ledger "$F42/l.jsonl" --state "$F42/s.json" --log "$F42/log" --inbox "$F42/inbox" --now "$NOW" --jira-bin "$F42/jira" >"$F42/out" 2>&1
+check "the reason of the failed list is said" 'grep -q "error/Deaf workers=3 skipped:search-error" "$F42/out" && grep -q "error/Deaf reason: HTTP 503" "$F42/out"'
+echo "not json" >"$F42/bad.json"; n42="$(calls list)"
+python3 "$REAL" route --ledger "$F42/l.jsonl" --state "$F42/bad.json" --log "$F42/log2" --inbox "$F42/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F42/out2" 2>&1
+check "an unreadable state file asks Jira for nothing" 'grep -q "skipped:state-unreadable" "$F42/out2" && [ "$(calls list)" = "$n42" ]'
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"
@@ -791,6 +815,18 @@ EOF4
 chmod +x "$STUB/gh2"
 python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh2" >"$F31/nolog" 2>&1
 check "a newest run whose log cannot be read proves no suite green" '! grep -q "^- ACME-2:" "$F31/nolog" && grep -q "ACME-2" "$F31/nolog"'
+cat >"$STUB/gh3" <<EOF5
+#!/usr/bin/env bash
+case "\$*" in
+  *--log*) printf 'shard\tRun\t2026-10-07T01:00:00Z %s src/commands/release.test.ts (1 test)\n' "\$MARK" ;;
+  *) exec "$STUB/gh" "\$@" ;;
+esac
+EOF5
+chmod +x "$STUB/gh3"
+for mark in × ❯; do
+  MARK="$mark" python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh3" >"$F31/jsred" 2>&1
+  check "a test file marked $mark in a green job is not read as green" '! grep -q "^- ACME-5:" "$F31/jsred" && grep -q "ACME-5" "$F31/jsred"'
+done
 grep -v -e error/Other -e error/Still "$F31/l.jsonl" >"$F31/quiet.jsonl"; cp "$F31/quiet.jsonl" "$F31/l.jsonl"
 cl >"$F31/dead" 2>&1
 check "negative control: with no other row in the window nothing is proposed" '! grep -q "^- ACME-" "$F31/dead" && grep -q "counter not shown working" "$F31/dead"'

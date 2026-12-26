@@ -5,6 +5,7 @@
   "min_workers": 3,
   "max_new": 10,
   "stuck_workers": 3,
+  "stuck_row": "denied/<hook> stopped 3 or more workers, none got past the refusal: check the hook and its refusal text",
   "sector": "Quality & proof",
   "routes": [
     {"match": "traj/claim-unverified", "route": "signal-only",

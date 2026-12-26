@@ -249,6 +249,13 @@ def firing(table, cls, rows):
         own = [r for r in rows if r["agent"]["role"] == "leg" or r["agent"]["id"] == "main"]
         stuck = [r for r in own if r.get("stopped")]
         if row and table.get("stuck_workers") and len(sessions(stuck)) >= table["stuck_workers"]:
+            if len(sessions(own)) < row["threshold"]:
+                retry = next((t for t in table["routes"] if fits(t["match"], cls) and t.get("when") == "identical_retry"),
+                             None)
+                if retry and len(sessions([r for r in stuck if keep(r, "identical_retry")])) >= retry["threshold"]:
+                    row = retry
+                else:
+                    row = dict(row, row=table["stuck_row"])
             return row, sessions(own), own
     for t in table["routes"]:
         if not fits(t["match"], cls):
@@ -277,7 +284,7 @@ def summary_rx(template):
 def check_body(text, table=None):
     """Problems; empty = every line is a fixed line or a known label with a value in its alphabet."""
     table = table or load_table(TABLE)
-    rows = {t["row"] for t in table["routes"]}
+    rows = {t["row"] for t in table["routes"]} | {table.get("stuck_row")}
     p = []
     for n, line in enumerate(text.split("\n"), 1):
         if line in HEADS:
@@ -585,8 +592,10 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
             return "skipped:run-limit", None
         a.new_tickets += 1
         return "would-file", None
+    if every is None:
+        return "skipped:search-error", c.get("ticket")
     hits = search(jbin, project, cls)
-    if hits is None or every is None:
+    if hits is None:
         return "skipped:search-error", c.get("ticket")
     hits += [(k, every[k][0]) for k in known if k in every and k not in dict(hits)]
     if not any(s not in DONE for _, s in hits) or (c.get("ticket") and c["ticket"] not in dict(hits)):
@@ -724,7 +733,7 @@ def suite_green(runs, path, tracked):
                 continue
             m = JS_LINE.search(line)
             if m and [p for p in tracked if p == m.group(1) or p.endswith("/" + m.group(1))] == [path]:
-                verdicts.append(line.split("\t")[0] in green)
+                verdicts.append(not m.group(0).startswith(("\u00d7", "\u276f")) and line.split("\t")[0] in green)
         if verdicts:
             return rid if all(verdicts) else None
     return None
@@ -927,7 +936,7 @@ def route(a):
                     print("failure-router: cannot log the intent, nothing sent: %s" % e, file=sys.stderr)
                     return False
 
-            if every == () and not a.dry_run and not special:
+            if every == () and state_ok and not a.dry_run and not special:
                 every = all_tickets(jbin, project)
             if special and state_ok:
                 dec, ticket = special
