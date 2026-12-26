@@ -23,7 +23,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
 | archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 | 61a8366a3cb50b2c6c69a0b9570adce324bcce15 |
 | builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 19f45ceeab049e49a6689eee51ff1fe81959f018 |
-| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | 5e321f1b03a1154ea7a09576ee654ed05514bbe2 |
+| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 987b52658a9dd4f1677a9fdd44c26c41d259bda4 |

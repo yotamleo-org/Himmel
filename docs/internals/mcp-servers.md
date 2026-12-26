@@ -4,7 +4,8 @@ Repository snapshot: 2026-10-07, slice 1 of the v2 migration; the tasks and
 elicitation section was added 2026-10-24. The v2 migration target was
 protocol revision **2025-11-25** and the split TypeScript SDK at exact stable
 **2.4.0**. The parent ticket's alpha warning is stale: the npm registry lists
-stable 2.0.0 through 2.4.0. Protocol revision and SDK major are independent;
+stable 2.0.0 through 2.4.0. The pins moved to 2.6.0 afterwards; what this page
+reports as read or measured was read at 2.4.0. Protocol revision and SDK major are independent;
 v1 can already negotiate 2025-11-25. The revision each server negotiates today
 and the revision new work targets are in
 [Negotiated revision per server](#negotiated-revision-per-server).

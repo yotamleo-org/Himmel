@@ -164,7 +164,7 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-if grep -q '^OXLINT_VERSION=1\.96\.0$' "$GATE"; then
+if grep -q '^OXLINT_VERSION=1\.99\.0$' "$GATE"; then
     echo "PASS gate pins OXLINT_VERSION=1.99.0"
 else
     echo "FAIL gate must pin OXLINT_VERSION=1.99.0"

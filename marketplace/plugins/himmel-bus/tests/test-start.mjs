@@ -18,7 +18,7 @@ const PKG = {
   client: '@modelcontextprotocol/client',
   zod: 'zod',
 };
-const CURRENT = { server: '2.4.0', core: '2.4.0', client: '2.4.0', zod: '4.6.7' };
+const CURRENT = { server: '2.6.0', core: '2.6.0', client: '2.6.0', zod: '4.6.7' };
 const STALE = { server: '2.3.1', core: '2.3.1', client: '2.3.1', zod: '4.6.6' };
 const NPMRC = '# fixture-npmrc\n';
 

@@ -62,7 +62,7 @@ assert_says() {
 }
 
 HARDENING_GATE="$SCRIPT_DIR/check-oxlint-hardening.sh"
-if grep -q '^OXLINT_VERSION=1\.96\.0$' "$GATE"; then
+if grep -q '^OXLINT_VERSION=1\.99\.0$' "$GATE"; then
     echo "PASS gate pins OXLINT_VERSION=1.99.0"
 else
     echo "FAIL gate must pin OXLINT_VERSION=1.99.0"

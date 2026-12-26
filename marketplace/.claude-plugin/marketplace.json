@@ -114,7 +114,7 @@
     {
       "name": "lean-skills",
       "source": "./plugins/lean-skills",
-      "description": "[himmel vendor, one carried delta (VENDORED.md deviation=)] The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. Carries 12 of superpowers' 15 (the four himmel uses plus the seven they hand off to - the `superpowers:<name>` reference closure - plus receiving-code-review, which the worker preface cites) and grilling from mattpocock/skills; drops using-superpowers, whose SessionStart injection is most of the reclaimed context. Also hosts himmel's own context7-mcp skill, moved out of ~/.claude/skills because plugin membership is the only lever that scopes a skill to a profile. Upstream advance is detected at the release level by the superpowers-skills and mattpocock-skills rows in scripts/upstreams.json; repair is a reviewed re-vendor, never a synced_base bump. See marketplace/plugins/lean-skills/VENDORED.md.",
+      "description": "[himmel vendor, carried deltas (VENDORED.md deviation=)] The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. Carries 12 of superpowers' 15 (the four himmel uses plus the seven they hand off to - the `superpowers:<name>` reference closure - plus receiving-code-review, which the worker preface cites) and grilling from mattpocock/skills; drops using-superpowers, whose SessionStart injection is most of the reclaimed context. Also hosts himmel's own context7-mcp skill, moved out of ~/.claude/skills because plugin membership is the only lever that scopes a skill to a profile. Upstream advance is detected at the release level by the superpowers-skills and mattpocock-skills rows in scripts/upstreams.json; repair is a reviewed re-vendor, never a synced_base bump. See marketplace/plugins/lean-skills/VENDORED.md.",
       "author": {
         "name": "Jesse Vincent / Matt Pocock (upstream) / yotamleo (vendor)"
       },
@@ -236,7 +236,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/Leonxlnx/cook.git",
-        "sha": "5e321f1b03a1154ea7a09576ee654ed05514bbe2"
+        "sha": "b23cac6fd9439dfddcab61b14808e7bf72549b46"
       },
       "description": "[Leonxlnx/cook, MIT, vendor + attribution only, no carried delta] Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). Operator-approved. Root-skill shape UNPROVEN. Explicit HTTPS git url, pinned to a full sha b23cac6fd943 per himmel supply-chain policy. Design kit, design profile.",
       "strict": false,
@@ -334,7 +334,7 @@
         "url": "https://github.com/CloudAI-X/threejs-skills.git",
         "sha": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6"
       },
-      "description": "[CloudAI-X/threejs-skills, MIT per upstream README (no LICENSE file), vendor + attribution only, no carried delta] Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). Explicit HTTPS git url, pinned to a full sha 0e181866f095 per himmel supply-chain policy. Design kit, design-3d profile.",
+      "description": "[CloudAI-X/threejs-skills, MIT per upstream README (no LICENSE file), vendor + attribution only, no carried delta] Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). Explicit HTTPS git url, pinned to a full sha 9dd1234d3a3b per himmel supply-chain policy. Design kit, design-3d profile.",
       "strict": false,
       "author": {
         "name": "CloudAI-X",
@@ -367,7 +367,7 @@
         "url": "https://github.com/ehmo/platform-design-skills.git",
         "sha": "571fd52e2d9705253a73b8f919a424ff95ad5bbe"
       },
-      "description": "[ehmo/platform-design-skills, MIT, vendor + attribution only, no carried delta] Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). Accessibility source of the kit. Explicit HTTPS git url, pinned to a full sha 38dad6e1e3c7 per himmel supply-chain policy. Design kit, design-a11y profile.",
+      "description": "[ehmo/platform-design-skills, MIT, vendor + attribution only, no carried delta] Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). Accessibility source of the kit. Explicit HTTPS git url, pinned to a full sha 571fd52e2d97 per himmel supply-chain policy. Design kit, design-a11y profile.",
       "strict": false,
       "author": {
         "name": "ehmo",
@@ -464,7 +464,7 @@
         "url": "https://github.com/heydamir/unslop.git",
         "sha": "86c7e48a902b3ebab404a79489efdf16ae068773"
       },
-      "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 8091f22aaf30 per himmel supply-chain policy. Design kit, design profile.",
+      "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 86c7e48a902b per himmel supply-chain policy. Design kit, design profile.",
       "strict": true,
       "author": {
         "name": "heydamir",

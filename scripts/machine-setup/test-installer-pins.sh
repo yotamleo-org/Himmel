@@ -66,6 +66,12 @@ if [ -f "$pins" ]; then
   check "statechart probe pins the tla2tools sha" grep -qF "STATECHART_TLC_SHA256 = '$TLA2TOOLS_SHA256'" "$repo_root/scripts/himmelctl/lib/probes.js"
   check "pinned node major == .nvmrc major" test "${NODE_VERSION%%.*}" = "$(tr -d '[:space:]v' < "$repo_root/.nvmrc" | cut -d. -f1)"
   check "bun sha table covers .bun-version" test -n "$(bun_sha256 "$(tr -d '[:space:]' < "$repo_root/.bun-version")" 2>/dev/null)"
+  bv=$(tr -d '[:space:]' < "$repo_root/.bun-version")
+  bs=$(bun_sha256 "$bv" 2>/dev/null)
+  for f in .github/ci-image/Dockerfile scripts/ci/gcp-runner-startup.sh scripts/vm/ci-runner/check25-tools.sh scripts/station-ops/gcp-worker.sh; do
+    check "$f pins .bun-version" grep -Fqx -e "BUN_VERSION=$bv" -e "ARG BUN_VERSION=$bv" "$repo_root/$f"
+    check "$f pins that version's sha256" grep -Fqx -e "BUN_SHA256=$bs" -e "ARG BUN_SHA256=$bs" "$repo_root/$f"
+  done
   # shellcheck disable=SC2016 # the inner shell expands $1
   check "bun_sha256 refuses an unknown version" bash -c '. "$1"; ! bun_sha256 0.0.1 >/dev/null 2>&1' _ "$pins"
 else

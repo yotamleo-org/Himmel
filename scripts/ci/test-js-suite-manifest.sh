@@ -102,8 +102,10 @@ if command -v bun >/dev/null 2>&1; then
   (cd "$REPO/bun" && bun test --reporter=junit --reporter-outfile="$T/bun.xml" .) > "$T/bun.log" 2>&1
   write_manifest "$T/m2.txt" --report bun "$T/bun.xml" bun
   if [ "$wrc" = 0 ]; then ok "M2: writer exit 0"; else bad "M2: writer exit $wrc"; fi
-  same_lines "M2: bun pass/fail/all-skipped, nested describe, crash and empty give no line, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
-    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" "skip bun/allskip.test.ts" \
+  crash=()
+  case "$(bun --version)" in 1.[0-4].*) ;; *) crash=("ran 1 bun/crash.test.ts") ;; esac
+  same_lines "M2: bun pass/fail/all-skipped, nested describe, load crash (1.5.0 on) and empty, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
+    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" ${crash[@]+"${crash[@]}"} "skip bun/allskip.test.ts" \
     "skip bun/describe-skip.test.ts" "skip bun/todo.test.ts" "ran 0 bun/mixed.test.ts"
   one_notice "M9 (bun): mixed file reads ran 0 with one js-suite-mixed notice" "$T/m2.txt.stdout" bun/mixed.test.ts
 elif [ "${HIMMEL_REQUIRE_BUN_TEST:-}" = 1 ]; then
@@ -340,7 +342,7 @@ if grep -qF 'echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"' <<< "$shard"; th
 else bad "W1 shell-unit-shard: does not export HIMMEL_REQUIRE_BUN_TEST=1 through GITHUB_ENV"; fi
 nstep=$(step_of shell-unit-shard 'actions/setup-node@')
 ncond=$(sed -n 's/^[[:space:]]*if:[[:space:]]*//p' <<< "$nstep")
-if grep -qE "node-version: '26\.13\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
+if grep -qE "node-version: '26\.15\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
   ok "W1 shell-unit-shard: setup-node 26.15.1 whose only condition is !job.container.id"
 else bad "W1 shell-unit-shard: no setup-node 26.15.1 step gated only on !job.container.id (if: '$ncond')"; fi
 

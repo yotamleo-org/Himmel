@@ -201,8 +201,8 @@ Run the block below only when both Step 2 checks, re-run against
 `"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
 `find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
 print nothing (`git worktree remove` deletes `.superpowers/` without
-refusing), and every `!!` line of
-`git -C "$WORKTREE_PATH" status --porcelain --ignored` has been shown to your
+refusing), and `git -C "$WORKTREE_PATH" status --porcelain --ignored`
+succeeded and every `!!` line of it has been shown to your
 human partner and released:
 
 ```bash
