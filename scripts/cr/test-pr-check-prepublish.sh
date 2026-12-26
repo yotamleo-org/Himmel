@@ -51,9 +51,10 @@ mkdir -p scripts/{ci,lint,hooks,testing,docs,handover/chief-kit,cr} docs
 for path in ci/check-{test-ratchet,host-file-read-sinks,commit-range,hooks-on-pr-range,pr-body-local,hardcoded-env-values}.sh \
     ci/{hardcoded-env-values-allow.txt,shellcheck-pr-range.sh,suite-durations.tsv} \
     hooks/check-{commit-msg,unchecked-mktemp}.sh docs/check-version-timing-words.sh \
-    lint/{check-{new-comments,new-ticket-ids,history-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh,comment-count.awk,ticket-refs.awk,ticket-ref-allow.tsv,comment-baseline.tsv,platform-dropped-allow.json,no-tmp-literal-allow.tsv} \
+    lint/{check-{go-hygiene,new-comments,new-ticket-ids,history-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh,comment-count.awk,ticket-refs.awk,ticket-ref-allow.tsv,comment-baseline.tsv,platform-dropped-allow.json,no-tmp-literal-allow.tsv} \
     handover/chief-kit/platform-dropped.re; do cp "$root/scripts/$path" "scripts/$path"; done
-cp -R "$root/scripts/lib" scripts/
+cp -R "$root/scripts/lib" "$root/scripts/lint/gohygiene" scripts/
+mv scripts/gohygiene scripts/lint/
 mkdir -p "$HIMMEL_REPO/scripts/testing"
 echo 'test -s "$DOCCMD_SRC_ROOT/docs/example"' > "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"
 echo 'exit 0' > scripts/testing/test-documented-commands.sh
@@ -2721,5 +2722,52 @@ commit advance
 tip=$(git rev-parse HEAD)
 verify 1 --record-only
 has stale-head
+go_branch() {
+    git checkout -q -B go-topic main
+    mkdir -p app
+    printf 'package app\n\n// Run does the work.\nfunc Run() {\n\t// stray note\n}\n' > app/a.go
+}
+git checkout -q main
+git rm -rq scripts/lint/check-go-hygiene.sh scripts/lint/gohygiene
+git commit -qm 'no go gate'
+git push -q origin main
+go_branch
+commit 'go change, no gate at the base'
+check 0
+git checkout -q main
+echo 'exit 2' > scripts/lint/check-go-hygiene.sh
+commit 'go gate without a range mode'
+git push -q origin main
+go_branch
+commit 'go change, old gate at the base'
+check 0
+cp "$root/scripts/lint/check-go-hygiene.sh" scripts/lint/
+cp -R "$root/scripts/lint/gohygiene" scripts/lint/
+commit 'the branch brings its own range mode'
+check 0
+git checkout -q main
+cp "$root/scripts/lint/check-go-hygiene.sh" scripts/lint/
+commit 'range mode without its go source'
+git push -q origin main
+go_branch
+commit 'go change, incomplete gate at the base'
+check 1
+has 'FAIL range-gates: check-go-hygiene.sh range'
+GIT_LITERAL_PATHSPECS=1 check 1
+has 'FAIL range-gates: check-go-hygiene.sh range'
+git checkout -q main
+cp -R "$root/scripts/lint/gohygiene" scripts/lint/
+commit 'go gate with a range mode'
+git push -q origin main
+if command -v go >/dev/null 2>&1; then
+    go_branch
+    echo 'exit 0' > scripts/lint/check-go-hygiene.sh
+    commit 'stray go comment, gate switched off on the branch'
+    check 1
+    has 'FAIL range-gates: check-go-hygiene.sh range'
+    has 'app/a.go:5: '
+else
+    echo "SKIP stray Go comment row: no go toolchain"
+fi
 echo broken > .git/refs/remotes/origin/main
 run 2 active

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a push that reaches a skip-listed suite and a CI-only suite certifies, and a failing suite is still refused with no certificate
 # verify: refactor
-# mutate: scripts/cr/pr-check-prepublish.sh:199
+# mutate: scripts/cr/pr-check-prepublish.sh::"$suite" "$reason" >> "$tmp/skipped"
 # not-shown: hosted CI, live critics, the network and a selection of production size. The fixture runs three small suites. (https://docs.github.com/en/actions)
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR

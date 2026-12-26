@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# evidence: A Go comment hygiene checker reads Go source through go/parser and refuses a stray narration comment with its exact file:line and exit 1, a bare nolint and commented-out code likewise, while a documented package, a go:build directive and a nolint with a reason pass with exit 0, and invalid Go or a missing path fails closed with exit 2.
+# evidence: The Go comment checker refuses a change that adds a stray comment to a Go file, staged or across a range, judging each touched file against its base version so comments already there bill nobody, and it fails closed on Go that does not parse; the path mode still refuses the same files.
 # verify: feature
-# mutate: scripts/lint/check-go-hygiene.sh::exit "$rc"
-# not-shown: the checker run over the whole tree in CI, which needs the pull request pipeline (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/lint/check-go-hygiene.sh::-diff "$W/manifest"
+# not-shown: the CI step running on a pull request, which needs the pipeline (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 chk=scripts/lint/check-go-hygiene.sh
 [ -f "$chk" ] || fail "no Go comment hygiene checker at this ref"
@@ -49,7 +50,26 @@ bash "$chk" "$t/bad.go" >/dev/null 2>&1; rc=$?
 bash "$chk" "$t/absent.go" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] || fail "missing path exit $rc, want 2"
 
-echo "5. the suite passes"
+echo "5. a change is judged against its base version"
+chk_abs="$PWD/$chk"
+r="$t/repo"
+git init -q "$r" || { echo "setup: git init failed"; exit 2; }
+printf '%s\n' 'package p' '' 'func Old() {' '	// old note' '}' > "$r/old.go"
+{ git -C "$r" add -A && git -C "$r" -c user.name=e -c user.email=none commit -qm base; } || { echo "setup: commit failed"; exit 2; }
+printf '%s\n' 'package p' '' 'func Old() {' '	// old note' '	println()' '}' > "$r/old.go"
+git -C "$r" add -A || exit 2
+(cd "$r" && bash "$chk_abs" --staged) >/dev/null 2>&1 || fail "an old comment was billed to an unrelated edit"
+printf '%s\n' 'package p' '' 'func Old() {' '	// old note' '	// fresh note' '}' > "$r/old.go"
+git -C "$r" add -A || exit 2
+out="$(cd "$r" && bash "$chk_abs" --staged 2>/dev/null)"; rc=$?
+echo "   exit $rc"
+[ "$rc" -eq 1 ] || fail "an added comment exit $rc, want 1"
+case "$out" in *"old.go:5: "*) ;; *) fail "finding does not name old.go:5" ;; esac
+git -C "$r" -c user.name=e -c user.email=none commit -qm add || { echo "setup: commit failed"; exit 2; }
+(cd "$r" && bash "$chk_abs" --range HEAD~1) >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] || fail "range mode exit $rc, want 1"
+
+echo "6. the suite passes"
 if [ -f scripts/lint/test-check-go-hygiene.sh ]; then
   sout="$(bash scripts/lint/test-check-go-hygiene.sh 2>&1)"; rc=$?
   printf '%s\n' "$sout" | grep -E '^(  FAIL|check-go-hygiene:)'

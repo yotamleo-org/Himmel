@@ -221,6 +221,13 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: no-new-go-comments
+        name: no new stray Go comment (each changed file against its base version)
+        entry: bash scripts/lint/check-go-hygiene.sh --staged
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: no-new-swallowed-errors
         name: no new swallowed error in gate/hook scripts (baseline-first; swallow-ok exempts) (himmel-dev only)
         entry: bash scripts/lint/check-swallowed-errors.sh
@@ -464,6 +471,18 @@ repos:
           bash scripts/lint/check-history-comments.sh --range "$base" --tip "$tip" &&
           bash scripts/lint/check-new-ticket-ids.sh --range "$base" --tip "$tip" &&
           bash scripts/lint/check-new-comments.sh --range "$base" --tip "$tip"'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: go-comment-gate-push
+        name: check new Go comments before push
+        language: system
+        entry: >-
+          bash -c 'tip="${PRE_COMMIT_TO_REF:-HEAD}"; rc=0;
+          base=$(git merge-base origin/main "$tip") || rc=$?;
+          if [ "$rc" = 1 ] && [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = refs/heads/graph-data ]; then exit 0; fi;
+          [ "$rc" = 0 ] && bash scripts/lint/check-go-hygiene.sh --range "$base" --tip "$tip"'
         pass_filenames: false
         always_run: true
         stages: [pre-push]
