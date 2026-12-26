@@ -957,8 +957,8 @@ echo "$outLegacyCfg" | jq -e '.luna.phi.declared == true' >/dev/null \
   || fail "caseLegacyProfile [codex-1]: a legacy profile must NOT clear an already-declared luna.phi.declared (got: $outLegacyCfg)"
 echo "$outLegacyCfg" | jq -e '.bridge.enabled == true' >/dev/null \
   || fail "caseLegacyProfile [codex-1]: a legacy profile must NOT disable an already-enabled bridge.enabled (got: $outLegacyCfg)"
-grepq "$outLegacy" -F -- 'profile carries no luna section' \
-  || fail "caseLegacyProfile: the run should disclose that the luna section was left untouched (got: $outLegacy)"
+grepq "$outLegacy" -F -- 'profile omits the PHI declaration — luna.phi.declared left untouched on disk' \
+  || fail "caseLegacyProfile: the run should disclose that the PHI declaration was left untouched (got: $outLegacy)"
 grepq "$outLegacy" -F -- 'profile carries no bridge section' \
   || fail "caseLegacyProfile: the run should disclose that the bridge section was left untouched (got: $outLegacy)"
 echo "ok: caseLegacyProfile [codex-1] a legacy --from-profile (no luna/bridge sections) leaves an existing armed config untouched, not silently disarmed"
@@ -1044,8 +1044,8 @@ echo "$outVNCfg" | jq -e '.luna.phi.declared == true' >/dev/null \
   || fail "caseVaultNoneNoOp [codex-1]: a vault=none profile replay must NOT clear an already-declared luna.phi.declared (got: $outVNCfg)"
 echo "$outVNCfg" | jq -e '.bridge.enabled == true' >/dev/null \
   || fail "caseVaultNoneNoOp [codex-1]: a vault=none profile replay must NOT disable an already-enabled bridge.enabled (got: $outVNCfg)"
-grepq "$outVNReplay" -F -- 'profile carries no luna section' \
-  || fail "caseVaultNoneNoOp: the replay should disclose that the luna section was left untouched (got: $outVNReplay)"
+grepq "$outVNReplay" -F -- 'profile omits the PHI declaration — luna.phi.declared left untouched on disk' \
+  || fail "caseVaultNoneNoOp: the replay should disclose that the PHI declaration was left untouched (got: $outVNReplay)"
 grepq "$outVNReplay" -F -- 'profile carries no bridge section' \
   || fail "caseVaultNoneNoOp: the replay should disclose that the bridge section was left untouched (got: $outVNReplay)"
 echo "ok: caseVaultNoneNoOp [codex-1] replaying a vault=none-produced cache against an already-armed config leaves cadence/PHI/bridge fully untouched"

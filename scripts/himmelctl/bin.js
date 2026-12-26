@@ -2860,7 +2860,7 @@ function previewLunaSections(answers) {
     if (lunaSupplied) {
       console.log(`DRY: luna.phi.declared -> ${Boolean(luna.phiDeclared)} (~/.himmel/config.json)`);
     } else {
-      console.log('DRY: profile carries no luna section — luna.phi.declared would be left untouched on disk');
+      console.log('DRY: profile omits the PHI declaration — luna.phi.declared would be left untouched on disk');
     }
     if (luna.phiVaultPath) {
       const phiVaultAbs = expandHome(luna.phiVaultPath);
@@ -2947,7 +2947,7 @@ function applyLunaSectionsStep(answers) {
     doc.luna.phi.declared = Boolean(luna.phiDeclared);
     supplied.add('luna.phi.declared');
   } else {
-    console.log('himmelctl: profile carries no luna section — luna.phi.declared left untouched on disk');
+    console.log('himmelctl: profile omits the PHI declaration — luna.phi.declared left untouched on disk');
   }
   if (luna.phiVaultPath) {
     const phiVaultAbs = expandHome(luna.phiVaultPath);

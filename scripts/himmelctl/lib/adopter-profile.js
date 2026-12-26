@@ -835,7 +835,7 @@ function buildSummary(answers, laneRows, opts) {
   } else {
     const dispositions = resolveCadenceDispositions(answers);
     if (Object.keys(dispositions).length === 0) {
-      skipped.push('luna cadence — left as-is (the profile carries no luna section)');
+      skipped.push('luna cadence — left as-is (the profile omits a cadence choice)');
     } else {
       const armResults = o.cadenceResults || {};
       const disarmResults = o.cadenceDisarmResults || {};
@@ -923,7 +923,7 @@ function buildSummary(answers, laneRows, opts) {
     }
 
     if (!lunaSupplied) {
-      skipped.push('PHI checklist — left as-is (the profile carries no luna section)');
+      skipped.push('PHI checklist — left as-is (the profile omits the PHI declaration)');
     } else if (luna.phiDeclared) {
       manual.push(o.configSaveOk === false ? {
         what: 'PHI declaration requested, but the config save failed — luna.phi.declared may NOT have been recorded (see the WARN lines above)',
