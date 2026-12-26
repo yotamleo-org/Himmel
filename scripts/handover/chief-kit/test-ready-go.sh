@@ -52,7 +52,6 @@ cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
 cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$ANCHOR/scripts/lib/"
 sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
 mkdir -p "$ANCHOR/scripts/evidence"
-cp "$HERE/../../evidence/record.sh" "$ANCHOR/scripts/evidence/record.sh"
 git -C "$ANCHOR" add -A
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$ANCHOR" remote add origin "$tmp/origin.git"
@@ -383,6 +382,13 @@ contains "13383 ready-go prints the judge road for it" "$OUT" "NEXT: refactoring
 lacks    "13383 ...and no GO line" "$OUT" "SENDMESSAGE to="
 r13_run "$F13"
 contains "13383 a fix proof script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+header_fn() { sed -n '/^print_header() {$/,/^}$/p' "$1"; }
+h13=$(header_fn "$HERE/ready-check.sh")
+if [ -n "$h13" ] && [ "$h13" = "$(header_fn "$HERE/../../evidence/record.sh")" ]; then
+    echo "ok - 13383 the ready check reads a header as record.sh does"
+else
+    echo "FAIL - 13383 the ready check reads a header as record.sh does: the two print_header functions differ"; fails=$((fails+1))
+fi
 mkdir -p "$tmp/grepfail"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1:$*" in -qx:*refactor*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/grepfail/grep"
@@ -390,8 +396,8 @@ chmod +x "$tmp/grepfail/grep"
 PATH="$tmp/grepfail:$PATH" r13_run "$F13"
 contains "13383 a header that cannot be searched: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
 r13_run "$X13"
-contains "13383 a script whose header record.sh refuses: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
-contains "13383 ...and the NOTE names it" "$OUT" "NOTE refactor proof: record.sh gives no header for $READY_PASS_PROOF"
+contains "13383 a script whose header cannot be parsed: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ...and the NOTE names it" "$OUT" "NOTE refactor proof: cannot parse the header of $READY_PASS_PROOF"
 git push -q origin "+$R13:refs/heads/main"
 r13_run "$U13"
 contains "13383 an unchanged refactoring script of the title's ticket: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"

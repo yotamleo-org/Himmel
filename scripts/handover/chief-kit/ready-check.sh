@@ -359,6 +359,28 @@ anchor_primary() {
     printf '%s' "$a"
 }
 
+print_header() {
+    awk '
+        !/^#/ { past = 1 }
+        match($0, /^# (verify|mutate|tools|capture):/) {
+            key = substr($0, 3, RLENGTH - 3)
+            if (past || (key in seen && key != "mutate")) { bad = key; exit }
+            if (key in seen) again = 1
+            seen[key] = 1
+            val = substr($0, RLENGTH + 1)
+            gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
+            if (key == "verify") cls = val
+            if (key == "mutate" && val == "") { bad = key; exit }
+            out = out key "\t" val "\n"
+        }
+        END {
+            if (bad == "" && again && cls != "refactor") bad = "mutate"
+            if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
+            printf "%s", out
+        }' "$1"
+}
+
 _rcd_report() {
     local tok="" bucket="" why="" first=1 lib
     [ -s "${1:-}" ] || return 1
@@ -3069,8 +3091,8 @@ for rp_f in $rp_paths; do
     [ -n "$rp_tmp" ] || rp_tmp=$(mktemp "${TMPDIR:?}/ready-check-rp.XXXXXX") || rp_tmp=""  # prim-ok: ready-check sources no prim.sh
     if [ -z "$rp_tmp" ] || ! git cat-file blob "$SHA:$rp_f" > "$rp_tmp"; then
         rp_yes "cannot read $rp_f at $SHA"
-    elif ! rp_hdr=$(bash "$SELF_DIR/../../evidence/record.sh" --print-header "$rp_tmp"); then
-        rp_yes "record.sh gives no header for $rp_f"
+    elif ! rp_hdr=$(print_header "$rp_tmp"); then
+        rp_yes "cannot parse the header of $rp_f"
     else
         rp_found=0
         grep -qx $'verify\trefactor' <<< "$rp_hdr" || rp_found=$?
