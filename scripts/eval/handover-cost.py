@@ -20,9 +20,9 @@ Pieces per handover (turns/cost):
   worker    per non-chief session that received a SUCCESSION message naming P at or after P's last
          `chief.sh next` (no upper bound: a relay drained after P wrapped is the normal case),
          as a row scripts/lib/transcript_deliveries.py counts as a delivery from P or S (an operator
-         message, a queued_command, a trusted himmel-bus record, a fetched bus body, or a cross-session
-         message whose sender is P or S), never an isMeta row, a compaction summary, shell output, the
-         bus wake line, another hook's context or a tool result: the turns after the delivery up to and
+         message or queued_command that carries origin.kind human, a trusted himmel-bus record, a fetched
+         bus body, or a cross-session message whose sender is P or S), never an isMeta row, a compaction
+         summary, shell output, the bus wake line, another hook's context or a tool result: the turns after the delivery up to and
          including the one that says `SUCCESSION accepted`, at most 4. --workers-after drops workers whose first record is
          earlier than the cutoff (count only workers launched after the fast path merged).
 
