@@ -2,7 +2,7 @@
 # evidence: arm replaces a scratch-cleanup crontab row that stands twice instead of reporting it armed, and a row that was an ask does not wake for its old cleanup line after it became a task.
 # verify: fix
 # not-shown: the real crontab (https://man7.org/linux/man-pages/man5/crontab.5.html), a live chief, and the other repairs of this change, which their own suites cover
-# mutate: scripts/luna/tmp-reap-cadence.sh::if [ "$(row_count)" -eq 1 ] && [ "$(row_now)" = "$entry" ]; then
+# mutate: scripts/handover/chief-kit/pending-events.py::handled.add(item)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
