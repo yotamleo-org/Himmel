@@ -61,7 +61,12 @@ over 36 hours old.
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. It passes no chief document unless you name one
+and no chief tick. The same run copies the work lists into the database's rows, which
+the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
+handover bucket has `specs/status/work-import.json`, which names the files:
+`{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
+Remove that file to stop the copying. A list that is missing or cannot be read keeps the
+rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
 entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the
