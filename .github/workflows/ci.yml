@@ -1541,6 +1541,17 @@ jobs:
         run: |
           bash .github/scripts/apt-install.sh bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+      - name: Pinned gitleaks for the state suites
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Pinned TLA+ checker on Java 21
         if: matrix.pkg != 'api'
         timeout-minutes: 3

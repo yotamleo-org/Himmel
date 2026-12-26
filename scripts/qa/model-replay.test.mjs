@@ -641,7 +641,12 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
   assert.deepEqual(readdirSync(tmp), []);
 });
 
-test('a boxed suite has a private home at its usual path and a short scratch folder, and a random name does not make its failure look new', async (t) => {
+for (const place of ['usual path', 'path below the scratch folder']) test(`a boxed suite has a private home at its ${place} and a short scratch folder, and a random name does not make its failure look new`, async (t) => {
+  if (place !== 'usual path') {
+    const usual = process.env.HOME;
+    t.after(() => { process.env.HOME = usual; });
+    process.env.HOME = join(side.SCRATCH, `home-${process.pid}`);
+  }
   if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
   const dir = scratch(t);
   const repo = join(dir, 'repo');
