@@ -25,20 +25,16 @@ rows={r["id"] for r in json.load(open(sys.argv[1]))["rows"]}
 print(",".join(p["id"] for p in json.load(open(sys.argv[2]))["probes"] if p["row"] not in rows) or "ok")' "$HERE/rows.json" "$HERE/probes.json")" "ok"
 
 LIVE="$HERE/../../../CLAUDE.md"
-eq "live cull: the git-workflow rule requires at least one approval" \
-    "$(grep -c -x -F -- '- Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]' "$LIVE")" "1"
+eq "live cull: the git-workflow rule names the approval" \
+    "$(grep -c -x -F -- "Land changes via PR, never a direct push [enforced: no-push-to-main], after approval: the chief's signed GO or the operator's merge; a code owner for outside PRs." "$LIVE")" "1"
 eq "live cull: the specs-location rule names the decision-records gate" \
     "$(grep -c -x -F -- "  \`specs/<type>/\`, never himmel \`docs/\`. [enforced: docs-decision-records]" "$LIVE")" "1"
-kept_missing() { python3 -c 'import json,sys
-rows={r["id"]: r for r in json.load(open(sys.argv[1]))["rows"]}
-t=open(sys.argv[2]).read()
-print(" ".join(i for i in sys.argv[3:] if rows[i]["old"] not in t) or "none")' "$HERE/rows.json" "$1" \
-    r4-billing 2>&1; }
-eq "live cull: the kept rows' spans are byte-present in CLAUDE.md" "$(kept_missing "$LIVE")" "none"
-python3 -c 'import json,sys
-r=[x for x in json.load(open(sys.argv[1]))["rows"] if x["id"]=="r4-billing"][0]
-open(sys.argv[3],"w").write(open(sys.argv[2]).read().replace(r["old"], ""))' "$HERE/rows.json" "$LIVE" "$TMP/kept-red.md"
-eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$TMP/kept-red.md")" "r4-billing"
+# shellcheck disable=SC2016  # literal backticks in the paragraph, nothing to expand
+billing="$(printf '%s\n%s' '### Claude invocation billing' '`claude -p`/`--print`/`--bg` on a subscription draws the same 5-hour / weekly budget as interactive use. Unattended sites preflight with `scripts/lib/usage-preflight.sh`, parse `--output-format json` and set `--permission-mode` (never `bypassPermissions`). Detail: `docs/internals/enforcement.md#claude-invocation-billing`.')"
+kept_missing() { if [[ "$1" == *"$billing"* ]]; then echo none; else echo r4-billing; fi; }
+eq "live cull: the billing paragraph is byte-present in CLAUDE.md" "$(kept_missing "$(cat "$LIVE")")" "none"
+grep -v -F -- 'draws the same 5-hour / weekly budget' "$LIVE" > "$TMP/kept-red.md"
+eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$(cat "$TMP/kept-red.md")")" "r4-billing"
 
 python3 "$CULL" build --arm baseline --dest "$TMP/arm-baseline" >/dev/null 2>&1
 python3 "$CULL" build --arm cut --dest "$TMP/arm-cut" >/dev/null 2>&1

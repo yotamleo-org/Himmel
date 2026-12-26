@@ -158,8 +158,10 @@ export const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.H
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
   "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
   "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
-  "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
-  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
+  "Partial usage is counted as far as the turn records it. Helper usage a turn records apart is added, split between new and cached input " +
+  "like the turn's own input, so it is derived. Helper usage is priced at the turn's own model, so figures per model can be off. A T3 Claude session whose transcript the phase table already counts " +
+  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. " +
+  "Days are this machine's local days, as in T3 Code's usage view. T3 Code also counts sessions it did not start; this card does not. Antigravity reads low here against T3 Code's own history.";
 const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
 const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
 const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
@@ -168,19 +170,31 @@ const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(mod
 const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
+export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
-  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
+  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
   providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string; reason?: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, full: null, mark: "nocount" as Mark, fullMark: "nocount" as Mark, fullUnpriced: 0, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+function localDay(zone: string | undefined): (at: string) => string | null {
+  const opts = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+  let format: Intl.DateTimeFormat;
+  try { format = new Intl.DateTimeFormat("en-CA", { ...opts, timeZone: zone || undefined }); }
+  catch { format = new Intl.DateTimeFormat("en-CA", opts); }
+  return (at) => {
+    const t = Date.parse(at);
+    if (Number.isNaN(t)) return null;
+    const part = Object.fromEntries(format.formatToParts(t).map((p) => [p.type, p.value]));
+    return `${part.year}-${part.month}-${part.day}`;
+  };
+}
 
 export function readT3Turns(env: Env): T3Turn[] | null {
   const file = t3File(env);
@@ -207,32 +221,46 @@ export function readT3Turns(env: Env): T3Turn[] | null {
        WHERE t.completed_at IS NOT NULL`,
     ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
+    const dayOf = localDay(env.TZ);
     for (const r of rows) {
-      const day = String(r.at).slice(0, 10);
-      if (!DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
+      const day = dayOf(String(r.at));
+      if (!day || !DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
       let u: Record<string, unknown> | null = null;
       try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
-      const avail = !!u && u.usageStatus === "complete";
+      const partial = u?.usageStatus === "partial";
+      let avail = u?.usageStatus === "complete";
+      const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
+      if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
+      let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
+      const other = avail ? helper : null;
+      const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
+      const own = fresh + cached + written;
+      if (otherIn) {
+        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
+        read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
+      }
+      out += otherOut;
       turns.push({
         day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
-        in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
+        partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
     return turns;
   } catch { return null; } finally { db?.close(); }
 }
 
-type Priced = T3Turn & { usd: number | null; unpriced: boolean; inphase: boolean };
+type Priced = T3Turn & { usd: number | null; full: number | null; unpriced: boolean; inphase: boolean };
 const T3_RANK: Record<Mark, number> = { counted: 0, derived: 0, inphase: 1, unpriced: 1, nocount: 2 };
 
 function t3Line(id: string, name: string, ts: Priced[], total: number | null, extra: string[]): T3Line {
   const usd = ts.some((t) => t.usd != null) ? round(ts.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
   const none = ts.filter((t) => !t.avail).length;
-  const mark: Mark = none === ts.length ? "nocount" : ts.every((t) => t.inphase) ? "inphase" : ts.some((t) => t.unpriced) ? "unpriced" : "counted";
+  const mark: Mark = none === ts.length ? "nocount" : ts.every((t) => t.inphase) ? "inphase" : ts.some((t) => t.unpriced) ? "unpriced" : ts.some((t) => t.helpers) ? "derived" : "counted";
   const models = [...new Set(ts.map((t) => t.model).filter(Boolean).map((m) => plain(m!)).filter(Boolean))].sort();
   const counted = ts.some((t) => t.inphase) ? "Claude dollars are in the phase table" : "";
-  const note = [...extra, models.join(", "), counted, none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
+  const part = ts.filter((t) => t.partial).length, helped = ts.filter((t) => t.helpers).length;
+  const note = [...extra, models.join(", "), counted, part ? `${part} of ${ts.length} turns have partial usage` : "", helped ? `${helped} of ${ts.length} turns include helper usage` : "", none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
   const sumOf = (k: "in" | "out" | "cache_read" | "cache_write") => ts.reduce((a, t) => a + t[k], 0);
   return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark };
 }
@@ -247,11 +275,15 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
-    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
-    const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
-    return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
+    const row = t.avail ? priceFor(t.model ?? "", prices, t.ownInput) : null;
+    const full = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
+    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && !row, inphase };
   });
+  const full = mine.some((t) => t.full != null) ? round(mine.reduce((a, t) => a + (t.full ?? 0), 0), 4) : null;
   const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
+  const helped = mine.some((t) => t.helpers);
+  const fullUnpriced = mine.filter((t) => t.avail && t.full == null).length;
+  const helpedTotal = mine.some((t) => t.helpers && t.usd != null);
   const group = (key: (t: Priced) => string) => {
     const m = new Map<string, Priced[]>();
     for (const t of mine) {
@@ -266,7 +298,8 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
     t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
-    state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
+    state: "ok", day: picked, days, usd: total, full, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : helpedTotal ? "derived" : "counted",
+    fullMark: fullUnpriced ? "unpriced" : full == null ? "nocount" : helped ? "derived" : "counted", fullUnpriced,
     turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }
@@ -284,7 +317,7 @@ export type RouteCallRow = {
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
-  direction?: string; reason?: string; cost_delta?: number | null;
+  direction?: string; reason?: string; cost_delta?: number | null; ticket?: string; leg?: string; tool_use_id?: string;
   outcome?: string; spare?: { account?: string; at?: string };
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
@@ -293,7 +326,43 @@ export type RouteLine = {
   calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
-export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
+export type HaikuMiss = { asks: number; stepped: number; noSession: number; rate: number | null };
+function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picked: string): HaikuMiss {
+  const leafRules = new Set(ledger.filter((l) => l.event === "ask" && l.class === "leaf" && l.rule).map((l) => l.rule));
+  const open = new Map<string, LedgerRow[]>();
+  let asks = 0, stepped = 0, noSession = 0;
+  const keyOf = (l: LedgerRow) => JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
+  const stronger = (l: LedgerRow) => ((l.event === "ask" || l.event === "step") && !!l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up");
+  const launched = new Map<string, Set<string>>();
+  const repeated = new Set<LedgerRow>();
+  for (const l of [...ledger].reverse()) {
+    const key = keyOf(l);
+    const ids = launched.get(key) ?? new Set<string>();
+    if (stronger(l) && l.tool_use_id) launched.set(key, ids.add(l.tool_use_id));
+    else if (stronger(l) && l.event === "ask") {
+      const [id] = ids;
+      if (id !== undefined && ids.delete(id)) repeated.add(l);
+    }
+  }
+  for (const l of ledger) {
+    if (!l.rule || !leafRules.has(l.rule)) continue;
+    const key = keyOf(l);
+    if (l.event === "ask" && l.class === "leaf") {
+      if (!l.session) {
+        if (dayOf(l) === picked) noSession++;
+        continue;
+      }
+      if (dayOf(l) === picked) asks++;
+      const list = open.get(key);
+      if (list) list.push(l); else open.set(key, [l]);
+    } else if (stronger(l)) {
+      if (repeated.has(l)) continue;
+      const from = open.get(key)?.pop();
+      if (from && dayOf(from) === picked) stepped++;
+    }
+  }
+  return { asks, stepped, noSession, rate: asks > 0 ? stepped / asks : null };
+}
 function deviationSummary(rows: LedgerRow[]) {
   const reasons = new Map<string, number>();
   let up = 0, down = 0, delta = 0, priced = 0;
@@ -315,7 +384,7 @@ export type RouteSection = {
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; callDrift: number; pinDrift: number; unknown: number; unranked: number;
   lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string; reason?: string;
 };
-const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, callDrift: 0, pinDrift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, callDrift: 0, pinDrift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, noSession: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
 
 function t3Counts(rows: LedgerRow[]): { t3Opus: T3OpusLine[]; t3NoRoute: number } {
   const started = rows.filter((l) => l.event === "t3-launch" && l.outcome !== "refused");
@@ -415,10 +484,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
-  const leafAskRows = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked);
-  const steppedRoutes = new Set(stepRows.filter((l) => l.class !== "leaf" && l.route_id).map((l) => l.route_id));
-  const missed = leafAskRows.filter((l) => l.route_id && steppedRoutes.has(l.route_id)).length;
-  const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
+  const haikuMiss = haikuMisses(ledger, dayOf, picked);
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, deviations, weeklyDeviations, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0),
@@ -732,7 +798,7 @@ export const t3Reads = () => t3Scans;
 const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
   t3Scans++;
   try {
-    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME } } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME, TZ: env.TZ } } });
     w.once("message", (m) => done(m as T3Turn[] | null));
     w.once("error", fail);
     w.once("exit", () => fail(new Error("t3 worker ended without an answer")));

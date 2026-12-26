@@ -8,6 +8,14 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.158] — 2026-12-24
+
+### Changed
+- The salus egress hook allows only the local `qmd` MCP server. Calls to an `obsidian-vault` MCP server are refused like any other MCP call.
+
+### Removed
+- The salus posture text, the `medic` skill and `docs/vault-troubleshooting.md` no longer mention the `obsidian-vault` MCP.
+
 ## [0.4.157] — 2026-12-16
 
 ### Added
