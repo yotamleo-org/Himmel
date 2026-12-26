@@ -957,8 +957,8 @@ echo "$outLegacyCfg" | jq -e '.luna.phi.declared == true' >/dev/null \
   || fail "caseLegacyProfile [codex-1]: a legacy profile must NOT clear an already-declared luna.phi.declared (got: $outLegacyCfg)"
 echo "$outLegacyCfg" | jq -e '.bridge.enabled == true' >/dev/null \
   || fail "caseLegacyProfile [codex-1]: a legacy profile must NOT disable an already-enabled bridge.enabled (got: $outLegacyCfg)"
-grepq "$outLegacy" -F -- 'profile carries no luna section' \
-  || fail "caseLegacyProfile: the run should disclose that the luna section was left untouched (got: $outLegacy)"
+grepq "$outLegacy" -F -- 'profile omits the PHI declaration — luna.phi.declared left untouched on disk' \
+  || fail "caseLegacyProfile: the run should disclose that the PHI declaration was left untouched (got: $outLegacy)"
 grepq "$outLegacy" -F -- 'profile carries no bridge section' \
   || fail "caseLegacyProfile: the run should disclose that the bridge section was left untouched (got: $outLegacy)"
 echo "ok: caseLegacyProfile [codex-1] a legacy --from-profile (no luna/bridge sections) leaves an existing armed config untouched, not silently disarmed"
@@ -1044,8 +1044,8 @@ echo "$outVNCfg" | jq -e '.luna.phi.declared == true' >/dev/null \
   || fail "caseVaultNoneNoOp [codex-1]: a vault=none profile replay must NOT clear an already-declared luna.phi.declared (got: $outVNCfg)"
 echo "$outVNCfg" | jq -e '.bridge.enabled == true' >/dev/null \
   || fail "caseVaultNoneNoOp [codex-1]: a vault=none profile replay must NOT disable an already-enabled bridge.enabled (got: $outVNCfg)"
-grepq "$outVNReplay" -F -- 'profile carries no luna section' \
-  || fail "caseVaultNoneNoOp: the replay should disclose that the luna section was left untouched (got: $outVNReplay)"
+grepq "$outVNReplay" -F -- 'profile omits the PHI declaration — luna.phi.declared left untouched on disk' \
+  || fail "caseVaultNoneNoOp: the replay should disclose that the PHI declaration was left untouched (got: $outVNReplay)"
 grepq "$outVNReplay" -F -- 'profile carries no bridge section' \
   || fail "caseVaultNoneNoOp: the replay should disclose that the bridge section was left untouched (got: $outVNReplay)"
 echo "ok: caseVaultNoneNoOp [codex-1] replaying a vault=none-produced cache against an already-armed config leaves cadence/PHI/bridge fully untouched"
@@ -1420,6 +1420,14 @@ grepq "$manualBlockSaveFail" -F -- 'telegram bridge config' \
 grepq "$manualBlockSaveFail" -F -- 'NOT written' \
   || fail "caseConfigSaveFailure [codex-2]: still-manual should say plainly the bridge config was NOT written (got: $manualBlockSaveFail)"
 echo "ok: caseConfigSaveFailure [codex-2] an enabled bridge whose config save failed is reported under still-manual, never under installed:"
+
+[ ! -e "$work/cache-savefail/install-profile.json" ] || fail "caseConfigSaveFailure: an incomplete install wrote a record"
+for step in 'luna cadence' 'telegram bridge config'; do
+  advice=$(grep -F -A 1 -- "  ! $step " <<< "$manualBlockSaveFail") || fail "caseConfigSaveFailure: no guidance for $step"
+  grepq "$advice" -F "run \`himmelctl install\` again" || fail "caseConfigSaveFailure: $step should recommend running the installer again"
+done
+grepq "$manualBlockSaveFail" -E -- '--from-profile <cache>|install/status' && fail "caseConfigSaveFailure: retry guidance assumes an install record"
+echo "ok: caseConfigSaveFailure directs the user back to the installer without a saved record"
 
 stubLF="$work/stubLF"; mkdir -p "$stubLF"
 pathLF=$(build_path "$stubLF" bash jq python3 npm -- python)
@@ -2663,5 +2671,57 @@ set -e
 [ -e "$cache2436d_posix/install-profile.json" ] \
   && fail "case2436d: interactive install --dry-run must NOT write the profile cache -- shouldPrompt ignores dryRun, so the same guard must cover this branch too (found $cache2436d_posix/install-profile.json)"
 echo "ok: case2436d an interactive install --dry-run leaves the profile cache absent (RETASK widening)"
+
+glmPV30="$work/glm-pv30"; mkdir -p "$glmPV30"
+vaultPV30="$(winpath "$work/personal-vault-pv30")"; mkdir -p "$work/personal-vault-pv30"
+mkdir -p "$work/home-pv30-31"
+pv_fixture_env=(env -i PATH="$pathPV1" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}}"
+  HOME="$(winpath "$work/home-pv30-31")" USERPROFILE="$(winpath "$work/home-pv30-31")"
+  TMPDIR="$(winpath "$work")" TEMP="$(winpath "$work")" TMP="$(winpath "$work")"
+  HIMMELCTL_BASH=bash HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")"
+  HIMMEL_CONFIG_AUDIT_ENV_FILE="$(winpath "$work/no-dotenv-pv30-31")"
+  HIMMEL_PROVENANCE_DIR="$(winpath "$work/provenance-pv30-31")" HIMMEL_SECRETS_KEYRING=off)
+printf '%s' '[["vault \\[none[|]default-template[|]existing", "none"],["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$vaultPV30"'"],["\\.salus marker", "no"]]' > "$work/rules-pv30.json"
+set +e
+"${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV30")" HIMMELCTL_INTERACTIVE=1 \
+  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv30")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-pv30.json")" \
+  python3 "$repo_root/scripts/himmelctl/test/pty-drive.py" "$work/transcript-pv30" "$work/rules-pv30.json" -- "$node_bin" "$wizard" install --dry-run >/dev/null 2>&1; rcPV30=$?
+set -e
+[ "$rcPV30" -eq 0 ] || fail "PV30: interactive vault=none --dry-run should succeed (got rc=$rcPV30): $(cat "$work/transcript-pv30")"
+grepq "$(cat "$work/transcript-pv30")" -F "DRY: phi-roots -> append $vaultPV30" \
+  || fail "PV30: an install without our vault must still ask for the private folder and plan its phi-roots entry: $(cat "$work/transcript-pv30")"
+echo "ok: PV30 an install without our vault is asked about the private folder"
+
+glmPV31="$work/glm-pv31"; mkdir -p "$glmPV31"
+configPV31="$(winpath "$work/config-pv31.json")"
+"${pv_fixture_env[@]}" HIMMEL_LUNA_CONFIG_PATH="$configPV31" "$node_bin" -e "
+const lc = require('$luna_config_lib_w');
+const d = lc.defaultConfig();
+d.luna.phi.declared = true;
+lc.save(d);
+"
+profilePV31="$work/profilePV31.json"
+cat > "$profilePV31" <<JSON
+{
+  "schemaVersion": 2, "profile": "custom", "devOverlay": false, "tier": "standard", "scope": "user",
+  "vault": { "mode": "none", "path": "" },
+  "handover": { "mode": "inline", "path": "" },
+  "pluginSet": "lean", "lanes": [], "lanesMeaningful": true, "alwaysOn": false,
+  "luna": { "phiVaultPath": "$vaultPV30", "createSalusMarker": false }
+}
+JSON
+set +e
+outPV31=$("${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV31")" HIMMELCTL_INTERACTIVE=0 \
+  HIMMEL_LUNA_CONFIG_PATH="$configPV31" \
+  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv31")" \
+  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" \
+  "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV31")" </dev/null 2>&1); rcPV31=$?
+set -e
+[ "$rcPV31" -eq 0 ] || fail "PV31: replaying a vault=none profile with a private folder should succeed (got rc=$rcPV31): $outPV31"
+grepq "$(cat "$glmPV31/phi-roots" 2>/dev/null)" -F "$vaultPV30" \
+  || fail "PV31: the private folder must reach phi-roots without our vault: $outPV31"
+jq -e '.luna.phi.declared == true' "$configPV31" >/dev/null \
+  || fail "PV31: an earlier PHI declaration must stay untouched"
+echo "ok: PV31 a vault=none profile writes its private folder and leaves the PHI declaration alone"
 
 echo "PASS"
