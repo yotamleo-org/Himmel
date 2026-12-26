@@ -3409,6 +3409,11 @@ else
     c123_rules_case "a record folder that cannot be entered -> unread, never 'no record'" INFO 'the install record could not be read' '^WARN|no install record says'
     chmod 700 "$c123_t/home/.himmel"
 fi
+mkdir -p "$c123_t/nojq"
+for _c123_p in "$c123_bin"/*; do
+    [ "${_c123_p##*/}" = jq ] || ln -s "$(readlink "$_c123_p")" "$c123_t/nojq/${_c123_p##*/}"
+done
+c123_bin="$c123_t/nojq" c123_rules_case "no jq -> INFO names jq" INFO 'not checked, because jq is missing' '^WARN'
 rm -rf "$c123_t"
 
 c124_t="$(mktemp -d "$SUITE_HOME/c124.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

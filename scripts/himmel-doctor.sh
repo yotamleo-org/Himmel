@@ -5868,19 +5868,18 @@ EOF
 _c123_rules_scan() (
     local lib="$REPO_ROOT/scripts/lib" tpl="$REPO_ROOT/docs/setup/user-scope-claude-md-template.md" f ledger rc=0 file out state
     local default_texts="add4c97c3709ed9f7f8d87b5c7cfd7c98a54c0b2f2259e1c602463d5eeb41619 df2b2294f5f52bdaf322b57e495b338d7e0349d29779824c976498c42d5f5b45"
-    command -v jq >/dev/null 2>&1 || exit 1
-    for f in "$lib/provenance.sh" "$lib/user-claude-md.sh" "$lib/unwire-user-claude-md.sh" "$REPO_ROOT/scripts/t3/harness-setup.sh" "$tpl"; do
-        [ -f "$f" ] || exit 1
+    command -v jq >/dev/null 2>&1 || { printf 'jq'; exit 1; }
+    for f in "$lib/canon-path.sh" "$lib/provenance.sh" "$lib/user-claude-md.sh" "$lib/unwire-user-claude-md.sh" "$REPO_ROOT/scripts/t3/harness-setup.sh" "$tpl"; do
+        [ -f "$f" ] || { printf '%s' "${f#"$REPO_ROOT/"}"; exit 1; }
     done
     # shellcheck source=scripts/lib/provenance.sh
-    . "$lib/provenance.sh" || exit 1
+    . "$lib/provenance.sh" || { printf 'scripts/lib/provenance.sh'; exit 1; }
     # shellcheck source=scripts/lib/user-claude-md.sh
-    . "$lib/user-claude-md.sh" || exit 1
+    . "$lib/user-claude-md.sh" || { printf 'scripts/lib/user-claude-md.sh'; exit 1; }
     # shellcheck source=scripts/t3/harness-setup.sh
-    . "$REPO_ROOT/scripts/t3/harness-setup.sh" || exit 1
-    ledger="$(prov_ledger_path)" || exit 1
-    out="${ledger%/*}"
-    if [ -d "$out" ] && [ ! -x "$out" ]; then
+    . "$REPO_ROOT/scripts/t3/harness-setup.sh" || { printf 'scripts/t3/harness-setup.sh'; exit 1; }
+    ledger="$(prov_ledger_path)" || ledger=""
+    if [ -z "$ledger" ]; then
         printf 'choice\tunread\n'
     elif [ ! -e "$ledger" ]; then
         printf 'choice\tnone\n'
@@ -5930,7 +5929,7 @@ _c123_rules_scan() (
 _c123_rules() {
     local scan state file choice="" lacks="" has="" note="" unsure="" add="" tpl="docs/setup/user-scope-claude-md-template.md"
     if ! scan="$(_c123_rules_scan 2>/dev/null)"; then
-        emit INFO C123-harness-sources "rules: not checked, because jq or a file this check needs is missing"
+        emit INFO C123-harness-sources "rules: not checked, because ${scan:-a part of this check} is missing or could not be loaded"
         return 0
     fi
     while IFS=$'\t' read -r state file; do
