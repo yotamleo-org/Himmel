@@ -190,7 +190,7 @@ const SCHEMA = {
         },
       },
     },
-    jira: section(optionalObject({ sectorField: STRING })),
+    jira: section(optionalObject({ sectorField: STRING, sectorAreas: STRINGS })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },
       shift_idle_min: { type: 'int', min: 1, max: 1440 },

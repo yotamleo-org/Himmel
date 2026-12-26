@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import { SECTORS } from './sector.js';
 const audit = createRequire(import.meta.url)('../../../lib/config-audit.cjs') as { lock: (file: string) => void; unlock: (file: string) => void };
 const AUDIT_SH = fileURLToPath(new URL('../../../lib/config-audit.sh', import.meta.url));
 
+const PERSON = fileURLToPath(new URL('../../../himmelctl/test/fixtures/operator-proc-clean', import.meta.url));
+
 let home: string;
 let cfg: string;
 const read = (): { jira?: Record<string, unknown>; other?: unknown } => JSON.parse(readFileSync(cfg, 'utf8'));
@@ -23,6 +25,9 @@ beforeEach(() => {
   mkdirSync(join(home, '.himmel'));
   cfg = join(home, '.himmel', 'config.json');
   vi.stubEnv('HOME', home);
+  vi.stubEnv('HIMMELCTL_OPERATOR_PROC', PERSON);
+  vi.stubEnv('HIMMEL_PROVENANCE_DIR', join(home, 'provenance'));
+  vi.stubEnv('HIMMEL_CONFIG_AUDIT_ENV_FILE', join(home, 'no.env'));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -175,6 +180,29 @@ describe('sector areas', () => {
     rmSync(target);
     expect(() => addArea('Payments')).toThrow(/link to a missing file/);
     expect(lstatSync(cfg).isSymbolicLink()).toBe(true);
+  });
+
+  it('lets a person edit the list through the settings tool', () => {
+    writeFileSync(cfg, '{"other":1}');
+    addArea('Billing');
+    renameArea('Billing', 'Payments');
+    removeArea('Visibility');
+    expect(effectiveAreas()).toContain('Payments');
+    expect(effectiveAreas()).not.toContain('Visibility');
+    expect(read().other).toBe(1);
+  });
+
+  it('refuses an edit by an agent, writes nothing and names the command to run', () => {
+    const agent = join(home, 'agent-proc');
+    cpSync(PERSON, agent, { recursive: true });
+    writeFileSync(join(agent, 'environ.json'), '{"CLAUDECODE":"1"}');
+    vi.stubEnv('HIMMELCTL_OPERATOR_PROC', agent);
+    const before = '{"other":1}';
+    writeFileSync(cfg, before);
+    expect(() => addArea('Billing  desk')).toThrow("jira sector areas add 'Billing desk'");
+    expect(() => removeArea('Visibility')).toThrow('jira sector areas remove Visibility');
+    expect(() => renameArea('Visibility', 'Insight')).toThrow('jira sector areas rename Visibility Insight');
+    expect(readFileSync(cfg, 'utf8')).toBe(before);
   });
 
   it('CLI: areas add / list / remove / rename', async () => {

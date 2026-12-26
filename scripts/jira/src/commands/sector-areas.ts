@@ -1,7 +1,7 @@
-import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { SECTORS } from './sector.js';
 
 /**
@@ -12,7 +12,9 @@ import { SECTORS } from './sector.js';
 
 const MAX_NAME = 60;
 
-const audit = createRequire(import.meta.url)('../../../lib/config-audit.cjs') as { lock: (file: string) => void; unlock: (file: string) => void };
+const load = createRequire(import.meta.url);
+const settings = load('../../../himmelctl/lib/luna-config.js') as { update: (change: (doc: Config) => void, opts: { reason: string; file: string }) => unknown };
+const { shellQuote } = load('../../../himmelctl/lib/helpers.js') as { shellQuote: (value: string) => string };
 
 function configPath(): string {
   return join(process.env.HOME || homedir(), '.himmel', 'config.json');
@@ -40,9 +42,12 @@ function readConfig(): Config {
     throw new Error(`${path} is not valid JSON, so the areas cannot be read or changed: ${(e as Error).message}`);
   }
   if (!isObject(cfg)) throw new Error(`${path} must hold a JSON object`);
-  const { jira } = cfg as Config;
-  if (jira !== undefined && !isObject(jira)) throw new Error(`${path}: "jira" must be a JSON object`);
-  return cfg as Config;
+  return checked(cfg as Config);
+}
+
+function checked(cfg: Config): Config {
+  if (cfg.jira !== undefined && !isObject(cfg.jira)) throw new Error(`${configPath()}: "jira" must be a JSON object`);
+  return cfg;
 }
 
 export type AreasState = { areas: string[]; customised: boolean };
@@ -66,42 +71,19 @@ export function effectiveAreas(): string[] {
   return areasState().areas;
 }
 
-function writeConfig(path: string, cfg: Config): void {
-  let target = path;
-  let mode = 0o600;
+function edit(command: string, change: (areas: string[]) => string[]): string[] {
+  readConfig();
+  let next: string[] = [];
   try {
-    target = realpathSync(path);
-    mode = statSync(target).mode & 0o777;
+    settings.update((doc) => {
+      next = change(areasOf(checked(doc)).areas);
+      doc.jira = { ...doc.jira, sectorAreas: next };
+    }, { reason: 'jira sector areas', file: configPath() });
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a link to a missing file`);
+    if ((e as NodeJS.ErrnoException).code !== 'EOPERATOR') throw e;
+    throw new Error(`Only you can change the area list, an agent cannot. Run this yourself in your own terminal: ${command}\n(${(e as Error).message})`);
   }
-  const tmp = `${target}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
-    chmodSync(tmp, mode);
-    renameSync(tmp, target);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
-}
-
-function edit(change: (areas: string[]) => string[]): string[] {
-  const path = configPath();
-  mkdirSync(dirname(path), { recursive: true });
-  audit.lock(path);
-  try {
-    const cfg = readConfig();
-    const next = change(areasOf(cfg).areas);
-    writeConfig(path, { ...cfg, jira: { ...cfg.jira, sectorAreas: next } });
-    return next;
-  } finally {
-    try {
-      audit.unlock(path);
-    } catch (e) {
-      console.error(`WARN: ${(e as Error).message}`);
-    }
-  }
+  return next;
 }
 
 function cleanName(raw: string): string {
@@ -121,14 +103,14 @@ function indexOfArea(areas: readonly string[], raw: string): number {
 
 export function addArea(raw: string): string[] {
   const name = cleanName(raw);
-  return edit((areas) => {
+  return edit(`jira sector areas add ${shellQuote(name)}`, (areas) => {
     if (areas.some((a) => same(a, name))) throw new Error(`area '${name}' already exists`);
     return [...areas, name];
   });
 }
 
 export function removeArea(raw: string): string[] {
-  return edit((areas) => {
+  return edit(`jira sector areas remove ${shellQuote(tidyName(raw))}`, (areas) => {
     const i = indexOfArea(areas, raw);
     if (areas.length === 1) {
       throw new Error(`'${areas[i]}' is the last area. To stop using sectors run \`jira sector setup --opt-out\` instead.`);
@@ -139,7 +121,7 @@ export function removeArea(raw: string): string[] {
 
 export function renameArea(from: string, raw: string): string[] {
   const to = cleanName(raw);
-  return edit((areas) => {
+  return edit(`jira sector areas rename ${shellQuote(tidyName(from))} ${shellQuote(to)}`, (areas) => {
     const i = indexOfArea(areas, from);
     if (areas.some((a, j) => j !== i && same(a, to))) throw new Error(`area '${to}' already exists`);
     return areas.map((a, j) => (j === i ? to : a));
