@@ -58,7 +58,9 @@ events "$NOW"
 printf 'cat >/dev/null\n' >"$W/observe.sh"
 printf 'process.exit(0);\n' >"$W/noop.js"
 export STATE_FEED_WORK_DIR="$W/bucket/specs/status/" STATE_FEED_GH_READ=/bin/true STATE_FEED_OBSERVE="$W/observe.sh"
-export STATE_FEED_LINE_PASS=/dev/null STATE_FEED_HOLD_RELEASE=/dev/null CADENCE_ALERT_SEND_CMD=/bin/true
+export STATE_FEED_LINE_PASS="/dev/null"
+export STATE_FEED_HOLD_RELEASE="/dev/null"
+export CADENCE_ALERT_SEND_CMD="/bin/true"
 export STATE_FEED_IMPORT_WORK="$W/noop.js" STATE_FEED_RESET_ALERT="$W/noop.js"
 unset STATE_FEED_DIGEST
 want='[555,"Needs you\n1. Choose a day\n2. Choose a day"]'
