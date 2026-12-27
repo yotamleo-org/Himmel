@@ -263,13 +263,15 @@ names_phase() {
     return 1
 }
 phase_by_parts() {
-    local t before re1 re2
+    local t w before re1 re2 re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
     before='([^a-z0-9_./|-]|([^l]|[^e]l|[^m]el|[^m]mel|[^i]mmel|[^h]immel|[^/]himmel)/)'
     re1='^.*\.himmel(/|.*'"$before"')phase([^a-z0-9_-]|$)'
     re2='(^|^.*'"$before"')phase[^a-z0-9_-].*\.himmel/*([^a-z0-9_/-]|$)'
     for t in "$cfg_text" "$lc"; do
         case "$t" in *.himmel*) ;; *) continue ;; esac
         [[ "$t" =~ $re1 || "$t" =~ $re2 ]] && return 0
+        [[ "$t" =~ $re3 ]] || continue
+        set -f; for w in ${t#*.himmel}; do w="${w#./}"; if glob_is_phase "${w%%[/;&|)]*}"; then set +f; return 0; fi; done; set +f
     done
     return 1
 }
@@ -296,10 +298,13 @@ phase_above_glob() {
     return 1
 }
 phase_reads_only() {
-    local t seg nl=$'\n'
+    local t u seg nl=$'\n' literal='<<|(^|[[:space:];&|()<>])#'
     case "$1" in *'`'*|*\$\(*|*\<\(*|*\\*) return 1 ;; esac
+    case "$1" in *\'*|*\"*) if [[ "$1" =~ $literal ]]; then return 1; fi ;; esac
     t=$(printf '%s' "${1//$nl/;}" | sed -E -e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g') || return 1
-    case "$t" in *'>'*|*--output*|*-delete*|*-exec*|*-ok*|*-fprint*|*-fls*) return 1 ;; esac
+    u=${1//[\"\']/}
+    case "$u" in *--output*|*-delete*|*-exec*|*-ok*|*-fprint*|*-fls*) return 1 ;; esac
+    case "$t" in *'>'*) return 1 ;; esac
     t="${t//[;&|]/$nl}"
     set -f
     while IFS= read -r seg; do
