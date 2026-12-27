@@ -208,6 +208,14 @@ FIXTURE
 pw_pr
 STUB_BODY="$COV" pw_run full
 contains "17b a here-document bash runs beside a process substitution still counts" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+for opener in "<<'RUN' >\"\$log\" && cat \"\$log\"" "<<'RUN' >\"\$log\" && cat <<'END' >note"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -u' 'python3 -I scripts/cr/prefilter-rerank.py --model m' "bash $opener" \
+        'case x in' '  --shadow-log) shift ;;' 'esac' RUN >"$PW_SEED/scripts/cr/panel-first-pass.sh"
+    case "$opener" in *END*) printf '%s\n' text END >>"$PW_SEED/scripts/cr/panel-first-pass.sh" ;; esac
+    pw_pr
+    STUB_BODY="$COV" pw_run full
+    contains "17b a here-document bash runs counts beside a later cat: $opener" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+done
 PW_REAL_AWK=$(command -v awk)
 export PW_REAL_AWK
 mkdir -p "$tmp/awkshim"
