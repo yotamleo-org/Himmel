@@ -120,7 +120,7 @@ has "uv: its installer at the pin, into the same folder" "UV_INSTALL_DIR=\"$TMP/
 has "node: named although .nvmrc's major matches" "node 26.14.0 is behind its pin 26.15.1" "$out"
 has "node: the macOS archive" "node-v26.15.1-darwin-arm64.tar.gz" "$out"
 hasnt "no Ubuntu script on a Mac" "ubuntu.sh" "$out"
-has "the table carries the command whole" "run: bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v1.5.0" "$out"
+hasnt "no command holds a pipe, which the status table would turn into a slash" "|" "$(grep -F 'Run: ' <<< "$out")"
 out="$(pins_run toolchain 1.6.0)"
 hasnt "a newer bun gets no command" "bun.sh/install" "$out"
 out="$(pins_run tools)"
