@@ -391,7 +391,7 @@
               },
               "reach": {
                 "kind": "plugin",
-                "text": "on by default"
+                "text": "off until you turn it on"
               }
             },
             {
