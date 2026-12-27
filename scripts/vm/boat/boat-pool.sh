@@ -1039,7 +1039,10 @@ cmd_run() {
     fi
     head=""
     if [ "$PLACED" = 1 ]; then
-        if [ -n "$WT" ]; then head=$(git -C "$WT" rev-parse HEAD)
+        if [ -n "$WT" ]; then
+            local changes
+            head=$(git -C "$WT" rev-parse HEAD)
+            changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] || head=unknown
         else head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null); fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
     fi

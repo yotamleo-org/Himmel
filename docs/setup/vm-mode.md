@@ -97,6 +97,7 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | --- | --- | --- |
 | `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
 | `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers |
+| `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
 | `never` | all | work that may not go there: `unpublished`, `internal` |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
 | `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |

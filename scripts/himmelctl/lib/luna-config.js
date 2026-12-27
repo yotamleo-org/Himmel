@@ -113,6 +113,7 @@ const PLACE_FIELDS = {
     t3EnvironmentId: (v) => typeof v === 'string' && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(v),
   },
   instabox: {
+    maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
     org: placeName,
     snapshot: placeName,
     policyDir: (v) => placeText(v) && v.startsWith('/'),

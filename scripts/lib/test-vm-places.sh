@@ -70,6 +70,19 @@ for order in instabox 'instabox boat' 'boat instabox'; do
     check "accepted in this order: $order" "0:$order" "$(places list)"
 done
 
+with_credit() {
+    local add="maxCredit\":$1,\"atOnce"
+    printf '{"vm":{"places":[%s]}}' "${box/atOnce/$add}"
+}
+put "$(with_credit 12.5)"
+check "maxCredit is taken" "0:instabox" "$(places list)"
+check "himmelctl takes maxCredit too" good "$(js "$(with_credit 12.5)")"
+for bad in 0 -1 '"9"'; do
+    put "$(with_credit "$bad")"
+    check "maxCredit $bad is refused" "2:" "$(places list)"
+    check "himmelctl refuses maxCredit $bad" bad "$(js "$(with_credit "$bad")")"
+done
+
 put 'not json'
 check "a broken file is not 'not set'" "2:" "$(places list)"
 put "$good"

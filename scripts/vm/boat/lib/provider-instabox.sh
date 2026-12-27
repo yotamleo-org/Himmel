@@ -17,6 +17,15 @@ instabox_room() {
               else .overageUSD == 0 and .allowanceUSD + .creditsUSD - $spent > 2 end))' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
     jq -se --argjson c "$config" '
+        .[0].cost
+        | if ($c | has("maxCredit")) then (.creditsUsedUSD | type == "number" and . >= 0)
+              and ([.creditsUsedUSD, ([.costUSD, .starts.extraMonthUSD] | max) - .allowanceUSD] | max) + 2 < $c.maxCredit
+          else .autoTopUp == false end' <<<"$usage" >/dev/null 2>&1 || {
+        if jq -e 'has("maxCredit")' <<<"$config" >/dev/null; then log "instabox refused: the credit used reaches maxCredit, or cannot be read"
+        else log "instabox refused: automatic top-up does not read as off; set maxCredit on the instabox entry in vm.places"; fi
+        return 1
+    }
+    jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
                 and (.machines | count) and (.limits.maxMachines | count)
@@ -46,7 +55,7 @@ instabox_start() {
 }
 
 instabox_stop() {
-    instabox_cli rm "$INSTA_ID" --yes </dev/null >/dev/null || log "cannot delete $INSTA_ID; server expiry still applies"
+    INSTA_CLI_SECS=60 instabox_cli rm "$INSTA_ID" --yes </dev/null >/dev/null || log "cannot delete $INSTA_ID; server expiry still applies"
 }
 
 instabox_copy() {

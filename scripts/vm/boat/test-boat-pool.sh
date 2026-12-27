@@ -1958,7 +1958,7 @@ POLICY
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:true, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -2013,6 +2013,26 @@ POLICY
         run -- true
         check "a paid start is refused: $why" rc_is 125
     done
+    for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, top-up not off: $why" rc_is 125
+        check "no maxCredit, top-up not off: names the setting" said "set maxCredit"
+    done
+    cp "$CASE/entry" "$CASE/entry.plain"
+    jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
+    places boat instabox
+    jq '.cost.autoTopUp = true | .cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
+    run -- true
+    check "credit used under maxCredit: runs" said "provider=instabox"
+    for why in '.cost.creditsUsedUSD = 8' 'del(.cost.creditsUsedUSD)' '.cost.creditsUsedUSD = "0"'; do
+        jq ".cost.autoTopUp = false | .cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
+        run -- true
+        check "maxCredit reached or unreadable: $why" rc_is 125
+        check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
+    done
+    cp "$CASE/entry.plain" "$CASE/entry"
+    places boat instabox
     cp "$CASE/second.kept" "$F/second"
     cp "$F/free" "$F/usage"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
@@ -2176,6 +2196,12 @@ POLICY
     cp "$F/free" "$F/usage"
     : >"$F/second"
     : >"$F/calls.log"
+
+    places boat
+    echo dirty >>"$WT/a.txt"
+    run --pool first -- true
+    check "a changed worktree on Boat: no commit is named" said "commit=unknown"
+    git -C "$WT" checkout -q -- a.txt
 
     boat_never() {
         jq --arg n "$1" '(.vm.places[] | select(.kind == "boat")).never = [$n]' "$CASE/home/.himmel/config.json" >"$CASE/places.new" &&

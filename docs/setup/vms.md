@@ -149,10 +149,16 @@ only lower the pool's own limits. The InstaBox entry takes these fields.
 | `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `atOnce` | Your maximum machine count |
 | `startsPerDay` | Your maximum daily start count |
+| `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
 
 `never` on the Boat entry is obeyed the same way: a run it forbids goes to
 InstaBox when that is listed and takes it, and is refused otherwise.
+
+With `maxCredit` set, nothing starts once the credit used comes within the same
+reserve of it, so a refill cannot raise what the pool may spend; without it the
+pool refuses unless the service reads automatic top-up as off. The upload check
+still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left, with a small reserve kept back; a figure it cannot read refuses. With
