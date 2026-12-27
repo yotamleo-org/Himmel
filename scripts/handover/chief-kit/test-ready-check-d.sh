@@ -557,7 +557,14 @@ for bo_m in run run7; do
     STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" bo_row "bug-origin present" "$bo_m" "$BO_PRESENT"
     STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_JIRA_DOWN=1 bo_row "bug-origin jira down" "$bo_m" "$BO_NOTCHECKED"
     STUB_BODY="$BO_GOOD" bo_row "bug-origin empty type" "$bo_m" "$BO_NOTCHECKED"
-    [ "$bo_m" = run ] || STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" PATH="$tmp/no-timeout:$PATH" bo_row "bug-origin no timeout binary" "$bo_m" "$BO_NOTCHECKED"
+    if [ "$bo_m" = run7 ]; then
+        mkdir -p "$tmp/no-timeout/scripts/handover/chief-kit" || exit 1
+        cp "$SCRIPT" "$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" || exit 1
+        cp -R "$REPO_ROOT/scripts/lib" "$tmp/no-timeout/scripts/lib" || exit 1
+        rm "$tmp/no-timeout/scripts/lib/shims/timeout" || exit 1
+        SCRIPT="$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" PATH="$tmp/no-timeout:$PATH" \
+            bo_row "bug-origin no timeout binary" "$bo_m" '[WARN] 14. bug-origin not checked: timeout'
+    fi
     contains "bug-origin empty body warns none ($bo_m)" "$(STUB_BODY='' STUB_RED='' STUB_PR_TITLE="$BO_BUG" "$bo_m" || true)" '[WARN] 14. bug-origin: none'
     STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" bo_row "bug-origin non-Bug passes" "$bo_m" "$BO_NOTBUG"
     if [ "$bo_m" = run ]; then

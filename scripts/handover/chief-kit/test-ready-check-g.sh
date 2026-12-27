@@ -22,7 +22,11 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=40; READY_CHECK_ITEM19
 s17_at "$S17_H1"
 contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 30s manifest download budget exhausted"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
-PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
+mkdir -p "$tmp/no-timeout/scripts/handover/chief-kit" || exit 1
+cp "$SCRIPT" "$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" || exit 1
+cp -R "$REPO_ROOT/scripts/lib" "$tmp/no-timeout/scripts/lib" || exit 1
+rm "$tmp/no-timeout/scripts/lib/shims/timeout" || exit 1
+RUN_SCRIPT="$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
 contains "19 T18 no timeout binary: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: no timeout binary"
 
 mkdir -p "$tmp/bad-grep"

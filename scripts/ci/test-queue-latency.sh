@@ -159,7 +159,11 @@ printf '#!/bin/sh\nexit 1\n' > "$TMP/no-timeout/timeout"
 cp "$TMP/no-timeout/timeout" "$TMP/no-timeout/gtimeout"
 chmod +x "$TMP/no-timeout/timeout" "$TMP/no-timeout/gtimeout"
 runs_json in_progress > "$TMP/fx/runs-in_progress.json"; runs_json queued > "$TMP/fx/runs-queued.json"
-out="$(PATH="$TMP/no-timeout:$PATH" run)"
+mkdir -p "$TMP/no-timeout/scripts/ci" || exit 1
+cp "$SCRIPT" "$TMP/no-timeout/scripts/ci/queue-latency.sh" || exit 1
+cp -R "$ROOT/scripts/lib" "$TMP/no-timeout/scripts/lib" || exit 1
+rm "$TMP/no-timeout/scripts/lib/shims/timeout" || exit 1
+out="$(SCRIPT="$TMP/no-timeout/scripts/ci/queue-latency.sh" PATH="$TMP/no-timeout:$PATH" run)"
 is "no timeout binary reports unknown" "ci-queue: unknown" "$out"
 if [ ! -e "$TMP/fx/calls.log" ]; then ok "no timeout binary makes no API calls"; else bad "no timeout binary ran gh unbounded"; fi
 

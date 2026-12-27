@@ -239,7 +239,9 @@ contains "T1.62 --only 7 still lints coverage" "$out" "COVERAGE-LINT PASS"
 out="$(STUB_FILES16_EMPTY=1 run_out)"
 contains "T1.42 an empty files list FAILs 16d" "$out" "[FAIL] 16d. cannot read the PR's files"
 contains "T1.42 an empty files list FAILs 16g" "$out" "[FAIL] 16g."
+mv "$OUT_ANCHOR/scripts/lib/shims/timeout" "$tmp/timeout-aside" || exit 1
 rc=0; out="$(PATH="$tmp/no-timeout:$PATH" run_out)" || rc=$?
+mv "$tmp/timeout-aside" "$OUT_ANCHOR/scripts/lib/shims/timeout" || exit 1
 contains "T1.43 no timeout binary FAILs item 16" "$out" "[FAIL] 16. outside-PR full review: no timeout binary"
 check "T1.43 no timeout binary: exit 1" "$rc" "1"
 out="$(STUB_ROLLUP_NULL=1 run_out)"; contains "T1.44 an unreadable rollup FAILs 16c" "$out" "[FAIL] 16c. statusCheckRollup unreadable"
