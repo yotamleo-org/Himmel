@@ -39,7 +39,10 @@ SH
 GL_SHA="$(printf 'a%.0s' $(seq 64))"
 mkdir -p "$FIX/scripts/vm/ci-runner"
 printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$GL_SHA" "$GL_SHA" "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
-cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
+SF_SHA="$(printf 'b%.0s' $(seq 64))"
+mkdir -p "$FIX/.github/ci-image"
+printf 'ARG SHFMT_VERSION=6.6.6\nARG SHFMT_SHA256=%s\n' "$SF_SHA" > "$FIX/.github/ci-image/Dockerfile"
+cat> "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 #!/usr/bin/env bash
 [ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
 exit 125
@@ -191,6 +194,16 @@ grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side m
     && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
 grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the pinned secret scanner, checked by its sum" || bad "14032 S1 secret scanner"
+grep -qF 'releases/download/v6.6.6/shfmt_v6.6.6_linux_amd64' "$SUITE/setup" && grep -qF "echo '$SF_SHA  himmel-rec/tool/shfmt' | sha256sum -c --quiet" "$SUITE/setup" \
+    && grep -qF 'sudo install -m 0755 himmel-rec/tool/shfmt /usr/local/bin/shfmt' "$SUITE/setup" \
+    && pass "14391 the sandbox gets the pinned shfmt, checked by its sum" || bad "14391 shfmt"
+cp "$FIX/.github/ci-image/Dockerfile" "$SUITE/Dockerfile.keep"
+printf 'ARG SHFMT_VERSION=6.6.6\n' > "$FIX/.github/ci-image/Dockerfile"
+reset; run
+[ "$RC" -eq 2 ] && grep -q '^EVIDENCE-REFUSED tool-pin-unreadable shfmt$' <<<"$OUT" && ! grep -q '^setup$' "$SUITE/calls" \
+    && pass "14391 a shfmt pin that cannot be read refuses before the setup" || bad "14391 unreadable pin (rc=$RC; got: $(head3))"
+cp "$SUITE/Dockerfile.keep" "$FIX/.github/ci-image/Dockerfile"
+reset; run
 ! grep -q 'git clone' "$SUITE/setup" && grep -qF "git fetch -q --no-tags origin $BASE40 $HEAD40 $BASE40" "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the named commits and no other branch" || bad "14032 S1 named commits"
 [ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
