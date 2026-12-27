@@ -47,6 +47,7 @@ MANIFEST="$ARCHIVE/MANIFEST.jsonl"
 JUDGE_AGE=21600
 FIXTURE_AGE=7200
 SESSION_AGE=3600
+BROKEN_AGE=86400
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
@@ -83,10 +84,24 @@ proc_start() {
     echo "$1"
 }
 
-LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0
+LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""
+unread_files=(); unread_times=(); SEEN_RECORDS=""
+record_time() {
+    local t
+    t="$(mtime "$1")" || return 1
+    case "$t" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "$t"
+}
+started_after() {
+    local e
+    e="$(ps -o etime= -p "$1" 2>/dev/null | awk -F'[-:]' 'NF > 1 && NF < 5 { s = $NF + 60 * $(NF-1); if (NF > 2) s += 3600 * $(NF-2); if (NF > 3) s += 86400 * $1; print s }')"
+    [ -n "$e" ] && [ "$((NOW - e))" -gt "$(($2 + 2))" ]
+}
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
+        SEEN_RECORDS="$SEEN_RECORDS
+$f $(record_time "$f")"
         row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
         sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
         [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
@@ -95,8 +110,21 @@ if [ -d "$SESSIONS" ]; then
         if [ -z "$sid" ]; then
             fpid="${f##*/}"; fpid="${fpid%.json}"
             case "$fpid" in *[!0-9]*) ;; *) kill -0 "$fpid" 2>/dev/null || continue ;; esac
-            UNREAD_ALL=1
-            echo "tmp-reap: session record $f cannot be read, every session folder is kept"
+            if ! stamp="$(record_time "$f")" || [ "$stamp" -gt "$((NOW - BROKEN_AGE))" ]; then
+                UNREAD_ALL=1
+                echo "tmp-reap: session record $f cannot be read, every session folder is kept while it is under $((BROKEN_AGE / 3600))h old"
+            else
+                case "$fpid" in
+                    *[!0-9]*)
+                        unread_files+=("$f"); unread_times+=("$stamp")
+                        { [ -n "$UNREAD_REF" ] && [ ! "$UNREAD_REF" -nt "$f" ]; } || UNREAD_REF="$f"
+                        echo "tmp-reap: session record $f cannot be read and is over $((BROKEN_AGE / 3600))h old, only session folders changed since it was written are kept" ;;
+                    *)
+                        started_after "$fpid" "$stamp" && continue
+                        UNREAD_ALL=1
+                        echo "tmp-reap: session record $f cannot be read and its process runs, every session folder is kept" ;;
+                esac
+            fi
             continue
         fi
         if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ] && [ -d "/proc/$spid" ]; }; then
@@ -120,7 +148,31 @@ $1
 session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 " in *"
 $1
-"*) return 0 ;; esac; return 1; }
+"*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
+late_record() {
+    local f t s
+    for f in "$SESSIONS"/*.json; do
+        [ -f "$f" ] || continue
+        t="$(record_time "$f")" || return 0
+        case "$SEEN_RECORDS
+" in *"
+$f $t
+"*) continue ;; esac
+        s="$(jq -r '.sessionId // ""' "$f" 2>/dev/null)" || return 0
+        [ -n "$s" ] && [ "$s" != "$1" ] || return 0
+    done
+    return 1
+}
+changed_since() {
+    local o i t
+    o="$(set -o pipefail; find "$1" -newer "$2" -print 2>/dev/null | sed -n '1{p;q;}')" || return 0
+    [ -z "$o" ] || return 0
+    for i in "${!unread_files[@]}"; do
+        t="$(record_time "${unread_files[i]}")" || return 0
+        [ "$t" = "${unread_times[i]}" ] || return 0
+    done
+    return 1
+}
 
 CENSUS_WARNED=0
 detached() {
@@ -460,7 +512,7 @@ if [ -d "$CLAUDE_ROOT" ]; then
         printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
         live=0
-        if session_live "$id"; then live=1; elif session_unread "$id"; then live=3; fi
+        if session_live "$id"; then live=1; elif session_unread "$id" "$d"; then live=3; fi
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
 fi
@@ -661,6 +713,16 @@ while read -r tier kb kind id path; do
     if [ "$kind" != fixture ] && ! preserve "$path" "$id"; then
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
         failed=$((failed+1)); STUCK=$((STUCK+1)); continue
+    fi
+    why=""
+    if [ "$kind" = session ]; then
+        if session_unread "$id" "$path"; then why="session record cannot be read"
+        elif late_record "$id"; then why="session record written during this run"
+        fi
+    fi
+    if [ -n "$why" ]; then
+        note_keep "$kind" "$path" "$why"
+        continue
     fi
     if rm -rf -- "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
