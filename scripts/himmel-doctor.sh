@@ -427,7 +427,7 @@ cadence_model_names() {
         "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
     case "$out" in
         WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
-            "re-arm the timed job, or change the first judge at your own prompt; current models: scripts/models/supported-models.json" ;;
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
         INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
         OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
         *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
