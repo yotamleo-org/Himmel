@@ -47,7 +47,11 @@ cat >"$STUB/worktree" <<EOF
 echo "\$*" >>"$TMP/worktree.calls"
 case "\$1" in
     pr-cache) [ "\${STUB_PRCACHE_RC:-0}" = 0 ] || exit "\$STUB_PRCACHE_RC"; echo '{"prs":[]}' ;;
-    prune) echo "clean-garden: prune summary — \${STUB_REMOVED:-0} pruned, \${STUB_PARTIAL:-0} partial, 1 skipped, 0 failed"
+    prune) if [ "\${STUB_PRUNE_LOCKED:-0}" = 1 ]; then
+               echo "clean-garden: another prune holds the lock — skipped"
+               exit 0
+           fi
+           echo "clean-garden: prune summary — \${STUB_REMOVED:-0} pruned, \${STUB_PARTIAL:-0} partial, 1 skipped, 0 failed"
            exit "\${STUB_PRUNE_RC:-0}" ;;
 esac
 EOF
@@ -205,13 +209,18 @@ for name in a b c d; do
 done
 bash "$CAD" run-hourly --repo "$TMP/other-repo" >"$TMP/other.out" 2>&1; rc=$?
 check "a different repository starts with its own count" '[ "$rc" = 0 ]'
-grow three; hour
+grow three; CADENCE_ALERT_SEND_CMD="$STUB/notify-log" hour
 check "growth elsewhere above the alarm with no removal fails and alerts" '[ "$rc" = 1 ] && grep -q "worktrees grew from 2 to 3" "$TMP/hour.out" && grep -q "worktree count grew" "$CADENCE_ALERT_FILE"'
+check "the growth alert uses the monitoring kind" 'grep -q "^cadence:state-chores state-chores-pile: " "$TMP/sent.log"'
 hour
 check "an unchanged count passes after a growth alert" '[ "$rc" = 0 ]'
-grow four; STUB_REMOVED=1 hour
+grow four; STUB_PRUNE_LOCKED=1 hour
+check "growth while another prune holds the lock passes" '[ "$rc" = 0 ] && grep -q "another prune holds the lock" "$TMP/hour.out"'
+hour
+check "the skipped prune left the previous count intact" '[ "$rc" = 1 ] && grep -q "worktrees grew from 3 to 4" "$TMP/hour.out"'
+grow five; STUB_REMOVED=1 hour
 check "growth with a removal passes" '[ "$rc" = 0 ]'
-grow five; STUB_PARTIAL=1 hour
+grow six; STUB_PARTIAL=1 hour
 check "a removed checkout with its branch left behind counts as a removal" '[ "$rc" = 0 ]'
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?

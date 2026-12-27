@@ -140,6 +140,7 @@ plan_args() {
 
 check_worktree_growth() {
     local repo="$1" report="$2" count alarm last file key field
+    grep -q '^clean-garden: prune summary — ' <<<"$report" || return 0
     key=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir | git -C "$repo" hash-object --stdin) || return 1
     file="$STATE_DIR/wt-count-$key"
     count=$(git -C "$repo" worktree list --porcelain -z | {
@@ -159,7 +160,7 @@ check_worktree_growth() {
     if [ "$count" -gt "$alarm" ] && [ "$count" -gt "$last" ] &&
         ! grep -Eq '^clean-garden: prune summary — ([1-9][0-9]* pruned|0 pruned, [1-9][0-9]* partial)' <<<"$report"; then
         echo "ERR state-feed: worktrees grew from $last to $count with no removal (alarm $alarm)"
-        alert_fail state-chores-pile "worktree count grew without a removal" "$last to $count linked worktrees, above the alarm of $alarm" run-hourly
+        CADENCE_ALERT_KIND=cadence:state-chores alert_fail state-chores-pile "worktree count grew without a removal" "$last to $count linked worktrees, above the alarm of $alarm" run-hourly
         return 2
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-pile
