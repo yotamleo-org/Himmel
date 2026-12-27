@@ -65,7 +65,7 @@ rc=0; PATH="$work/nojq" HOME="$work/new" "$bash_bin" "$detect" || rc=$?
 [ "$rc" -eq 0 ] || fail "no jq: want 0 (treated as existing), got $rc"
 echo "ok: the seam and a missing jq"
 
-printf '%s\n' '{"tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","alwaysOn":false}' >"$work/user-profile.json"
+printf '%s\n' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","alwaysOn":false}' >"$work/user-profile.json"
 rc=0; out=$(install_in "$work/new" --from-profile "$work/user-profile.json") || rc=$?
 [ "$rc" -eq 2 ] || fail "new computer, user-scope profile: want 2, got $rc: $out"
 grep -q 'A new install is per project' <<<"$out" || fail "user-scope profile: no clear refusal: $out"
