@@ -107,7 +107,9 @@ spec = {"qid": "j7a", "ticket": "ACME-1",
         "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify"}}
 if pr == "branch":
     spec.update(branch=branch, head=head)
-elif pr != "no-head":
+elif pr == "no-head":
+    spec["completion"] = "Answer the question."
+else:
     spec.update(qid="j" + pr + "a", pr=int(pr), head=head)
 if packet:
     spec["packet"] = packet
