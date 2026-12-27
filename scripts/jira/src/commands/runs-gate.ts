@@ -22,7 +22,7 @@ export function runsVerdict(key: string, description: string, comments: string[]
   if (!RUNS.test(description)) {
     const named = SCRIPT.exec(description)?.[0];
     return named && !line('Runs').test(description)
-      ? { note: `NOTE ${key} names ${named}. If it should run, add a "Runs:" line, then "Called by:" and "Real run:". Not refused.` }
+      ? { note: `NOTE ${key} names ${named}. If it should run, add a "Runs:" line, then "Called by:" and "Real run:". Continuing.` }
       : {};
   }
   const texts = [description, ...comments];
@@ -38,8 +38,8 @@ export async function runsCheck(key: string, toDone: boolean, already: boolean, 
   try {
     const issue = await req<{ fields: { description?: ADFDocument | null } }>('GET', `/issue/${key}?fields=description`);
     description = blocks(issue.fields.description);
-  } catch (e) {
-    console.error(`NOTE ${key}: the "Runs:" check could not read the ticket (${(e as Error).message.split('\n')[0]}). Not refused.`);
+  } catch {
+    console.error(`NOTE ${key}: could not read the description. Continuing without a "Runs:" check.`);
     return;
   }
   let verdict = runsVerdict(key, description, []);
