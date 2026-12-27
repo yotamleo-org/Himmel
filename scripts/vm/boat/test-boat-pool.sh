@@ -328,12 +328,12 @@ no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet)|missing-counter
-an empty wallet and a paid start|.nextStartDollars = 0.5 | .wallet.balanceDollars = 0|wallet-empty
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
 a price above the balance|.nextStartDollars = 6|wallet-empty
 no price|del(.nextStartDollars)|next-start-paid
-no limits with the wallet|.nextStartDollars = 0.5 | del(.startLimitsWithWallet)|missing-counter
+no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 160|remote-window-day
-the day with the wallet is full|.nextStartDollars = 0.5 | .starts.day.used = 4800|remote-window-day
+the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
 ROWS
 check "wallet: all rows were read" test "$n" = 14
 check "wallet: a refusal sends no start" calls_are new 0
