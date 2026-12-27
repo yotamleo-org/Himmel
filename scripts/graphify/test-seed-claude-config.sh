@@ -340,10 +340,22 @@ fi
 
 mv "$KC_FIXTURE" "$WS/kc-expected" || exit 2
 : > "$KC_FIXTURE" || exit 2
-if run_kc_seed > "$WS/kc-invalid.log" 2>&1 || ! cmp -s "$WS/kc-expected" "$KC_HOME/.claude-graphify/.credentials.json"; then
-  fail "an empty Keychain response was accepted or replaced the working login"
-else
+kc_invalid_rc=0
+run_kc_seed > "$WS/kc-invalid.log" 2>&1 || kc_invalid_rc=$?
+if [ "$kc_invalid_rc" -eq 4 ] && cmp -s "$WS/kc-expected" "$KC_HOME/.claude-graphify/.credentials.json"; then
   pass "an empty Keychain response fails without overwriting the working copy"
+else
+  fail "an empty Keychain response replaced the working login or returned the wrong status (rc=$kc_invalid_rc)"
+fi
+if [ -f "$KC_HOME/.claude-graphify/.seeded" ] && [ -f "$KC_HOME/.claude-graphify/plugins/marketplaces/live-chunk-marker" ]; then
+  pass "a failed login refresh keeps the seeded profile and running chunk"
+else
+  fail "a failed login refresh invalidated the active profile"
+fi
+if grep -q 'Keychain' "$WS/kc-invalid.log" && grep -q 'log in with Claude Code' "$WS/kc-invalid.log"; then
+  pass "a failed login refresh names the Keychain and explains how to log in"
+else
+  fail "a failed login refresh omitted the Keychain or login instructions"
 fi
 
 printf '{"claudeAiOauth":{"accessToken":"file-restored"}}\n' > "$KC_HOME/.claude/.credentials.json"

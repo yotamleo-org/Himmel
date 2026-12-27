@@ -115,7 +115,7 @@ write_keychain_copy() {
   umask 077
   CREDENTIALS_TMP="$(mktemp "$CONFIG_DIR/.credentials.json.tmp.XXXXXX")" || seed_fail "create a subscription credentials temp file"
   keychain_credentials > "$CREDENTIALS_TMP" && [ -s "$CREDENTIALS_TMP" ] \
-    || seed_fail "stage subscription credentials"
+    || seed_fail "read subscription credentials from the macOS login Keychain. Please log in with Claude Code on this machine"
   chmod 600 "$CREDENTIALS_TMP" \
     || seed_fail "restrict staged subscription credentials"
   atomic_write "$CONFIG_DIR/.credentials.json" < "$CREDENTIALS_TMP" \
@@ -283,6 +283,7 @@ seed_with_lock() {
     seed_config_dir
   elif keychain_copy_rotated; then
     validate_seed_dirs
+    CONFIG_DIR_VALIDATED=0
     write_keychain_copy
   fi
   trap - EXIT

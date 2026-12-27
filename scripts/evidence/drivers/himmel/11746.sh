@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: when the macOS Keychain login rotates, the graph refresh's copy of it follows the rotation and the running profile is left in place.
 # verify: fix
-# mutate: scripts/graphify/seed-claude-config.sh::elif keychain_copy_rotated; then::+2
+# mutate: scripts/graphify/seed-claude-config.sh::elif keychain_copy_rotated; then::+3
 # not-shown: the real macOS login Keychain and a live claude-cli chunk run; a stub security command stands in for the Keychain and uname is forced to Darwin
 set -u
 
