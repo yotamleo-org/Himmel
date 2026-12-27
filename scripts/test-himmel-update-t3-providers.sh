@@ -12,9 +12,10 @@ export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HERMES_HOME="$TMP/no-hermes"
-export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
+export HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
 unset HIMMEL_UPDATE_CHANNEL HANDOVER_DIR HIMMEL_PROFILE T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
+unset CODEX_HOME T3_PI_RESOLVER T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK PLUGIN_PROFILES_REGISTRY PLUGIN_PROFILES_ADAPTERS HIMMEL_PROFILE_REPO HIMMEL_REPO HIMMEL_PROFILE_SETTINGS_DIR T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES T3_AP_ADAPTER T3_AP_BACKSTOP HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_CP_AGY_PROFILES HIMMEL_CODEX_PROFILE_ROOT HIMMEL_PROFILE_GC_DAYS HIMMEL_PROFILE_GC_REF_FILES
 
 pass=0
 fail=0
@@ -25,7 +26,7 @@ check_has() { if has "$2" "$3"; then assert_pass "$1"; else assert_fail "$1 — 
 check_eq() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 
 CLONE="$TMP/clone"
-mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3/lib" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
+mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3/lib" "$CLONE/scripts/codex" "$CLONE/scripts/antigravity" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
 if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/guardrails/lib.sh"        "$CLONE/scripts/guardrails/lib.sh" \
     && cp "$src_scripts/lib/cadence-format.sh"    "$CLONE/scripts/lib/cadence-format.sh" \
@@ -76,8 +77,10 @@ cat > "$EMPTY_PROFILES" <<'STUB'
 exit 2
 STUB
 chmod +x "$EMPTY_PROFILES"
-export T3_PI_AGY_PROFILES="$EMPTY_PROFILES"
-export T3_PI_CODEX_PROFILES="$EMPTY_PROFILES"
+AGY_REAL="$TMP/antigravity-profiles.real.sh"
+cp "$CLONE/scripts/t3/antigravity-profiles.sh" "$AGY_REAL"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/t3/antigravity-profiles.sh"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
 
 T3S="$HOME/.t3/userdata/settings.json"
 seed() {
@@ -164,6 +167,21 @@ OUT="$(cd "$CLONE" && T3_PI_PROFILES="hijack" T3_PI_RESOLVER="$TMP/no-such-resol
 check_eq  "exit 0" 0 "$RC"
 check_eq  "the live profile list was used, not the exported one" "claudeAgent,claudeAgent_alpha,claudeAgent_beta" "$(ids "$T3S")"
 
+echo "U1 --only t3_providers: another settings folder is refused, nothing written"
+rm -rf "$HOME/.t3"
+seed "$T3S"
+before="$(cksum < "$T3S")"
+RC=0
+OUT="$(cd "$CLONE" && HIMMEL_PROFILE_SETTINGS_DIR="$TMP/scratch-VALMARK" bash scripts/himmel-update.sh --only t3_providers 2>&1)" || RC=$?
+check_eq  "U1 exit 1" 1 "$RC"
+check_has "U1 status row reads failed" "t3_providers *failed" "$OUT"
+check_has "U1 names the variable" "REFUSED - HIMMEL_PROFILE_SETTINGS_DIR " "$OUT"
+check_eq  "U1 never prints its value" 0 "$(grep -c VALMARK <<< "$OUT")"
+check_eq  "U1 settings file untouched" "$before" "$(cksum < "$T3S")"
+check_eq  "U1 no backup" 0 "$(baks "$T3S")"
+check_eq  "U1 the folder is not created" no "$([ -e "$TMP/scratch-VALMARK" ] && echo yes || echo no)"
+
+cp "$AGY_REAL" "$CLONE/scripts/t3/antigravity-profiles.sh"
 AGY_REG="$TMP/agy-registry.json"
 printf '%s\n' '{"profiles":{"design":{"fromProfiles":[]}}}' > "$AGY_REG"
 AGY_BACKSTOP="$TMP/agy-backstop.sh"
@@ -176,12 +194,12 @@ for d in "${T3CODE_HOME:-$HOME/.t3}"/userdata/providers/antigravity/*/; do
 done
 STUB
 chmod +x "$AGY_BACKSTOP"
+jq --slurpfile r "$AGY_REG" '.profiles = $r[0].profiles' "$src_scripts/t3/antigravity-profiles.json" > "$CLONE/scripts/t3/antigravity-profiles.json" || exit 1
+cp "$AGY_BACKSTOP" "$CLONE/scripts/antigravity/install-antigravity-backstop.sh"
 AGY_ROOT="$HOME/.t3/userdata/providers/antigravity"
 runon() {
     RC=0
-    OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=1 T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" \
-        T3_PI_AGY_PROFILES="$CLONE/scripts/t3/antigravity-profiles.sh" \
-        bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=1 bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 
 echo "--only agy_profiles: the flag is off by default, one skipped line and nothing written"
@@ -212,7 +230,7 @@ homes=0
 for h in "$AGY_ROOT"/*; do [ -d "$h" ] && homes=$((homes + 1)); done
 check_eq  "one profile home exists" 1 "$homes"
 RC=0
-(cd "$CLONE" && T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
 check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
 check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
@@ -263,10 +281,11 @@ case "$1" in
 esac
 STUB
 chmod +x "$CX_STUB"
+cp "$CX_STUB" "$CLONE/scripts/codex/codex-profiles.sh"
 export CX_ROOT
 cxrun() {
     RC=0
-    OUT="$(cd "$CLONE" && CODEX_HOME='' T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && CODEX_HOME='' bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 fresh_count() { local f n=0; for f in "$CX_ROOT"/*/fresh; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 rm -rf "$HOME/.t3" "$CX_ROOT"
@@ -291,6 +310,7 @@ cxrun --only t3_providers
 unset CX_STUCK
 check_eq  "a home that stays stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
 
 echo "a working T3 session makes the step wait"
 STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
@@ -341,7 +361,7 @@ printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
 touch "$CLONE/handovers/.context-defaults-off"
 run --only t3_providers
 check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
-rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude"
+rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude/settings.json"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help

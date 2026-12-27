@@ -42,6 +42,22 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 
   In doubt the judge leaves it out: the change then runs its whole list first, as before.
   The option needs `--route-id`; a new head needs a new GO.
+- **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
+  for each test that no machine runs signs `suite-skip: <test>` into the header. The last
+  check then takes the test as a skip, never as a pass, and the pull request's text says
+  `Ruled skip: <test>`. Only the tests in the table of `scripts/lib/tests-github.sh` can be
+  signed. The judge signs a line only when all of these hold:
+  - the decision named in the table is in force for this change, with its own terms;
+  - no run of the test at this version is known to be red; a red one goes to the chief;
+  - where the decision asks for it, the change doesn't touch what the test tests; in doubt
+    it does;
+  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
+    rented machine.
+
+  The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
+  <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
+  before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
+  before the merge.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -77,7 +93,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
-  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
+  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
+  it. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
@@ -114,7 +133,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   no path of origin/main's trust list and no file under a hooks/ directory (operator ruling, 2026-11-28).
   A trust-path or hooks judge, a trust delta, a judge whose diff cannot be read, a finding delta and a spec
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
-  design question) run at high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
+  of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
+  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
+  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier

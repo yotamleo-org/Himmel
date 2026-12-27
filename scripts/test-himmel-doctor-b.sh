@@ -1279,6 +1279,37 @@ rm -rf "$c79_t"
 c79_paths() { c79_tree="$c79_t/repo/marketplace/plugins/p1"; c79_cachedir="$c79_t/claude/plugins/cache/himmel/p1/1.0.0"; }
 c79_run() { CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1; }
 
+echo "== C79 (14316): many installs of one cache folder are compared once, and a second folder is still compared =="
+c79_setup "$c79_main"; c79_paths
+cp -R "$c79_cachedir" "$c79_t/second"
+printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
+mkdir -p "$c79_t/proj" "$c79_t/bin"
+c79_real_cmp="$(command -v cmp)"
+printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
+chmod +x "$c79_t/bin/cmp"
+c79_rows() {
+    local i=0
+    printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
+    while [ "$i" -lt 20 ]; do printf ',{"scope":"project","projectPath":"%s/proj","installPath":"%s","version":"1.0.0"}' "$c79_t" "$1"; i=$((i + 1)); done
+    printf ']}}\n'
+}
+c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(PATH="$c79_t/bin:$PATH" c79_run)"
+c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
+    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+else
+    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+fi
+c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(c79_run)"
+if [ "$(printf '%s\n' "$out" | grep -o 'p1@himmel 1.0.0: hooks/hooks.json' | wc -l | tr -d ' ')" = 1 ]; then
+    pass "C79 (14316) a second, drifted folder is compared too and named once"
+else
+    fail "C79 (14316) second folder -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
 echo "== C79 (11344-e1): an agents/ drift -> WARN naming the file =="
 c79_setup "$c79_main"; c79_paths
 mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
@@ -2684,6 +2715,98 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && 
     pass "C148 with no codex says it did not check, never OK"
 else
     fail "C148 no codex -> rc=$rc $out"
+fi
+rm -rf "$t"
+
+echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c151.XXXXXX)" || { echo "FATAL: C151 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
+printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
+c151_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c151_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c151_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C151 --no-color 2>&1; }
+out="$(c151_run old home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 an entry that takes a variable is a WARN naming the installer"
+else
+    fail "C151 old entry -> $out"
+fi
+out="$(c151_run new home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C151 control: the helper with a token file is OK, and the value is not printed"
+else
+    fail "C151 control -> $out"
+fi
+out="$(c151_run new empty)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
+    pass "C151 the helper with no token file is a WARN naming the step"
+else
+    fail "C151 no token -> $out"
+fi
+out="$(c151_run gone home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 a helper script that is not there is a WARN naming the installer"
+else
+    fail "C151 missing script -> $out"
+fi
+out="$(c151_run none home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 with no qmd entry there is nothing to warn about"
+else
+    fail "C151 no entry -> $out"
+fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c151_run comment home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin'; then
+    pass "C151 a table header with a comment is still the qmd entry"
+else
+    fail "C151 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C151 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C151 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own header table is not called unsigned"
+else
+    fail "C151 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C151 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 an empty sign-in header is a WARN"
+else
+    fail "C151 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers helper is not called unsigned"
+else
+    fail "C151 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C151 --no-color 2>&1)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 still checks with --root at a project that has no scripts"
+else
+    fail "C151 bare root -> $out"
 fi
 rm -rf "$t"
 

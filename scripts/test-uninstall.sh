@@ -321,7 +321,10 @@ exit 0
 STUB_EOF
 chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
 mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
-arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+STUB_ARM="$TMP/stub-tmpreap-arm"
+mkdir -p "$STUB_ARM"
+if command -v getent >/dev/null 2>&1; then link_hermetic_tool getent "$STUB_ARM"; fi
+arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$STUB_ARM:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
     echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
@@ -1536,6 +1539,10 @@ assert_has 'U4 first failure is hooks' 'Halted at: [5/8]' "$out"
 cmp -s "$HIMMEL_USER_SETTINGS" "$TMP/u-settings-before"; same=$?
 assert_rc 'U4 settings byte-identical' 0 "$same"
 assert_not_has 'U4 no marketplace removals' 'plugin marketplace remove' "$calls"
+u_run --keep-backups
+printed=$(grep -E '^ +HIMMEL_UNINSTALL_REAL_HOME=1 bash ' <<<"$out")
+assert_rc 'U4kb the halt prints both re-run commands' 2 "$(grep -c . <<<"$printed")"
+assert_rc 'U4kb both re-run commands keep --keep-backups' 2 "$(grep -c -- ' --keep-backups' <<<"$printed")"
 
 u_fixture u4b
 U_CHECKOUT="$U_REPO"

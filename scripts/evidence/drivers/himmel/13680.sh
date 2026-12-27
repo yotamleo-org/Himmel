@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# evidence: with the 100 dollar plan in its settings, boat-pool.sh starts a machine once the five yeses are recorded, starts none without the money yes, and starts none when the plan's hours don't cover it, all against a fake boat CLI.
+# evidence: with a paid plan in its settings, boat-pool.sh starts a machine once the five yeses are recorded, starts none without the money yes, and starts none when the plan's hours don't cover it, all against a fake boat CLI.
 # verify: feature
 # mutate: scripts/vm/boat/lib/boat-ledger.sh::[ -z "$reason" ] || { echo
-# not-shown: a real boat.dev account on the 100 dollar plan; nothing was started or bought there (https://docs.boat.dev/billing.md)
+# not-shown: a real boat.dev account on a paid plan; nothing was started or bought there (https://docs.boat.dev/billing.md)
 # not-shown: the single run, the limits, the lock and cleaning up, which the two boat suites cover (https://github.com/yotamleo-org/Himmel)
 set -u
+umask 022
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -18,6 +19,7 @@ cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$case_dir/bin/boat" || fail setup-
 chmod +x "$case_dir/bin/boat" || fail setup-cli
 echo '{"account_id":"acct_1","plan":"paid100"}' >"$case_dir/state/config.json"
 echo 1797768000 >"$case_dir/clock"
+echo '{"plan_A":{"share":0.25,"active":7}}' >"$case_dir/boat-limits.json" || fail setup-limits
 
 yes_to() {
     jq -cn --arg g "$1" --arg d "$2" --argjson x "$3" \
@@ -26,13 +28,13 @@ yes_to() {
 yes_to go-live 2026-12-19T09:00:00Z '{}'
 yes_to oc4 2026-12-19T09:00:00Z '{}'
 yes_to oc5 2026-12-19T09:00:00Z '{}'
-yes_to oc6 2026-12-19T10:00:00Z '{"price_dollars": 100, "limits_set": "A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
+yes_to oc6 2026-12-19T10:00:00Z '{"price_dollars": 7, "plan_key": "plan_A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
 yes_to oc1 2026-12-19T11:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 0}'
 hours_left() {
-    jq -cn --argjson h "$1" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 330,
-        sandboxPlanKey: "box_100", sandboxPlanDollars: 100, keepGoing: {mode: "fail"}, startLimitsWithWallet: null, wallet: {balanceDollars: 0},
+    jq -cn --argjson h "$1" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 500,
+        sandboxPlanKey: "plan_A", sandboxPlanDollars: 7, keepGoing: {mode: "fail"}, startLimitsWithWallet: null, wallet: {balanceDollars: 0},
         subscriptionCurrentPeriodEnd: "2027-01-20T00:00:00Z", planIncluded: {vmHoursRemaining: $h, periodEnd: "2027-01-20T00:00:00Z"},
-        starts: {minute: {limit: 33, used: 0}, hour: {limit: 231, used: 0}, day: {limit: 924, used: 0}}}' >"$fake/limits.json" || fail setup-limits
+        starts: {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}}}' >"$fake/limits.json" || fail setup-limits
 }
 acquire() {
     env -i PATH="$PATH" HOME="$case_dir/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
