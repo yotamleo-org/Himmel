@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/audits/test-dropped-work.sh ] || fail "no daily audit of dropped work at this ref"
+export HIMMEL_TMP_ROOT="$HOME/himmel_tmp"
 
 if ! out="$(bash scripts/audits/test-dropped-work.sh 2>&1)"; then
     printf '%s\n' "$out" | grep '^FAIL dropped-work line' | head -n 3
