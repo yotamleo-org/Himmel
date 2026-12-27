@@ -91,6 +91,17 @@ out=$(arm --handover "$PLAIN"); rc=$?
 assert_rc "T6 plain doc dry-run" 0 "$rc"
 assert_contains "T6 plain doc -> user profile file" "/user.json" "$out"
 
+# shellcheck disable=SC2016  # backticks are literal doc text
+NEWW=$(make_doc handover-worker-nonce.md '# worker doc' 'Your RETASK nonce is `M-X-3`.')
+out=$(arm --handover "$NEWW"); rc=$?
+assert_rc "T8 RETASK-nonce worker doc dry-run" 0 "$rc"
+assert_contains "T8 RETASK-nonce worker doc -> worker-impl profile file" "/worker-impl.json" "$out"
+
+PROSE=$(make_doc handover-prose.md '# plain notes' 'Per-worker RETASK nonces live in the chief doc.')
+out=$(arm --handover "$PROSE"); rc=$?
+assert_rc "T9 prose-only doc dry-run" 0 "$rc"
+assert_contains "T9 prose naming RETASK nonces is not a worker doc" "/user.json" "$out"
+
 LEGF=$(find "$TMP/profiles" -name worker-impl.json -type f | head -1)
 # shellcheck disable=SC2015  # echo cannot fail; A && B || C is the intended guard
 [ -f "$LEGF" ] && grep -q '"enabledPlugins"' "$LEGF" \

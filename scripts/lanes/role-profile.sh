@@ -6,7 +6,7 @@
 #      brief field; the override that wins over any inference)
 #   2. a chief doc (its first heading says CHIEF, or the file name carries
 #      `console`)                                      -> chief
-#   3. a worker doc (carries a RETASK token)              -> worker-impl
+#   3. a worker doc (RETASK token, or "your RETASK nonce is") -> worker-impl
 #   4. anything else                                   -> user  (stderr note)
 # Usage: role-profile.sh <doc>      stdout: profile name, rc 0; rc 2 on no doc.
 # Platform: POSIX bash 3.2+.
@@ -22,6 +22,6 @@ BASE="$(basename "$DOC")"
 FIRST_HEADING="$(printf '%s\n' "$HEAD60" | grep -m1 '^# ')"
 case "$FIRST_HEADING" in *CHIEF*) echo chief; exit 0 ;; esac
 case "$BASE" in *console*|*-chief.md) echo chief; exit 0 ;; esac
-if grep -q 'RETASK token' "$DOC"; then echo worker-impl; exit 0; fi
+if grep -qE 'RETASK token|[Yy]our RETASK nonce is' "$DOC"; then echo worker-impl; exit 0; fi
 echo "role-profile: $BASE is neither a chief nor a worker doc; defaulting to profile 'user'" >&2
 echo user

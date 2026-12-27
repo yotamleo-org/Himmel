@@ -139,6 +139,17 @@ printf '# chief\n\nN1 RETASK token is X-1.\n\n## Results (newest at the bottom)\
 rc=0; bash "$SCRIPT" "$d8chief" "MERGED #12 → abc123" >/dev/null 2>&1 || rc=$?
 check "8: a chief doc takes MERGED rc 0" "$rc" 0
 
+d8new="$tmp/$KP-9-N3-fixture-2026-10-06.md"
+printf '# worker\n\nYour RETASK nonce is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8new"
+rc=0; bash "$SCRIPT" "$d8new" "SHIPPED the thing" >/dev/null 2>&1 || rc=$?
+check "8: a RETASK-nonce worker doc refuses a coined marker rc 6" "$rc" 6
+rc=0; bash "$SCRIPT" "$d8new" "LIVE working" >/dev/null 2>&1 || rc=$?
+check "8: a RETASK-nonce worker doc takes a vocabulary marker rc 0" "$rc" 0
+d8prose="$tmp/prose-notes.md"
+printf '# notes\n\nPer-worker RETASK nonces live in the chief doc.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8prose"
+rc=0; bash "$SCRIPT" "$d8prose" "MERGED #12" >/dev/null 2>&1 || rc=$?
+check "8: prose naming RETASK nonces is not a worker doc" "$rc" 0
+
 d9="$tmp/$KP-9-N2-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d9"
 before_d9="$tmp/d9.before"; cp "$d9" "$before_d9"

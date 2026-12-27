@@ -180,4 +180,40 @@ case "$shapes" in *"	$GRAMMAR'"*) pass "vault-stall CLOSED_SHAPES carries the gr
 [ -f "$DOC" ] && grep -qF -- "$GRAMMAR" "$DOC" && pass "the grammar doc states the rule verbatim" \
     || fail "$DOC does not state the rule verbatim"
 
+BUCKET="$HERE/bucket-gitleaks.sh"
+retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+if fullmatch "$retask"; then fail "the R-32hex value is in the grammar: the rows below prove nothing"; fi
+bucket_rc() {
+    printf '%s %s: `%s`\n' "$1" "$2" "$retask" > "$WORK/nonce.md"
+    bash "$BUCKET" --config "$CONFIG" "$WORK/nonce.md" >/dev/null 2>&1; echo $?
+}
+for shape in 'Your RETASK|is' 'Last|' 'accepted by|chain,'; do
+    pre="${shape%|*}"; post="${shape#*|}"
+    for word in token nonce; do
+        label="$pre $word${post:+ $post}"
+        if [ "$post" = "chain," ]; then
+            printf '%s %s %s `%s`\n' "$pre" "$word" "$post" "$retask" > "$WORK/nonce.md"
+            bash "$BUCKET" --config "$CONFIG" "$WORK/nonce.md" >/dev/null 2>&1; rc=$?
+        else
+            rc="$(bucket_rc "$pre" "$word${post:+ $post}")"
+        fi
+        if [ "$word" = token ]; then
+            [ "$rc" -eq 1 ] && pass "old wording refused: $label" || fail "old wording '$label': bucket-gitleaks rc=$rc, expected 1"
+        else
+            [ "$rc" -eq 0 ] && pass "new wording passes: $label" || fail "new wording '$label': bucket-gitleaks rc=$rc, expected 0"
+        fi
+    done
+done
+for t in worker-brief judge-brief rm-brief; do
+    sed -E "s/<chief letter>-(N<n>|<qid>|RM-<R>)-<hex>/$retask/g; s/<token>/$retask/g" \
+        "$ROOT/docs/handover/$t-template.md" > "$WORK/$t.md"
+    if ! grep -qF -- "$retask" "$WORK/$t.md"; then fail "$t-template: no nonce placeholder was filled"; continue; fi
+    bash "$BUCKET" --config "$CONFIG" "$WORK/$t.md" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 0 ] && pass "$t-template filled with an R-32hex value scans clean" || fail "$t-template filled with an R-32hex value: bucket-gitleaks rc=$rc, expected 0"
+    [ "$t" = worker-brief ] || continue
+    sed 's/RETASK nonce/RETASK token/g' "$WORK/$t.md" > "$WORK/$t-old.md"
+    bash "$BUCKET" --config "$CONFIG" "$WORK/$t-old.md" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 1 ] && pass "$t-template with the old wording is refused" || fail "$t-template with the old wording: bucket-gitleaks rc=$rc, expected 1"
+done
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
