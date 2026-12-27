@@ -40,6 +40,31 @@ const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model
 const stepsOf = (m: StatusModel) => Object.fromEntries(m.tickets.flatMap((t) => t.prs.map((p) => [p.number, [p.step, p.ci]])));
 const countOf = (m: StatusModel, id: string) => m.stages.flatMap((s) => s.steps).find((s) => s.id === id)!.count;
 
+test("14315: the repository list follows GitHub across versions, duplicate tickets and a lagging database", () => {
+  const { jira, db } = facts();
+  jira!.issues.get("PROJ-3")!.sn = jira!.issues.get("PROJ-3")!.cat = "Done";
+  jira!.issues.get("PROJ-4")!.fv = [];
+  const saved = JSON.parse(readFileSync(join(FIX, "status-gh-prs.json"), "utf8"));
+  saved[1].title = "[PROJ-1] [PROJ-2] second change";
+  saved[1].headRefName = "fix/proj-1-more";
+  saved[1].isDraft = true;
+  const github = parsePrs(JSON.stringify(saved));
+  db!.prs = [PRS[0], { ...PRS[1], number: 90 }, { ...PRS[0], repo: "other/repo" }];
+  for (const database of [db, null]) {
+    const m = build({ jira, github, db: database });
+    expect(m.counts.openPrs).toBe(8);
+    expect(m.openPullRequests!.map((p) => [p.number, p.ticket, p.scope])).toEqual([
+      [51, "PROJ-1", "here"], [52, "PROJ-1", "here"], [53, "PROJ-3", "here"], [54, "PROJ-4", "elsewhere"],
+      [55, "PROJ-5", "here"], [56, null, "unlinked"], [57, null, "unlinked"], [58, null, "unlinked"],
+    ]);
+    expect(m.openPullRequests![1]).toMatchObject({ draft: true, step: "review/conflict" });
+    expect(m.tickets.flatMap((t) => t.prs.map((p) => p.number))).not.toContain(90);
+    expect(countOf(m, "checks/failing")).toBe(1);
+  }
+  expect(build({ github: new Map() }).counts.openPrs).toBe(0);
+  expect(build({ github: null }).counts.openPrs).toBeNull();
+});
+
 test("failing checks and conflicts come from GitHub, not from the worker records", () => {
   const stale = { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }], "PROJ-2": [{ pr: 52, head: HEAD, ci: "green" }] };
   const m = build({ workers: stale });
@@ -236,6 +261,10 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const asked = gh(`echo "$@" > '${join(dir, "args")}'; echo '[]'`);
   expect(await readGithub(asked, "o/n")).toEqual({ prs: new Map() });
   expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,");
+  expect(readFileSync(join(dir, "args"), "utf8")).toContain("isDraft");
+  const full = Array.from({ length: 201 }, (_, i) => ({ number: i + 1 }));
+  const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(full.slice(0, 200))}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
+  expect("prs" in over && over.prs.size).toBe(201);
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
@@ -260,5 +289,6 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const after = await model();
   expect([after.sources.github.state, after.sources.github.reason, after.sources.github.at]).toEqual(["error", "HTTP 502: bad gateway", m.sources.github.at]);
   expect(steps(after)).toEqual(steps(m));
+  expect(after.openPullRequests).toEqual(m.openPullRequests);
   expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
 });

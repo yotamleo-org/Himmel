@@ -177,7 +177,7 @@ test("each ticket is counted once, dropped ones are in no total, and owed is in 
     t3: [node("PROJ-6 Build it"), node("PROJ-6 tracking", { role: "chief" })],
   });
   const { model: m, closed } = build(f);
-  expect(m.counts).toEqual({ total: 5, done: 1, dropped: 1, open: 4, owed: 2, openPrs: 2, ciUnknown: 1, elsewhere: { prs: 1, sessions: 1 } });
+  expect(m.counts).toEqual({ total: 5, done: 1, dropped: 1, open: 4, owed: 2, openPrs: null, ciUnknown: 1, elsewhere: { prs: 1, sessions: 1 } });
   const steps = m.stages.flatMap((s) => s.steps).reduce((n, s) => n + (s.count ?? 0), 0);
   expect(steps).toBe(m.counts.total + m.counts.dropped);
   expect(m.tickets.length + closed.tickets.length).toBe(steps);

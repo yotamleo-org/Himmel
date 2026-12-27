@@ -239,6 +239,33 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
   expect(problems).toEqual([]);
 });
 
+if (!OWN) test("Live counts and lists every GitHub pull request once, including drafts and changes without a live ticket", async ({ page }) => {
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => {
+    scratchDir = dir;
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  const prs = ["[PROJ-2]", "[PROJ-2] [PROJ-3]", "[PROJ-1]", "[PROJ-20]", "[PROJ-999]", "no ticket"].map((title, i) => ({ number: 31 + i, title, isDraft: i === 1 }));
+  writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
+  await page.goto(`${h.url}&page=status`);
+  await view(page, "live");
+  const toggle = page.getByRole("button", { name: "6 open pull requests" }), box = page.getByRole("region", { name: "Open pull requests" });
+  await expect(page.locator(".w21-pr-age")).toContainText(/GitHub .*read .* ago/);
+  await expect(page.locator(".w21-live .w21-gb").first()).toHaveText("Tickets by stage");
+  await toggle.click();
+  await expect(box.locator("h2")).toHaveText(["This version · 3", "Other versions or no version · 1", "No known ticket · 2"]);
+  await expect(box.locator("li")).toHaveCount(prs.length);
+  await expect(box.locator("li").nth(1)).toContainText("Draft");
+  await expect(box.locator("li").nth(2)).toContainText("PROJ-1");
+  await expect(box.locator('a[href*="/pull/"]')).toHaveText(prs.map((p) => `PR #${p.number}`));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `live-prs-${width}.png`) });
+  }
+  await toggle.click();
+  await expect(box).toHaveCount(0);
+});
+
 test("failing checks, conflicts and open needs are shown as they are, and a CI that nobody knows is no zero", async ({ page }) => {
   problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -266,7 +293,8 @@ test("failing checks, conflicts and open needs are shown as they are, and a CI t
   writeFileSync(join(scratchDir, "gh-stub"), "#!/bin/sh\nexit 4\n");
   await ready();
   for (const [id, n] of [["checks/failing", "–"], ["review/conflict", "–"], ["review/open", "0"], ["checks/running", "1"], ["checks/unknown", "1"]]) await expect(cell(id)).toHaveText(n);
-  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 of them");
+  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 linked pull request");
+  await expect(page.locator(".w21-sub")).toContainText("Open pull request count unavailable");
   await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are not there: gh is not logged in to GitHub.");
 });
 

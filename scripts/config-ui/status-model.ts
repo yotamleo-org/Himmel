@@ -109,16 +109,24 @@ const keysIn = (text: string, any = false) => (text.match(any ? /\b[a-z][a-z0-9]
 
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
-  if (!f.db) return [];
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
   for (const p of Object.values(f.workers ?? {}).flat()) {
     if (!(p.ci in stepOfRecord) || !p.head) continue;
     const id = `${p.pr}@${p.head}`, word = p.ci as keyof typeof stepOfRecord;
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
-  const queued = new Set(f.db.queue.map((q) => `${q.repo}#${q.pr}`.toLowerCase()));
+  const queued = new Set((f.db?.queue ?? []).map((q) => `${q.repo}#${q.pr}`.toLowerCase()));
   const unread = f.sources.github.state === "reading";
-  return f.db.prs.map((p) => {
+  const saved = f.db?.prs ?? [], { github, slug } = f;
+  const own = new Map(saved.filter((p) => same(p.repo, slug)).map((p) => [p.number, p]));
+  const rows = github && slug ? [
+    ...Array.from(github, ([number, pr]) => {
+      const old = own.get(number);
+      return { repo: old?.repo ?? slug, number, draft: pr.draft, branch: pr.branch, ticket: old?.ticket, head: "" };
+    }),
+    ...saved.filter((p) => !same(p.repo, slug)),
+  ] : saved;
+  return rows.map((p) => {
     const mine = same(p.repo, f.slug), live = mine ? f.github?.get(p.number) : undefined, inQueue = queued.has(`${p.repo}#${p.number}`.toLowerCase());
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const step: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : inQueue ? "go/queue" : word === "none" ? "review/open" : "checks/unknown";
@@ -180,7 +188,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const released = (n: string) => !!list.find((v) => v.n === n)?.rel;
 
   const dbTickets = new Map((db?.tickets ?? []).map((t) => [t.key, t]));
-  if (!f.jira) for (const p of db?.prs ?? []) if (p.ticket && !dbTickets.has(p.ticket)) dbTickets.set(p.ticket, { key: p.ticket, state: "none", malformed: false });
+  if (!f.jira) for (const p of db?.prs ?? []) {
+    if (f.github && same(p.repo, f.slug) && !f.github.has(p.number)) continue;
+    if (p.ticket && !dbTickets.has(p.ticket)) dbTickets.set(p.ticket, { key: p.ticket, state: "none", malformed: false });
+  }
   const known = (key: string) => (f.jira ? issues.has(key) : dbTickets.has(key));
   const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
@@ -256,6 +267,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const n = (s: StepId) => perStep.get(s) ?? 0, dropped = n("done/dropped");
   const reading = f.sources.github.state === "reading", unreadStages = new Set(reading ? ["review", "checks", "go"] : []);
   const shownPrs = tickets.flatMap((t) => t.prs), unread = (p: Pr) => !(same(p.repo, f.slug) && f.github?.has(p.number));
+  const openPullRequests: StatusModel["openPullRequests"] = f.github && f.slug ? prs.filter((p) => same(p.repo, f.slug)).map((p) => ({
+    ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : shown.has(p.ticket) ? "here" : "elsewhere",
+  })) : null;
   const blind: Record<StepId, boolean> = { "checks/failing": shownPrs.some((p) => p.ci === "unknown"), "review/conflict": shownPrs.some(unread) };
   const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
@@ -284,10 +298,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length, owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
-      openPrs: prs.filter((p) => p.ticket && shown.has(p.ticket)).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
+      openPrs: openPullRequests?.length ?? null, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
-    promises: f.promises?.list ?? [], tickets, outside,
+    promises: f.promises?.list ?? [], tickets, outside, openPullRequests,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
     asks: needs.ready, notReady: needs.notReady, owed,
