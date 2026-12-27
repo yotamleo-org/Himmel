@@ -71,7 +71,7 @@
     { "path": "station.heal", "protected": false, "owner": "scripts/observability/station-state-pulse.sh", "kind": "schema", "explanation": "Whether the station pulse may heal a station that is behind: on (default) or off." },
     { "path": "vm.mode", "protected": false, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "Where test VMs run: local, remote or none." },
     { "path": "vm.places", "protected": true, "owner": "scripts/lib/vm-places.sh", "kind": "schema", "explanation": "Where tests may run, in order: local-vm, ssh, google, boat or instabox. Not set keeps each program's own setting; an empty list rents nothing." },
-    { "path": "vm.pool", "protected": false, "owner": "scripts/lib/vm-mode.sh", "kind": "schema", "explanation": "Clone pool: source VM, baseline snapshot, clone name prefix and how many clones." },
+    { "path": "vm.pool", "protected": true, "owner": "scripts/lib/vm-mode.sh", "kind": "schema", "explanation": "Clone pool: source VM, baseline snapshot, clone name prefix and how many clones." },
     { "path": "vm.registry", "protected": true, "owner": "scripts/lib/vmsdk.py", "kind": "schema", "explanation": "Extra test VMs, by name, with their OS and SSH port." },
     { "path": "vm.remote", "protected": true, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "SSH target, port and key of the remote VM host." },
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },
