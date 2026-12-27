@@ -172,6 +172,25 @@ test("resolveSecretsAsync serves the same names as resolveSecrets and leaves the
   expect(ticks).toBeGreaterThan(0);
 });
 
+test("a key store that does not answer in time counts as unread", async () => {
+  dir = mkdtempSync(join(tmpdir(), "cfgui-rs-"));
+  const k = stubKeyring(dir);
+  hangable(k).hang();
+  writeFileSync(join(dir, "kbin", "busctl"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.silent" ] && exec sleep 30\necho "b false"\n');
+  const lib = await import("../../lib/resolve-secrets.mjs");
+  const root = join(dir, "root");
+  mkdirSync(root);
+  const failures = async (store: string) => {
+    const failed: number[] = [];
+    await lib.resolveSecretsAsync(root, ["FIRECRAWL_API_KEY"], { ...k.env, KSTUB_STORE: store, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" }, (s: number) => failed.push(s));
+    return failed;
+  };
+  const noSuchName = join(dir, "empty.tsv"), silent = join(dir, "silent.tsv");
+  writeFileSync(noSuchName, "");
+  writeFileSync(`${silent}.silent`, "");
+  expect(await Promise.all([failures(k.store), failures(silent), failures(noSuchName)])).toEqual([[3], [3], []]);
+});
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 8_000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("until: timed out"); await sleep(25); } };
 const GATED_NODE = (out: string) => `const fs = require("fs"), g = process.env.GATE; fs.writeFileSync(g + ".started", "");\nconst t = setInterval(() => { if (!fs.existsSync(g + ".open")) return; clearInterval(t); ${out} }, 25);\n`;
