@@ -18,7 +18,8 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/handovers" "$w/repo" "$w/bin" || exit 2
 cp -R scripts docs "$w/repo/" || exit 2
 repo="$w/repo"
-export HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=u HIMMEL_SECRETS_KEYRING=off HIMMEL_REPO="$repo"
+export HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=u HIMMEL_REPO="$repo"
+export HIMMEL_SECRETS_KEYRING=off
 
 cat > "$w/bin/gh" <<'STUB' || exit 2
 #!/usr/bin/env bash
