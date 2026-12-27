@@ -13,6 +13,7 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
+	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
 	barequery "himmel/core/internal/guards/block-bare-qmd-query"
 	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
@@ -36,6 +37,10 @@ type port struct {
 
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
+	"auto-approve-safe-bash.sh": func(in guards.Input, _ string) (guards.Decision, error) {
+		a, err := autoapprove.Check(in)
+		return guards.Decision{Stdout: a.Stdout}, err
+	},
 	"block-bank-lift-writes.sh":      plain(banklift.Check),
 	"block-bare-qmd-query.sh":        plain(barequery.Check),
 	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
@@ -145,7 +150,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 		}
 	}
 	countPorted(r.opts.Env, m.base, answeredInGo)
-	out = chain.Answered(m.base, status, "", a.decision.Message)
+	out = chain.Answered(m.base, status, a.decision.Stdout, a.decision.Message)
 	out.Elapsed = time.Since(start)
 	return out, files, true
 }

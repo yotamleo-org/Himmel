@@ -55,6 +55,7 @@ type Attempt struct {
 type Decision struct {
 	Refuse  bool
 	Message string
+	Stdout  string
 	Attempt *Attempt
 }
 
