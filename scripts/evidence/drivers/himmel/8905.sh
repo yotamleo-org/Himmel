@@ -19,7 +19,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/repo/.github/workflows" "$w/bin"
 cp -a "$src/scripts" "$w/repo/" || fail "fixture copy"
 cp "$src/.github/workflows/ci.yml" "$w/repo/.github/workflows/" || fail "fixture copy"
-g() { git -C "$w/repo" -c user.name=ev -c user.email=ev -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+g() { git -C "$w/repo" -c user.name=ev -c user.email=ev -c commit.gpgsign=false -c core.hooksPath=/dev/null -c gc.auto=0 -c maintenance.auto=false "$@"; }
 { g init -q && g add -A && g commit -qm base; } || fail "base commit"
 base="$(g rev-parse HEAD)"
 
