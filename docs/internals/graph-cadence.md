@@ -116,7 +116,7 @@ bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and regis
 
 ### After the graph: publish, the other computer, pages, age
 
-The steps run under one lock (`after.lock` in the tick's state folder; a lock whose tick is gone is removed), each with its own backoff and alert, so a failure in one does not stop the others. A step is recorded as done only after it succeeded. A step for a scheduled job runs only while that job's row is in the crontab and not commented out; a crontab that cannot be read fails the tick. Data that cannot be read is never counted as current: after 2 hours it raises the same alarm as old data.
+The steps run under one lock (`after.lock` in the tick's state folder; a lock whose tick is proved gone is removed by one tick at a time, and one that cannot be removed fails the tick), each with its own backoff and alert, so a failure in one does not stop the others. A step is recorded as done only after it succeeded. A step for a scheduled job runs only while that job's row is in the crontab and not commented out; a crontab that cannot be read fails the tick. Data that cannot be read is never counted as current: after 2 hours it raises the same alarm as old data.
 
 - **Publish** (row `HIMMEL-GraphPublish-Himmel`). After a graph refresh the tick runs `graph-cadence.sh` without `--semantic`, so the merge's graph reaches `graph-data` with no model call. Its ledger rows go into the tick's state folder, not the six-hour run's ledger.
 - **Another computer.** If `~/.himmel/graph-published` is executable, the tick runs it after a publish, with the published build commit as its only argument. Exit 0 means that computer now holds that graph; anything else is retried.

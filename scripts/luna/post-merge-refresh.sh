@@ -457,11 +457,9 @@ pmr_half_step() {
 pmr_crontab() {
     local cmd err="$PMR_STATE/crontab.err" rc
     read -ra cmd <<<"${PMR_CRONTAB:-crontab -l}"
-    PMR_CRON_ROWS=""
-    command -v "${cmd[0]}" >/dev/null 2>&1 || return 0
     PMR_CRON_ROWS=$(LC_ALL=C "${cmd[@]}" 2>"$err")
     rc=$?
-    [ "$rc" = 0 ] || { [ "$rc" = 1 ] && { [ ! -s "$err" ] || grep -qi 'no crontab' "$err"; }; }
+    [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -qi 'no crontab' "$err"; }
 }
 
 pmr_armed() {
@@ -492,7 +490,9 @@ pmr_tip() { git -C "$PMR_PRIMARY" rev-parse --verify -q refs/remotes/origin/grap
 
 pmr_built() {
     [ -n "$1" ] || return 0
-    git -C "$PMR_PRIMARY" show "$1:built_at_commit" 2>/dev/null | head -n 1 | tr -d '[:space:]'
+    local bac
+    bac=$(git -C "$PMR_PRIMARY" show "$1:built_at_commit" 2>/dev/null | head -n 1 | tr -d '[:space:]')
+    [[ ! "$bac" =~ ^[0-9a-fA-F]{7,40}$ ]] || printf '%s\n' "$bac"
 }
 
 pmr_publish() {
@@ -517,6 +517,10 @@ pmr_publish() {
                 status=$(pmr_bounded 60 bash "$PMR_GRAPH_STATUS" --repo "$PMR_PRIMARY" --out "$PMR_PRIMARY/graphify-out" 2>&1) || rc=$?
                 log "publish nothing sent: $status" ;;
         esac
+    fi
+    if [ "$rc" = 0 ] && git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 && ! pmr_fetch_data; then
+        rc=1
+        log "publish: the published branch cannot be read back from origin"
     fi
     if [ "$rc" = 0 ]; then
         tip=$(pmr_tip)
@@ -561,7 +565,13 @@ pmr_page_dirs() {
     awk -v only="${1:-}" '
         function bare(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2); return s }
         /^  [^ #].*:[ \t]*$/ { n = $0; sub(/:[ \t]*$/, "", n); n = bare(n) }
-        /^    path:/ && (n ~ /^jira-/ || (only != "jira" && n == "luna")) { p = $0; sub(/^    path:/, "", p); print bare(p) }' "$cfg"
+        /^    path:/ {
+            p = $0; sub(/^    path:/, "", p); p = bare(p)
+            if (p == "") next
+            any = 1
+            if (n ~ /^jira-/ || (only != "jira" && n == "luna")) { found = 1; print p }
+        }
+        END { if (!any || (only == "jira" && !found)) exit 1 }' "$cfg"
 }
 
 pmr_pages_newer() {
@@ -587,7 +597,10 @@ pmr_pages() {
     pmr_armed HIMMEL-Qmd-Reindex || return 0
     pmr_stamp_sync
     if [ -e "$marker" ]; then pmr_pages_newer "$marker"; seen=$?; fi
-    [ "$seen" != 1 ] || return 0
+    if [ "$seen" = 1 ]; then
+        [ -z "$(st_get pages.fails)" ] || pmr_step_end pages 0 ""
+        return 0
+    fi
     pmr_step_begin pages || return 0
     if [ "$seen" = 2 ]; then pmr_step_end pages 1 "the collection list or a page folder cannot be read"; return 0; fi
     if reindex_lock_is_live; then log "pages skip=reindex-lock"; return 0; fi
@@ -616,20 +629,22 @@ pmr_pages() {
 
 pmr_git() { pmr_bounded 120 env GIT_TERMINAL_PROMPT=0 git -C "$PMR_PRIMARY" "$@" >/dev/null 2>&1; }
 
+pmr_fetch_data() { pmr_git fetch --quiet --no-write-fetch-head origin +refs/heads/graph-data:refs/remotes/origin/graph-data; }
+
 pmr_fetch() {
     local now last rc
     now=$(pmr_now)
     last=$(st_get watch.fetch)
     [ $((now - ${last:-0})) -ge "$FETCH_SECS" ] || return 0
-    git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 || return 0
+    git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 || [ -n "$last" ] || return 0
     pmr_step_begin fetch || return 0
     pmr_git fetch --quiet --no-write-fetch-head origin +refs/heads/main:refs/remotes/origin/main
     rc=$?
     if [ "$rc" = 0 ]; then
         pmr_git ls-remote --exit-code origin refs/heads/graph-data
         case $? in
-            0) pmr_git fetch --quiet --no-write-fetch-head origin +refs/heads/graph-data:refs/remotes/origin/graph-data || rc=1 ;;
-            2) ;;
+            0) pmr_fetch_data || rc=1 ;;
+            2) pmr_git update-ref -d refs/remotes/origin/graph-data || rc=1 ;;
             *) rc=1 ;;
         esac
     fi
@@ -722,15 +737,47 @@ pmr_watch() {
     fi
 }
 
+pmr_stuck() {
+    [ $(($(pmr_now) - $(pmr_mtime "$1"))) -lt "$LOCK_ALERT_SECS" ] \
+        || alert_fail after "lock held over 30 minutes" "$1 was left behind and nothing proves its tick is gone" "remove the directory $1"
+}
+
+pmr_takeover() {
+    local dir="$1" gate="$1.takeover" pid
+    if ! mkdir "$gate" 2>/dev/null; then
+        if [ -d "$gate" ]; then
+            log "after-graph skip=takeover-held"
+            pmr_stuck "$gate"
+        else
+            TICK_FAILED=1
+            log "ERR cannot create $gate"
+            alert_fail after "dead lock cannot be removed" "$gate cannot be created" "remove the directory $dir"
+        fi
+        return 0
+    fi
+    pid=$(cat "$dir/pid" 2>/dev/null || true)
+    if [ -z "$pid" ]; then
+        log "after-graph skip=unstamped-lock"
+        pmr_stuck "$dir"
+    elif kill -0 "$pid" 2>/dev/null || [ "$(cat "$dir/pid" 2>/dev/null)" != "$pid" ]; then
+        log "after-graph skip=live-lock"
+    elif rm -f "$dir/pid" "$dir/owner" "$dir/acquired" && rmdir "$dir" 2>/dev/null; then
+        log "after-graph: removed the lock of a tick that is gone; the next tick goes on"
+    else
+        TICK_FAILED=1
+        log "ERR the lock of a gone tick cannot be removed: $dir"
+        alert_fail after "dead lock cannot be removed" "the lock $dir of a gone tick cannot be removed" "remove the directory $dir"
+    fi
+    rmdir "$gate" 2>/dev/null || true
+}
+
 pmr_after() {
     local dir="$PMR_STATE/after.lock" rc since
     lock_acquire "$dir" "$(pmr_now)"
     rc=$?
     case "$rc" in
         "$LOCK_DEAD")
-            rm -f "$dir/pid" "$dir/owner" "$dir/acquired"
-            rmdir "$dir" 2>/dev/null || true
-            log "after-graph: removed the lock of a tick that is gone; the next tick goes on"
+            pmr_takeover "$dir"
             return 0 ;;
         "$LOCK_LIVE")
             log "after-graph skip=live-lock"

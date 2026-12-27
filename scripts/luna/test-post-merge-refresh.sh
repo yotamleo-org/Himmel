@@ -134,7 +134,12 @@ p="$c/primary"
 blob=$(git -C "$p" rev-parse HEAD | git -C "$p" hash-object -w --stdin)
 tree=$(printf '100644 blob %s\tbuilt_at_commit\n' "$blob" | git -C "$p" mktree)
 tip=$(git -c user.name=t -c user.email=t@t -C "$p" commit-tree "$tree" -m "data $RANDOM")
-git -C "$p" update-ref refs/remotes/origin/graph-data "$tip"
+if git -C "$p" remote get-url origin >/dev/null 2>&1; then
+    git -C "$c/origin.git" update-ref -d refs/heads/graph-data
+    git -c core.hooksPath=/dev/null -C "$p" push -q origin "$tip:refs/heads/graph-data"
+else
+    git -C "$p" update-ref refs/remotes/origin/graph-data "$tip"
+fi
 echo "publish-graph-channel: published graph-data $tip (built at $(git -C "$p" rev-parse HEAD))"
 STUB
     cat > "$C/bin/status" <<'STUB'
@@ -1203,6 +1208,7 @@ row_failed_step_is_not_done() {
     mk_peer; printf '%s %s %s\n' "$W0" "$(mk_tip '')" "$W0" > "$C/state/publish.done"
     NOW=$((BASE+1500)); tick graph
     assert_eq "failed_step_is_not_done: the hook is not run without a build commit" 0 "$(ncalls peer)"
+    assert_contains "failed_step_is_not_done: the peer step did run and failed" "peer fail rc=1" "$TICK_OUT"
     assert_eq "failed_step_is_not_done: and nothing counts as delivered" absent "$([ -e "$C/state/peer.done" ] && echo present || echo absent)"
 }
 
@@ -1263,7 +1269,116 @@ row_age_is_of_the_published_graph() {
     assert_eq "age_is_of_the_published_graph: an older published build is stale although the local graph is current" 1 "$(nalerts 'fail post-merge-stale-published ')"
 }
 
-for row in merge_publishes_graph publish_failure_holds_nothing_else publish_nothing_sent_is_judged \
+row_crontab_not_read_fails_the_tick() {
+    mkcase cronread; seed_both
+    NOW=$((BASE+1000)); tick graph PMR_CRONTAB="$C/bin/no-such-crontab -l"
+    assert_eq "crontab_not_read: a missing crontab program fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\nexit 1\n' > "$C/bin/crontab-mute"; chmod +x "$C/bin/crontab-mute"
+    NOW=$((BASE+1300)); tick graph PMR_CRONTAB="$C/bin/crontab-mute"
+    assert_eq "crontab_not_read: exit 1 without a word fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\necho "no crontab for x" >&2\nexit 1\n' > "$C/bin/crontab-none"; chmod +x "$C/bin/crontab-none"
+    NOW=$((BASE+1600)); tick graph PMR_CRONTAB="$C/bin/crontab-none"
+    assert_eq "crontab_not_read: an empty table is read" 0 "$TICK_RC"
+}
+
+with_origin() {
+    g init -q --bare "$C/origin.git"
+    git -C "$C/primary" remote add origin "$C/origin.git"
+    g -C "$C/primary" push -q origin main
+}
+
+row_deleted_published_branch_is_published_again() {
+    mkcase delpub; seed_both; with_origin; arm HIMMEL-GraphPublish-Himmel
+    local tip; tip=$(mk_tip "$W0")
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$tip"
+    printf '%s %s %s\n' "$W0" "$tip" "$W0" > "$C/state/publish.done"
+    NOW=$((BASE+2000)); tick graph
+    NOW=$((BASE+2300)); tick graph
+    assert_eq "deleted_published_branch: the graph is published again" 1 "$(ncalls cadence)"
+}
+
+row_publish_reads_the_new_tip() {
+    mkcase newtip; seed_both; with_origin; arm HIMMEL-GraphPublish-Himmel
+    git -C "$C/primary" config remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
+    local old; old=$(mk_tip "$W0")
+    g -C "$C/primary" push -q origin "$old:refs/heads/graph-data"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$old"
+    printf '%s\n' "$((BASE+1000))" > "$C/state/watch.fetch"
+    cm $((BASE+100)) src/a.sh
+    NOW=$((BASE+1000)); tick graph
+    local sent; sent=$(git -C "$C/origin.git" rev-parse refs/heads/graph-data)
+    assert_contains "publish_reads_the_new_tip: the record names what was just sent" " $sent " "$(cat "$C/state/publish.done" 2>/dev/null)"
+}
+
+row_moving_build_name_is_not_current() {
+    mkcase movingbac; seed_both; arm HIMMEL-GraphPublish-Himmel; printf 'fail' > "$C/cadence.mode"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$(mk_tip HEAD)"
+    NOW=$((BASE+1000)); tick graph
+    NOW=$((BASE+8300)); tick graph
+    assert_eq "moving_build_name: a build named HEAD is unreadable, not current" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
+row_lost_origin_is_a_failed_fetch() {
+    mkcase noorigin; seed_both
+    printf '%s\n' "$BASE" > "$C/state/watch.fetch"
+    local t
+    for t in 2000 2400 3100; do NOW=$((BASE+t)); tick graph; done
+    assert_eq "lost_origin: three failed fetches alert" 1 "$(nalerts 'fail post-merge-fetch')"
+}
+
+row_cut_off_collection_list_is_unreadable() {
+    mkcase cutlist; seed_both; arm HIMMEL-Qmd-Reindex; arm HIMMEL-JiraMirror
+    printf 'collections:\n  him' > "$C/cfg/index.yml"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "cut_off_list: no alarm is cleared" 0 "$(( $(nalerts 'clear post-merge-stale-search') + $(nalerts 'clear post-merge-stale-jira') ))"
+    NOW=$((BASE+8300)); tick graph
+    assert_eq "cut_off_list: the search alarm" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    assert_eq "cut_off_list: the Jira alarm" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+}
+
+row_readable_list_clears_the_pages_alarm() {
+    mkcase pagesback; seed_both; arm HIMMEL-Qmd-Reindex
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
+    mv "$C/cfg/index.yml" "$C/cfg/index.saved"
+    local t
+    for t in 1000 1300 1900; do NOW=$((BASE+t)); tick both PMR_REINDEX="$C/bin/reindex"; done
+    assert_eq "pages_back: an unreadable list alerts" 1 "$(nalerts 'fail post-merge-pages')"
+    mv "$C/cfg/index.saved" "$C/cfg/index.yml"
+    NOW=$((BASE+3200)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "pages_back: read again with nothing owed clears it" 1 "$(nalerts 'clear post-merge-pages')"
+}
+
+dead_after_lock() {
+    mkdir -p "$C/state/after.lock"
+    printf '%s\n' "$(deadpid)" > "$C/state/after.lock/pid"; printf '%s\n' "$BASE" > "$C/state/after.lock/acquired"
+}
+
+row_one_cleaner_takes_a_dead_lock() {
+    mkcase takeover; seed_both; dead_after_lock
+    mkdir "$C/state/after.lock.takeover"; mt "$C/state/after.lock.takeover" $((BASE+990))
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_cleaner: another cleaner's dead lock is left to it" present "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+    NOW=$((BASE+3000)); tick graph
+    assert_eq "one_cleaner: a takeover left behind alerts" 1 "$(nalerts 'fail post-merge-after')"
+    mkcase unstamped; seed_both; mkdir -p "$C/state/after.lock"; mt "$C/state/after.lock" $((BASE+990))
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_cleaner: a lock that names no pid yet is left" present "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+}
+
+row_dead_lock_that_stays_is_a_failure() {
+    mkcase stuck; seed_both; dead_after_lock
+    : > "$C/state/after.lock/extra"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "dead_lock_stays: the tick fails" 1 "$TICK_RC"
+    assert_eq "dead_lock_stays: it alerts" 1 "$(nalerts 'fail post-merge-after')"
+    assert_not_contains "dead_lock_stays: nothing is reported removed" "removed the lock" "$TICK_OUT"
+}
+
+for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published_again publish_reads_the_new_tip \
+    moving_build_name_is_not_current lost_origin_is_a_failed_fetch cut_off_collection_list_is_unreadable \
+    readable_list_clears_the_pages_alarm one_cleaner_takes_a_dead_lock dead_lock_that_stays_is_a_failure \
+    merge_publishes_graphpublish_failure_holds_nothing_else publish_nothing_sent_is_judged \
     peer_gets_the_published_graph changed_pages_reach_the_index stale_graph_alarms stale_pages_alarm \
     failed_step_is_not_done failed_read_is_not_empty one_lock_after_the_graph age_is_of_the_published_graph \
     quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
