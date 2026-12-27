@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # mutate: scripts/config-ui/board.ts::else if (r?.op !== "correct") damaged++;
-# tools: bun jq
+# tools: bun
 # evidence: the Status page's ledger reader, run under Bun (https://bun.com), and the ask drift check both count a line without a text id or ref as damaged
 # not-shown: the owe.sh part, which stays on the ticket, and the look of the page in a real browser (https://bun.sh)
 set -u
