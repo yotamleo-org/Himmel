@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: when a test leaves a .git entry of its own below the top folder of the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; a test that failed on this computer gets no certificate from a pass on a test machine at that version, and verify refuses one made before the failure; a line that cannot be read in the machine's record makes the passes before it not count; a busy Boat does not hide another refusal; a run typed for Boat asks for the setting first; a judge's note for a ruled skip takes only a green run or says that the run is owed; a timed job that comes after an empty look is gone before the first test starts; all over stand-ins for the machines and their users.
+# evidence: the offbox judge counts a Node suite built under luna-mcp/dist and a coloured Vitest total, rejects the same file name from another package and a coloured failure, and keeps the checks below for checkout changes, local failures, machine selection, ruled skips and timed jobs.
 # verify: fix
-# mutate: scripts/cr/pr-check-prepublish.sh::for (s in here) if (here[s]!="0")
+# mutate: scripts/cr/pr-check-offbox.sh::sub("/tests/", "/dist/tests/", built)
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
 # not-shown: the signed record that holds a judge's note, which test-write-verdict.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
@@ -13,6 +13,20 @@ case_dir="$(mktemp -d "${HOME:?}/ev-14004.XXXXXX")" || fail setup-scratch # prim
 trap 'rm -rf "$case_dir"' EXIT
 
 cat >"$case_dir/case" <<'CASE'
+case_js_verdicts() {
+    local T=marketplace/plugins/luna-mcp/tests
+    jobs_are audit.test.ts
+    answer_here 'body() { echo "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js"; }'
+    check "js-verdicts: built suite passes" says audit.test.ts pass 0
+    answer_here 'body() { echo "OFFBOX-NODE ended /there/marketplace/plugins/other/dist/tests/audit.test.js"; }'
+    check "js-verdicts: other package refused" says audit.test.ts red 125 "stopped early"
+    T=scripts/t
+    jobs_are good-vitest.test.ts
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[32m39 passed\033[39m (39)\n"; }'
+    check "js-verdicts: coloured pass counts" says good-vitest.test.ts pass 0
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[31m1 failed\033[39m | 38 passed (39)\n"; }'
+    check "js-verdicts: coloured failure refused" says good-vitest.test.ts red 125 "exit 0, but a summary line counts a failure"
+}
 case_left_behind() {
     real_places
     no_boat
@@ -34,7 +48,7 @@ case_typed_run() {
 CASE
 awk -v here="$PWD/scripts/cr" -v extra="$case_dir/case" '
     /^HERE=/ {print "HERE=\"" here "\""; next}
-    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"left-behind typed-run ")}
+    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"js-verdicts left-behind typed-run ")}
     {print}' scripts/cr/test-pr-check-offbox.sh >"$case_dir/suite.sh" || fail setup-suite
 
 names=() pids=() codes=()
@@ -56,6 +70,7 @@ run() {
 }
 shown() { grep -qxF "$1" <<<"$suite" || fail "row-not-shown"; }
 
+start js-verdicts "$case_dir/suite.sh" js-verdicts
 start left-behind "$case_dir/suite.sh" left-behind
 start typed-run "$case_dir/suite.sh" typed-run
 start left-repository scripts/cr/test-pr-check-offbox.sh left-repository
@@ -66,6 +81,11 @@ for pid in "${pids[@]}"; do
     codes+=("$?")
 done
 
+run js-verdicts '^(PASS|FAIL|SKIP) '
+shown "PASS js-verdicts: built suite passes"
+shown "PASS js-verdicts: other package refused"
+shown "PASS js-verdicts: coloured pass counts"
+shown "PASS js-verdicts: coloured failure refused"
 run left-behind '^(PASS|FAIL|SKIP) '
 shown "PASS left-behind: control: a repository that the test removes changes nothing"
 shown "PASS left-behind: a repository that the test leaves makes it red"
