@@ -133,7 +133,7 @@ cat > "$SUITE/bin/instabox" <<'SH'
 printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
-    usage) printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")" ;;
+    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; else printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
     create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
@@ -173,6 +173,7 @@ reset() {
     printf '%s' "$HEAD40" > "$SUITE/head"
     printf '999\n' > "$HOME/never-boat"
     printf 'fail' > "$SUITE/extra"
+    rm -f "$SUITE/usage"
     : > "$SUITE/insta"
     unset PLACE
 }
@@ -239,6 +240,12 @@ grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I th
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
 reset; PLACE=instabox; printf 'on' > "$SUITE/extra"; refused_before "14032 I a start that would cost is refused" no-sandbox-available
+money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"starts":{"extraStarts":"%s"%s}}}\n' "$1" "$2" "$3" > "$SUITE/usage"; }
+reset; PLACE=instabox; money 4 pay ',"nextStartUSD":1'; run
+[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a paid start the credit covers is used" || bad "14032 I paid start (rc=$RC; got: $(head3))"
+reset; PLACE=instabox; money 3 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
+reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
+reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 mkdir -p "$FIX/scripts/lib"
 printf 'echo instabox\n' > "$FIX/scripts/lib/vm-places.sh"
 reset; run
