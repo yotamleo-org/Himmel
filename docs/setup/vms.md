@@ -156,9 +156,10 @@ InstaBox when that is listed and takes it, and is refused otherwise.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left (included allowance plus credits, less the cost so far, with a small
-reserve kept back) and no overage is due; a figure it cannot read refuses. It
-also checks for disabled extra starts, a free next start and room in each
-included start window. It does not read the spending cap. It counts the whole
+reserve kept back) and no overage is due; a figure it cannot read refuses. With
+extra starts off it wants a free next start and room in each included start
+window; with them on, a next start whose price fits that money and room under
+each window's maximum. It does not read the spending cap. It counts the whole
 workspace. It never changes these settings.
 
 The branch or commit must name a ticket. The pool checks

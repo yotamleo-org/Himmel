@@ -18,9 +18,13 @@ instabox_room() {
             length == 1 and (.[0] | .org.id == $c.org
                 and (.machines | count) and (.limits.maxMachines | count)
                 and .machines < .limits.maxMachines and .machines < $c.atOnce
-                and (.cost.starts | .enforced == true and .extraStarts == "fail" and .nextStartUSD == 0
+                and (.cost as $m | .cost.starts | .extraStarts as $e | .enforced == true
+                    and ($e == "fail" and .nextStartUSD == 0
+                        or $e == "pay" and (.nextStartUSD | type == "number" and . >= 0)
+                            and $m.allowanceUSD + $m.creditsUSD - $m.costUSD - .nextStartUSD > 2)
                     and ([.windows[].window] | sort) == ["day","hour","minute"]
-                    and all(.windows[]; (.used | count) and (.included | count) and .used < .included
+                    and all(.windows[]; (.used | count) and (if $e == "pay" then .max else .included end) as $top
+                        | ($top | count) and .used < $top
                         and (.window != "day" or .used < $c.startsPerDay))))' <<<"$usage" >/dev/null ||
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
 }

@@ -1896,7 +1896,7 @@ POLICY
     rm "$F/exit"
     cp "$F/usage" "$F/free"
     for why in '.cost.starts.windows[1].used = 8' '.cost.starts.windows = []' '.cost.starts.nextStartUSD = 1' \
-        '.cost.starts.extraStarts = "pay"' 'del(.cost.starts.extraStarts)' '.machines = 3' '.cost.starts.windows[0].used = 7'; do
+        '.cost.starts.extraStarts = "other"' 'del(.cost.starts.extraStarts)' '.machines = 3' '.cost.starts.windows[0].used = 7'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no room: $why" rc_is 125
@@ -1914,6 +1914,13 @@ POLICY
     cp "$F/second" "$CASE/second.kept"
     run -- true
     check "money above the reserve: runs" said "provider=instabox"
+    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1] |= (.used = 8 | .max = 20)'
+    jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
+    run -- true
+    check "a paid start the money covers: runs" said "provider=instabox"
+    jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
+    run -- true
+    check "a paid start the money does not cover: refused" rc_is 125
     cp "$CASE/second.kept" "$F/second"
     cp "$F/free" "$F/usage"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
