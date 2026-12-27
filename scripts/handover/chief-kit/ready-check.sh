@@ -3545,6 +3545,25 @@ f && /^[[:space:]]*#/ { f = 0 }
 tolower($0) ~ /^[[:space:]>*#-]*remaining:/ { f = 1; h = ($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/) }
 f && !h && /^[[:space:]]*$/ { f = 0 }
 f'
+# shellcheck disable=SC2016  # awk program text
+C17B_OWN_AWK='
+end != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t != end) { held[++n] = $0; next } end = ""; while (n) { print ""; n-- } print; next }
+{ print }
+END { for (i = 1; i <= n; i++) print held[i] }
+/^[[:space:]]*#/ { next }
+!/(^|[;&|({])[[:space:]]*(cat|tee)[[:space:]]/ || /(^|[^|])[|]([^|]|$)/ { next }
+!/(^|[^0-9>&])>>?[[:space:]]*[^&>[:space:]]/ && !/(^|[;&|({])[[:space:]]*tee[[:space:]]/ { next }
+match($0, /(^|[^<])<<-?[[:space:]]*[\\"\047]?[A-Za-z_][A-Za-z0-9_]*/) {
+    end = substr($0, RSTART, RLENGTH); dash = end ~ /<<-/
+    sub(/^.*<<-?[[:space:]]*[\\"\047]?/, "", end)
+}'
+c17b_flag_diff() {
+    local base_src head_src rc=0
+    case "$2" in *.sh) ;; *) git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$1" "$2" 2>/dev/null; return ;; esac  # swallow-ok: the rc is returned, item 17b FAILs on it
+    base_src=$(git show "$pr_mb:$1" 2>/dev/null) && head_src=$(git show "$SHA:$2" 2>/dev/null) || return 2  # swallow-ok: the rc is returned, item 17b FAILs on it
+    diff -U0 <(printf '%s\n' "$base_src" | awk "$C17B_OWN_AWK") <(printf '%s\n' "$head_src" | awk "$C17B_OWN_AWK") || rc=$?
+    [ "$rc" -le 1 ]
+}
 C17B_ACCUM_RE='(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)'
 C17B_PROSE_RE='\.(md|txt|rst|adoc|tsv|csv)$|^(docs|handovers)/|^scripts/eval/prose-ablation/|^scripts/observability/ledgers\.json$|(^|/)(fixtures|testdata|node_modules)/'
 check_modified_wiring() {
@@ -3591,7 +3610,7 @@ EOF
     [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
     while IFS=$'\t' read -r p old; do
         [ -n "$p" ] || continue
-        if ! diff_out=$(git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$old" "$p" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+        if ! diff_out=$(c17b_flag_diff "$old" "$p"); then
             bad="$bad
        $p: cannot read its diff against the merge-base"
             continue

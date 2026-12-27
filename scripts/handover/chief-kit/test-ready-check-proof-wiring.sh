@@ -158,6 +158,18 @@ pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scr
 STUB_BODY="$COV" pw_run full
 contains "17b a double-quoted case arm flag is seen" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
 
+PW_STAND_IN='#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncat > gh <<EOF\ncase x in\n  *"--state open"*) ;;\nesac\nEOF\n'
+pw_w scripts/cr/panel-first-pass.sh "$PW_STAND_IN"; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag in a stand-in the script writes into a file is not its own" "$out" "[PASS] 17b. modified-script wiring"
+pw_w scripts/cr/panel-first-pass.sh "${PW_STAND_IN}case x in\n  --shadow-log) shift ;;\nesac\n"; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a real flag beside a written stand-in still FAILs" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+notcontains "17b the stand-in's flag is not named beside the real one" "$out" "adds --state"
+pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncat > gh <<EOF\ncase x in\n  --shadow-log) shift ;;\nesac\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a here-document that never closes hides nothing" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+
 pw_plain; pw_pr
 STUB_BODY="$COV" pw_run full
 notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
