@@ -113,17 +113,22 @@ out="$(printf '%s' "$PRE" | env BASHOPTS=nocasematch RUN_HOOK_CHAIN_RUN_LOG="$T/
   bash "$T/.codex/run-hook.sh" --sandbox upper.sh+deny.sh)"
 is "$out" "$want" "an inherited nocasematch keeps the first lowercase refusal"
 
+mkdir "$T/bin" || exit 1
+for helper in date grep; do
+  printf '#!/bin/sh\nexit 1\n' > "$T/bin/$helper"
+  chmod +x "$T/bin/$helper" || exit 1
+done
+printf 'unset EPOCHREALTIME\n' > "$T/clock.sh"
+out="$(printf '%s' "$PRE" | BASH_ENV="$T/clock.sh" PATH="$T/bin:$PATH" RUN_HOOK_CHAIN_RUN_LOG="$T/fallback.jsonl" \
+  bash "$T/.codex/run-hook.sh" --sandbox deny.sh 2>/dev/null)"
+is "$out" "$want" "the fallback clock preserves a refusal when date and grep fail"
+
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
   printf 'unset EPOCHREALTIME\nEPOCHREALTIME=1700000000٫123456\n' > "$T/clock.sh"
   out="$(printf '%s' "$PRE" | BASH_ENV="$T/clock.sh" RUN_HOOK_CHAIN_RUN_LOG="$T/clock.jsonl" \
     bash "$T/.codex/run-hook.sh" --sandbox deny.sh)"
   is "$out" "$want" "a non-ASCII clock separator preserves the refusal"
   is "$(jq -r '.ts' "$T/clock.jsonl")" "2023-11-14T22:13:20.123Z" "the clock retains milliseconds"
-  mkdir "$T/bin" || exit 1
-  for helper in date grep; do
-    printf '#!/bin/sh\nexit 1\n' > "$T/bin/$helper"
-    chmod +x "$T/bin/$helper" || exit 1
-  done
   cat > "$T/scripts/hooks/json.sh" <<'CHECK'
 printf 'notice\n{"permissionDecision" : "deny"}\n'
 CHECK

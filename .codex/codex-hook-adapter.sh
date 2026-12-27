@@ -58,7 +58,7 @@ now_ms() {
     return
   fi
   t="$(date +%s%3N 2>/dev/null)"
-  case "$t" in ''|*[!0-9]*) t="$(( $(date +%s) * 1000 ))" ;; esac
+  case "$t" in ''|*[!0-9]*) t="$(printf '%s' "$(( $(date +%s) * 1000 ))")" ;; esac
   clock_ms="$t"
 }
 
