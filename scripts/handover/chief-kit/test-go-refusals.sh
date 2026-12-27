@@ -92,7 +92,8 @@ refused "C12 yes, the text says yes and leaves work" "says completes-ticket: yes
 . "$HERE/../../lib/fixture-tempdir.sh"
 NP="$GO_TMP/np"
 if fixture_nonprimary_tree "$HERE/../../.." "$NP"; then
-  for s in ready-check.sh cr-disposition.sh; do printf '#!/usr/bin/env bash\nexit 0\n' > "$NP/scripts/handover/chief-kit/$s"; done
+  printf '#!/usr/bin/env bash\necho "REFACTOR-PROOF: no"\n' > "$NP/scripts/handover/chief-kit/ready-check.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$NP/scripts/handover/chief-kit/cr-disposition.sh"
   rm -f "$NP/scripts/lib/ticket-status.sh"
   fresh; SCRIPT="$NP/scripts/handover/chief-kit/go.sh" run --contract yes
   refused "C13 the key reader cannot be loaded" "ticket-status.sh cannot be loaded"
