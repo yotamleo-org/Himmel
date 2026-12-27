@@ -52,13 +52,14 @@ cat > "$LINE_PASS_SEND" <<'SINK'
 cat >> "$HOME/notices"
 echo "$*" >> "$HOME/notices"
 SINK
-kit=scripts/handover/chief-kit
+kit="$PWD/scripts/handover/chief-kit"
 for i in 1 2; do
     bash "$kit/line-pass.sh" --answers || fail "answer pass $i failed"
 done
 [ "$(grep -c "^ANSWER $id from thread first-thread" "$HOME/notices")" = 1 ] || fail "expected one answer notice"
 grep -Fq "ans-$id asker-thread -" "$HOME/notices" || fail "wrong target"
-T3_THREAD_ID=asker-thread bash "$kit/row.sh" mine | grep -q '"state":"delivered"' || fail "answer not delivered"
+mine="$(T3_THREAD_ID="asker-thread" bash "$kit/row.sh" mine)" || fail "cannot read the asker's rows"
+case "$mine" in *'"state":"delivered"'*) ;; *) fail "answer not delivered" ;; esac
 echo "one notice for the asker, row delivered"
 
 cat > "$w/rows.jsonl" <<'RUN'
