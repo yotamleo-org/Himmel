@@ -42,7 +42,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 
   In doubt the judge leaves it out: the change then runs its whole list first, as before.
   The option needs `--route-id`; a new head needs a new GO.
-  Use `pr-check-prepublish.sh check --tests boat` to run the jobs due here on Boat alone.
+  Run the jobs due here on Boat alone with
+  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
   This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
   and stops without running tests here if Boat cannot take the change.
 - **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`

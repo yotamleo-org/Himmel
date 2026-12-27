@@ -2515,7 +2515,7 @@ PLACE
     wb_row "LP the real client is set up beside stand-ins for the two pools"
     lp_boat() {
         wb_run check --title-file "$title" --body-file "$body" "$@"
-        lp_no_google && rs_still && ! grep -Eq '^(doccmd$|--fast-local [^ ]+$)' "$LOG"
+        lp_no_google && awk '/^(ran |sent |record |replay |doccmd|--fast-local [^ ]+$)/ {exit 1}' "$LOG"
     }
     lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
         UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"outstanding, not a pass"* ]] &&
@@ -2530,8 +2530,13 @@ PLACE
         lp_boat --trial boat && [ "$rc" = 2 ] && [[ "$out" == *PREPUBLISH_LEFT_OUT* ]] && [ ! -s "$HOME/stub/boat.calls" ] && [ ! -e "$wcert" ]
     wb_row "Boat needs consent for both the trial and the check"
     lp_change boat-options && lp_boat --tests boat --trial google && [ "$rc" = 2 ] && lp_boat --tests github --tests boat && [ "$rc" = 2 ] &&
+        lp_boat --trial boat --google-hostkey unused && [ "$rc" = 2 ] &&
         lp_boat --trial boat --trial google && [ "$rc" = 2 ] && [ ! -s "$HOME/stub/boat.calls" ]
     wb_row "Boat refuses conflicting options"
+    lp_change boat-read && printf '%s\n' 'echo boat' 'exit 1' > "$pg/scripts/cr/pr-check-offbox.sh" &&
+        lp_boat --tests boat && [ "$rc" = 2 ] && [[ "$out" == *"cannot read Boat consent"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat refuses a failed consent lookup even if it printed boat"
+    git -C "$pg" restore scripts/cr/pr-check-offbox.sh || exit 1
     lp_change boat-busy && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
         lp_boat --tests boat && [ "$rc" = 75 ] && [[ "$out" == *"no free machine"* ]] && [ ! -e "$wcert" ]
     wb_row "Boat busy defers without starting tests here"
@@ -2547,7 +2552,7 @@ PLACE
     export GH_LEAVES=$far
     lp_change lp1 && grep -q "^skip"$'\t'"$far"$'\t'"skipped off-Linux only" "$pg/scripts/ci/suite-reasons.tsv" && lp_ok && pg_verified
     wb_row "LP1 the setting on, no protected file: only the suite GitHub leaves out goes to Boat, and verify accepts the certificate"
-    wb_check && wb_certified && lp_sent "$far" && pg_verified
+    wb_run check --title-file "$title" --body-file "$body" --tests github --tests github && wb_certified && lp_sent "$far" && pg_verified
     wb_row "LP5 a second check at the same version sends nothing"
     lp_change lp1b "$listed" && sy_yes lp1b "$head" topic - && lp_ok && pg_verified
     wb_row "LP1 the same with a protected file and a judge's yes"

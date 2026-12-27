@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE [--base BRANCH] [--tests github|boat | --trial google|boat-google|boat]
-# For this call, --tests boat sends shell, Node, fast and documented jobs to Boat alone. It never falls back to local tests.
+# For this call, --tests boat sends shell, JS, fast and documented jobs due here to Boat alone. GitHub keeps its jobs.
 # It and --trial boat require PREPUBLISH_LEFT_OUT=boat in both configs. A trial never certifies a change.
 
 set -uo pipefail
@@ -913,14 +913,14 @@ check_github() {
 }
 check() {
     local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
-    local docs_status=0 evidence_status=skip suite_count=0 tests=""
+    local docs_status=0 evidence_status=skip suite_count=0 tests="" consent
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;; --base) pr_base=$2 ;;
             --tests)
-                [ -z "$tests" ] || die "supply --tests only once"
+                [ -z "$tests" ] || [ "$tests" = "$2" ] || die "conflicting --tests options"
                 case "$2" in github|boat) tests=$2 ;; *) die "--tests takes github or boat" ;; esac ;;
             --trial)
                 [ "$trial" = 0 ] || die "supply --trial only once"
@@ -937,7 +937,8 @@ check() {
     case "$tests" in github) tests_github=1 ;; boat) order=boat ;; esac
     if [ "$order" = boat ]; then
         [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey does not go with Boat"
-        [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" = boat ] || die "Boat needs PREPUBLISH_LEFT_OUT=boat in both the active config and the account config"
+        consent=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || die "cannot read Boat consent"
+        [ "$consent" = boat ] || die "Boat needs PREPUBLISH_LEFT_OUT=boat in both the active config and the account config"
     fi
     if [ "$trial" = 1 ]; then
         echo "TRIAL $order: this check counts for nothing"
