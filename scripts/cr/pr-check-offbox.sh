@@ -262,9 +262,19 @@ judge_js() {
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
+        function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
+        BEGIN {
+            # Match the Node build command in impacted-suites.sh.
+            if (index(own, "/marketplace/plugins/luna-mcp/tests/") == 1 && own ~ /[.]test[.]ts$/) {
+                built = own
+                sub("/tests/", "/dist/tests/", built)
+                sub(/[.]ts$/, ".js", built)
+            }
+        }
+        { gsub(/\033\[[0-9;]*m/, "") }
         /^(ℹ|#) fail [1-9]/ || /^ *[1-9][0-9]* fail$/ || (/^ *Tests +/ && /[1-9][0-9]* failed/) { failed = 1 }
         /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
-        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
+        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && (ends(own) || ends(built)) { ended++ }
         sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
         sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
             sum = 0

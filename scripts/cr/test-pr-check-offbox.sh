@@ -1072,6 +1072,20 @@ case_stopped_early_signs() {
     answer_here 'body() { printf "      Tests  1 passed | 1 skipped | 2 todo | 1 expected fail (5)\n"; }'
     check "stopped-early-signs: every kind of case adds up" says good-vitest.test.ts pass 0 "skipped cases"
 }
+case_js_logs() {
+    local T=marketplace/plugins/luna-mcp/tests
+    jobs_are audit.test.ts
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the built file of this suite" says audit.test.ts pass 0
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/other/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the same name in another package" says audit.test.ts red 125 "stopped early"
+    T=scripts/t
+    jobs_are good-vitest.test.ts
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[1m\033[32m39 passed\033[39m\033[22m\033[90m (39)\033[39m\n"; }'
+    check "js-logs: a coloured total" says good-vitest.test.ts pass 0
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[31m1 failed\033[39m | \033[32m38 passed\033[39m (39)\n"; }'
+    check "js-logs: a coloured failure" says good-vitest.test.ts red 125 "exit 0, but a summary line counts a failure"
+}
 case_commands_end() {
     local label line
     jobs_are ok commands
@@ -2331,7 +2345,7 @@ case_real_boat_program() {
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
+place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines

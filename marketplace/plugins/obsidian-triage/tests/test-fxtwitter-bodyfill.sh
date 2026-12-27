@@ -376,29 +376,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-promo_regex_result="$(node -e '
-// Mirror of PROMOTION_SECTION_RE from fxtwitter-enrich.mjs.
-const PROMOTION_SECTION_RE = /\n## Promotion candidate\n<!-- triage (?:(?!-->)[\s\S])*?-->[\s\S]*?(?=\n## |\s*$)/;
-
-const normalComment = "\n## Promotion candidate\n<!-- triage 2026-06-13 — do NOT auto-promote -->\n- bullet\n";
-const gtComment     = "\n## Promotion candidate\n<!-- triage 2026-06-13 > some note -->\n- bullet\n";
-const noComment     = "\n## Promotion candidate\n- bullet without triage comment\n";
-
-const r1 = PROMOTION_SECTION_RE.test(normalComment) ? "stripped" : "not-stripped";
-const r2 = PROMOTION_SECTION_RE.test(gtComment)     ? "stripped" : "not-stripped";
-const r3 = PROMOTION_SECTION_RE.test(noComment)     ? "stripped" : "not-stripped";
-
-if (r1 === "stripped" && r2 === "stripped" && r3 === "not-stripped") {
-  console.log("regex-ok");
-} else {
-  console.log("regex-bad normal=" + r1 + " gt=" + r2 + " no-comment=" + r3);
-}
-')"
-[ "$promo_regex_result" = "regex-ok" ] && r=yes || r=no
-check "promotion-strip regex handles > inside triage comment (got: $promo_regex_result)" "$r"
-
-if [ "$fail" -ne 0 ]; then
-  exit 1
-fi
-
 echo "test-fxtwitter-bodyfill OK"

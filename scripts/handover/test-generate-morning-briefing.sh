@@ -1248,7 +1248,7 @@ FRD="$TMP_ROOT/frfix"; mkdir -p "$FRD/out"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FRD/notify"; chmod +x "$FRD/notify"
 fr_row() {
     jq -nc --arg w "$2" --arg c "$1" '{v:1, ts:"2026-11-03T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure",
-        session:"4713c1a5-0000-4000-8000-000000000001", leg:$w, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
+        session:("4713c1a5-0000-4000-8000-00000000" + ($w | ltrimstr("N"))), leg:$w, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
         class:$c, failure:($c | split("/")[0]), count:1, identical_retry:0, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$FRD/ledger.jsonl"
 }
 i=1
