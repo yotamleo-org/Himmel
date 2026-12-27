@@ -6,6 +6,7 @@
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+[ -f scripts/state/lines.mjs ] || fail "this revision has no order command"
 . scripts/lib/prim.sh || exit 2
 w="$(tmpdir)" || exit 2
 trap 'rm -rf "$w"' EXIT
