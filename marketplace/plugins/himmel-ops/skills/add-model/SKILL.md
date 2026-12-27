@@ -124,7 +124,7 @@ A station also holds copies of the model name that no commit changes. On a model
 ## 5. Prompting guidance, instruction files and skills
 
 - Gemini: `scripts/t3/agy-skills/skills/gemini-prompting/` (`SKILL.md`, `references/`).
-  GPT: `scripts/codex/profile-skills/skills/gpt-prompting/SKILL.md`. Claude and GPT: the
+  GPT: `scripts/codex/profile-skills/skills/gpt-prompting/` (`SKILL.md`, `references/`). Claude and GPT: the
   model's section in `docs/internals/lane-calibration.md`.
 - `scripts/models/wording-sites.json`: re-check every site of the affected family against
   the new guide, and add a row per new behaviour claim.

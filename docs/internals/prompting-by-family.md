@@ -7,6 +7,36 @@ maps a model id to `claude`, `gpt`, `gemini`, `grok` or `open`, and each family
 gets its own prompt scaffold. `composer*` is Cursor's own model, not Grok, so it
 stays on the `open` scaffold.
 
+## Writing a brief
+
+Before you write a brief for a thread, helper or critic, read the guide of the
+model that will read it.
+
+| Family | Guide | Per model |
+|---|---|---|
+| GPT and Codex | [`gpt-prompting`](../../scripts/codex/profile-skills/skills/gpt-prompting/SKILL.md) | [GPT models](../../scripts/codex/profile-skills/skills/gpt-prompting/references/gpt-models.md) |
+| Gemini | [`gemini-prompting`](../../scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md) | [Gemini 4 and Helium](../../scripts/t3/agy-skills/skills/gemini-prompting/references/gemini-4.md) |
+| Claude | [Claude models](#claude-models) below | same section |
+| Grok | notes in [`lane-calibration.md`](lane-calibration.md) | same page |
+| Open (`gpt-oss`, `composer*`, others) | the Open row of the contract below | none |
+
+Antigravity profiles and the Codex `design` and `creative` profiles carry their
+family's skill. A plain `codex` thread reads the file, as `AGENTS.md` asks.
+
+### Claude models
+
+Anthropic's pages, read on 2026-12-27. For every model
+([best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)):
+be explicit about what you want and say why; "change this" and "suggest changes" are
+different requests. Never ask for the reasoning in the reply: the request can be refused.
+
+| Model | Put in the brief | Source |
+|---|---|---|
+| Opus 5.6 | The whole problem and a way to check its own work. Do not tell it to drop grammar for brevity. For visual work, ask it to make the visuals look better. It reads another agent's warning as a rule more readily: say what is a thing to check and what is a rule. | [Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6) |
+| Sonnet 5.6 | Finish the whole task, the smallest change that does it, and ask only before a risky step. Name what the report holds: every change, what failed, what was assumed and what was not read or tested. | [Sonnet 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6) |
+| Haiku 5.5 | Keep working until done and checked, then stop: no extras. Run a real check of a code change, not a syntax check, or say which one did not run. | [Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) |
+| Fable 5.2 | Whose code it is and how far the change may go: an owner consolidates and changes more. At `low` or `medium`, say not to stop while work is owed. Name the exact actions that need approval, not a broad class. | [Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2) |
+
 ## The contract
 
 | Family | Matches | Scaffold rule |
@@ -20,6 +50,10 @@ stays on the `open` scaffold.
 Rules that hold for every family: cite `file:line` from a diff hunk, or from a `[context]` line the change
 breaks; the validator drops a finding whose cite is neither; a charter file replaces
 the intro of every family.
+
+The contract table is the advice for brief writers. The critic differs in three places: GPT gets one user
+prompt, not a developer message, Claude's `IMPORTANT:` line stands before the diff, and Gemini is also
+asked for minor findings, as Suggestions.
 
 ## Option matrix by `(providerInstanceId, model.id)`
 
