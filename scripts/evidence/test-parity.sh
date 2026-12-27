@@ -109,6 +109,35 @@ if [ -s "$T/l3/mutant/side.json" ] && grep -q 'record mutant fails target.sh::li
 rc="$( cd "$R" && bash "$SUT" --run-local --ticket demo --local-dir "$T/l2" --remote-dir "$T/r2" > /dev/null 2>&1; echo $? )"
 if [ "$rc" -eq 2 ]; then ok "--run-local without --base/--head/--mutate is a usage error"; else bad "run-local usage: rc=$rc"; fi
 
+R4="$T/repo4"
+mkdir -p "$R4/scripts/evidence/drivers/test" || exit 1
+printf 'line one\n\nline three\n' > "$R4/target.sh"
+printf '# verify: refactor\n' > "$R4/scripts/evidence/drivers/test/2.sh"
+cat > "$R4/scripts/evidence/record.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" != --print-header ] || exec bash "$REAL_RECORD" "$@"
+side="" expect="" out="" mutate=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --side) side="$2"; shift 2 ;;
+        --expect) expect="$2"; shift 2 ;;
+        --out) out="$2"; shift 2 ;;
+        --mutate) mutate="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+if [ -n "$mutate" ] && [ "${mutate##*:}" = 2 ]; then echo "EVIDENCE-REFUSED mutate-invalid" >&2; exit 2; fi
+if [ "$side" = before ] && [ "$expect" = fails ]; then echo "EVIDENCE-REFUSED claim-mismatch side=before exit=0" >&2; exit 1; fi
+mkdir -p "$out"
+printf '{"exit":0,"claim":"%s","text_hashes":{},"driver_blob":"b","toolchain":"t","sandbox":"bwrap","opened_sha256":"o","tools":[]}\n' "$side" > "$out/side.json"
+STUB
+git -C "$R4" init -q && git -C "$R4" add -A && git -C "$R4" -c user.email=t@t -c user.name=t commit -qm init || exit 1
+export REAL_RECORD="$ROOT/scripts/evidence/record.sh"
+mkdir -p "$T/l4" && echo keep > "$T/l4/driver.sh"
+( cd "$R4" && bash "$SUT" --run-local --ticket TEST-2 --base HEAD --head HEAD --mutate target.sh:3 --local-dir "$T/l4" --remote-dir "$T/l4" > "$T/out4" 2>&1 ); rc=$?
+if [ "$rc" -eq 0 ] && grep -q claim-mismatch "$T/l4/negative/before-holds.txt"; then ok "P2 --run-local on a refactor driver agrees: Before holds and the negative control refuses fails"; else bad "P2 (rc=$rc): $(cat "$T/out4")"; fi
+if [ "$(cat "$T/l4/driver.sh" 2>/dev/null)" = keep ]; then ok "P3 --run-local leaves a driver.sh already in --local-dir alone"; else bad "P3 --run-local overwrote or removed the driver.sh in --local-dir"; fi
+
 if [ "$fails" -eq 0 ]; then echo "PASS: $0"; exit 0; fi
 echo "FAILED: $fails case(s)" >&2
 exit 1

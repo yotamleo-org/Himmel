@@ -15,7 +15,7 @@ marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-done	errexit
 marketplace/plugins/lean-skills/skills/executing-plans/scripts/task-start	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/review-package	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-repo	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
-marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-workspace	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
+marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-workspace	errexit	1	vendored from obra/superpowers with one recorded deviation (VENDORED.md); run, never sourced
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-brief	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
@@ -110,7 +110,6 @@ scripts/ci/test-tmp-sweep.sh	gnu-flag	1
 scripts/ci/tmp-sweep.sh	mktemp	1
 scripts/clean-garden.sh	errexit	1
 scripts/clean.sh	errexit	1
-scripts/cleanup/test-reap-mcp-orphans.sh	mktemp	1
 scripts/codex/bump-codex-sessionend-timeout.sh	errexit	1
 scripts/codex/bump-codex-sessionend-timeout.sh	gnu-flag	1
 scripts/codex/companion-liveness.sh	errexit	1
@@ -387,6 +386,7 @@ scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-worker-write-fence.sh	errexit	1
 scripts/hooks/block-pr-check-args.sh	errexit	1
+scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
 scripts/hooks/block-rogue-claude-schedule.sh	errexit	1
 scripts/hooks/block-terminal-write-fence.sh	errexit	1
 scripts/hooks/capture-baseline.sh	mktemp	3
@@ -412,7 +412,6 @@ scripts/hooks/check-security-reviewed.sh	errexit	1
 scripts/hooks/check-telegram-fork-drift.sh	errexit	1
 scripts/hooks/check-template-himmel-plugins.sh	errexit	1
 scripts/hooks/check-template-version.sh	errexit	1
-scripts/hooks/check-unchecked-mktemp.sh	mktemp	1
 scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
@@ -457,7 +456,7 @@ scripts/hooks/test-block-tail-pipe-on-gates.sh	bash32	4
 scripts/hooks/test-block-tail-pipe-on-gates.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	gnu-flag	16
+scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1

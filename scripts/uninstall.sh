@@ -599,6 +599,7 @@ rerun_command() {
   cmd="HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --yes"
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
+  [ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"

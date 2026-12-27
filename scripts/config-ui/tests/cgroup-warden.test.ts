@@ -347,6 +347,43 @@ describe("cgroup warden", () => {
     expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
   });
 
+  for (const [name, answer] of [["slow", async () => FLEET], ["failed", async () => null]] as const) {
+    test(`a kill shortly before the start is recorded once, also after a ${name} Fleet answer and a journal that failed first`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z"), journalUp = false;
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      const o: Options = {
+        ...b.o, state: {},
+        fleet: async () => { wall += 4_000; return answer(); },
+        journal: (since) => (journalUp ? [kill].filter((e) => e.ts >= since) : null),
+      };
+      try {
+        Date.now = () => wall;
+        await tick(o);
+        journalUp = true;
+        for (let i = 0; i < 3; i++) { wall += 5_000; await tick(o); }
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+
+    test(`a kill shortly before the start is recorded in the first pass, also after a ${name} Fleet answer`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z");
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      try {
+        Date.now = () => wall;
+        await tick({ ...b.o, state: {}, fleet: async () => { wall += 4_000; return answer(); }, journal: (since) => [kill].filter((e) => e.ts >= since) });
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+  }
+
   test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
     const b = box();
     await tick(b.o);
