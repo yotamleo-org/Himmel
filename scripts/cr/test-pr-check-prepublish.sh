@@ -131,6 +131,7 @@ cat > scripts/ci/run-shell-tests.sh <<'RUN'
 if [ "$1" = --print-jobs ]; then echo 2; exit; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+echo "final=${SUITE_FINAL_CHECK:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
 echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
 broke=0
@@ -440,6 +441,8 @@ ox_case_offbox_pass_takes_no_slot() {
     OX_LIST="ok ok2"
     ox_hold
     ox_check 0
+    grep -E '^TIMES [0-9]+s shell-suites$' "$C/out" || ox_fail "missing shell suite time"
+    grep -E '^TIMES [0-9]+s total$' "$C/out" || ox_fail "missing total time"
     ox_station
     ox_receipts ok=0 ok2=0
     [ "$(grep '^\[OFFBOX\]' "$C/out")" = "$(printf '[OFFBOX] scripts/t/test-%s.sh\n' ok ok2)" ] || ox_fail "the [OFFBOX] lines"
@@ -1399,9 +1402,14 @@ echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
+grep -Eq '^TIMES +[0-9]+s total$' <<< "$out" || fail "failed check lost its timing table: $out"
 has 'SKIP coderabbit github-app'
 has 'SKIP evidence evidence: not required'
 check 0
+for phase in setup fetch impact-list shell-suites review certificate total; do
+    grep -Eq "^TIMES +[0-9]+s $phase$" <<< "$out" || fail "missing time for $phase: $out"
+done
+grep -qx 'final=1' "$LOG" || fail "the shell batch was not marked as the final check"
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=600$' "$LOG" || fail "the runner does not queue 600s for the suite lock by default"
@@ -1475,10 +1483,26 @@ cp "$tmp/review.keep" "$review_stub"
 [ ! -e "$cert" ] || fail "recheck: an interrupted second check of the same head left the old certificate"
 run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
 has missing-certificate
+printf '%s\n' ': > "$LOG.in-review"' 'for ((i = 0; i < 300; i++)); do [ ! -e "$LOG.in-review" ] && exit 0; sleep 0.1; done' 'exit 1' > "$review_stub"
+mkfifo "$tmp/pipe"
+perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/pipe" 2>&1 &
+piped=$!
+exec 9< "$tmp/pipe"
+for ((i = 0; i < 600; i++)); do [ ! -e "$LOG.in-review" ] || break; sleep 0.1; done
+[ -e "$LOG.in-review" ] || fail "closed pipe: the check never reached the review"
+[ -d .git/himmel-prepublish/topic.lock ] || fail "closed pipe: the check holds no branch lock"
+exec 9<&-
+rm -f "$LOG.in-review"
+rc=0
+wait "$piped" || rc=$?
+cp "$tmp/review.keep" "$review_stub"
+[ "$rc" = 141 ] || fail "closed pipe: rc=$rc, the check did not die on the pipe"
+[ ! -e .git/himmel-prepublish/topic.lock ] || fail "closed pipe: a closed output pipe left the branch lock"
 echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"
 LOCKED=5 check 75
+grep -Eq '^TIMES +[0-9]+s shell-suites$' <<< "$out" || fail "deferred suite wait was not timed"
 has 'DEFER suites: suite slots busy after 600s'
 has 'not a pass'
 [ ! -e "$cert" ] || fail "a deferred suite run left a certificate"
