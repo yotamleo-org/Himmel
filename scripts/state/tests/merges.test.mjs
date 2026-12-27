@@ -132,6 +132,34 @@ test('ambiguous intents and unknown outcomes never block a slice', (t) => {
   assert.equal(f.q('SELECT * FROM merges').length, 0);
 });
 
+test('a later retry never changes the first contract or invents a second repo across feed boundaries', (t) => {
+  for (const split of [false, true]) {
+    const f = fixture(t);
+    f.append({ ...row, repo: 'Acme/Other', stage: undefined, result: 'noop' });
+    if (split) f.ok('ingest', '--json');
+    f.append({ ...row, repo: 'acme/other', slice: 'retry', contract: 'yes' });
+    if (split) f.ok('ingest', '--json');
+    f.append({ ...row, result: 'noop', stage: undefined, contract: 'yes' });
+    f.ok('ingest', '--json');
+    const first = [{ repo: 'acme/other', contract: 'no', slice: null }];
+    assert.deepEqual(f.q('SELECT repo, contract, slice FROM merges'), first);
+    assert.equal(f.q('SELECT * FROM slices').length, 0);
+    f.ok('import', 'merges', f.log);
+    assert.deepEqual(f.q('SELECT repo, contract, slice FROM merges'), first);
+    f.replay();
+  }
+});
+
+test('a malformed repository never selects the primary checkout or stalls a later merge', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, repo: false }, { ...row, repo: 'Acme/' + 'a'.repeat(1024), pr: '2' },
+    { ...row, repo: 'Acme/Other', pr: '3' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT repo, number FROM merges'), [{ repo: 'acme/other', number: 3 }]);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-invalid-repo'").length, 2);
+  assert.notEqual(f.cli('import', 'merges', f.log).status, 0);
+});
+
 test('#4313 keeps pre-Jira text through a later result, both feeds, both backfills and rebuild', (t) => {
   const f = fixture(t);
   f.append({ ...row, repo: 'Acme/Widgets', stage: 'pre-merge' }, row, { ...row, result: 'noop', stage: undefined, contract: 'yes' });

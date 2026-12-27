@@ -344,33 +344,34 @@ function screenedMerges(root, events, diffs) {
 
 function mergeEvents(rows, slg, diffs) {
   const history = slg === null;
-  const intents = new Map(), selected = new Map();
+  const repositories = new Map(), selected = new Map();
   let primary;
-  for (const { merge: m, offset, line } of rows) {
+  for (const { merge: m, offset, line, prior } of rows) {
     if (!m || typeof m.key !== 'string' || !KEY_RE.test(m.key) || m.key.length > 1024 ||
         !(num(m.pr) > 0) || typeof m.head !== 'string' || !/^[0-9a-f]{7,64}$/i.test(m.head)) continue;
     const ticket = m.key.toUpperCase(), number = num(m.pr), head = m.head.toLowerCase();
     const id = [ticket, number, head].join(':');
     const intent = m.stage === 'pre-merge';
+    const pending = intent || m.stage === 'pre-jira';
+    if (pending ? m.result !== 'pending' : !['moved', 'miss', 'deferred', 'noop', 'skip'].includes(m.result)) continue;
+    if (!intent && !['yes', 'no'].includes(m.contract)) continue;
     const explicit = parseRepo(m.repo);
-    if (m.repo && !explicit) continue;
-    if (intent) {
-      if (m.result !== 'pending') continue;
-      if (explicit) intents.set(id, intents.has(id) && intents.get(id) !== explicit ? false : explicit);
-      if (!history) continue;
-    } else if (!(m.stage === 'pre-jira' && m.result === 'pending') && !['moved', 'miss', 'deferred', 'noop', 'skip'].includes(m.result)) continue;
-    if (!['yes', 'no'].includes(m.contract)) continue;
-    const known = explicit ?? intents.get(id);
-    if (known === false) {
-      if (history) throw new StateDbError('bad-body', 'ambiguous repository for ' + ticket + ' PR #' + number);
-      diffs.push({ subject: 'se:' + slg + ':' + offset, detail: 'merge-ambiguous' });
+    if (m.repo !== undefined && (!explicit || explicit.length > 1024)) {
+      if (history) throw new StateDbError('bad-body', 'invalid repository for ' + ticket + ' PR #' + number);
+      if (!prior) diffs.push({ subject: 'se:' + slg + ':' + offset, detail: 'merge-invalid-repo' });
       continue;
     }
+    if (explicit) repositories.set(id, repositories.has(id) && repositories.get(id) !== explicit ? false : explicit);
+    if (prior || (intent && (!history || !['yes', 'no'].includes(m.contract)))) continue;
+    const known = explicit ?? repositories.get(id);
     const repo = known ?? (primary ??= repoId(dbHooks.checkout()));
-    if (!parseRepo(repo) || repo.length > 1024) throw new StateDbError('bad-body', 'cannot resolve the repository of ' + ticket + ' PR #' + number);
+    if (!parseRepo(repo) || repo.length > 1024) {
+      if (history) throw new StateDbError('bad-body', 'cannot resolve the repository of ' + ticket + ' PR #' + number);
+      diffs.push({ subject: 'se:' + slg + ':' + offset, detail: known === false ? 'merge-ambiguous' : 'merge-invalid-repo' });
+      continue;
+    }
     const key = repo + ':' + id;
-    const rank = intent ? 0 : m.stage === 'pre-jira' ? 2 : 1;
-    if (selected.has(key) && selected.get(key).rank >= rank) continue;
+    if (selected.has(key) && (intent || !selected.get(key).intent)) continue;
     const body = { ticket, number, repo, sha: head, contract: m.contract };
     if (!known) body.repo_inferred = true;
     if (typeof m.slice === 'string' && SLICE_RE.test(m.slice)) body.slice = m.slice;
@@ -384,7 +385,7 @@ function mergeEvents(rows, slg, diffs) {
     const source_key = history ? 'bf:' + sha(line) : 'se:' + slg + ':' + offset;
     const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'status-log', source_key, body };
     if (typeof m.ts === 'string' && ISO_RE.test(m.ts) && Number.isFinite(Date.parse(m.ts))) event.ts = m.ts;
-    selected.set(key, { rank, event });
+    selected.set(key, { intent, event });
   }
   const events = Array.from(selected.values(), (v) => v.event);
   return events.length ? screenedMerges(resolveRoot(), events, diffs) : [];
@@ -942,11 +943,12 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
       }
       seam('after-read');
       const schema = Number(dbRows("SELECT value FROM meta WHERE key='schema_version'")[0].value);
-      if (schema >= 3 && cur?.offset && rows.some(({ merge: m }) => m && !m.repo && m.stage !== 'pre-merge' && m.contract)) {
+      if (schema >= 3 && cur?.offset && rows.some(({ merge: m }) => m && m.repo === undefined && m.stage !== 'pre-merge' && m.contract)) {
         const prefix = readFd(fd, cur.offset);
         if (sha(prefix) !== cur.prefix_sha) return disc('prefix-changed');
-        const intents = splitLines(prefix, 0, slg).filter((r) => r.merge?.stage === 'pre-merge');
-        rows = intents.concat(rows);
+        const earlier = splitLines(prefix, 0, slg).filter((r) => r.merge?.repo).map((r) => ({ ...r, prior: true }));
+        rows = earlier.concat(rows);
+        if (share()) partial = true;
       }
       const { events, diffs } = statusEvents(rows, slg, false, schema);
       const next = { dev_ino: `${st.dev}:${st.ino}`, offset: base, prefix_sha: hash.copy().digest('hex') };
