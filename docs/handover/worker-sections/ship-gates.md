@@ -1,7 +1,23 @@
 # Worker shipping gates
 
 1. Commit with the ticket key and the required first-commit attestations.
-2. Run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
+2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
+   of your worktree (git ignores it). No review round and no judge brief starts without it:
+
+   ```
+   ## test runs
+   - <test file> <green|red> <log sum>           (or: none, because <reason>)
+   ## real use
+   machine: a rented or separate test machine
+   command: <what a person or the system starts>
+   log: <path of a log that contains the head>   (or run: <run id>, with head: <12+ hex>)
+   effect: <one sentence>
+   (or: real use: none, because <reason>)
+   ```
+
+   A run that shows only test suites is not a real use: start the feature itself. `none, because` is for a change
+   that has nothing to start (text, a test only).
+   Then run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.
 3. Push after review clears. Clear the review marker after the first push, then open the PR with

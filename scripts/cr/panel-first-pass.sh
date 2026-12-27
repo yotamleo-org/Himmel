@@ -518,7 +518,7 @@ else
         exit 8
     fi
     if [ "$round_rc" -eq 8 ]; then
-        echo "panel-first-pass ABORT - the three-round /pr-check cap refused another round on $BRANCH (see the reason above). Nothing was reviewed." >&2
+        echo "panel-first-pass ABORT - review-round.sh refused the round on $BRANCH: the three-round cap or the real-use check (see the reason above). Nothing was reviewed." >&2
         exit 8
     fi
     if [ "$round_rc" -ne 0 ]; then

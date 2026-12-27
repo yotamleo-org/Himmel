@@ -3159,6 +3159,13 @@ EOF_R8
         printf '%s carried %s\n' "$round" "$start_r"
         exit 0
     fi
+    rr_phase real-use
+    ru_head="${start_head:-$(git rev-parse HEAD)}"
+    if git cat-file -e "$ru_head:scripts/cr/real-use.py" 2>/dev/null \
+        && ! python3 -I "$SCRIPT_DIR/real-use.py" --head "$ru_head" --branch "$branch"; then
+        start_unlock
+        exit 8
+    fi
     size0_write=0
     size0_seed=0
     start_size=""
