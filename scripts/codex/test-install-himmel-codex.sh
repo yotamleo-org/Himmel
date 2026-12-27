@@ -315,7 +315,7 @@ assert_count     "$CFG" "$HELPER_LINE" "1" "M8 gives it the headers helper"
 S="$TMP/M9"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$TMP/M9home" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
-if grepq "$out" '^WARN .*cannot sign in.*ensure-qmd-daemon.sh'; then pass "M9 WARNs that Codex cannot sign in and names the step"; else fail "M9 no such WARN: $out"; fi
+if grepq "$out" '^WARN .*cannot sign in.*Start a Claude Code session with the qmd plugin once.*run this installer again'; then pass "M9 WARNs that Codex cannot sign in and names the step"; else fail "M9 no such WARN: $out"; fi
 
 S="$TMP/M8b"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"

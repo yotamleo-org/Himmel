@@ -333,7 +333,7 @@ else
 fi
 
 if [ "$qmd_other" = 0 ] && ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
-  echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start the server once: bash $(printf '%q' "$REPO_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")"
+  echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start a Claude Code session with the qmd plugin once, so that the qmd server writes that file, then run this installer again."
 fi
 
 OBS_MARKET="claude-obsidian-marketplace"
