@@ -282,12 +282,12 @@ for missing in bash mktemp sleep cat rm; do
     eq "T9 without $missing the watchdog is not chosen" "${got%%|*}" ""
 done
 d10="$(stub_dir t10 env bash mktemp sleep cat rm)"; fake_gnu "$d10" timeout
-cat > "$W/shadowed.sh" <<'EOF'
+cat > "$W/shadowed.sh" <<EOF
 return() { :; }
-. "$1"
-printf '%s' "$_TIMEOUT_BIN"
+. "$LIBF"
+printf '%s' "\$_TIMEOUT_BIN"
 EOF
-got="$(PATH="$d10" "$BASH_BIN" "$W/shadowed.sh" "$LIBF" 2>/dev/null)"
+got="$(PATH="$d10" "$BASH_BIN" "$W/shadowed.sh" 2>/dev/null)"
 eq "T10 a shadowed return cannot swap the GNU binary for the watchdog" "$got" "$d10/timeout"
 
 echo "[test-timeout-bin] $pass passed, $fail failed"
