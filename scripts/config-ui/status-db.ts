@@ -38,7 +38,7 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
     if (place !== "front" && place !== "behind") continue;
     const waits = /^waits\b/i.test(body.runs ?? "");
     visible.push({ id, type: "work", state: waits ? "waiting" : "running", owner, changed,
-      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next: body.sentence, waits: waits ? body.runs.replace(/^waits( for)?\s*/i, "") : "" } });
+      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next: body.sentence, waits: waits ? body.runs.replace(/^waits( for\b)?\s*/i, "") : "" } });
   }
   return { rows: visible, orderUnread: !order.length };
 }

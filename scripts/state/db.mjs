@@ -649,7 +649,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
 }
 
 const PLACES = ['front', 'behind', 'parked', 'dropped'];
-const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'why', 'reverses'];
+const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'runs', 'why', 'reverses'];
 const SHOWN = ['what', 'rank', 'tickets', 'jira', 'main', 'sentence', 'sentence_at', 'branch', 'runs', 'since'];
 
 export function writeLine(db, { actor, role, id, back, data: input = {} }, { check } = {}) {

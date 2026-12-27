@@ -49,6 +49,7 @@ export function parseOrder(text, owner) {
     const title = /^#+\s+(.+)/.exec(doc[i])?.[1];
     if (!title) continue;
     const place = places[headings.findIndex((h) => title === h || title.startsWith(h + ',') || title.startsWith(h + ':') || title.startsWith(h + ' ('))];
+    if (!place && /^(In front|Behind)\b/.test(title)) fail('unknown order heading: ' + title);
     if (!place) continue;
     let start = i + 1;
     while (start < doc.length && !/^[#|]/.test(doc[start])) start++;

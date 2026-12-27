@@ -115,18 +115,22 @@ Keep this sentence.
   assert.equal(rows.length, 52);
   assert.equal(rows[30].rank, 31);
   assert.equal(rows[31].rank, 1);
-  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready');
+  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready', '--runs', 'waits for ink');
   assert.equal(move.status, 0, move.stderr);
+  const update = s.order('state', rows[0].id, 'Print it', '--by', 'second', '--owner', 'printer', '--runs', 'now');
+  assert.equal(update.status, 0, update.stderr);
   const moved = JSON.parse(s.order('show').stdout);
   assert.equal(moved[31].rank, 32);
-  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready' });
+  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready', runs: 'waits for ink' });
+  assert.deepEqual([moved[1].id, moved[1].rank, moved[1].owner, moved[1].runs], [rows[0].id, 2, 'printer', 'now']);
   assert.equal(fs.readFileSync(s.file, 'utf8'), text);
   const back = s.change('rollback');
   assert.equal(back.status, 0, back.stderr);
   assert.deepEqual(JSON.parse(back.stdout), moved);
   const out = fs.readFileSync(s.file, 'utf8');
   assert.ok(out.includes('Print these cards first.') && out.includes('Keep this sentence.'));
-  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 |'));
+  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 | team 32 | waits for ink |'));
+  assert.ok(out.includes('| 2 | Card 1 | PROJ-1 | Open | No | Print it | printer | now |'));
   assert.match(out, /## In front: afternoon\n\n[^#]*#.*\n.*\n\| 20 \| Card 19 /);
   assert.ok(out.includes('| 33 | Card 33 |'));
   fs.writeFileSync(s.file, out.replace('| 33 | Card 33 |', '| 34 | Card 33 |'));
@@ -326,7 +330,8 @@ test('the frozen file is never read by the feed and never used as outage recover
 });
 
 test('the switch refuses a partial table, a changed projection or an existing line', () => {
-  for (const text of [TABLES.replace('| Same | PROJ-2', '| Same'), TABLES.replace('third', 'x'.repeat(1025))]) {
+  for (const text of [TABLES.replace('| Same | PROJ-2', '| Same'), TABLES.replace('third', 'x'.repeat(1025)),
+    TABLES + '\n## In front now\n| What |\n|---|\n| Keep me |\n']) {
     const s = pilot(text);
     assert.notEqual(s.change('cutover').status, 0);
     assert.deepEqual(s.rows('line'), []);
