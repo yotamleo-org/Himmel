@@ -650,6 +650,7 @@ run_12 --only statechart
 assert_contains "statechart --only on a matching install: current" "statechart  *current" "$out_12"
 assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
 
+if [ "$(uname -s)" = Linux ]; then
 echo "Test 13: cgroup_watch — a running watcher whose code changed after it started is restarted once, any other is left alone"
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui"
@@ -816,6 +817,9 @@ run_13 --only cgroup_watch
 assert_eq "cgroup_watch, healing a failed watcher: keeps the failure" "1" "$rc_13"
 assert_contains "cgroup_watch, failed service named" "himmel-cgroup-warden.service (not active: failed)" "$out_13"
 assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
+else
+    echo "Test 13: cgroup_watch — skipped (Linux only)"
+fi
 
 echo
 echo "RESULTS: $pass passed, $fail failed"
