@@ -437,6 +437,7 @@ ox_case_offbox_pass_takes_no_slot() {
     OX_LIST="ok ok2"
     ox_hold
     ox_check 0
+    grep -E '^TIMES [0-9]+s (shell-suites|total)$' "$C/out" || ox_fail "missing phase times"
     ox_station
     ox_receipts ok=0 ok2=0
     [ "$(grep '^\[OFFBOX\]' "$C/out")" = "$(printf '[OFFBOX] scripts/t/test-%s.sh\n' ok ok2)" ] || ox_fail "the [OFFBOX] lines"
