@@ -242,9 +242,9 @@ _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
     if [ -n "${2:-}" ]; then
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
     else
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
@@ -301,6 +301,14 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
+gate_repo=$repo
+if [ -n "$repo" ] && { [ "$own_fork" = "1" ] || (_own_fork_listed "$(_nwo_key "$repo")"); }; then
+    named_url=$(printf '%s' "$go_meta" | jq -r '.url // empty') || named_url=""
+    case "$named_url" in
+        https://*/*/*/pull/*) gate_repo=${named_url%/pull/*} ;;
+        *) [ -z "$go_num" ] || _deny "cannot read the address of PR #$sel on the own fork $repo, so its reviews cannot be checked — refusing (GATE INTEGRITY). Retry, or use scripts/handover/merge-fork-pr.sh. (For help run: gh help pr merge)" ;;
+    esac
+fi
 if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
@@ -334,7 +342,7 @@ _strict_degrade() {
 
 reason=""
 rc=0
-reason=$(cr_merge_gate "$sel" "$repo" 2>"$gate_err") || rc=$?
+reason=$(cr_merge_gate "$sel" "$gate_repo" 2>"$gate_err") || rc=$?
 if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
@@ -530,6 +538,39 @@ if [ -z "$match_head" ]; then
 fi
 if [ "$match_head" != "$go_sha" ]; then
     _deny "--match-head-commit $match_head does not equal the head $go_sha the gates read for PR #$go_num — refusing. Pin the full 40-char head. (For help run: gh help pr merge)"
+fi
+
+ic_anchor=$(gate_anchor) || ic_anchor=""
+ic_base=$(printf '%s' "$go_meta" | jq -r '.baseRefName // empty' 2>/dev/null || true)  # swallow-ok: an empty base reads as unknown in the gate
+ic_msg="a himmel main merge goes through scripts/handover/merge-on-green.sh (current-base interaction gate); a raw gh pr merge is refused (For help run: gh help pr merge)"
+ic_loaded=0
+# shellcheck disable=SC1091
+if [ -n "$ic_anchor" ] && { [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh"; } 2>/dev/null \
+        && declare -F interaction_target_state >/dev/null 2>&1 && declare -F interaction_phase >/dev/null 2>&1; then
+    ic_loaded=1
+fi
+if [ "$ic_loaded" -eq 1 ]; then
+    HIMMEL_INTERACTION_ANCHOR="$ic_anchor" interaction_target_state "$go_nwo" "$go_num" "$ic_base"
+    if [ "$IC_TARGET" != "no" ]; then
+        ic_phase=$(interaction_phase "$ic_anchor/scripts/lib/interaction-gate.sh")
+        if [ "$ic_phase" = "shadow" ]; then
+            echo "block-unresolved-cr-merge: note: interaction gate is in shadow, so this raw merge of PR #$go_num is allowed; once it enforces, ${ic_msg}" >&2
+        else
+            _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
+        fi
+    fi
+elif [ -n "$ic_anchor" ] && [ -e "$ic_anchor/scripts/handover/chief-kit/go.sh" ]; then
+    ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
+    ic_url=${ic_url%/}; ic_url=${ic_url%.git}
+    case "$ic_url" in
+        https://github.com/*) ic_onwo=${ic_url#https://github.com/} ;;
+        ssh://git@github.com/*) ic_onwo=${ic_url#ssh://git@github.com/} ;;
+        git@github.com:*) ic_onwo=${ic_url#git@github.com:} ;;
+        *) ic_onwo="" ;;
+    esac
+    if [ -z "$ic_onwo" ] || [ "$(printf '%s' "$ic_onwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$go_nwo" | tr '[:upper:]' '[:lower:]')" ]; then
+        _deny "$ic_msg (the interaction library cannot be loaded from $SCRIPT_DIR/../lib)"
+    fi
 fi
 
 exit 0

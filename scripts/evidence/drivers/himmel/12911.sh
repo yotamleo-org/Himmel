@@ -12,20 +12,29 @@ base="$(mktemp -d "$HOME/ev12911.XXXXXX")" || setup_error tmpdir # prim-ok: the 
 trap 'rm -rf -- "$base"' EXIT
 base="$(cd "$base" && pwd -P)" || setup_error tmpdir
 mkdir -p "$base/root" "$base/ram" || setup_error dirs
+tree="$PWD"
+r="$base/repo"
+mkdir -p "$r/scripts/himmelctl" || setup_error "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$r/scripts/$d" || setup_error "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$r/scripts/chokepoints.json" || setup_error "fixture checkout: chokepoints.json"
 cat > "$base/stub.sh" <<'STUB'
 #!/bin/sh
 case "$1" in --purposes) echo "{}" ;; --list) ;; *) exit 2 ;; esac
 STUB
-cat > "$base/resolver.sh" <<'RES'
+cat > "$r/scripts/lanes/profile-settings.sh" <<'RES'
 #!/bin/sh
 echo "/stable/h1/$1.json"
 RES
-chmod +x "$base/stub.sh" "$base/resolver.sh"
+cp "$base/stub.sh" "$r/scripts/t3/antigravity-profiles.sh" || setup_error stubs
+cp "$base/stub.sh" "$r/scripts/codex/codex-profiles.sh" || setup_error stubs
+chmod +x "$r/scripts/lanes/profile-settings.sh" || setup_error stubs
+git -C "$r" init -q || setup_error "fixture checkout: git init"
 printf '{"providerInstances":{}}\n' > "$base/settings.json"
 
-out="$(env TMPDIR="$base/ram" HIMMEL_TMP_ROOT="$base/root" T3_PI_RESOLVER="$base/resolver.sh" \
-    T3_PI_PROFILES=alpha T3_PI_EMPTY_OK=alpha T3_PI_AGY_PROFILES="$base/stub.sh" T3_PI_CODEX_PROFILES="$base/stub.sh" \
-    bash scripts/t3/provider-instances.sh --dry-run --settings-file "$base/settings.json" 2>&1)"; rc=$?
+out="$(env -i PATH="$PATH" HOME="$HOME" TMPDIR="$base/ram" HIMMEL_TMP_ROOT="$base/root" T3_PI_PROFILES=alpha \
+    bash "$r/scripts/t3/provider-instances.sh" --dry-run --settings-file "$base/settings.json" 2>&1)"; rc=$?
 echo "dry run exit $rc"
 [ "$rc" -eq 0 ] || setup_error "the dry run exited $rc: $(printf '%s\n' "$out" | head -n 3)"
 
