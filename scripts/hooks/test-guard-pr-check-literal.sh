@@ -3247,7 +3247,7 @@ run "13150 rg control: RIPGREP_CONFIG_PATH in the hook env -> deny" 2 \
 
 # shellcheck disable=SC2016
 {
-run "10568 git grep, pattern with a slash, glob -> allow" 0 "$(payload 'git grep -n '\''vm-ar-.*lock\|/srv/himmel'\'' --scripts/handover/chief-kit/*.sh' "$WT")" "$HR"
+run "10568 git grep, pattern with a slash, glob -> allow" 0 "$(payload 'git grep -n '\''vm-ar-.*lock\|/srv/himmel'\'' -- scripts/handover/chief-kit/*.sh' "$WT")" "$HR"
 run "10568 git grep, pattern with a quote, glob -> allow" 0 "$(payload 'git grep -n -E '\''run view"|^ok\('\'' -- scripts/handover/test-ship-chain*.sh | head -60' "$WT")" "$HR"
 run "10568 git grep, excluded path, glob -> allow" 0 "$(payload 'git grep -n '\''phase:'\'' -- scripts '\'':!scripts/eval'\'' | head; git grep -n x -- scripts/cr/*.md' "$WT")" "$HR"
 run "10568 git -C grep, glob -> allow" 0 "$(payload 'git -C '"$WT"' grep -n '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
