@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: check --tests boat sends a shell suite, a Node suite and the documented commands to Boat alone, names them on the certificate, and refuses a fenced change without running tests here.
+# evidence: check --tests boat sends shell, Node and documented jobs to Boat alone, records their results and refuses a fenced change. The judge rejects a different package's built suite and a coloured Vitest failure.
 # verify: feature
 # mutate: scripts/cr/pr-check-prepublish.sh::boat) order=boat ;; esac
 # not-shown: a real machine and the operator's own settings. The prepublish suite supplies stand-ins for the pools and a separate home (https://github.com/yotamleo-org/Himmel)
@@ -9,9 +9,16 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-case_dir="$(mktemp -d "${TMPDIR:?}/ev-14004.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
+case_dir="$(mktemp -d "${TMPDIR:-${HOME:?}}/ev-14004.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 export HIMMEL_TMP_ROOT="$case_dir"
+rc=0
+bash scripts/cr/test-pr-check-offbox.sh js-logs > "$case_dir/js" 2>&1 || rc=$?
+grep -E '^(PASS|FAIL) js-logs:' "$case_dir/js" | sed -E '/^FAIL/s/ \(rc=.*//'
+[ "$rc" = 0 ] || fail "js-logs-exit-$rc"
+grep -Fxq 'PASS js-logs: the same name in another package' "$case_dir/js" || fail other-package
+grep -Fxq 'PASS js-logs: a coloured failure' "$case_dir/js" || fail coloured-failure
+
 cat > "$case_dir/cases" <<'CASES'
     lp_change boat docs/page && UNIT=1 wb_run check --title-file "$title" --body-file "$body" --tests boat
     wb_certified && lp_no_google && rs_still && grep -Fxq "ran boat $near" "$wcert" &&

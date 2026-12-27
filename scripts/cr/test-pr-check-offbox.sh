@@ -342,7 +342,7 @@ extend_anchor() {
     --runner:*vitest*) echo "vitest run $2" ;;
     --run:*vitest*) cat "$2"; ! grep -q unexpectedly "$2" ;;
     --run:scripts/handover/chief-kit/readiness-tools.test.mjs)
-        env -i PATH="$PATH" node --test --test-reporter="$HIMMEL_OFFBOX_NODE_REPORTER" "$2" ;;
+        bash scripts/handover/chief-kit/readiness-adapter-suite.sh ;;
     --fast-local:*)
         read -r status code <fast.txt
         commit=${2#*..} run="$(git rev-parse --absolute-git-dir)/fast-local/${2#*..}.d/run1"
@@ -2019,21 +2019,35 @@ case_js_setup() {
         "run build") test -f installed.log && touch built.log ;;
         *) exit 1 ;;
     esac'
-    mkdir -p "$WT/scripts/jira" "$WT/${env_test%/*}" "$WT/${ready%/*}"
-    write scripts/jira/package.json '{}'
+    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    cp "$REPO/scripts/ci/node-suite-reporter.mjs" "$WT/scripts/ci/" || exit 1
+    cp "$REPO/${ready%/*}/readiness-adapter-suite.sh" "$WT/${ready%/*}/" || exit 1
     write "$env_test" 'import { test } from "node:test";
 import { accessSync } from "node:fs";
 test("Bitbucket and scratch", () => {
     accessSync("scripts/bitbucket/built.log");
     if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
 });'
-    write "$ready" 'import { test } from "node:test";
+    cat >"$WT/$ready" <<'READY'
+import { describe, test } from "node:test";
 import { accessSync } from "node:fs";
-test("Jira", () => accessSync("scripts/jira/built.log"));'
+test("C0 fixture sanity", () => {
+    const cli = process.env.READINESS_PRIMARY_CLI;
+    if (cli) {
+        try { accessSync(cli); } catch { throw Error("PREREQUISITE-ABSENT: the built primary Jira CLI is required at " + cli); }
+    }
+    accessSync("scripts/jira/built.log");
+});
+describe('C0s2 adopted ownership', () => {
+    for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
+});
+READY
+    write scripts/jira/package.json '{}'
     printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
     left_out_on
     ask boat
     check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
