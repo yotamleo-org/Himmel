@@ -793,6 +793,21 @@ I="$(new_inbox cs9)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
     timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs9/AT.md" --workers "N1.md" > "$WORK/cs9.out" 2>/dev/null
 check "(cs9) a dated doc under its undated session name is found and closed" "$WORK/cs9/T-9-N9-task-2026-11-20.md" "$(cat "$STUB/close.calls")"
+
+reset_stub; rm -f "$STUB"/rc.*
+mkdir -p "$WORK/cs10/cfg/sessions"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs10/AT.md"
+sw_doc cs10 W1 '# ACME-1 — worker W1' WRAPPED
+sw_doc cs10 T3-chief '# T3-chief — CHIEF — successor to none' WRAPPED
+: > "$STUB/close.calls"
+rm -rf "$SWPROC"; sw_session 1001 W1; mkdir -p "$SWPROC/1002"
+printf '%s\0' claude --output-format stream-json > "$SWPROC/1002/cmdline"
+printf '1002 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20\n' > "$SWPROC/1002/stat"
+printf '{"pid":1002,"procStart":"777","entrypoint":"t3-code","name":"T3-chief"}' > "$WORK/cs10/cfg/sessions/1002.json"
+I="$(new_inbox cs10)"
+(unset SESSION_NAME_REGISTRY_FILE SESSION_NAME_PROC_STAT_FILE
+CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$WORK/cs10/cfg" CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
+    timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs10/AT.md" --workers "N1.md" > "$WORK/cs10.out" 2>/dev/null)
+check "(cs10) with an exported registry switch the sweep still closes a worker named by argv, and asks no close for a chief only the registry names" "$WORK/cs10/W1.md" "$(cat "$STUB/close.calls")"
 unset CHIEF_WAIT_CLOSE CHIEF_WAIT_SWEEP_MIN CHIEF_WAIT_SWEEP_MAX
 
 wait_hb_state() {

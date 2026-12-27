@@ -24,8 +24,8 @@
 # pgrep binary, for hermetic PATH-stub tests.
 #
 # claude_sessions - prints one TAB-separated "pid<TAB>name<TAB>model<TAB>
-# autocompact" line per live claude session (a field is empty when the flag
-# is absent from that session's argv), pids from `pgrep -x claude` (comm-
+# autocompact" line per live claude session (a field is empty when argv lacks the
+# flag; the --registry argument names a T3 chief), pids from `pgrep -x claude` (comm-
 # exact, no -a/-f: argv is read separately per pid, so it is never flattened
 # in the first place). Returns 0 on a successful, complete scan (0 or more
 # sessions); returns 3 if the scan completed but one or more matched pids had
@@ -48,6 +48,12 @@
 # the lossy fallback (pgrep -x + ps -o pid=,args=) is the cross-platform
 # path, verified on both BSD (macOS) and GNU. Bash 3.2-compatible: no
 # mapfile, no associative arrays.
+
+_claude_sessions_dir="$(dirname "${BASH_SOURCE[0]}")"
+if [ -r "$_claude_sessions_dir/../../lib/session-name.sh" ]; then
+    # shellcheck source=../../lib/session-name.sh
+    . "$_claude_sessions_dir/../../lib/session-name.sh"
+fi
 
 _claude_sessions_from_cmdline() {
     local proc="$1" pid="$2" cmdline
@@ -105,6 +111,9 @@ _claude_sessions_from_cmdline() {
         fi
         return 0
     fi
+    if [ -z "$name" ] && [ "${3:-}" = --registry ] && declare -F _session_name_registry >/dev/null; then
+        name="$(_session_name_registry "$pid" "$proc/$pid/stat")" || name=""
+    fi
     printf '%s\t%s\t%s\t%s\n' "$pid" "$(_tsv_field "$name")" "$(_tsv_field "$model")" "$(_tsv_field "$autocompact")"
 }
 
@@ -139,6 +148,7 @@ NF >= 1 {
 }
 
 claude_sessions() {
+    local registry="${1:-}"
     local proc="${CLAUDE_SESSIONS_PROC:-/proc}"
     local pgrep_bin="${CLAUDE_SESSIONS_PGREP:-pgrep}"
 
@@ -153,7 +163,7 @@ claude_sessions() {
     [ "$pg_rc" -gt 1 ] && return "$pg_rc"
     for pid in $pids; do
         [ -n "$pid" ] || continue
-        _claude_sessions_from_cmdline "$proc" "$pid"
+        _claude_sessions_from_cmdline "$proc" "$pid" "$registry"
         child_rc=$?
         [ "$child_rc" -eq 3 ] && degraded=1
     done

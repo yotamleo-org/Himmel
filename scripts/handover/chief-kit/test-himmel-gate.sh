@@ -48,7 +48,7 @@ for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/hando
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
 done
 GO_DEPS="scripts/lib/timeout-bin.sh scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh
-    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh
+    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh
     marketplace/plugins/himmel-bus/bin/bus marketplace/plugins/himmel-bus/lib/store.mjs scripts/telegram/bus.ts"
 mkdir -p "$ORIGIN/scripts/lanes/lib" "$ORIGIN/marketplace/plugins/himmel-bus/bin" "$ORIGIN/marketplace/plugins/himmel-bus/lib" "$ORIGIN/scripts/telegram"
 # shellcheck disable=SC2086 # GO_DEPS is a space-free path list

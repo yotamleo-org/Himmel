@@ -20,7 +20,7 @@
 #     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, and for
 #     go: scripts/lib/go-gate.sh, handover-path.sh and timeout-bin.sh, its delivery
 #     library go-deliver.sh with what that sources (close-facts.sh, git-clean.sh,
-#     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh) and
+#     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh, scripts/lib/session-name.sh) and
 #     the himmel-bus CLI it runs (bin/bus, all of its lib/, scripts/telegram/bus.ts).
 #   - stdout is not a pipe: `| tail` would hide the rc and part of the output.
 #     A lone --help / -h is exempt (a read-only usage print).
@@ -85,7 +85,7 @@ if ! (
             deps="$deps scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
             deps="$deps scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh"
             deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh"
-            deps="$deps scripts/lanes/lib/claude-sessions.sh marketplace/plugins/himmel-bus/bin/bus"
+            deps="$deps scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh marketplace/plugins/himmel-bus/bin/bus"
             deps="$deps scripts/telegram/bus.ts"
             ;;
     esac

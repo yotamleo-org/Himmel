@@ -253,7 +253,35 @@ fake_registry "$(reg '"x"')"
 export SESSION_NAME_REGISTRY_FILE="$WORK/no-such-registry"
 expect_t3 "T3 session: no registry file" 1 ""
 
+# shellcheck source=/dev/null
+. "$HERE/../lanes/lib/claude-sessions.sh"
+mkdir -p "$WORK/proc/12345" "$WORK/cfg/sessions" "$WORK/bin"
+printf '#!/usr/bin/env bash\necho 12345\n' > "$WORK/bin/pgrep"
+chmod +x "$WORK/bin/pgrep"
+census() {
+    printf '%s' "$(reg '"T3-chief"')" > "$WORK/cfg/sessions/12345.json"
+    printf '%s\0' claude --model m1 --output-format stream-json "$@" > "$WORK/proc/12345/cmdline"
+    CLAUDE_CONFIG_DIR="$WORK/cfg" CLAUDE_SESSIONS_PROC="$WORK/proc" CLAUDE_SESSIONS_PGREP="$WORK/bin/pgrep" claude_sessions ${ask:+"$ask"}
+}
+ask=--registry
+proc_start() {
+    printf '12345 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 %s 20 21\n' "$1" > "$WORK/proc/12345/stat"
+}
+expect_row() {
+    if [ "$2" = "$(printf '12345\t%s\tm1\t' "$3")" ]; then pass "$1"; else fail "$1 (out='$2')"; fi
+}
 unset SESSION_NAME_REGISTRY_FILE SESSION_NAME_PROC_STAT_FILE
+proc_start 25111526
+expect_row "census: a T3-only chief is listed under its registry name" "$(census)" "T3-chief"
+expect_row "census: argv -n wins over the registry name" "$(census -n argv-name)" "argv-name"
+ask=""
+expect_row "census: a caller that does not ask gets no registry name" "$(census)" ""
+expect_row "census: an exported registry switch is not read" "$(CLAUDE_SESSIONS_REGISTRY=1 census)" ""
+ask=--registry
+proc_start 99999999
+expect_row "census: a registry match failing the start-time check is not listed" "$(census)" ""
+rm -f "$WORK/proc/12345/stat" || fail "census: cannot remove the stat fixture"
+expect_row "census: a registry match with no readable start time is not listed" "$(census)" ""
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1
