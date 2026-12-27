@@ -1958,7 +1958,7 @@ POLICY
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -1986,8 +1986,9 @@ POLICY
         check "no room: reason" said "instabox refused"
         check "no room: the caller can wait" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: active-cap"
     done
-    for why in '.cost.costUSD = 8' '.cost.costUSD = 50' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
-        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 8'; do
+    for why in '.cost.costUSD = 8 | .cost.creditsUSD = 2' '.cost.costUSD = 50 | .cost.creditsUSD = 0' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
+        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 8' \
+        'del(.cost.extraStartsUSD)' '.cost.extraStartsUSD = "0"' '.cost.costUSD = 4 | .cost.extraStartsUSD = 1 | .cost.starts.extraMonthUSD = 5'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
@@ -2007,11 +2008,16 @@ POLICY
     jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
     run -- true
     check "a paid start the money does not cover: refused" rc_is 125
-    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.overageUSD = 3' \
+    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.creditsUSD = 3' \
         '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
         jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
         run -- true
         check "a paid start is refused: $why" rc_is 125
+    done
+    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "used credit is counted once: $why" said "provider=instabox"
     done
     for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
         jq "$why" "$F/free" >"$F/usage"
@@ -2031,6 +2037,9 @@ POLICY
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
     done
+    jq '.cost.creditsUsedUSD = 5 | .cost.starts.extraMonthUSD = 4' "$F/free" >"$F/usage"
+    run -- true
+    check "paid starts not yet rated reach maxCredit" said "reaches maxCredit"
     jq "$paid | .cost.starts.nextStartUSD = 3 | .cost.creditsUsedUSD = 5" "$F/free" >"$F/usage"
     run -- true
     check "the next start would pass maxCredit: refused" rc_is 125
@@ -2228,6 +2237,10 @@ POLICY
     places boat
     boat_never unpublished
     : >"$F/calls.log"
+    pool acquire --billed --pool first
+    check "acquire with never: refused" rc_is 125
+    check "acquire with never: reason" said "acquire refused"
+    check "acquire with never: no start" calls_are new 0
     run --pool first -- true
     check "Boat never unpublished: worktree refused" rc_is 125
     check "Boat never unpublished: reason" said "unpublished commits off Boat"
@@ -2327,6 +2340,14 @@ SH
     run --pool alone -- true
     check "a job's own 124 is its exit code" rc_is 124
     check "a job's own 124 keeps its output" printed ok-suite
+    rm "$F/exit"
+    : >"$F/second"
+    touch "$F/signal"
+    run --pool alone -- true
+    check "stopped during the start: the signal's code" rc_is 143
+    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    rm "$F/signal"
+    echo 124 >"$F/exit"
 
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; exit 0; fi' \
         'case "${!#}" in .|*/scan.git) ;; *) exit 0 ;; esac' \

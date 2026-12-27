@@ -8,6 +8,14 @@ case "$1" in
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
+        if [ -f "$f/signal" ]; then
+            p=$PPID top=""
+            while [ "$p" -gt 1 ]; do
+                case "$(ps -o args= -p "$p")" in */boat-pool.sh\ *) top=$p ;; esac
+                p=$(ps -o ppid= -p "$p" | tr -d ' ')
+            done
+            kill -TERM "$top"
+        fi
         state=running
         [ ! -f "$f/starting" ] || state=starting
         jq -cn --arg name "$3" --arg state "$state" '{id:"i_demo",name:$name,state:$state,deleteAt:"later"}'
