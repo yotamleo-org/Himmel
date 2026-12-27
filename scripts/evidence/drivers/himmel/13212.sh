@@ -15,7 +15,7 @@ for tool in jq python3; do command -v "$tool" >/dev/null || { echo "setup: no $t
 W="$(mktemp -d -t ev13212.XXXXXX)" || { echo "setup: no scratch"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bucket" "$W/home"
-export HOME="$W/home"
+export HOME="$W/home" HIMMEL_TMP_ROOT="$W" HIMMEL_STATE_DB_DIR="$W/db"
 
 NOW=1794873600
 owe() { bash "$KIT/owe.sh" "$@" --bucket "$W/bucket"; }

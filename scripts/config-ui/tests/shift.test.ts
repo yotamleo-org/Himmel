@@ -805,6 +805,15 @@ test("live Waiting preserves the Status order and the finding covered by an oper
   expect(v.waiting[0].action).toBe(ask.todo);
 });
 
+test("Waiting shows imported actions in plain words and warns only about missing questions", () => {
+  const ask = { id: "n1", key: null, text: "Check the calendar", part: "Now", now: true, due: "", todo: "Run `calendar --month`␤then confirm", why: "", covers: [], also: [] };
+  const page = (reading: ("questions" | "github")[]) => viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [],
+    needs: { asks: [ask], owed: { state: "ok", reading } } });
+  expect(renderShift(page(["github"]), {})).toContain("Run calendar --month then confirm");
+  expect(page(["github"]).owedUnread).toBeNull();
+  expect(page(["github", "questions"]).owedUnread).toContain("questions");
+});
+
 const cpRegistry = (entries: Record<string, Record<string, unknown>>) => {
   const dir = tmp();
   writeFileSync(join(dir, "chief-target.json"), JSON.stringify({ v: 1, chiefs: entries, epochs: {} }));
