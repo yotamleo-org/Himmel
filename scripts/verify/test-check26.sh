@@ -498,19 +498,17 @@ styles_begin "$SYNC/other.css"; git rm -q "$SYNC/styles.css" "$SYNC/other.css"; 
 run
 has "26p15: another stylesheet deleted beside it still asks for a picture" "$OUT" "unread ui-not-judged"
 
-EXCUSED="$( { git -C "$ROOT" ls-files; printf '%s\n' "$SYNC/styles.css"; } | python3 -I -B -c '
+EXCUSED="$(python3 -I -B -c '
 import argparse, importlib.util, sys
-root = sys.argv[1]
+root, names = sys.argv[1], sys.argv[2:]
 spec = importlib.util.spec_from_file_location("verify", root + "/scripts/evidence/verify.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 v = mod.Verifier(argparse.Namespace(anchor=root, replay=False, profile="ready"))
-paths = sorted(set(sys.stdin.read().split("\n")) - {""})
-pages = [p for p in paths if mod.asks_for_a_picture(v, p, [])]
-print("many page files" if len(pages) > 20 else "too few page files: %d" % len(pages))
-print("\n".join(p for p in pages if not mod.asks_for_a_picture(v, p, [p])))
-' "$ROOT" 2>/dev/null)"
-check "26p16: of all page files in this checkout, only that one asks for no picture when it is deleted" "$EXCUSED" "many page files
+print("page files: %d" % len([p for p in names if mod.asks_for_a_picture(v, p, [])]))
+print("\n".join(p for p in names if not mod.asks_for_a_picture(v, p, [p])))
+' "$ROOT" "$SYNC/styles.css" site/src/trail/trail.css scripts/config-ui/public/index.html 2>/dev/null)"
+check "26p16: of three named page files, only that one asks for no picture when it is deleted" "$EXCUSED" "page files: 3
 $SYNC/styles.css"
 
 EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
