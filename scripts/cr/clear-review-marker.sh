@@ -564,6 +564,18 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
         echo "clear-cr-marker: ${tip:0:8} has no review round of its own but a signed judge GO ($_jg_hit) rules on it - gating on the reviewed head ${review_head:0:8}." >&2
         audit "JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:$_jg_hit"
     fi
+elif [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] && [ ! -e "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ] && [ -f "$ledger" ] \
+    && awk -v h="\"$tip\"" 'index($0, "\"kind\":\"avail\"") && index($0, h) && index($0, "\"status\":\"ok\"") && !index($0, "(carried by clear-cr-marker)") { f = 1; exit } END { exit f }' "$ledger"; then
+    _jg_rc=0
+    _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null) || _jg_rc=$? # swallow-ok: a judge GO not taken leaves every gate at the tip, as without it
+    _jg_read=""
+    [ "$_jg_rc" -ne 0 ] || _jg_read=$(grep -F "\"branch\":\"$branch\",\"head\":\"$tip\",\"status\":\"ok\",\"source\":\"judge:$_jg_hit\"" "$ledger" | sed -n 's/.*"outside_readings":\["\([0-9a-f]*\)".*/\1/p' | tail -n 1)
+    if [ "${#_jg_read}" -eq 40 ]; then
+        review_head="$_jg_read"
+        jg_fixed_ok=1
+        echo "clear-cr-marker: $branch has no review round of its own but a signed judge GO ($_jg_hit) names three outside readings - gating on the reviewed head ${review_head:0:8}." >&2
+        audit "JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:$_jg_hit"
+    fi
 fi
 panel_empty=$(CRITICS="$SCRIPT_DIR/critics.json" node -e '
   try { const p = JSON.parse(require("fs").readFileSync(process.env.CRITICS, "utf8")).panel;
@@ -1805,7 +1817,8 @@ write_clear_rows() {
     if [ "$pre_push" -eq 0 ]; then
         gate_4c || return 1
     fi
-    if [ "$review_head" != "$tip" ]; then
+    if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null \
+        && ! awk -v k="\"branch\":\"$branch\",\"head\":\"$tip\"," 'index($0, k) && index($0, "\"outside_readings\":") { f = 1; exit } END { exit !f }' "$ledger"; then
         record_carry_row || return 1
     fi
 }

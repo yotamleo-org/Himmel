@@ -132,6 +132,7 @@ NOTE 26. not re-run (status read)
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)
 TRUST-PATH: no
+REFACTOR-PROOF: no
 READY-CHECK PASS
 rc=0"
 GOLD_BOT6="${GOLD_MEMBER/\[PASS\] 6. every commit subject carries a ticket ID/[FAIL] 6. commit subject(s) missing a ticket ID: chore: unkeyed}"

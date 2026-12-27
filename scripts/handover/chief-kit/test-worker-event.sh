@@ -737,7 +737,7 @@ AG="$W/ag"; mkdir -p "$AG/scripts/handover/chief-kit" "$AG/scripts/guardrails"
 ln -s "$HERE/../../lib" "$AG/scripts/lib"; ln -s "$HERE/../../cr" "$AG/scripts/cr"
 cp "$HERE/auto-go.sh" "$HERE/go-deliver.sh" "$HERE/close-facts.sh" "$AG/scripts/handover/chief-kit/"
 printf '[]\n' > "$AG/scripts/guardrails/himmel-adapters.json"; printf '[]\n' > "$AG/scripts/guardrails/himmel-adopted.json"
-printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
+printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREFACTOR-PROOF: no\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
 git init -q "$AG"
 cat > "$W/gh19" <<'EOF19'
 #!/usr/bin/env bash
