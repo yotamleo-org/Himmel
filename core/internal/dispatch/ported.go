@@ -13,8 +13,14 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
+	banklift "himmel/core/internal/guards/block-bank-lift-writes"
+	barequery "himmel/core/internal/guards/block-bare-qmd-query"
+	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
+	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
+	quietrun "himmel/core/internal/guards/require-quiet-run"
 	"himmel/core/internal/integrity"
 	"himmel/core/internal/shell"
 )
@@ -30,6 +36,12 @@ type port struct {
 
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
+	"block-bank-lift-writes.sh":      plain(banklift.Check),
+	"block-bare-qmd-query.sh":        plain(barequery.Check),
+	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
+	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
+	"guard-pr-check-literal.sh":      plain(prliteral.Check),
+	"require-quiet-run.sh":           plain(quietrun.Check),
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
 			return guards.Decision{}, guards.ErrNoAnswer
@@ -41,6 +53,11 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 		return guards.Decision{Refuse: res.Refuse, Message: res.Message}, err
 	},
 })
+
+// plain is a check that has no use for the path of the Bash that would run its file.
+func plain(check func(guards.Input) (guards.Decision, error)) func(guards.Input, string) (guards.Decision, error) {
+	return func(in guards.Input, _ string) (guards.Decision, error) { return check(in) }
+}
 
 func portsOf(checks map[string]func(guards.Input, string) (guards.Decision, error)) map[string]port {
 	files, _ := guards.Ported()
