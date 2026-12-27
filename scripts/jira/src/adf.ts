@@ -97,7 +97,7 @@ const isSectionLine = (line: string): boolean => {
   return SECTIONS.some((s) => s.toLowerCase() === w);
 };
 
-const isEvidenceLine = (line: string): boolean => /^\s*(?:\*\*)?(?:Runs|Called by|Real run):/i.test(line);
+const isEvidenceLine = (line: string): boolean => /^\s*[*_`]*(?:Runs|Called by|Real run)[*_`]*:/i.test(line);
 
 export function markdownToAdf(md: string): AdfDoc {
   const lines = md.split('\n');

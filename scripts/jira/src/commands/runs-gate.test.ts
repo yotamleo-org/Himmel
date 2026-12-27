@@ -73,6 +73,18 @@ describe('runsVerdict', () => {
     await expect(written('Some prose.\nRuns: the audit', '')).rejects.toThrow('"Called by:"');
   });
 
+  it('requires evidence for a bold Runs label after prose', async () => {
+    await expect(written('Some prose.\n**Runs**: the audit', '')).rejects.toThrow('"Called by:"');
+  });
+
+  it('takes evidence from bold labels with the colon outside', async () => {
+    await expect(written('Runs: the audit', '**Called by**: cron\n**Real run**: 3 rows')).resolves.toBeUndefined();
+  });
+
+  it('finds a filled label immediately after an empty one', async () => {
+    await expect(written('Runs: the audit', '- Called by:\n- Called by: cron\n- Real run: 3 rows')).resolves.toBeUndefined();
+  });
+
   it('takes the two evidence lines of one written comment', async () => {
     await expect(written('Runs: the audit', 'Called by: cron\nReal run: 3 rows')).resolves.toBeUndefined();
   });

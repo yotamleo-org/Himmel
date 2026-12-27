@@ -9,7 +9,7 @@ export class RunsRefused extends Error {}
 const line = (name: string): RegExp => new RegExp(`^[ \\t]*(?:(?:[-*]|\\d+\\.)[ \\t]+)?${name}:`, 'im');
 const placeholder = /^(?:pending|to[ -]?do|tbd|not (?:yet )?run|none|n\/a|[-–—.]+)[ .]*$/i;
 const evidence = (name: string, text: string): boolean => {
-  const values = new RegExp(`${line(name).source}[ \\t]*(?:\\n[ \\t]*)?([^\\n]+)`, 'gim');
+  const values = new RegExp(`${line(name).source}(?=[ \\t]*(?:\\n[ \\t]*)?([^\\n]+))`, 'gim');
   return Array.from(text.matchAll(values)).some((match) => {
     const answer = match[1]!.trim();
     return answer && !placeholder.test(answer) && !['Runs', 'Called by', 'Real run'].some((field) => line(field).test(answer));
