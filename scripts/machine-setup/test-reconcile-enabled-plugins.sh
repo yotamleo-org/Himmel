@@ -261,8 +261,9 @@ cat > "$tmp/nojq/jq" <<'STUB'
 #!/usr/bin/env bash
 for a in "$@"; do
   if [ "$a" = "$JQ_FAIL" ]; then
-    printf x >> "$JQ_SEEN"
-    if [ "$(wc -c < "$JQ_SEEN")" -gt "$JQ_SKIP" ]; then
+    if [ "$JQ_SKIP" = 1 ] && [ ! -e "$JQ_SEEN" ]; then
+      : > "$JQ_SEEN"
+    else
       : > "$JQ_SEEN.failed"
       exit 1
     fi
