@@ -284,37 +284,69 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
   try { existing = fs.readFileSync(plistPath, 'utf8'); } catch (_e) { existing = null; }
   const unchanged = existing === rendered;
   const loaded = launchAgentLoaded();
+  if (loaded === true && existing === null) {
+    return { ok: false, actions: [], detail: `Cannot read ${plistPath} for rollback. The running job was left alone.` };
+  }
   if (unchanged && loaded === true) {
     return { ok: true, actions: [], detail: `${LAUNCHD_LABEL} already installed at ${plistPath} and loaded` };
+  }
+  const tmp = `${plistPath}.tmp-${process.pid}`;
+  const dropTmp = () => {
+    try {
+      fs.rmSync(tmp, { force: true });
+      return '';
+    } catch (e) {
+      return ` (the temporary file ${tmp} stays: ${e.message})`;
+    }
+  };
+  if (!unchanged) {
+    try {
+      fs.mkdirSync(path.dirname(plistPath), { recursive: true });
+      fs.writeFileSync(tmp, rendered, 'utf8');
+      const lint = lintPlist(tmp);
+      if (!lint.ok) {
+        return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}${dropTmp()}` };
+      }
+    } catch (e) {
+      return { ok: false, actions: [], detail: `failed to write ${plistPath}: ${e.message}${dropTmp()}` };
+    }
   }
   let bootedOut = false;
   if (!unchanged && loaded === true) {
     const out = spawnSync('launchctl', ['bootout', `${domain}/${LAUNCHD_LABEL}`], { encoding: 'utf8' });
     if (out.status !== 0) {
-      return { ok: false, actions: [], detail: `launchctl bootout of the running ${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — the plist at ${plistPath} was NOT changed. Remediation: launchctl bootout ${domain}/${LAUNCHD_LABEL}, then re-run.` };
+      return { ok: false, actions: [], detail: `launchctl bootout of the running ${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — the plist at ${plistPath} was NOT changed. Remediation: launchctl bootout ${domain}/${LAUNCHD_LABEL}, then re-run.${dropTmp()}` };
     }
     bootedOut = true;
   }
+  const restoreOld = () => {
+    const down = 'the old job could not be restarted, so the bridge is NOT running';
+    try {
+      if (fs.readFileSync(plistPath, 'utf8') !== existing) fs.writeFileSync(plistPath, existing, 'utf8');
+    } catch (e) {
+      return `${down} (${e.message})`;
+    }
+    const again = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
+    return again.status === 0 ? 'the old job is running again' : down;
+  };
   if (!unchanged) {
     try {
-      fs.mkdirSync(path.dirname(plistPath), { recursive: true });
-      const tmp = `${plistPath}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, rendered, 'utf8');
-      const lint = lintPlist(tmp);
-      if (!lint.ok) {
-        fs.unlinkSync(tmp);
-        throw Object.assign(new Error(`plutil -lint rejected the rendered plist: ${lint.out}`), { lintFailed: true });
-      }
       fs.renameSync(tmp, plistPath);
     } catch (e) {
-      const detail = e.lintFailed ? `${e.message} — nothing was written to ${plistPath}` : `failed to write ${plistPath}: ${e.message}`;
+      const detail = `failed to write ${plistPath}: ${e.message}`;
       return bootedOut
-        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — the old job was already booted out, so the bridge is NOT running. Remediation: fix the error and re-run.`)
-        : { ok: false, actions: [], detail };
+        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — ${restoreOld()}. Remediation: fix the error and re-run.${dropTmp()}`)
+        : { ok: false, actions: [], detail: `${detail}${dropTmp()}` };
     }
   }
   const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
   if (boot.status !== 0) {
+    if (bootedOut) {
+      return partialFail(
+        [`launchctl bootout ${domain}/${LAUNCHD_LABEL}`],
+        `the new plist did not load into ${domain} (rc=${boot.status}): ${(boot.stderr || '').trim()} — ${restoreOld()}. Remediation: fix the error and re-run.`,
+      );
+    }
     return partialFail(
       [`write ${plistPath}`],
       `plist IS written at ${plistPath}, but launchctl bootstrap ${domain} failed (rc=${boot.status}): ${(boot.stderr || '').trim()} — the bridge is NOT loaded. Remediation: fix the error and re-run, or: launchctl bootstrap ${domain} ${plistPath}`, // t13b-ok: remediation message text only, starts nothing
