@@ -16,7 +16,7 @@ import sys
 
 PACKET = 'review-packet.md'
 MARKER = 'scripts/cr/real-use.py'
-TEST_FILE = re.compile(r'(^test-.*\.(sh|py)$)|(^test_.*\.py$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
+TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
 FIELD = re.compile(r'^\s*(?:[-*]\s*)?(machine|command|log|run|head|effect)\s*:\s*(.*)$', re.I)
 NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+\w', re.I)
@@ -104,7 +104,7 @@ def real_use_faults(lines, head, folder):
             fields[m.group(1).lower()] = m.group(2).strip('` ')
     faults = ['real use: no "%s:"' % k for k in ('machine', 'command', 'effect') if k not in fields]
     run = fields.get('run', '')
-    log = fields.get('log') or (run if '/' in run else '')
+    log = fields.get('log') or (run if '/' in run and '://' not in run else '')
     if log:
         path = os.path.join(folder, os.path.expanduser(log))
         try:
@@ -127,8 +127,12 @@ def test_run_faults(lines, tests):
     if not tests or any(NONE.match(line) for line in lines or []):
         return []
     faults = []
+    bases = [os.path.basename(t) for t in tests]
     for test in tests:
-        name = re.compile(r'(?<![\w.-])%s(?![\w-])' % re.escape(os.path.basename(test)))
+        base = os.path.basename(test)
+        want = r'(?<![\w./-])(?:\./)?%s' % re.escape(test) if bases.count(base) > 1 \
+            else r'(?<![\w.-])%s' % re.escape(base)
+        name = re.compile(want + r'(?![\w-])')
         if not any(name.search(line) and re.search(r'\b(green|red)\b', line, re.I)
                    and re.search(r'\b[0-9a-f]{8,64}\b', line) for line in lines or []):
             faults.append('test runs: no line with colour and log sum for %s' % test)
@@ -145,8 +149,8 @@ def main():
     if not re.fullmatch(r'[0-9a-f]{40}', head):
         ap.error('--head is 40 hex')
     if git('cat-file', '-e', head + '^{commit}')[0] != 0:
-        note('head %s is not in this checkout; not checked' % head[:12])
-        return 0
+        note('REFUSED: head %s is not in this checkout (git fetch origin), so no real use can be checked' % head[:12])
+        return 1
     if not has_rule(head):
         return 0
     base = merge_base(head)

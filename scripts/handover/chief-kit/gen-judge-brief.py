@@ -470,9 +470,21 @@ def real_use_gate(s):
     if branch:
         args += ['--branch', branch]
     if s.get('packet'):
-        args += ['--packet', s['packet']]
-    if subprocess.run(args, stdin=subprocess.DEVNULL, timeout=120).returncode != 0:
-        die('no judge without a sign of life: the real-use check refused this head (above)')
+        args += ['--packet', os.path.abspath(s['packet'])]
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        here = subprocess.run(['git', 'cat-file', '-e', s['head'] + '^{commit}'], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, env=env).returncode == 0
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace',
+                           timeout=120, cwd=None if here else ANCHOR)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('no judge: the real-use check could not run (%s)' % type(e).__name__)
+    sys.stderr.write(r.stderr)
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines() or ['the reader gave no reason']
+        faults = [line.strip() for line in lines if line.startswith('  ') and not line.startswith('   ')]
+        where = [line for line in lines if line.startswith('Write ')]
+        die('no judge without a sign of life: %s' % ' '.join(['; '.join(faults) or lines[-1]] + where[:1]))
 
 
 def head_gate(s):
