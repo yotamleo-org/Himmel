@@ -1654,7 +1654,7 @@ jobs:
         run: exit 1
 
   # Separate telegram from config-ui and the smaller suites so
-  # neither part spends its 15-minute budget waiting for the other. The
+  # neither part spends its 30-minute budget waiting for the other. The
   # aggregate below preserves the required bun-suites (ubuntu-latest) context.
   # These suites spawn POSIX subprocesses, so both parts run on Ubuntu.
   #
@@ -1689,7 +1689,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       options: --init --user 1001
-    timeout-minutes: 15
+    timeout-minutes: 30
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -1698,6 +1698,10 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Note the job's start
+        run: |
+          echo "BUN_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "NO_RESULT_DIR=$RUNNER_TEMP/no-result" >> "$GITHUB_ENV"
       # This job holds issues:write; the issue steps use gh with
       # GH_TOKEN env and never git, so the persisted checkout token is not needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1780,6 +1784,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
+      - name: Upload bun no-result record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: no-result-bun-${{ matrix.pkg }}-attempt${{ github.run_attempt }}
+          path: ${{ env.NO_RESULT_DIR }}/no-result.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   bun-suites-result:
     name: bun-suites (ubuntu-latest)

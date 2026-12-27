@@ -2,8 +2,8 @@
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
 # Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
-# not be merged, 2 usage or a refused exempt
-# file, 86 the witness found a write into the live himmel state in an attempt (a
+# not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
+# 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
 # A suite directory with several test files runs as up to BUN_TEST_JOBS (default 4,
@@ -37,6 +37,22 @@ case "${BUN_TEST_LIMIT_S:-}" in
      [ $((limit * 2)) -le "$total" ] || total=$((limit * 2)) ;;
 esac
 case "${BUN_TEST_TOTAL_S:-}" in ''|0*|*[!0-9]*) ;; *) total=$BUN_TEST_TOTAL_S ;; esac
+mark_no_result() {
+  [ -n "${NO_RESULT_DIR:-}" ] || return 0
+  if ! { mkdir -p "$NO_RESULT_DIR" && printf '%s\n' "$suite" >> "$NO_RESULT_DIR/no-result.txt"; }; then
+    printf 'WARN: could not write %s/no-result.txt\n' "$NO_RESULT_DIR" >&2
+  fi
+}
+case "${BUN_JOB_STARTED:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) left=$((BUN_JOB_STARTED + 1500 - $(date +%s)))
+     if [ "$left" -le 0 ]; then
+       printf '[TIMEOUT] %s — the job has used its 25 minutes, no bun process was started\n' "$suite"
+       mark_no_result
+       exit 124
+     fi
+     [ "$left" -ge "$total" ] || total=$left ;;
+esac
 cat > "$logs/trace.ts" <<'TS'
 import { beforeEach } from "bun:test";
 import { writeFileSync } from "node:fs";
@@ -121,6 +137,7 @@ run_bucket() {
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
+    : > "$logs/$i.$a.stopped"
     if [ "$nb" -eq 1 ]; then
       printf '\n%s\n' "$said" | tee -a "$logs/$i.$a.log"
     else
@@ -156,6 +173,17 @@ bucket_rc() {
   fi
   case "$v" in ''|*[!0-9]*) v=1 ;; esac
   printf '%s' "$v"
+}
+only_time() {
+  local i a found
+  for i in "$@"; do
+    [ "$(bucket_rc "$i" 2)" -ne 0 ] || continue
+    for a in 1 2; do
+      [ -e "$logs/$i.$a.stopped" ] || return 1
+      grep -Eq '\(fail\)|^# Unhandled error between tests' "$logs/$i.$a.log"; found=$?
+      [ "$found" -eq 1 ] || return 1
+    done
+  done
 }
 merge_junit() {
   [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
@@ -225,6 +253,7 @@ done
 for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
+  if only_time "${failed[@]}"; then mark_no_result; fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
 done
