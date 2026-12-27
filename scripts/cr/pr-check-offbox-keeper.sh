@@ -71,6 +71,7 @@ done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
+scratch="/var/lib/himmel-scratch-$user"
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
@@ -79,14 +80,14 @@ no_file() {
     local found
     found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit) && [ -z "$found" ]
 }
-gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
+gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && [ ! -e "$scratch" ] && no_file "${shared[@]}"; }
 clean_up() {
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         sudo -n find "${shared[@]}" -xdev -uid "$uid" -delete >/dev/null 2>&1
         sudo -n rm -f "$linger"
-        sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
+        sudo -n rm -rf "${kept:?}" "${scratch:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
             if no_file / /run; then return 0; else return 1; fi
@@ -353,7 +354,12 @@ job() {
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
     reader=$!
-    as_test "$@" </dev/null >"$pipe" 2>&1 &
+    local input=/dev/null
+    case "$kind" in
+        shell) input="$own/list" ;;
+        daily) input="$own/daily" ;;
+    esac
+    as_test "$@" <"$input" >"$pipe" 2>&1 &
     wait "$!"
     rc=$?
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -371,18 +377,35 @@ batch() {
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" "$kind" "$name" env SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
-        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
-        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
+    job "$jobs" "$kind" "$name" env TMPDIR="$scratch" HIMMEL_TMP_ROOT="$scratch" \
+        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
+        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
+        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
+bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
+rc=$?
+while IFS= read -r suite; do
+    safe=${suite//_/_u}
+    safe=${safe//\//_s}
+    for file in "$FAIL_LOG_DIR/$safe.first.log" "$FAIL_LOG_DIR/$safe.log"; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        printf "\n    | %s (%s)\n" "$suite" "${file##*/}"
+        sed "s/^/    | /" "$file"
+    done
+done
+exit "$rc"' _ "$test_home/payload/$list"
     end_all
 }
+if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
+    sudo -n install -d -m 700 -o "$user" "$scratch" || die "cannot make the shell scratch directory"
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    [ ! -e "$own/over" ] || return 0
     as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
-        die "cannot build $2 for $1"
+        [ -e "$own/over" ] || die "cannot build $2 for $1"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
