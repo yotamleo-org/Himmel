@@ -17,7 +17,7 @@ seed="$tmp/seed"
 git init -q --bare "$tmp/pw.git"
 git -C "$tmp/pw.git" symbolic-ref HEAD refs/heads/main
 git init -q -b main "$seed"
-git -C "$seed" config user.email t@example.com
+git -C "$seed" config user.email t
 git -C "$seed" config user.name tester
 git -C "$seed" remote add origin "$tmp/pw.git"
 put() { mkdir -p "$(dirname "$seed/$1")"; printf '%b' "$2" > "$seed/$1"; }
