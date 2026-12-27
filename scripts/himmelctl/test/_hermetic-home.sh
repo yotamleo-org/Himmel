@@ -34,4 +34,5 @@ HIMMEL_PROVENANCE_DIR="$(mktemp -d "${_HPROV_BASE%/}/himmel-prov.XXXXXX")" || { 
 _hermetic_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export HIMMELCTL_OPERATOR_PROC="$_hermetic_dir/fixtures/operator-proc-clean"
 export HIMMEL_POLICY_FOLLOWS_HOME=1
+export HIMMEL_USER_SCOPE_INSTALL="${HIMMEL_USER_SCOPE_INSTALL-1}"
 export HIMMEL_CONFIG_AUDIT_ENV_FILE="$HIMMEL_PROVENANCE_DIR/no.env"

@@ -253,8 +253,13 @@ if ! bash "$REPO_ROOT/scripts/setup/onboard-telegram.sh"; then
 fi
 echo ""
 
+_user_scope=0
+if bash "$REPO_ROOT/scripts/lib/user-scope-install.sh"; then _user_scope=1; fi
+
 echo "[8/9] Installing Claude plugins (user scope)..."
-if command -v claude >/dev/null 2>&1; then
+if [ "$_user_scope" -eq 0 ]; then
+  echo "  Skipped: a new install is per project (see step 9)."
+elif command -v claude >/dev/null 2>&1; then
   if ! bash "$REPO_ROOT/scripts/machine-setup/install-plugins.sh" --scope user; then
     echo "  WARNING: install-plugins reported a problem; setup continues." >&2
   fi
@@ -263,20 +268,25 @@ else
 fi
 echo ""
 
-echo "[9/9] Wiring statusline + HIMMEL_REPO + UNIVERSAL hooks (user scope)..."
-_user_settings="$HOME/.claude/settings.json"
-if ! bash "$REPO_ROOT/scripts/lib/wire-statusline.sh" "$_user_settings" "$REPO_ROOT"; then
-  echo "  WARNING: wire-statusline failed; setup continues." >&2
-fi
-if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
-  echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
-fi
-bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
-  || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
-bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
-  || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
-if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
-  :
+if [ "$_user_scope" -eq 1 ]; then
+  echo "[9/9] Wiring statusline + HIMMEL_REPO + UNIVERSAL hooks (user scope)..."
+  _user_settings="$HOME/.claude/settings.json"
+  if ! bash "$REPO_ROOT/scripts/lib/wire-statusline.sh" "$_user_settings" "$REPO_ROOT"; then
+    echo "  WARNING: wire-statusline failed; setup continues." >&2
+  fi
+  if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
+    echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
+  fi
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
+    || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
+    || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
+  if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
+    :
+  fi
+else
+  echo "[9/9] Skipped: your user settings are left alone. To install himmel for this clone, run:"
+  echo "  node scripts/himmelctl/bin.js install --scope project"
 fi
 echo ""
 

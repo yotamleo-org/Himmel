@@ -1583,6 +1583,13 @@ async function askPhiVault(ask) {
   return { phiVaultPath, createSalusMarker };
 }
 
+function existingUserScope() {
+  const r = spawnSync(resolveBash(), [path.join(__dirname, '..', 'lib', 'user-scope-install.sh')], { stdio: 'ignore' });
+  return r.status !== 1;
+}
+
+const USER_SCOPE_REFUSAL = 'himmelctl: user scope is only for a computer that already has himmel installed for every project. A new install is per project: run `install --scope project` from your project.';
+
 async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
   const ask = makeAsk(rl);
@@ -1592,7 +1599,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const preset = PROFILE_PRESETS[profile];
 
   const scopeDefault = defaultScope || 'project';
-  const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
+  const scope = existingUserScope()
+    ? await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP)
+    : 'project';
 
   const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
   const hasVault = vaultMode !== 'none';
@@ -2257,7 +2266,7 @@ function projectTargetIsHimmelCheckout() {
 }
 
 function resolveLegacyProjectScope(answers, readOnly) {
-  if (answers.scope === 'project' && projectTargetIsHimmelCheckout()) {
+  if (answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope()) {
     if (readOnly) probesLib.setLegacyUserSettings(true);
     else answers.scope = 'user';
   }
@@ -3579,6 +3588,15 @@ async function cmdInstall(args) {
     return 1;
   }
 
+  const existing = existingUserScope();
+  if (!existing) {
+    if (args.scope === 'user' || (profileAnswers && profileAnswers.scope === 'user')) {
+      console.error(USER_SCOPE_REFUSAL);
+      return 2;
+    }
+    args.defaultScope = null;
+  }
+
   let missing = hardGateCheck();
   runPreflight(profileAnswers);
   if (missing.length > 0) {
@@ -3587,6 +3605,14 @@ async function cmdInstall(args) {
     missing = [];
   }
   console.log('preflight OK');
+
+  if (!existing && !args.dryRun && !which('claude')) {
+    if (!which('codex')) {
+      console.error('himmelctl: Claude Code (`claude`) is not on your PATH: install it, open a new terminal and run the same command again. Nothing was installed.');
+      return 1;
+    }
+    console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
+  }
 
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex, withHermes: args.withHermes };
   let answers;
@@ -3602,7 +3628,7 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
-  if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
+  if (existing && (answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
     const setupCmd = displayCommand(deriveOverlayCommand());
@@ -4937,6 +4963,11 @@ async function cmdScopeSet(args) {
   const newTargetKey = newScope === 'user' ? 'user' : path.resolve(process.cwd());
 
   const state = stateLib.load();
+
+  if (newScope === 'user' && !existingUserScope()) {
+    console.error(USER_SCOPE_REFUSAL);
+    return 2;
+  }
 
   if (oldScope === 'project' && !state.targets[oldTargetKey]) {
     console.error(`himmelctl: current directory is not the recorded project install (${oldTargetKey}) — run 'himmelctl scope set ${newScope}' from the adopted project's root (the same location as install/status/ensure).`);

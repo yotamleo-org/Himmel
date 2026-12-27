@@ -108,15 +108,24 @@ if [ "$TOOLCHAIN_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+USER_SCOPE=0
+if bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh"; then USER_SCOPE=1; fi
+
 step "Wire the himmel statusline (the cap trigger)"
 {
-  bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
+  if [ "$USER_SCOPE" -eq 1 ]; then
+    bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
+  else
+    echo "  skipped: a new install is per project; your user settings are left alone."
+  fi
 } || fail_nonfatal "wire statusline"
 
 step "Register auto-arm-on-cap PreToolUse hook"
 {
   ARM_HOOK="$HIMMEL_PATH/scripts/hooks/auto-arm-on-cap.sh"
-  if [ ! -f "$SETTINGS" ]; then
+  if [ "$USER_SCOPE" -eq 0 ]; then
+    echo "  skipped: a new install is per project; your user settings are left alone."
+  elif [ ! -f "$SETTINGS" ]; then
     echo "  ERROR: settings.json missing at $SETTINGS — the statusline step did not create it"
     fail_nonfatal "register auto-arm hook"
   elif [ ! -f "$ARM_HOOK" ]; then
@@ -169,11 +178,13 @@ step "Report the Codex sandbox floor (read-only; the root install is yours to ru
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
+  WIZARD_SCOPE=()
+  [ "$USER_SCOPE" -eq 0 ] || WIZARD_SCOPE=(--default-scope user)
   if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
     echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
-    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s --default-scope user\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s %s\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")" "${WIZARD_SCOPE[*]-}"
   else
-    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" ${WIZARD_SCOPE[@]+"${WIZARD_SCOPE[@]}"}
   fi
 } || fail_nonfatal "himmelctl install wizard hand-off"
 

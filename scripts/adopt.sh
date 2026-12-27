@@ -380,8 +380,10 @@ require_tools() {
   fi
   if ! command -v bun >/dev/null 2>&1; then
     BUN_AVAILABLE=0
-    echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
-    echo "      install: https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2
+    if [[ "$WITH_QMD" -eq 1 ]]; then
+      echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
+      echo "      install: https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2
+    fi
   fi
   if ! command -v node >/dev/null 2>&1; then
     NODE_AVAILABLE=0

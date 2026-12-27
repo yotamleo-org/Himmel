@@ -507,9 +507,9 @@ if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]] && jq -e . "$USER_FILE" >/dev/null
   USER_PRE_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
   jq -e 'has("enabledPlugins")' "$USER_FILE" >/dev/null 2>&1 && USER_EP_ABSENT=false
 fi
-SPECS=$(echo "$EXPANDED" | jq -r '
+SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" '
   ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key),
-  ((.onDemandPlugins // {}) | keys[])
+  (if $set == "starter" then empty else (.onDemandPlugins // {}) | keys[] end)
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
@@ -683,7 +683,10 @@ esac
 ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
   (.onDemandPlugins // {}) | to_entries[] | "  " + .key + " — " + .value.neededBy
 ')
-if [[ -n "$ONDEMAND_SUMMARY" ]]; then
+if [[ -n "$ONDEMAND_SUMMARY" && "$PLUGIN_SET" == starter ]]; then
+  echo "──── More plugins exist and are not installed ────"
+  echo "  Add one from your project: claude plugin install <spec> --scope project"
+elif [[ -n "$ONDEMAND_SUMMARY" ]]; then
   echo "──── On-demand tier (installed, disabled by default) ────"
   echo "$ONDEMAND_SUMMARY"
   if [[ "$SCOPE" == "user" ]]; then
