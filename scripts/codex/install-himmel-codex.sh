@@ -300,7 +300,7 @@ set_qmd_helper() {
   if [ -n "$at" ] && cp -p "$src" "$new" && awk -v line="http_headers_helper = '$1'" -v at="$at" -v drop=" $drop" '
       index(drop, " " NR " ") { next }
       { print }
-      NR == at { print line }' "$src" > "$new" && mv "$new" "$target"; then
+      NR == at { print line }' "$src" > "$new" && cmp -s "$src" "$target" && mv "$new" "$target"; then
     rm -f "$src"
     return 0
   fi

@@ -412,8 +412,12 @@ if [ "\$1" = -p ] && [ "\$2" = "$CFG" ] && [ ! -e "$S/saved" ]; then
 fi
 EOF
 chmod +x "$TMP/race-bin/cp"
-HOME="$H" PATH="$TMP/race-bin:$PATH" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || fail "M21 the installer failed"
+rc=0; HOME="$H" PATH="$TMP/race-bin:$PATH" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || rc=$?
 if [ -e "$S/saved" ]; then pass "M21 control: a save happened during the rewrite"; else fail "M21 the save never happened"; fi
+assert_count "$CFG" '# saved meanwhile' "1" "M21 a save during the rewrite is kept"
+if [ "$rc" -ne 0 ]; then pass "M21 the installer stops instead of writing over the save"; else fail "M21 the installer reported success"; fi
+HOME="$H" run "$S" --plugins=himmel-ops >/dev/null 2>&1 || fail "M21 the second run failed"
+assert_count "$CFG" '# saved meanwhile' "1" "M21 the second run keeps the saved line"
 assert_count "$CFG" "url = \"$QMD_URL\"" "1" "M21 a save during the rewrite costs no other setting"
 assert_log_lacks "$CFG" "bearer_token_env_var" "M21 the sign-in variable is the line dropped"
 
