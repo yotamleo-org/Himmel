@@ -49,7 +49,9 @@ const pending = (dir) => {
 const alive = (pid) => {
   try { process.kill(pid, 0); } catch (e) { return e.code === 'EPERM'; }
   const st = (spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? '').trim();
-  return !st.startsWith('Z');
+  if (st !== '') return !st.startsWith('Z');
+  try { process.kill(pid, 0); } catch (e) { return e.code === 'EPERM'; }
+  return true;
 };
 
 const reaped = async (pid, budgetMs = 5000) => {
