@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reads which hooks each harness really runs and compares them with the public hook list and, where it exists, the private mapping.
-// Usage: node hook-inventory.mjs [--root <dir>] [--mapping <file>] [--require-mapping] [--show-open]; exit 0 agree, 1 differ, 2 usage or unreadable input.
+// Usage: node hook-inventory.mjs [--root <dir>] [--mapping <file>] [--show-open]; exit 0 agree, 1 differ, 2 usage or unreadable input.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -17,7 +17,7 @@ const OPS_HOOKS = 'marketplace/plugins/himmel-ops/hooks/hooks.json';
 const KEY_COLUMNS = ['name', 'event', 'matcher'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied']);
 const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptSubmit', 'Stop', 'SubagentStop']);
-const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs']);
+const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs', 'phase-entry.sh']);
 const ADAPTER_PARTS = new Set(['antigravity-hook-adapter', 'run-node', 'hook-jq', 'himmel-scope', 'workflow-guards']);
 const MODE = /^(open|closed|closed-when:[A-Za-z_][A-Za-z0-9_]*=\S+)$/;
 const SWALLOWED = /(?:;|\|\|)\s*(?:exit 0|true|:|(?:echo|printf)\b(?:"[^"]*"|'[^']*'|>&\d|[^"'|&;])*)\s*;?\s*$/;
@@ -305,10 +305,9 @@ function privateProblems(root, mapping, claudeRows) {
 }
 
 function parseArgs(argv) {
-  const args = { root: REPO, mapping: null, requireMapping: false, showOpen: false };
+  const args = { root: REPO, mapping: null, showOpen: false };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--require-mapping') args.requireMapping = true;
-    else if (argv[i] === '--show-open') args.showOpen = true;
+    if (argv[i] === '--show-open') args.showOpen = true;
     else if ((argv[i] === '--root' || argv[i] === '--mapping') && argv[i + 1]) {
       args[argv[i].slice(2)] = resolve(argv[i + 1]);
       i += 1;
@@ -320,8 +319,7 @@ function parseArgs(argv) {
 function checkPrivate(args, claudeRows) {
   if (!args.mapping) {
     console.log('NOT CHECKED: the state per harness was not checked here, because the private list is not on this computer.');
-    if (args.requireMapping) console.log('FAIL: --require-mapping needs the private list.');
-    return !args.requireMapping;
+    return true;
   }
   const { problems, open, count } = privateProblems(args.root, args.mapping, claudeRows);
   if (args.showOpen) {

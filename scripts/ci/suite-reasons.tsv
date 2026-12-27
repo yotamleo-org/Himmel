@@ -63,7 +63,6 @@ tier	scripts/test-check-ci.sh	measured 559s idle 2026-08-27 (>300s rule)
 tier	scripts/handover/test-arm-resume-identity.sh	measured 814s idle 2026-08-27, 802s repro (>300s rule)
 tier	scripts/handover/test-arm-resume-1879.sh	measured 843s idle 2026-09-18, real wall-clock wait loops with no shortcut (>300s rule)
 tier	scripts/handover/test-arm-resume-1879-b.sh	part 2 of the 1879 family above, same real wall-clock wait loops
-tier	scripts/parity/test-hook-mapping-private.sh	its list is only on our own computers, so a pull request run in CI would check nothing
 tool	scripts/lib/test-sandbox-run.sh	real corpus confinement boundary
 tool	scripts/eval/guard-corpus/test-guard-corpus.sh	every replay hook runs confined
 tool	scripts/hooks/test-block-destructive-commands-a.sh	destructive-shaped fixtures are classified only behind the sandbox

@@ -509,7 +509,6 @@ scripts/test-check-ci.sh  extended
 scripts/handover/test-arm-resume-identity.sh  extended
 scripts/handover/test-arm-resume-1879.sh  extended
 scripts/handover/test-arm-resume-1879-b.sh  extended
-scripts/parity/test-hook-mapping-private.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)

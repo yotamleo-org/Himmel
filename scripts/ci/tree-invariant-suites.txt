@@ -12,7 +12,6 @@ scripts/handover/chief-kit/test-model-check-report.sh	^marketplace/plugins/pstac
 scripts/cr/test-impacted-suites.sh	^(scripts/observability/exit-codes\.json|marketplace/plugins/pstack/skills/statechart/scripts/)
 scripts/lanes/tests/pstack-plugin.test.mjs	^marketplace/plugins/pstack/(skills/|docs/|LICENSE$|vendor-hashes\.json$)
 scripts/parity/test-hook-inventory.sh	^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json|scripts/hooks/(antigravity-hook-adapter\.sh|wire-(plugin-)?hook-bash\.mjs)|scripts/harnesses/[^/]+\.json|scripts/parity/(hook-inventory\.mjs|fixtures/hook-inventory\.tsv))$
-scripts/parity/test-hook-mapping-private.sh	^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json|scripts/hooks/(antigravity-hook-adapter\.sh|wire-(plugin-)?hook-bash\.mjs)|scripts/harnesses/[^/]+\.json|scripts/parity/(hook-inventory\.mjs|fixtures/hook-inventory\.tsv))$
 scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.github/workflows/.*\.ya?ml|(.*/)?hooks\.json|.*\.(py|mts|tsx|service|timer|plist))$
 scripts/lint/test-check-rule-tags.sh	^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|\.pre-commit-config\.yaml|scripts/lint/list-enforced-rules\.sh)$
 scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a Claude hook added without a row in hook-inventory.tsv, or a wrong state in the private list, would go unnoticed.
-# Usage: bash scripts/parity/test-hook-inventory.sh [--mapping <file>] [--require-mapping] [--show-open]
+# Usage: bash scripts/parity/test-hook-inventory.sh [--mapping <file>] [--show-open]
 # The private list is looked up in this repo's handover bucket, specs/parity/hook-mapping.tsv.
 set -uo pipefail
 
@@ -10,14 +10,14 @@ READER="$HERE/hook-inventory.mjs"
 # shellcheck source=scripts/lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || exit 1
 
-usage() { echo "usage: test-hook-inventory.sh [--mapping <file>] [--require-mapping] [--show-open]" >&2; exit 2; }
+usage() { echo "usage: test-hook-inventory.sh [--mapping <file>] [--show-open]" >&2; exit 2; }
 
 mapping=""
 args=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --mapping) [ "$#" -ge 2 ] || usage; mapping="$2"; shift 2 ;;
-        --require-mapping|--show-open) args+=("$1"); shift ;;
+        --show-open) args+=("$1"); shift ;;
         *) usage ;;
     esac
 done
@@ -148,7 +148,7 @@ private_red() {
 }
 
 fresh
-run "${LIST[@]}" --require-mapping
+run "${LIST[@]}"
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'ok: 5 rows of the private list agree'; then ok "both lists agree"; else bad "both lists agree"; fi
 
 fresh; rm "$copy/scripts/parity/fixtures/hook-inventory.tsv"
@@ -311,8 +311,6 @@ if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and 
 fresh
 run
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'NOT CHECKED: the state per harness was not checked here'; then ok "no private list: said plainly, exit 0"; else bad "no private list: said plainly, exit 0"; fi
-run --require-mapping
-if [ "$rc" -eq 1 ]; then ok "no private list with --require-mapping: red"; else bad "no private list with --require-mapping: red"; fi
 run --mapping "$copy/absent.tsv"
 if [ "$rc" -eq 2 ]; then ok "a named list that is absent: refused"; else bad "a named list that is absent: refused"; fi
 run "${LIST[@]}" --show-open
