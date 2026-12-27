@@ -30,7 +30,7 @@ new=$(printf 'true\n' | g hash-object -w --stdin) || fail "no replacement object
 g replace "$old" "$new" || fail "cannot replace the object"
 [ "$(g cat-file blob "$old")" = true ] || fail "the replacement is not in force"
 
-list() { (cd "$r" && HOME="$work/home" HIMMEL_SUITES_LOCAL=0 HIMMEL_IMPACTED_MEMO=1 bash "$lister" "$base..$head" --shell); }
+list() { (cd "$r" && HOME="$work/home" HIMMEL_SUITES_LOCAL=0 HIMMEL_IMPACTED_MEMO=1 bash "$lister" "$base..$head" --shell 2>"$work/lister.err"); }
 
 bad=""
 check() {
