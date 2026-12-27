@@ -412,7 +412,6 @@ scripts/hooks/check-security-reviewed.sh	errexit	1
 scripts/hooks/check-telegram-fork-drift.sh	errexit	1
 scripts/hooks/check-template-himmel-plugins.sh	errexit	1
 scripts/hooks/check-template-version.sh	errexit	1
-scripts/hooks/check-unchecked-mktemp.sh	mktemp	1
 scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
