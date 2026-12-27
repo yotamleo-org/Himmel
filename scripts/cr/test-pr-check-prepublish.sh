@@ -304,7 +304,8 @@ git push -q origin main
 ox=$tmp/ox
 oxa=$ox/anchor
 OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
-offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local"
+offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
+floor-handover floor-red"
 ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
 ox_pin() {
     local sum
@@ -339,12 +340,12 @@ ox_setup() {
     mkdir -p "$ox/tree/scripts/cr"
     cat > "$ox/tree/scripts/cr/impacted-suites.sh" <<'OXLIST'
 case "$1" in
-    --plan) for s in $OX_LIST; do echo "LOCAL scripts/t/test-$s.sh (changed)"; done; echo 'impacted-suites: plan 0 fast-local' ;;
+    --plan) for s in $OX_LIST; do echo "LOCAL scripts/t/test-$s.sh (changed)"; done; [ -z "${OX_FLOOR:-}" ] || echo 'LOCAL scripts/lanes/test-keep-floor.sh (changed)'; echo 'impacted-suites: plan 0 fast-local' ;;
     --check)
         for s in $OX_LIST; do grep -Eq "^SUITE scripts/t/test-$s\.sh = (PASS|SKIP .+)\$" "$4" || exit 1; done
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl
         cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
-    *) for s in $OX_LIST; do echo "scripts/t/test-$s.sh"; done ;;
+    *) for s in $OX_LIST; do echo "scripts/t/test-$s.sh"; done; [ -z "${OX_FLOOR:-}" ] || echo scripts/lanes/test-keep-floor.sh ;;
 esac
 OXLIST
     (cd "$ox/tree" && git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm base) &&
@@ -1284,6 +1285,35 @@ ox_case_trial() {
     cp "$W/.git/cr-prepublish-trial/topic" "$W/.git/cr-prepublish/topic"
     gx_verify invalid-format
     gx_gates 1
+}
+ox_floor() {
+    mkdir -p "$W/scripts/lanes" && cp "$root/scripts/lanes/test-keep-floor.sh" "$W/scripts/lanes/keep-floor-real.sh" || return 1
+    printf '%s\n' '#!/usr/bin/env bash' 'cd "$(dirname "$0")/../.." || exit 9' '. scripts/lanes/keep-floor-real.sh' '. scripts/lib/git-clean.sh' \
+        'KF_T=$(mktemp -d "${TMPDIR:?}/kf.XXXXXX") || exit 9' "KF_G2_SUITES=($1)" 'kf_group2' 'exit 1' > "$W/scripts/lanes/test-keep-floor.sh"
+    chmod +x "$W/scripts/lanes/test-keep-floor.sh" && ox_write note.txt floor
+}
+ox_silent() { if grep -qF -- "$1" "$C/out"; then ox_fail "line '$1'"; fi; }
+ox_case_floor_handover() {
+    OX_LIST="ok ok2"
+    ox_floor 'scripts/t/test-ok.sh scripts/t/test-ok2.sh'
+    OX_ENV=(OX_FLOOR=1 KEEP_FLOOR_GROUP2=names KEEP_FLOOR_GROUPS=1 KEEP_FLOOR_PASSED=/nonexistent KEEP_FLOOR_PASSED_RUN=forged)
+    ox_check 1
+    ox_says 'group 2 all 2 named suites passed earlier in this check'
+    ox_check 1
+    ox_says 'ok   group 2 scripts/t/test-ok.sh'
+    ox_says 'ok   group 2 scripts/t/test-ok2.sh'
+    ox_says 'group 2 0 named suites passed earlier in this check'
+    [ -z "$(find "$W/.git" -name 'keep-floor-passed.*')" ] || ox_fail "the list of passed suites stayed behind"
+}
+ox_case_floor_red() {
+    OX_LIST="ok red"
+    echo '{}' > "$C/home/.himmel/config.json"
+    ox_floor 'scripts/t/test-ok.sh scripts/t/test-red.sh'
+    OX_ENV=(OX_FLOOR=1)
+    ox_check 1
+    ox_says 'group 2 1 named suites passed earlier in this check'
+    ox_says 'FAIL group 2 scripts/t/test-red.sh'
+    ox_silent 'ok   group 2 scripts/t/test-ok.sh'
 }
 offbox_cases() {
     local c n=0 bad=0

@@ -122,6 +122,9 @@ matrix_rc() (
   mkdir -p "$KF_REPO/scripts/ci"
   printf 'cat plan\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh"
   printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$KF_REPO/plan"
+  : > "$KF_REPO/scripts/ci/suite-tiers.tsv"
+  [ "${3:-}" != quarantine ] || printf '%s\tquarantine\tfixture\n' "${KF_G2_SUITES[0]}" > "$KF_REPO/scripts/ci/suite-tiers.tsv"
+  [ "${3:-}" != no-tiers ] || rm "$KF_REPO/scripts/ci/suite-tiers.tsv"
   if [ "$1" = full ]; then
     bash "$XF_HERE/../ci/impacted-selection.sh" "" > "$T/manifest" || exit 1
   else
@@ -148,6 +151,11 @@ t_eq "a trust-path change: a suite the pull request tier leaves out is the one l
 t_eq "a trust-path change: the one left to run is the suite left out" "${KF_G2_SUITES[1]}" "$(cat "$T/uncovered")"
 t_eq "a full manifest under CI's pull request tier: the suite that tier leaves out is the one left to run" 1 "$(matrix_rc full env-pr)"
 t_eq "invalid selection cannot stand in for the floor" unusable "$(matrix_rc unknown all)"
+t_eq "full plan: a quarantined suite is not covered by the matrix" 1 "$(matrix_rc full all quarantine)"
+t_eq "full plan: the one left to run is the quarantined suite" "${KF_G2_SUITES[0]}" "$(cat "$T/uncovered")"
+t_eq "pull request plan: a quarantined suite is not covered by the matrix" 1 "$(matrix_rc impacted trust quarantine)"
+t_eq "pull request plan: the one left to run is the quarantined suite" "${KF_G2_SUITES[0]}" "$(cat "$T/uncovered")"
+t_eq "no tier list: the matrix cannot stand in for the floor" unusable "$(matrix_rc full all no-tiers)"
 
 G2="$T/g2"
 mkdir -p "$G2/scripts/ci" "$G2/.github/workflows"
@@ -165,6 +173,7 @@ g2_run() (
   KF_FAILED=0
   export KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$T/g2-manifest"
   : > "$G2/ran"
+  [ -e "$G2/scripts/ci/suite-tiers.tsv" ] || : > "$G2/scripts/ci/suite-tiers.tsv"
   kf_group2 > "$T/g2.out"
   printf 'ran=%s failed=%s' "$(grep -c . "$G2/ran")" "$KF_FAILED"
 )
@@ -183,6 +192,12 @@ t_eq "16 of 18 in the manifest: both missing suites run" "ran=2 failed=0" "$(g2_
 t_eq "16 of 18: the two that run are the missing ones" "$(printf '%s\n' "${KF_G2_SUITES[@]:0:2}" | sort)" "$(sort "$G2/ran")"
 g2_setup "${KF_G2_SUITES[@]}"
 t_eq "18 of 18 in the manifest: none runs" "ran=0 failed=0" "$(g2_run)"
+printf '%s\tquarantine\tfixture\n' "$LAST" > "$G2/scripts/ci/suite-tiers.tsv"
+t_eq "18 of 18, one of them quarantined: that one runs here" "ran=1 failed=0" "$(g2_run)"
+printf 'exit 1\n' > "$G2/$LAST"
+t_eq "a quarantined suite that fails turns the test red" "ran=0 failed=1" "$(g2_run)"
+printf 'echo %s >> "%s"\n' "$LAST" "$G2/ran" > "$G2/$LAST"
+: > "$G2/scripts/ci/suite-tiers.tsv"
 grep -v -F "[RUN ] $LAST" "$G2/plan" > "$G2/plan.cut" && mv "$G2/plan.cut" "$G2/plan"
 t_eq "a suite the manifest names but the plan skips still runs here" "ran=1 failed=0" "$(g2_run)"
 rm -f "$T/g2-manifest"
@@ -193,6 +208,57 @@ rmdir "$T/g2-manifest"
 g2_setup "${all_but_last[@]}"
 printf 'exit 1\n' > "$G2/$LAST"
 t_eq "a missing suite that fails turns the test red" "ran=0 failed=1" "$(g2_run)"
+
+# shellcheck source=scripts/lib/git-clean.sh
+. "$XF_HERE/../lib/git-clean.sh"
+printf 'echo %s >> "%s"\n' "$LAST" "$G2/ran" > "$G2/$LAST"
+git_clean -C "$G2" init -q -b main
+printf 'ran\n' > "$G2/.gitignore"
+git_clean -C "$G2" add -A
+git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm base
+G2_TREE="$(git_clean -C "$G2" rev-parse 'HEAD^{tree}')"
+
+passed_list() {
+  { printf 'run %s\ntree %s\n' "$1" "$2"; shift 2; printf 'suite %s\n' "$@"; } > "$T/passed"
+}
+passed_run() (
+  unset KEEP_FLOOR_GROUP2 KEEP_FLOOR_MANIFEST KEEP_FLOOR_PASSED KEEP_FLOOR_PASSED_RUN
+  KF_REPO="$G2"
+  KF_T="$T/g2-scratch"
+  KF_FAILED=0
+  [ -z "$1" ] || export KEEP_FLOOR_PASSED="$1"
+  [ -z "$2" ] || export KEEP_FLOOR_PASSED_RUN="$2"
+  : > "$G2/ran"
+  kf_group2 > "$T/g2.out"
+  printf 'ran=%s failed=%s' "$(grep -c . "$G2/ran")" "$KF_FAILED"
+)
+
+passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
+t_eq "all 18 passed in this check: none runs again" "ran=0 failed=0" "$(passed_run "$T/passed" now)"
+if grep -qF 'group 2 all 18 named suites passed earlier in this check' "$T/g2.out"; then t_ok "the number of suites left out is said"; else t_bad "the number of suites left out is said: $(cat "$T/g2.out")"; fi
+passed_list now "$G2_TREE" "${all_but_last[@]}"
+t_eq "one that did not pass: exactly one runs" "ran=1 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "the one that runs is the one that did not pass" "$LAST" "$(cat "$G2/ran")"
+passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
+printf '%s\tquarantine\tfixture\n' "$LAST" > "$G2/scripts/ci/suite-tiers.tsv"
+git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam quarantine
+passed_list now "$(git_clean -C "$G2" rev-parse 'HEAD^{tree}')" "${KF_G2_SUITES[@]}"
+t_eq "a passed suite in quarantine still runs" "ran=1 failed=0" "$(passed_run "$T/passed" now)"
+: > "$G2/scripts/ci/suite-tiers.tsv"
+git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam restored
+passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
+t_eq "no list: all 18 run" "ran=18 failed=0" "$(passed_run "" now)"
+t_eq "a missing list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/absent-list" now)"
+t_eq "an unreadable list: all 18 run" "ran=18 failed=0" "$(passed_run "$T" now)"
+t_eq "a list from an earlier check: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" later)"
+t_eq "a list with no run named by the caller: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" "")"
+printf 'garbage\n' >> "$T/passed"
+t_eq "a broken list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
+passed_list now 0000000000000000000000000000000000000000 "${KF_G2_SUITES[@]}"
+t_eq "a list of another tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
+passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
+printf '# changed\n' >> "$G2/$LAST"
+t_eq "files that differ from the tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
 
 printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
 [ "$XF_FAIL" -eq 0 ]

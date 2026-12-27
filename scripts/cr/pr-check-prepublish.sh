@@ -12,6 +12,7 @@ tests_github=0 gh_yes=""
 # shellcheck disable=SC1091
 . "$anchor/lib/git-clean.sh" || exit 2
 git_env_scrub
+unset KEEP_FLOOR_GROUP2 KEEP_FLOOR_GROUPS KEEP_FLOOR_MANIFEST KEEP_FLOOR_SLICE_FILE KEEP_FLOOR_PASSED KEEP_FLOOR_PASSED_RUN
 export GIT_NO_REPLACE_OBJECTS=1
 if ! base=$(cr_default_base_ref); then
     if [ "$#" = 1 ] && [ "$1" = active ]; then
@@ -46,6 +47,7 @@ case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
 ns_pids=()
+floor=scripts/lanes/test-keep-floor.sh floor_list=""
 # shellcheck disable=SC2329
 stop_workers() {
     local pid n=0 alive
@@ -64,6 +66,7 @@ stop_workers() {
 cleanup() {
     stop_workers
     rm -rf "$tmp"
+    if [ -n "$floor_list" ]; then rm -f "$floor_list"; fi
     if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
 }
@@ -243,8 +246,10 @@ reuse() {
 }
 
 station_runner() {
+    local -a hand=()
+    [ -z "$floor_list" ] || hand=("KEEP_FLOOR_PASSED=$floor_list" "KEEP_FLOOR_PASSED_RUN=${floor_list##*.}")
     SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
-        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
+        env -u GIT_NO_REPLACE_OBJECTS ${hand[@]+"${hand[@]}"} bash scripts/ci/run-shell-tests.sh "$@"
 }
 offbox_batch() {
     local client=$anchor/cr/pr-check-offbox.sh jobs suite verdict code rc=0
@@ -261,7 +266,7 @@ offbox_batch() {
     while IFS=$'\t' read -r suite verdict code _; do
         printf '%s %s %s\n' "$tip" "$suite" "$code" >> "$log" || return 1
         if [ "$verdict" = pass ]; then
-            printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+            printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s\n' "$suite" >> "$tmp/fresh" || return 1
             printf '[OFFBOX] %s\n' "$suite"
         else
             printf '%s\n' "$suite" >> "$tmp/failed" || return 1
@@ -297,7 +302,7 @@ shell_batch() {
         case "$reason" in 'not in --only-list'*|'impacted:'*|'skipped via --skip-extra'*|'docs-only '*) reason="" ;; esac
         if grep -Fxq -- "$suite" "$tmp/red"; then reason=""
         elif grep -Fxq -- "$suite" "$tmp/ok"; then
-            printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s %s 0\n' "$tip" "$suite" >> "$log" || return 1
+            printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s\n' "$suite" >> "$tmp/fresh" && printf '%s %s 0\n' "$tip" "$suite" >> "$log" || return 1
             continue
         fi
         if [ -n "$reason" ]; then
@@ -309,6 +314,27 @@ shell_batch() {
             rc=1
         fi
     done < "$tmp/run"
+    return "$rc"
+}
+
+hand_over() {
+    local list
+    clean || return 0
+    list=$(mktemp "$common/keep-floor-passed.XXXXXX") || return 0
+    if { printf 'run %s\n' "${list##*.}" && printf 'tree %s\n' "$(git rev-parse "$tip^{tree}")" && awk '{print "suite " $0}' "$tmp/fresh"; } > "$list"; then
+        floor_list=$list
+    else
+        rm -f "$list"
+    fi
+}
+floor_last() {
+    local range=$1 rc=0
+    awk -v f="$floor" '$0 != f' "$tmp/local" > "$tmp/local-first" || return 1
+    shell_batch "$tmp/local-first" --impacted "$range" . || rc=1
+    if [ "$suite_deferred" != 0 ] || ! grep -Fxq -- "$floor" "$tmp/local"; then return "$rc"; fi
+    printf '%s\n' "$floor" > "$tmp/local-floor" || return 1
+    hand_over
+    shell_batch "$tmp/local-floor" --impacted "$range" . || rc=1
     return "$rc"
 }
 
@@ -634,7 +660,7 @@ suites() {
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
-    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
+    : > "$tmp/passed" && : > "$tmp/fresh" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
@@ -652,7 +678,7 @@ suites() {
     fi
     fast_bad=$bad
     if [ -n "$way" ] || offbox_batch "$tmp/local"; then
-        shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+        floor_last "$mb..$tip" || bad=1
     else
         bad=1
     fi

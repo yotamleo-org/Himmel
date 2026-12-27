@@ -423,14 +423,17 @@ KF_G2_SUITES=(
   scripts/ci/test-ship-gate-Judge-and-settle.sh
 )
 
+kf_quarantined() { awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$KF_REPO/scripts/ci/suite-tiers.tsv"; }
+
 kf_matrix_uncovered_group2() {
-  local matrix_manifest="$1" suite mode plan trust=0 tier="${SUITE_TIER_MODE:-}"
+  local matrix_manifest="$1" suite mode plan quarantined trust=0 tier="${SUITE_TIER_MODE:-}"
+  quarantined=$(kf_quarantined) || return 1
   IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
   if grep -Fxq "tier pr" "$matrix_manifest"; then trust=1 tier=pr; fi
   plan=$(cd "$KF_REPO" && SUITE_TIER_MODE="$tier" bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
-    if grep -Fxq "[RUN ] $suite" <<< "$plan" &&
+    if ! grep -Fxq "$suite" <<< "$quarantined" && grep -Fxq "[RUN ] $suite" <<< "$plan" &&
       { [ "$mode" != 'mode impacted' ] || [ "$trust" = 1 ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
       continue
     fi
@@ -438,8 +441,31 @@ kf_matrix_uncovered_group2() {
   done
 }
 
+kf_passed_uncovered_group2() {
+  local list="$1" suite line n=0 tree quarantined passed=""
+  [ -n "${KEEP_FLOOR_PASSED_RUN:-}" ] && [ -f "$list" ] && [ ! -L "$list" ] && [ -r "$list" ] || return 1
+  quarantined=$(kf_quarantined) || return 1
+  tree=$(git_clean -C "$KF_REPO" rev-parse 'HEAD^{tree}') || return 1
+  git_clean --no-optional-locks -C "$KF_REPO" diff --quiet HEAD -- || return 1
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case "$n:$line" in
+      "1:run $KEEP_FLOOR_PASSED_RUN" | "2:tree $tree") ;;
+      1:* | 2:*) return 1 ;;
+      *:"suite "?*) passed="$passed${line#suite }"$'\n' ;;
+      *) return 1 ;;
+    esac
+  done < "$list" # read-sink-ok: the list is only compared line by line, never run or printed
+  [ "$n" -ge 2 ] || return 1
+  for suite in "${KF_G2_SUITES[@]}"; do
+    if ! grep -Fxq "$suite" <<< "$passed" || grep -Fxq "$suite" <<< "$quarantined"; then
+      printf '%s\n' "$suite"
+    fi
+  done
+}
+
 kf_group2() {
-  local suite jobs to idx=0 running=0 head_pid head_idx i logdir missing=0 uncovered
+  local suite jobs to covered how="" idx=0 running=0 head_pid head_idx i logdir missing=0 uncovered
   local -a qpid qidx torun=("${KF_G2_SUITES[@]}")
   echo "== group 2: the trust floor (R12) =="
   for suite in "${KF_G2_SUITES[@]}"; do
@@ -454,19 +480,29 @@ kf_group2() {
     kf_bad "group 2 the ci.yml lanes-and-trust-suites job is missing"
   fi
   [ "$missing" -eq 0 ] || return 0
+  uncovered=""
   if [ "${KEEP_FLOOR_GROUP2:-run}" = names ]; then
-    uncovered=""
     if [ -z "${KEEP_FLOOR_MANIFEST:-}" ] || uncovered="$(kf_matrix_uncovered_group2 "$KEEP_FLOOR_MANIFEST")"; then
-      torun=()
-      while IFS= read -r suite; do
-        [ -z "$suite" ] || torun+=("$suite")
-      done <<< "$uncovered"
-      if [ "${#torun[@]}" -eq 0 ]; then
-        kf_ok "group 2 all ${#KF_G2_SUITES[@]} named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
-        return 0
-      fi
-      kf_ok "group 2 $((${#KF_G2_SUITES[@]} - ${#torun[@]})) named suites are covered by this run's CI matrix (not run here)"
+      how=matrix
     fi
+  elif [ -n "${KEEP_FLOOR_PASSED:-}" ] && uncovered="$(kf_passed_uncovered_group2 "$KEEP_FLOOR_PASSED")"; then
+    how=passed
+  fi
+  if [ -n "$how" ]; then
+    torun=()
+    while IFS= read -r suite; do
+      [ -z "$suite" ] || torun+=("$suite")
+    done <<< "$uncovered"
+    covered=$((${#KF_G2_SUITES[@]} - ${#torun[@]}))
+    [ "${#torun[@]}" -ne 0 ] || covered="all $covered"
+    if [ "$how" = passed ]; then
+      kf_ok "group 2 $covered named suites passed earlier in this check (not run here)"
+    elif [ "${#torun[@]}" -eq 0 ]; then
+      kf_ok "group 2 $covered named suites exist (KEEP_FLOOR_GROUP2=names: not run)"
+    else
+      kf_ok "group 2 $covered named suites are covered by this run's CI matrix (not run here)"
+    fi
+    [ "${#torun[@]}" -ne 0 ] || return 0
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
   . "$KF_REPO/scripts/lib/timeout-bin.sh" 2> /dev/null || _TIMEOUT_BIN=""
