@@ -109,11 +109,11 @@ git checkout -q --detach $main
 git update-ref refs/remotes/origin/main $main
 mkdir -p ../out"
 IFS= read -r -d '' go_setup <<'SH' || true
-use='(^|[^A-Za-z0-9_./-])go (-C |build|env|fmt|list|mod|run|test|tool|version|vet)|(command -v|type -P|which) go($|[^A-Za-z0-9_-])|check-go-'
+use='(^|[^A-Za-z0-9_./-])go (-C |build|env|fmt|generate|get|install|list|mod|run|test|tool|version|vet)|(command -v|type -P|which) go($|[^A-Za-z0-9_-])|check-go-'
 names="$(git diff --name-only $base...$head)"
 code="$(git show $head:$driver 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
-if grep -qE '(\.go|(^|/)go\.(mod|sum))$' <<<"$names" || grep -qE "$use" <<<"$code"; then
-    v="$(git ls-tree -r --name-only $head | { grep -E '(^|/)go\.mod$' | grep -vE 'testdata|fixtures' || true; } | while read -r f; do git show "$head:$f"; done | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p' | sort -V | tail -n 1)"
+if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^(core|controlplane)/' <<<"$names" || grep -qE "$use" <<<"$code"; then
+    v="$(for ref in $base $head; do git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.mod$' | grep -vE 'testdata|fixtures' || true; } | while read -r f; do git show "$ref:$f"; done; done | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p' | sort -V | tail -n 1)"
     if [ -n "$v" ]; then
         [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v="$v.0"
         name="go$v.linux-amd64.tar.gz"
@@ -125,10 +125,12 @@ if grep -qE '(\.go|(^|/)go\.(mod|sum))$' <<<"$names" || grep -qE "$use" <<<"$cod
         sudo rm -rf /opt/offbox-go
         sudo mkdir -p /opt/offbox-go/mod
         sudo tar -xzf "../tool/$name" --no-same-owner -C /opt/offbox-go
-        printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n' | sudo tee -a /opt/offbox-go/go/go.env >/dev/null
+        { grep -v '^GOTOOLCHAIN=' /opt/offbox-go/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
+        sudo cp ../tool/go.env /opt/offbox-go/go/go.env
         sudo ln -sfn /opt/offbox-go/go/bin/go /usr/local/bin/go
         sudo ln -sfn /opt/offbox-go/go/bin/gofmt /usr/local/bin/gofmt
         [ "$(cd / && go env GOVERSION)" = "go$v" ]
+        [ "$(cd / && go env GOTOOLCHAIN)" = local ]
         for ref in $base $head; do
             for f in $(git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.sum$' | grep -vE 'testdata|fixtures' || true; }); do
                 d="$PWD/../tool/gomod"
