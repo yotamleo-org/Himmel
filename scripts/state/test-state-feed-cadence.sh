@@ -198,6 +198,13 @@ grow one; hour
 check "growth below the alarm passes" '[ "$rc" = 0 ]'
 grow two; hour
 check "the primary checkout does not count towards growth above the alarm" '[ "$rc" = 0 ]'
+git init -q -b main "$TMP/other-repo" || exit 1
+git -C "$TMP/other-repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m start || exit 1
+for name in a b c d; do
+    git -C "$TMP/other-repo" worktree add -q --detach "$TMP/other-$name" main || exit 1
+done
+bash "$CAD" run-hourly --repo "$TMP/other-repo" >"$TMP/other.out" 2>&1; rc=$?
+check "a different repository starts with its own count" '[ "$rc" = 0 ]'
 grow three; hour
 check "growth elsewhere above the alarm with no removal fails and alerts" '[ "$rc" = 1 ] && grep -q "worktrees grew from 2 to 3" "$TMP/hour.out" && grep -q "worktree count grew" "$CADENCE_ALERT_FILE"'
 hour

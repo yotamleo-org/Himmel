@@ -31,9 +31,10 @@ moves it, for tests and non-default installs.
 ## Setting up a Himmel checkout
 
 Running `scripts/setup.sh` or `scripts/setup-hooks.sh` in Himmel also installs
-`.git/hooks/post-checkout` when that name is free. It records the creator of
-each new linked checkout in `.git/worktrees/<id>/himmel-owner` locally. An
-existing hook stays in place. These files belong to the development checkout
+`.git/hooks/post-checkout` when that name is free and Git uses its default
+hooks directory. On initial checkout it tries to record the creator in
+`.git/worktrees/<id>/himmel-owner` locally. A worktree created without a
+checkout can lack a record. An existing hook stays in place. These files belong to the development checkout
 and are outside the starter uninstall manifest.
 
 ## Every starter install

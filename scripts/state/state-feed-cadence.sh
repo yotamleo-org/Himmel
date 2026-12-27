@@ -139,9 +139,16 @@ plan_args() {
 }
 
 check_worktree_growth() {
-    local repo="$1" report="$2" count alarm last file="$STATE_DIR/wt-count"
-    count=$(git -C "$repo" worktree list --porcelain -z | grep -zc '^worktree ') || return 1
-    count=$((count - 1))
+    local repo="$1" report="$2" count alarm last file key field
+    key=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir | git -C "$repo" hash-object --stdin) || return 1
+    file="$STATE_DIR/wt-count-$key"
+    count=$(git -C "$repo" worktree list --porcelain -z | {
+        n=0
+        while IFS= read -r -d '' field; do
+            case "$field" in "worktree "*) n=$((n + 1)) ;; esac
+        done
+        [ "$n" -gt 0 ] && printf '%s' "$((n - 1))"
+    }) || return 1
     alarm=$(bash "$ROOT/scripts/lib/worktree-ceiling.sh" alarm) || return 1
     last="$count"
     if [ -f "$file" ]; then
@@ -200,7 +207,7 @@ cmd_run_hourly() {
         alert_fail state-chores "the hourly state chores failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
         return "$rc"
     fi
-    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores
+    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores || return 1
     return "$pile"
 }
 
