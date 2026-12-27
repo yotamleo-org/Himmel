@@ -233,22 +233,32 @@ names_guarded_file() {
     return 1
 }
 
-glob_is_phase() {
+glob_matches() {
     local p="$1" got=1
-    case "$p" in *'*'*|*'?'*|*'['*|*'{'*) ;; *) return 1 ;; esac
     case "$p" in *'{'*,*'}'*) p="${p//\{/@(}"; p="${p//,/|}"; p="${p//\}/)}" ;; esac
     shopt -s extglob
-    # shellcheck disable=SC2053 # The part is intentionally a glob.
-    [[ phase == $p ]] && got=0
+    # shellcheck disable=SC2053 # The first argument is intentionally a glob.
+    [[ "$2" == $p ]] && got=0
     shopt -u extglob
     return "$got"
 }
+glob_is_phase() {
+    case "$1" in *'*'*|*'?'*|*'['*|*'{'*) glob_matches "$1" phase ;; *) return 1 ;; esac
+}
 names_phase() {
-    local rest="$1" re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/[^[:space:]]'
+    local rest="$1" part name re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/([^/[:space:];&|<>()`]*)'
     case "$rest" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
     while [[ "$rest" =~ $re ]]; do
-        glob_is_phase "${BASH_REMATCH[1]}" && return 0
+        part="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
         rest="${rest#*"${BASH_REMATCH[0]}"}"
+        glob_is_phase "$part" || continue
+        case "$part" in
+            *[!*?]*) if [[ -n "$name" || "$rest" == [![:space:]]* ]]; then return 0; fi ;;
+            *)
+                name="${name%%[\"\']*}"
+                [[ "$rest" != /* ]] || continue
+                if glob_matches "$name" himmel || glob_matches "$name" placed || glob_matches "$name" live; then return 0; fi ;;
+        esac
     done
     return 1
 }
