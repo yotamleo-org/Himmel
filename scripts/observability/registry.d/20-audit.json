@@ -499,6 +499,27 @@
       ],
       "grandfathered": false,
       "authoritative": true
+    },
+    {
+      "id": "phase-today",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/today.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
     }
   ]
 }
