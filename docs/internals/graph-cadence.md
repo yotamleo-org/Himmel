@@ -200,8 +200,11 @@ aliases, resolved by `scripts/lib/llm-backend.sh`. Any other value refuses (rc 1
 For the Himmel code graph, set `GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3` in the
 environment of the `claude-cli` pass to open a **Graphify extraction** thread
 per uncached chunk. The default is `direct`. Register the primary checkout
-in T3 and use the `claudeAgent_auditor` profile on the same Claude subscription
-as the usage check. T3 keeps the prompt in the thread. Check usage there
+in T3. Before enabling this route, provision a dedicated `claudeAgent_graphify`
+instance on the same Claude subscription as the usage check. Restrict its
+tools to `t3_submit_output` at the provider. The CLI cannot set or verify
+that restriction. Leave the route off if the provider cannot enforce it.
+T3 keeps the prompt in the thread. Check usage there
 because the `claude-t3` graph log has no token counts from the provider.
 
 The pass skips unless the usage check says `PROCEED`. Stop an extraction

@@ -205,6 +205,9 @@ lastrun() { tail -1 "$1/graphify-out/semantic-runs.jsonl" | python3 -c "import j
 test_t3_transport() (
   export WS GRAPHIFY_STUB_CALL_CLAUDE=1 GRAPHIFY_STUB_DROP_FAILED=1
   export CLAUDE_CODE_EFFORT_LEVEL=medium GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3
+  export GRAPHIFY_CLAUDE_CLI_MODEL=sonnet
+  unset T3_RC
+  cp "$HERE/harden_shell_calls.py" "$REPO/scripts/graphify/"
   mkdir -p "$REPO/scripts/lanes" "$WS/transport"
   cp "$REAL_REPO/scripts/lanes/routing-table.json" "$REPO/scripts/lanes/"
   cat > "$WS/transport/claude" <<'EOF'
@@ -224,7 +227,7 @@ echo "${T3_ANSWER}"
 exit "${T3_RC:-0}"
 EOF
   chmod +x "$WS/transport/claude" "$WS/transport/t3"
-  export T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{"id":"a"}],"edges":[]}}'
+  export T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{"id":"a","label":"A","source_file":"a.md"}],"edges":[]}}'
   attempt() {
     : > "$WS/threads"; : > "$WS/claude.out"; : > "$WS/direct"
     new_corpus "$REPO/$1"
@@ -234,8 +237,10 @@ EOF
   [ -s "$WS/direct" ] && [ ! -s "$WS/threads" ] || fail "default skipped direct Claude"
   attempt success && [ "$(wc -l < "$WS/threads")" -eq 1 ] && [ ! -s "$WS/direct" ] &&
     [ "$(lastrun "$REPO/success" backend)" = claude-t3 ] && grep -q 'T3 thread fixture' "$WS/transport.log" &&
-    grep -q '^thread start .*--provider claudeAgent_auditor .*--model claude-sonnet-.*--option effort=medium .*--wait --json .* -$' "$WS/threads" &&
+    grep -q '^thread start .*--provider claudeAgent_graphify .*--model claude-sonnet-.*--option effort=medium .*--wait --json .* -$' "$WS/threads" &&
+    grep -Fq -- "--wait --json $(cd "$REPO" && pwd -P) -" "$WS/threads" &&
     ! grep -q 'extract a.md' "$WS/threads" && grep -q 'extract a.md' "$WS/prompt" &&
+    grep -q "Only use t3_submit_output" "$WS/prompt" &&
     grep -q -- '--json-schema' "$WS/claude-help.out" && [ -s "$WS/schema" ] &&
     jq -e '.structured_output.nodes[0].id=="a" and .structured_output.edges==[] and .is_error==false' "$WS/claude.out" >/dev/null &&
     pass "T3 thread returned one structured graph on stdin prompt" || fail "T3 dispatch: $(cat "$WS/transport.log" "$WS/threads" "$WS/claude.out")"
@@ -248,14 +253,16 @@ EOF
   git init -q "$REPO/unrelated"
   attempt unrelated; rc=$?
   [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted an unrelated repository"
-  for reason in waiting malformed stopped; do
+  for reason in waiting malformed badnode badedge stopped; do
     case "$reason" in
       waiting) T3_ANSWER='{"status":"waiting","threadId":"fixture","output":{"nodes":[],"edges":[]}}' attempt "$reason" ;;
       malformed) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[]}}' attempt "$reason" ;;
+      badnode) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{}],"edges":[]}}' attempt "$reason" ;;
+      badedge) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[],"edges":[{}]}}' attempt "$reason" ;;
       stopped) T3_RC=1 attempt "$reason" ;;
     esac
     rc=$?
-    [ "$rc" != 0 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] && [ ! -e "$REPO/$reason/graphify-out/semantic-manifest.json" ] ||
+    [ "$rc" = 2 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] && [ ! -e "$REPO/$reason/graphify-out/semantic-manifest.json" ] ||
       fail "T3 $reason was accepted, retried directly or stamped (rc=$rc)"
   done
   [ "$FAILS" = 0 ]

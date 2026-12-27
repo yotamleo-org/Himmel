@@ -220,7 +220,11 @@ if [ "$BACKEND" = "claude-cli" ]; then
       if [ "$CORPUS_CLASS" != himmel-code ] || [ "$common" != "$(git -C "$CORPUS_ROOT" rev-parse --path-format=absolute --git-common-dir)" ]; then
         echo "semantic-update: T3 threads are for the Himmel code graph only" >&2; exit 2
       fi
-      T3_PROJECT="$(dirname "$common")"
+      IFS= read -r -d '' primary < <(git -C "$REPO_ROOT" worktree list --porcelain -z) || exit 2
+      T3_PROJECT="${primary#worktree }"
+      if [ -z "$T3_PROJECT" ] || [ "$(git -C "$T3_PROJECT" rev-parse --show-toplevel)" != "$T3_PROJECT" ]; then
+        echo "semantic-update: cannot identify the primary T3 checkout" >&2; exit 2
+      fi
       ;;
     *) echo "semantic-update: GRAPHIFY_CLAUDE_CLI_TRANSPORT must be direct or t3" >&2; exit 2 ;;
   esac
