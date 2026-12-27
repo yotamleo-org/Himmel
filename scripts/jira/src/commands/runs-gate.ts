@@ -8,11 +8,12 @@ export class RunsRefused extends Error {}
 
 const line = (name: string): RegExp => new RegExp(`^[ \\t]*(?:(?:[-*]|\\d+\\.)[ \\t]+)?${name}:`, 'im');
 const placeholder = /^(?:pending|to[ -]?do|tbd|not (?:yet )?run|none|n\/a|[-–—.]+)[ .]*$/i;
+const saysNoRun = /^[\s"'“(\[*_`>:–—-]*(?:(?:pending|tbd|to[ -]?do|n\/a|none|no)\b[\s,:;.()–—-]*)?(?:(?:i|we|it|this|that)(?:['’]ve| have| has| was| is)? )?(?:(?:(?:(?:has|have|had|was|were|is|did|does|do|could|would)(?:n['’]?t| not)|can['’]?t|cannot|can not|won['’]?t|not|never)(?:[ -](?:yet|been|be|actually|really|ever))*[ -]?(?:run|ran|executed|tried)|(?:(?:yet|still) )?to (?:be )?run|will (?:be )?run|(?:real )?run yet)\b|not yet[ .]*(?:$|["\\]))/i;
 const evidence = (name: string, text: string): boolean => {
   const values = new RegExp(`${line(name).source}(?=[ \\t]*(?:\\n[ \\t]*)?([^\\n]+))`, 'gim');
   return Array.from(text.matchAll(values)).some((match) => {
     const answer = match[1]!.trim();
-    return answer && !placeholder.test(answer) && !['Runs', 'Called by', 'Real run'].some((field) => line(field).test(answer));
+    return answer && !placeholder.test(answer) && !(name === 'Real run' && saysNoRun.test(answer)) &&!['Runs', 'Called by', 'Real run'].some((field) => line(field).test(answer));
   });
 };
 

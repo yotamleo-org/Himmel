@@ -63,6 +63,25 @@ describe('runsVerdict', () => {
     await expect(close(p(RUNS), p('Called by:'), code(value), p('Real run: ok'))).rejects.toThrow('"Called by:"');
   });
 
+  it.each([
+    'not run', 'not run yet', 'Not run yet.', 'NOT RUN: no machine', 'not yet run', 'not-run', 'not ran', 'never run', 'not yet',
+    'not been run', 'has not been run', "hasn't been run yet", "haven't run it", "didn't run", 'could not run it',
+    'I have not run it', 'yet to be run', 'to be run after the merge', 'will run after the merge', 'not executed',
+    '(not run)', 'TBD, not run yet', 'No, not yet run', 'no run yet',
+  ])('refuses a real run that says %j', async (value) => {
+    await expect(close(p(RUNS), p('Called by: cron'), p(`Real run: ${value}`))).rejects.toThrow('"Real run:"');
+    await expect(close(p(RUNS), p('Called by: cron'), p('Real run:'), code(value))).rejects.toThrow('"Real run:"');
+  });
+
+  it.each(['3 rows, 2 checks not run', 'Notified 3 users', 'not running: restarted it, 3 rows'])(
+    'takes the output %j as a real run', async (value) => {
+      await expect(close(p(RUNS), p('Called by: will be run by cron'), p(`Real run: ${value}`))).resolves.toBeUndefined();
+    });
+
+  it('requires evidence for "**Runs:**" written right after prose', async () => {
+    await expect(written('Some prose.\n**Runs:** the audit', '')).rejects.toThrow('"Called by:"');
+  });
+
   const written = (description: string, comment: string) =>
     runsCheck('ACME-1', true, false, (async (_m: string, path: string) =>
       path.includes('/comment')
