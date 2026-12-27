@@ -2,7 +2,7 @@
 # evidence: Two timer passes press one tests PR and one docs PR with signed GOs. A trust-listed test stays out even with a trust-reviewed GO.
 # not-shown: GitHub, Jira, T3, the merge script and the systemd timer; all are stand-ins, the merge script records its arguments and merges nothing (https://github.com/yotamleo-org/Himmel)
 # verify: feature
-# mutate: scripts/lib/go-gate.sh::MERGE_CLASSES="tests code"
+# mutate: scripts/lib/go-gate.sh::MERGE_CLASSES+=" code"
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
