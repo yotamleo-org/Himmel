@@ -31,7 +31,9 @@ Do not take the expected hash from the damaged or incomplete history.
 Preserve the failed database and any `-wal`, `-shm` and `-journal` files
 together outside the database directory. Leave the destination empty.
 Set `copy` to the absolute path of the verified backup or retained
-pre-migration copy and `hash` to the saved final event hash.
+pre-migration copy and `hash` to the saved final event hash. The copy must
+be a regular file directly in `~/.himmel/backups/state/`, owned by the
+current user, with mode `0600`, one link and no journal, WAL or SHM files.
 
 ```sh
 node scripts/state/himmel-state.mjs restore "$copy" "$ledger" "$hash"
@@ -44,6 +46,10 @@ The command checks the copy against the matching prefix of the export.
 It applies `002-rows.sql` at the recorded migration event only for a schema
 1 copy. It discards caches including the old lease, replays later events,
 checks the result and installs it without overwriting existing files.
+
+If the command reports that it installed the database but could not reopen
+it or update the active hint, keep clients stopped. Preserve the installed
+files and investigate the reported error before attempting another restore.
 
 Before restarting clients, require the saved ID and hash in the restore
 receipt, a valid chain, zero differences and matching database and export

@@ -229,11 +229,16 @@ function checkCopy(db, rows, version) {
   } finally { reference.close(); }
 }
 
+function syncPath(file) {
+  const fd = fs.openSync(file, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+
 export function verifiedBackup(R, dir) {
   return withExportLock(R, () => {
     const { rows, head } = recoveryHistory(R, dir);
     const dest = backupDir(R);
-    fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+    const created = fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
     D.checkSourceDir(dest, R.override ? process.env.HOME : R.home);
     const stage = fs.mkdtempSync(path.join(dest, '.verify-'));
     const tmp = path.join(stage, 'copy.db');
@@ -248,6 +253,12 @@ export function verifiedBackup(R, dir) {
       } finally { db.close(); }
       const file = path.join(dest, `verified-002-${head.id}-${path.basename(stage).slice(-6)}.db`);
       fs.linkSync(tmp, file);
+      fs.unlinkSync(tmp);
+      syncPath(file);
+      syncPath(dest);
+      if (created) {
+        for (let d = dest; d !== path.dirname(created); d = path.dirname(d)) syncPath(path.dirname(d));
+      }
       return { file, id: head.id, hash: head.hash };
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   });

@@ -126,6 +126,43 @@ test('recover through the saved head from either side of 002, with no inherited 
   }
 });
 
+test('a failed directory sync withholds the backup receipt', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const inject = path.join(f.root, 'sync.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), sync = fs.fsyncSync;
+    fs.fsyncSync = fd => {
+      if (fs.fstatSync(fd).isDirectory()) throw Error('directory sync failed');
+      sync(fd);
+    };`);
+  const r = f.cli(['backup', 'verified', f.ledger], { NODE_OPTIONS: '--require ' + inject });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /directory sync failed/);
+  assert.equal(r.stdout, '');
+  f.db.close();
+});
+
+test('a failed hint update reports the installed database', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const { file, hash } = JSON.parse(f.cli(['backup', 'verified', f.ledger]).stdout);
+  f.db.close();
+  fs.renameSync(f.dbPath, f.dbPath + '.saved');
+  const inject = path.join(f.root, 'hint.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    fs.renameSync = (src, dest) => {
+      if (dest.endsWith('/active')) throw Error('hint update failed');
+      rename(src, dest);
+    };`);
+  const r = f.cli(['restore', file, f.ledger, hash], { NODE_OPTIONS: '--require ' + inject });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /database installed.*hint update failed/);
+  assert.equal(r.stdout, '');
+  assert.ok(fs.existsSync(f.dbPath));
+});
+
 test('restore rejects a shortened ledger, a changed copy and an occupied destination', () => {
   const f = fixture();
   assert.equal(f.cli(['export', f.ledger]).status, 0);

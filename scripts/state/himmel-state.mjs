@@ -402,8 +402,13 @@ function cmdRestore(pos) {
   refuseWorktree(D.resolveRoot());
   const R = D.resolveRoot({ create: true });
   const result = L.restore(R, pos[1], pos[2], pos[3]);
-  const db = D.openReader(R.dbPath);
-  try { reconcileHint(R, db); } finally { db.close(); }
+  try {
+    const db = D.openReader(R.dbPath);
+    try { reconcileHint(R, db); } finally { db.close(); }
+  } catch (e) {
+    e.message = `database installed at ${R.dbPath}, check the active hint before restarting clients: ${e.message}`;
+    throw e;
+  }
   out(JSON.stringify(result));
   return 0;
 }
