@@ -3,14 +3,6 @@
 # Smoke test for scripts/hooks/block-edit-live-settings.sh.
 #
 # Usage: bash scripts/hooks/test-block-edit-live-settings.sh
-#
-# Builds real throwaway git fixtures under a sandbox (a primary checkout with
-# a linked worktree) rather than asserting against the live himmel checkout,
-# so the test is hermetic and does not depend on this machine's layout.
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 KEY_PFX=HIMMEL
 
