@@ -248,7 +248,7 @@ if (!OWN) test("Live counts and lists every GitHub pull request once, including 
   writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
   await page.goto(`${h.url}&page=status`);
   await view(page, "live");
-  const toggle = page.getByRole("button", { name: "6 open pull requests" }), box = page.getByRole("region", { name: "Open pull requests" });
+  const toggle = page.getByRole("button", { name: "6 open pull requests in this repository" }), box = page.getByRole("region", { name: "Open pull requests" });
   await expect(page.locator(".w21-pr-age")).toContainText(/GitHub .*read .* ago/);
   await expect(page.locator(".w21-live .w21-gb").first()).toHaveText("Tickets by stage");
   await toggle.click();
@@ -260,6 +260,7 @@ if (!OWN) test("Live counts and lists every GitHub pull request once, including 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await box.evaluate((e) => e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth)).toBe(true);
     if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `live-prs-${width}.png`) });
   }
   await toggle.click();

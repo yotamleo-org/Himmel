@@ -98,12 +98,13 @@ export function statusPage(page) {
     const source = m.sources.github, time = Date.parse(at.github ?? source.at ?? "");
     const old = source.stale || source.state !== "ok" || failed;
     const when = Number.isFinite(time) ? `read ${span(Date.now() - time)} ago` : "read time unknown";
-    return make("span", old ? "w21-pr-age w21-warn" : "w21-pr-age", `GitHub · ${when}${old ? " · may be out of date" : ""}`);
+    const label = source.state === "error" ? "GitHub unavailable · last good" : "GitHub ·";
+    return make("span", old ? "w21-pr-age w21-warn" : "w21-pr-age", `${label} ${when}${old ? " · may be out of date" : ""}`);
   }
   function prCount(m) {
     if (m.sources.github.state === "reading") return [];
     if (!m.openPullRequests) return [make("span", "w21-warn", "Open pull request count unavailable")];
-    const toggle = btn("w21-lnk", many(m.counts.openPrs, "open pull request"), () => go({ showPrs: !ui.showPrs }));
+    const toggle = btn("w21-lnk", `${many(m.openPullRequests.length, "open pull request")} in this repository`, () => go({ showPrs: !ui.showPrs }));
     toggle.setAttribute("aria-expanded", String(!!ui.showPrs));
     return [toggle, prAge(m)];
   }

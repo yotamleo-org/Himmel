@@ -52,7 +52,7 @@ test("14315: the repository list follows GitHub across versions, duplicate ticke
   db!.prs = [PRS[0], { ...PRS[1], number: 90 }, { ...PRS[0], repo: "other/repo" }];
   for (const database of [db, null]) {
     const m = build({ jira, github, db: database });
-    expect(m.counts.openPrs).toBe(8);
+    expect(m.openPullRequests).toHaveLength(8);
     expect(m.openPullRequests!.map((p) => [p.number, p.ticket, p.scope])).toEqual([
       [51, "PROJ-1", "here"], [52, "PROJ-1", "here"], [53, "PROJ-3", "here"], [54, "PROJ-4", "elsewhere"],
       [55, "PROJ-5", "here"], [56, null, "unlinked"], [57, null, "unlinked"], [58, null, "unlinked"],
@@ -61,8 +61,24 @@ test("14315: the repository list follows GitHub across versions, duplicate ticke
     expect(m.tickets.flatMap((t) => t.prs.map((p) => p.number))).not.toContain(90);
     expect(countOf(m, "checks/failing")).toBe(1);
   }
-  expect(build({ github: new Map() }).counts.openPrs).toBe(0);
-  expect(build({ github: null }).counts.openPrs).toBeNull();
+  expect(build({ github: new Map() }).openPullRequests).toEqual([]);
+  expect(build({ github: null }).openPullRequests).toBeNull();
+});
+
+test("14315: a failed GitHub refresh keeps newer database work off the last good GitHub list", () => {
+  const github = new Map([[51, GH.get(51)!]]);
+  const m = build({ github, sources: { ...SOURCES, github: { state: "error", stale: false } } });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([51]);
+  expect(stepsOf(m)[52]).toEqual(["checks/unknown", "unknown"]);
+  const current = build({ github });
+  expect(stepsOf(current)[52]).toBeUndefined();
+});
+
+test("14315: without Jira a replacement can use the ticket known from the previous PR", () => {
+  const github = parsePrs(JSON.stringify([{ number: 91, headRefName: "fix/proj-1-more" }]));
+  const m = build({ jira: null, github });
+  expect(m.openPullRequests).toMatchObject([{ number: 91, ticket: "PROJ-1" }]);
+  expect(stepsOf(m)).toEqual({ 91: ["review/open", "none"] });
 });
 
 test("failing checks and conflicts come from GitHub, not from the worker records", () => {
@@ -263,7 +279,8 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,");
   expect(readFileSync(join(dir, "args"), "utf8")).toContain("isDraft");
   const full = Array.from({ length: 201 }, (_, i) => ({ number: i + 1 }));
-  const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(full.slice(0, 200))}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
+  const duplicate = [...full.slice(0, 199), full[0]];
+  const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(duplicate)}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
   expect("prs" in over && over.prs.size).toBe(201);
 });
 
