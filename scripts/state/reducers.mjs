@@ -18,7 +18,7 @@ const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'mal
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data']);
-const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
+const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
@@ -37,6 +37,8 @@ export const BODY_SPECS = {
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'pr.go_step': spec('number! head_sha! step! note'),
+  'merge.recorded': spec('repo! number! ticket! sha! contract! remaining slice repo_inferred'),
+  'slice.added': spec('ticket! slice! spec!'),
   'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),
   'ticket.hold-released': spec('ticket! reason line_sha rebase flags'),
   'pr.seen': spec('repo! number! branch! author! is_draft! is_fork! created_at! gh_state head slice'),
@@ -232,7 +234,29 @@ function gapScopes(tx, b) {
 }
 
 
+export function parseRepo(s) {
+  if (typeof s !== 'string') return null;
+  const t = s.trim();
+  const m = t.match(/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/)
+    ?? t.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
 export const reducers = {
+  'slice.added'(tx, { id, body: b }) {
+    tx.run("INSERT INTO slices(ticket,slice,spec,state,event_id) VALUES (?,?,?,'open',?) ON CONFLICT(ticket,slice) DO NOTHING",
+      [b.ticket, b.slice, b.spec, id]);
+  },
+  'merge.recorded'(tx, { id, body: b }) {
+    const repo = parseRepo(b.repo);
+    if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
+    const inserted = tx.run('INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(repo,number,ticket) DO NOTHING',
+      [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
+    if (!inserted.changes || !b.slice) return;
+    tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)
+      ON CONFLICT(ticket,slice) DO UPDATE SET state='merged', repo=excluded.repo, pr=excluded.pr, event_id=excluded.event_id
+      WHERE slices.state != 'merged'`, [b.ticket, b.slice, repo, b.number, id]);
+  },
   'state.enable'(tx, row) {
     const b = row.body;
     setMeta(tx, 'enabled', '1');

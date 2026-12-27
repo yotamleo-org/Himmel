@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -239,6 +239,40 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
+function cmdSlice([, op, key, slice, spec, ...extra]) {
+  if (op !== 'add' || !/^[A-Z][A-Z0-9]*-[0-9]+$/i.test(key ?? '') || key.length > 1024 ||
+      !SLICE_RE.test(slice ?? '') || !spec?.trim() || spec.length > 1024 || extra.length) usage('slice add <ticket> <slice> <spec>');
+  const ticket = key.toUpperCase();
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  D.transact(db, (tx) => {
+    const blocked = tx.get('SELECT why FROM v_dispatch_blocked WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (blocked) throw new StateDbError('row-conflict', blocked.why);
+    const current = tx.get('SELECT spec FROM slices WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (current && current.spec !== spec) throw new StateDbError('row-conflict', 'slice already has a different spec');
+    if (current) return;
+    const { id } = tx.append({ ...OPR, kind: 'slice.added', subject: ticket, body: { ticket, slice, spec } });
+    L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
+  }, { rows: true });
+  out(`slice ${ticket} ${slice} is open`);
+  return 0;
+}
+
+function cmdImport([, op, file, flag, ...extra]) {
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run]');
+  const { events, incomplete } = mergeHistory(file);
+  if (flag) out(`would consider ${events.length} merges`);
+  else {
+    const { db } = open(false);
+    if (!db) throw new StateDbError('missing', 'no database');
+    const { ids } = D.transact(db, (tx) => {
+      for (const e of events) tx.append(e);
+    }, { rows: true });
+    out(`imported ${ids.length} merge events`);
+  }
+  return incomplete ? 1 : 0;
+}
+
 const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
@@ -427,6 +461,8 @@ export function main(argv) {
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
     case 'row': return cmdRow(pos);
+    case 'slice': return cmdSlice(pos);
+    case 'import': return cmdImport(pos);
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
@@ -445,7 +481,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
   }
 }
 

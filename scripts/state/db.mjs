@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, clean, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
-export const SCHEMA_MAX = 2;
+export const SCHEMA_MAX = 3;
 export const SCHEMA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema');
 export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'open', 'gaps', 'roster'];
 export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
@@ -411,6 +411,8 @@ function makeTx(db, registry, narrow = null) {
       if (narrow) {
         if (String(event.kind).startsWith('row.')) {
           if (narrow.schema < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+        } else if (event.kind === 'merge.recorded' || event.kind === 'slice.added') {
+          if (narrow.schema < 3) throw new StateDbError('migration-pending', 'merges and slices need schema 3; run himmel-state migrate');
         } else if (event.kind !== 'pr.go_step') throw new StateDbError('bad-call', `${event.kind} is not written this way`);
       }
       const reducer = registry[event.kind];
