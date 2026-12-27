@@ -128,10 +128,10 @@ attestation. Multi-line bodies: use `--comment-file <path>` / `--desc-file
 Pre-push gates need attestation trailers (`Platforms tested: <os>` on
 shell/script diffs; `Security reviewed: <token>` on non-docs code).
 
-**The rule is to put them in the FIRST commit** after genuinely testing +
-reviewing — never a reactive `git commit --amend` after a push fails. In
-auto-mode the amend is flagged as gate-circumvention and **HARD-blocked
-(uncleable)**.
+**The rule is to put them in a commit of the branch, best the first**, after
+genuinely testing + reviewing. A missing one gets a new commit, never a
+rewritten one: in auto-mode a `git commit --amend` after a failed push is
+flagged as gate-circumvention and **HARD-blocked (uncleable)**.
 
 **The rule every gate reads.** The pre-push gates, CI commit-lint and the
 chief's `ready-check.sh` check 5 all read one helper,
@@ -189,7 +189,7 @@ repo authorization file. The durable fix is to never emit an unnecessary
 
 ---
 
-## Symptom: `merge-on-green.sh` exits 22 — "main-red gate: cannot read … CI runs" — or prints `MAIN-RED advisory:`
+## Symptom: `merge-on-green.sh` prints `MAIN-RED advisory:`
 
 A **red** main no longer blocks a PR whose own checks passed:
 the newest **completed** run of the `CI` workflow on the default branch being red
@@ -197,15 +197,15 @@ the newest **completed** run of the `CI` workflow on the default branch being re
 one) prints one `MAIN-RED advisory:` line, audits `main-red-advisory ... via=advisory
 run=<red run id>` with the class and failed suites, and the merge goes ahead, followed
 by one `ci.yml` re-check dispatch. A red **PR** is still refused (exit 14, the PR-green
-gate), and a red main is still the chief's first job: a green merge onto it means fix
-main first. Eight merges once landed on an already-red main and turned 3 root breaks
-into 11 red-main merges, which is why the audit line and the chief alert stay. Main CI
+gate). A red main never stops all merges: one agent finds the cause and the repair comes
+as its own pull request. The audit line and the chief alert stay. Main CI
 is a cron/dispatch sweep, so the run covers a **range**; the line names it
 (`<previous sweep head>..<red head>`).
 
-Exit 22 now means main's state could not be established (the run list unreadable,
-or a window of 50 runs holding no completed one, or a run being re-run whose previous
-attempt cannot be read). Retry shortly; never edit the gate to skip it.
+When main's state cannot be established (the run list unreadable, a window of 50 runs
+holding no completed one, or a run being re-run whose previous attempt cannot be read)
+the same advice line says so, the audit reads `main-red=unknown`, and the merge goes
+ahead. Exit 22 is retired.
 
 **Declaring the fix is optional now** and only changes the audit label:
 
@@ -220,7 +220,8 @@ attempt cannot be read). Retry shortly; never edit the gate to skip it.
    contains spaces cannot be declared by `suite=`: declare `run=<red run id>`
    instead**. It is
    verified against the run, never trusted: a wrong run id or an unrelated name
-   is audited as an advisory instead of `via=<declaration>`. Trailers belong in the FIRST commit; a
+   is audited as an advisory instead of `via=<declaration>`. Trailers go in a commit of
+   the branch, best the first; a
    late declaration costs a new commit, never `--amend`.
    **Or the chief writes a fix-GO**, when a commit line is not
    an option: `bash scripts/handover/chief-kit/go.sh --fix-main-red
@@ -234,9 +235,7 @@ attempt cannot be read). Retry shortly; never edit the gate to skip it.
    (`caused-by: unknown` when no PR in the range can be named) to the
    chief (or confirm one is open). Main stays "red" until the next cron sweep or a manual
    `gh workflow run ci.yml --ref main` completes green; the advisory merge queues one.
-4. **Exit 22 with "unreadable":** `gh run list` could not be read (rate limit,
-   outage). Unverified is refused: retry shortly; never edit the gate to skip it.
-   An unreadable commit list or failed log only leaves a declaration unverified,
+4. **An unreadable commit list or failed log** only leaves a declaration unverified,
    so the merge goes ahead as an advisory.
 
 Decided case: when the window holds **no** completed non-cancelled run at all

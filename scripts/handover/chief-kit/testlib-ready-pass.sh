@@ -160,3 +160,20 @@ ready_pass_repo() {
     GIT_AUTHOR_DATE="@1 +0000" GIT_COMMITTER_DATE="@1 +0000" git -C "$repo" -c user.name=t -c user.email=t@example.com \
         commit-tree -p "$base" -m "feat(x): [$key-1] ready-pass $label" "$tree"
 }
+
+ready_pass_commit() {
+    local repo="$1" parent="$2" path="$3" blob idx tree
+    idx="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/ready-pass.idx" || return 1
+    GIT_INDEX_FILE="$idx" git -C "$repo" read-tree "$parent" || return 1
+    if [ "$#" -ge 4 ]; then
+        blob=$(printf '%s\n' "$4" | git -C "$repo" hash-object -w --stdin) || return 1
+        GIT_INDEX_FILE="$idx" git -C "$repo" update-index --add --cacheinfo "100644,$blob,$path" || return 1
+    else
+        GIT_INDEX_FILE="$idx" git -C "$repo" update-index --force-remove "$path" || return 1
+    fi
+    tree=$(GIT_INDEX_FILE="$idx" git -C "$repo" write-tree) || return 1
+    git -C "$repo" -c user.name=t -c user.email=t@example.com commit-tree -p "$parent" -m "feat(x): [$KP-1] change $path" "$tree"
+}
+# shellcheck disable=SC2034  # read by the suites that source this fixture
+READY_PASS_PROOF=scripts/evidence/drivers/himmel/1.sh
+ready_pass_proof() { ready_pass_commit "$1" "$2" "$READY_PASS_PROOF" "$(printf '#!/usr/bin/env bash\n# verify: %s' "$3")"; }

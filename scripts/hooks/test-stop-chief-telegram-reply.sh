@@ -48,6 +48,10 @@ a_bash() {
     add "$(jq -cn --arg c "$1" \
         '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"toolu_b",name:"Bash",input:{command:$c,description:"d"}}]}}')"
 }
+a_call() {
+    add "$(jq -cn --arg c "$1" --arg i "$2" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$i,name:"Bash",input:{command:$c}}]}}')"
+    add "$(jq -cn --arg i "$2" --arg o "${3-escalate}" --argjson e "${4:-false}" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$i,content:$o,is_error:$e}]}}')"
+}
 a_text() { add "$(jq -cn --arg t "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}')"; }
 blob_bash() {
     add "$(jq -cn --arg c "$1" \
@@ -135,7 +139,7 @@ R1_T="$T"
 build_r1 r1b; blob_bash "$REPLY_CMD"; r1_tail; mkpayload "$T"; run_hook
 expect_block "R1b a blob-only chief-route reply does not count"
 
-build_r1 r2; a_bash "$REPLY_CMD"; u_result "sent msg=9001"; r1_tail; mkpayload "$T"; run_hook
+build_r1 r2; a_call "$REPLY_CMD" c2 escalate; r1_tail; mkpayload "$T"; run_hook
 expect_none "R2 a chief-route reply after the wake lets the stop through"
 
 mkpayload "$R1_T" true; run_hook
@@ -148,7 +152,7 @@ expect_none "R3 a reply holding Needs you: lets the stop through"
 
 of="$(ofile r4 "WAKE telegram" "$BRIDGE_LINE")"
 new_t r4; a_text "Previous."; summary; after_stop
-u_prompt "carry on"; a_bash "$REPLY_CMD"; u_result "sent"; queued_notif "$of" 4; r1_tail
+u_prompt "carry on"; a_call "$REPLY_CMD" c3 escalate; queued_notif "$of" 4; r1_tail
 mkpayload "$T"; run_hook
 expect_block "R4 a reply before the wake does not count"
 
@@ -168,7 +172,7 @@ row_form r6a "$BRIDGE_LINE";                                                   e
 row_form r6b "- 08:30 from=__chat__ (operator upd 1): status?";                expect_block "R6 relay form from=__chat__ blocks"
 row_form r6c "- 08:30 [voice satellite=assist_satellite.s1 UNVERIFIED-SPEAKER] status?"; expect_block "R6 voice form [voice satellite= blocks"
 of="$(ofile r6d "WAKE telegram" "$BRIDGE_LINE")"
-new_t r6d; u_notif "$of" 6; a_bash "bun \"$REPO/scripts/telegram/chief-route.ts\" send-file 1001 /x/report.html"; u_result "sent"; r1_tail
+new_t r6d; u_notif "$of" 6; a_call "bun \"$REPO/scripts/telegram/chief-route.ts\" send-file 1001 /x/report.html" c6 "queued /x/outbox.jsonl"; r1_tail
 mkpayload "$T"; run_hook
 expect_none "R6 chief-route send-file after the wake counts as a reply"
 
@@ -264,17 +268,77 @@ expect_block "R15 a Skill-body isMeta entry does not start the turn"
 
 of="$(ofile r15b1 "WAKE telegram" "$BRIDGE_LINE")"
 of2="$(ofile r15b2 "WAKE telegram" "- 09:10 [telegram from=1001 chat=1001] and the CI?")"
-new_t r15b; u_notif "$of" 151; a_bash "$REPLY_CMD"; u_result "sent"; a_text "Answered."
+new_t r15b; u_notif "$of" 151; a_call "$REPLY_CMD" c3 escalate; a_text "Answered."
 meta_peer "LIVE from worker N1"; a_bash "git status"; u_result "clean"; queued_notif "$of2" 152; r1_tail
 mkpayload "$T"; run_hook
 expect_block "R15b an isMeta peer message starts the turn when no summary is in the window"
 
 of="$(ofile r16a "WAKE telegram" "$BRIDGE_LINE")"
 of2="$(ofile r16b "WAKE telegram" "- 09:10 [telegram from=1001 chat=1001] and the CI?")"
-new_t r16; u_notif "$of" 161; a_bash "$REPLY_CMD"; u_result "sent"; a_text "Answered."; summary; after_stop
+new_t r16; u_notif "$of" 161; a_call "$REPLY_CMD" c3 escalate; a_text "Answered."; summary; after_stop
 meta_peer "LIVE from worker N1"; queued_notif "$of2" 162; r1_tail
 mkpayload "$T"; run_hook
 expect_block "R16 a queued wake after a summary and a peer message blocks"
+
+BANNER="[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+AGENT_BANNER='[T3 Code: the agent in T3 thread "aaaa" sent this message, not the user.]'
+T3_LINE='[telegram from=1001 chat=-5551] status?'
+T3_MSG="$(printf '%s\n\n%s' "$BANNER" "$T3_LINE")"
+ACK_CMD="bun \"$REPO/scripts/telegram/chief-route.ts\" ack"
+u_t3() { add "$(jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t},promptSource:"sdk"}')"; }
+q_t3() { add "$(jq -cn --arg t "$1" '{type:"attachment",attachment:{type:"queued_command",prompt:$t}}')"; }
+t3_idle() { new_t "$1"; a_text "Previous."; summary; after_stop; u_t3 "$T3_MSG"; }
+t3_mid()  { new_t "$1"; summary; after_stop; u_prompt "check the PRs"; a_call "gh pr list" g1; q_t3 "$T3_MSG"; }
+stop_t()  { r1_tail; mkpayload "$T"; run_hook; }
+
+REPLY_T3="bun \"$REPO/scripts/telegram/chief-route.ts\" reply --kind chief-reply -5551 \"status\""
+ACKED='acked -5551 4242'
+t3_idle t1; stop_t
+expect_block "T1 a T3 delivery to an idle chief with no reply or ack blocks"
+case "$OUT" in
+    *'reply --kind chief-reply'*'chief-route.ts'*' ack'*) ok "T1 the reason names reply and ack" ;;
+    *) bad "T1 the reason does not name both commands" ;;
+esac
+t3_mid t2; stop_t
+expect_block "T2 a T3 delivery during a running turn with no reply or ack blocks"
+for how in idle mid; do
+    "t3_$how" "t3r$how"; a_call "$REPLY_T3" c1 escalate; stop_t
+    expect_none "T3 a reply after the $how delivery lets the stop through"
+    "t3_$how" "t3a$how"; a_call "$ACK_CMD" c1 "$ACKED"; stop_t
+    expect_none "T3 an ack after the $how delivery lets the stop through"
+done
+t3_idle t4; a_call "$REPLY_T3 2>&1 | tail -2" c1 "$(printf 'a note\nescalate')"; stop_t
+expect_none "T4 the success line among other output counts"
+t3_idle t4b; a_call "bun scripts/telegram/chief-route.ts send-file -5551 /x/a.html" c1 "queued /x/outbox.jsonl"; stop_t
+expect_none "T4 a queued send-file to the chat counts"
+t3_idle t5; a_call "echo '$REPLY_T3'" c1 "$REPLY_T3"; stop_t
+expect_block "T5 a quoted command prints no success line"
+t3_idle t5b; a_call "git log --oneline -1" c1 escalate; stop_t
+expect_block "T5 a success line from a call that does not name chief-route.ts does not count"
+t3_idle t6; a_call "$ACK_CMD" c1 "$ACKED" true; stop_t
+expect_block "T6 an error result does not count"
+t3_idle t6c; a_call "$REPLY_T3 || true" c1 "[chief-route] send refused"; stop_t
+expect_block "T6 a failed send hidden by the shell does not count"
+t3_idle t6d; a_call "$REPLY_T3 &" c1 ""; stop_t
+expect_block "T6 a send with no output does not count"
+t3_idle t6e; a_call "${REPLY_T3/-5551/-7000}" c1 escalate; stop_t
+expect_block "T6 a reply to another chat does not count"
+t3_idle t6f; a_call "$ACK_CMD" c1 "acked -7000 4242"; stop_t
+expect_block "T6 an ack of another chat does not count"
+t3_idle t6b; a_call "$REPLY_T3" c1 "failed" true; a_call "$REPLY_T3" c2 escalate; stop_t
+expect_none "T6 a retry that sent counts"
+t3_idle t7; a_call "$ACK_CMD" c1 "$ACKED"; q_t3 "$T3_MSG"; stop_t
+expect_block "T7 a second delivery after the ack blocks"
+new_t t8; u_t3 "$(printf '%s\n\nWorker report: the line was\n%s' "$AGENT_BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 a worker message quoting the tag does not count"
+new_t t8b; u_t3 "$(printf '%s\n\n%s' "$AGENT_BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 the tag under another thread's banner does not count"
+new_t t8c; u_t3 "$(printf '%s\n\nSeen earlier:\n%s' "$BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 the tag below other text does not count"
+new_t t8d; u_prompt "look"; a_call "t3 thread show x" c1; u_result "$T3_MSG"; stop_t
+expect_none "T8 a tool result holding a delivery does not count"
+t3_idle t9; mkpayload "$T" false "Needs you: approve"; run_hook
+expect_block "T9 a Needs you: line in the pane does not answer a T3 delivery"
 
 SETTINGS="$REPO/.claude/settings.json"
 NAME="stop-chief-telegram-reply.sh"

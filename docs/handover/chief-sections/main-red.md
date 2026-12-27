@@ -3,22 +3,23 @@
 Read on demand: the CI row of `monitors.md` names this file when a main run
 completes red, and a worker's `MAIN-RED` message lands here too. A red main
 is the chief's first job, so classify it first, using steps 1-3 below. The merge
-script no longer refuses a PR whose own CI is green: it merges with a
-`MAIN-RED advisory:` line and an audit `via=advisory run=<id>`, so the HOLD below
-is the chief's to enforce by withholding GOs:
+script does not refuse a PR whose own CI is green: it merges with a
+`MAIN-RED advisory:` line and an audit `via=advisory run=<id>`. A red main never
+stops all merges: one agent finds the cause, and the repair, or the revert, comes
+as its own pull request while the others go on merging.
 
 - **Test-only red** (a flake, a cap timeout, a fragile case; the code under
   test is fine): quarantine the case and file its ticket at once. The fleet
   keeps merging. A cap timeout with assertions passing, in suites a PR does
   not reach, prints `main-red: cap-only` and is audited `main-red-cap-only ... via=cap-only`;
   the ticket and the fix are still owed.
-- **Real blocker** (main's code is broken): HOLD merges until the fix lands.
-  Withhold new GOs and delete any GO file already written for an open PR: a GO
-  written before main went red stays valid and the script will still merge on it.
+- **Real blocker** (main's code is broken): dispatch the repair, or the revert, at
+  once; other green PRs keep merging. If pulling this main would break the live
+  agents on this computer, the pull waits, not the merges.
   A merge onto the red main, advisory or fix (a cap-only pass queues none), queues the recheck itself:
   `merge-on-green.sh` dispatches one
   `ci.yml` run on main and prints
-  `MAIN-RECHECK dispatched run=<id>`. Watch that run; lift the HOLD when it is
+  `MAIN-RECHECK dispatched run=<id>`. Watch that run: main is repaired when it is
   green at the fix's head.
 - **Complex** (no clear class, or more than one cause): escalate to a
   higher tier, a judge or the operator.

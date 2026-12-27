@@ -149,7 +149,7 @@ test("timeout and tier rows name real config, operator-policy and launching-shel
     expect(row).toContain("operator");
   }
   for (const row of rows.slice(3)) {
-    expect(row).toContain("shell that starts Claude Code");
+    expect(row).toContain("shell that starts your agent");
     expect(row).toContain("critic-panel.sh");
   }
   expect(html).not.toContain("set in .env or the launching shell, read-only here");
