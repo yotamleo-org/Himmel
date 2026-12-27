@@ -70,7 +70,7 @@ boat_cli() {
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
 need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on PATH"; }
 
-MALFORMED="the pool state is malformed; nothing is started or dispatched until drain clears it"
+MALFORMED="cannot read or update the pool state"
 DEST=/home/user/himmel-wt # env-literal-ok: the home of the user inside a boat sandbox, not a station path
 PAYLOAD_DEST=/home/user/himmel-payload # env-literal-ok: as above
 STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" and (.starts | type) == "array"
@@ -87,15 +87,22 @@ STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" 
 state_read() {
     local f="$POOL/pool.json" s
     if [ ! -e "$f" ]; then printf '%s\n' '{"version":1,"sandboxes":[],"starts":[]}'; return 0; fi
-    s="$(jq -cse "select(length == 1) | .[0] | select($STATE_OK)" "$f" 2>/dev/null)" && [ -n "$s" ] || return 2
+    s="$(jq -cse "select(length == 1) | .[0] | select($STATE_OK)" "$f" 2>/dev/null)" && [ -n "$s" ] || {
+        log "the pool state is malformed; nothing is started or dispatched until drain clears it"
+        return 2
+    }
     printf '%s\n' "$s"
 }
 tx_body() {
-    local prog="$1" s r
+    local prog="$1" s r next
     shift
     s="$(state_read)" || return 2
     r="$(jq -cn --argjson s "$s" "$@" "\$s | $prog")" || return 2
-    jq -ce ".state | select($STATE_OK)" <<<"$r" | atomic_write "$POOL/pool.json" || return 2
+    next="$(jq -ce ".state | select($STATE_OK)" <<<"$r")" && [ -n "$next" ] || {
+        log "update refused; pool state unchanged"
+        return 2
+    }
+    atomic_write "$POOL/pool.json" <<<"$next" || return 2
     jq -c .out <<<"$r"
 }
 tx() { with_lock "$POOL/lock" tx_body "$@"; }
