@@ -587,7 +587,7 @@ describe('jira move --backlog and the operator decision', () => {
         return { fields: {
           summary: 'the console loses a worker', issuetype: { name: 'Bug' },
           description: markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled').replace('## Proof\n', '## Proof\nRepro: unverified — stand-in ticket\n')),
-          ...(asked.has('priority') ? { priority: { name: source.priority } } : {}),
+          ...(asked.has('priority') && source.priority ? { priority: { name: source.priority } } : {}),
           ...(asked.has('labels') ? { labels: source.labels } : {}),
         } };
       }
@@ -615,6 +615,13 @@ describe('jira move --backlog and the operator decision', () => {
     await expect(move(...extra)).rejects.toThrow(/^exit /);
     expect(vi.mocked(process.exit).mock.calls[0]?.[0]).toBe(1);
     expect(errors()).toMatch(/High or security Bug enters the backlog only by an operator decision: pass --decision/);
+    expect(writes()).toEqual([]);
+  });
+
+  it('refuses an incomplete source read before moving a Bug to backlog', async () => {
+    source.priority = '';
+    await expect(move()).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('source priority or labels');
     expect(writes()).toEqual([]);
   });
 

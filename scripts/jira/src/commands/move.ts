@@ -241,6 +241,9 @@ export function registerMove(program: Command): void {
           stepLabel = 'CHECK target create';
           try {
             if (options.backlog) {
+              if (/^bug$/i.test(src.fields.issuetype.name) && (!src.fields.priority?.name || !Array.isArray(src.fields.labels))) {
+                throw new Error(`Cannot check ${srcKey} for backlog placement: missing source priority or labels.`);
+              }
               assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
                 priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
             }

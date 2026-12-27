@@ -1252,7 +1252,7 @@ describe('12509: edit files its arrival request once the read-back shows the tar
 describe('edit and the operator decision on a backlog Bug', () => {
   let root: string;
   type Ticket = { type: string; priority: string; labels: string[]; status: string; fixVersions: Array<{ name: string }> };
-  type Put = { fields?: { priority?: { name: string }; labels?: string[] };update?: { labels?: Array<{ add?: string }>; fixVersions?: unknown[] } };
+  type Put = { fields?: { priority?: { name: string }; labels?: string[] }; update?: { labels?: Array<{ add?: string }>; fixVersions?: Array<{ add?: { name: string } }> } };
   let ticket: Ticket;
   const mockRequest = vi.mocked(request);
   const cli = async (register: (p: Command) => void, argv: string[]) => {
@@ -1285,12 +1285,16 @@ describe('edit and the operator decision on a backlog Bug', () => {
     mockRequest.mockImplementation((async (method: string, path: string, body?: Put) => {
       if (path.startsWith('/project/')) return [{ name: 'v1.1.3', released: false, archived: false }];
       if (path === '/issue/ACME-900?fields=labels') return { fields: { labels: ['residual-depth-1'] } };
+      if (path === '/issue/ACME-1/transitions') {
+        if (method === 'POST') ticket.status = 'To Do';
+        return { transitions: [{ id: '11', name: 'To Do', to: { name: 'To Do' } }] };
+      }
       if (method === 'PUT') {
         if (body?.fields?.priority) ticket.priority = body.fields.priority.name;
         const removed = (body?.update?.labels ?? []).map((o) => (o as { remove?: string }).remove);
         ticket.labels = [...(body?.fields?.labels ?? ticket.labels), ...(body?.update?.labels ?? []).flatMap((o) => (o.add ? [o.add] : []))]
           .filter((l) => !removed.includes(l));
-        if (body?.update?.fixVersions) ticket.fixVersions = [];
+        if (body?.update?.fixVersions) ticket.fixVersions = body.update.fixVersions.flatMap((op) => op.add ? [op.add] : []);
         return {};
       }
       return { fields: {
@@ -1326,12 +1330,18 @@ describe('edit and the operator decision on a backlog Bug', () => {
 
   it('refuses a decision with no words', async () => {
     await expect(edit('--priority', 'High', '--decision', '9')).rejects.toThrow(/--decision needs --words/);
+    await expect(edit('--title', 'new title', '--decision', '9')).rejects.toThrow(/--decision needs --words/);
     expect(puts()).toEqual([]);
   });
 
   it('refuses words the decision file does not hold', async () => {
     await expect(edit('--priority', 'High', '--decision', '9', '--words', 'ship it now')).rejects.toThrow(/--words for decision 9/);
     expect(puts()).toEqual([]);
+  });
+
+  it('moves a Bug out of Backlog when the priority raise also adds a version', async () => {
+    await edit('--priority', 'High', '--add-fix-version', 'v1.1.3');
+    expect(ticket).toMatchObject({ priority: 'High', status: 'To Do', fixVersions: [{ name: 'v1.1.3' }] });
   });
 
   it('verifies the words against this project\'s release while another project has one too', async () => {

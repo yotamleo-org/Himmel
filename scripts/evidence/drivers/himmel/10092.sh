@@ -54,18 +54,23 @@ JS
 cat > "$w/run.mjs" <<'JS'
 import { Command } from 'commander';
 const [verb, priority, options] = process.argv.slice(2);
+let current = priority;
 const writes = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
   const path = url.pathname.replace('/rest/api/3', '') + url.search;
   const method = init?.method ?? 'GET';
   const json = (v) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } });
-  if (method !== 'GET') { writes.push(method); return new Response(null, { status: 204 }); }
+  if (method !== 'GET') {
+    writes.push(method);
+    if (method === 'PUT') current = JSON.parse(init.body).fields.priority.name;
+    return new Response(null, { status: 204 });
+  }
   if (path.startsWith('/project/') && path.endsWith('/versions')) return json([]);
   if (path.startsWith('/search')) return json({ issues: [] });
   if (path.includes('/comment')) return json({ comments: [] });
   if (path.includes('/transitions')) return json({ transitions: [{ id: '31', name: 'Done' }] });
-  return json({ fields: { summary: 'a stand-in ticket', issuetype: { name: 'Bug' }, priority: { name: priority },
+  return json({ fields: { summary: 'a stand-in ticket', issuetype: { name: 'Bug' }, priority: { name: current },
     labels: ['standalone'], status: { name: 'Backlog' }, description: null } });
 };
 process.exit = (code) => { throw new Error(`exit ${code}`); };
@@ -77,6 +82,7 @@ mod[verb === 'edit' ? 'registerEdit' : 'registerMove'](root);
 try { await root.subs[verb].run('ACME-2', JSON.parse(options)); }
 catch (e) { said.push(e.message); }
 const refused = said.some((s) => s.includes('enters the backlog only by an operator decision'));
+if (JSON.parse(options).priority === 'Low' && (current !== 'Low' || !said.includes('ACME-2 edited'))) throw new Error('edit did not complete');
 process.stdout.write(`refused=${refused ? 'yes' : 'no'} writes=${writes.length}\n`);
 JS
 
@@ -98,5 +104,5 @@ echo "   $got"
 echo "3. control: edit a Medium Bug in the backlog to priority Low"
 got="$(run edit Medium '{"priority":"Low"}')"
 echo "   $got"
-case "$got" in "refused=no writes="[1-9]*) ;; *) fail "the ordinary edit does not write" ;; esac
+[ "$got" = "refused=no writes=1" ] || fail "the ordinary edit did not complete exactly once"
 echo "EVIDENCE-CLAIM holds"

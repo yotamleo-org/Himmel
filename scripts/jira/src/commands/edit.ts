@@ -372,7 +372,12 @@ const HIGH_RANK: Record<string, number> = { high: 1, critical: 2, highest: 2, bl
 const rankOf = (priority: string | undefined): number => HIGH_RANK[priority?.toLowerCase() ?? ''] ?? 0;
 const hasSecurity = (labels: string[]): boolean => labels.some((l) => l.toLowerCase() === 'security');
 
-async function checkBacklogDecision(key: string, o: EditOptions & { decision?: string; words?: string }, dropsVersions: boolean): Promise<void> {
+function editDecision(key: string, o: { decision?: string; words?: string }): string | undefined {
+  if (o.decision === undefined && o.words === undefined) return undefined;
+  return verifyWords(o, declaredFor(projectFromKey(key)))?.decision;
+}
+
+async function checkBacklogDecision(key: string, o: EditOptions, dropsVersions: boolean, decision?: string): Promise<void> {
   const addsSecurity = [o.labels, o.addLabels].some((arg) => arg !== undefined && hasSecurity(parseLabels(arg)));
   if (!dropsVersions && !addsSecurity && rankOf(o.priority) === 0) return;
   const got = await request<{ fields?: { issuetype?: { name?: string }; priority?: { name?: string } | null; labels?: string[]; status?: { name?: string } } }>(
@@ -390,10 +395,7 @@ async function checkBacklogDecision(key: string, o: EditOptions & { decision?: s
   const raises = isBacklog(status, labels) &&
     (rankOf(priority) > rankOf(f.priority?.name) || (hasSecurity(labels) && !hasSecurity(f.labels)));
   if (!parks && !raises) return;
-  const verified = o.decision === undefined && o.words === undefined
-    ? undefined
-    : verifyWords(o, declaredFor(projectFromKey(key)));
-  assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision: verified?.decision });
+  assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision });
 }
 
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
@@ -504,7 +506,7 @@ export function registerEdit(program: Command): void {
         await assertVersionExists(projectFromKey(key), options.addFixVersion);
       }
       const target = options.fixVersion ?? options.addFixVersion;
-      if (target === undefined) await checkBacklogDecision(key, options, dropFixVersions.length > 0);
+      const decision = editDecision(key, options);
       if (options.gate !== undefined) assertIntakeGate(options.gate);
       let overrideReason: string | undefined;
       const override = chiefOverrideOf(options);
@@ -540,6 +542,7 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        if (target === undefined) await checkBacklogDecision(key, options, dropFixVersions.length > 0, decision);
         if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
