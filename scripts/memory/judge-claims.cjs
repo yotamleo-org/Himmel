@@ -48,7 +48,7 @@ function language(file) {
   return /node|bun/.test(first) ? 'js' : 'shell';
 }
 
-const codeLines = once((file) => texts.get(file).split('\n').filter((l) => !/^\s*(#|\/\/|\*)/.test(l)));
+const codeLines = once((file) => spoken(file).split('\n'));
 
 function locate(from, spec) {
   const rel = spec.replace(/^\/+/, '');
@@ -114,15 +114,16 @@ function topLevel(lines) {
   const top = [];
   const bodies = new Map();
   let open = '';
+  let indent = '';
   for (const line of lines) {
-    const start = open ? null : /^\s*(?:function\s+)?([\w:-]+)\s*\(\)\s*[{(]/.exec(line);
+    const start = open ? null : /^(\s*)(?:function\s+)?([\w:-]+)\s*\(\)\s*[{(]/.exec(line);
     if (start) {
-      open = start[1];
+      [, indent, open] = start;
       bodies.set(open, []);
     }
     if (open) bodies.get(open).push(start ? line.slice(start[0].length) : line);
     else top.push(line);
-    if (open && (start ? /[})]\s*$/.test(line) : /^[})]/.test(line))) open = '';
+    if (open && (start ? /[})]\s*$/.test(line) : line.startsWith(indent) && /^[})]/.test(line.slice(indent.length)))) open = '';
   }
   return { top, bodies };
 }

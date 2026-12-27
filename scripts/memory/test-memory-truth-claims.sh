@@ -41,6 +41,21 @@ file scripts/oneline.sh <<'E'
 forward() { git "$@"; }
 forward "$@"
 E
+file scripts/starred.sh <<'E'
+#!/usr/bin/env bash
+case "${1:-}" in
+    *) exec git "$@" ;;
+esac
+E
+file scripts/indented.sh <<'E'
+#!/usr/bin/env bash
+if [ -n "${DEBUG:-}" ]; then
+    say() {
+        echo "$1"
+    }
+fi
+exec git "$@"
+E
 file scripts/forward.sh <<'E'
 #!/usr/bin/env bash
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -130,6 +145,8 @@ The sourced file reads it: `scripts/own.sh --quiet`.
 A prefix arm takes it: `bash scripts/own.sh --only-docs`.
 The forwarder hands it on: `bash scripts/forward.sh --dry-run`.
 A one-line function hands it on: `bash scripts/oneline.sh log --stat`.
+A starred case arm hands it on: `bash scripts/starred.sh log --stat`.
+So does the line after an indented function: `bash scripts/indented.sh log --stat`.
 Nobody can tell for a wrapper: `bash scripts/wrapper.sh git log --oneline`.
 Nor for a collected list: `bash scripts/collect.sh ls --color`.
 Nor for a script that takes any name: `bash scripts/generic.sh --anything`.
