@@ -506,11 +506,12 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	237
+scripts/handover/chief-kit/test-headed-arm-worker.sh	119
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
+scripts/handover/chief-kit/test-headed-arm-worker-f.sh	118
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
