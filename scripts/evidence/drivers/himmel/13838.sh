@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The status server answers only once its start-up read is complete: until then it says why, and after it, it answers as usual (https://github.com/yotamleo-org/Himmel).
 # verify: fix
+# tools: bun
 # mutate: scripts/lib/resolve-secrets.mjs::  if (status !== 0 && status !== 1) onFail?.(status);
 # not-shown: the page itself, and a real system store, which stays switched off here (https://bun.sh)
 set -u
