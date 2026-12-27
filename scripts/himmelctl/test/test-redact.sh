@@ -234,6 +234,8 @@ const AFTER = [' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "
 const seen = (rule, group) => JOBS[group].flatMap(([text, value], i) => (shows(rule(text), value) ? [i] : [])).join(' ');
 row('group P: every row is hidden', () => eq(seen(redact, 'P'), ''));
 row('group P: ordinary quoted text behind a row stays readable', () => { for (const [lead, rest] of AFTER) eq(redact(lead + rest), lead.split('=')[0] + '=' + REDACTED + rest); });
+const NAMED_NEXT = 'AUTH_TOKEN=n_' + WORDS[0] + '\n"DB_PASSWORD": ';
+row('group P: a quoted name on the next line stays, and its value is hidden', () => eq(redact(NAMED_NEXT + MADE), 'AUTH_TOKEN=' + REDACTED + '\n"DB_PASSWORD": ' + REDACTED));
 row('group J: every row is hidden', () => eq(seen(redact, 'J') + seen(redact, 'J2'), ''));
 row('group J: the text around a row stays readable', () => {
   eq(redact('{"API_TOKEN": "' + PHRASES[0] + '", "model": "box seven, left"}'), '{"API_TOKEN": "' + REDACTED + '", "model": "box seven, left"}');
@@ -339,6 +341,7 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   });
   row('page redactor, group P: every row is hidden', () => eq(seen(page.redact, 'P'), ''));
   row('page redactor, group P: ordinary quoted text behind a row stays readable', () => { for (const [lead, rest] of AFTER) if (!page.redact(lead + rest).endsWith(rest)) throw new Error('changed: ' + rest); });
+  row('page redactor, group P: a quoted name on the next line stays', () => eq(page.redact(NAMED_NEXT + MADE), NAMED_NEXT + MADE));
   row('page redactor, group J: every row is hidden', () => eq(seen(page.redact, 'J2'), ''));
   for (const group of ['M2', 'N', 'O2']) row('page redactor, group ' + group + ': every row is hidden', () => eq(seen(page.redact, group), ''));
   row('page redactor, group N: the name of a next setting stays readable', () => eq(named(page.redact), ''));

@@ -79,7 +79,7 @@ const KEPT = new RegExp(`${MORE}([^\\S\\r\\n]+(?![A-Z][A-Z0-9_]*=)[A-Za-z][\\w.-
 const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+)?`, "g");
 const WORDY = "[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])";
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, "g");
-const QUOTED_NEXT = new RegExp(`(${MORE}\\s+(?:\\*{3})?\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2)`, "g");
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+(?:\\*{3})?\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, "g");
 const mask = (_m, name, value) => name + "***" + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
 
 function redact(text) {

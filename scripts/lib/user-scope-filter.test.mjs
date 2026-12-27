@@ -129,7 +129,8 @@ test('ordinary text and the name of a next setting stay readable in a hook comma
 test('group P is hidden in a hook command, and ordinary text stays readable', () => {
   const MADE = 'zq9K'.repeat(4);
   for (const word of ['Bearer', 'n_Bearer', 'basic', 'BASIC']) for (const lead of ['run --token ', 'run --api-key ', 'run --api-key=', 'AUTH_TOKEN=']) for (const q of ["'", '"', '\\"']) {
-    for (const value of [MADE, 'abcd' + 'efgh']) assert.equal(filter.redact(lead + word + ' ' + q + value + q + ' end').includes(value.slice(-6)), false, lead + word + ' ' + q);
+    for (const value of [MADE, 'abcdefgh']) assert.equal(filter.redact(lead + word + ' ' + q + value + q + ' end').includes(value.slice(-6)), false, lead + word + ' ' + q);
   }
   for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
+  assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
 });
