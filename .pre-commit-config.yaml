@@ -693,6 +693,14 @@ repos:
         files: '\.sh$|^docs/.*\.md$|^\.claude/commands/[^/]+\.md$|^marketplace/plugins/[^/]+/skills/.*SKILL\.md$'
         stages: [pre-commit]
 
+      - id: exit-parity
+        name: a script's Exit header matches its exit codes (baseline only shrinks)
+        language: system
+        entry: bash scripts/lint/exit-parity.sh --staged --baseline scripts/lint/exit-parity-baseline.tsv
+        pass_filenames: false
+        files: '\.sh$|^scripts/lint/exit-parity-baseline\.tsv$'
+        stages: [pre-commit]
+
       - id: command-positional-args
         name: no bare $<digit> in a command's fenced code
         language: system

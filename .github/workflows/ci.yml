@@ -1214,6 +1214,9 @@ jobs:
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
+      - name: exit-parity changed files
+        if: github.event_name == 'pull_request'
+        run: bash scripts/lint/exit-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/exit-parity-baseline.tsv
       - name: no literal tmp path lint (PR range)
         if: github.event_name == 'pull_request'
         env:
