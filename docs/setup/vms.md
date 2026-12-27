@@ -125,42 +125,49 @@ faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
 
-### A second service when Boat is full
+### Which service the pool rents
 
-By default, `boat-pool.sh run` uses Boat alone. To offer public work to
-InstaBox when the Boat pool is full, its active limit is reached or its next
-start would cost extra, create `~/.himmel/vm/instabox.json`. You must own the
-file and its directory. Neither may be a link or writable by group or others.
-Use these fields in one JSON object.
+With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
+[vm-mode.md](vm-mode.md)), the pool rents only what it lists:
+
+| `boat` and `instabox` in the list | What the pool does |
+| --- | --- |
+| Neither, or an empty list | Rents nothing |
+| `boat` | Boat alone |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, its active limit is reached or its next start would cost extra |
+| `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
+| `instabox`, then `boat` | Refused |
+
+`acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
+only lower the pool's own limits. The InstaBox entry takes these fields.
 
 | Field | Value |
 | --- | --- |
-| `providers` | `["boat","instabox"]` in that order |
 | `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
 | `org` | Workspace ID from `instabox usage --json` |
 | `snapshot` | A clean Linux snapshot with the required tools and no private data |
-| `policy_dir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
-| `active` | Your maximum machine count, a positive integer |
-| `starts_per_day` | Your maximum daily start count, a positive integer |
+| `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
+| `atOnce` | Your maximum machine count |
+| `startsPerDay` | Your maximum daily start count |
+| `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
 
 Sign in to the InstaBox CLI separately. The pool checks for a zero spending
 cap, disabled extra starts, a free next start and room in each included
 start window. It counts the whole workspace. It never changes these settings.
-Remove the file to turn the second service off.
 
 The branch or commit must name a ticket. The pool checks
 `~/.himmel/state/never-boat` and runs the same `insta_may` function as
 the suite runner. Use only a helper you trust to run locally. It and its
-directory and list must pass the same ownership checks as the settings.
-Without that helper or either list, work stays on Boat.
+directory and list must be yours, no link and not writable by others.
+Without that helper or either list, nothing goes to InstaBox.
 
-An upload check can send an unpublished head if the shared policy clears
-the change, the entire commit tree passes gitleaks, and the staged pack
-matches the head and base. Internal changes and changes that the runner
-flags as guard code stay on Boat. The snapshot must meet the upload
-check's package pins. For a direct worktree run, the guest fetches a
-published commit and the worktree must be clean. A failed transfer,
-uncertain start or failed command never switches services in the pool.
+An unpublished head can go if the shared policy clears the change and the
+entire commit tree passes gitleaks. From a clean worktree its committed tree
+is sent; an upload check's pack must also match the head and base. A published
+worktree head is fetched by the machine itself. Internal changes and changes
+that the runner flags as guard code stay off InstaBox. The snapshot must meet
+the upload check's package pins. A failed transfer, uncertain start or failed
+command never switches services.
 
 The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with

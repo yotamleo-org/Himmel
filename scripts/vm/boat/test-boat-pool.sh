@@ -1868,8 +1868,13 @@ insta_may() {
     [ ! -e "$INSTA_HOME/deny" ] && ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3"
 }
 POLICY
-    jq -n --arg policy "$CASE/policy" '{providers:["boat","instabox"],org:"demo",snapshot:"clean",active:3,starts_per_day:7,
-        repository:"https://github.com/example/project",policy_dir:$policy}' >"$CASE/instabox.json"
+    jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
+        repository:"https://github.com/example/project",policyDir:$policy}' >"$CASE/entry"
+    places() {
+        jq -n --slurpfile e "$CASE/entry" '{vm:{places:[$ARGS.positional[]
+            | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
+    }
+    places boat instabox
     jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
@@ -2035,6 +2040,64 @@ POLICY
     check "full second service: waited and ran on Boat" rc_is 0
     check "full second service: queried the capacity" said "instabox refused: no free machine"
     check "full second service: one Boat result" said "provider=boat machine=bx_fake"
+
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    : >"$F/calls.log"
+    places
+    run --pool none -- true
+    check "empty list: refused" rc_is 2
+    pool acquire --billed --pool none
+    check "empty list: no warm-up" rc_is 2
+    places google
+    run --pool none -- true
+    check "a list without a pool service: refused" rc_is 2
+    places instabox boat
+    run --pool none -- true
+    check "InstaBox before Boat: refused with the reason" said "Boat before InstaBox"
+    echo '{"vm":{"places":"boat"}}' >"$CASE/home/.himmel/config.json"
+    run --pool none -- true
+    check "malformed list: refused" rc_is 2
+    check "refused lists: no Boat call" no_calls
+    check "refused lists: no InstaBox call" test ! -s "$F/second"
+
+    places boat
+    fake '.nextStartDollars = 1'
+    (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "Boat alone: unchanged capacity refusal" rc_is 125
+    check "Boat alone: InstaBox is not asked" test ! -s "$F/second"
+
+    rm "$CASE/state/config.json" "$CASE/bin/boat" "$CASE/home/.himmel/config.json"
+    : >"$F/calls.log"
+    run -- true
+    check "nothing set: no rental" rc_is 2
+
+    places instabox
+    (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "InstaBox alone: no Boat setup needed" rc_is 0
+    check "InstaBox alone: actual service" said "provider=instabox"
+    pool acquire --billed --pool alone
+    check "InstaBox alone: no warm-up" rc_is 2
+    : >"$F/received"
+    run --pool alone -- true
+    check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
+    check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    jq '.never = ["unpublished"]' "$CASE/entry" >"$CASE/entry.new" && mv "$CASE/entry.new" "$CASE/entry" || exit 1
+    places instabox
+    run --pool alone -- true
+    check "never unpublished: refused" rc_is 125
+    check "never unpublished: reason" said "unpublished commits off InstaBox"
+    check "never unpublished: no further start" test "$(grep -c '^create ' "$F/second")" = 2
+    jq 'del(.never)' "$CASE/entry" >"$CASE/entry.new" && mv "$CASE/entry.new" "$CASE/entry" || exit 1
+    places instabox
+    jq '.machines = 3' "$F/free" >"$F/usage"
+    run --pool alone -- true
+    check "InstaBox alone and full: refused" rc_is 125
+    check "InstaBox alone and full: reason" said "no free machine"
+    check "InstaBox alone: Boat never called" no_calls
 }
 
 if [ -z "$groups" ]; then

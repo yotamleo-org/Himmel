@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# provider-instabox.sh — sourced by boat-pool.sh on a capacity refusal only.
+# provider-instabox.sh — sourced by boat-pool.sh when vm.places names InstaBox.
 # Each lease is a new machine. Only a refusal before create returns to Boat.
 instabox_cli() {
     env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
@@ -15,11 +15,11 @@ instabox_room() {
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
                 and (.machines | count) and (.limits.maxMachines | count)
-                and .machines < .limits.maxMachines and .machines < $c.active
+                and .machines < .limits.maxMachines and .machines < $c.atOnce
                 and (.cost.starts | .enforced == true and .extraStarts == "fail" and .nextStartUSD == 0
                     and ([.windows[].window] | sort) == ["day","hour","minute"]
                     and all(.windows[]; (.used | count) and (.included | count) and .used < .included
-                        and (.window != "day" or .used < $c.starts_per_day))))' >/dev/null ||
+                        and (.window != "day" or .used < $c.startsPerDay))))' >/dev/null ||
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
 }
 
@@ -38,7 +38,11 @@ instabox_stop() {
 
 instabox_copy() {
     local dest="$1" url="$2" head="$3"
-    if [ -n "$WT" ]; then
+    if [ -n "$SEND_TREE" ]; then
+        tar -C "$SCRATCH/send" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
+            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q && git add -A -f &&
+                git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync" >/dev/null
+    elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 "$2" "$3" && git checkout -q --detach "$3" &&

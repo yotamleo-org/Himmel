@@ -134,6 +134,33 @@ load_config() {
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
+PLACED=0 PLACES=""
+PLACES_READER="$REPO_ROOT/scripts/lib/vm-places.sh"
+read_places() {
+    local list rc
+    list="$(bash "$PLACES_READER" list)"
+    rc=$?
+    [ "$rc" != 3 ] || return 0
+    [ "$rc" = 0 ] || die 2 "vm.places cannot be used; nothing is rented"
+    PLACED=1
+    PLACES="$(grep -Ex 'boat|instabox' <<<"$list" | tr '\n' ' ')"
+    PLACES="${PLACES% }"
+    case "$PLACES" in
+        boat | instabox | "boat instabox") ;;
+        "instabox boat") die 2 "vm.places: this pool takes Boat before InstaBox, or one of them alone" ;;
+        *) die 2 "vm.places names no place this pool rents; nothing is started" ;;
+    esac
+}
+boat_listed() { [ "$PLACES" != instabox ] || die 2 "vm.places leaves Boat out; only run can use InstaBox alone"; }
+boat_entry_limits() {
+    local entry at day
+    entry="$(bash "$PLACES_READER" entry boat)" &&
+        at="$(jq -r '.atOnce // empty | select(type == "number" and . >= 1) | floor' <<<"$entry")" &&
+        day="$(jq -r '.startsPerDay // empty | select(type == "number" and . >= 0) | floor' <<<"$entry")" ||
+        die 2 "vm.places: the Boat entry cannot be read"
+    [ -z "$at" ] || [ "$MAX" -le "$at" ] || MAX="$at"
+    [ -z "$day" ] || [ "$DAY_BUDGET" -le "$day" ] || DAY_BUDGET="$day"
+}
 may_use() {
     local missing most
     [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
@@ -150,6 +177,7 @@ may_use() {
         most="$(jq '.active | floor' <<<"$most")" || die 2 "own-limits: the machine count cannot be read"
         [ "$MAX" -le "$most" ] || MAX="$most"
     fi
+    [ "$PLACED" = 0 ] || boat_entry_limits
     return 0
 }
 
@@ -732,6 +760,7 @@ ensure_watcher() {
 
 HELD=" "
 INSTA_ID=""
+SEND_TREE=""
 SPOILED=0
 SCRATCH=""
 settle() {
@@ -777,6 +806,8 @@ idle_ids() {
 
 cmd_acquire() {
     local ids
+    read_places
+    boat_listed
     may_use
     setup
     tidy
@@ -792,7 +823,7 @@ cmd_acquire() {
 
 instabox_policy() {
     local dir base changed list
-    dir=$(jq -er '.policy_dir | strings | select(startswith("/"))' <<<"$config") || return 1
+    dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || return 1
     lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || return 1
     list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || return 1
     base=$(git -C "$repo" merge-base origin/main "$head") &&
@@ -812,19 +843,27 @@ instabox_scan_tree() (
     mkdir "$SCRATCH/tree" && git init -q --bare --template= "$SCRATCH/scan.git" || return 1
     GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=false read-tree --reset -u "$head" || return 1
+    [ -z "$SEND_TREE" ] || GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
+        -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
 )
 
+instabox_fenced_change() {
+    local path
+    git -C "$repo" diff --name-only --no-renames -z "$1" "$head" >"$SCRATCH/changed" || return 0
+    while IFS= read -r -d '' path; do
+        if secret_path "$path"; then log "instabox refused: fenced path"; return 0; fi
+    done <"$SCRATCH/changed"
+    return 1
+}
+
 instabox_payload() {
-    local dir="$SCRATCH/payload" base tree commit expected path
+    local dir="$SCRATCH/payload" base tree commit expected
     base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
         commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
     [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] &&
         [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head" || return 1
-    git diff --name-only --no-renames -z "$base" "$head" >"$SCRATCH/changed" || return 1
-    while IFS= read -r -d '' path; do
-        if secret_path "$path"; then log "instabox refused: fenced path"; return 1; fi
-    done <"$SCRATCH/changed"
+    ! instabox_fenced_change "$base" || return 1
     expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
         git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
     gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
@@ -857,7 +896,12 @@ instabox_eligible() {
     texts="$branch $texts"
     ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
     if [ -z "$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin)" ]; then
-        [ -z "$WT" ] || { log "instabox refused: worktree fetch needs a published commit"; return 1; }
+        jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
+            { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
+        if [ -n "$WT" ]; then
+            changes=$(git -C "$repo" merge-base origin/main "$head") && ! instabox_fenced_change "$changes" || return 1
+            SEND_TREE=1
+        fi
         changes=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
         texts="$texts $changes"
     fi
@@ -877,20 +921,22 @@ instabox_eligible() {
 }
 
 offer_instabox() {
-    local settings="$1" config org snapshot ticket
-    shift
-    lane_config_trusted "$settings" && config=$(jq -ces '
+    local config org snapshot ticket
+    # shellcheck source=lib/provider-instabox.sh
+    . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
+    config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
         def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$");
         def positive: type == "number" and . >= 1 and . == floor;
-        select(length == 1) | .[0] | select(.providers == ["boat","instabox"] and (.org | name) and (.snapshot | name)
-            and (.active | positive) and (.starts_per_day | positive)
-            and (.repository | test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' "$settings" 2>/dev/null) ||
-        { log "instabox refused: invalid or untrusted settings"; return 1; }
+        select((.org | name) and (.snapshot | name) and (.atOnce | positive) and (.startsPerDay | positive)
+            and (.policyDir | type == "string" and startswith("/"))
+            and (.repository | type == "string" and test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' <<<"$config" 2>/dev/null) ||
+        { log "instabox refused: the vm.places entry needs org, snapshot, repository, policyDir, atOnce and startsPerDay"; return 1; }
     org=$(jq -r .org <<<"$config") snapshot=$(jq -r .snapshot <<<"$config") url=$(jq -r .repository <<<"$config")
     instabox_eligible "$@" || return 1
     machine=$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n') && [ "${#machine}" = 20 ] || return 1
     machine="pool-$ticket-$machine"
     dest="/data/home/$machine"
+    (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     case "$?" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
@@ -901,21 +947,22 @@ offer_instabox() {
 }
 
 cmd_run() {
-    local rc tries=0 offered=0 head="" machine="" dest="" url="" settings="${POOL_ROOT%/*}/instabox.json"
+    local rc tries=0 offered=0 head="" machine="" dest="" url=""
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
-    may_use
+    read_places
+    if [ "$PLACES" = instabox ]; then
+        [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
+    else may_use; fi
     setup
     [ -z "$PAYLOAD" ] || stage_payload
-    tidy
-    while :; do
+    if [ "$PLACES" = instabox ]; then offer_instabox "$@" || exit 125; else tidy; fi
+    while [ -z "$INSTA_ID" ]; do
         lease "$WT"
         rc=$?
-        if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ -f "$settings" ]; then
+        if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
             offered=1
-            # shellcheck source=lib/provider-instabox.sh
-            . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
-            if offer_instabox "$settings" "$@"; then break; fi
+            if offer_instabox "$@"; then break; fi
             [ "$rc" != 4 ] || log "$CAPACITY"
         fi
         case "$rc" in
@@ -944,7 +991,7 @@ cmd_run() {
         exit "$rc"
     fi
     head=""
-    if [ -f "$settings" ]; then
+    if [ "$PLACED" = 1 ]; then
         if [ -n "$WT" ]; then head=$(git -C "$WT" rev-parse HEAD)
         else head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null); fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
@@ -988,6 +1035,8 @@ fanout_worker() {
 cmd_fanout() {
     local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev
     [ -f "$SUITES" ] || die 2 "$USAGE"
+    read_places
+    boat_listed
     worktree_root
     may_use
     setup
