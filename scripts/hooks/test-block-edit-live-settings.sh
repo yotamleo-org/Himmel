@@ -4392,7 +4392,7 @@ s_row "13928l a \$'...' inside bash -c beside a pattern denies" 2 \
 s_row "13928m an echoed line end redirected onto the live file denies" 2 \
     "grep 'x\$' CLAUDE.md; printf '%s' 'a\$' > ~/.claude/settings.json"
 
-S_BODY=$'test(cr): a round needs the packet\n\nSecurity reviewed: manual, writes nothing\n\nCo-Authored-By: Model <noreply@anthropic.com>'
+S_BODY=$'test(cr): [gate] a round needs the packet\n\nSecurity reviewed: manual, writes nothing\n\nCo-Authored-By: Model <noreply@anthropic.com>'
 S_HD=$'<<\'EOF\'\n'"$S_BODY"$'\nEOF\n'
 S_PRE="cd $WT2 && chmod +x s.sh && git add s.sh && "
 s_row "13928n a commit message in a quoted heredoc allows" "$HD_ALLOW" \

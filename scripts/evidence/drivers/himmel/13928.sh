@@ -37,7 +37,7 @@ command -v shfmt >/dev/null 2>&1 || msg_ok=2
 
 nl=$'\n'
 search="git ls-files | grep -E '(^|/)(AGENTS|CLAUDE)\\.md\$' | head -5; git worktree list"
-message="git add s.sh && git commit -q -F - <<'EOF'${nl}test(cr): a round needs the packet${nl}${nl}Co-Authored-By: Model <noreply@anthropic.com>${nl}EOF"
+message="git add s.sh && git commit -q -F - <<'EOF'${nl}test(cr): [gate] a round needs the packet${nl}${nl}Co-Authored-By: Model <noreply@anthropic.com>${nl}EOF"
 
 echo "1. a plain search and a commit message pass"
 check 0 "search for lines ending in a file name" "$search"
