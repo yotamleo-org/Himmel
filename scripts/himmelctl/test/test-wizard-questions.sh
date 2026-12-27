@@ -201,25 +201,23 @@ grepq "$out" -E '^\? ' \
 echo "ok: case4 non-interactive no profile -> refuse + message, no hang, no question printed"
 
 stub5="$work/case5"; mkdir -p "$stub5"
-c5path=$(build_path "$stub5" bash jq python3 npm -- )
+c5path=$(build_path "$stub5" bash git jq python3 npm -- )
 h5="$work/h5"; mkdir -p "$h5"
 cache5_posix="$work/case5-cache"; mkdir -p "$cache5_posix"
 cache5_node=$(winpath "$cache5_posix")
-set +e
-out=$(PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
-      "$node_bin" "$wizard" install 2>&1 <<INPUT
-starter
-project
-none
-inline
-none
-no
-INPUT
-)
-rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "case5: interactive run should succeed (got rc=$rc)"
+fixture5="$work/case5-fixture"; mkdir -p "$fixture5/scripts"
+printf '#!/usr/bin/env bash\necho adopt-started\n' > "$fixture5/scripts/adopt.sh"
+chmod +x "$fixture5/scripts/adopt.sh"
+printf '%s\n' '[["[?] lanes ", "none"],["Proceed[?]", "y"]]' > "$work/case5-rules.json"
+env -i PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" TMPDIR="$work" \
+    HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+    HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
+    HIMMELCTL_BIN_DIR="$HIMMELCTL_BIN_DIR" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_SECRETS_KEYRING=off \
+    HIMMEL_PROVENANCE_DIR="$work/prov5" HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no-dotenv5" \
+    python3 "$repo_root/scripts/himmelctl/test/pty-drive.py" "$work/case5-log" "$work/case5-rules.json" -- "$node_bin" "$wizard" install \
+    || fail "case5: confirmed install should succeed"
+grep -qF 'Proceed? [Y/n]' "$work/case5-log" || fail "case5: expected the confirmation prompt"
+grep -qF 'adopt-started' "$work/case5-log" || fail "case5: confirmed install should run adopt"
 cachefile="$cache5_posix/install-profile.json"
 [ -f "$cachefile" ] || fail "case5: cache file should be written (expected $cachefile)"
 cache_body=$(cat "$cachefile")
@@ -238,9 +236,6 @@ grepq "$cache_body" '"alwaysOn": false' \
   || fail "case5: cache should record the answered alwaysOn=no (got: $cache_body)"
 grepq "$cache_body" '"channel": "stable"' \
   || fail "case5: a new adopter's cache should default channel=stable (got: $cache_body)"
-fixture5="$work/case5-fixture"; mkdir -p "$fixture5/scripts"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture5/scripts/adopt.sh"
-chmod +x "$fixture5/scripts/adopt.sh"
 set +e
 out_b=$(PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" HIMMELCTL_CACHE_DIR="$(winpath "$h5.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h5.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
         HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \

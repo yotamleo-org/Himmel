@@ -101,6 +101,10 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/provenance.sh"
 
+# shellcheck source=scripts/lib/claude-version.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/claude-version.sh"
+
 PROFILE="core"
 SCOPE="project"
 TARGET="$PWD"
@@ -237,6 +241,8 @@ PORTABLE_FILES=(
   scripts/lib/usage-cache-identity.sh
   scripts/lib/fleet-reservation-key.sh
   scripts/lib/handover-path.sh
+  scripts/lib/himmel-tmp.sh
+  scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
@@ -1539,6 +1545,7 @@ claude_critic_row() {
 }
 
 do_core() {
+  chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
   require_tools
   if [[ "$SCOPE" == "project" ]]; then

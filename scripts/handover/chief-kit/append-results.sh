@@ -89,7 +89,7 @@ lead="${TEXT%%[!ABCDEFGHIJKLMNOPQRSTUVWXYZ-]*}"
 is_worker=0
 case "${DOC##*/}" in
     *-console.md|*-chief.md) ;;
-    *) grep -q 'RETASK token' "$DOC" && is_worker=1 ;;
+    *) grep -qE "RETASK token|[Yy]our RETASK nonce is($| \`[^\` ]+\`| [[:alnum:]]+-[[:alnum:]])" "$DOC" && is_worker=1 ;;
 esac
 case "$is_worker:$lead" in
     1:??*)

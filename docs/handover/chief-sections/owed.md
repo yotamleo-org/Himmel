@@ -17,6 +17,13 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   starting with the key (a branch or tag named like the key does not count, and an annotated tag's
   own id is not a commit id); copy the sha from `git log`, never type one from memory. A ticket key
   or decision id is not checked.
+- **A close that claims a merge says so.** `bash <kit>/owe.sh close --bucket <dir> --id <id> --key <sha> --merged`
+  is refused (exit 2) unless the key is a commit reachable from `origin/main` of the checkout that holds
+  `owe.sh`: a commit only on a local or abandoned branch, a ticket key or a decision id does not count.
+  Run `git fetch origin` first (add `--unshallow` in a shallow checkout), and pass the sha the merge put on `main` (a squash merge has its own).
+  A single-branch checkout that tracks another branch needs `git fetch origin refs/heads/main:refs/remotes/origin/main`;
+  only the operator, or a session that is not a worker working from a linked worktree, can run that form.
+  A later `correct` of that row is not checked against `origin/main`.
 - **A wrong close key is corrected, never edited.** `bash <kit>/owe.sh correct --bucket <dir> --id <id> --field key --value <key|sha|decision id> --reason "<one line>"`
   appends one `correct` row for a row that is already closed (exit 1 if it is open or unknown); the
   close row is untouched, the new key follows the same commit check, and `list --all` shows the
@@ -107,8 +114,9 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
   `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
-  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes in
-  a later ISO week. For an operator or Mac need it also gets one `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
+  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes
+  seven days later for the same need, or at once when the row needs something else. For an operator or Mac need it also gets one
+  `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
   read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
   inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
@@ -282,6 +290,49 @@ of its own project it appends a `claim` row naming its bucket, then adds the ste
 ledger under the row's identity, with the draining chief's name on the row. A row
 another live bucket has claimed is that chief's; a row already in the ledger only gets its
 claim, so re-spooling a PR is safe. Rows never leave the spool on their own.
+
+Before the merge call, `merge-on-green.sh` refuses (exit 26) a partial merge whose owed lines
+cannot be recorded: a line holding a unit separator (the ledger refuses it on every drain) or
+a due date that is not `YYYY-MM-DD`, a spool or status log it cannot write right now
+(`owed-events.py spool --probe` writes nothing), owed lines whose identities cannot be
+computed (`spool --identities`), a pre-merge row that did not land, or a missing owed-line
+helper in the anchor's `ticket-status.sh`. Nothing has merged then. The pre-merge row keeps the
+number of owed lines (`owed_n`) and the identity of each (`owed_ids`), or the identity of the
+`unread` row when the lines could not be read.
+When the spool write fails after the merge, the run ends with exit 29, not 0: the PR merged,
+its owed lines are not in the spool. Re-run the same command on this station, with the same
+state dir: a re-run of a merged PR reads the key and contract from its own pre-merge row, and
+`spool --if-absent` writes only the rows the spool lacks. The audit line
+`OWE-RECONCILED ... owe=<none|spooled:<n>|present|unread>` says what it did, and a further
+re-run finds `present`. `unread` means the owed-line reader failed while the spool was
+writable; a re-run of such a merge writes the `unread` row if it is absent, and the lines it
+can read beside it.
+
+After the write, the re-run looks up every identity the merge recorded
+(`owed-events.py spool --missing`). When all of them are in the spool it ends with 0, also when
+the body now shows fewer lines or its owed lines cannot be read. When one is missing it ends
+with 29 (`OWE-RECONCILE-MISSING`) and says how many: someone changed or removed that line
+before it was written. Its text is not stored, so read it in the edit history of the PR body
+and add the step by hand. Later re-runs of that PR still end with 29, and nothing waits for
+them. When the lines cannot be read and one is missing, the re-run also writes one `unread` row.
+A line that was only edited after the merge is written as a new step beside the old one.
+
+A re-run also ends with 29 when it cannot read the status log or the PR body, when the look-up
+fails, when the recorded identities do not fit the count, when the anchor lacks a helper it
+needs, and when the ledger cannot record a line. A pre-merge row that a later `not-merged` row
+of the same repository, key, PR and head follows is left out: that attempt did not merge. When the only
+pre-merge row with owed lines for this PR number and head names another repository, the re-run
+asks GitHub for that name (`gh api repos/<name> --jq .full_name`). The present name back means
+the repository was renamed after the merge: 29, and the message names both. Its own name back,
+with its pull request of this number at the same head, means another repository: the row is left
+alone. No answer, a third name, or another head: 29, and the message says the name could not be
+checked. A row that counted no owed line and holds identities ends
+with 29 too. A state folder that is a file, or a link without a target
+anywhere on the way to the status log, counts as a status log it cannot read; a state folder
+that does not exist yet does not. A pre-merge row of an older version holds no identities: then
+lines that cannot be read end with 29, and so does a body that shows fewer owed lines than the
+row counted, or none where the row says `remainder=owed` (`OWE-RECONCILE-SHORT`). Two runs at
+the same time can leave duplicate spool rows, which the drain ignores.
 
 A spool line the drain cannot read or add prints
 `ACTION owed-spool-bad=<line numbers>` (`=file` when the spool itself cannot be read or

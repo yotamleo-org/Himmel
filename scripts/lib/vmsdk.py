@@ -134,7 +134,7 @@ def _inert_lanes_test():
     Byte-identical to _vm_guest_inert_lanes_test in vm-guest-excludes.sh."""
     q = '\\"'
     s = " *"
-    lane = "(codex-exec|hermes-oneshot)"
+    lane = "(codex-exec)"
     ids = f"({q}{lane}{q}({s},{s}{q}{lane}{q})*)?"
     entry = (f"\\{{{s}{q}id{q}{s}:{s}{q}{lane}{q}{s},{s}{q}probe{q}{s}:{s}"
              f"\\{{{s}{q}kind{q}{s}:{s}{q}(always|never){q}{s}\\}}{s}\\}}")
@@ -168,6 +168,13 @@ _MAC_TIMEOUT = (
     "$t=shift; $p=fork; die unless defined $p; if(!$p){setpgrp; exec @ARGV; exit 127} "
     "$SIG{ALRM}=sub{kill 9,-$p; waitpid $p,0; exit 124}; alarm $t; waitpid $p,0; "
     "exit($?&127 ? 128+($?&127) : $?>>8)")
+
+
+class GuestSilent(TimeoutError):
+    def __init__(self, seconds, output):
+        super().__init__(f"cut off: the command printed nothing for {seconds} s. What it had printed is kept. "
+                         "It may still run on the guest; a longer silence is allowed with --timeout N")
+        self.output = output
 
 
 class VMError(RuntimeError):
@@ -451,11 +458,27 @@ class VM:
         if sudo:
             wrapped = f"echo '{self.password}' | sudo -S bash -c {repr(cmd)}"
             _in, out, _err = client.exec_command(wrapped, get_pty=True, timeout=timeout)
-            text = out.read().decode(errors="replace")
+            text = self._read_all(out, _err, timeout)
             return out.channel.recv_exit_status(), text
         _in, out, err = client.exec_command(cmd, timeout=timeout)
-        text = out.read().decode(errors="replace") + err.read().decode(errors="replace")
+        text = self._read_all(out, err, timeout)
         return out.channel.recv_exit_status(), text
+
+    @staticmethod
+    def _read_all(out, err, timeout):
+        text, warnings, ended = [], [], False
+        while not ended:
+            try:
+                while chunk := out.channel.recv(65536):
+                    text.append(chunk)
+                warnings.append(err.read())
+                ended = True
+            except socket.timeout as e:
+                if not err.channel.recv_stderr_ready():
+                    raise GuestSilent(timeout, b"".join(text + warnings).decode(errors="replace")) from e
+                while err.channel.recv_stderr_ready():
+                    warnings.append(err.channel.recv_stderr(65536))
+        return b"".join(text + warnings).decode(errors="replace")
 
     def guest_usage_percent(self):
         """The guest account's usage percentage, or "unknown".
@@ -1509,6 +1532,10 @@ def main(argv):
     except NotImplementedError as e:
         print(e, file=sys.stderr)
         return 4
+    except GuestSilent as e:
+        print(e.output, end="" if e.output.endswith("\n") else "\n", flush=True)
+        print(e, file=sys.stderr)
+        return 124
     except VMError as e:
         print(e, file=sys.stderr)
         return 1

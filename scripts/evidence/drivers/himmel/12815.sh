@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: himmelctl config list lanes prints each set lane switch with its value and its provenance file, instead of one placeholder row.
-# not-shown: a lane switch written through config set lane (the overlay file is written by hand), and a real operator machine's lane registry (its home folder: https://nodejs.org/api/os.html#oshomedir)
-# verify: refactor
-# mutate: scripts/himmelctl/bin.js::add(`lanes.${lane.id}`, kind
+# verify: fix
+# mutate: scripts/himmelctl/bin.js::path.basename(lanesLocalPath()));
+# not-shown: a lane switch written through config set lane (the overlay file is written by hand; https://github.com/yotamleo-org/Himmel/blob/main/docs/configuration.md), and a real operator machine's lane registry
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
