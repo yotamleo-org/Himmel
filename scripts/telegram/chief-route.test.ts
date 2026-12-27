@@ -264,7 +264,7 @@ test("a chief whose line counts a hung predecessor still gets the message, the n
     for (const name of chiefs) {
       writeFileSync(heartbeat(r, name) + ".wait", waiterLine(r, "waiting", name === newer ? 1 : 0));
     }
-    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(join(r, "consoles", `${newer}.md`), "utf8")).toContain("stop the release");
     if (chiefs.length > 1) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
   }
