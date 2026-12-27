@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/audits/test-own-limits.sh ] || fail "no daily audit of private account details at this ref"
+export HIMMEL_TMP_ROOT="$HOME/himmel_tmp"
 
 if ! out="$(bash scripts/audits/test-own-limits.sh 2>&1)"; then
     printf '%s\n' "$out" | grep '^FAIL own-limits line' | head -n 3
