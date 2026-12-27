@@ -60,7 +60,7 @@ export const BODY_SPECS = {
   'shadow.gap-open': spec('scope! why! since! until witness'),
   'shadow.gap-close': spec('scope! witness'),
   'shadow.clock-start': spec('generation'),
-  'row.open': spec('id! type! level data!'),
+  'row.open': spec('id! type! state level data!'),
   'row.claim': spec('id! prev! state!'),
   'row.set': spec('id! prev! state! data'),
   'row.close': spec('id! prev! state! data'),
@@ -368,6 +368,13 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
+    if (b.state !== undefined) {
+      if (b.type !== 'run' || !b.data.run_id) throw new StateDbError('bad-body', 'only imported runs have an initial state');
+      const { owner, ...fields } = b.data;
+      tx.run('INSERT INTO rows(type,id,state,owner,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?)',
+        [b.type, b.id, b.state, owner ?? null, row.ts, row.ts, JSON.stringify(sortKeys(fields)), row.id]);
+      return;
+    }
     tx.run("INSERT INTO rows(type,id,state,level,opened,changed,body,event_id) VALUES (?,?,'open',?,?,?,?,?)",
       [b.type, b.id, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(b.data)), row.id]);
   },

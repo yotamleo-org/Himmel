@@ -572,16 +572,18 @@ function readGoSteps(db, ticket, number) {
 
 export const rowKey = (b) => `row-${b.id}-${b.prev}-${b.state}`;
 
-export function listRows(db, { type = null, id = null } = {}) {
-  return db.prepare('SELECT * FROM rows WHERE (? IS NULL OR type=?) AND (? IS NULL OR id=?) ORDER BY opened, event_id')
-    .all(type, type, id, id).map((r) => ({ ...r, body: JSON.parse(r.body) }));
+export function listRows(db, { type = null, id = null, ticket = null, commit = null } = {}) {
+  return db.prepare(`SELECT * FROM rows WHERE (? IS NULL OR type=?) AND (? IS NULL OR id=?)
+    AND (? IS NULL OR json_extract(body,'$.ticket')=?) AND (? IS NULL OR json_extract(body,'$.commit')=?)
+    ORDER BY opened, event_id`)
+    .all(type, type, id, id, ticket, ticket, commit, commit).map((r) => ({ ...r, body: JSON.parse(r.body) }));
 }
 
 const WAITING = ['open', 'claimed'];
 
 export function writeRow(db, op, { actor, role, id, prev, type, level, data = {} }, { check } = {}) {
-  ({ actor, data } = clean({ actor, data }, 'data', 'row'));
-  if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
+  if (typeof actor !== 'string' || !actor || clean(actor, 'actor', 'row') !== actor) throw new StateDbError('bad-call', 'invalid row actor');
+  data = clean(data, 'data', 'row');
   if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
   const who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
   let out;
@@ -594,9 +596,13 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       return r;
     };
     if (op === 'open') {
-      if (!/^[a-z]+$/.test(type ?? '') || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
-      const same = tx.get("SELECT id FROM rows WHERE type=? AND state IN ('open','claimed') AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?",
-        [type, actor, data.text]);
+      if (type === 'run') throw new StateDbError('bad-call', 'use row import-runs');
+      if (['answer', 'answered_by', 'tries'].some((k) => Object.hasOwn(data, k))) throw new StateDbError('bad-call', 'a new row cannot carry an answer or attempts');
+      if (typeof type !== 'string' || !/^[a-z]{1,64}$/.test(type) || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
+      const same = tx.get(`SELECT id FROM rows WHERE type=? AND state IN ('open','claimed')
+        AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?
+        AND json_extract(body,'$.ticket') IS ? AND json_extract(body,'$.commit') IS ?`,
+      [type, actor, data.text, data.ticket ?? null, data.commit ?? null]);
       if (same) { out = { id: same.id, existing: true }; return; }
       const rowId = `${type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
       append('row.open', { id: rowId, type, level, data: { ...data, asker: actor } });
@@ -605,6 +611,8 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     }
     const cur = tx.get('SELECT * FROM rows WHERE id=?', [id ?? null]);
     if (!cur) throw new StateDbError('row-conflict', `no row ${id}`);
+    if (cur.type === 'run') throw new StateDbError('bad-call', 'use row import-runs');
+    if (type && cur.type !== type) throw new StateDbError('bad-call', 'wrong row type');
     const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
     if (prev !== undefined && prev !== cur.event_id) refuse(`${cur.state}; it changed after event ${prev}`);
     const old = JSON.parse(cur.body);
@@ -623,6 +631,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
       change('row.set', 'open');
     } else if (op === 'answer') {
+      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
       if (!data.answer) throw new StateDbError('bad-call', 'answer needs a text');
       if (!WAITING.includes(cur.state)) {
         if (old.answer === data.answer && old.answered_by === actor) { out = { id, state: cur.state, existing: true }; return; }
@@ -630,6 +639,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       }
       change('row.set', 'answered', { answer: data.answer, answered_by: actor });
     } else if (op === 'miss' || op === 'deliver') {
+      if (op === 'miss' && prev === undefined) throw new StateDbError('bad-call', 'miss needs the previous event');
       if (cur.state !== 'answered') refuse(cur.state);
       if (op === 'deliver') change('row.close', 'delivered');
       else change('row.set', 'answered', { tries: (old.tries ?? 0) + 1 });

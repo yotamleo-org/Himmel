@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # row.sh - `ready <pr>` records a finished builder's READY as a row; `chief <threadId>` names the thread line-pass.sh wakes.
-# Exit 0 recorded, 2 usage, 3 refused, 9 not recorded (send READY as a message). A row is a note: no gate reads it.
+# ask <class> <question> <recommendation> <what waits> | take|release <id> | answer <id> <text> | mine | waits
+# Exit 0 recorded, 2 usage, 3 refused, 4 conflict, 9 not recorded (send READY as a message). A row is a note: no gate reads it.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +12,7 @@ GH_READ="${ROW_GH:-$ROOT/scripts/lib/gh-read.sh}"
 . "$ROOT/scripts/lib/git-clean.sh" || exit 9
 git_env_scrub
 
-usage() { echo "usage: row.sh ready <pr> (from your worktree) | row.sh chief <threadId>" >&2; exit 2; }
+usage() { echo "usage: row.sh ready <pr> (from your worktree) | row.sh chief <threadId> | ask <class> <question> <recommendation> <what waits> [<file> <sha256>] | take|release <id> | answer <id> <text> | mine | waits (questions use T3_THREAD_ID)" >&2; exit 2; }
 refuse() { echo "row: refused, nothing written: $1" >&2; exit 3; }
 fallback() { echo "row: $1: send READY as a message" >&2; exit 9; }
 
@@ -59,6 +60,9 @@ cmd_ready() {
     echo "row: READY recorded for PR #$pr at $head, send no message"
 }
 
+case "${1:-}" in
+    ask|take|release|answer|mine|waits) exec node --no-warnings "$ROOT/scripts/state/questions.mjs" "$@" ;;
+esac
 [ $# -eq 2 ] || usage
 case "$1" in
     ready) cmd_ready "$2" ;;

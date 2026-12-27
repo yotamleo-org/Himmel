@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # line-pass.sh [--dry-run] - one short wake to ~/.himmel/state/line/chief-thread for every READY that waits; runs after each state feed.
+# --answers runs a separate, explicit pass over answered questions. It sends only a pointer.
 # New row: one LINE. Oldest woken 15 min ago: one LINE STALE per 15 min. Off: ~/.himmel/state/cp/off.line-pass. Exit 1: send or mark failed.
 set -uo pipefail
 
@@ -14,7 +15,12 @@ dry=0
 case "${1:-}" in
     '') ;;
     --dry-run) dry=1 ;;
-    *) echo "usage: line-pass.sh [--dry-run]" >&2; exit 2 ;;
+    --answers)
+        [ "$#" -eq 1 ] || exit 2
+        [ ! -e "$HOME/.himmel/state/cp/off.line-pass" ] || exit 0
+        exec node --no-warnings "$ROOT/scripts/state/questions.mjs" deliver
+        ;;
+    *) echo "usage: line-pass.sh [--dry-run|--answers]" >&2; exit 2 ;;
 esac
 
 [ ! -e "$HOME/.himmel/state/cp/off.line-pass" ] || { echo "line-pass: off"; exit 0; }

@@ -6,6 +6,7 @@ import * as D from './db.mjs';
 import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
+import { main as importRuns } from './import-runs.mjs';
 
 const { StateDbError, now, seam } = D;
 const SYS = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'cli' };
@@ -239,19 +240,21 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
-const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
+const ROW_USAGE = 'row list [<json>] | row import-runs <dir|rows.jsonl> | row open|claim|release|answer|miss|deliver <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
+  if (op === 'import-runs' && json && !rest.length) return importRuns(json);
   if (rest.length || !['list', 'open', 'claim', 'release', 'answer', 'miss', 'deliver'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
+  if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
   if (op === 'list') {
     const { db } = openRead();
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    out(JSON.stringify(D.listRows(db, { type: a.type, id: a.id })));
+    out(JSON.stringify(D.listRows(db, a)));
     return 0;
   }
   const values = Object.values(a.data ?? {});
@@ -263,7 +266,7 @@ function cmdRow([, op, json, ...rest]) {
   try { out(JSON.stringify(D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
-    if (e.code === 'disabled') throw notReady();
+    if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
     throw e;
   }
   return 0;
