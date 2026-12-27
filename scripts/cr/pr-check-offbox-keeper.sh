@@ -323,7 +323,12 @@ job() {
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
     reader=$!
-    as_test "$@" </dev/null >"$pipe" 2>&1 &
+    local input=/dev/null
+    case "$kind" in
+        shell) input="$own/list" ;;
+        daily) input="$own/daily" ;;
+    esac
+    as_test "$@" <"$input" >"$pipe" 2>&1 &
     wait "$!"
     rc=$?
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -345,7 +350,7 @@ batch() {
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
-bash scripts/ci/run-shell-tests.sh --only-list "$1" . && exit 0
+bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
 rc=$?
 while IFS= read -r suite; do
     safe=${suite//_/_u}
@@ -355,7 +360,7 @@ while IFS= read -r suite; do
         printf "\n    | %s (%s)\n" "$suite" "${file##*/}"
         sed "s/^/    | /" "$file"
     done
-done <"$1"
+done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
 }
