@@ -151,8 +151,9 @@ echo "Created ACME-950 but INTAKE not queued: no release is declared" >&2
 exit 1
 EOF
 chmod +x "$TMP5/bin/jira"
-HIMMEL_REPO="$TMP4/anchor" PATH="$TMP5/bin:$PATH" "$MIGRATE" --root "$TMP5/root" --quiet >/dev/null 2>&1
+HIMMEL_REPO="$TMP5/unbuilt" PATH="$TMP5/bin:$PATH" "$MIGRATE" --root "$TMP5/root" --quiet >"$TMP5/out" 2>&1
 rc5=$?
+assert_grep "$TMP5/out" '^WARN: cannot transition ACME-950 to Done'
 if [ "$rc5" -ne 0 ]; then pass=$((pass+1)); else echo "FAIL: a create that failed after the POST must still fail the migration"; fail=$((fail+1)); fi
 assert_dir_exists "$TMP5/root/handovers/$SLUG/standalones/ACME-950-legacy-item"
 assert_dir_absent "$TMP5/root/handovers/$SLUG/standalones/#3-legacy-item"
