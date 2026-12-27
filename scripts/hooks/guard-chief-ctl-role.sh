@@ -43,7 +43,7 @@ if ! plain=$(LC_ALL=C tr -d "'\"\\\\" <<< "$input"); then
     exit 2
 fi
 case "$plain" in
-    *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
+    *chief-ctl*|*chief-target*|*chief.sh*|*thread-doc*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
     *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;
 esac
 
@@ -599,7 +599,7 @@ def top_pieces(cmd):
     return pieces
 
 
-def strip_readonly(cmd):
+def strip_readonly(cmd, names=NAMES):
     if not simple_shell(cmd):
         return None
     pieces = top_pieces(cmd)
@@ -615,7 +615,7 @@ def strip_readonly(cmd):
             return None
         if unsafe_text(text) or not ro_ok(toks):
             return None
-        keep.append((text, bool(NAMES.search(text))))
+        keep.append((text, bool(names.search(text))))
     if not any(named for _, named in keep):
         return None
     return "\n".join(text for text, named in keep if not named)
@@ -797,10 +797,8 @@ def proof(payload, cp_dir, info):
     sid = payload.get("session_id")
     if not isinstance(sid, str) or not sid:
         return reason + "; the hook input has no session_id"
-    db = os.environ.get("GUARD_CHIEF_CTL_T3_DB") or os.path.join(
-        os.environ.get("T3CODE_HOME") or os.path.join(os.path.expanduser("~"), ".t3"), "userdata", "statev2.sqlite")
     try:
-        con = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=2.0)
+        con = sqlite3.connect("file:" + t3_db() + "?mode=ro", uri=True, timeout=2.0)
         try:
             rows = con.execute(
                 "SELECT t.thread_id FROM orchestration_v2_projection_provider_threads pth "
@@ -824,6 +822,56 @@ def proof(payload, cp_dir, info):
             + ("; " + why if first else ""))
 
 
+THREAD_DOC = re.compile(r"(?<![A-Za-z0-9_-])thread-doc\.sh")
+THREAD_DOC_WRITE = re.compile(r"\bset\b|[$`]")
+THREAD_DOC_SET = re.compile(
+    r"bash +(?:[A-Za-z0-9_./-]*/)?thread-doc\.sh +set +--thread +([A-Za-z0-9:_%-][A-Za-z0-9:._%-]{0,199}) +--doc +"
+    r"(?:/[A-Za-z0-9_./:@%+=,-]*|'/[^'\\\n]*'|\"/[^\"$`\\\n]*\")")
+
+
+def deny_thread_doc(msg):
+    sys.stderr.write("guard-chief-ctl-role: DENIED - thread-doc.sh set: " + msg + "\n")
+    sys.stderr.write("A T3 thread sets only its own record, as one plain command: "
+                     "bash scripts/handover/chief-kit/thread-doc.sh set --thread <own thread id> --doc <absolute path>\n")
+    sys.exit(2)
+
+
+def t3_db():
+    return os.environ.get("GUARD_CHIEF_CTL_T3_DB") or os.path.join(
+        os.environ.get("T3CODE_HOME") or os.path.join(os.path.expanduser("~"), ".t3"), "userdata", "statev2.sqlite")
+
+
+def check_thread_doc(cmd, plains, payload):
+    if not any(THREAD_DOC.search(p) for p in plains) or strip_readonly(cmd, THREAD_DOC) is not None:
+        return
+    m = THREAD_DOC_SET.fullmatch(cmd.strip())
+    if not m:
+        if any(THREAD_DOC_WRITE.search(p) for p in plains):
+            deny_thread_doc("the command is not in the one plain form, so its thread cannot be read")
+        return
+    if payload.get("agent_id") is not None:
+        deny_thread_doc("a helper may not set the record of the thread it runs in")
+    sid = payload.get("session_id")
+    if not isinstance(sid, str) or not sid:
+        deny_thread_doc("the hook input has no session_id")
+    try:
+        con = sqlite3.connect("file:" + t3_db() + "?mode=ro", uri=True, timeout=2.0)
+        try:
+            rows = con.execute(
+                "SELECT p.thread_id, p.provider_thread_id = t.active_provider_thread_id AND t.archived_at IS NULL "
+                "AND t.deleted_at IS NULL FROM orchestration_v2_projection_provider_threads p "
+                "LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id "
+                "WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?", (sid,)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        deny_thread_doc("the T3 thread database is unreadable")
+    if len({r[0] for r in rows}) != 1 or not any(r[1] for r in rows):
+        deny_thread_doc("this session does not belong to exactly one open T3 thread")
+    if rows[0][0] != m.group(1):
+        deny_thread_doc("--thread is not this session's own T3 thread")
+
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -844,6 +892,7 @@ def main():
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
     if any(OVERRIDE.search(t) for t in texts + tuple(plains)):
         deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
+    check_thread_doc(cmd, plains, payload)
     payload["_inject"] = any(ENV_INJECT.search(p) for p in texts + tuple(plains))
     payload["_path_set"] = any(PATH_SET.search(p) for p in plains)
     rest = strip_readonly(cmd)

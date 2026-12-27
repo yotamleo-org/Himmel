@@ -39,7 +39,7 @@ line endings). It is **idempotent** and **non-destructive**:
    600), and no variable has to reach Codex, however it was started. The config
    holds the command, never the token. An entry that already has this URL keeps
    its other settings, such as time limits and tool rules. The installer warns when there is no usable
-   token file, and `himmel-doctor` reports it as C150. A computer set up before
+   token file, and `himmel-doctor` reports it as C151. A computer set up before
    this takes the change from one more installer run, then a restart of Codex and
    of whatever starts it (T3 Code).
    A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no

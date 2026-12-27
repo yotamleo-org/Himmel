@@ -111,10 +111,13 @@ fresh; run_pulse; run_pulse
 check "3 with no chief doc the pulse still exits 0" "$rc" 0
 lacks "3 and sends no failure alert" "$calls" "alert fail"
 health="$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")"
-for id in owe_spool chief_load board_json; do
+for id in owe_spool board_json; do
     contains "3 two passes with no chief doc give a warning for $id" "$health" "WARN $id skipped_x2"
     contains "3 and the record of $id says why" "$(cat "$H/$id.json" 2>/dev/null)" "skipped:no-chief-doc"
 done
+contains "3 with no chief doc the load rows go to the fixed folder under the state folder" "$calls" "chiefload --bucket $PULSE_STATE_DIR/chief-load --live-checkpoint"
+check "3 and the fixed folder exists" "$([ -d "$PULSE_STATE_DIR/chief-load" ] && echo yes || echo no)" yes
+lacks "3 and the load step is not recorded as a skip" "$(cat "$H/chief_load.json")" "skipped"
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 mkdir -p "$HIMMEL_USAGE_STORE"

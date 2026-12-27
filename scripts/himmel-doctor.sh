@@ -129,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C150 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -414,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4571,12 +4589,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4589,6 +4608,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue
@@ -6139,8 +6160,8 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
-check_c150_codex_qmd_signin() {
-    local id=C150-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
+check_c151_codex_qmd_signin() {
+    local id=C151-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
     fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
     # shellcheck source=scripts/lib/codex-qmd-signin.sh
     . "$SELF_DIR/lib/codex-qmd-signin.sh"
@@ -6298,7 +6319,7 @@ run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
-run_check C150 check_c150_codex_qmd_signin
+run_check C151 check_c151_codex_qmd_signin
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

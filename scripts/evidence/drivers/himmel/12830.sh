@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: With no limit set, a Codex launch is allowed at 98% used and refused at 99%; a station setting of 100 allows 96% and one of 95 refuses it, naming the reading and the limit.
+# evidence: With no limit set, a Codex launch is allowed at 99% used and refused at 100%; a station setting of 99 allows 96% and one of 95 refuses it, naming the reading and the limit.
 # not-shown: The real station config and a live Codex bank reading; a copy of the scripts reads a fixture config instead (https://github.com/containers/bubblewrap).
 # verify: fix
 # mutate: scripts/lanes/funded-max-pct.mjs::?? stationCodexPct()
@@ -20,14 +20,14 @@ launch() {
     printf 'setting=%s used=%s rc=%s\n' "$2" "$1" "$rc"
 }
 setting() { printf '{"policy":{"FUNDED_MAX_PCT_CODEX":"%s"}}\n' "$1" > "$work/config.json" || exit 2; }
-launch 98 none
-[ "$rc" -eq 0 ] || fail "launch refused at 98% used with no limit set"
 launch 99 none
-[ "$rc" -ne 0 ] || fail "launch allowed at 99% used with no limit set"
-case "$out" in *'99% used, limit 99%'*) ;; *) fail "the refusal at 99% does not state 99% used, limit 99%" ;; esac
-setting 100
-launch 96 100
-[ "$rc" -eq 0 ] || fail "launch refused although the setting is 100"
+[ "$rc" -eq 0 ] || fail "launch refused at 99% used with no limit set"
+launch 100 none
+[ "$rc" -ne 0 ] || fail "launch allowed at 100% used with no limit set"
+case "$out" in *'100% used, limit 100%'*) ;; *) fail "the refusal at 100% does not state 100% used, limit 100%" ;; esac
+setting 99
+launch 96 99
+[ "$rc" -eq 0 ] || fail "launch refused although the setting is 99"
 setting 95
 launch 96 95
 case "$out" in *'96% used, limit 95%'*) ;; *) fail "the refusal does not state 96% used, limit 95%" ;; esac

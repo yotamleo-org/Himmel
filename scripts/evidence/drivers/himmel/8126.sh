@@ -61,7 +61,7 @@ install
 said="$(grep -m 1 '^WARN .*Codex cannot sign in' "$w/said")"
 [ -n "$said" ] || fail "with no token file the installer says nothing about the sign-in"
 echo "installer: ${said%% in /*}"
-said="$(bash scripts/himmel-doctor.sh --root "$co" --only C150 --no-color 2>/dev/null | grep -m 1 -E '^WARN +C150')"
+said="$(bash scripts/himmel-doctor.sh --root "$co" --only C151 --no-color 2>/dev/null | grep -m 1 -E '^WARN +C151')"
 [ -n "$said" ] || fail "with no token file the doctor does not warn"
 echo "doctor: ${said%% from /*}"
 echo "EVIDENCE-CLAIM holds"
