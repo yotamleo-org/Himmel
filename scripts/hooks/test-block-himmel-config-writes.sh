@@ -104,6 +104,9 @@ bash_case "14299 the folder's name, call 10 -> block" block "cp $T/built $HOME/.
 bash_case "14299 a home handed to an option, call 1 -> block" block "echo y | xargs -I HOME=$T/own bash $PROG off"
 bash_case "14299 a home handed to an option, call 2 -> block" block "exec -a HOME=$T/own bash $PROG off"
 bash_case "14299 a test's own home after env -i -> allow" allow "env -i HOME=$T/own bash $PROG on $T/built 0000"
+bash_case "14299 reading other folders, call 1 -> allow" allow "ls -d $HOME/.himmel/*/verdicts 2>/dev/null"
+bash_case "14299 reading other folders, call 2 -> allow" allow "grep -h x $HOME/.himmel/*/notes.md"
+bash_case "14299 reading other folders, call 3 -> allow" allow "for d in $HOME/.himmel/*/; do echo \$d; done"
 
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
