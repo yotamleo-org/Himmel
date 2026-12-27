@@ -563,5 +563,49 @@ printf '{"status":"OK","versions":["v1.1.3"],"lease":null,"requests":{"open":["Q
 ktick >/dev/null
 check 'an overridden mirror directory does not name the key of the rm-run launch' 'CONFKEY' "$(nodekey rm-run)"
 
+export TICK_RMRUN_LAUNCHER=env TICK_REPAIR_STATE_PROBE="$W/state-read-probe.sh"
+printf '#!/bin/sh\necho "repair boom"\nexit 3\n' > "$W/fail-probe.sh"
+warns() { printf '%s\n' "$1" | grep -c '^WARN release repair R1 failed: exit 3: repair boom (log: '; }
+recorded() {
+    local i=0 f
+    while [ "$i" -lt 50 ]; do
+        for f in "$RDIR/repair-run.failed."* "$RDIR/repair-run.reported"; do [ ! -e "$f" ] || return 0; done
+        sleep 0.1; i=$((i + 1))
+    done
+}
+reset; reviewed
+all="$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)"
+recorded
+all="$all
+$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)
+$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)"
+check '9591: a failed repair run is warned of once' 1 "$(warns "$all")"
+reset; reviewed
+all="$(tick)"
+launched 1 > /dev/null
+sleep 1
+all="$all
+$(tick)"
+check '9591: a succeeding repair run never warns' 0 "$(printf '%s\n' "$all" | grep -c '^WARN ')"
+
+reset; reviewed
+TICK_REPAIR_PROBE="$W/fail-probe.sh" bash "$SUT" --doc "$W/handover/chief.md" --emit-fp >/dev/null 2>&1
+recorded
+mkdir -p "$W/releases/R2"; mkdoc R2
+all="$(tick)
+$(tick)"
+check '9591: after a release switch the old failed repair is warned of once, under its release' 1 "$(warns "$all")"
+rm -rf "$W/releases/R2"
+
+reset; mkdoc none
+planted="$RDIR/repair-run.failed.1000000001.0000001"
+echo '3 repair boom' > "$planted"
+fprc=0
+all="$(bash "$SUT" --doc "$W/handover/chief.md" --emit-fp 2>/dev/null)" || fprc=$?
+check '9591: with release: none an --emit-fp tick leaves the failed repair unreported' '0 0 1' "$fprc $(warns "$all") $([ -e "$planted" ] && echo 1 || echo 0)"
+all="$(tick)
+$(tick)"
+check '9591: with release: none the failed repair is still warned of once' 1 "$(warns "$all")"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
