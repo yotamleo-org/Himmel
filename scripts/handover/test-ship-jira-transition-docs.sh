@@ -30,6 +30,10 @@ ship="$(section "$PREFACE" '^## Shipping')"
 contains 'preface Shipping: completes-ticket: no -> omit the flag' "$ship" 'completes-ticket: no'
 contains 'preface Shipping states the omit branch in words' "$ship" 'omit the flag'
 contains 'preface Shipping says never to turn the flag on by default' "$ship" 'never turn it on by default'
+wrap="$(section "$PREFACE" '^## Wrapping up')"
+contains 'preface Wrapping up: a skip=never-touch-type result is never closed by hand' "$wrap" 'skip=never-touch-type'
+contains 'preface Wrapping up: a skip=cannot-verify-type result is never closed by hand' "$wrap" 'skip=cannot-verify-type'
+contains 'preface Wrapping up: those deliberate skips go to the chief' "$wrap" 'report it to the chief'
 contains 'brief template: no means the ticket spans further PRs' "$(cat "$BRIEF")" 'further PRs'
 contains 'initiative runbook: completes-ticket: no -> omit the flag' "$(cat "$RUNBOOK")" 'completes-ticket: no'
 
