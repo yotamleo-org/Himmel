@@ -1175,75 +1175,11 @@ asg_keeps_edges() {
     read_blobs "$1" "$work/asg.d"
     [ "${#blob_args[@]}" -gt 0 ] || return 0
     ( cd "$work/asg.d" || exit 3
-      LC_ALL=C grep -a -H -E -f "$2" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
+      LC_ALL=C grep -a -H -E -f "$work/asgpats" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
     [ "$grc" -le 1 ] || io_fail "reading the assignment lines"
-    shift 2
     ( cd "$work/asg.d" || exit 3
-      LC_ALL=C awk -v rev="$head_sha" "$@" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
+      LC_ALL=C awk -v rev="$head_sha" -f "$work/asg.awk" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
 }
-asg_data_awk() {
-    cat <<'EOF'
-function runs(v,    i, u, t, o, c, was, depth, seen, end, ref, d, w, set, test, say) {
-    end = "([^A-Za-z0-9_]|$)"; ref = "\"(\\$" v "|\\$\\{" v "\\})\""
-    d = "\"([^\"\\\\$`]|\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\})*\""
-    w = "(" d "|\047[^\047]*\047)"
-    set = "^[ \t]*(\\[ -[nz] \"\\$[A-Za-z_][A-Za-z0-9_]*\" \\] (&&|\\|\\|) )?" v "=" d "(\\$\047\\\\n\047)?([ \t]*;;)?[ \t]*$"
-    test = "^[ \t]*\\[ -[nz] " ref " \\] (&&|\\|\\|) (return|exit)( [0-9]+)?[ \t]*$"
-    say = "(^[ \t]*(echo([ \t]+-n)?|printf)([ \t]+" w ")+([ \t]+1?>&2)?([ \t]*;;)?[ \t]*$)|(^[ \t]*emit (OK|INFO|WARN|FAIL) [A-Za-z0-9_.-]+([ \t]+" d ")+([ \t]*;;)?[ \t]*$)"
-    for (i = 1; i <= nl; i++) {
-        u = L[i]
-        if (u ~ /(^|[;&|{( \t])(declare|typeset|local)[ \t]+-[A-Za-z]*n/) return 1
-        was = depth; t = u
-        while (gsub(/\([^()]*\)/, "", t)) {}
-        gsub(/"[^"]*"|\047[^\047]*\047/, "", t)
-        if (depth || t ~ /\$\(/) { o = gsub(/\(/, "&", t); c = gsub(/\)/, "&", t); depth = (depth > c ? depth - c : 0) + o }
-        if (u ~ /\$\{!/ || u ~ /(^|[;&|{( \t])set[ \t]([^;&|#]*[ \t])?(-[A-Za-z]*a|-o[ \t]+allexport)/) return 1
-        if (u ~ ("(^|[^A-Za-z0-9_])(export|declare|typeset|readonly|local[ \t]+-[A-Za-z]*[nx][A-Za-z]*)[ \t]+(.*[^A-Za-z0-9_$])?" v end)) return 1
-        if (u !~ ("\\$[^A-Za-z0-9_ ]*" v end)) continue
-        if (u !~ set && u !~ test) {
-            if (was || depth || u !~ say) return 1
-            seen = 1
-        }
-    }
-    return !seen
-}
-function message(l,    head, q, v, i, c, e, val, out, p, nm) {
-    if (!match(l, /^[ \t]*((export|local|readonly)[ \t]+)?[A-Za-z_][A-Za-z0-9_]*\+?=["\047]/)) return 0
-    head = substr(l, 1, RLENGTH); q = substr(head, RLENGTH, 1); v = substr(l, RLENGTH + 1); e = 0
-    for (i = 1; i <= length(v); i++) {
-        c = substr(v, i, 1)
-        if (c == "\\" && q == "\"") { i++; continue }
-        if (c == q) { e = i; break }
-    }
-    if (!e) return 0
-    val = substr(v, 1, e - 1)
-    if (substr(v, e + 1) !~ /^(\$\047\\n\047)?([ \t]*;;)?([ \t]+(#.*)?)?$/) return 0
-    if (val ~ /\$\(|`/) return 0
-    out = head substr(v, e)
-    for (p = 1; p <= np; p++) if (out ~ P[p]) return 0
-    sub(/^(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)+/, "", val)
-    if (val !~ /^[A-Z]+:[ \t]+.*\([^()]+\)[.!]?$/) return 0
-    nm = head; sub(/\+?=.*/, "", nm); sub(/^.*[ \t]/, "", nm)
-    return !runs(nm)
-}
-function decide(    k) {
-    if (cur == "") return
-    if (!(cur in c)) { print name[cur]; return }
-    for (k = 1; k <= c[cur]; k++) if (!message(A[cur, k])) { print name[cur]; return }
-}
-FILENAME == ARGV[1] { P[++np] = $0; next }
-FILENAME == ARGV[2] { name[FNR] = substr($0, length(rev) + 2); next }
-FILENAME == ARGV[3] {
-    if (match($0, /^[0-9]+:/)) { n = substr($0, 1, RLENGTH - 1) + 0; A[n, ++c[n]] = substr($0, RLENGTH + 1) }
-    else { bad = 1; exit 1 }
-    next
-}
-FNR == 1 { decide(); cur = (FILENAME "") + 0; nl = 0 }
-(cur in c) && $0 !~ /^[ \t]*#/ { L[++nl] = $0 }
-END { if (bad) exit 1; decide() }
-EOF
-}
-asg_data_awk > "$work/asgdata.awk" || io_fail "writing the message-assignment program"
 
 content_rules() {
     cat <<'EOF'
@@ -1780,9 +1716,6 @@ while [ -s "$front" ]; do
     : > "$work/asgpats"
     : > "$work/asgshort" || io_fail "resetting the short-name assignment patterns"
     : > "$work/hit.asgshort" || io_fail "resetting the short-name assignment hits"
-    : > "$work/asgdata" || io_fail "resetting the data-file assignment patterns"
-    : > "$work/datalits" || io_fail "resetting the data-file literals"
-    : > "$work/hit.asgdata" || io_fail "resetting the data-file assignment hits"
     : > "$work/dirpats"
     : > "$work/srclits"
     : > "$work/importkeys" || io_fail "resetting import keys"
@@ -1833,26 +1766,13 @@ while [ -s "$front" ]; do
         { printf '%s(source|\\.)[[:space:]]%s' "$src_lead" "$src_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/srcpats" || io_fail "writing a source-edge pattern"
         asg_dest="$work/asgpats"
         if short_bare_name "$f"; then asg_dest="$work/asgshort"; fi
-        case "$f" in
-            *[[:space:]]*) ;;
-            *.md|*.json|*.tsv)
-                asg_dest="$work/asgdata"
-                { needle_ere "$lit"; printf '\n'; } >> "$work/datalits" || io_fail "writing a data-file literal" ;;
-        esac
         { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$asg_dest" || io_fail "writing an assignment pattern"
         { printf 'shellcheck[[:space:]]+source=%s' "$dir_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/dirpats" || io_fail "writing a directive pattern"
         bare_source_ere "$f" "$work/srclits" >> "$work/srcpats" || io_fail "writing a bare source-edge pattern"
     done < "$front"
     closure_grep "$work/srcpats" "$work/hit.src" "walking the source closure"
     closure_grep "$work/dirpats" "$work/hit.dir" "reading shellcheck source directives"
-    if [ -s "$work/asgpats" ]; then
-        closure_grep "$work/asgpats" "$work/hit.asg" "reading variable assignments"
-    else
-        : > "$work/hit.asg" || io_fail "creating the reading variable assignments hit list"
-    fi
-    if [ -s "$work/asgdata" ]; then
-        closure_grep "$work/asgdata" "$work/hit.asgdata" "reading data-file assignments"
-    fi
+    closure_grep "$work/asgpats" "$work/hit.asg" "reading variable assignments"
     if [ -s "$work/asgshort" ]; then
         closure_grep "$work/asgshort" "$work/hit.asgshort" "reading short-name assignments"
     fi
@@ -1866,13 +1786,7 @@ while [ -s "$front" ]; do
         grep_rc=0
         grep -Fx -f "$varsrc" "$work/hit.asg" > "$work/hit.asg.src" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
-        asg_keeps_edges "$work/hit.asg.src" "$work/asgpats" -f "$work/asg.awk" >> "$work/src.out" || io_fail "recording the variable sourcers"
-    fi
-    if [ -s "$work/hit.asgdata" ] && [ -s "$varsrc" ]; then
-        grep_rc=0
-        grep -Fx -f "$varsrc" "$work/hit.asgdata" > "$work/hit.asgdata.src" || grep_rc=$?
-        [ "$grep_rc" -le 1 ] || io_fail "intersecting data-file sourcers"
-        asg_keeps_edges "$work/hit.asgdata.src" "$work/asgdata" -f "$work/asgdata.awk" "$work/datalits" >> "$work/src.out" || io_fail "recording the data-file sourcers"
+        asg_keeps_edges "$work/hit.asg.src" >> "$work/src.out" || io_fail "recording the variable sourcers"
     fi
     if [ -s "$work/hit.asgshort" ]; then
         short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
