@@ -2077,6 +2077,13 @@ _bwimc_cd_guard() {
     return 0
 }
 
+_bwimc_check_extract_cwd() {
+    _bwimc_ecwd_sure="$_bwimc_sure_before_clause"
+    _bwimc_cd_guard .
+    _bwimc_ecwd_sure=0
+    _bwimc_check_target . "$_bwimc_ecwd"
+}
+
 _bwimc_plain_word() {
     local w="$1"
     case "$w" in
@@ -5418,6 +5425,7 @@ while IFS= read -r _bwimc_clause; do
     _bwimc_clause_lc="$_TOLOWER_OUT"
     _bwimc_interp_seen=0
     _bwimc_clause_sp=$(_bwimc_space_before_redirects "$_bwimc_clause")
+    _bwimc_sure_before_clause="$_bwimc_ecwd_sure"
     _bwimc_ecwd_track "$_bwimc_clause_sp" "$_bwimc_clause_piped"
     _bwimc_strip_prefix "$_bwimc_clause"
     if [ "$_BWIMC_SP0" != "$_bwimc_clause" ]; then
@@ -5888,9 +5896,14 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
         if [ "$_bwimc_x" = 1 ]; then
+            _bwimc_explicit_dirs=${#_bwimc_dirs[@]}
             if [ "${#_bwimc_dirs[@]}" = 0 ] && [ "$_bwimc_so" = 0 ]; then _bwimc_dirs=(.); fi
             _bwimc_cum=""
             for _bwimc_t in ${_bwimc_dirs[@]+"${_bwimc_dirs[@]}"}; do
+                if [ "$_bwimc_explicit_dirs" = 0 ]; then
+                    _bwimc_check_extract_cwd
+                    continue
+                fi
                 case "$_bwimc_t" in
                     /*|'~'*|'$'*) _bwimc_cum="$_bwimc_t" ;;
                     *) if [ -n "$_bwimc_cum" ]; then _bwimc_cum="$_bwimc_cum/$_bwimc_t"; else _bwimc_cum="$_bwimc_t"; fi ;;
@@ -5934,7 +5947,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
         if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ] && [ "$_bwimc_hasdir" = 0 ]; then
-            _bwimc_cd_guard .; _bwimc_check_target . "$_bwimc_ecwd"
+            _bwimc_check_extract_cwd
         fi
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?unzip(\.exe)?[[:space:]]+'; then
@@ -5969,7 +5982,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_i=$((_bwimc_i+1))
         done
         if [ "$_bwimc_zip" = 1 ] && [ "$_bwimc_so" = 0 ] && [ "$_bwimc_hasdir" = 0 ]; then
-            _bwimc_cd_guard .; _bwimc_check_target . "$_bwimc_ecwd"
+            _bwimc_check_extract_cwd
         fi
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+'; then

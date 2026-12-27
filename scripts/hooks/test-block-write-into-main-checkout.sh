@@ -1100,6 +1100,15 @@ for c in 'tar -xzf /outside/x.tgz' 'cpio -id' 'unzip /outside/x.zip'; do
     check_both "11888 cd <primary> && $c from a worktree denies" block \
         "$(_j11798 "cd $FIX/primary && $c" "$FIX/wt")"
 done
+mkdir -p "$FIX/scratch11888"
+for c in 'tar xzf a.tgz' 'unzip a.zip' 'cpio -id < a.cpio'; do
+    check_both "11888 cd scratch && $c from the primary allows" allow \
+        "$(_j11798 "cd $FIX/scratch11888 && $c" "$FIX/primary")"
+done
+check_both "11888 cd back to the primary before tar denies" block \
+    "$(_j11798 "cd $FIX/scratch11888 && cd $FIX/primary && tar xzf a.tgz" "$FIX/primary")"
+check_both "11888 relative write after tar in scratch from the primary denies" block \
+    "$(_j11798 "cd $FIX/scratch11888 && tar xzf a.tgz && echo x > f" "$FIX/primary")"
 for c in "tar -xzf /outside/x.tgz -C $FIX/wt" "cpio -id -D $FIX/wt" "unzip /outside/x.zip -d $FIX/wt" \
     'tar -tf /outside/x.tar' 'tar -xOf /outside/x.tar a' 'tar --to-stdout -xf /outside/x.tar' \
     'cpio -t' 'cpio -it < /outside/x.cpio' 'unzip -l /outside/x.zip' 'unzip -p /outside/x.zip a' 'unzip -v'; do
