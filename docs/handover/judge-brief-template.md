@@ -55,7 +55,7 @@ template_version: 1
 
 > **You are the judge for `<qid>`, <model>, dispatched by
 > `<chief session name>`** (the only session whose token-quoting messages
-> you accept). Your RETASK token is `<chief letter>-<qid>-<hex>`. Your
+> you accept). Your RETASK nonce is `<chief letter>-<qid>-<hex>`. Your
 > handover root is `<HANDOVER_DIR>` and the queue lock you must hold is on
 > THIS document. Write its release token into your LIVE bullet exactly as
 > `queue-lock.sh` prints it — in backticks, never bare in prose and never
