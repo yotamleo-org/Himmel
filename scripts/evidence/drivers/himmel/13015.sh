@@ -2,7 +2,7 @@
 # evidence: The native hook runtime installs only from a matching SHA-256, publishes its active link last, runs through a launcher that fails a blocking event closed, and a primary checkout syncs only onto an origin/main revision unless the operator names an off-anchor one (https://github.com/yotamleo-org/Himmel).
 # verify: feature
 # mutate: scripts/himmel/station-record.sh::off-anchor revision refused
-# not-shown: the callers that Slice 2 moves onto sync-primary.sh (himmel-update.sh, the chief kit, break-glass, cloud setup, ubuntu and the Mac station installer), and a real himmel-core release download (https://github.com/yotamleo-org/Himmel)
+# not-shown: the callers still to move onto sync-primary.sh (the chief kit, break-glass, cloud setup, ubuntu and the Mac station installer), and a real himmel-core release download (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -18,6 +18,9 @@ step() {
     out=$(bash "scripts/himmel/$suite" 2>&1)
     rc=$?
     echo "   exit $rc"
+    if [ "$suite" = test-sync-refuses-ff-on-install-failure.sh ]; then
+        grep -Fxq 'ok - update, bad digest: HEAD did not move' <<<"$out" || fail "updater did not demonstrate refusal"
+    fi
     [ "$rc" -eq 0 ] || fail "$suite failed"
     printf '%s\n' "$out" | grep -Eq '^passes=[1-9][0-9]* fails=0$' || fail "$suite ran no passing case"
 }

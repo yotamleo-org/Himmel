@@ -119,6 +119,7 @@ check "without flock: the second sync succeeds" "$rc" "0"
 
 commit_pointer v3.0.0 "$(printf '%064d' 9)" >/dev/null
 g reset -q --hard "$c_unlocked"
+mkdir -p "$primary/scripts/himmel"
 bash "$HERE/station-record.sh" set --primary "$primary/scripts/himmel" >/dev/null 2>&1
 bash "$SYNC" --archive-dir "$rel" >/dev/null 2>&1; rc=$?
 check "subdirectory primary: a bad locked pointer still refuses" "$([ "$rc" -ne 0 ] && echo failed || echo ok)" "failed"
@@ -139,6 +140,125 @@ check "off-anchor wrong approval: HEAD did not move" "$(head_of)" "$c_unlocked"
 bash "$SYNC" --rev "$off" --approve-off-anchor "$off" >/dev/null 2>&1; rc=$?
 check "off-anchor approved by the operator: sync succeeds" "$rc" "0"
 check "off-anchor approved: HEAD is that revision" "$(head_of)" "$off"
+
+upd_origin="$tmp/upd-origin.git"; co="$tmp/upd-checkout"; pub="$tmp/upd-publisher"
+export HIMMELCTL_CACHE_DIR="$tmp/himmelctl" HIMMEL_UPDATE_LOG_DIR="$tmp/upd-logs" HIMMEL_UPDATE_CLAUDE_BIN="$tmp/no-claude" HERMES_HOME="$tmp/no-hermes"
+unset HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_AUTOSTASH LUNA_VAULT_PATH
+cg() { git -C "$co" "$@"; }
+pg() { git -C "$pub" "$@"; }
+publish() {
+    mkdir -p "$pub/scripts/himmel"
+    if [ -n "$1" ]; then
+        printf 'locked=1\nversion=%s\nsha256.%s=%s\n' "$1" "$triple" "$2" > "$pub/scripts/himmel/runtime.pointer"
+    else
+        echo "$2" >> "$pub/note.txt"
+    fi
+    pg add -A && pg commit -q -m "publish ${1:-unlocked}" && pg push -q origin main 2>/dev/null
+    pg rev-parse HEAD
+}
+upd() {
+    HIMMEL_RUNTIME_HOME="$tmp/$1" HIMMEL_RUNTIME_ARCHIVE_DIR="$rel" bash "$co/scripts/himmel-update.sh" --only pull > "$tmp/upd.log" 2>&1
+}
+record() { HIMMEL_RUNTIME_HOME="$tmp/$1" bash "$HERE/station-record.sh" set --primary "$2" >/dev/null 2>&1 || flunk "record set for $2"; }
+co_head() { cg rev-parse HEAD; }
+co_active() { HIMMEL_RUNTIME_HOME="$tmp/$1" active_hash; }
+refused() { [ "$1" -ne 0 ] && echo failed || echo ok; }
+
+git init -q --bare -b main "$upd_origin"
+git clone -q "$upd_origin" "$pub" 2>/dev/null
+pg checkout -q -b main 2>/dev/null
+printf '%s\n' top a b c d e bottom > "$pub/local.txt"
+pg add -A && pg commit -q -m base && pg push -q origin main 2>/dev/null
+git clone -q "$upd_origin" "$co" 2>/dev/null
+for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+    lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh lib/prim.sh \
+    himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh; do
+    mkdir -p "$co/scripts/$(dirname "$f")"
+    cp "$HERE/../$f" "$co/scripts/$f"
+done
+
+u1=$(publish "" one)
+upd st-unlocked; rc=$?
+check "update, unlocked, no station record: succeeds" "$rc" "0"
+check "update, unlocked: HEAD advanced" "$(co_head)" "$u1"
+check "update, unlocked: nothing installed" "$(co_active st-unlocked)" "none"
+
+publish v1.0.0 "$(printf '%064d' 7)" >/dev/null
+record st-upd "$co"
+upd st-upd; rc=$?
+check "update, bad digest: fails" "$(refused "$rc")" "failed"
+check "update, bad digest: HEAD did not move" "$(co_head)" "$u1"
+check "update, bad digest: no runtime installed" "$(co_active st-upd)" "none"
+
+good=$(publish v1.0.0 "$d1")
+upd st-none; rc=$?
+check "update, locked, no station record: fails" "$(refused "$rc")" "failed"
+check "update, no record: HEAD did not move" "$(co_head)" "$u1"
+check "update, no record: says how to record" "$(grep -q 'set --primary' "$tmp/upd.log" && echo said || echo silent)" "said"
+
+record st-other "$primary"
+upd st-other; rc=$?
+check "update, record names another checkout: fails" "$(refused "$rc")" "failed"
+check "update, other checkout recorded: HEAD did not move" "$(co_head)" "$u1"
+
+mkdir -p "$tmp/badgrep"
+printf '#!/bin/sh\n[ "$*" != "-qx locked=1" ] || exit 2\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/badgrep/grep"
+chmod 755 "$tmp/badgrep/grep"
+PATH="$tmp/badgrep:$PATH" upd st-upd; rc=$?
+check "update, the lock cannot be read: fails" "$(refused "$rc")" "failed"
+check "update, the lock cannot be read: HEAD did not move" "$(co_head)" "$u1"
+cg reset -q --hard "$u1"
+
+upd st-upd; rc=$?
+check "update, good digest: succeeds" "$rc" "0"
+check "update, good digest: HEAD is the pinned commit" "$(co_head)" "$good"
+check "update, good digest: runtime is active" "$(co_active st-upd)" "$d1"
+
+printf '%s\n' TOP a b c d e bottom > "$pub/local.txt"
+next=$(publish v2.0.0 "$d2")
+printf '%s\n' top a b c d e mine > "$co/local.txt"
+HIMMEL_UPDATE_AUTOSTASH=1 upd st-upd; rc=$?
+check "update, locked with autostash: succeeds" "$rc" "0"
+check "update, autostash: HEAD advanced" "$(co_head)" "$next"
+check "update, autostash: local change kept" "$(cat "$co/local.txt")" "$(printf '%s\n' TOP a b c d e mine)"
+check "update, autostash: new runtime active" "$(co_active st-upd)" "$d2"
+cg checkout -q -- local.txt
+
+cg commit -q --allow-empty -m ahead
+ahead=$(co_head)
+check "update, ahead: the commit was made" "$([ "$ahead" != "$next" ] && echo made || echo missing)" "made"
+upd st-none; rc=$?
+check "update, checkout ahead of a locked tip: succeeds" "$rc" "0"
+check "update, ahead: HEAD unchanged" "$(co_head)" "$ahead"
+cg reset -q --hard "$next"
+
+tag_bad=$(publish v3.0.0 "$(printf '%064d' 9)")
+pg tag v9.0.0 "$tag_bad" && pg push -q origin v9.0.0 2>/dev/null
+HIMMEL_UPDATE_CHANNEL=stable upd st-upd; rc=$?
+check "channel, bad digest: fails" "$(refused "$rc")" "failed"
+check "channel, bad digest: HEAD did not move" "$(co_head)" "$next"
+check "channel, bad digest: still on the branch" "$(cg symbolic-ref --short HEAD 2>/dev/null)" "main"
+check "channel, bad digest: previous runtime active" "$(co_active st-upd)" "$d2"
+
+hook="$co/.git/hooks/post-checkout"
+mkdir -p "$co/.git/hooks"
+printf '#!/bin/sh\nexit 1\n' > "$hook"
+chmod 755 "$hook"
+HIMMEL_UPDATE_CHANNEL=stable upd st-upd; rc=$?
+check "channel, checkout hook fails the detach: fails" "$(refused "$rc")" "failed"
+check "channel, checkout hook fails the detach: back on the branch" "$(cg symbolic-ref --short HEAD 2>/dev/null)" "main"
+cg checkout -q main
+
+tag_good=$(publish v1.0.0 "$d1")
+pg tag v9.0.1 "$tag_good" && pg push -q origin v9.0.1 2>/dev/null
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$2" != %s ] || exit 1\n' "$tag_good" > "$hook"
+HIMMEL_UPDATE_CHANNEL=stable upd st-upd; rc=$?
+rm -f "$hook"
+check "channel, good digest: succeeds" "$rc" "0"
+check "channel, good digest: HEAD is the tag" "$(co_head)" "$tag_good"
+check "channel, good digest: detached" "$(cg symbolic-ref -q HEAD || echo detached)" "detached"
+check "channel, good digest: runtime is active" "$(co_active st-upd)" "$d1"
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

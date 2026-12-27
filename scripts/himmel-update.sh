@@ -1710,6 +1710,38 @@ step() {
     "$@"
 }
 
+_runtime_locked() {
+    local entry body rc=0
+    entry=$(GIT_NO_REPLACE_OBJECTS=1 git ls-tree --full-tree "$1" -- scripts/himmel/runtime.pointer) || return 2
+    [ -n "$entry" ] || return 1
+    body=$(GIT_NO_REPLACE_OBJECTS=1 git show "$1:scripts/himmel/runtime.pointer") || return 2
+    grep -qx 'locked=1' <<<"$body" || rc=$?
+    [ "$rc" -le 1 ] || return 2
+    return "$rc"
+}
+
+_sync_locked_runtime() {
+    local commit="$1" autostash="$2" rc=0 primary n="${GIT_CONFIG_COUNT:-0}"
+    ! GIT_NO_REPLACE_OBJECTS=1 git merge-base --is-ancestor "$commit" HEAD 2>/dev/null || return 10
+    _runtime_locked "$commit" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 10 ;;
+        *) echo "update: cannot read the runtime pointer at $commit — HEAD was not moved." >&2; return 1 ;;
+    esac
+    primary=$(bash "$ROOT/scripts/himmel/station-record.sh" show | awk -F= '$1 == "primary" { print substr($0, 9); exit }') || primary=""
+    if [ -z "$primary" ] || ! [ "$primary" -ef "$ROOT" ]; then
+        echo "update: $commit pins a locked runtime and the station record does not name this checkout — HEAD was not moved. Run: bash \"$ROOT/scripts/himmel/station-record.sh\" set --primary \"$ROOT\" and then update again." >&2
+        return 1
+    fi
+    if [ -n "$autostash" ]; then
+        env "GIT_CONFIG_COUNT=$((n + 1))" "GIT_CONFIG_KEY_$n=merge.autostash" "GIT_CONFIG_VALUE_$n=true" \
+            bash "$ROOT/scripts/himmel/sync-primary.sh" --rev "$commit" || return 1
+    else
+        bash "$ROOT/scripts/himmel/sync-primary.sh" --rev "$commit" || return 1
+    fi
+}
+
 pull_floor_gate() {
     local floor_rc=0
     chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
@@ -1734,17 +1766,28 @@ update_pull() {
     fi
     before=$(git rev-parse HEAD 2>/dev/null || echo "")
     [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ] && autostash="--autostash"
-    local cur remote mref tip
+    local cur remote mref tip sync_rc=10 pull_rc=0
     cur=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
     remote=$(git config "branch.$cur.remote" 2>/dev/null || echo "")
     mref=$(git config "branch.$cur.merge" 2>/dev/null || echo "")
-    # shellcheck disable=SC2086  # $autostash is a fixed literal or empty; intentional split
     if [ -z "$remote" ] || [ -z "$mref" ] \
         || ! git fetch -q "$remote" "$mref" \
-        || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}') \
-        || ! git merge --ff-only $autostash "$tip"; then
+        || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}'); then
+        pull_rc=1
+    else
+        sync_rc=0
+        _sync_locked_runtime "$tip" "$autostash" || sync_rc=$?
+        case "$sync_rc" in
+            0) ;;
+            10) git merge --ff-only ${autostash:+"$autostash"} "$tip" || pull_rc=1 ;;
+            *) pull_rc=1 ;;
+        esac
+    fi
+    if [ "$pull_rc" -ne 0 ]; then
         STATUS_pull="failed"
-        if [ -n "$autostash" ]; then
+        if [ "$sync_rc" -eq 1 ]; then
+            DETAIL_pull="update with a locked runtime failed — see the output above, then re-run"
+        elif [ -n "$autostash" ]; then
             DETAIL_pull="pull failed with autostash active — any local changes are preserved in 'git stash list'; see the git output above, resolve manually, then re-run"
         else
             DETAIL_pull="pull was not a fast-forward (branch '$branch' diverged from upstream, or local edits block it) — resolve manually, then re-run"
@@ -4049,7 +4092,23 @@ _channel_follow() {
             return 1
         fi
         before="$describe"
-        if ! git switch --detach "$tag_commit" >/dev/null 2>&1; then
+        local was sync_rc=0
+        was=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || was=""
+        if ! git switch --detach >/dev/null 2>&1; then
+            [ -z "$was" ] || git switch -q "$was"
+            STATUS_pull="failed"
+            DETAIL_pull="git switch --detach failed — resolve manually, then re-run"
+            return 1
+        fi
+        _sync_locked_runtime "$tag_commit" "" || sync_rc=$?
+        if [ "$sync_rc" -ne 0 ] && [ "$sync_rc" -ne 10 ]; then
+            [ -z "$was" ] || git switch -q "$was"
+            STATUS_pull="failed"
+            DETAIL_pull="update to $tag with a locked runtime failed — see the output above, then re-run"
+            return 1
+        fi
+        if [ "$sync_rc" -eq 10 ] && ! git switch --detach "$tag_commit" >/dev/null 2>&1; then
+            [ -z "$was" ] || git switch -q "$was"
             STATUS_pull="failed"
             DETAIL_pull="git switch --detach $tag failed — resolve manually, then re-run"
             return 1
