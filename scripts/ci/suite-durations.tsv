@@ -566,6 +566,7 @@ scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-pool-stale.sh	136
 scripts/handover/chief-kit/test-tick-rmqueue.sh	328
+scripts/handover/chief-kit/test-tick-rmrun-seen.sh	64
 scripts/handover/chief-kit/test-tick-vmspend.sh	10
 scripts/handover/chief-kit/test-tick.sh	236
 scripts/handover/chief-kit/test-tracker.sh	19

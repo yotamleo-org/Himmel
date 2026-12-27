@@ -182,6 +182,27 @@ off_ladder_record_stale() {
 fails=""
 add_fail() { fails="$fails$1:$2:$3"$'\n'; }
 
+report_other_misses() {
+    local seen=0 count rows key event result stage
+    [ -f "$LOG" ] || return 0
+    [ ! -f "$SDIR/events-seen" ] || read -r seen < "$SDIR/events-seen"
+    count=$(wc -l < "$LOG") || return 1
+    count=$((count + 0))
+    [[ "$seen" =~ ^[0-9]+$ ]] && [ "$seen" -le "$count" ] || seen=0
+    if [ "$seen" -lt "$count" ]; then
+        rows=$(sed -n "$((seen + 1)),${count}p" "$LOG" | jq -Rr '
+            fromjson? | select(.event != "sweep" and (.result == "miss" or .result == "deferred"))
+            | [.key, .event, .result, .stage] | @tsv') || return 1
+        while IFS=$'\t' read -r key event result stage; do
+            [ -n "$key" ] || continue
+            echo "status-sweep: $key $event failed ($result $stage)" >&2
+            add_fail "$result" "$stage" "$event"
+        done <<< "$rows"
+    fi
+    printf '%s\n' "$count" > "$SDIR/events-seen"
+}
+report_other_misses || echo "WARN status-sweep: could not report status events from $LOG" >&2
+
 finish() {
     local set sig prev wake=0
     set=$(printf '%s' "$fails" | sed '/^$/d' | sort -u)
@@ -300,6 +321,23 @@ cursor=$(cat "$SDIR/cursor" 2>/dev/null) # swallow-ok: no cursor file means star
 [ -z "$cursor" ] || keys=$(printf '%s\n' "$keys" | awk -v c="$cursor" '$0 >= c')
 
 total=0 served=0 moved=0 miss=0 funnel=0 next=""
+run_funnel() {
+    local before=0 outcome=""
+    funnel=$((funnel + 1))
+    [ ! -e "$LOG" ] || before=$(wc -l < "$LOG")
+    bash "$HERE/worker-jira-status.sh" "$1" --event sweep --repo "$REPO" >/dev/null 2>&1
+    [ ! -e "$LOG" ] || outcome=$(tail -n "+$((before + 1))" "$LOG" | jq -rs --arg k "$1" \
+        '[.[] | select(.key == $k and .event == "sweep")] | ((map(select(.result == "miss" or .result == "deferred")) | first) // last) | select(. != null) | [.result, (.stage // "")] | @tsv' 2>/dev/null)
+    [ -n "$outcome" ] || outcome=$'miss\tno-row'
+    case "${outcome%%$'\t'*}" in
+        moved) moved=$((moved + 1)) ;;
+        miss|deferred)
+            miss=$((miss + 1))
+            if [ "$outcome" = $'miss\tcomment' ]; then echo "status-sweep: $1 worker comment not written" >&2
+            else echo "status-sweep: $1 status not synced (${outcome//$'\t'/ })" >&2; fi
+            add_fail "${outcome%%$'\t'*}" "${outcome#*$'\t'}" "$2" ;;
+    esac
+}
 while IFS= read -r key; do
     [ -n "$key" ] || continue
     if [ "$served" -gt 0 ] && [ $((SECONDS - T0)) -ge "$BUDGET" ]; then next=$key; break; fi
@@ -312,8 +350,7 @@ while IFS= read -r key; do
             add_fail miss "${TS_STAGE:-}" "$TS_WORKER_STATE"
         elif [ "$TS_RULE" = D0 ] && off_ladder_record_stale "$key"; then
             TS_SNAPSHOT_DIR="" TS_EVENT=""
-            funnel=$((funnel + 1))
-            bash "$HERE/worker-jira-status.sh" "$key" --event sweep --repo "$REPO" >/dev/null 2>&1
+            run_funnel "$key" "$TS_WORKER_STATE"
             continue
         fi
         TS_SNAPSHOT_DIR="" TS_EVENT=""
@@ -325,19 +362,7 @@ while IFS= read -r key; do
     TS_SNAPSHOT_DIR="" TS_EVENT=""
     if [ "$derived" = "$jstatus" ] && [ "$rec_view" = "$want" ]; then continue; fi
     case "$TS_RULE" in D5|D5c|D6) ! outside_repo "$key" || continue ;; esac
-    funnel=$((funnel + 1))
-    before=0
-    [ ! -e "$LOG" ] || before=$(wc -l < "$LOG")
-    bash "$HERE/worker-jira-status.sh" "$key" --event sweep --repo "$REPO" >/dev/null 2>&1
-    outcome=""
-    [ ! -e "$LOG" ] || outcome=$(tail -n "+$((before + 1))" "$LOG" | jq -rs --arg k "$key" \
-        '[.[] | select(.key == $k and .event != "phase-label")] | ((map(select(.result == "miss" or .result == "deferred")) | first) // last) | select(. != null) | [.result, (.stage // "")] | @tsv' 2>/dev/null)
-    case "${outcome%%$'\t'*}" in
-        moved) moved=$((moved + 1)) ;;
-        miss|deferred)
-            miss=$((miss + 1))
-            add_fail "${outcome%%$'\t'*}" "${outcome#*$'\t'}" "$class_now" ;;
-    esac
+    run_funnel "$key" "$class_now"
 done <<<"$keys"
 total=$(printf '%s\n' "$keys" | grep -c .)
 

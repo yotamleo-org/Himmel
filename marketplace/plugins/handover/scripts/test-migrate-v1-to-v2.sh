@@ -112,7 +112,14 @@ printf '%s\n' "$body" > "$STUB_DIR/bodies/$n.body"
 echo "Created ACME-90$n"
 EOF
 chmod +x "$TMP4/bin/jira"
-if STUB_DIR="$TMP4" PATH="$TMP4/bin:$PATH" "$MIGRATE" --root "$TMP4/root" --quiet >/dev/null 2>&1; then pass=$((pass+1)); else echo "FAIL: migration exited non-zero"; fail=$((fail+1)); fi
+mkdir -p "$TMP4/anchor/scripts/jira/dist"
+cat > "$TMP4/anchor/scripts/jira/dist/index.js" <<'EOF'
+console.error(process.argv.slice(2).join(' '));
+process.exit(4);
+EOF
+if HIMMEL_REPO="$TMP4/anchor" STUB_DIR="$TMP4" PATH="$TMP4/bin:$PATH" "$MIGRATE" --root "$TMP4/root" --quiet >"$TMP4/out" 2>&1; then pass=$((pass+1)); else echo "FAIL: migration exited non-zero"; fail=$((fail+1)); fi
+assert_grep "$TMP4/out" '^WARN.*ACME-90[0-9].*Done.*exit 4'
+assert_grep "$TMP4/out" '^transition ACME-90[0-9] Done$'
 bodies="$(find "$TMP4/bodies" -name '*.body' | wc -l | tr -d ' ')"
 if [ "$bodies" -eq 2 ]; then pass=$((pass+1)); else echo "FAIL: expected 2 create calls, saw $bodies"; fail=$((fail+1)); fi
 ANCHOR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
@@ -144,7 +151,7 @@ echo "Created ACME-950 but INTAKE not queued: no release is declared" >&2
 exit 1
 EOF
 chmod +x "$TMP5/bin/jira"
-PATH="$TMP5/bin:$PATH" "$MIGRATE" --root "$TMP5/root" --quiet >/dev/null 2>&1
+HIMMEL_REPO="$TMP4/anchor" PATH="$TMP5/bin:$PATH" "$MIGRATE" --root "$TMP5/root" --quiet >/dev/null 2>&1
 rc5=$?
 if [ "$rc5" -ne 0 ]; then pass=$((pass+1)); else echo "FAIL: a create that failed after the POST must still fail the migration"; fail=$((fail+1)); fi
 assert_dir_exists "$TMP5/root/handovers/$SLUG/standalones/ACME-950-legacy-item"
