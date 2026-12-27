@@ -54,9 +54,27 @@ JS
 cat > "$w/run.mjs" <<'JS'
 import { Command } from 'commander';
 import { markdownToAdf } from './scripts/jira/src/adf.ts';
-import { PLAIN_BLOCK_TEMPLATE } from './scripts/jira/src/plain-block.ts';
 const [verb, priority, options] = process.argv.slice(2);
-const description = markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled').replace('## Proof\n', '## Proof\nRepro: unverified — stand-in ticket\n'));
+const description = markdownToAdf(`## Impact
+The console loses a worker.
+
+## What
+Keep the worker visible after refresh.
+
+## Why
+An operator needs to see every running worker.
+
+## Plan
+1. Reload the active worker list.
+
+## DoD
+- The worker remains visible.
+
+## Proof
+Repro: unverified — stand-in ticket
+
+## Agent detail
+Compare the worker list before and after a refresh.`);
 let current = priority;
 const writes = [];
 globalThis.fetch = async (input, init) => {
