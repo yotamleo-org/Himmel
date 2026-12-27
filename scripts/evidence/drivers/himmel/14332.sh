@@ -56,21 +56,21 @@ tick() {
         || { tail -n 3 "$w/tick.out"; fail "the tick did not end cleanly"; }
 }
 published_is_main() { [ "$(g show refs/remotes/origin/graph-data:built_at_commit 2>/dev/null)" = "$(g rev-parse refs/heads/main)" ]; }
-count() { local n; n=$(wc -l <"$1") || exit 2; echo "$((n))"; }
+count() { local n; n=$(wc -l) || exit 2; echo "$((n))"; }
 
 merged=$((base + 100))
 commit "$merged" b.sh || { echo "setup: no merge"; exit 2; }
 tick $((merged + 900))
-echo "one merge, one tick: $(count "$w/ast.log") graph update, $(count "$w/publish.log") publish"
+echo "one merge, one tick: $(count <"$w/ast.log") graph update, $(count <"$w/publish.log") publish"
 published_is_main || fail "the merge did not publish the code graph"
-echo "the published graph is built at the merged commit; alarms: $(count "$w/alarms.log")"
+echo "the published graph is built at the merged commit; alarms: $(count <"$w/alarms.log")"
 [ ! -s "$w/alarms.log" ] || fail "a current graph raised an alarm"
 
 : >"$w/publish.broken"
 second=$((base + 2000))
 commit "$second" c.sh || { echo "setup: no second merge"; exit 2; }
 tick $((second + 900))
-echo "second merge, publishing broken, 15 minutes later: alarms: $(count "$w/alarms.log")"
+echo "second merge, publishing broken, 15 minutes later: alarms: $(count <"$w/alarms.log")"
 [ ! -s "$w/alarms.log" ] || fail "an alarm came before the graph was 2 hours behind"
 tick $((second + 7300))
 echo "more than 2 hours later:"
