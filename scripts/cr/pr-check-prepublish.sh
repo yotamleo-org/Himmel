@@ -512,6 +512,11 @@ away() {
     case "$rc" in
         0) ;;
         4)
+            if [ "$way" = boat ]; then
+                suites_why="a fenced path may not go to Boat" suites_fix="nothing was run here instead"
+                order=none
+                return 1
+            fi
             [ "$trial" = 0 ] || { suites_why="a fenced path, so there is nothing to try"; order=none; return 1; }
             order="" here_reason="fenced path"
             : > "$tmp/station" && : > "$tmp/left" || return 1
@@ -905,14 +910,18 @@ check_github() {
 }
 check() {
     local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
-    local docs_status=0 evidence_status=skip suite_count=0
+    local docs_status=0 evidence_status=skip suite_count=0 tests=""
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;; --base) pr_base=$2 ;;
-            --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
-            --trial) case "$2" in google|boat-google) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google or boat-google" ;; esac ;;
+            --tests)
+                [ -z "$tests" ] || die "supply --tests only once"
+                case "$2" in github|boat) tests=$2 ;; *) die "--tests takes github or boat" ;; esac ;;
+            --trial)
+                [ "$trial" = 0 ] || die "supply --trial only once"
+                case "$2" in google|boat-google|boat) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google, boat-google or boat" ;; esac ;;
             --google-hostkey) hostkey=(--google-hostkey "$2") ;;
             --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
@@ -921,10 +930,15 @@ check() {
     done
     [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
     [ "$trial" = 1 ] || [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey goes only with --trial"
-    [ "$((trial + tests_github))" -lt 2 ] || die "--trial and --tests do not go together"
+    [ "$trial" = 0 ] || [ -z "$tests" ] || die "--trial and --tests do not go together"
+    case "$tests" in github) tests_github=1 ;; boat) order=boat ;; esac
+    if [ "$order" = boat ]; then
+        [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey does not go with Boat"
+        [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" = boat ] || die "Boat needs PREPUBLISH_LEFT_OUT=boat in both the active config and the account config"
+    fi
     if [ "$trial" = 1 ]; then
         echo "TRIAL $order: this check counts for nothing"
-    elif [ "$tests_github" = 0 ]; then
+    elif [ -z "$tests" ]; then
         order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
         case "$order" in google|boat-google) ;; *) order="" ;; esac
     fi
@@ -1061,6 +1075,9 @@ model_replay() {
     if [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && cp -- "$dir/$tip.json" "$res" 2> "$tmp/usable" && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
         '.key == $k and .base == $b and .head == $h and .verdict != "CONFIRMED" and all(.models[]; .infra == null)' "$res" > "$tmp/usable" 2>&1; then
         echo "[REUSED] model replay for ${tip:0:12}"
+    elif [ "$way" = boat ]; then
+        note model-replay "outstanding, not a pass: no reusable result and no replay started here"
+        return
     else
         replay_run || rc=$?
         if ! jq -e --arg k "$key" --arg h "$tip" 'select(.v == 1 and .head == $h and (.models | type) == "array"

@@ -186,6 +186,7 @@ case "$1" in
         if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
         if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
         echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
+    --fast-local-gate) exit 1 ;;
     --fast-local)
         echo "$*" >> "$LOG"
         common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -2512,6 +2513,37 @@ PLACE
     lp_no() { wb_check; wb_refused suites "no pass from a test machine: $far" && [[ "$out" == *"$1"* ]] && rs_still && lp_no_google; }
     lp_setup
     wb_row "LP the real client is set up beside stand-ins for the two pools"
+    lp_boat() {
+        wb_run check --title-file "$title" --body-file "$body" "$@"
+        lp_no_google && rs_still && ! grep -Eq '^(doccmd$|--fast-local [^ ]+$)' "$LOG"
+    }
+    lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
+        UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"outstanding, not a pass"* ]] &&
+        grep -Fxq "ran boat $near" "$wcert" && grep -Fxq 'ran boat scripts/unit/local.test.mjs' "$wcert" &&
+        grep -Fxq 'ran boat scripts/sample/test-fast.sh' "$wcert" && grep -Fxq 'ran boat documented-commands' "$wcert" &&
+        grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
+    wb_row "Boat sends the shell, Node, fast and documented jobs, leaves evidence owed and verifies the certificate"
+    lp_change boat-trial && lp_boat --trial boat && [ "$rc" = 9 ] && [ ! -e "$wcert" ] && lp_sent "$near" &&
+        grep -Fxq 'TRIAL boat' .git/cr-prepublish-trial/topic
+    wb_row "Boat trial counts for nothing"
+    lp_change boat-off && lp_set '"PREPUBLISH_OFFBOX":"boat"' && lp_boat --tests boat && [ "$rc" = 2 ] && [[ "$out" == *PREPUBLISH_LEFT_OUT* ]] &&
+        lp_boat --trial boat && [ "$rc" = 2 ] && [[ "$out" == *PREPUBLISH_LEFT_OUT* ]] && [ ! -s "$HOME/stub/boat.calls" ] && [ ! -e "$wcert" ]
+    wb_row "Boat needs consent for both the trial and the check"
+    lp_change boat-options && lp_boat --tests boat --trial google && [ "$rc" = 2 ] && lp_boat --tests github --tests boat && [ "$rc" = 2 ] &&
+        lp_boat --trial boat --trial google && [ "$rc" = 2 ] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat refuses conflicting options"
+    lp_change boat-busy && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
+        lp_boat --tests boat && [ "$rc" = 75 ] && [[ "$out" == *"no free machine"* ]] && [ ! -e "$wcert" ]
+    wb_row "Boat busy defers without starting tests here"
+    lp_change boat-down && echo '0 125 no answer' > "$HOME/stub/boat.does" &&
+        lp_boat --tests boat && wb_refused suites "no result from a test machine"
+    wb_row "Boat missing answer refuses without starting tests here"
+    lp_change boat-fenced docs/page scripts/sample/one.pem && lp_boat --tests boat && wb_refused suites "fenced path" && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat fenced change refuses without starting tests here"
+    lp_change boat-listed && echo 70001 > "$HOME/.himmel/state/never-boat" && lp_boat --tests boat && wb_refused suites "no result from a test machine" &&
+        [[ "$out" == *"this change may not go to Boat"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat barred ticket refuses without starting tests here"
+    echo '70002 70003' > "$HOME/.himmel/state/never-boat"
     export GH_LEAVES=$far
     lp_change lp1 && grep -q "^skip"$'\t'"$far"$'\t'"skipped off-Linux only" "$pg/scripts/ci/suite-reasons.tsv" && lp_ok && pg_verified
     wb_row "LP1 the setting on, no protected file: only the suite GitHub leaves out goes to Boat, and verify accepts the certificate"
