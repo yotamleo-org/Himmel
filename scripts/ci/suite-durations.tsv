@@ -282,7 +282,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	0
 scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
-scripts/cleanup/test-reap-mcp-orphans.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
 scripts/cloud/test-check-env.sh	0
 scripts/cloud/test-package-skills.sh	0
@@ -506,11 +505,12 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	237
+scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
+scripts/handover/chief-kit/test-headed-arm-worker-f.sh	148
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
@@ -768,7 +768,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	18
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	192
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	279
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	145
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	160
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	88
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	196
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162

@@ -191,7 +191,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
-scripts/cleanup/test-reap-mcp-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-check-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-package-skills.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -439,6 +438,7 @@ scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
+scripts/handover/chief-kit/test-headed-arm-worker-f.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -713,7 +713,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard

@@ -125,6 +125,32 @@ faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
 
+### Your own limits on Boat
+
+Boat reports your plan's limits. How much of them himmel may use is written in
+`~/.himmel/vm/boat-limits.json`, one entry per plan key as Boat names it. The
+numbers here are made up:
+
+```json
+{"your-plan-key": {"share": 0.6, "day_share": 0.8, "active": 3, "usd_hour": 0.25}}
+```
+
+- `share`: the part of each of Boat's start limits (per minute, hour and day) you
+  use. Above 0, at most 1.
+- `minute_share`, `hour_share`, `day_share`: optional, replace `share` for that
+  window.
+- `active`: how many sandboxes run at once, a whole number from 1.
+- `usd_hour`: dollars per hour of a default-size sandbox (a small one counts
+  half). `boat-run.sh` needs it for its dollar budgets and starts nothing without
+  it.
+
+A file that exists, and its folder, must be yours, not writable by group or
+others, and not a link. Where the file is read, an entry that is unusable starts
+nothing and the message names the file. Without an entry, a plan approved by an
+`oc6` record gets half of Boat's limits and one sandbox at a time in the warm
+pool; a single run of any other plan starts nothing. The warm pool reads the file
+for `oc6` plans only.
+
 ### Security-posture audit
 
 `python scripts/lib/vm_posture.py <vm> [--json]` runs a fixed battery of
