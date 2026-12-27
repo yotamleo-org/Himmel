@@ -134,7 +134,7 @@ printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
     usage) printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")" ;;
-    create) echo acquire >> "$SUITE/calls"; [ "$mode" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
+    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
         for a; do last="$a"; done
