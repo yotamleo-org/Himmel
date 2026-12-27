@@ -195,6 +195,37 @@ grep -q 'go.dev/dl/?mode=json' "$SUITE/curls" 2>/dev/null && grep -q 'go.dev/dl/
 gosetup "$GOHEAD" "$NEWBASE"
 grep -q 'go.dev/dl/go2.0.0.linux-amd64.tar.gz' "$SUITE/curls" 2>/dev/null && pass "14379 a newer go.mod on the base decides the version" || bad "14379 newer base go.mod (rc=$GRC)"
 
+export IMG="$SUITE/img"
+fakego() {
+    printf '#!/usr/bin/env bash\ncase "$*" in\n    "env GOVERSION") echo go%s ;;\n    "env GOTOOLCHAIN") sed -n "s/^GOTOOLCHAIN=//p" "$IMG/usr/local/go/go.env" ;;\n    version) echo "go version go%s" ;;\nesac\n' "$2" "$2" > "$1/bin/go"
+    printf 'GOTOOLCHAIN=auto\n' > "$1/go.env"
+    cp "$1/bin/go" "$1/bin/gofmt"
+    chmod +x "$1/bin/go" "$1/bin/gofmt"
+}
+mkdir -p "$SUITE/tarball/go/bin" "$SUITE/imgbin" "$SUITE/ahead"
+fakego "$SUITE/tarball/go" 1.99.0
+tar -czf "$SUITE/go.tgz" -C "$SUITE/tarball" go
+TGZ_SHA="$(sha256sum < "$SUITE/go.tgz" | cut -c1-64)"
+printf '#!/usr/bin/env bash\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done\ncase "$1" in\n    *mode=json*) printf %%s "[{\\"files\\":[{\\"filename\\":\\"go1.99.0.linux-amd64.tar.gz\\",\\"sha256\\":\\"%s\\"}]}]" > "$out" ;;\n    *) cp "$SUITE/go.tgz" "$out" ;;\nesac\n' "$TGZ_SHA" > "$SUITE/imgbin/curl"
+printf '#!/usr/bin/env bash\nfor a; do case "$a" in "$SUITE"/*) ;; /*) exit 97 ;; esac; done\nexec "$@"\n' > "$SUITE/imgbin/sudo"
+chmod +x "$SUITE/imgbin/curl" "$SUITE/imgbin/sudo"
+printf '#!/usr/bin/env bash\necho go1.23.4\n' > "$SUITE/ahead/go"
+chmod +x "$SUITE/ahead/go"
+imagesetup() {
+    rm -rf "$IMG"
+    mkdir -p "$IMG/usr/local/go/bin" "$IMG/usr/local/bin" "$IMG/opt"
+    fakego "$IMG/usr/local/go" 1.23.4
+    : > "$IMG/usr/local/go/left-over"
+    (cd "$FIX" && sed -e "s/^base=[0-9a-f]* head=[0-9a-f]*/base=$BASE40 head=$GOHEAD/" -e "s#/usr/local/#$IMG/usr/local/#g" -e "s#/opt/offbox-go#$IMG/opt/offbox-go#g" "$SUITE/go.sh" \
+        | PATH="${1:-}$IMG/usr/local/go/bin:$IMG/usr/local/bin:$SUITE/imgbin:$PATH" bash -e) >"$SUITE/go.log" 2>&1; GRC=$?
+}
+imagesetup
+[ "$GRC" -eq 0 ] && grep -q '^go version go1.99.0' "$SUITE/go.log" && [ ! -e "$IMG/usr/local/go/left-over" ] \
+    && pass "14379 the image's older Go ahead in the path is replaced" || bad "14379 older Go ahead (rc=$GRC; $(tail -n 2 "$SUITE/go.log" | tr '\n' '|'))"
+imagesetup "$SUITE/ahead:"
+[ "$GRC" -ne 0 ] && grep -qF "go-setup: wanted go1.99.0 with GOTOOLCHAIN local, found go1.23.4" "$SUITE/go.log" && grep -qF "at $SUITE/ahead/go" "$SUITE/go.log" \
+    && pass "14379 a refused version check says what it wanted, found and where" || bad "14379 refusal text (rc=$GRC; $(tail -n 2 "$SUITE/go.log" | tr '\n' '|'))"
+
 reset; PINREF=refs/remotes/origin/main; run
 [ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 
