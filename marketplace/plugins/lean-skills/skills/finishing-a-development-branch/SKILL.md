@@ -208,7 +208,7 @@ and report why. If the folder is already detached, first put it back with
 `git -C "$WORKTREE_PATH" switch <feature-branch>`.
 
 ```bash
-git -C "$WORKTREE_PATH" switch --detach origin/main
+git -C "$WORKTREE_PATH" switch --no-overwrite-ignore --detach origin/main
 bash scripts/clean.sh --only "$WORKTREE_PATH"
 ```
 

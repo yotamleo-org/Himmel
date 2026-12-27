@@ -70,7 +70,7 @@ common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
 WT="$(cd "$common/.." && pwd)/.claude/worktrees/shepherd-$PR"
 if [ -d "$WT" ] && [ "$(git -C "$WT" rev-parse HEAD 2>/dev/null)" = "$HEAD_SHA" ]; then
     if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then
-        echo "shepherd: $WT has local changes; save them, run bash scripts/clean.sh --only $WT and re-run" >&2
+        echo "shepherd: $WT has local changes; move them out of the folder and re-run, it is then used again" >&2
         exit 2
     fi
     add_line "worktree: reused $WT"
