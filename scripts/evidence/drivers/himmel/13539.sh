@@ -23,10 +23,10 @@ call='{"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"x","targe
 
 out="$(printf '%s' "$call" | bash "$guard" 2>&1)"; rc=$?
 echo "the file matches the record: exit $rc"
-[ "$rc" = 0 ] || fail "a matching fixed path is refused: $out"
+[ "$rc" = 0 ] || { echo "$out"; fail "a matching fixed path is refused"; }
 printf 'x' >> "$w/lp/t3/worker.json"
 out="$(printf '%s' "$call" | bash "$guard" 2>&1)"; rc=$?
 echo "the file was changed by hand: exit $rc"
 [ "$rc" = 2 ] || fail "a changed file is not refused"
-grep -q 'does not match the approved sum' <<<"$out" || fail "the refusal is not about the sum: $out"
+grep -q 'does not match the approved sum' <<<"$out" || { echo "$out"; fail "the refusal is not about the sum"; }
 echo "EVIDENCE-CLAIM holds"
