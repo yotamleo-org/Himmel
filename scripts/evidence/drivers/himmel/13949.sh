@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# evidence: a judge brief that asks for an old model is refused with the current model to set, and no way to the old one is offered.
+# verify: fix
+# mutate: scripts/handover/chief-kit/gen-judge-brief.py::            + ' Set model to claude-%s-5-6.' % family
+# not-shown: a judge running on either model (https://platform.claude.com/docs/en/about-claude/models/overview; the script runs the brief generator on a made-up request and no model)
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+repo="$PWD"
+tmp="$(mktemp -d "${TMPDIR:?}/ev-13949.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/policy.json"
+export HANDOVER_DIR="$tmp/handovers" USER_SLUG=u HIMMEL_CEILINGS_LEDGER="$tmp/ceilings.tsv"
+unset HIMMEL_BUCKET_DIR
+mkdir -p "$HOME" "$tmp/jira" || fail "no made-up home"
+
+printf '%s\n' \
+    "const a = process.argv.slice(2);" \
+    "if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);" \
+    "else for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.1.3 via=mirror');" \
+    > "$tmp/jira/index.js" || fail "no made-up ticket reader"
+export BRIEF_LINT_JIRA_CLI="$tmp/jira/index.js"
+printf 'x\n' > "$tmp/note.md" || fail "no made-up note"
+
+day=2026-10-13
+
+ask() {
+    jq -n --arg m "$1" --arg doc "$tmp/note.md" '{qid: "j1", ticket: "ACME-1", tickets: ["ACME-1"], model: $m,
+        author_doc: $doc, question: "Is the parse strict enough?", reason: "Two readers disagree.",
+        prior: "none found. Source: a made-up search.", description: "Rule on the parse", completion: "GO or NO-GO",
+        tier: {category: "unverified-finding", reason: "a finding nobody could check"},
+        attack: ["a line with trailing words"], evidence: [{item: $doc, for: "the finding"}],
+        do_not: "everything except reading"}' > "$tmp/spec.json" || fail "no made-up request"
+    python3 "$repo/scripts/handover/chief-kit/gen-judge-brief.py" "$tmp/spec.json" \
+        --chief "ACME-nextleg-${day}Z-x" --dispatch-json --bucket "$tmp/bucket" --date "$day" \
+        --handover-root "$tmp/handovers" --scratch-root "$tmp/verdicts" 2>&1
+}
+
+for family in opus sonnet; do
+    out="$(ask "claude-$family-5-5")"; rc=$?
+    echo "$family 5.5: rc=$rc [$out]"
+    [ "$rc" -ne 0 ] || fail "$family 5.5 is not refused"
+    case "$out" in *"Set model to claude-$family-5-6."*) ;; *) fail "$family 5.5: the refusal does not name the current model" ;; esac
+    case "$out" in *"to pin"*) fail "$family 5.5: the refusal offers a way to the old model" ;; esac
+done
+
+echo "EVIDENCE-CLAIM holds"

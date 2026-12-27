@@ -595,6 +595,37 @@ c23_before=$(c23_tree)
 out="$(c23)" || true
 contains "23 write-set control: the item ran" "$out" "[FAIL] 23. core:"
 check "23 write-set control: no file written" "$(c23_tree)" "$c23_before"
+
+C23_T="$tmp/core23-tree"
+mkdir -p "$C23_T/scripts/handover" "$C23_T/scripts/ci"
+cp -R "$HERE" "$C23_T/scripts/handover/chief-kit"
+cp -R "$HERE/../../lib" "$C23_T/scripts/lib"
+cp "$HERE/../../ci/core-paths.txt" "$C23_T/scripts/ci/core-paths.txt"
+C23_H="$C23_T/scripts/lib/core-spec-lines.sh"
+c23_copy() { RUN_SCRIPT="$C23_T/scripts/handover/chief-kit/ready-check.sh" c23; }
+c23_helper() { cp "$HERE/../../lib/core-spec-lines.sh" "$C23_H"; printf '%s\n' "$1" >> "$C23_H"; }
+
+reset_stubs; c23_helper 'core_spec_lines() { echo "PASS shared-gate-mark"; }'
+out="$(c23_copy)" || true
+contains "23 calls the shared gate" "$out" "[PASS] 23. core: shared-gate-mark"
+
+reset_stubs; c23_helper 'core_spec_lines() { :; }'
+out="$(c23_copy)" || true
+contains "23 an empty core gate fails as unread" "$out" "[FAIL] 23. core: unread (the core gate gave no result)"
+
+reset_stubs; printf '%s\n' 'return 1' > "$C23_H"
+out="$(c23_copy)" || true
+contains "23 a broken core-spec-lines.sh fails as unread" "$out" "[FAIL] 23. core: unread (cannot run the core gate with "
+
+reset_stubs; rm -f "$C23_H"
+out="$(c23_copy)" || true
+contains "23 no core-spec-lines.sh: fails as unread" "$out" "[FAIL] 23. core: unread (no core-spec-lines.sh at "
+
+reset_stubs; c23_helper "core_key() { [ \"\$1\" = $K2 ] || echo 'PASS NOT-CORE'; }"
+STUB_PR_TITLE="feat(x): [$K1] [$K2] two tickets"
+out="$(c23_copy)" || true
+contains "23 one of two keys gives no result: fails as unread" "$out" "[FAIL] 23. core: unread (no core result for $K2)"
+notcontains "23 one of two keys gives no result: no PASS" "$out" "[PASS] 23."
 unset HIMMEL_JIRA_MIRROR
 
 echo "---"

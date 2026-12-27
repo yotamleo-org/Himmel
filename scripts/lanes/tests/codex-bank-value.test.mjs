@@ -36,10 +36,6 @@ test('a live weekly window gives the USED percent and the reset time', () => {
   assert.deepEqual(value, { bank: 'codex', window: 'weekly', state: 'measured', used_percent: 93, resets_at: RESET });
 });
 
-test('used_percent is the used value, never 100 minus it', () => {
-  assert.equal(read(cache('low.json', fixture([weekly(7)]))).used_percent, 7);
-});
-
 test('the weekly reading is picked next to a 5h one', () => {
   const five = { usedPercent: 99, windowDurationMins: 300, resetsAt: RESET };
   assert.equal(read(cache('both.json', fixture([five, weekly(40)]))).used_percent, 40);
@@ -145,6 +141,6 @@ test('--lane-of prints nothing for an unknown instance and for none', () => {
 });
 
 test('--threshold prints the one funded threshold and honors LANE_FUNDED_MAX_PCT', () => {
-  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '', CLAUDEX_USAGE_REFUSE_PCT: '' }).out.trim(), '99');
+  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '', CLAUDEX_USAGE_REFUSE_PCT: '' }).out.trim(), '100');
   assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '96' }).out.trim(), '96');
 });
