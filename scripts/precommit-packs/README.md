@@ -41,6 +41,8 @@ Order: `--pack` flag, environment, `.himmel/config.json`, `.himmel/packs.conf`, 
 
 Secret-scan config: `<repo>/.gitleaks.toml`, else `<repo>/.himmel/gitleaks.toml`, else
 `gitleaks-default.toml` (built-in rules plus anchored 40/64-hex allowlist).
+An old gitleaks, such as the 8.16.0 that Ubuntu 24.04 ships, ignores that allowlist and
+refuses a bare commit id; a current release does not.
 
 Known limit: a Markdown setext underline of exactly seven `=` reads as a conflict marker.
 
