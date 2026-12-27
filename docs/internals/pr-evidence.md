@@ -73,6 +73,8 @@ compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <d
 
 The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
 
+Before the first side the same command puts Node and Bun on the machine, in the versions and with the checksums that `scripts/vm/ci-runner/check25-tools.sh` names at the `main` commit of the recording. The recorder runs with these, and so does the driver, on every side. It stops before any side with `tool-download`, `tool-checksum`, `tool-unpack`, `tool-version` or `tool-install` and the tool's name; pins that cannot be read refuse as `tool-pin-unreadable`. The bundle's `manifest.json` names both versions under `boat.tools`. A driver that uses `node` needs no `# tools:` line. One that uses `bun` must name it: without the line it gets the machine's own `bun` or none. `npm` and `npx` stay the machine's own.
+
 With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried. Of a refactoring's several `# mutate:` lines the machine tries the first, and `build` takes only that one; the final check tries each.
 
 ## Verify mode

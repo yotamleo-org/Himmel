@@ -760,38 +760,41 @@ lift_hook() {
 }
 lift_cache 10 90
 lift_policy 1 "$LIFT_ACCOUNT" true
-assert_rc 'standing lift allows weekly 90' 0 "$(lift_hook lift-standing)"
+assert_rc 'standing lift allows weekly 90' 0 "$(lift_hook lift-standing IMPL_GUARD_WEEKLY_WARN=70)"
 assert_contains 'standing lift retains weekly WARN' '7-day bank at 90% (>= WARN 70%)' "$(cat "$TMP/out-lift-standing")"
 assert_rc 'explicit weekly HARD overrides standing lift' 2 "$(lift_hook lift-env-weekly IMPL_GUARD_WEEKLY_HARD=85)"
+lift_cache 10 100
 assert_rc 'no lift retains weekly refusal' 2 "$(lift_hook lift-absent USAGE_LIFT_FILE="$TMP/no-lift.json")"
 lift_policy "$LIFT_RESET" deadbeefdeadbeef false
-assert_rc 'other-account window lift refuses weekly 90' 2 "$(lift_hook lift-account)"
+assert_rc 'other-account window lift refuses weekly 100' 2 "$(lift_hook lift-account)"
 assert_contains 'other-account window lift is loud' 'weekly budget override (usage lift) invalid (account)' "$(cat "$TMP/err-lift-account")"
 lift_policy "$LIFT_RESET" deadbeefdeadbeef true not-the-operator
-assert_rc 'other-account standing lift set by another user refuses weekly 90' 2 "$(lift_hook lift-set-by)"
+assert_rc 'other-account standing lift set by another user refuses weekly 100' 2 "$(lift_hook lift-set-by)"
 assert_contains 'other-account standing lift set by another user is loud' 'weekly budget override (usage lift) invalid (set_by)' "$(cat "$TMP/err-lift-set-by")"
+lift_cache 10 90
 lift_policy 1 deadbeefdeadbeef true "$(id -un)"
 assert_rc 'followed standing lift allows weekly 90' 0 "$(lift_hook lift-followed)"
 lift_cache 90 10
 assert_rc 'followed standing lift allows five-hour 90' 0 "$(lift_hook lift-followed-five)"
-lift_cache 10 90
+lift_cache 10 100
 lift_policy "$LIFT_RESET" "$LIFT_ACCOUNT" true
 chmod 666 "$LIFT_POLICY"
-assert_rc 'untrusted lift refuses weekly 90' 2 "$(lift_hook lift-trust)"
+assert_rc 'untrusted lift refuses weekly 100' 2 "$(lift_hook lift-trust)"
 assert_contains 'untrusted lift is loud' 'weekly budget override (usage lift) invalid (trust)' "$(cat "$TMP/err-lift-trust")"
 lift_policy 1 "$LIFT_ACCOUNT" false
-assert_rc 'expired window lift refuses weekly 90' 2 "$(lift_hook lift-expired)"
+assert_rc 'expired window lift refuses weekly 100' 2 "$(lift_hook lift-expired)"
 assert_contains 'expired lift is loud' 'weekly budget override (usage lift) invalid (expired)' "$(cat "$TMP/err-lift-expired")"
 printf '%s' '{broken' > "$LIFT_POLICY"
-assert_rc 'malformed lift refuses weekly 90' 2 "$(lift_hook lift-parse)"
+assert_rc 'malformed lift refuses weekly 100' 2 "$(lift_hook lift-parse)"
 assert_contains 'malformed lift is loud' 'weekly budget override (usage lift) invalid (parse)' "$(cat "$TMP/err-lift-parse")"
 lift_policy "$LIFT_RESET" "$LIFT_ACCOUNT" true
 chmod 000 "$LIFT_POLICY"
-assert_rc 'unreadable lift refuses weekly 90' 2 "$(lift_hook lift-unreadable)"
+assert_rc 'unreadable lift refuses weekly 100' 2 "$(lift_hook lift-unreadable)"
 assert_contains 'unreadable lift is loud' 'weekly budget override (usage lift) invalid (parse)' "$(cat "$TMP/err-lift-unreadable")"
 lift_policy "$LIFT_RESET" "$LIFT_ACCOUNT" true
-printf '{"account":"deadbeefdeadbeef","five_hour":{"utilization":10,"resets_at":%s},"seven_day":{"utilization":90,"resets_at":%s}}' "$LIFT_RESET" "$LIFT_RESET" > "$TMP/lift-other-cache.json"
+printf '{"account":"deadbeefdeadbeef","five_hour":{"utilization":10,"resets_at":%s},"seven_day":{"utilization":100,"resets_at":%s}}' "$LIFT_RESET" "$LIFT_RESET" > "$TMP/lift-other-cache.json"
 assert_rc 'standing lift rejects other-account cache' 2 "$(lift_hook lift-cache-account IMPL_GUARD_CACHE_PATH="$TMP/lift-other-cache.json")"
+lift_cache 10 90
 lift_policy "$LIFT_RESET" "$LIFT_ACCOUNT" false
 assert_rc 'valid window lift allows weekly 90' 0 "$(lift_hook lift-window)"
 lift_cache 90 10
@@ -812,11 +815,11 @@ mkdir -p "$NOVAL_ROOT/scripts/hooks" "$NOVAL_ROOT/scripts/lib"
 cp "$HOOK" "$NOVAL_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
 cp "$REPO_ROOT/scripts/lib/py-armor.sh" "$NOVAL_ROOT/scripts/lib/py-armor.sh"
 printf '%s\n' '# fixture: sources fine, defines no usage_lift_valid' > "$NOVAL_ROOT/scripts/lib/usage-lift.sh"
-lift_cache 10 90
+lift_cache 10 100
 lift_policy 1 "$LIFT_ACCOUNT" true
 REAL_HOOK="$HOOK"
 HOOK="$NOVAL_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
-assert_rc 'lib without validator still refuses weekly 90 (fail closed)' 2 "$(lift_hook lift-noval)"
+assert_rc 'lib without validator still refuses weekly 100 (fail closed)' 2 "$(lift_hook lift-noval)"
 HOOK="$REAL_HOOK"
 if grepq "$(cat "$TMP/err-lift-noval")" -F 'unbound variable'; then
     echo "FAIL lib without validator must not hit an unbound variable"; fail=$((fail + 1))
@@ -837,15 +840,19 @@ assert_contains 'non-numeric cadence ceiling warns' 'CADENCE_USAGE_MAX_PCT=abc i
 
 echo "=== weekly (seven_day) bank ceiling ==="
 
-CACHE_WEEKLY_HARD="$TMP/cache-weekly-hard.json"; mkcache_both "$CACHE_WEEKLY_HARD" 10 90
+CACHE_WEEKLY_HARD="$TMP/cache-weekly-hard.json"; mkcache_both "$CACHE_WEEKLY_HARD" 10 100
 RC71=$(run_hook weekly-hard "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_HARD")
-assert_rc "weekly HARD (90) with quiet five-hour (10) denies" 2 "$RC71"
-assert_contains "weekly HARD refusal names the 7-day window" "7-day bank at 90% (>= HARD 85%)" "$(cat "$TMP/err-weekly-hard")"
+assert_rc "weekly HARD (100) with quiet five-hour (10) denies" 2 "$RC71"
+assert_contains "weekly HARD refusal names the 7-day window" "7-day bank at 100% (>= HARD 100%)" "$(cat "$TMP/err-weekly-hard")"
 assert_not_contains "the weekly hard refusal names no cheaper tier" "cheaper Claude tier" "$(cat "$TMP/err-weekly-hard")"
 assert_contains "the weekly hard refusal still names /lanes" "/lanes" "$(cat "$TMP/err-weekly-hard")"
+CACHE_WEEKLY_UNDER="$TMP/cache-weekly-under.json"; mkcache_both "$CACHE_WEEKLY_UNDER" 10 99
+RC71U=$(run_hook weekly-under "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_UNDER")
+assert_rc "weekly 99 with quiet five-hour (10) allows" 0 "$RC71U"
+assert_not_contains "weekly 99 draws no weekly advisory" "7-day" "$(cat "$TMP/out-weekly-under")"
 
 CACHE_WEEKLY_WARN="$TMP/cache-weekly-warn.json"; mkcache_both "$CACHE_WEEKLY_WARN" 45 74
-RC72=$(run_hook weekly-warn "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_WARN")
+RC72=$(run_hook weekly-warn "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_WARN" IMPL_GUARD_WEEKLY_WARN=70)
 assert_rc "weekly WARN (74) with quiet five-hour (45) allows" 0 "$RC72"
 assert_contains "weekly WARN emits visible allow decision" '"permissionDecision":"allow"' "$(cat "$TMP/out-weekly-warn")"
 assert_contains "weekly WARN names the 7-day window" "7-day bank at 74% (>= WARN 70%)" "$(cat "$TMP/out-weekly-warn")"
@@ -861,11 +868,11 @@ assert_contains "seven_day absent: message unchanged" "5-hour bank at 85%" "$(ca
 assert_not_contains "seven_day absent: no 7-day chatter leaks into the message" "7-day" "$(cat "$TMP/err-seven-absent")"
 
 CACHE_FIVE_NULL_SEVEN_HARD="$TMP/cache-five-null-seven-hard.json"
-printf '{"five_hour":{"utilization":null,"resets_at":"%s"},"seven_day":{"utilization":90,"resets_at":"%s"}}' \
+printf '{"five_hour":{"utilization":null,"resets_at":"%s"},"seven_day":{"utilization":100,"resets_at":"%s"}}' \
     "$(( $(date +%s) + 3600 ))" "$(( $(date +%s) + 3600 ))" > "$CACHE_FIVE_NULL_SEVEN_HARD"
 RC75=$(run_hook five-null-seven-hard "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_FIVE_NULL_SEVEN_HARD")
 assert_rc "five_hour unusable (null) does not suppress a usable, tripping seven_day" 2 "$RC75"
-assert_contains "independent fail-open: refusal names the 7-day window" "7-day bank at 90% (>= HARD 85%)" "$(cat "$TMP/err-five-null-seven-hard")"
+assert_contains "independent fail-open: refusal names the 7-day window" "7-day bank at 100% (>= HARD 100%)" "$(cat "$TMP/err-five-null-seven-hard")"
 
 CACHE_BOTH_UNUSABLE="$TMP/cache-both-unusable.json"
 printf '%s' '{"five_hour":{"utilization":null},"seven_day":{"utilization":"garbage"}}' > "$CACHE_BOTH_UNUSABLE"
@@ -889,8 +896,8 @@ assert_contains "negative override advisory uses the default 65% threshold" "WAR
 
 RC79=$(run_hook weekly-hard-nonnumeric "$REG_NONE" "$(payload general-purpose sonnet 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_WEEKLY_HARD" IMPL_GUARD_WEEKLY_HARD=notanumber)
 assert_rc "IMPL_GUARD_WEEKLY_HARD=notanumber still HARD-refuses via the default" 2 "$RC79"
-assert_contains "non-numeric override warns and names the default" "IMPL_GUARD_WEEKLY_HARD=notanumber is not a positive number — using default 85" "$(cat "$TMP/err-weekly-hard-nonnumeric")"
-assert_contains "non-numeric override refusal uses the default 85% threshold" "7-day bank at 90% (>= HARD 85%)" "$(cat "$TMP/err-weekly-hard-nonnumeric")"
+assert_contains "non-numeric override warns and names the default" "IMPL_GUARD_WEEKLY_HARD=notanumber is not a positive number — using default 100" "$(cat "$TMP/err-weekly-hard-nonnumeric")"
+assert_contains "non-numeric override refusal uses the default 100% threshold" "7-day bank at 100% (>= HARD 100%)" "$(cat "$TMP/err-weekly-hard-nonnumeric")"
 
 echo ""
 echo "=== CR round 3: explicit HARD->WARN downgrade must survive WARN_T > HARD ==="

@@ -3,9 +3,21 @@
 # shellcheck disable=SC2016,SC2034,SC2012  # check() evals single-quoted asserts that read these vars
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-FR="$HERE/failure_router.py"
+REAL="$HERE/failure_router.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-router-test.XXXXXX")" || { echo "test-failure-router: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+jq '.min_workers = 1 | del(.max_new, .stuck_workers)' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+touch "$TMP/go"
+export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
+FR="$TMP/fr.py"
+cat >"$FR" <<EOF0
+import runpy, sys
+args = sys.argv[1:]
+if args[:1] == ["route"] and "--table" not in args:
+    args += ["--table", "$TMP/table-low.json"]
+sys.argv = ["$REAL"] + args
+runpy.run_path("$REAL", run_name="__main__")
+EOF0
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -34,6 +46,7 @@ case "$op" in
   list) if [ -f "$d/needs-git-cwd" ] && ! git rev-parse --git-dir >/dev/null 2>&1; then echo "JIRA_BASE_URL is not set" >&2; exit 1; fi
         [ -f "$d/list.err" ] && cat "$d/list.err" >&2
         lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"; [ -f "$d/list.$lbl" ] && cat "$d/list.$lbl"; exit "$(cat "$d/list.rc" 2>/dev/null || echo 0)" ;;
+  transition) [ -f "$d/transition.fail" ] && exit 1; echo "$*" >>"$d/transitions.log" ;;
   create) grab "$@"
         f=""; lbl=""; sec=""; ttl=""; all="$*"
         while [ $# -gt 0 ]; do case "$1" in --desc-file) f="$2"; shift 2 ;; --labels) lbl="$2"; shift 2 ;; --sector) sec="$2"; shift 2 ;; --title) ttl="$2"; shift 2 ;; *) shift ;; esac; done
@@ -77,6 +90,7 @@ LED="$TMP/ledger.jsonl"; ST="$TMP/state.json"; LOG="$TMP/routes.log.jsonl"; INBO
 calls() { if [ -f "$STUB/calls.log" ]; then grep -c "^$1 " "$STUB/calls.log"; else echo 0; fi; }
 route() { python3 "$FR" route --ledger "$LED" --state "$ST" --log "$LOG" --inbox "$INBOX" --now "$NOW" --jira-bin "$STUB/jira" "$@"; }
 SEQ=0
+again() { tail -n 1 "$LED" >"$TMP/last.jsonl"; cat "$TMP/last.jsonl" >>"$LED"; }
 row() {
   SEQ=$((SEQ + 1))
   local worker="$1" cls="$2" ir="${3:-0}" rec="${4:-false}" role="${5:-worker}" ts="${6:-2026-10-06T10:00:00Z}" fr="${7:-}"
@@ -87,7 +101,8 @@ row() {
      leg:(if $worker == "null" then null else $worker end), console:$c, ticket:"ACME-4670", pr:1990,
      agent:{id:$id, role:$role, kind:$c, model:"claude-opus-5-5"}, class:$cls, failure:($cls | split("/")[0]),
      count:2, identical_retry:$ir, recovered:$rec, first_ts:1, last_ts:2, tool_call_ids:[$c]}
-    + (if $fr == "" then {} else {final_red:($fr == "true")} end)' >>"$LED"
+    + (if $fr == "" then {} else {final_red:($fr == "true")} end)
+    + (if ($cls | startswith("denied/")) then {stopped:true} else {} end)' >>"$LED"
 }
 
 echo "0. RED guard: the router exists"
@@ -97,7 +112,7 @@ echo "a. two distinct workers with identical retry file exactly one ticket"
 row N100 denied/guard-pr-check-literal 1
 row N200 denied/guard-pr-check-literal 2
 row N500 denied/guard-gh 1
-row N500b denied/guard-gh 1
+again
 row N100 traj/claim-unverified; row N200 traj/claim-unverified
 row N100 traj/red-before-green; row N200 traj/red-before-green
 row N100 blocked/-; row N200 blocked/-
@@ -105,7 +120,7 @@ row N100 suite/test-tick.sh 0 false worker 2026-10-06T10:00:00Z false; row N200 
 row N100 run_error/overloaded; row N200 run_error/overloaded
 row N100 denied/block-git-stash 1 false subagent; row N200 denied/block-git-stash 1 false subagent
 row N100 denied/guard-relay-writes 1; row N200 denied/guard-relay-writes 1 false worker 2026-09-01T10:00:00Z
-row null denied/check-push-target 1; row N100 denied/check-push-target 1
+row null denied/check-push-target 1; again
 route >"$TMP/a.out" 2>&1 || bad "route exits 0: $(head -c 400 "$TMP/a.out")"
 check "exactly one create through the stub" '[ "$(calls create)" = 1 ]'
 check "a label search ran before the create, over every status" 'grep -q "^list --jql project = ACME AND labels = \"fl-denied-guard-pr-check-literal\" --limit 5" "$STUB/calls.log"'
@@ -117,11 +132,11 @@ check "the create names the standalone label and the table sector" 'grep -q -- "
 check "the body names the class, the worker count and both workers" 'grep -q "denied/guard-pr-check-literal" "$body" && grep -q "distinct workers (14 d): 2" "$body" && grep -q "N100, N200" "$body"'
 check "no canary in the body, the call log, the state or the decision log" '! grep -q "$CANARY" "$body" "$STUB/calls.log" "$ST" "$LOG"'
 check "one filed line, carrying the ticket" '[ "$(dlines "$LOG")" = 1 ] && decs "$LOG" | jq -e "select(.class == \"denied/guard-pr-check-literal\") | .decision == \"filed\" and .ticket == \"ACME-9001\" and .workers == 2 and (.ts | test(\"^2026-10-07T12:00:00\"))" >/dev/null'
-check "e. N500 + N500b count as one worker: no decision" '! grep -q "denied/guard-gh" "$LOG"'
+check "e. two rows of one session count as one worker: no decision" '! grep -q "denied/guard-gh" "$LOG"'
 check "signal-only, never-routed and run_error classes log nothing" '! grep -Eq "traj/|blocked/|suite/test-tick|run_error/" "$LOG"'
 check "a subagent-role denial does not count" '! grep -q "block-git-stash" "$LOG"'
 check "a row older than 14 days does not count" '! grep -q "guard-relay-writes" "$LOG"'
-check "a null-worker row does not count" '! grep -q "check-push-target" "$LOG"'
+check "one session with no old label is one worker" '! grep -q "check-push-target" "$LOG"'
 check "the state file maps the class to its ticket" 'jq -e ".classes[\"denied/guard-pr-check-literal\"].ticket == \"ACME-9001\"" "$ST" >/dev/null'
 
 echo "b. a third worker comments once; no new worker writes nothing"
@@ -146,14 +161,14 @@ route >/dev/null 2>&1
 check "two more classes file (3 today)" '[ "$(calls create)" = 3 ] && [ "$(decs "$LOG" | jq -r "select(.decision == \"filed\") | .class" | sort -u | wc -l)" -eq 3 ]'
 row N100 denied/classifier:merge-without-review; row N200 denied/classifier:merge-without-review
 route >"$TMP/c.out" 2>&1 || bad "route exits 0 on the 4th class"
-check "c. the 4th class files its own ticket and writes one filed line" '[ "$(calls create)" = 4 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:merge-without-review\") | .decision")" = filed ]'
-check "d. the classifier recurrence writes one memory-inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && grep -q "denied/classifier:merge-without-review" "$INBOX" && grep -q "shell-and-gate-traps.md" "$INBOX"'
+check "c. the 4th class files its own ticket and writes one filed line" '[ "$(calls create)" = 4 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:all\") | .decision")" = filed ]'
+check "d. the classifier recurrence writes one memory-inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && grep -q "denied/classifier:all" "$INBOX" && grep -q "shell-and-gate-traps.md" "$INBOX"'
 check "the inbox line carries no canary" '! grep -q "$CANARY" "$INBOX"'
 check "only the classifier class writes to the inbox" '! grep -Eq "permission-prompt|test-board|guard-pr-check" "$INBOX"'
 route >/dev/null 2>&1
 check "a rerun with no new worker adds no inbox line and no log line" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && [ "$(dlines "$LOG")" = 6 ]'
 route --now 2026-10-08T12:00:00Z >/dev/null 2>&1
-check "the next day the open ticket gets its daily comment and nothing new is filed" '[ "$(calls create)" = 4 ] && [ "$(calls comment)" = 2 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:merge-without-review\") | .decision")" = filed ]'
+check "the next day the open ticket gets its daily comment and nothing new is filed" '[ "$(calls create)" = 4 ] && [ "$(calls comment)" = 2 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:all\") | .decision")" = filed ]'
 check "and it still writes no second inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ]'
 
 echo "f. every decision has exactly one decision-log line"
@@ -280,7 +295,7 @@ check "the usage ticket names the script and the fix, not just Bash errors" 'jq 
 check "every error/Bash:* row carries its own summary, none is the generic one" '[ "$(jq "[.routes[] | select(.match | startswith(\"error/Bash:\")) | .summary] | map(select(contains(\"errors recur\"))) | length" "$HERE/failure-routes.table.json")" = 0 ] && [ "$(jq "[.routes[] | select(.match | startswith(\"error/Bash:\"))] | length" "$HERE/failure-routes.table.json")" -ge 4 ]'
 check "the sub-class rows sit before the generic error/* row" '[ "$(jq "[.routes[].match] | (index(\"error/Bash:usage:*\") != null) and index(\"error/Bash:usage:*\") < index(\"error/*\")" "$HERE/failure-routes.table.json")" = true ]'
 check "a plain error/Bash and error/Edit still route through the generic row" 'wf10 error/Bash && wf10 error/Edit'
-check "the context-guard denial is routed as its own named hook" 'wf10 denied/guard-leg-context-handoff'
+check "the context-guard denial is routed as its own named hook" 'wf10 denied/guard-worker-context-handoff'
 check "ok/no-match is never a routable class: the ledger refuses it and the table has no ticket row for it" '! grep -q "\"ok/" "$DRY10" && ! python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import failure_router as f, json; t = json.load(open(sys.argv[2])); sys.exit(0 if any(r[\"route\"] == \"ticket\" and f.fits(r[\"match\"], \"ok/no-match\") for r in t[\"routes\"]) else 1)" "$HERE" "$HERE/failure-routes.table.json"'
 
 echo "two classes sharing one fl-<slug> label never adopt each other's ticket"
@@ -461,12 +476,12 @@ echo "a class seen in over a thousand workers still files"
 F18="$TMP/f18"; mkdir -p "$F18"
 jq -nc --arg c "$CANARY" 'range(1; 1501) as $i | {v:1, ts:"2026-10-06T10:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure",
   session:("4670c1a5-0000-4000-8000-" + ($i | tostring | ("000000000000" + .)[-12:])), leg:("N" + ($i | tostring)), console:$c, ticket:"ACME-4670", pr:1990,
-  agent:{id:"main", role:"leg", kind:$c, model:"claude-opus-5-5"}, class:"denied/guard-wide", failure:"denied", count:2, identical_retry:1,
+  agent:{id:"main", role:"leg", kind:$c, model:"claude-opus-5-5"}, class:"denied/guard-wide", failure:"denied", stopped:true, count:2, identical_retry:1,
   recovered:false, first_ts:1, last_ts:2, tool_call_ids:[$c]}' >"$F18/l.jsonl"
 python3 "$FR" route --ledger "$F18/l.jsonl" --state "$F18/s.json" --log "$F18/log" --inbox "$F18/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F18/out" 2>&1
 check "the 1500-worker class files, not skipped:jira-error" '[ "$(decs "$F18/log" | jq -r "select(.class == \"denied/guard-wide\") | .decision")" = filed ]'
 b18="$(ls -t "$STUB"/body.create.* | head -n 1)"
-check "the body counts all 1500 workers and lists exactly 500 of them" 'grep -q "distinct workers (14 d): 1500" "$b18" && [ "$(grep "^- workers: " "$b18" | tr -cd N | wc -c)" -eq 500 ] && python3 "$FR" check-body "$b18" >/dev/null'
+check "the body counts all 1500 workers and lists exactly 300 of them" 'grep -q "distinct workers (14 d): 1500" "$b18" && [ "$(grep "^- workers: " "$b18" | tr -cd N | wc -c)" -eq 300 ] && python3 "$FR" check-body "$b18" >/dev/null'
 
 echo "a class whose ticket and PR lists are long still files, with the cut counted"
 F19="$TMP/f19"; mkdir -p "$F19"
@@ -498,7 +513,7 @@ check "a warning followed by a refusal logs the refusal, not the warning" 'grep 
 
 F22="$TMP/f22"; mkdir -p "$F22"
 SAVE="$LED"; LED="$F22/l.jsonl"; row N1 denied/guard-thirteen 1; row N2 denied/guard-thirteen 1; LED="$SAVE"
-jq '.sector = "Visibility"' "$HERE/failure-routes.table.json" >"$F22/table.json"
+jq '.sector = "Visibility"' "$TMP/table-low.json" >"$F22/table.json"
 : >"$STUB/titles.log"
 python3 "$FR" route --table "$F22/table.json" --ledger "$F22/l.jsonl" --state "$F22/s.json" --log "$F22/log" --inbox "$F22/inbox" --now "$NOW" --jira-bin "$STUB/jira" >/dev/null 2>&1
 check "the title opens with the table's Sector, not a fixed one" 'case "$(head -n 1 "$STUB/titles.log")" in "Visibility: "*) true ;; *) false ;; esac'
@@ -574,6 +589,354 @@ check "an unwritable --intake-batch path is refused before any Jira call: exit 1
 printf 'denied/guard-bf-new\tnot-a-ref\n' >"$FBF/bad.tsv"
 bf --backfill --dry-run --covered "$FBF/bad.tsv" >"$FBF/bad.out" 2>&1; rc=$?
 check "a --covered line with no Jira key or sha is refused: exit 1, nothing routed" '[ "$rc" = 1 ] && grep -q "covered" "$FBF/bad.out"'
+
+echo "sessions with no old label count, and the body names them by session"
+F29="$TMP/f29"; mkdir -p "$F29"
+SAVE="$LED"; LED="$F29/l.jsonl"; row null error/Threads; row null error/Threads; row null error/Threads; LED="$SAVE"
+n29="$(calls create)"
+python3 "$FR" route --ledger "$F29/l.jsonl" --state "$F29/s.json" --log "$F29/log" --inbox "$F29/inbox" --now "$NOW" --jira-bin "$STUB/jira" >/dev/null 2>&1
+b29="$(ls -t "$STUB"/body.create.* | head -n 1)"
+check "three sessions with no old label file one ticket naming three sessions" '[ "$(calls create)" = "$((n29 + 1))" ] && grep -q "distinct workers (14 d): 3\$" "$b29" && grep -Eq "^- workers: [0-9a-f]{8}, [0-9a-f]{8}, [0-9a-f]{8}\$" "$b29"'
+
+echo "a closed kind that comes back is filed again, a guard refusal is not"
+F30="$TMP/f30"; mkdir -p "$F30"
+f30() { python3 "$FR" route --ledger "$F30/l.jsonl" --state "$F30/s.json" --log "$F30/log" --inbox "$F30/inbox" --jira-bin "$STUB/jira" "$@" >/dev/null 2>&1; }
+back() { for c in error/Back denied/guard-back error/Wont; do for _ in 1 2 3; do row null "$c" 1 false worker "$1"; done; done; }
+last30() { decs "$F30/log" | jq -r --arg c "$1" 'select(.class == $c) | .decision' | tail -n 1; }
+SAVE="$LED"; LED="$F30/l.jsonl"; back 2026-10-05T10:00:00Z
+printf 'ACME-9700\tTask\tDone\tx\n' >"$STUB/list.fl-error-back"
+printf 'ACME-9701\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-back"
+printf 'ACME-9702\tTask\twont do\tx\n' >"$STUB/list.fl-error-wont"
+n30="$(calls create)"
+f30 --now "$NOW"
+check "rows from before the ticket was seen closed file nothing" '[ "$(calls create)" = "$n30" ] && [ "$(last30 error/Back)" = recurred-after-done ]'
+back 2026-10-08T10:00:00Z; LED="$SAVE"
+jq -c 'if .ts == "2026-10-08T10:00:00Z" then .last_ts = 1791453600000 else . end' "$F30/l.jsonl" >"$F30/l.tmp" && mv "$F30/l.tmp" "$F30/l.jsonl"
+f30 --now 2026-10-09T12:00:00Z
+check "new rows after the close reopen the error ticket and file nothing" '[ "$(calls create)" = "$n30" ] && [ "$(last30 error/Back)" = reopened ] && grep -q "^ACME-9700 Backlog\$" "$STUB/transitions.log"'
+check "a returning guard refusal is commented and stays closed, a dropped one gets nothing" '[ "$(last30 denied/guard-back)" = commented ] && [ "$(last30 error/Wont)" = recurred-after-done ] && ! grep -Eq "ACME-970[12]" "$STUB/transitions.log"'
+check "the reopening comment counts only the sessions since the close" 'grep -q "distinct workers (14 d): 3\$" "$(ls -t "$STUB"/body.comment.* | head -n 1)"'
+rm -f "$STUB/list.fl-error-back" "$STUB/list.fl-denied-guard-back" "$STUB/list.fl-error-wont"
+
+echo "the shipped bar: three workers, one ticket per cause, an existing ticket is found by name"
+F32="$TMP/f32"; mkdir -p "$F32"
+SAVE="$LED"; LED="$F32/l.jsonl"
+row null denied/guard-two 1; row null denied/guard-two 1
+row null denied/classifier:one; row null denied/classifier:two; row null denied/classifier:three
+for _ in 1 2 3; do row null denied/guard-stuck; done
+for _ in 1 2 3; do row null denied/guard-named 1; row null suite/test-named.sh 0 false worker 2026-10-06T10:00:00Z true; done
+LED="$SAVE"
+printf 'ACME-9800\tTask\tTo Do\tQuality: workers retype past guard-named its refusal text\nACME-9801\tTask\tDone\tQuality: test-named sh left red at wrap in 2 workers\nACME-9802\tTask\tTo Do\tQuality: test-named-more sh left red at wrap\n' >"$STUB/list.failure-loop"
+n32="$(calls create)"
+python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F32/s.json" --log "$F32/log" --inbox "$F32/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F32/out" 2>&1
+check "three workers a guard stopped file a ticket without a retry" 'grep -q "denied/guard-stuck workers=3 filed" "$F32/out"'
+check "two workers file nothing; three classifier categories are one ticket" '[ "$(calls create)" = "$((n32 + 2))" ] && grep -q "denied/guard-two workers=2 skipped:under-bar" "$F32/out" && grep -q "denied/classifier:all workers=3 filed" "$F32/out"'
+check "an open ticket naming the guard gets the comment" 'grep -q "denied/guard-named workers=3 commented ACME-9800" "$F32/out"'
+check "a closed ticket naming the suite is found, not the longer name" 'grep -q "suite/test-named.sh workers=3 recurred-after-done ACME-9801" "$F32/out"'
+
+echo "only workers that never got past count, ten new tickets a run, an open ticket on the script first"
+F34="$TMP/f34"; mkdir -p "$F34"
+SAVE="$LED"; LED="$F34/l.jsonl"
+for _ in 1 2 3 4; do row null denied/guard-passed 1; done
+jq -c 'if .class == "denied/guard-passed" then .stopped = false else . end' "$LED" >"$F34/l.tmp" && mv "$F34/l.tmp" "$LED"
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do for _ in 1 2 3; do row null "error/Lim$n"; done; done
+for _ in 1 2 3; do row null error/Bash:usage:named-script; done
+for _ in 1 2 3 4 5; do row null error/Biggest; done
+LED="$SAVE"
+printf 'ACME-9900\tTask\tTo Do\tQuality: named-script prints its usage\n' >"$STUB/list."
+n34="$(calls create)"
+python3 "$REAL" route --ledger "$F34/l.jsonl" --state "$F34/s.json" --log "$F34/log" --inbox "$F34/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F34/out" 2>&1
+check "one run files ten, the largest first, and leaves the rest for later" '[ "$(calls create)" = "$((n34 + 10))" ] && [ "$(grep -c " filed " "$F34/out")" = 10 ] && [ "$(grep -c skipped:run-limit "$F34/out")" = 3 ] && grep -m 1 " filed " "$F34/out" | grep -q error/Biggest'
+check "refusals that were all got past file nothing" 'grep -q "denied/guard-passed workers=4 skipped:under-bar" "$F34/out"'
+check "an open ticket that names the script gets the comment" 'grep -q "named-script workers=3 commented ACME-9900" "$F34/out"'
+python3 "$REAL" route --ledger "$F34/l.jsonl" --state "$F34/s.json" --log "$F34/log" --inbox "$F34/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F34/out2" 2>&1
+check "the next run files the three that waited" '[ "$(calls create)" = "$((n34 + 13))" ]'
+rm -f "$STUB/list."
+
+echo "before the yes: the list is written and Jira is only read"
+F33="$TMP/f33"; mkdir -p "$F33"
+writes() { echo "$(( $(calls create) + $(calls comment) ))"; }
+w33="$(writes)"; : >"$STUB/notify.log"
+HIMMEL_FAILURE_ROUTES_GO="$F33/go" python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F33/s.json" --log "$F33/log" --inbox "$F33/inbox" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin /bin/false >"$F33/out" 2>&1; rc=$?
+check "no create, no comment, no state, log or inbox" '[ "$rc" = 0 ] && [ "$(writes)" = "$w33" ] && [ ! -e "$F33/s.json" ] && [ ! -e "$F33/log" ] && [ ! -e "$F33/inbox" ]'
+check "the plan lists would file, would comment, under the bar and would close" 'p="$F33/s.json.plan.md"; grep -q "^## Would file (2)\$" "$p" && grep -q "^## Would comment (1)\$" "$p" && grep -q "^## Counted only, no ticket (1)\$" "$p" && grep -q "^## Would close" "$p"'
+check "the chief is told once, with the way to say yes" '[ "$(grep -c "^chief " "$STUB/notify.log")" = 1 ] && grep -q "touch $F33/go" "$STUB/notify.log"'
+w33="$(writes)"
+HIMMEL_FAILURE_ROUTES_GO="$F33" python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F33/s2.json" --log "$F33/log2" --inbox "$F33/inbox2" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin /bin/false >"$F33/out2" 2>&1
+check "a directory at the go path is not a yes" '[ "$(writes)" = "$w33" ] && [ ! -e "$F33/s2.json" ]'
+rm -f "$STUB/list.failure-loop"
+
+echo "guards: only main-agent sessions count, the guard that stopped more workers goes first"
+F35="$TMP/f35"; mkdir -p "$F35"
+SAVE="$LED"; LED="$F35/l.jsonl"
+for _ in 1 2 3 4 5 6; do row null denied/guard-aaa; done
+jq -c 'if .class == "denied/guard-aaa" then .stopped = false else . end' "$LED" >"$F35/l.tmp" && mv "$F35/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-aaa; done
+for _ in 1 2 3 4 5; do row null denied/guard-zzz; done
+row null denied/guard-zzz 0 false subagent; row null denied/guard-zzz 0 false subagent
+LED="$SAVE"
+python3 "$REAL" route --ledger "$F35/l.jsonl" --state "$F35/s.json" --log "$F35/log" --inbox "$F35/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F35/out" 2>&1
+check "subagent-only sessions are not counted for a stopped guard" 'grep -q "denied/guard-zzz workers=5 filed" "$F35/out"'
+check "the guard that stopped five goes before the one that stopped three of nine" 'grep -m 1 " filed " "$F35/out" | grep -q guard-zzz'
+
+echo "a ticket closed after the router last saw it open comes back with the next wave"
+F36="$TMP/f36"; mkdir -p "$F36"
+f36() { python3 "$REAL" route --ledger "$F36/l.jsonl" --state "$F36/s.json" --log "$F36/log" --inbox "$F36/inbox" --jira-bin "$STUB/jira" "$@" >"$F36/out" 2>&1; }
+wave() { SAVE="$LED"; LED="$F36/l.jsonl"; for _ in 1 2 3; do row null error/Wave 0 false worker "$1"; done; LED="$SAVE"; jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F36/l.jsonl" >"$F36/l.tmp" && mv "$F36/l.tmp" "$F36/l.jsonl"; }
+wave 2026-10-05T10:00:00Z
+printf 'ACME-9950\tTask\tTo Do\tx\n' >"$STUB/list.fl-error-wave"
+f36 --now "$NOW"
+printf 'ACME-9950\tTask\tDone\tx\n' >"$STUB/list.fl-error-wave"
+wave 2026-10-08T10:00:00Z
+: >"$STUB/transition.fail"; c36="$(calls comment)"
+f36 --now 2026-10-09T12:00:00Z
+check "a failed move to the backlog posts no comment to repeat" '[ "$(calls comment)" = "$c36" ]'
+rm -f "$STUB/transition.fail"
+f36 --now 2026-10-09T13:00:00Z
+check "the wave that was there when the closure was first seen reopens it" 'grep -q "error/Wave workers=6 reopened ACME-9950\|error/Wave workers=3 reopened ACME-9950" "$F36/out"'
+rm -f "$STUB/list.fl-error-wave"
+
+echo "a closed ticket that was adopted by its title is still known"
+F37="$TMP/f37"; mkdir -p "$F37"
+SAVE="$LED"; LED="$F37/l.jsonl"; for _ in 1 2 3; do row null error/Adopt; done; LED="$SAVE"
+jq -n '{v:1, classes:{"error/Adopt":{ticket:"ACME-9960"}}}' >"$F37/s.json"
+printf 'ACME-9960\tTask\tDone\tx\n' >"$STUB/list."
+python3 "$REAL" route --ledger "$F37/l.jsonl" --state "$F37/s.json" --log "$F37/log" --inbox "$F37/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F37/out" 2>&1
+check "it is read by its key, not reported as unverified" 'grep -q "error/Adopt workers=3 recurred-after-done ACME-9960" "$F37/out"'
+rm -f "$STUB/list."
+
+echo "a backfill spends the cap on the largest kind first"
+F38="$TMP/f38"; mkdir -p "$F38"
+SAVE="$LED"; LED="$F38/l.jsonl"; for _ in 1 2 3; do row null error/Aaa; done; for _ in 1 2 3 4 5; do row null error/Zzz; done; LED="$SAVE"
+for c in error/Aaa error/Zzz; do jq -nc --arg c "$c" '{v:1, ts:"2026-10-07T00:00:00Z", host:"h", source:"scripts/eval/worker-digest/failure_router.py", kind:"route-decision", class:$c, workers:3, decision:"capped", ticket:null}'; done >"$F38/log"
+python3 "$REAL" route --backfill --ledger "$F38/l.jsonl" --state "$F38/s.json" --log "$F38/log" --inbox "$F38/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F38/out" 2>&1
+check "the larger capped kind is filed before the smaller" 'grep -m 1 " filed " "$F38/out" | grep -q error/Zzz'
+
+echo "filing a guard ticket records every worker of the window, so a rerun with nothing new says nothing"
+F39="$TMP/f39"; mkdir -p "$F39"
+SAVE="$LED"; LED="$F39/l.jsonl"
+row null denied/guard-quiet
+jq -c '.stopped = false' "$LED" >"$F39/l.tmp" && mv "$F39/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-quiet; done
+LED="$SAVE"
+f39() { python3 "$REAL" route --ledger "$F39/l.jsonl" --state "$F39/s.json" --log "$F39/log" --inbox "$F39/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F39/out" 2>&1; }
+f39
+key39="$(sed -n 's/.* filed \(ACME-[0-9]*\)$/\1/p' "$F39/out")"
+printf '%s\tTask\tTo Do\tx\n' "$key39" >"$STUB/list.fl-denied-guard-quiet"
+c39="$(calls comment)"
+f39
+check "three stopped workers and one that got past file one ticket, and the rerun posts and logs nothing" '[ -n "$key39" ] && [ "$(calls comment)" = "$c39" ] && [ "$(dlines "$F39/log")" = 1 ]'
+rm -f "$STUB/list.fl-denied-guard-quiet"
+
+echo "a reopened ticket counts its next closing from the reopening"
+F40="$TMP/f40"; mkdir -p "$F40"
+r40() { SAVE="$LED"; LED="$F40/l.jsonl"; row null error/Twice 0 false worker "$1"; LED="$SAVE"; jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F40/l.jsonl" >"$F40/l.tmp" && mv "$F40/l.tmp" "$F40/l.jsonl"; }
+f40() { printf 'ACME-9970\tTask\t%s\tx\n' "$1" >"$STUB/list.fl-error-twice"; python3 "$REAL" route --ledger "$F40/l.jsonl" --state "$F40/s.json" --log "$F40/log" --inbox "$F40/inbox" --now "$2" --jira-bin "$STUB/jira" >"$F40/out" 2>&1; }
+for _ in 1 2 3; do r40 2026-10-05T10:00:00Z; done
+f40 "To Do" 2026-10-07T12:00:00Z
+for _ in 1 2 3; do r40 2026-10-08T10:00:00Z; done
+f40 Done 2026-10-09T12:00:00Z
+check "the wave after the close reopens the ticket" 'grep -q "error/Twice workers=6 reopened ACME-9970" "$F40/out"'
+r40 2026-10-10T10:00:00Z
+t40="$(lines "$STUB/transitions.log")"
+f40 Done 2026-10-11T12:00:00Z
+check "closed again, one failure does not reopen it on the earlier wave" 'grep -q "error/Twice workers=7 recurred-after-done ACME-9970" "$F40/out" && [ "$(lines "$STUB/transitions.log")" = "$t40" ]'
+rm -f "$STUB/list.fl-error-twice"
+
+echo "a guard ticket's route line is true of the three workers that filed it"
+F41="$TMP/f41"; mkdir -p "$F41"
+SAVE="$LED"; LED="$F41/l.jsonl"; for _ in 1 2 3; do row null denied/guard-echo 1; row null denied/guard-mute; done; LED="$SAVE"
+python3 "$REAL" route --ledger "$F41/l.jsonl" --state "$F41/s.json" --log "$F41/log" --inbox "$F41/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F41/out" 2>&1
+becho="$(grep -l -- '^- class: denied/guard-echo$' "$STUB"/body.create.*)"
+bmute="$(grep -l -- '^- class: denied/guard-mute$' "$STUB"/body.create.*)"
+check "with identical retries it takes the retry route and its playbook line" 'grep -q "^- route: denied/<hook> with identical retry recurred" "$becho" && grep -q "^- playbook entry names the hook: no\$" "$becho"'
+check "without them it says the workers were stopped, not ten or more" 'grep -q "^- route: denied/<hook> stopped 3 or more workers" "$bmute" && ! grep -q "10 or more" "$bmute"'
+
+echo "a failed failure-loop list is said with its reason, and an unreadable state file calls no Jira"
+F42="$TMP/f42"; mkdir -p "$F42"
+SAVE="$LED"; LED="$F42/l.jsonl"; for _ in 1 2 3; do row null error/Deaf; done; LED="$SAVE"
+cat >"$F42/jira" <<EOF6
+#!/usr/bin/env bash
+case "\$*" in *'labels = "failure-loop" '*) echo "HTTP 503: the list is down" >&2; exit 1 ;; esac
+exec "$STUB/jira" "\$@"
+EOF6
+chmod +x "$F42/jira"
+python3 "$REAL" route --ledger "$F42/l.jsonl" --state "$F42/s.json" --log "$F42/log" --inbox "$F42/inbox" --now "$NOW" --jira-bin "$F42/jira" >"$F42/out" 2>&1
+check "the reason of the failed list is said" 'grep -q "error/Deaf workers=3 skipped:search-error" "$F42/out" && grep -q "error/Deaf reason: HTTP 503" "$F42/out"'
+echo "not json" >"$F42/bad.json"; n42="$(calls list)"
+python3 "$REAL" route --ledger "$F42/l.jsonl" --state "$F42/bad.json" --log "$F42/log2" --inbox "$F42/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F42/out2" 2>&1
+check "an unreadable state file asks Jira for nothing" 'grep -q "skipped:state-unreadable" "$F42/out2" && [ "$(calls list)" = "$n42" ]'
+
+echo "a worker from before a ticket closed is recorded with the comment, so the next day says nothing"
+F43="$TMP/f43"; mkdir -p "$F43"
+SAVE="$LED"; LED="$F43/l.jsonl"
+row null denied/guard-once 1 false worker 2026-10-04T10:00:00Z
+for _ in 1 2 3; do row null denied/guard-once 1; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F43/l.jsonl" >"$F43/l.tmp" && mv "$F43/l.tmp" "$F43/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-once":{ticket:"ACME-9980", done_since:"2026-10-05T00:00:00Z"}}}' >"$F43/s.json"
+printf 'ACME-9980\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-once"
+f43() { python3 "$REAL" route --ledger "$F43/l.jsonl" --state "$F43/s.json" --log "$F43/log" --inbox "$F43/inbox" --now "$1" --jira-bin "$STUB/jira" >"$F43/out" 2>&1; }
+c43="$(calls comment)"
+f43 "$NOW"
+check "the first run comments on the closed guard ticket" '[ "$(calls comment)" = "$((c43 + 1))" ]'
+f43 2026-10-08T12:00:00Z
+check "the next day with nothing new posts no second comment" '[ "$(calls comment)" = "$((c43 + 1))" ]'
+rm -f "$STUB/list.fl-denied-guard-once"
+
+echo "a closed guard ticket gets no comment for workers that got past"
+F44="$TMP/f44"; mkdir -p "$F44"
+SAVE="$LED"; LED="$F44/l.jsonl"
+for _ in 1 2 3; do row null denied/guard-fled 0 true worker 2026-10-06T10:00:00Z; done
+jq -c '.stopped = false' "$LED" >"$F44/l.tmp" && mv "$F44/l.tmp" "$LED"
+for _ in 1 2 3; do row null denied/guard-fled 0 false worker 2026-10-04T10:00:00Z; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F44/l.jsonl" >"$F44/l.tmp" && mv "$F44/l.tmp" "$F44/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-fled":{ticket:"ACME-9981", done_since:"2026-10-05T00:00:00Z"}}}' >"$F44/s.json"
+printf 'ACME-9981\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-fled"
+c44="$(calls comment)"
+python3 "$REAL" route --ledger "$F44/l.jsonl" --state "$F44/s.json" --log "$F44/log" --inbox "$F44/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F44/out" 2>&1
+check "nobody stuck since the close: recorded, not commented" '[ "$(calls comment)" = "$c44" ] && grep -q "denied/guard-fled workers=6 recurred-after-done ACME-9981" "$F44/out"'
+rm -f "$STUB/list.fl-denied-guard-fled"
+
+echo "before the yes a failed Jira list is shown with its reason"
+F45="$TMP/f45"; mkdir -p "$F45"
+SAVE="$LED"; LED="$F45/l.jsonl"; for _ in 1 2 3; do row null error/Mute; done; LED="$SAVE"
+: >"$STUB/notify.log"
+HIMMEL_FAILURE_ROUTES_GO="$F45/go" python3 "$REAL" route --ledger "$F45/l.jsonl" --state "$F45/s.json" --log "$F45/log" --inbox "$F45/inbox" --now "$NOW" --jira-bin "$F42/jira" --gh-bin /bin/false >"$F45/out" 2>&1
+check "the reason is printed" 'grep -q "^failure-router: error/Mute reason: HTTP 503" "$F45/out"'
+check "the list for the chief names the kind that was not checked, and why" 'p="$F45/s.json.plan.md"; grep -q "^## Not checked (1)\$" "$p" && grep -q "^- error/Mute: search-error, HTTP 503" "$p"'
+check "the chief message says the list is incomplete" 'grep -q "^chief .*1 not checked" "$STUB/notify.log"'
+
+echo "a ticket ended won't do ends the search: no other ticket is commented"
+F46="$TMP/f46"; mkdir -p "$F46"
+SAVE="$LED"; LED="$F46/l.jsonl"; for _ in 1 2 3; do row null denied/guard-nope 1; row null denied/guard-never 1; done; LED="$SAVE"
+jq -n '{v:1, classes:{"denied/guard-never":{ticket:"ACME-101"}}}' >"$F46/s.json"
+printf "ACME-100\tTask\tWon't Do\tx\n" >"$STUB/list.fl-denied-guard-nope"
+printf "ACME-101\tTask\tWon't Do\tx\nACME-200\tTask\tTo Do\tQuality: guard-nope and guard-never print their usage\n" >"$STUB/list."
+c46="$(calls comment)"
+python3 "$REAL" route --ledger "$F46/l.jsonl" --state "$F46/s.json" --log "$F46/log" --inbox "$F46/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F46/out" 2>&1
+check "found by its label" 'grep -q "denied/guard-nope workers=3 recurred-after-done ACME-100\$" "$F46/out"'
+check "known from the state file only" 'grep -q "denied/guard-never workers=3 recurred-after-done ACME-101\$" "$F46/out"'
+check "the unrelated open ticket gets no comment" '[ "$(calls comment)" = "$c46" ]'
+rm -f "$STUB/list.fl-denied-guard-nope" "$STUB/list."
+
+echo "a ticket titled with a guard's old -leg- name is the ticket of the renamed guard"
+F47="$TMP/f47"; mkdir -p "$F47"
+SAVE="$LED"; LED="$F47/l.jsonl"; for _ in 1 2 3; do row null denied/guard-worker-handoff 1; done; LED="$SAVE"
+printf 'ACME-9990\tTask\tTo Do\tQuality: workers retype past guard-leg-handoff its refusal text\n' >"$STUB/list.failure-loop"
+n47="$(calls create)"
+python3 "$REAL" route --ledger "$F47/l.jsonl" --state "$F47/s.json" --log "$F47/log" --inbox "$F47/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F47/out" 2>&1
+check "it is commented and no second ticket is filed" '[ "$(calls create)" = "$n47" ] && grep -q "denied/guard-worker-handoff workers=3 commented ACME-9990\$" "$F47/out"'
+rm -f "$STUB/list.failure-loop"
+
+echo "a backfill of a -leg- class finds the renamed guard's ticket, and an unreadable state does not stop it"
+F48="$TMP/f48"; mkdir -p "$F48"
+SAVE="$LED"; LED="$F48/l.jsonl"; for _ in 1 2 3; do row null denied/guard-leg-bfold 1; done; LED="$SAVE"
+capped() { jq -nc --arg c "$1" '{v:1, ts:"2026-10-07T00:00:00Z", host:"h", source:"scripts/eval/worker-digest/failure_router.py", kind:"route-decision", class:$c, workers:3, decision:"capped", ticket:null}'; }
+capped denied/guard-leg-bfold >"$F48/log"
+jq -n '{v:1, classes:{"denied/guard-worker-bfold":{ticket:"ACME-9991"}}}' >"$F48/s.json"
+printf 'ACME-9991\tTask\tTo Do\tx\n' >"$STUB/list.failure-loop"
+n48="$(calls create)"
+python3 "$REAL" route --backfill --ledger "$F48/l.jsonl" --state "$F48/s.json" --log "$F48/log" --inbox "$F48/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F48/out" 2>&1
+check "it is commented and no second ticket is filed" '[ "$(calls create)" = "$n48" ] && grep -q "denied/guard-leg-bfold workers=3 commented ACME-9991\$" "$F48/out"'
+rm -f "$STUB/list.failure-loop"
+capped error/Norows >"$F48/log2"; echo "not json" >"$F48/bad.json"
+python3 "$REAL" route --backfill --ledger "$F48/l.jsonl" --state "$F48/bad.json" --log "$F48/log2" --inbox "$F48/inbox2" --now "$NOW" --jira-bin "$STUB/jira" >"$F48/out2" 2>&1; rc=$?
+check "a pending class with no rows and an unreadable state is skipped, exit 0" '[ "$rc" = 0 ] && grep -q "error/Norows workers=0 skipped:state-unreadable" "$F48/out2"'
+
+echo "state kept under a cause's old class names carries over to the one kind"
+F49="$TMP/f49"; mkdir -p "$F49"
+SAVE="$LED"; LED="$F49/l.jsonl"; row null denied/classifier:one; row null denied/classifier:two; row null denied/classifier:three; LED="$SAVE"
+jq -n '{v:1, classes:{"denied/classifier:one":{inbox:true, ticket:"ACME-9992", last_comment_day:"2026-10-07"}, "denied/classifier:two":{ticket:"ACME-9993", last_comment_day:"2026-10-01"}}}' >"$F49/s.json"
+printf 'ACME-9992\tTask\tTo Do\tx\n' >"$STUB/list.failure-loop"
+c49="$(calls comment)"
+python3 "$REAL" route --ledger "$F49/l.jsonl" --state "$F49/s.json" --log "$F49/log" --inbox "$F49/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F49/out" 2>&1
+check "today's comment is remembered: no second one" '[ "$(calls comment)" = "$c49" ] && grep -q "denied/classifier:all workers=3 skipped:comment-daily ACME-9992\$" "$F49/out"'
+check "the inbox line is not written again" '[ "$(lines "$F49/inbox")" = 0 ]'
+rm -f "$STUB/list.failure-loop"
+
+echo "after a comment on a closed guard ticket the same stopped sessions do not count again"
+F50="$TMP/f50"; mkdir -p "$F50"
+SAVE="$LED"; LED="$F50/l.jsonl"
+for _ in 1 2 3; do row null denied/guard-held 0 false worker 2026-10-06T10:00:00Z; done
+LED="$SAVE"
+jq -c '.last_ts = ((.ts | fromdate) * 1000)' "$F50/l.jsonl" >"$F50/l.tmp" && mv "$F50/l.tmp" "$F50/l.jsonl"
+jq -n '{v:1, classes:{"denied/guard-held":{ticket:"ACME-9982", done_since:"2026-10-05T00:00:00Z"}}}' >"$F50/s.json"
+printf 'ACME-9982\tTask\tDone\tx\n' >"$STUB/list.fl-denied-guard-held"
+f50() { python3 "$REAL" route --ledger "$F50/l.jsonl" --state "$F50/s.json" --log "$F50/log" --inbox "$F50/inbox" --now "$1" --jira-bin "$STUB/jira" >"$F50/out" 2>&1; }
+c50="$(calls comment)"
+f50 "$NOW"
+SAVE="$LED"; LED="$F50/new.jsonl"; row null denied/guard-held 0 true worker 2026-10-08T10:00:00Z; LED="$SAVE"
+jq -c '.stopped = false | .last_ts = ((.ts | fromdate) * 1000)' "$F50/new.jsonl" >>"$F50/l.jsonl"
+f50 2026-10-08T12:00:00Z
+check "one comment, and none the next day for a session that got past" '[ "$(calls comment)" = "$((c50 + 1))" ] && grep -q "denied/guard-held workers=4 recurred-after-done ACME-9982" "$F50/out"'
+rm -f "$STUB/list.fl-denied-guard-held"
+
+echo "closable: a list for a person, each with its proof"
+F31="$TMP/f31"; mkdir -p "$F31"
+SAVE="$LED"; LED="$F31/l.jsonl"
+row null error/Gone 0 false worker 2026-09-10T10:00:00Z
+row null suite/test-tick.sh 0 false worker 2026-09-10T10:00:00Z true
+row null suite/test-bank-preflight.sh 0 false worker 2026-09-10T10:00:00Z true
+row null error/Still 0 false worker 2026-10-06T10:00:00Z
+row null suite/release.test.ts 0 false worker 2026-09-10T10:00:00Z true
+row null denied/classifier:aa 0 false worker 2026-09-10T10:00:00Z
+row null denied/classifier:bb 0 false worker 2026-10-06T10:00:00Z
+for d in 09-26 10-01 10-06; do row null error/Other 0 false worker "2026-${d}T10:00:00Z"; done
+LED="$SAVE"
+jq -n '{v:1, classes:{"error/Gone":{ticket:"ACME-1"}, "suite/test-tick.sh":{ticket:"ACME-2"}, "suite/test-bank-preflight.sh":{ticket:"ACME-3"}, "error/Still":{ticket:"ACME-4"}, "suite/release.test.ts":{ticket:"ACME-5"}, "denied/classifier:aa":{ticket:"ACME-6"}}}' >"$F31/s.json"
+printf 'shard\tRun\t2026-10-07T01:00:00Z ^[[32m✓^[[39m src/commands/release.test.ts ^[[2m(^[[22m175 tests)\n' >"$STUB/js.log"
+tick="$(git -C "$HERE" ls-files --full-name ':/*/test-tick.sh')"; bank="$(git -C "$HERE" ls-files --full-name ':/*/test-bank-preflight.sh')"
+cat >"$STUB/gh" <<EOF3
+#!/usr/bin/env bash
+case "\$*" in
+  *"run list"*"ci.yml"*) echo '[{"databaseId":7,"conclusion":"failure","createdAt":"2026-10-07T01:00:00Z"}]' ;;
+  *"run list"*) echo '[]' ;;
+  *"--json jobs"*) echo '{"jobs":[{"name":"shard","conclusion":"success"}]}' ;;
+  *--log*) printf 'shard\tRun\t2026-10-07T01:00:00Z [PASS] $tick (3s)\nshard\tRun\t2026-10-07T01:00:00Z [FAIL] $bank (rc=1)\n'; cat "$STUB/js.log" ;;
+esac
+EOF3
+chmod +x "$STUB/gh"
+for k in 1 2 3 4 5 6; do printf 'ACME-%s\tTask\tBacklog\tt\n' "$k"; done >"$STUB/list.failure-loop"
+cl() { python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh"; }
+nw="$(( $(calls create) + $(calls comment) ))"
+before="$(cat "$F31/l.jsonl" "$F31/s.json" | sha256sum)"
+cl >"$F31/out" 2>&1; rc=$?
+check "exit 0, nothing written, no create and no comment" '[ "$rc" = 0 ] && [ "$(cat "$F31/l.jsonl" "$F31/s.json" | sha256sum)" = "$before" ] && [ ! -e "$F31/log" ] && [ "$(( $(calls create) + $(calls comment) ))" = "$nw" ]'
+check "a quiet kind is proposed with its last row and the counter proof" 'grep -q "^- ACME-1: error/Gone, last row 2026-09-10" "$F31/out" && grep -q "counter: " "$F31/out"'
+check "a quiet suite that is green in the newest run is proposed with that run" 'grep -q "^- ACME-2: .*green in run 7" "$F31/out"'
+check "a test file named in a coloured job log is read as green" 'grep -q "^- ACME-5: .*release.test.ts green in run 7" "$F31/out"'
+check "a kind whose cause still has rows under another name is not proposed" '[ -s "$F31/out" ] && ! grep -q "^- ACME-6:" "$F31/out"'
+check "a red suite and a kind that still has rows are not proposed" '[ -s "$F31/out" ] && ! grep -q "^- ACME-3:" "$F31/out" && ! grep -q "^- ACME-4:" "$F31/out" && grep -q "ACME-3" "$F31/out"'
+cat >"$STUB/gh2" <<EOF4
+#!/usr/bin/env bash
+case "\$*" in
+  *"run list"*"ci.yml"*) echo '[{"databaseId":8,"conclusion":"success","createdAt":"2026-10-07T02:00:00Z"}]' ;;
+  *"run list"*) echo '[{"databaseId":7,"conclusion":"success","createdAt":"2026-10-07T01:00:00Z"}]' ;;
+  *"view 8"*) exit 1 ;;
+  *) exec "$STUB/gh" "\$@" ;;
+esac
+EOF4
+chmod +x "$STUB/gh2"
+python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh2" >"$F31/nolog" 2>&1
+check "a newest run whose log cannot be read proves no suite green" '! grep -q "^- ACME-2:" "$F31/nolog" && grep -q "ACME-2" "$F31/nolog"'
+cat >"$STUB/gh3" <<EOF5
+#!/usr/bin/env bash
+case "\$*" in
+  *--log*) printf 'shard\tRun\t2026-10-07T01:00:00Z %s src/commands/release.test.ts (1 test)\n' "\$MARK" ;;
+  *) exec "$STUB/gh" "\$@" ;;
+esac
+EOF5
+chmod +x "$STUB/gh3"
+for mark in × ❯; do
+  MARK="$mark" python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh3" >"$F31/jsred" 2>&1
+  check "a test file marked $mark in a green job is not read as green" '! grep -q "^- ACME-5:" "$F31/jsred" && grep -q "ACME-5" "$F31/jsred"'
+done
+grep -v -e error/Other -e error/Still "$F31/l.jsonl" >"$F31/quiet.jsonl"; cp "$F31/quiet.jsonl" "$F31/l.jsonl"
+cl >"$F31/dead" 2>&1
+check "negative control: with no other row in the window nothing is proposed" '! grep -q "^- ACME-" "$F31/dead" && grep -q "counter not shown working" "$F31/dead"'
+rm -f "$STUB/list.failure-loop"
 
 echo
 echo "test-failure-router: $PASS passed, $FAIL failed"

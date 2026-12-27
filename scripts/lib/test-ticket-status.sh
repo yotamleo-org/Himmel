@@ -942,6 +942,12 @@ check "13888: each pre-merge row is settled by the nearest later row of its own 
     "$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrnear.jsonl" 2>/dev/null | grep -o '"n":[0-9]*' | cut -d: -f2 | paste -sd' ')" \
     "2 3 5 6 8 10 11 12 13 14"
 
+{ mrow 5 a 15 "$pre"; mrow 5 a 16 '"result":"moved"'; mrow 6 a 17 "$pre"; } > "$tmp/mrunread.jsonl"
+got=$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrunread.jsonl" 2>"$tmp/mrunread.err")
+check "14337: an unreadable PR exits 0, keeps the other rows and warns with its key" \
+    "$? $(grep -o '"n":[0-9]*' <<<"$got" | cut -d: -f2 | paste -sd' ') $(grep -c 'warn: PR 6 unreadable.* key=ACME-1$' "$tmp/mrunread.err")" \
+    "0 16 1"
+
 u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
 printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"
 printf -- '- 10:00 WRAPPED — ended\n' > "$tmp/u8-wrapped.md"
