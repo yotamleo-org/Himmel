@@ -83,8 +83,10 @@ fetch remote refs to compare against, which writes Git refs but never moves
 `HEAD`:
 
 ```bash
-bash ~/himmel/scripts/himmel-update.sh --check      # what each update step would do
-bash ~/himmel/scripts/himmel-update.sh --versions   # installed vs available, one row per component
+# what each update step would do
+bash ~/himmel/scripts/himmel-update.sh --check
+# installed vs available, one row per component
+bash ~/himmel/scripts/himmel-update.sh --versions
 ```
 
 `--check` reports the chain without pulling (on a release channel the fetch
@@ -95,7 +97,8 @@ would change in the project:
 
 ```bash
 cd <your-project>
-bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prints "would replace <file>" per changed copy
+# lists each changed copy it would replace
+bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 ```
 
 ## Update
@@ -103,9 +106,12 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
 1. Run one of these; they are the same engine:
 
    ```bash
-   /himmel-ops:himmel-update                              # inside Claude Code
-   bash ~/himmel/scripts/himmel-update.sh      # from a shell
-   node ~/himmel/scripts/himmelctl/bin.js update   # or himmelctl update / himmel update
+   # inside Claude Code
+   /himmel-ops:himmel-update
+   # from a shell
+   bash ~/himmel/scripts/himmel-update.sh
+   # or himmelctl update / himmel update
+   node ~/himmel/scripts/himmelctl/bin.js update
    ```
 
    `himmelctl update` on a tarball install with the versioned layout takes the
@@ -278,10 +284,14 @@ your Claude login, an SSH key or `~/.gitconfig` refuses (exit 3) unless
 confirm:
 
 ```bash
-bash scripts/uninstall.sh --dry-run    # preview; nothing is executed
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes        # remove code wiring, keep operator state
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state   # ...and remove operator state + the provenance ledger too
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state --keep-backups   # ...but keep the ledger's backup copies
+# preview, nothing is executed
+bash scripts/uninstall.sh --dry-run
+# remove code wiring, keep operator state
+HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes
+# also remove operator state + the provenance ledger too
+HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state
+# the same, keeping the ledger backup copies
+HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state --keep-backups
 ```
 
 The paths it acts on are listed in
@@ -775,9 +785,12 @@ executed.
 ### Is this station up to date?
 
 ```bash
-himmelctl --version         # himmel <VERSION> + git describe string + commit
-himmelctl --version --all   # ... plus one line per updatable component
-bash scripts/himmel-update.sh --versions   # the same report, without himmelctl
+# himmel VERSION + git describe string + commit
+himmelctl --version
+# plus one line per updatable component
+himmelctl --version --all
+# the same report, without himmelctl
+bash scripts/himmel-update.sh --versions
 ```
 
 `--version` prints the `VERSION` file, the `git describe --tags` string
@@ -954,8 +967,10 @@ pruned" switch), export the opt-in and persist it in your shell profile (once
 per machine) so it reaches `/himmel-ops:himmel-update` and every new shell:
 
 ```bash
-echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your profile
-export HIMMEL_RECONCILE_PLUGINS=1                        # this shell, now
+# or ~/.zshrc / your profile
+echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc
+# this shell, now
+export HIMMEL_RECONCILE_PLUGINS=1
 ```
 
 (The codex lane uses a different plugin model: its

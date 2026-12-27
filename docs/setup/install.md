@@ -25,18 +25,20 @@ You need two folders: the **himmel download**, cloned once outside your project,
 and **your project**, a git repository you run every install command from.
 
 ```bash
-git clone https://github.com/yotamleo-org/Himmel ~/himmel   # outside your project, once
-cd <your-project>                                           # the install acts on this folder
+# outside your project, once
+git clone https://github.com/yotamleo-org/Himmel ~/himmel
+# the install acts on this folder
+cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node`, `jq`, `python3`, and the Claude Code CLI on
-your `PATH`. `gh` is optional for the install but used by the PR and
+hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
+your `PATH`; without it, it warns and installs no plugins. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
-project. On a Mac it runs `brew install node bun`, so Homebrew must be there
-first. It then starts the install wizard in that folder, so do not run the
+project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
+must be there first. It then starts the install wizard in that folder, so do not run the
 install again.
 
 **On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
@@ -113,7 +115,8 @@ fast-forward either way:
 ```bash
 git switch -c chore/install-himmel
 git add -A
-git commit -m "chore: install himmel #1"      # the commit-msg gate wants a ticket reference
+# the commit-msg gate wants a ticket reference
+git commit -m "chore: install himmel #1"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
@@ -273,7 +276,7 @@ what uninstall does with it: [What changes on your machine](footprint.md). If th
 computer already has himmel installed for every project, see
 [An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
-Four independent axes; pick one value from each. Nothing here is a package
+Scope is fixed for a new install; pick one value from each of the other three axes. Nothing here is a package
 deal, and every guard has an off switch (see
 [configuration.md](../configuration.md) for the full map).
 
@@ -424,7 +427,7 @@ Only an install for every project on a computer can wire a guard twice. See
 |---|---|
 | See what drifted | `node ~/himmel/scripts/himmelctl/bin.js status` |
 | Fix what drifted | `node ~/himmel/scripts/himmelctl/bin.js ensure` |
-| Update the harness | `bash ~/himmel/scripts/himmel-update.sh`, then the install again from your project; or `/himmel-ops:himmel-update` once `himmel-ops` is installed (Claude Code's own `autoUpdate` does **not** deliver himmel) |
+| Update the harness | `bash ~/himmel/scripts/himmel-update.sh` (or `/himmel-ops:himmel-update` once `himmel-ops` is installed), then the install again from your project (Claude Code's own `autoUpdate` does **not** deliver himmel) |
 | Diagnose a sick install | `/himmel-doctor` (`--fix` repairs the node wiring) |
 | Preview an offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` (or `-n`) |
 | Offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (add `--yes` when there is no terminal to confirm) |

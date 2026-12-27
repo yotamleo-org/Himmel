@@ -38,20 +38,25 @@ the download.
 ### 1. Install the tools
 
 You need git, node with npm, jq, python3 and Claude Code. The installer
-checks for them and stops with install hints if one is missing.
+checks for them. It stops with install hints if git, jq or python3 is missing. If Claude Code
+is missing, it warns and installs no plugins.
+
+On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
 ```bash
-# Debian or Ubuntu (needs sudo); Ubuntu's nodejs package ships without npm
 sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl
 curl -fsSL https://claude.ai/install.sh | bash
+```
 
-# macOS with Homebrew (none yet? install it first: https://brew.sh)
-# the bash and python3 macOS ships are too old for some scripts
+On macOS, with [Homebrew](https://brew.sh) installed first. The bash and python3 that macOS
+ships are too old for some scripts. The last line puts `~/.local/bin`, where `claude` and
+`pre-commit` land, on your `PATH`.
+
+```bash
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
-# claude and pre-commit land in ~/.local/bin. Put that folder on your PATH.
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
@@ -121,7 +126,8 @@ commit and a clean `git status`. No remote is needed.
 ### 4. Download himmel next to your projects
 
 ```bash
-git clone https://github.com/yotamleo-org/Himmel ~/himmel   # once; the installer lives here
+# the installer lives here, clone it once
+git clone https://github.com/yotamleo-org/Himmel ~/himmel
 ```
 
 You should see: git ends without an error. This folder is the download; you
@@ -142,8 +148,7 @@ install would run, its list headed
 one `DRY:` line for each file and setting it would write. `git status` is
 still clean. Without `bun` installed, the second also prints
 `WARN: 'bun' not found — qmd search will be skipped`. That is fine for this trial. No Node on the
-machine? Run
-`bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
+machine? Install it with the commands in step 1.
 
 ### 6. Install
 
@@ -198,7 +203,7 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 Run from `~/try-himmel`. The installer placed plain git hooks, because this
 project has no `.pre-commit-config.yaml`. The commit hook refuses a commit made
 directly on `main`. Commit on a branch and
-fast-forward either way:
+fast-forward:
 
 ```bash
 git switch -c chore/install-himmel
@@ -257,8 +262,10 @@ the worktree: the uninstaller acts on the folder you run it from.
 
 ```bash
 cd ~/try-himmel
-node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run   # lists what stays and what goes
-node ~/himmel/scripts/himmelctl/bin.js uninstall --yes       # --yes is required without a terminal
+# lists what stays and what goes
+node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
+# --yes is required without a terminal
+node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
 You should see: it removes the files the install recorded (git shows them
@@ -308,26 +315,42 @@ already has the install commit. Once `origin` exists, every new worktree is cut 
 `origin/main`, which lacks the install commit until you push
 `chore/install-himmel` and merge it there through a PR. The day-to-day loop is:
 
+Cut the worktree:
+
 ```bash
 bash scripts/worktree.sh feat/my-thing
-                             # isolated branch + worktree. Branch must be type/slug —
-                             #   type in feat|fix|chore|docs|refactor|test. Never edit main.
-                             #   Then cd into the printed path and relaunch `claude` there.
-                             #   (A full himmel checkout also has the `/worktree` slash
-                             #   command; a starter install copies only `scripts/worktree.sh`.)
-#   … make a small change with Claude …
-git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
-                             # conventional-commit gate fires at commit (the #2 is the ticket
-                             #   reference it wants, see step 8); the pre-push
-                             #   gates run and record that a review is owed
-/himmel-ops:pr-check         # multi-agent review of the branch against origin/<base>
-#   gh pr create / gh pr merge --squash
-bash scripts/clean.sh        # prune merged-PR worktrees
-                             #   (`/pr-check` and `/clean` are the himmel-checkout spellings)
-/handover                    # on an item you already track, shown running in a himmel checkout:
-                             #   save notes on what you did + where you left off, so the next
-                             #   session (or a teammate) resumes with full context; see below
 ```
+
+The branch must be `type/slug`, with type one of `feat`, `fix`, `chore`, `docs`, `refactor` or
+`test`. Never edit `main`. `cd` into the printed path and relaunch `claude` there, then make a
+small change with it. A full himmel checkout also has the `/worktree` slash command; a starter
+install copies only `scripts/worktree.sh`.
+
+Commit and push:
+
+```bash
+git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
+```
+
+The conventional-commit gate fires at commit (the `#2` is the ticket reference it wants, see
+step 8). The pre-push gates run and record that a review is owed.
+
+In Claude Code, review the branch against `origin/<base>`:
+
+```
+/himmel-ops:pr-check
+```
+
+Open and merge the pull request (`gh pr create`, then `gh pr merge --squash`), then prune
+merged worktrees:
+
+```bash
+bash scripts/clean.sh
+```
+
+In a himmel checkout the last two are also spelled `/pr-check` and `/clean`. On an item you
+already track, `/handover` saves notes on what you did and where you left off, so the next
+session (or a teammate) resumes with full context; see below.
 
 > **Handover in your own project.** The install copies the resume and
 > storage-setup scripts, so `/handover-setup` and `/handover-resume` run here.
@@ -395,8 +418,10 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 **Enable it in the launching shell** (it's read at session start):
 
 ```bash
-HIMMEL_INITIATIVE=all claude        # the four interactive steps
-HIMMEL_INITIATIVE=prcheck,pr claude # just CR + open the PR
+# the four interactive steps
+HIMMEL_INITIATIVE=all claude
+# just CR + open the PR
+HIMMEL_INITIATIVE=prcheck,pr claude
 ```
 
 An unset, falsy or typo value is **OFF** (the default). The full grammar (a

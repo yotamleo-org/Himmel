@@ -317,13 +317,13 @@ p.ok b { color: var(--ship); font-weight: 600; }
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
           <div class="tabpanel tp-mac">
-            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if brew --version answers
+            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 <span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
 <span class="p">$ </span>brew install node git jq python bash uv
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
 <span class="p">$ </span>uv tool install pre-commit
 <span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
-            <p>The bash and python3 that macOS ships are too old for some himmel scripts.</p>
+            <p>Skip the first line if <code>brew --version</code> already answers. On an Intel Mac, type <code>/usr/local</code> where the second line says <code>/opt/homebrew</code>. The bash and python3 that macOS ships are too old for some himmel scripts.</p>
           </div>
         </div>
         <p class="ok"><span><b>Success:</b> open a new terminal; <code>claude --version</code> prints a version.</span></p>

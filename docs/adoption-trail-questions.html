@@ -308,7 +308,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
       </ul>
 
       <h2 id="q-other-projects">Does it change Claude Code in my other projects?</h2>
-      <p>No. A new install is project scope: it wires only the project you install into. Two things are machine-wide either way: the <code>himmelctl</code> command in <code>~/.local/bin</code>, and any setting in <code>~/.himmel/himmel.conf</code>, such as the switch that turns off the ticket-reference rule.</p>
+      <p>Not if you install as these pages do: <code>--scope project</code> wires only the project you install into. Two things are machine-wide all the same: the <code>himmelctl</code> command in <code>~/.local/bin</code>, and any setting in <code>~/.himmel/himmel.conf</code>, such as the switch that turns off the ticket-reference rule.</p>
 
       <h2 id="q-unattended">Does anything run while I am not watching?</h2>
       <p>Not until you start it. A scheduled job runs only once you arm it, and <code>disarm</code> stops it again. A shift while you are away starts only when you type <code>/afk-shift</code>, and <code>/stop</code> ends it. The guardrails apply to every session, the unattended ones too.</p>

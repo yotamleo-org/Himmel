@@ -163,7 +163,8 @@ The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and 
 #    package has no npm, and the install preflight hard-fails without it.
 sudo apt-get update
 sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks at
-sudo systemctl enable --now atd          # arm-resume's scheduler backend
+# arm-resumes scheduler backend
+sudo systemctl enable --now atd
 
 # 0b. npm 11+. Ubuntu's apt npm is 9.2.0, whose bundled registry key EXPIRED
 #     2025-01-29 — the pre-push `npm audit signatures` gate then refuses every
@@ -187,9 +188,12 @@ curl -fsSL https://claude.ai/install.sh | bash
 mkdir -p ~/Documents/github && cd ~/Documents/github
 git clone https://github.com/yotamleo-org/Himmel.git himmel
 cd himmel
-bash scripts/setup.sh                                          # contributor gates
-node scripts/himmelctl/bin.js install --scope user --dry-run   # the plan
-node scripts/himmelctl/bin.js install --scope user             # the real thing
+# contributor gates
+bash scripts/setup.sh
+# the plan
+node scripts/himmelctl/bin.js install --scope user --dry-run
+# the real thing
+node scripts/himmelctl/bin.js install --scope user
 ```
 
 **The install trusts the workspace it just configured**:
@@ -752,9 +756,8 @@ model routing, and integration rules live in the repository.
 To use the working-principles block, copy it from the template into your own rule
 file. The [shared template](user-scope-claude-md-template.md) covers four general
 habits: understand the task, keep changes simple, edit surgically, and verify
-the result. The installer preserves personal text outside its markers and skips
-unmarked files that already express the principles. Existing marked blocks and symlinked rule files are preserved even on repeat
-opt-in runs. Compare the template and merge any updates you want.
+the result. On a computer that already has a machine-wide install, an
+[opt-in flag](migrating.md#optional-user-working-principles) adds the block for you. Compare the template and merge any updates you want.
 
 The [operator Claude file](global-claude-md.md) and
 [Gemini example](global-gemini-md.md) are plain personal configurations.
@@ -768,7 +771,8 @@ RTK is a token-saving CLI proxy that wraps common commands.
 
 ```bash
 # Install (Linux / macOS)
-cargo install rtk   # or download binary from releases
+# or download binary from releases
+cargo install rtk
 
 # Verify (must show rtk, NOT reachingforthejack/rtk)
 rtk --version
@@ -876,7 +880,8 @@ kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 one of the shipped, placeholder-free adopter profiles:
 
 ```bash
-node scripts/himmelctl/bin.js install --scope project
+cd <your-project>
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 This is shorthand for `--from-profile
@@ -929,8 +934,10 @@ step) via the platform package manager (brew/apt) then hands off to
 `himmelctl install` (himmelctl's own preflight covers every other tool):
 
 ```bash
-bash scripts/himmelctl/bootstrap.sh --dry-run    # Linux/macOS: preview the plan
-bash scripts/himmelctl/bootstrap.sh              # then run for real
+# Linux/macOS: preview the plan
+bash scripts/himmelctl/bootstrap.sh --dry-run
+# then run for real
+bash scripts/himmelctl/bootstrap.sh
 ```
 
 > **Deprecated setup shim: `scripts/machine-setup/ubuntu.sh`.** It still provisions the
@@ -1119,7 +1126,8 @@ himmel-owned user-level block so exactly one layer is active:
 ```bash
 # global (default): protect all your repos; inside himmel the user-level copies
 # run through guardrail-skip-in-himmel.js (one cheap node spawn, no double bash).
-bash scripts/setup-hooks.sh --guardrail-mode global        # add --yes to skip the prompt
+# add --yes to skip the prompt
+bash scripts/setup-hooks.sh --guardrail-mode global
 # project: drop the user-level block (himmel-only protection; single native spawn).
 bash scripts/setup-hooks.sh --guardrail-mode project
 ```
@@ -1133,7 +1141,8 @@ re-run setup with `--fill-env` to be prompted with inline help for each field:
 
 ```bash
 # Fill in Jira token (or run setup with --fill-env for guided prompts)
-vi .env   # set JIRA_API_TOKEN=...
+# set JIRA_API_TOKEN=
+vi .env
 
 # Verify
 node scripts/jira/dist/index.js list
@@ -1232,7 +1241,7 @@ hooks are wired at both scopes and fire twice; the verdict is the same (two
 auto-approve passes = the same allow; two block passes = the same block), so
 setup stays silent about it in-repo, but each call pays two bash startups and
 `himmel-doctor` check C81 WARNs. To keep one layer, follow
-[install.md → Hook owner](install.md#hook-owner). For *another* adopted project that also carries a project-scope copy, setup prints
+[migrating.md → Hook owner](migrating.md#hook-owner). For *another* adopted project that also carries a project-scope copy, setup prints
 an advisory listing the dupes + the `unwire-pretooluse-hooks --scope project
 --target <repo>` command to collapse them (never automatic).
 
@@ -1322,13 +1331,15 @@ qmd pull
 
 # 3. Register collections (idempotent; skip ones you don't have).
 qmd collection add /path/to/himmel          --name himmel
-qmd collection add ~/Documents/luna         --name luna     # your luna vault
+# your luna vault
+qmd collection add ~/Documents/luna         --name luna
 
 # 3b. Optional: choose the embed model BEFORE the first embed. gemma is the
 #     default; Qwen3-Embedding-0.6B retrieves better but needs a build-capable
 #     host (GPU) to embed a corpus. See docs/internals/qmd-embed-model.md.
 bash scripts/luna/qmd-embed-model.sh capability
-bash scripts/luna/qmd-embed-model.sh set qwen     # only on a build-capable host
+# only on a build-capable host
+bash scripts/luna/qmd-embed-model.sh set qwen
 
 # 4. Index + embed. `qmd update` ingests new/changed docs (fast); `qmd embed`
 #    builds the vector embeddings — CPU-intensive on a big vault (the luna vault
@@ -1338,7 +1349,8 @@ qmd embed
 
 # Verify
 qmd collection list
-qmd status                    # collections + doc counts (index registered)
+# collections + doc counts index registered
+qmd status
 ```
 
 Notes:
@@ -1362,7 +1374,8 @@ git clone <luna-remote> ~/Documents/luna
 
 # Install pre-commit hooks
 cd ~/Documents/luna
-uv tool install pre-commit   # or: pipx install pre-commit
+# or: pipx install pre-commit
+uv tool install pre-commit
 pre-commit install
 pre-commit install --hook-type commit-msg
 pre-commit install --hook-type pre-push
@@ -1457,11 +1470,16 @@ settings.json (hook-blocked: `block-edit-live-settings`). The `/profile` slash
 command wraps it.
 
 ```bash
-bash scripts/machine-setup/plugin-profile.sh list                 # both tiers + live state + neededBy
-bash scripts/machine-setup/plugin-profile.sh lean                 # disable every on-demand plugin that is currently enabled
-bash scripts/machine-setup/plugin-profile.sh full                 # enable installed on-demand plugins at user scope
-bash scripts/machine-setup/plugin-profile.sh enable  <spec>       # enable one, user scope
-bash scripts/machine-setup/plugin-profile.sh disable <spec>       # disable one, user scope
+# both tiers + live state + neededBy
+bash scripts/machine-setup/plugin-profile.sh list
+# disable every on-demand plugin that is currently enabled
+bash scripts/machine-setup/plugin-profile.sh lean
+# enable installed on-demand plugins at user scope
+bash scripts/machine-setup/plugin-profile.sh full
+# enable one, user scope
+bash scripts/machine-setup/plugin-profile.sh enable  <spec>
+# disable one, user scope
+bash scripts/machine-setup/plugin-profile.sh disable <spec>
 ```
 
 `<spec>` takes a bare plugin name (`context7`) when it is unambiguous across
@@ -1632,7 +1650,8 @@ back.
 
 After restoring plugins, verify skills load:
 ```
-/triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
+# from obsidian-triage should exit 0 with no Clippings/ or per-clip preview
+/triage-clips --dry-run
 ```
 
 Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.

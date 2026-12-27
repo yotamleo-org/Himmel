@@ -11,10 +11,10 @@ Install [Claude Code](https://claude.com/claude-code) first. The wizard checks t
 ```bash
 git clone https://github.com/yotamleo-org/Himmel himmel   # env-literal-ok: canonical
 node himmel/scripts/himmelctl/bin.js install --scope project
-# node-less machine? run first: bash himmel/scripts/himmelctl/bootstrap.sh
+# node-less machine? run bash himmel/scripts/himmelctl/bootstrap.sh from your project instead: it installs Node and starts the install itself
 ```
 
-Four independent axes:
+Four axes; scope is fixed for a new install:
 
 - **Scope** — a new install is `project` scope: it wires the target repo's `.claude/settings.json`.
 - **Install profile** — `starter`, `luna`, `operator` or `custom`, resolving to the manifest categories `core`, `luna`, `all`. Membership: `scripts/install/manifest.json`.

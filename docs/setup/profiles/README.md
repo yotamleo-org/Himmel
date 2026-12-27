@@ -95,7 +95,7 @@ The second question is the scope.
 | What | Where | Change it with |
 |---|---|---|
 | Your install answers | `~/.claude/himmel/install-profile.json` (in `$HIMMELCTL_CACHE_DIR` instead, if you set it) | the installer, or `--from-profile` to replay them |
-| Hooks and the status line | `.claude/settings.json` (project scope) or `~/.claude/settings.json` (user scope) | `himmelctl scope set` |
+| Hooks and the status line | `.claude/settings.json` (the status line in `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | [`himmelctl scope set`](../migrating.md#change-scope) |
 | Which plugins are on | `~/.claude/settings.json`, whichever scope you install | `himmelctl profile …` |
 | Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
