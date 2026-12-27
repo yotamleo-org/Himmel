@@ -1264,6 +1264,16 @@ if [ "$(uname -s)" = Linux ]; then
     else
         skip "14032 R2 both halves name Boat and the number (no real sandbox)"
     fi
+    if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+        outd b4; drec after "${boat[@]}" --place instabox --test-machine "$SUITE/machine-missing"
+        [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OUTD/side.json" && pass "14032 R4 the named service is in the side" || bad "14032 R4 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
+    else
+        skip "14032 R4 the named service is in the side (no real sandbox)"
+    fi
+    outd b3; drec after "${boat[@]}" --place elsewhere --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 another service name is a usage error"
+    outd b3; drec after --pr-data "$SUITE/data.json" --place instabox --pin-ref HEAD --test-machine "$SUITE/machine-missing" --no-media
+    usage_row "14032 R4 a service without a number is a usage error"
     outd b3; drec after --boat-number "$BN" --pin-ref HEAD --no-media
     usage_row "14032 R3 a number without the data file is a usage error"
     for v in 0123 "${BN}0" 0123456789ABCDEF0123456789ABCDEF; do

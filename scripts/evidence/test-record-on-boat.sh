@@ -128,7 +128,32 @@ case "$verb" in
         cp -r "$SUITE/remote" "$last" ;;
 esac
 SH
-chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat"
+cat > "$SUITE/bin/instabox" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SUITE/insta"
+verb="$1"; shift
+case "$verb" in
+    usage) printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")" ;;
+    create) echo acquire >> "$SUITE/calls"; echo '{"id":"m_t1"}' ;;
+    push) echo push >> "$SUITE/calls" ;;
+    exec)
+        for a; do last="$a"; done
+        case "$*" in
+            *' mkdir -p '*) ;;
+            *': himmel-record '*)
+                boat exec m_t1 --json --timeout 600 -- bash -c "$last"
+                sed 's/^bash -c /'\''bash'\'' -c /' "$SUITE/stored" > "$SUITE/stored.insta" ;;
+            *) boat exec m_t1 --json --timeout 600 -- bash -c "$last" ;;
+        esac ;;
+    get) echo ask >> "$SUITE/calls"; echo '{"id":"m_t1","template":{"id":"agent-browser","version":"v1"}}' ;;
+    history | output)
+        echo ask >> "$SUITE/calls"
+        jq -cn --rawfile c "$SUITE/stored.insta" --rawfile d "$SUITE/out" --arg v "$verb" '{id: "ex_t1", machineId: "m_t1", command: $c, status: "exited", exitCode: 0, timedOut: false, truncated: false, outputTruncated: false, startedAt: "2026-12-25T10:00:00Z", endedAt: "2026-12-25T10:01:00Z", stdoutBytes: ($d | utf8bytelength)} | if $v == "history" then {commands: [.]} else . + {stdout: $d} end' ;;
+    pull) echo fetch >> "$SUITE/calls"; cp -r "$SUITE/remote" "$3" ;;
+    rm) echo drain >> "$SUITE/calls" ;;
+esac
+SH
+chmod +x "$SUITE/bin/gh" "$SUITE/bin/boat" "$SUITE/bin/instabox"
 export PATH="$SUITE/bin:$PATH"
 
 NUM=100
@@ -147,9 +172,12 @@ reset() {
     printf '%s' "$BASE40" > "$SUITE/base"
     printf '%s' "$HEAD40" > "$SUITE/head"
     printf '999\n' > "$HOME/never-boat"
+    printf 'fail' > "$SUITE/extra"
+    : > "$SUITE/insta"
+    unset PLACE
 }
 run() {
-    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} 2>&1)"; RC=$?
+    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} ${PLACE:+--place "$PLACE"} 2>&1)"; RC=$?
 }
 steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; last = s }' "$SUITE/calls"; }
 head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
@@ -204,6 +232,20 @@ reset stop; run
 if [ "$RC" -ne 0 ] && grep -q 'bx_t1' <<<"$OUT" && ! grep -q '^pool drain' "$SUITE/calls"; then pass "14032 S4 stopped half way: the sandbox is named"; else bad "14032 S4 (rc=$RC; steps: $(steps); got: $(head3))"; fi
 
 reset; SLUG="fixture-org/$(printf 'r%.0s' $(seq 4100))" refused_before "14032 S5 a command Boat would cut is refused before a sandbox is made" command-too-long
+
+reset; PLACE=instabox; run
+if [ "$RC" -eq 0 ] && [ "$(steps)" = "acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && grep -q 'EVIDENCE-RECORDED-ON-INSTABOX' <<<"$OUT"; then pass "14032 I all right on InstaBox"; else bad "14032 I (rc=$RC; steps: $(steps); got: $(head3))"; fi
+grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I the machine gets no vault and no secret" || bad "14032 I create flags"
+grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
+    && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
+reset; PLACE=instabox; printf 'on' > "$SUITE/extra"; refused_before "14032 I a start that would cost is refused" no-sandbox-available
+mkdir -p "$FIX/scripts/lib"
+printf 'echo instabox\n' > "$FIX/scripts/lib/vm-places.sh"
+reset; run
+[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I the user's setting chooses the service" || bad "14032 I setting (rc=$RC; got: $(head3))"
+printf 'exit 2\n' > "$FIX/scripts/lib/vm-places.sh"
+reset; refused_before "14032 I a setting that cannot be read is refused" places-unreadable
+rm -rf "$FIX/scripts/lib"
 
 printf '%s passed, %s failed, 0 skipped\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 1 ]

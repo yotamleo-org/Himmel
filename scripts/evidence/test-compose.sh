@@ -829,6 +829,36 @@ pair c4 "$WITH" "$WITH"
 cb "${PIN[@]}"
 if [ "$RC" -eq 0 ] && grep -qxF 'No planted fault was tried.' "$OD/EVIDENCE.md"; then pass "14032 C4 no folder: the comment says none was tried"; else bad "14032 C4 none (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 
+ONINSTA="{$MJ,\"extra\":{\"recorded_on\":\"instabox\",\"boat_number\":\"$BNUM\",\"pr_data_sha256\":\"$RSHA\"}}"
+mkinsta() {
+    mkboat
+    CMD="$(bcmd) " fxj patch "$BJ" 'const out = j.output.data; const cmd = process.env.CMD.trimEnd().replace(/^bash -c /, "\x27bash\x27 -c ").replaceAll("--boat-number " + "0123456789abcdef0123456789abcdef", "--boat-number 0123456789abcdef0123456789abcdef");
+        j.sandbox = { id: "m_t1", template: { id: "agent-browser", version: "v1" } };
+        j.history = { commands: [{ id: "ex_t1", machineId: "m_t1", command: cmd, status: "exited", exitCode: 0, timedOut: false, truncated: false, outputTruncated: false, startedAt: "2026-12-25T10:00:00Z", endedAt: "2026-12-25T10:01:00Z", stdoutBytes: Buffer.byteLength(out) }] };
+        j.output = { id: "ex_t1", command: cmd, stdout: out }'
+}
+bcmd_insta() {
+    node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "$BNUM" --base "$BASE40" --head "$HEAD40" --main "$HEAD40" --data-sha "$RSHA" --pin --place instabox 2>/dev/null
+}
+insta_record() { local keep; keep="$(declare -f bcmd)"; bcmd() { bcmd_insta; }; mkinsta; eval "$keep"; }
+pair i1 "$ONINSTA" "$ONINSTA"; insta_record
+cb "${PIN[@]}" --boat-record "$BJ"
+if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OD/manifest.json" && grep -q '"agent-browser"' "$OD/manifest.json" && ! grep -q 'm_t1\|ex_t1' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented InstaBox machine, in ')" ]; then pass "14032 I1 a matching record: bundle and comment name InstaBox"; else bad "14032 I1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode --pin-ref HEAD
+vok "14032 I1 the InstaBox bundle verifies"
+for v in machine exit template; do
+    pair i2 "$ONINSTA" "$ONINSTA"; insta_record
+    case "$v" in
+        machine) fxj patch "$BJ" 'j.history.commands[0].machineId = "m_other"' ;;
+        exit) fxj patch "$BJ" 'j.history.commands[0].exitCode = 1' ;;
+        template) fxj patch "$BJ" 'delete j.sandbox.template' ;;
+    esac
+    cb "${PIN[@]}" --boat-record "$BJ"
+    refused "14032 I2 another $v: boat-unproven" 1 boat-unproven
+done
+pair i3 "$ONINSTA" "$ONINSTA"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+refused "14032 I3 InstaBox halves with a Boat record are refused" 1 boat-unproven
 boat_at() { fxj boat "$BJ" "$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "$BNUM" --base "$BASE40" --head "$HEAD40" --main "$1" --data-sha "$RSHA")" "$BF" "$AF"; }
 REALBOAT="{\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\",${ONBOAT#?}"
 main_to "$MOVED40"
