@@ -6,7 +6,7 @@
 const { execFileSync } = require('node:child_process');
 
 const REGISTRY = 'scripts/lanes/lanes.json';
-const MODELS = 'scripts/models/supported-models.json';
+const { REPO_RELATIVE_PATH: MODELS } = require('../lib/supported-models.cjs');
 const [repo, ref] = process.argv.slice(2);
 const git = (args, input) => execFileSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 28 });
 
