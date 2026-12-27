@@ -113,7 +113,7 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$tb"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$to"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15}	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh"	scripts/lib/non-gating-contexts.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word

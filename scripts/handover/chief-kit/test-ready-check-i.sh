@@ -41,6 +41,7 @@ check "13869 green: one reading of the file list" "$(grep -c '^api --paginate re
 
 reset_stubs
 STUB_HEAD_AFTER=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+: > "$GH_LOG"
 rc=0; out="$(run)" || rc=$?
 check "13869 head moves during the reading: exit 1" "$rc" "1"
 contains "13869 head moves during the reading: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
