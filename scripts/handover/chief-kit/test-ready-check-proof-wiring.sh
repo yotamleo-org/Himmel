@@ -195,6 +195,19 @@ FIXTURE
 pw_pr
 STUB_BODY="$COV" pw_run full
 contains "17b a quoted stand-in with a dashed end word is not the script's own" "$out" "[PASS] 17b. modified-script wiring"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+bash <<'EOF' > >(tee "$log")
+case x in
+  --shadow-log) shift ;;
+esac
+EOF
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a here-document bash runs beside a process substitution still counts" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
 PW_REAL_AWK=$(command -v awk)
 export PW_REAL_AWK
 mkdir -p "$tmp/awkshim"
