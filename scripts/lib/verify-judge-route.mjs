@@ -394,7 +394,7 @@ function effectiveModels(session, projectDirs) {
   return new Set(models);
 }
 
-function verifyNative(table, registry, rank, required, deep, asks, route, writer, opts = {}) {
+function verifyNative(table, registry, rank, required, asks, route, writer, opts = {}) {
   if (!(opts['trust-change'] === 'true' ? DEEP_EFFORTS : STANDARD_EFFORTS).has(opts.effort)) {
     throw new RouteRefusal(`review effort ${opts.effort || 'absent'} is below the effort ${table.classes[required]} judge routes require`);
   }
@@ -747,7 +747,7 @@ function verify(argv) {
     throw new RouteRefusal('no API judge launch for the lane verdict');
   } else if (isNative) {
     if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a T3 judge session');
-    verifyNative(table, registry, rank, required, deep, asks, route, writer, opts);
+    verifyNative(table, registry, rank, required, asks, route, writer, opts);
   } else {
     verifyT3(table, registry, rank, required, deep, asks, route, head, writer, t3Match[1], opts);
   }

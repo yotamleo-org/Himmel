@@ -4486,7 +4486,7 @@ c22_verdict() (
                 if go_legacy_native_claude_declared "$c22_sess" "$m" "$hdr"; then
                     c22_needs_route=0
                     if ! go_effort_counts "$(sed -n 's/^effort: //p' <<< "$hdr" | head -n 1)" "$2" "$2" "$4"; then
-                        printf 'FAIL\tthe lane verdict for %s needs effort high or xhigh for this change\n' "$4"
+                        printf 'FAIL\tthe lane verdict for %s needs effort high or xhigh, or medium when the change is not protected\n' "$4"
                         exit 0
                     fi
                 fi ;;
