@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: An installed Hermes no longer turns a terminal into an agent's: a terminal that only has the variables of the installation counts as the person's own, while a shell that a Hermes session started is still refused.
+# verify: fix
 # not-shown: a live Hermes (https://github.com/NousResearch/hermes-agent) starting that shell; the session variable is set by hand here.
 # mutate: scripts/himmelctl/lib/operator-gate.js::'HERMES_*',
 set -uo pipefail
