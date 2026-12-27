@@ -140,6 +140,12 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/upstreams/apply-tool-up
 printf '#!/bin/sh\necho "rtk 1.4.0"\n' > "$plain/rtk"
 out="$(pins_run tools)"
 has "rtk: says why the latest release was not checked" "latest release not checked: gh is not signed in" "$out"
+printf '#!/bin/sh\necho "rtk 1.3.0"\n' > "$plain/rtk"
+printf '#!/usr/bin/env bash\necho "  rtk: BEHIND installed 1.3.0 (latest tag v1.4.0)"\n' > "$CLONE/scripts/check-plugin-drift.sh"
+printf '#!/usr/bin/env bash\necho "made-up failure"\nexit 4\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
+out="$(pins_run tools)"
+if grep -qE '^ +rtk +failed' <<< "$out"; then assert_pass "rtk: a failed upgrade stays failed although rtk is behind its pin"
+else assert_fail "rtk: expected a failed row, got: $out"; fi
 
 echo ""
 echo "Results: $pass passed, $fail failed"

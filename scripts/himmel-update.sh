@@ -3516,23 +3516,24 @@ _tool_pin() {
 }
 
 _pin_command() {
-    local tool="$1" want="$2" found real dir os arch owner pkg sudo=""
+    local tool="$1" want="$2" found real dir os arch owner pkg=""
     found="$(command -v "$tool")"
     real="$(_cli_realpath "$found" 2>/dev/null || echo "$found")"
     owner="$(_cli_owner "$real")"
     dir="$(dirname "$found")"
     os="$(uname -s 2>/dev/null)"
     arch="$(uname -m 2>/dev/null)"
-    [ -w "$dir" ] || sudo="sudo "
     case "$owner" in
         brew)
-            case "$real" in */Cellar/*) pkg="${real#*/Cellar/}"; echo "brew upgrade ${pkg%%/*}" ;; esac
+            case "$real" in */Cellar/*) pkg="${real#*/Cellar/}"; pkg="${pkg%%/*}" ;; esac
+            case "$pkg" in ''|*@*) ;; *) echo "brew upgrade $pkg" ;; esac
             return 0 ;;
         pacman)
-            pkg="$(pacman -Qoq "$real" 2>/dev/null)" && [ -n "$pkg" ] && echo "sudo pacman -Syu $pkg"
+            pkg="$(pacman -Qoq "$real" 2>/dev/null)" || pkg=""
+            case "$pkg" in ''|*-lts-*) ;; *) echo "sudo pacman -Syu $pkg" ;; esac
             return 0 ;;
         npm)
-            [ "$tool" != bun ] || echo "${sudo}npm install -g bun@$want"
+            if [ "$tool" = bun ] && [ -w "$dir" ]; then echo "npm install -g bun@$want"; fi
             return 0 ;;
     esac
     case "$tool:$found" in
@@ -3543,16 +3544,16 @@ _pin_command() {
         "$HOME/.local/bin"|"$HOME/.bun/bin"|/usr/local/bin) ;;
         *) return 0 ;;
     esac
-    [ "$(dirname "$real")" = "$(_cli_realpath "$dir")" ] || return 0
+    [ "$(dirname "$real")" = "$(_cli_realpath "$dir")" ] && [ -w "$dir" ] || return 0
     case "$tool" in
         bun)
             if [ "$dir" = "$HOME/.bun/bin" ]; then
                 echo "bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             else
-                echo "${sudo:+sudo env }BUN_INSTALL=\"$(dirname "$dir")\" bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
+                echo "BUN_INSTALL=\"$(dirname "$dir")\" bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             fi ;;
         uv)
-            echo "${sudo:+sudo env }UV_INSTALL_DIR=\"$dir\" sh -c \"\$(curl -LsSf https://astral.sh/uv/$want/install.sh)\"" ;;
+            echo "UV_INSTALL_DIR=\"$dir\" sh -c \"\$(curl -LsSf https://astral.sh/uv/$want/install.sh)\"" ;;
         rtk)
             case "$os:$arch" in
                 Darwin:arm64)  arch=aarch64-apple-darwin ;;
@@ -3560,11 +3561,11 @@ _pin_command() {
                 *:aarch64|*:arm64) arch=aarch64-unknown-linux-gnu ;;
                 *)             arch=x86_64-unknown-linux-musl ;;
             esac
-            echo "curl -fsSL -o \"\$HOME/rtk-$want.tar.gz\" https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/rtk-$want.tar.gz\" -C \"$dir\" rtk" ;;
+            echo "curl -fsSL -o \"\$HOME/rtk-$want.tar.gz\" https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz && tar -xzf \"\$HOME/rtk-$want.tar.gz\" -C \"$dir\" rtk" ;;
         node)
             if [ "$os" = Darwin ]; then os=darwin; else os=linux; fi
             case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=x64 ;; esac
-            echo "curl -fsSL -o \"\$HOME/node-$want.tar.gz\" https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/node-$want.tar.gz\" -C \"$(dirname "$dir")\" --strip-components 1" ;;
+            echo "curl -fsSL -o \"\$HOME/node-$want.tar.gz\" https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz && tar -xzf \"\$HOME/node-$want.tar.gz\" -C \"$(dirname "$dir")\" --strip-components 1" ;;
     esac
 }
 
@@ -3587,6 +3588,7 @@ _report_behind_pin() {
         echo "    after moving node, re-check the guardrail-mode block: a node move can leave its baked path in ~/.claude/settings.json stale."
     fi
     [ "$mode" = "apply" ] || return 0
+    case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) return 0 ;; esac
     PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
     [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
     _probe_tool_row "$tool" skipped "have $have, wanted $want — $row"
@@ -3645,10 +3647,16 @@ report_toolchain() {
         local bun_ver bun_pin
         bun_ver="$(bun --version 2>/dev/null)"
         bun_pin="$(_tool_pin bun)"
-        if [ -z "$bun_pin" ] || [ "$(_node_vs_pin "$bun_ver" "$bun_pin")" != behind ]; then
-            echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi
-        fi
+        local bun_verdict=match
+        [ -z "$bun_pin" ] || bun_verdict="$(_node_vs_pin "$bun_ver" "$bun_pin")"
+        case "$bun_verdict" in
+            match|ahead)
+                echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi ;;
+            unknown)
+                echo "    bun '$bun_ver' cannot be compared with the .bun-version pin $bun_pin — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
+        esac
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
     fi

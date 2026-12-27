@@ -855,9 +855,10 @@ unconditional rather than drift-driven:
   Himmel pins gets one row with the version you have and the version wanted. A
   command is printed for Homebrew, pacman, nvm, fnm, Bun from npm, and a tool
   that sits as a file of its own in `~/.local/bin`, `~/.bun/bin` or
-  `/usr/local/bin`; anything else says to update it with the tool you installed
-  it with. The Homebrew, pacman, npm, nvm, fnm and `sudo` commands have not been
-  run, and `pacman -Syu` upgrades the whole system. A tool at or past its pin
+  `/usr/local/bin`, where that folder is writable; anything else, a versioned
+  package included, says to update it with the tool you installed it with. The
+  Homebrew, pacman, npm, nvm and fnm commands have not been run, and
+  `pacman -Syu` upgrades the whole system. A tool at or past its pin
   gets no command. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
