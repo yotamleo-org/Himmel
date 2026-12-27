@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Installing the Mac bridge job over a running one leaves the old job loaded and its file unchanged, both when the new file is rejected and when the new job does not start.
+# evidence: Installing the Mac bridge job over a running one leaves the old job loaded and its file unchanged, both when the new file is rejected and when launchctl refuses the new job.
 # verify: fix
 # mutate: scripts/himmelctl/lib/bridge-persistence.js::if (replaced) fs.renameSync(backup, plistPath);
 set -u

@@ -285,7 +285,7 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
     fs.mkdirSync(path.dirname(plistPath), { recursive: true });
     fs.mkdirSync(stage, { mode: 0o700 });
   } catch (e) {
-    return { ok: false, actions: [], detail: `Cannot stage a replacement in ${stage}. Check for another installer or an interrupted install: ${e.message}` };
+    return { ok: false, actions: [], detail: `Cannot stage a replacement in ${stage}. ${e.message}. Check for another installer. If none is running, save any file named previous in that folder, then remove the folder and run bridge enable again.` };
   }
   const backup = path.join(stage, 'previous');
   const tmp = path.join(stage, 'candidate');
