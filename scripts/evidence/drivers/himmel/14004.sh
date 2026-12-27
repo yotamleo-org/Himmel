@@ -14,7 +14,7 @@ trap 'rm -rf "$case_dir"' EXIT
 
 cat >"$case_dir/case" <<'CASE'
 case_js_verdicts() {
-    local T=marketplace/plugins/luna-mcp/tests
+    local T="marketplace/plugins/luna-mcp/tests"
     jobs_are audit.test.ts
     answer_here 'body() { echo "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js"; }'
     check "js-verdicts: built suite passes" says audit.test.ts pass 0
