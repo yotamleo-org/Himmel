@@ -63,7 +63,7 @@ function findAllClips(dir, out = []) {
 function usage(code) {
   const out = code === 0 ? console.log : console.error;
   out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]");
-  out("Dry run unless --apply. By default capture the author's continuation under ## Thread (one request per clip).");
+  out("Dry run unless --apply. By default capture the author's continuation under ## Thread (one request per clip at 1 s: about 25 minutes for 1383 clips).");
   out("--parents fills ## In reply to with up to three parents. --follow adds the author's linked posts too.");
   out("Both modes make up to six requests per clip. Resume with --resume-after <last printed path>.");
   process.exit(code);
