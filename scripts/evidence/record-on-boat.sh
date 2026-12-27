@@ -15,7 +15,8 @@ GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 
 refuse() { printf 'EVIDENCE-REFUSED %s\n' "$1" >&2; exit 2; }
 usage() { printf 'usage: record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>] [--place boat|instabox]\n' >&2; exit 2; }
-say() { printf 'record-on-boat: %s\n' "$*" >&2; }
+exec 3>&2
+say() { printf 'record-on-boat: %s\n' "$*" >&3; }
 
 ticket="" pr="" slug="" out="" pin_ref="" place=""
 while [ $# -gt 0 ]; do
