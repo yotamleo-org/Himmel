@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Promise: CI's secret scan and the commit check open gz files with one shared depth,
-# and check-packed-files.py refuses every other packed form it knows. The scan commands are read from ci.yml and
-# .pre-commit-config.yaml; every value the scanner reacts to is made at run time. POSIX bash 3.2+.
+# selector: tree-scan
+# Promise: CI's secret scan and the commit check open gz files with one shared depth, and check-packed-files.py
+# refuses every other packed form it knows. The scan commands are read from ci.yml and .pre-commit-config.yaml.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 
