@@ -24,6 +24,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 
 g() { git -c user.email=evidence -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
 g init --bare "$T/origin.git" || fail "setup: origin"
+g -C "$T/origin.git" symbolic-ref HEAD refs/heads/main || fail "setup: default branch"
 g init "$T/repo" || fail "setup: repo"
 cd "$T/repo" || fail "setup: repo folder"
 g checkout -b main
