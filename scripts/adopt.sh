@@ -1144,7 +1144,7 @@ install_native_hooks() {
     echo "  git gate hooks — core pack copied to $TARGET/scripts too; commit it with your hooks so other clones can run them"
   fi
   if [[ "$SCOPE" == "user" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
-    for script in scripts/hooks/check-commit-msg.shscripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
+    for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
       if ! copy_recorded "$script"; then
         echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
         return 1
