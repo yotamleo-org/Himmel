@@ -68,12 +68,13 @@ cmd_run() {
         echo "ERR steering-cull: STEERING_CULL_BACKEND='${STEERING_CULL_BACKEND:-}' is not accepted: claude-cli or claude-api only" >&2; return 1; }
     case "$backend" in
         claude-cli)
-            if [ -n "${STEERING_CULL_PREFLIGHT_CMD:-}" ]; then pf="$("$STEERING_CULL_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
-            else pf="$(bash "$repo/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
+            local -a ask=(bash "$repo/scripts/lib/usage-preflight.sh")
+            [ -z "${STEERING_CULL_PREFLIGHT_CMD:-}" ] || ask=("$STEERING_CULL_PREFLIGHT_CMD")
+            pf="$(bash "$SCRIPT_DIR/../luna/cadence-preflight.sh" steering-cull-skip "$STATE_DIR/last-run.json" "${ask[@]}")"
             case "$pf" in
                 PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
                 *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
-                   bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
+                   [ "$pf" = NO-ANSWER ] || bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
                    return 0 ;;
             esac
             claude="${STEERING_CULL_CLAUDE:-$(command -v claude 2>/dev/null)}"

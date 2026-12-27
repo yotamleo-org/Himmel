@@ -417,6 +417,8 @@ if [ -z "$new_cache" ]; then
   exit 0
 fi
 
+printf '%s' "$new_cache" | jq -e --argjson ts "$primaries_at" '.primaries_refreshed_at == $ts' >/dev/null 2>&1 || echo "WARN usage-cache-producer: fetched usage carried no valid five_hour/seven_day pair (missing or out of range); primaries_refreshed_at not advanced" >&2
+
 hud=$(build_hud "$new_cache")
 if write_atomic "$CACHE_FILE" "$new_cache"; then
   [ -n "$hud" ] && write_atomic "$HUD_FILE" "$hud"
