@@ -2304,7 +2304,7 @@ gd_git() { git -C "$GD" -c user.email=t@e -c user.name=t "$@"; }
 gd_mk() { mkdir -p "$GD/$(dirname "$1")"; printf '%s\n' "$2" > "$GD/$1"; }
 ( fixture_enter_git_init_dir "$GD" && git init -q ) || exit 1
 gd_mk scripts/tool.sh '# tool'
-for gd_s in gone edited kept; do gd_mk "scripts/test-$gd_s.sh" 'bash "$d/tool.sh"'; done
+for gd_s in gone edited kept; do gd_mk "scripts/test-$gd_s.sh" "bash \"\$d/tool.sh\" $gd_s"; done
 gd_git add -A
 gd_git commit -q -m base
 gd_base=$(gd_git rev-parse HEAD)
@@ -2343,10 +2343,10 @@ if [ "$rc" -eq 0 ] && [ "$out" = "$gd_all" ]; then pass "GD3 --shell, which CI s
 out="$(gd_is "$gd_mid..$gd_head")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -Fx scripts/test-gone.sh; then pass "GD4 a range from another base keeps it"; else fail "GD4 rc=$rc out=[$out]"; fi
 gd_git update-ref refs/remotes/origin/main "$gd_base"
-out="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )"
+out="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out="rc=$?"
 gd_git update-ref refs/remotes/origin/main "$gd_main"
 gd_memo="$(ls -i "$GD/.git/impacted-memo" 2>/dev/null)"
-out2="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )"
+out2="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out2="rc=$?"
 if [ "$out" = "$gd_all" ] && [ "$out2" = "$gd_less" ] && [ -n "$gd_memo" ] && [ "$(ls -i "$GD/.git/impacted-memo")" = "$gd_memo" ]; then
     pass "GD5 a list read from the memo follows the default branch"
 else
@@ -2360,6 +2360,18 @@ if [ "$rc" -eq 0 ] && [ -n "$gd_blob" ] && [ "$out" = "$gd_less" ]; then
     pass "GD6 --check wants no verdict for it and --record keeps the list without it"
 else
     fail "GD6 rc=$rc blob=$gd_blob list=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+gd_git checkout -q main-side
+gd_git mv scripts/test-kept.sh scripts/test-moved.sh
+gd_git commit -q -m rename
+gd_git update-ref refs/remotes/origin/main HEAD
+gd_git checkout -q work
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_less" ] && ! grep -qF 'left out scripts/test-kept.sh' "$GD/.git/err"; then
+    pass "GD8 a suite the default branch renamed stays"
+else
+    fail "GD8 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
 fi
 gd_tree=$(gd_git rev-parse "$gd_main^{tree}")
 rm -f "$GD/.git/objects/${gd_tree:0:2}/${gd_tree:2}"

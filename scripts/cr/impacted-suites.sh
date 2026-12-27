@@ -2079,7 +2079,7 @@ drop_base_deleted() {
     . "$lib" || return 0
     ref=$(cr_default_base_ref) && tip=$(git rev-parse --verify --quiet "$ref^{commit}") &&
         ref_mb=$(git merge-base "$tip" "$head_sha") && [ "$ref_mb" = "$mb" ] || return 0
-    if ! git diff -z --name-only --no-renames --diff-filter=D "$mb" "$tip" | LC_ALL=C tr '\0' '\n' > "$work/base.deleted"; then
+    if ! git diff -z --name-only -M -l0 --diff-filter=D "$mb" "$tip" | LC_ALL=C tr '\0' '\n' > "$work/base.deleted"; then
         echo "impacted-suites: cannot read ${ref#refs/remotes/}, so no suite is left out as deleted there" >&2
         return 0
     fi
