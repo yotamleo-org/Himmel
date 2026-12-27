@@ -15,6 +15,7 @@ trap 'rm -rf "$w"' EXIT
 
 [ -f "$lint" ] || fail "no check compares a script's Exit header with its exit codes"
 grep -qF "entry: $entry" .pre-commit-config.yaml || fail "pre-commit does not run the check"
+node scripts/lanes/lane-guide-parity.mjs || fail "the lane facts disagree with the lane list"
 
 git init -q "$w/repo" || fail "setup: git init"
 cd "$w/repo" || fail "setup: no repository"

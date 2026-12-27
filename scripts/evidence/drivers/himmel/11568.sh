@@ -75,5 +75,15 @@ printf '%s\n' "$example" >> "$work/$guide"
 [[ "$(model_hits "$work" "$guide")" == *"$example"* ]] || fail "a selectable id outside the facts table passes"
 echo "$example outside the markers: refused"
 
+lint="$PWD/scripts/lint/exit-parity.sh"
+cd "$work" || fail "cannot enter the scratch tree"
+git init -q || fail "cannot set up the exit check"
+printf '%s\n' '#!/usr/bin/env bash' '# Exit: 0 ok' 'exit "96"' > sample.sh || fail "cannot write the sample"
+git add sample.sh || fail "cannot stage the sample"
+out="$(bash "$lint" --staged 2>&1)"
+rc=$?
+[[ "$rc" == 1 && "$out" == *"does not list 96"* ]] || fail "expected an undocumented exit 96, got $out"
+echo "$out"
+
 echo "EVIDENCE-CLAIM holds"
 exit 0
