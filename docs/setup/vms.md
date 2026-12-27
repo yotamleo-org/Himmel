@@ -125,6 +125,42 @@ faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
 
+### A second service when Boat is full
+
+By default, `boat-pool.sh run` uses Boat alone. To offer public work to
+InstaBox when the Boat pool is full, its active limit is reached or its next
+start would cost extra, create `~/.himmel/vm/instabox.json`. You must own the
+file and its directory. Neither may be a link or writable by group or others.
+Use these fields in one JSON object.
+
+| Field | Value |
+| --- | --- |
+| `providers` | `["boat","instabox"]` in that order |
+| `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
+| `org` | Workspace ID from `instabox usage --json` |
+| `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `active` | Your maximum machine count, a positive integer |
+| `starts_per_day` | Your maximum daily start count, a positive integer |
+
+Sign in to the InstaBox CLI separately. The pool checks for a zero spending
+cap, disabled extra starts, a free next start and room in each included
+start window. It counts the whole workspace. It never changes these settings.
+Remove the file to turn the second service off.
+
+The branch or commit must name a ticket, the ticket must clear the
+`~/.himmel/state/never-boat` list and the commit must be on an origin
+tracking branch. A clean worktree is fetched at that commit on the guest.
+An upload check needs a matching head, tree and pack and a snapshot that
+meets the check's package pins. A missing or failed gitleaks scan, an
+internal change or a barred ticket leaves the caller with Boat's usual
+refusal or wait. A failed transfer, uncertain start or failed command
+never switches services in the pool.
+
+The machine is deleted after the command and has a server expiry in case
+the caller disappears. The upload check still records `place=boat` with
+an `instabox-` prefix on the machine. The pool reports the actual provider,
+machine, commit and exit code. The upload check still judges its own result.
+
 ### Your own limits on Boat
 
 Boat reports your plan's limits. How much of them himmel may use is written in

@@ -293,15 +293,19 @@ claim() {
     else rc=$?; fi
     boat_unlock
     unplace "$slot"
-    [ "$rc" = 5 ] || reason="admission refused: $reason"
-    log "$reason"
+    if [ "$rc" = 5 ]; then log "$reason"; else refused_start "$reason"; fi
     return "$rc"
 }
 grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
+refused_start() {
+    case "$1" in next-start-paid | active-cap | pool-full) CAPACITY="admission refused: $1${2-}" ;; esac
+    log "admission refused: $1${2-}"
+}
+
 start_one() {
     local hold="$1" reason slot out new rc id
-    [ "$PLAN" = paid100 ] || reason="$(admit_start)" || { log "admission refused: $reason"; return 4; }
+    [ "$PLAN" = paid100 ] || reason="$(admit_start)" || { refused_start "$reason"; return 4; }
     now
     slot="s$NOW-$$-$RANDOM"
     out="$(tx 'if (.sandboxes | length) >= $max then {state: ., out: {refused: "pool-full"}}
@@ -312,7 +316,7 @@ start_one() {
         --argjson max "$MAX" --argjson budget "$DAY_BUDGET" --argjson now "$NOW" --argjson ttl "$IDLE_TTL" --argjson pid "$$" \
         --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
-    [ -z "$reason" ] || { log "admission refused: $reason"; return 4; }
+    [ -z "$reason" ] || { refused_start "$reason"; return 4; }
     [ "$PLAN" != paid100 ] || claim "$slot" || return
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
@@ -349,6 +353,7 @@ day_budget_left() {
 }
 lease() {
     local out old_id old_slot reason rc
+    CAPACITY=""
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
@@ -371,7 +376,7 @@ lease() {
                 tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .state = "warm" | .busy = null else . end) | {state: ., out: null}' \
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 [ "$rc" != 5 ] || { log "$reason"; return 5; }
-                log "admission refused: $reason; idle $old_id is kept"
+                refused_start "$reason" "; idle $old_id is kept"
                 return 4
             fi
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
@@ -379,6 +384,7 @@ lease() {
             log "deleted idle $old_id of another configuration to make room"
             lease "$1"
             return ;;
+        full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
         *) return 3 ;;
     esac
     HELD="$HELD$LEASE_ID "
@@ -725,6 +731,7 @@ ensure_watcher() {
 }
 
 HELD=" "
+INSTA_ID=""
 SPOILED=0
 SCRATCH=""
 settle() {
@@ -734,6 +741,7 @@ on_exit() {
     local rc=$? id
     trap '' INT TERM
     trap - EXIT
+    if [ -n "${INSTA_ID:-}" ]; then instabox_stop; fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
@@ -782,8 +790,88 @@ cmd_acquire() {
     ensure_watcher
 }
 
+instabox_payload() {
+    local dir="$SCRATCH/payload" base tree commit expected path
+    base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
+        commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
+    [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] &&
+        [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head" || return 1
+    git diff --name-only --no-renames -z "$base" "$head" >"$SCRATCH/changed" || return 1
+    while IFS= read -r -d '' path; do
+        if secret_path "$path"; then log "instabox refused: fenced path"; return 1; fi
+    done <"$SCRATCH/changed"
+    expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
+        git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
+    gitleaks git --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
+    printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack" || return 1
+    gitleaks dir --redact --no-banner --config "$REPO_ROOT/.gitleaks.toml" "$dir" >/dev/null 2>&1
+}
+
+instabox_eligible() {
+    local repo="${WT:-.}" origin texts barred branch changes
+    local GIT_NO_REPLACE_OBJECTS=1
+    export GIT_NO_REPLACE_OBJECTS
+    [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
+    head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) &&
+        branch=$(git -C "$repo" symbolic-ref --short HEAD) || { log "instabox refused: cannot identify the branch"; return 1; }
+    case "$origin" in
+        git@github.com:*) origin="https://github.com/${origin#git@github.com:}" ;;
+        ssh://git@github.com/*) origin="https://github.com/${origin#ssh://git@github.com/}" ;;
+    esac
+    [ "${origin%.git}" = "$url" ] || { log "instabox refused: another repository"; return 1; }
+    if [ -n "$WT" ]; then
+        changes=$(git -C "$repo" status --porcelain --untracked-files=all) && [ -z "$changes" ] ||
+            { log "instabox refused: needs a clean worktree"; return 1; }
+    else
+        [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] ||
+            { log "instabox refused: payload does not name HEAD"; return 1; }
+    fi
+    [ -n "$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin)" ] ||
+        { log "instabox refused: commit not on the public remote"; return 1; }
+    texts=$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
+        barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
+        { log "instabox refused: cannot check barred tickets"; return 1; }
+    texts="$branch $texts"
+    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
+    if [ -z "$ticket" ] || grep -qiE '(^|[^[:alnum:]])internal([^[:alnum:]]|$)' <<<"$texts"; then
+        log "instabox refused: unknown ticket or internal change"; return 1
+    fi
+    printf '%s\n' "$texts" | tr -cs '0-9' '\n' | sed 's/^0*//' >"$SCRATCH/numbers" || return 1
+    printf '%s\n' "$barred" | sed 's/^0*//' >"$SCRATCH/barred" || return 1
+    grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
+    [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
+    printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" >/dev/null 2>&1 &&
+        gitleaks git --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" --log-opts="-1 $head" "$repo" >/dev/null 2>&1 ||
+        { log "instabox refused: gitleaks hit or scan failed"; return 1; }
+    [ -n "$WT" ] || instabox_payload || { log "instabox refused: payload verification or gitleaks failed"; return 1; }
+}
+
+offer_instabox() {
+    local settings="$1" config org snapshot ticket
+    shift
+    lane_config_trusted "$settings" && config=$(jq -ces '
+        def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$");
+        def positive: type == "number" and . >= 1 and . == floor;
+        select(length == 1) | .[0] | select(.providers == ["boat","instabox"] and (.org | name) and (.snapshot | name)
+            and (.active | positive) and (.starts_per_day | positive)
+            and (.repository | test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' "$settings" 2>/dev/null) ||
+        { log "instabox refused: invalid or untrusted settings"; return 1; }
+    org=$(jq -r .org <<<"$config") snapshot=$(jq -r .snapshot <<<"$config") url=$(jq -r .repository <<<"$config")
+    instabox_eligible "$@" || return 1
+    machine=$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n') && [ "${#machine}" = 20 ] || return 1
+    machine="pool-$ticket-$machine"
+    dest="/data/home/$machine"
+    with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
+    case "$?" in
+        0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
+        1) return 1 ;;
+        *) die 125 "instabox start unclear for $machine; no retry" ;;
+    esac
+    log "started instabox-$machine (slot $INSTA_ID)"
+}
+
 cmd_run() {
-    local rc tries=0
+    local rc tries=0 offered=0 head="" machine="" dest="" url="" settings="${POOL_ROOT%/*}/instabox.json"
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     may_use
@@ -792,7 +880,15 @@ cmd_run() {
     tidy
     while :; do
         lease "$WT"
-        case "$?" in
+        rc=$?
+        if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ -f "$settings" ]; then
+            offered=1
+            # shellcheck source=lib/provider-instabox.sh
+            . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
+            if offer_instabox "$settings" "$@"; then break; fi
+            [ "$rc" != 4 ] || log "$CAPACITY"
+        fi
+        case "$rc" in
             0) ;;
             4) exit 125 ;;
             5) exit 2 ;;
@@ -811,8 +907,21 @@ cmd_run() {
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
+    if [ -n "$INSTA_ID" ]; then
+        rc=125
+        if instabox_copy "$dest" "$url" "$head"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
+        log "provider=instabox machine=$machine commit=$head exit=$rc"
+        exit "$rc"
+    fi
+    head=""
+    if [ -f "$settings" ]; then
+        if [ -n "$WT" ]; then head=$(git -C "$WT" rev-parse HEAD)
+        else head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null); fi
+        [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
+    fi
     remote "$LEASE_ID" "$@"
     rc=$?
+    [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     settle "$LEASE_ID" "$WT"
     ensure_watcher

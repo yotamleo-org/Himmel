@@ -1838,8 +1838,140 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+second_service() {
+    local PATH="$PATH" head why tree commit ticket=123
+    new_case second
+    PATH="$CASE/bin:$PATH"
+    mkdir -p "$CASE/home/.himmel/state"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    git clone -q "$WT" "$CASE/clean" || exit 1
+    WT="$CASE/clean"
+    git -C "$WT" checkout -qb "feat/himmel-$ticket-test"
+    git -C "$WT" remote set-url origin https://github.com/example/project
+    head=$(git -C "$WT" rev-parse HEAD)
+    git -C "$WT" update-ref refs/remotes/origin/main "$head"
+    cp "$HERE/fixtures/fake-instabox.sh" "$CASE/bin/instabox"
+    printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' '[ ! -e "$HOME/scan-hit" ]' >"$CASE/bin/gitleaks"
+    chmod +x "$CASE/bin/instabox" "$CASE/bin/gitleaks"
+    fake '.nextStartDollars = 1'
+    run -- bash scripts/t/test-ok.sh
+    check "default: no second service" rc_is 125
+    check "default: no query" test ! -f "$F/second"
+    echo '{"providers":["boat","instabox"],"org":"demo","snapshot":"clean","active":3,"starts_per_day":7,"repository":"https://github.com/example/project"}' >"$CASE/instabox.json"
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
+        windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
+    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
+    run -- bash scripts/t/test-ok.sh
+    check "paid next start: second service runs" rc_is 0
+    check "second service: one result" printed ok-suite
+    check "second service: exact head and machine" said "provider=instabox machine=pool-"
+    check "second service: exact commit" said "commit=$head exit=0"
+    check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
+    check "second service: deleted" grep -q '^rm ' "$F/second"
+    check "second service: Boat has no start" calls_are new 0
+    fake '.nextStartDollars = 0 | .activeSandboxes = .maxActiveSandboxes'
+    echo 7 >"$F/exit"
+    run -- bash scripts/t/test-red.sh
+    check "active limit: red remains red" rc_is 7
+    check "two calls, two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    check "two calls, two jobs" test "$(grep -c -- '--background' "$F/second")" = 2
+    check "a red is deleted too" test "$(grep -c '^rm ' "$F/second")" = 2
+    rm "$F/exit"
+    cp "$F/usage" "$F/free"
+    for why in '.cost.starts.windows[1].used = 8' '.cost.starts.windows = []' '.cost.starts.nextStartUSD = 1' \
+        '.cost.starts.extraStarts = "pay"' 'del(.cost.starts.extraStarts)' '.machines = 3' '.cost.starts.windows[0].used = 7'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no room: $why" rc_is 125
+        check "no room: reason" said "instabox refused"
+        check "no room: the caller can wait" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: active-cap"
+    done
+    cp "$F/free" "$F/usage"
+    for why in '{"limits":{"spendCapUSD":1}}' '{}'; do
+        echo "$why" >"$F/workspace"
+        run -- true
+        check "a missing or nonzero spending cap" said "zero spending cap"
+    done
+    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
+    echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
+    run -- true
+    check "barred ticket" said "barred"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    touch "$CASE/home/scan-hit"
+    run -- true
+    check "secret scan hit" said "gitleaks"
+    rm "$CASE/home/scan-hit"
+    touch "$F/unclear"
+    run -- true
+    check "unclear second start: no run" rc_is 125
+    check "unclear second start: no retry" said "no retry"
+    rm "$F/unclear"
+    touch "$F/no-copy"
+    run -- true
+    check "copy to the second service failed" rc_is 125
+    check "copy failure: deleted" test "$(grep -c '^rm ' "$F/second")" = 3
+    check "neither failure ran a job" test "$(grep -c -- '--background' "$F/second")" = 2
+    rm "$F/no-copy"
+
+    mkdir "$CASE/payload"
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$head" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$head" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "public pack: the upload caller gets a result" rc_is 0
+    check "public pack: Boat framing" jq -e '.stdout == "ok-suite\n" and .exitCode == 0' "$CASE/out"
+    check "public pack: service in lease" grep -q "^boat-pool: started instabox-pool-$ticket-" "$CASE/err"
+    check "public pack: copy arrived" grep -q 'tree.pack' "$F/received"
+    echo changed >>"$CASE/payload/tree.pack"
+    (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "wrong pack: refused" rc_is 125
+    check "wrong pack: reason" said "payload verification"
+    echo dirty >>"$WT/a.txt"
+    run -- true
+    check "uncommitted tree" said "clean"
+    check "no refused call created a machine" test "$(grep -c '^create ' "$F/second")" = 5
+    echo alpha >"$WT/a.txt"
+    fake '.activeSandboxes = 0'
+    touch "$F/new-garbage"
+    run -- true
+    check "ambiguous Boat start" rc_is 125
+    check "ambiguous Boat start: no second service" test "$(grep -c '^create ' "$F/second")" = 5
+    rm "$F/new-garbage"
+    run -- bash scripts/t/test-red.sh
+    check "Boat red stays red" rc_is 7
+    check "Boat red: actual service" said "provider=boat machine=bx_fake"
+    check "Boat red: no second service" test "$(grep -c '^create ' "$F/second")" = 5
+    rm "$CASE/payload/tree.pack"
+    git -C "$REPO_ROOT" log -1 --format=head=%H >"$CASE/payload/meta"
+    cp "$REPO_ROOT/scripts/lib/canon-path.sh" "$REPO_ROOT/scripts/lib/test-canon-path.sh" "$CASE/payload/"
+    payload -- bash test-canon-path.sh
+    check "Boat stub: public canon-path suite" rc_is 0
+    check "Boat stub: suite finished" printed "ALL PASS"
+    check "Boat stub: provider and machine" said "provider=boat machine=bx_fake"
+    grep '^boat-pool: provider=' "$CASE/err"
+    check "Boat stub: no second service" test "$(grep -c '^create ' "$F/second")" = 5
+    edit_state ".sandboxes[].busy = {pid: $$, since: $T0, until: ($T0 + 5000)}"
+    run --max-sandboxes 1 -- true
+    check "full pool: second service" rc_is 0
+    check "full pool: a single new job" test "$(grep -c -- '--background' "$F/second")" = 4
+    touch "$F/fail-push"
+    printf '#!/usr/bin/env bash\ncp "%s/capped" "%s/limits.json"\n' "$F" "$F" >"$F/on-new"
+    jq '.activeSandboxes = .maxActiveSandboxes' "$F/limits.json" >"$F/capped"
+    chmod +x "$F/on-new"
+    run -- true
+    check "failed Boat transfer: no result" rc_is 125
+    check "failed Boat transfer: reached the cap" said "active-cap"
+    check "failed Boat transfer: no second service" test "$(grep -c '^create ' "$F/second")" = 6
+}
+
 if [ -z "$groups" ]; then
     paid20_rows
+    second_service
 elif command -v flock >/dev/null 2>&1; then
     for group in $groups; do
         ("paid100_$group"; echo END) >"$WORK/$group.rows" 2>&1 &

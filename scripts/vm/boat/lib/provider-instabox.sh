@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# provider-instabox.sh — sourced by boat-pool.sh on a capacity refusal only.
+# Each lease is a new machine. Only a refusal before create returns to Boat.
+instabox_cli() {
+    env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
+}
+
+instabox_room() {
+    local org="$1" config="$2"
+    instabox_cli workspace get "$org" --json </dev/null |
+        jq -se 'length == 1 and .[0].limits.spendCapUSD == 0' >/dev/null ||
+        { log "instabox refused: cannot confirm a zero spending cap"; return 1; }
+    instabox_cli usage --org "$org" --json </dev/null |
+        jq -se --argjson c "$config" '
+            def count: type == "number" and . >= 0 and . == floor;
+            length == 1 and (.[0] | .org.id == $c.org
+                and (.machines | count) and (.limits.maxMachines | count)
+                and .machines < .limits.maxMachines and .machines < $c.active
+                and (.cost.starts | .enforced == true and .extraStarts == "fail" and .nextStartUSD == 0
+                    and ([.windows[].window] | sort) == ["day","hour","minute"]
+                    and all(.windows[]; (.used | count) and (.included | count) and .used < .included
+                        and (.window != "day" or .used < $c.starts_per_day))))' >/dev/null ||
+        { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
+}
+
+instabox_start() {
+    local machine="$1" org="$2" snapshot="$3"
+    instabox_room "$org" "$4" || return 1
+    instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 600))s" \
+        --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || return 2
+    jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
+        | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || return 2
+}
+
+instabox_stop() {
+    instabox_cli rm "$INSTA_ID" --yes </dev/null >/dev/null || log "cannot delete $INSTA_ID; server expiry still applies"
+}
+
+instabox_copy() {
+    local dest="$1" url="$2" head="$3"
+    if [ -n "$WT" ]; then
+        instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
+mkdir "$1" && cd "$1" && git init -q &&
+    GIT_TERMINAL_PROMPT=0 git fetch -q --depth=1 "$2" "$3" && git checkout -q --detach "$3" &&
+    [ "$(git rev-parse HEAD)" = "$3" ]
+CHECKOUT
+    else
+        tar -C "$SCRATCH/payload" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
+            "mkdir '$dest' && tar -C '$dest' -xf -" >/dev/null
+    fi
+}
+
+instabox_run() {
+    local dest="$1" job answer rc
+    shift
+    job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
+        'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
+    answer=$(instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
+    rc=$?
+    [ "$rc" != 124 ] || return 124
+    jq -e --arg job "$job" --argjson rc "$rc" '.jobId == $job and .exitCode == $rc' <<<"$answer" >/dev/null || return 125
+    instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
+        instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
+    if [ -n "$PAYLOAD" ]; then
+        jq -cn --argjson exitCode "$rc" --rawfile stdout "$SCRATCH/stdout" --rawfile stderr "$SCRATCH/stderr" \
+            '{stdout:$stdout,stderr:$stderr,exitCode:$exitCode,stdoutTruncated:false}' || return 125
+    else
+        cat "$SCRATCH/stdout" && cat "$SCRATCH/stderr" >&2 || return 125
+    fi
+    return "$rc"
+}
