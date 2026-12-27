@@ -2,8 +2,8 @@
 # verify: feature
 # evidence: on a scratch state database the pieces of a made-up audit and the work rows that name them are copied in, and the model of the Status page, run by Bun (https://bun.com/docs/runtime), gives every piece that was worth something exactly one state: nobody, being worked on, waits, part on main, on main or let go; a name beside a piece and a row that only mentions it take it out of nothing
 # tools: bun
-# mutate: scripts/config-ui/status-dropped.ts::const done = rows.find(
-# not-shown: the live audit and work list, the cadence that copies them every 5 minutes, and the section drawn in a browser (the Playwright suite, https://playwright.dev, drives that); the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
+# mutate: scripts/config-ui/status-dropped.ts::if (done) return
+# not-shown: the live audit and work list, the cadence that copies them every 5 minutes, and the section in a real browser with its looks, search and filters (the Playwright suite, https://playwright.dev, drives that); here its rows are drawn on a stand-in document; the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -40,23 +40,28 @@ printf '{"ledger":"ledger.jsonl","audits":["%s/all.tsv"]}\n' "$a" >"$w/lists/wor
 at scripts/state/himmel-state.mjs enable >/dev/null 2>&1 || { echo "setup: no scratch database"; exit 2; }
 
 echo "first run"
-out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)" || fail "the import ended in an error: $out"
+out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)" || { echo "$out"; fail "the import ended in an error"; }
 echo "  $out"
 echo "second run, nothing changed"
-out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)" || fail "the second import ended in an error: $out"
+out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)" || { echo "$out"; fail "the second import ended in an error"; }
 echo "  $out"
 case "$out" in *", 0 written") ;; *) fail "a second run wrote again" ;; esac
 
-echo "the Status page's model over the same database"
+echo "the Status page's model over the same database, and the section drawn from it on a stand-in document"
 js="$(cat <<'JS'
 const { readDbFacts } = await import(`${process.env.UI}/status-db.ts`), { workOf } = await import(`${process.env.UI}/status-work.ts`);
-const { audit } = workOf(readDbFacts(process.env).rows, [], (s) => s, Date.now());
+const work = workOf(readDbFacts(process.env).rows, [], (s) => s, Date.now()), { audit } = work;
 if (!audit) throw new Error("the model holds no audit");
 for (const p of [...audit.pieces].sort((a, b) => a.key.localeCompare(b.key))) console.log(`${p.key}: ${p.state}${p.note ? ` (${p.note})` : ""}`);
 console.log(`pieces: ${audit.pieces.length}, missing: ${audit.missing}`);
+globalThis.document = { createElement: () => ({ dataset: {}, kids: [], append(...kids) { this.kids.push(...kids); }, setAttribute() {} }) };
+const { droppedBlock } = await import(`${process.env.UI}/public/status-dropped.js`);
+const drawn = [], walk = (e) => { if (e?.dataset?.work) drawn.push(`drawn ${e.dataset.work.split("#")[1]}: ${e.dataset.state}`); e?.kids?.forEach(walk); };
+walk(droppedBlock(work, { all: "pieces" }, () => {}, Date.now()));
+console.log(drawn.sort().join("\n"));
 JS
 )"
-page="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" UI="$PWD/scripts/config-ui" bun -e "$js" 2>&1)" || fail "the page's model has no section for the audit: $page"
+page="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" UI="$PWD/scripts/config-ui" bun -e "$js" 2>&1)" || { printf '%s\n' "$page" | grep -m 3 -E '[Ee]rror: '; fail "the page's model has no section for the audit"; }
 echo "$page"
 [ "$page" = "K1: nobody
 K2: working
@@ -66,5 +71,13 @@ K5: main (PR #12)
 K6: letgo (the phone does it)
 K7: nobody
 K8: nobody
-pieces: 8, missing: 0" ] || fail "a piece does not have the one state its row gives it"
+pieces: 8, missing: 0
+drawn K1: nobody
+drawn K2: working
+drawn K3: waits
+drawn K4: part
+drawn K5: main
+drawn K6: letgo
+drawn K7: nobody
+drawn K8: nobody" ] || fail "a piece does not have the one state its row gives it"
 echo "EVIDENCE-CLAIM holds"
