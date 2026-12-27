@@ -54,7 +54,7 @@ grep -q "^to chief-1: LINE 1 READY unsigned: #7" "$w/sends" || fail "the wake do
 echo "== worker-pr-open.sh stderr hint"
 bare="$w/origin.git"
 pr_repo="$w/pr-repo"
-git init -q --bare "$bare" || fail "git init bare"
+git init -q --bare -b main "$bare" || fail "git init bare"
 git init -q -b main "$pr_repo" 2>/dev/null || { git init -q "$pr_repo" && git -C "$pr_repo" checkout -q -b main; } || fail "git init pr-repo"
 git -C "$pr_repo" remote add origin "$bare"
 printf 'base\n' > "$pr_repo/f"
