@@ -44,7 +44,7 @@ test("Configure shows which agents use a setting and when the preview takes effe
   await page.locator('button.tile[data-tile="review"]').click();
   await show(page, page.locator("#tile-review"), "review");
   await show(page, page.locator("#sg-review"), "lanes");
-  expect.soft(await page.locator("#sg-review").innerText()).toContain("Models and tools");
+  expect.soft(await page.locator("#sg-review").innerText()).toContain("MODELS AND TOOLS FOR HANDED-OUT WORK");
   expect(h.argv().every((line) => line.endsWith("--dry-run"))).toBe(true);
 });
 
