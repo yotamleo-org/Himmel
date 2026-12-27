@@ -30,7 +30,7 @@ group2() (
     : > "$KF_REPO/scripts/ci/suite-tiers.tsv"
     [ "$1" = none ] || printf '%s\tquarantine\tdemo\n' "${KF_G2_SUITES[9]}" > "$KF_REPO/scripts/ci/suite-tiers.tsv"
     : > "$work/ran"
-    KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$work/manifest" kf_group2 | grep -v 'ci.yml'
+    KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$work/manifest" kf_group2
 )
 
 echo "1. one of the 18 is in quarantine; the CI plan still lists it"
@@ -40,7 +40,8 @@ echo "   suites run by keep-floor itself:"
 sed 's|.*/||; s/^/   | /' "$work/ran"
 [ "$(cat "$work/ran")" = scripts/cr/test-blast-scope.sh ] || no "the quarantined suite was counted as covered"
 echo "2. none is in quarantine"
-out=$(group2 none)
+out=$(group2 none) || no "the all-covered check failed"
+grep -qF 'group 2 all 18 named suites exist' <<< "$out" || no "the check did not confirm full coverage"
 printf '%s\n' "$out" | sed 's|scripts/.*/||; s/^/   | /' | cut -c1-150
 [ ! -s "$work/ran" ] || no "a suite without quarantine ran again"
 

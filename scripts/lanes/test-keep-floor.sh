@@ -456,6 +456,7 @@ kf_passed_uncovered_group2() {
       *) return 1 ;;
     esac
   done < "$list" # read-sink-ok: the list is only compared line by line, never run or printed
+  [ -z "$line" ] || return 1
   [ "$n" -ge 2 ] || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
     if ! grep -Fxq "$suite" <<< "$passed" || grep -Fxq "$suite" <<< "$quarantined"; then

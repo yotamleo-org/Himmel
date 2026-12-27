@@ -20,7 +20,7 @@ grep -q '^shell_batch() {$' "$work/step.sh" || setup "the final check has no sui
 cp "$ROOT/scripts/lanes/test-keep-floor.sh" "$work/repo/scripts/lanes/keep-floor-real.sh" || setup "no keep-floor"
 cp "$ROOT/scripts/lib/git-clean.sh" "$work/repo/scripts/lib/" || setup "no git helper"
 printf '%s\n' 'cd "$(dirname "$0")/../.." || exit 9' '. scripts/lanes/keep-floor-real.sh' '. scripts/lib/git-clean.sh' \
-    "KF_T=$work/kf" 'kf_group2 > keep-floor.out' > "$work/repo/scripts/lanes/test-keep-floor.sh"
+    "KF_T=$(printf '%q' "$work/kf")" 'kf_group2 > keep-floor.out' > "$work/repo/scripts/lanes/test-keep-floor.sh"
 cat > "$work/repo/scripts/ci/run-shell-tests.sh" <<'RUNNER'
 skip=" "
 while [ $# -gt 0 ]; do
