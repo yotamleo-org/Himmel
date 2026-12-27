@@ -139,7 +139,7 @@
 #      marker is left on a refused or stalled read, not on the cut). A cut AFTER the GO file is written is exit 0.
 #  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
 #  13  refused: --contract contradicts the PR text, a hold stands (a label, a merge-hold: line), a
-#      judge sent out for <head> has no verdict yet, or one of the three cannot be read
+#      judge for <head>, or for another head with no judge's GO since, has no verdict, or one of the three cannot be read
 #
 # GO_DEADLINE (whole seconds, default 570, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
@@ -927,6 +927,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         "0:the chief doc's Live state holds "*) _go_refuse13 "on hold: $HOLD_WHY, in $HOLD_DOC. Run go.sh again when that line is gone" ;;
         0:*" carries the label "*) _go_refuse13 "on hold: $HOLD_WHY. Run go.sh again when the label is gone" ;;
         0:*" title carries no ticket key"*) _go_refuse13 "$HOLD_WHY. Put the ticket's [KEY] in the title, then run go.sh again" ;;
+        0:"cannot read "*" from Jira"|0:"Jira's answer for "*) _go_unread13 "the holds cannot be checked: $HOLD_WHY. Run go.sh again when Jira answers. If that is no ticket but a word of the title (such as UTF-8), change the title first" ;;
         0:*) _go_unread13 "the holds cannot be checked: $HOLD_WHY. Run go.sh again when that can be read" ;;
         *) _go_refuse13 "the holds cannot be checked (go_pr_hold exit $HOLD_RC). Bring the checkout go.sh runs from up to date, then run go.sh again" ;;
     esac
@@ -949,7 +950,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     case "$PEND_RC" in
         0) ;;
         1) read -r PHEAD PQ _ <<< "$PEND"
-           _go_refuse13 "judge $PQ has no verdict yet for head ${PHEAD:0:8}. Wait for its verdict" ;;
+           _go_refuse13 "judge $PQ has no verdict yet for head ${PHEAD:0:8}. Wait for its verdict, or get a judge's GO at this head, which clears it" ;;
         *) _go_refuse13 "whether a judge is still running is unknown: $PEND" ;;
     esac
 fi

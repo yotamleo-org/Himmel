@@ -29,8 +29,8 @@ reg() { printf '{"v":1,"chiefs":{%s},"epochs":{}}\n' "$1" > "$REG"; }
 entry() { printf '"%s":{"mode":"%s","nwo":"%s","registered_epoch":%s,"doc":%s,"primary":%s,"state":"%s"}' "$1" "$2" "$3" "$4" "$5" "${6:-true}" "${7:-active}"; }
 marker() {
   mkdir -p "$SC/judge-pending"
-  printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-12-01T10:00:00Z\ndispatched-epoch: 1796119200\n%s' "$1" "$SHA" "${2-spec: /x/spec-$1.json
-}" > "$SC/judge-pending/77.$SHA.$1"
+  printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-12-01T10:00:00Z\ndispatched-epoch: 1796119200\n%s' "$1" "${MHEAD:-$SHA}" "${2-spec: /x/spec-$1.json
+}" > "$SC/judge-pending/77.${MHEAD:-$SHA}.$1"
 }
 ASK='## Ticket coverage\n- ask: done\n'
 COV="$ASK\n"
@@ -106,6 +106,7 @@ echo "-- hold"
 fresh; READY_STUB_LABELS="ux, held" run --contract yes; refused "H1 a hold label" "on hold: $KP-1 carries the label held"
 fresh; READY_STUB_LABELS="ux, core" run --contract yes; written "H1b other labels"
 fresh; READY_STUB_JIRA_DOWN=1 run --contract yes; refused "H2 Jira does not answer" "the holds cannot be checked: cannot read $KP-1 from Jira"
+contains "H2 ...and names the way out for a word that is no ticket" "$err" "change the title first"
 says_not "H2 ...and no hold is claimed" "$err" "on hold"
 fresh; READY_STUB_BODY="$LEFT" READY_STUB_TITLE_FAIL=1 run --contract no
 refused "H3 GitHub does not give the title" "cannot read PR 77's title from GitHub"
@@ -197,6 +198,11 @@ fresh; marker qa; mv "$SC/judge-pending/77.$SHA.qa" "$SC/judge-pending/77.$SHA.q
 refused "J4c a misnamed marker" "$SC/judge-pending/77.$SHA.qz does not parse or disagrees with its name"
 fresh; marker qa; mv "$SC/judge-pending/77.$SHA.qa" "$SC/judge-pending/78.$SHA.qa"; run --contract yes
 written "J5 a judge of another PR"
+OLD=$(printf 'a%.0s' {1..40})
+fresh; MHEAD=$OLD marker qa; run --contract yes; refused "J6 a judge at another head" "judge qa has no verdict yet for head ${OLD:0:8}. Wait for its verdict, or get a judge's GO at this head"
+VPR=77 VWRITTEN=2026-12-01T10:05:00Z verdict "$R" qb "**GO** for head \`$SHA\`."
+run --contract yes; written "J6b ...and a judge's GO at this head clears it"
+fresh; MHEAD=$OLD marker qa ''; run --contract yes; refused "J6c a broken marker at another head" "whether a judge is still running is unknown"
 
 echo "-- order and scope"
 fresh; marker qa; READY_STUB_LABELS=held READY_STUB_BODY="$LEFT" run --contract yes
