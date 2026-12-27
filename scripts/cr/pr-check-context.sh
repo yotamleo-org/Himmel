@@ -574,7 +574,7 @@ scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py scripts/station-ops/re
 scripts/evidence/verify.py"
 cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/untaint.sh' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/guardrails/phi-egress-lib.sh' ':(top)scripts/check-ci.sh'
     ':(top)scripts/ci/check-pr-body-local.sh'
-    ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/ci/daily-suites.sh'':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs' ':(top)scripts/lanes/model-price.mjs' ':(top)scripts/lanes/lib/model-prices.tsv'
+    ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/ci/daily-suites.sh' ':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs' ':(top)scripts/lanes/model-price.mjs' ':(top)scripts/lanes/lib/model-prices.tsv'
     ':(top)scripts/handover/resolve-active-item.sh'
     ':(top)scripts/handover/resolve-active-item-report.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
