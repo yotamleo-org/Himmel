@@ -12,13 +12,13 @@ ticket=123
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
 [ -f scripts/vm/boat/fixtures/pool-home.sh ] || fail no-second-service
-. scripts/vm/boat/fixtures/pool-home.sh
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14371.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 fake="$case_dir/fake" gates="$case_dir/evidence/gates" wt="$case_dir/wt" home="$case_dir/home"
 mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$gates" "$case_dir/policy" "$wt" || fail setup-dirs
 cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$case_dir/bin/boat" || fail setup-cli
+. scripts/vm/boat/fixtures/pool-home.sh || fail setup-home
 if [ -f scripts/vm/boat/fixtures/fake-instabox.sh ]; then
     cp scripts/vm/boat/fixtures/fake-instabox.sh "$case_dir/bin/instabox" || fail setup-cli
 else
@@ -69,7 +69,6 @@ run() {
     made="$(grep -c '^create ' "$fake/second" 2>/dev/null)"
     removed="$(grep -c '^rm ' "$fake/second" 2>/dev/null)"
     where="$(grep -o 'provider=[a-z]*' "$case_dir/err" | head -n 1)"
-    grep '^boat-pool:' "$case_dir/err" | tail -n 3
     echo "$1: exit $rc, ${where:-no machine}, InstaBox machines made ${made:-0}, deleted ${removed:-0}"
 }
 
