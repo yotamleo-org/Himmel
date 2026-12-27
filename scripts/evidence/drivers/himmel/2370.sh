@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: With --staged, the uv-lock pre-commit gate skips a commit that stages nothing it reads, and still blocks a commit that deletes a uv.lock.
-# billed-exempt: Check 25 evidence driver runs one shell gate on a local git fixture and spends no API calls
+# verify: fix
 # not-shown: The other six gates that gained --staged, the pre-commit config wiring, and the speed of a real commit.
-# mutate: scripts/hooks/check-uv-lock.sh:12
+# mutate: scripts/hooks/check-uv-lock.sh::if _staged_names=::+2
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

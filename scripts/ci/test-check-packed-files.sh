@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-check-packed-files.sh: CI's secret scan and the commit check open gz files with one shared depth,
+# Promise: CI's secret scan and the commit check open gz files with one shared depth,
 # and check-packed-files.py refuses every other packed form. The scan commands are read from ci.yml and
 # .pre-commit-config.yaml; every value the scanner reacts to is made at run time. POSIX bash 3.2+.
 set -uo pipefail
