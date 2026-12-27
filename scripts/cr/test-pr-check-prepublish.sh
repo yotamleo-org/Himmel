@@ -2734,7 +2734,7 @@ PLACE
             "$(git rev-parse origin/main:scripts/qa/model-registry.json)" "$(git merge-base origin/main HEAD)" "$head" m) &&
             [[ "$gaps" == m$'\tmissing\t'* ]]
     }
-    pg_verified && lp_still_owed && grep -Fv ' model-replay ' "$wcert" > "$tmp/unowed" && cp "$tmp/unowed" "$wcert" &&
+    pg_verified && grep -q '^ran owed model-replay m:' "$wcert" && lp_still_owed && grep -Fv ' model-replay ' "$wcert" > "$tmp/unowed" && cp "$tmp/unowed" "$wcert" &&
         pg_unverified 'REFUSED model-replay: the certificate and main'
     wb_row "Boat: a head that owes the model run is still refused at the merge, and verify refuses it without the owed line"
     lp_replay() {
