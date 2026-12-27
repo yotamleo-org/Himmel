@@ -579,7 +579,7 @@ it; the whole PR rides along as context). The increment's class decides what the
   at the reviewed head, or a judge NO-GO), as `postcap-fixed` (also reached through free rounds), after a red CI, or
   on a judge or chief grant.
 
-A round whose panel aborted before it ran is given back (`abort`). A round whose panel exited 0 or 1 is given back by
+A round whose panel aborted before it ran is given back (`abort`). A round whose panel exited 0 or 1, or 7 on the rtk retry of a branch, is given back by
 panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
 reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
 ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
