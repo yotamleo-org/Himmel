@@ -179,25 +179,35 @@ done
 
 if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
     env_lower="$(printf '%s' "$CLAUDE_END_SESSION_WIKI" | tr '[:upper:]' '[:lower:]')"
-    if [ "$env_lower" = "0" ] || [ "$env_lower" = "false" ]; then
-        log_msg "skipped: env opt-out (CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI)"
-        HOOK_OK=1
-        exit 0
-    fi
-    if [ "$env_lower" = "opt-in" ]; then
-        if ! (
-            CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
-            jq -es --arg project "$PWD" '
-                length == 1 and (.[0].opt_in |
-                    type == "array" and all(.[]; type == "string" and startswith("/"))
-                    and index($project) != null)
-            ' "$HOME/.claude/luna-vaults.json"
-        ) >/dev/null 2>&1; then
-            log_msg "skipped: opt-in mode, project not selected"
+    case "$env_lower" in
+        1|true) ;;
+        0|false)
+            log_msg "skipped: env opt-out (CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI)"
             HOOK_OK=1
             exit 0
-        fi
-    fi
+            ;;
+        opt-in|opt_in|optin|"opt in")
+            if ! (
+                CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
+                jq -es --arg project "$PWD" '
+                    length == 1 and (.[0].opt_in |
+                        type == "array" and all(.[]; type == "string" and startswith("/"))
+                        and index($project) != null)
+                ' "$HOME/.claude/luna-vaults.json"
+            ) >/dev/null 2>&1; then
+                log_msg "skipped: opt-in mode, project not selected"
+                HOOK_OK=1
+                exit 0
+            fi
+            ;;
+        *)
+            unknown="nothing captured: CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI is not a known value; use 1, true, 0, false or opt-in, or leave it unset"
+            log_msg "skipped: $unknown"
+            echo "end-session-wiki: $unknown" >&2
+            HOOK_OK=1
+            exit 0
+            ;;
+    esac
 fi
 
 CFG_ENABLED="true"

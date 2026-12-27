@@ -150,7 +150,8 @@ Pick whichever control matches your scope.
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-Mode names are case-insensitive.
+Mode names are case-insensitive. `1` and `true` mean the default. `opt_in`, `optin` and `opt in` mean `opt-in`.
+Any other value captures nothing, and the hook says which values it knows.
 
 ### Capture only chosen projects
 

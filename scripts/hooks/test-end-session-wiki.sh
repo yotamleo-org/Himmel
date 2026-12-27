@@ -1174,6 +1174,11 @@ check_mode "opt-in rejects malformed entries even with a match" opt-in mixed - "
 check_mode "opt-in respects a chosen project's veto" opt-in chosen '{"enabled":false}' ""
 check_mode "opt-in captures in the configured vault" opt-in chosen vault other
 check_mode "OPT-IN uses the physical project path" OPT-IN alias - vault
+for mode in opt_in optin "opt in"; do
+    check_mode "$mode spelling leaves an unlisted project out" "$mode" '{"opt_in":["/elsewhere"]}' - ""
+done
+check_mode "1 keeps the default capture" 1 - - vault
+check_mode "an unknown value captures nothing" opt-inn - - ""
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
