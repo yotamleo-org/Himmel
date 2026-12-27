@@ -60,9 +60,11 @@ script or git call, so you can run any of them yourself too.
 Slash commands in an adopted repo: `/cr-scores`, `/cr-tune`,
 `/cr-learnings-refresh`, `/morning-report`, `/afk-shift`, `/stop` and
 `/handover-resume` (copied in by the install), and the commands of the
-plugins in the `lean` plugin set (`/handover-setup`, `/chief`, `/himmel-doctor`
-and the rest of the `himmel-ops` plugin). `/worktree`, `/clean`, `/pr-check` and
-`/check-ci` are not among them; steps 1, 5 and 7 above are their scripts.
+`himmel-ops` plugin (`/chief`, `/himmel-doctor` and the rest). `/handover` and
+`/handover-setup` need the `handover` plugin ([how to add it](setup/install.md)).
+`/worktree`, `/clean` and `/check-ci` are not among them; steps 1, 5 and 7 above are their scripts. The bare
+`/pr-check` is not there either, but the `himmel-ops` plugin carries a
+`himmel-ops:pr-check` skill that reviews your branch before you open the PR.
 
 ---
 
@@ -427,7 +429,8 @@ the duration.
 
 A push (or a reopened pull request) starts every CI job in one run: the cheap
 checks (`plan`, `ci-quick`, `lint` and `plugin-version-bump`) and the heavy jobs
-(the shell-unit shards and the bun, node and lanes-and-trust suites) together,
+(the shell-unit shards and the bun, node, lanes-and-trust, hook-lib and
+observability-and-himmelctl suites) together,
 so a head goes green or red as fast as its slowest job. The first failing job
 cancels the rest of the run, and the run reads failed. The cost is that heavy
 runner minutes are spent before review: a head a reviewer then sends back has

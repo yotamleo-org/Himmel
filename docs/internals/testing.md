@@ -288,6 +288,10 @@ missing, stale, invalid or failing record refuses the push, and `--check`
 refuses `= CI` for a fast-local suite with no deferral status. It logs
 telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
 unchanged.
+Where the prepublish check is active, a code push asks only for the head's
+prepublish certificate. A certified head is not asked by this gate again, so
+main's list of tests may have grown since the certificate. Item 19 of the merge
+check (`ready-check.sh`), together with CI's run at the head, decides.
 If the mutex wait expires, the attempt is recorded without replacing an
 existing standing record for the same head.
 Waiters for the mutex queue by track rank (`HIMMEL_TRACK_RANK`, else the
@@ -369,7 +373,8 @@ on a trust-path diff, a path no group names, a base without the gates file or
 any selector error, or an invalid regex in the list. `secret-scan` is not
 gated (a secret can land in any file). Only path-pure jobs are gated; a job
 whose suites glob or run files no gate group can enumerate (`lint`,
-`bun-suites`, `claude-startup`, `lanes-and-trust-suites`) is ungated and runs on
+`bun-suites`, `claude-startup`, `lanes-and-trust-suites`,
+`hook-lib-suites`, `observability-and-himmelctl-suites`) is ungated and runs on
 every PR (trust judges j2543e, j2543g), pinned by test-pr-plan.sh A8. Gated
 non-matrix jobs (`git-env-scrub`, ...) skip at job level, which reports
 `skipped`. The matrix required job `node-suites` and `security-scan` always
@@ -394,12 +399,12 @@ aggregator's manifest verification is unchanged.
 On a pull request the plan also sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
-median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 20 when unset) whose
+median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 32 when unset) whose
 slowest shard stays under max(90 s, the makespan at that cap). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
 `--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
 at the cap. If the plan job times out or leaves no output, a pull request runs
-all 20 shards of 20. Nightly, main-sweep and manual runs have no plan and keep
+all 32 shards of 32. Nightly, main-sweep and manual runs have no plan and keep
 8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
 matrix list, the run step and the aggregator's `SHARD_TOTAL`);
 `scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
@@ -485,7 +490,7 @@ Suites that fail under the runner are quarantined on `SKIP_LIST` with a ticket I
 The exception is a `scripts/testing/` suite: a `scripts/testing/` `SKIP_LIST` entry is not a quarantine,
 it joins the set the ci-quick claude-startup group runs, and a new one with no recorder step there turns
 CI red. Quarantine a `scripts/testing/` suite with a `quarantine` row in `scripts/ci/suite-tiers.tsv` instead.
-The CI and merge flow, including when to quarantine and when main-red holds the fleet, is in [`ci-merge-flow.md`](ci-merge-flow.md).
+The CI and merge flow, including when to quarantine and what a red main means, is in [`ci-merge-flow.md`](ci-merge-flow.md).
 
 **A `SKIP_LIST` suite is "uncovered", never "CI verifies".** CI does
 not run it, so a PR or handover that cites CI as its evidence is citing nothing.

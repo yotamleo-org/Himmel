@@ -6,6 +6,7 @@ set -uo pipefail
 
 FEED_TASK="HIMMEL-StateFeed"
 CHORES_TASK="HIMMEL-StateChores"
+CHECKS_TASK="HIMMEL-StateChecks"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CRONTAB_BIN="${STATE_FEED_CRONTAB:-crontab}"
@@ -18,7 +19,10 @@ RESET_ALERT="${STATE_FEED_RESET_ALERT:-$ROOT/scripts/telegram/codex-reset-alert.
 GH_READ="${STATE_FEED_GH_READ:-$ROOT/scripts/lib/gh-read.sh}"
 WORKTREE="${STATE_FEED_WORKTREE:-$ROOT/scripts/worktree.sh}"
 PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
-PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, (([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length) + (if .mergeable == "CONFLICTING" then 1 else 0 end)), (.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(","))] | @tsv'
+CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
+IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
+LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
+PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
@@ -35,8 +39,55 @@ alert_fail() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "read the log, then run the cadence's $4 verb by hand"
 }
 
+read_prs() {
+    local repo="$1" errf="$2" try
+    PR_TIMEOUT="${STATE_FEED_READ_TIMEOUT:-30}"
+    case "$PR_TIMEOUT" in ''|*[!0-9]*|0) PR_TIMEOUT=30 ;; esac
+    for try in 1 2; do
+        PR_RC=0
+        PR_ROWS="$(cd "$repo" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$PR_TIMEOUT" "$GH_READ" pr list --limit 200 \
+            --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,headRefOid,createdAt \
+            --jq "$PR_JQ" 2>"$errf")" || PR_RC=$?
+        cat "$errf" >&2
+        [ "$PR_RC" -ne 0 ] || return 0
+        echo "WARN state-feed: PR list read $try of 2 failed (rc=$PR_RC)"
+    done
+    PR_ROWS=""
+    PR_CAUSE="$(tail -n 1 "$errf")"
+    case "$PR_RC" in 124|137) PR_CAUSE="no answer within ${PR_TIMEOUT}s" ;; esac
+}
+
+read_alarm() {
+    local after="${STATE_FEED_ALARM_AFTER:-3}" n now good age="no good answer yet"
+    case "$after" in ''|*[!0-9]*|0) after=3 ;; esac
+    now="$(date +%s)"
+    if [ "$PR_RC" -eq 0 ]; then
+        rm -f "$STATE_DIR/read-misses"
+        printf '%s\n' "$now" >"$STATE_DIR/read-good"
+        bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-feed-read
+        return 0
+    fi
+    n="$(cat "$STATE_DIR/read-misses" 2>/dev/null)"
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    n=$((n + 1))
+    printf '%s\n' "$n" >"$STATE_DIR/read-misses" || n="$after"
+    [ "$n" -ge "$after" ] || return 0
+    good="$(cat "$STATE_DIR/read-good" 2>/dev/null)"
+    case "$good" in ''|*[!0-9]*) ;; *) age="last good answer $(( (now - good) / 60 )) min ago" ;; esac
+    CADENCE_ALERT_KIND=cadence:state-feed alert_fail state-feed-read "GitHub gave no pull request list" "$n runs in a row without one, $age; last error: ${PR_CAUSE:-none printed}" run
+}
+
+work_dir() {
+    [ -z "${STATE_FEED_WORK_DIR:-}" ] || { printf '%s\n' "$STATE_FEED_WORK_DIR"; return 0; }
+    (
+        . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null && load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null
+        . "$ROOT/scripts/lib/handover-path.sh" 2>/dev/null
+        printf '%s\n' "$(handover_root 2>/dev/null)/${USER_SLUG:-}/$(basename "$1")/specs/status"
+    )
+}
+
 cmd_run() {
-    local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 prs prc=0 step
+    local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 errf step
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo|--doc) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }
@@ -48,16 +99,22 @@ cmd_run() {
     t0=$SECONDS
     { read -r mono0 _ </proc/uptime; } 2>/dev/null || mono0=""
 
-    prs="$(cd "$repo" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 60 "$GH_READ" pr list --limit 200 \
-        --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable \
-        --jq "$PR_JQ")" || prc=$?
-    [ "$prc" -eq 0 ] || { prs=""; rc=1; echo "ERR state-feed: the PR list read failed (rc=$prc); feeding read-ok=0"; }
-    step=(--repo-dir "$repo" --read-ok "$((prc == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
+    errf="$STATE_DIR/read.err"
+    mkdir -p "$STATE_DIR" && [ -w "$STATE_DIR" ] || errf=/dev/null
+    read_prs "$repo" "$errf"
+    [ "$PR_RC" -eq 0 ] || echo "ERR state-feed: the PR list read failed (rc=$PR_RC); feeding read-ok=0"
+    read_alarm
+    [ ! -e "${STATE_FEED_MIGRATE_SWITCH:-${HOME:-}/.himmel/state/cp/on.state-migrate}" ] \
+        || timeout -k 5 120 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" migrate pending || { echo "ERR state-feed: the schema migration failed"; rc=1; }
+    step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
-    printf '%s\n' "$prs" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
+    printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
+    timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
         return "$rc"
@@ -117,6 +174,15 @@ cmd_run_hourly() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores
 }
 
+cmd_run_checks() {
+    [ "${1:-}" = --repo ] && [ $# -eq 2 ] || { echo "ERR state-feed: run-checks needs --repo DIR" >&2; return 1; }
+    if ! bash "$CHECKS" run --repo "$2"; then
+        alert_fail state-checks "the station checks failed (see the log)" "red main, stuck pull requests and forgotten machines go unreported" run-checks
+        return 1
+    fi
+    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-checks
+}
+
 cron_read() {
     local err
     CRON_TAB=""
@@ -140,7 +206,7 @@ arm_edit() {
 disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $ARM_TASK" || true; }; }
 
 install_job() {
-    local task="$1" sched="$2" verb="$3" file="$4" root="$5" doc="$6" runner bash_bin rc
+    local task="$1" sched="$2" verb="$3" file="$4" root="$5" doc="$6" runner bash_bin rc v
     runner="$RUNNER_DIR/$file"
     bash_bin="$(command -v bash)"
     ARM_TASK="$task"
@@ -149,6 +215,9 @@ install_job() {
     {
         printf '#!/usr/bin/env bash\n# state-feed-cadence runner — generated by state-feed-cadence.sh arm\n'
         printf 'PATH=%q\nexport PATH\n' "$PATH"
+        for v in GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER; do
+            [ -z "${!v:-}" ] || printf '%s=%q\nexport %s\n' "$v" "${!v}" "$v"
+        done
         printf 'log=%q\n' "$LOG"
         printf '[ -n "$(find "$log" -size +1024k 2>/dev/null)" ] && mv -f "$log" "$log.prev"\n'
         printf 'echo "[fired $(date "+%%F %%T") %s]" >> "$log"\n' "$verb"
@@ -187,28 +256,30 @@ cmd_arm() {
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR state-feed: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR state-feed: cannot resolve the primary checkout" >&2; return 2; }
     cron_read || return 4
-    if [ "$force" -eq 0 ] && { [ -n "$(cron_entry "$FEED_TASK")" ] || [ -n "$(cron_entry "$CHORES_TASK")" ]; }; then
-        echo "ERR state-feed: already armed: $FEED_TASK or $CHORES_TASK (use --force to replace)" >&2
+    if [ "$force" -eq 0 ] && { [ -n "$(cron_entry "$FEED_TASK")" ] || [ -n "$(cron_entry "$CHORES_TASK")" ] || [ -n "$(cron_entry "$CHECKS_TASK")" ]; }; then
+        echo "ERR state-feed: already armed: $FEED_TASK, $CHORES_TASK or $CHECKS_TASK (use --force to replace)" >&2
         return 3
     fi
     if [ "$dry" -eq 1 ]; then
-        echo "DRY state-feed: would install $FEED_TASK (*/$every * * * *) and $CHORES_TASK (17 * * * *) under $RUNNER_DIR"
+        echo "DRY state-feed: would install $FEED_TASK (*/$every * * * *), $CHORES_TASK (17 * * * *) and $CHECKS_TASK (*/15 * * * *) under $RUNNER_DIR"
         return 0
     fi
     [ -f "$root/scripts/state/state-feed-cadence.sh" ] || { echo "ERR state-feed: $root has no scripts/state/state-feed-cadence.sh yet; arm from a checkout that has it" >&2; return 2; }
+    [ "$(timeout -k 5 30 bash "$root/scripts/state/state-feed-cadence.sh" knows run-checks 2>/dev/null </dev/null)" = yes ] || { echo "ERR state-feed: the script in $root does not know run-checks yet; update that checkout, then arm" >&2; return 2; }
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" state-feed-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
     mkdir -p "$RUNNER_DIR" || return 4
     ARM_FORCE="$force"
     install_job "$FEED_TASK" "*/$every * * * *" run state-feed-cadence.sh "$root" "$doc" || return $?
     install_job "$CHORES_TASK" "17 * * * *" run-hourly state-chores-cadence.sh "$root" "" || { rc=$?; echo "ERR state-feed: the feed is armed but the hourly chores are not" >&2; return "$rc"; }
-    echo "state-feed ARMED: feed every $every min, chores hourly at :17 — $RUNNER_DIR"
+    install_job "$CHECKS_TASK" "*/15 * * * *" run-checks state-checks-cadence.sh "$root" "" || { rc=$?; echo "ERR state-feed: the feed and chores are armed but the station checks are not" >&2; return "$rc"; }
+    echo "state-feed ARMED: feed every $every min, chores hourly at :17, station checks every 15 min — $RUNNER_DIR"
 }
 
 cmd_status() {
     local task
     cron_read || return 1
-    for task in "$FEED_TASK" "$CHORES_TASK"; do
+    for task in "$FEED_TASK" "$CHORES_TASK" "$CHECKS_TASK"; do
         if [ -n "$(cron_entry "$task")" ]; then echo "ARMED      $task ($(cron_entry "$task" | awk '{print $1, $2, $3, $4, $5}'))"
         else echo "not armed  $task"; fi
     done
@@ -227,17 +298,18 @@ cmd_disarm() {
         *) echo "ERR state-feed: unknown arg: $1" >&2; return 1 ;;
     esac
     cron_read || return 4
-    if [ -z "$(cron_entry "$FEED_TASK")" ] && [ -z "$(cron_entry "$CHORES_TASK")" ]; then echo "state-feed: nothing armed — disarm is a no-op"; return 0; fi
-    if [ "$dry" -eq 1 ]; then echo "DRY state-feed: would remove the $FEED_TASK and $CHORES_TASK crontab entries"; return 0; fi
+    if [ -z "$(cron_entry "$FEED_TASK")" ] && [ -z "$(cron_entry "$CHORES_TASK")" ] && [ -z "$(cron_entry "$CHECKS_TASK")" ]; then echo "state-feed: nothing armed — disarm is a no-op"; return 0; fi
+    if [ "$dry" -eq 1 ]; then echo "DRY state-feed: would remove the $FEED_TASK, $CHORES_TASK and $CHECKS_TASK crontab entries"; return 0; fi
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" state-feed-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    for task in "$FEED_TASK" "$CHORES_TASK"; do
+    for task in "$FEED_TASK" "$CHORES_TASK" "$CHECKS_TASK"; do
         ARM_TASK="$task"
         crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { echo "ERR state-feed: crontab write failed" >&2; return 4; }
     done
     cron_read || return 4
     [ -n "$(cron_entry "$FEED_TASK")" ] || rm -f "$RUNNER_DIR/state-feed-cadence.sh"
     [ -n "$(cron_entry "$CHORES_TASK")" ] || rm -f "$RUNNER_DIR/state-chores-cadence.sh"
+    [ -n "$(cron_entry "$CHECKS_TASK")" ] || rm -f "$RUNNER_DIR/state-checks-cadence.sh"
     echo "state-feed: disarmed"
 }
 
@@ -245,8 +317,10 @@ sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
     run) cmd_run "$@" ;;
     run-hourly) cmd_run_hourly "$@" ;;
+    run-checks) cmd_run_checks "$@" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
+    knows) [ "${1:-}" = run-checks ] && echo yes ;;
     disarm) cmd_disarm "$@" ;;
-    *) echo "Usage: state-feed-cadence.sh <run|run-hourly|arm|status|disarm>" >&2; exit 1 ;;
+    *) echo "Usage: state-feed-cadence.sh <run|run-hourly|run-checks|arm|status|disarm>" >&2; exit 1 ;;
 esac

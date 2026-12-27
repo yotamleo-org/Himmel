@@ -30,6 +30,10 @@ proposed title and body outside the worktree. Run the following from the reposit
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>
 ```
 
+For a stacked PR add `--base <branch>`, the branch it will merge into. A core change
+with no signed spec fails the `core` step before any suite runs, unless `release
+core-check` answers that the ticket carries a bypass.
+
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries
 `# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed
@@ -39,6 +43,12 @@ review is due, collect the findings on the local commit.
 ```bash
 bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish
 ```
+
+A change to the files `scripts/adopt.sh` installs with also gets a line
+`NOTE install-recipe: …`, which says whether a real install was tried with the
+install files of this head. It never blocks. Try one on
+a Boat sandbox with `bash scripts/vm/try-install.sh --billed`
+(`docs/setup/vms.md`). The updater, the uninstaller and the wizard are not covered.
 
 Adjudicate the findings, write the verdict and suite files, and finish the review.
 

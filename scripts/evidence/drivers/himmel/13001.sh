@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the doctor no longer knows the seven retired checks (C2, C21, C22, C31, C60, C66, C67 are each refused as unknown ids), and with jq off PATH the codex quota cache check says so as INFO instead of warning about the cache data.
 # not-shown: the other four fixes (C29 environment filter, C6 spaced path, C50 without qmd, the jq guards of C118 and C125)
-# mutate: scripts/himmel-doctor.sh:4112
+# mutate: scripts/himmel-doctor.sh::emit INFO C59-codex-quota-cache "jq not on PATH
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

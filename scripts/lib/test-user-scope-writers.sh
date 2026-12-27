@@ -23,7 +23,7 @@ classes_of() {
     scripts/lib/user-claude-md.sh|scripts/machine-setup/ubuntu.sh|scripts/lib/reconcile-rtk-hook.sh) echo user-kept ;;
   esac
   case "$f" in
-    scripts/lib/self-heartbeat-settings.mjs|scripts/lib/launch-guard-p.mjs|scripts/lib/launch-guard-check.sh|scripts/config-ui/tool-inventory.ts|scripts/statusline/bin/statusline.sh|scripts/install/scan-duplicates.sh|scripts/claude-codex) echo read-only ;;
+    scripts/lib/self-heartbeat-settings.mjs|scripts/lib/launch-guard-p.mjs|scripts/lib/launch-guard-check.sh|scripts/config-ui/tool-inventory.ts|scripts/statusline/bin/statusline.sh|scripts/install/scan-duplicates.sh|scripts/claude-codex|scripts/t3/provider-instances.sh) echo read-only ;;
   esac
   case "$f" in
     scripts/vm/*|scripts/lib/vmsdk.py|scripts/eval/lane-quality/pilot-4869/sandbox.sh|scripts/hermes/parity-measure.py|scripts/release/tarball-vs-clone.sh|scripts/eval/mcp-tasks-probe/probe.sh|scripts/verify/t3-lifecycle-vm.sh|scripts/evidence/drivers/*) echo harness ;;

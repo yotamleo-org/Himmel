@@ -157,8 +157,10 @@ stopped() {
     kill -KILL "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1
   done < "$BUN_HANG_PID"
 }
-BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
+BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=6 BUN_TEST_TOTAL_S=10 hang hang
 stopped 'several processes at the limit'
+grep -q 'attempt 2: a bun process reached the [1-4] s limit' "$tmp/output" ||
+  { printf 'FAIL: with several processes the rerun must end at the total\n'; cat "$tmp/output"; exit 1; }
 printf 'PASS: with several processes a blocked one that ignores SIGTERM is stopped at the limit, named, printed and failed\n'
 
 BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=8 BUN_TEST_TOTAL_S=14 hang hang
@@ -175,13 +177,18 @@ printf 'PASS: a process that ends just inside the limit is not stopped\n'
 
 limits_of() {
   rc=0
-  (cd "$tmp" && bash -x "$RUNNER" scripts/telegram fx/f1.test.ts > "$tmp/output" 2>&1) || rc=$?
-  [ "$rc" -eq 0 ] && [ "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" = "$1" ] && [ "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)" = "$2" ] ||
-    { printf 'FAIL: %s (rc=%s limit=%s total=%s)\n' "$3" "$rc" "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)"; exit 1; }
+  (cd "$tmp" && bash -x "$RUNNER" "$1" fx/f1.test.ts > "$tmp/output" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] && [ "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" = "$2" ] && [ "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)" = "$3" ] ||
+    { printf 'FAIL: %s (rc=%s limit=%s total=%s)\n' "$4" "$rc" "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)"; exit 1; }
 }
-limits_of 600 840 'the longer telegram limit must not raise the total of both rounds'
-BUN_TEST_LIMIT_S=500 limits_of 500 1000 'a limit set by hand raises the total to two rounds of it'
-printf 'PASS: the total stays 840 s for every suite unless BUN_TEST_LIMIT_S raises it\n'
+limits_of scripts/telegram 600 840 'telegram keeps the longer limit and total'
+BUN_TEST_LIMIT_S=500 limits_of scripts/telegram 500 1000 'a limit set by hand raises the total to two rounds of it'
+limits_of scripts/config-ui 360 650 'config-ui must have the shorter total'
+total=$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)
+printf 'PASS: the total is 840 s for telegram and 650 s for config-ui unless BUN_TEST_LIMIT_S raises it\n'
+job=$(awk '/^  bun-suites:$/ { on = 1; next } on && /^  [a-z]/ { exit } on && $1 == "timeout-minutes:" { print $2 * 60; exit }' "$ROOT/.github/workflows/ci.yml")
+[ $((total + 187 + 60)) -le "${job:-0}" ] || { printf 'FAIL: a hanging config-ui test must leave 60 s of the job (total=%s rest=187 job=%s)\n' "$total" "$job"; exit 1; }
+printf 'PASS: a hanging config-ui test ends with at least 60 s of the job left\n'
 
 mkdir -p "$tmp/pre/fx" || exit 1
 printf '[test]\npreload = ["./own.ts"]\n' > "$tmp/pre/bunfig.toml"

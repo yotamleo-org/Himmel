@@ -11,7 +11,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
+sa_opus_doc="$tmp/sa-opus-doc.md"
+fx_brief '# fixture brief' '> **Tier:** opus — design: multi-step design' > "$sa_opus_doc"
 
+if [ "${1:-}" != --part-f ]; then
 mkdir -p "$tmp/fleet-fixture"
 fleet_doc="$tmp/fleet-fixture/PROJ-3748-N7-fleet.md"
 fleet_manifest="$tmp/fleet-fixture/fleet.json"
@@ -101,6 +104,30 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
+if command -v flock >/dev/null 2>&1; then
+  rm -rf "${tmp:?}/pinned-fleet-slots"
+  fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
+  for i in $(seq 1 40); do
+    mkdir -p "$fleet_live_slots/live-$i"
+    printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
+    printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
+  done
+  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+  check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
+  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
+else
+  echo "SKIP - fleet isolation: fake live fleet row (fleet-manifest.sh needs util-linux flock, absent here)"
+fi
+s23_before="$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
+s23_log="$tmp/s23-work/log"; mkdir -p "$tmp/s23-work"
+rc=0; out="$(FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
+  HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" bash "$SCRIPT" --no-profile \
+  PROJ-3748-N7-fleet "$fleet_doc" "$tmp/s23-work/signal" "$PAST" "$s23_log" claude-sonnet-5-5 2>&1)" || rc=$?
+check 'S2.3: the launch with LOG under a work dir succeeds' 0 "$rc"
+check 'S2.3: a launch with LOG under a work dir leaves the bucket top level unchanged' "$s23_before" "$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 if [ "${1:-}" = --fleet-rows-only ]; then
   [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
   echo "FAIL - fleet rows ($fails failure(s))"; exit 1
@@ -562,8 +589,6 @@ cat > "$sonnet_reg" <<'SONNET_EOF'
 "worker-eval":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000,"sonnetAutocompact":850000,"sonnetContextGuard":"compact"},
 "worker-docs":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000}}}
 SONNET_EOF
-sa_opus_doc="$tmp/sa-opus-doc.md"
-fx_brief '# fixture brief' '> **Tier:** opus — design: multi-step design' > "$sa_opus_doc"
 sa_fable_doc="$tmp/sa-fable-doc.md"
 fx_brief '# fixture brief' '> **Tier:** fable — design: multi-step design' > "$sa_fable_doc"
 sonnet_launch() {
@@ -902,6 +927,11 @@ fi
 contains "SKIPPED-BANK: log names the bank exhaustion" \
   "$(cat "$d13b/log" 2>/dev/null || true)" "bank exhausted"
 
+env8b="$(cat "$d8/env-record" 2>/dev/null || true)"
+not_contains "no --profile: launcher is unchanged (no shim)" "$rec8" "worker-claude-launcher.sh"
+not_contains "no --profile: no HIMMEL_LEAN_WORKER_SESSION in the launched environment" "$env8b" "HIMMEL_LEAN_WORKER_SESSION=1"
+else
+unset OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
 BO_NAMES="HOME PATH TMPDIR HANDOVER_DIR HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR HIMMELCTL_CACHE_DIR HIMMEL_CONFIG_DIR JIRA_PROJECTS HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_DENIAL_ACK_DIR WORKER_SESSION_PRETRUST_HOME BRIEF_LINT_JIRA_CLI HEADED_ARM_UNAME UNGUARDED_LAUNCH_OK HEADED_ARM_WORKER_WAKER HEADED_ARM_WORKER_PROFILES PLUGIN_PROFILES_ADAPTERS"
 bo_env() {
   local -a kv=()
@@ -913,7 +943,7 @@ bo_env() {
 }
 BO_LIB="$(cd "$HERE/../../lib" && pwd)"
 bo="$tmp/bo"; mkdir -p "$bo"
-BO_BANK="$bo/bank-preflight.sh"
+BO_BANK="$bo/usage-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
 printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
   'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"
@@ -1638,10 +1668,6 @@ else
   echo "ok - repo-map off by default: the generator never runs with WORKER_SESSION_REPO_MAP unset"
 fi
 
-env8b="$(cat "$d8/env-record" 2>/dev/null || true)"
-not_contains "no --profile: launcher is unchanged (no shim)" "$rec8" "worker-claude-launcher.sh"
-not_contains "no --profile: no HIMMEL_LEAN_WORKER_SESSION in the launched environment" "$env8b" "HIMMEL_LEAN_WORKER_SESSION=1"
-
 noprof="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
 noprof_lines="$(printf '%s\n' "$noprof" | wc -l | tr -d '[:space:]')"
 check "no --profile: dry-run report is still exactly four lines (effort line + three)" "$noprof_lines" "4"
@@ -1896,6 +1922,8 @@ HOME='' HIMMELCTL_CACHE_DIR='' run_worker "$d28g" "$tmp/repo28g" "PROJ-3270-N7-n
 wait_record "$d28g" || true
 check "28i no resolvable cache dir: launch still exits 0" "$rc" "0"
 check "28i no resolvable cache dir: nothing written under /tmp/.claude" "$([ -e /tmp/.claude/himmel/launch-logs/PROJ-3270-N7-nohome.log ] && echo wrote || echo none)" "none"
+
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
