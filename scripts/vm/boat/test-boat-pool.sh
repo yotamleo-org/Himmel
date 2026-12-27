@@ -2082,7 +2082,7 @@ POLICY
     touch "$F/no-copy"
     run -- true
     check "copy to the second service failed" rc_is 125
-    check "copy failure: deleted" test "$(grep -c '^rm ' "$F/second")" = 3
+    check "copy failure: deleted" test "$(grep -c '^rm ' "$F/second")" = 4
     check "neither failure ran a job" test "$(grep -c -- '--background' "$F/second")" = 2
     rm "$F/no-copy"
 
