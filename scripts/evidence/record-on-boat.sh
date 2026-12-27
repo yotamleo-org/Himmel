@@ -108,8 +108,50 @@ if [ -f ../in/pin.bundle ]; then git fetch -q ../in/pin.bundle refs/himmel-recor
 git checkout -q --detach $main
 git update-ref refs/remotes/origin/main $main
 mkdir -p ../out"
+IFS= read -r -d '' go_setup <<'SH' || true
+use='(^|[^A-Za-z0-9_./-])go (-C |build|env|fmt|list|mod|run|test|tool|version|vet)|(command -v|type -P|which) go($|[^A-Za-z0-9_-])|check-go-'
+names="$(git diff --name-only $base...$head)"
+code="$(git show $head:$driver 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
+if grep -qE '(\.go|(^|/)go\.(mod|sum))$' <<<"$names" || grep -qE "$use" <<<"$code"; then
+    v="$(git ls-tree -r --name-only $head | { grep -E '(^|/)go\.mod$' | grep -vE 'testdata|fixtures' || true; } | while read -r f; do git show "$head:$f"; done | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p' | sort -V | tail -n 1)"
+    if [ -n "$v" ]; then
+        [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v="$v.0"
+        name="go$v.linux-amd64.tar.gz"
+        curl -fsSL --retry 3 -o ../tool/go.json 'https://go.dev/dl/?mode=json&include=all'
+        sum="$(jq -r --arg n "$name" '[.[].files[] | select(.filename == $n) | .sha256][0] // ""' ../tool/go.json)"
+        [[ $sum =~ ^[0-9a-f]{64}$ ]]
+        curl -fsSL --retry 3 -o "../tool/$name" "https://go.dev/dl/$name"
+        echo "$sum  ../tool/$name" | sha256sum -c --quiet
+        sudo rm -rf /opt/offbox-go
+        sudo mkdir -p /opt/offbox-go/mod
+        sudo tar -xzf "../tool/$name" --no-same-owner -C /opt/offbox-go
+        printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n' | sudo tee -a /opt/offbox-go/go/go.env >/dev/null
+        sudo ln -sfn /opt/offbox-go/go/bin/go /usr/local/bin/go
+        sudo ln -sfn /opt/offbox-go/go/bin/gofmt /usr/local/bin/gofmt
+        [ "$(cd / && go env GOVERSION)" = "go$v" ]
+        for ref in $base $head; do
+            for f in $(git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.sum$' | grep -vE 'testdata|fixtures' || true; }); do
+                d="$PWD/../tool/gomod"
+                sudo rm -rf "$d"
+                mkdir "$d"
+                git show "$ref:$f" >"$d/go.sum"
+                git show "$ref:${f%.sum}.mod" >"$d/go.mod"
+                cp "$d/go.sum" "$d/go.sum.before"
+                (cd "$d" && sudo env HOME="$d" GOFLAGS=-mod=mod /usr/local/bin/go mod download && cmp go.sum go.sum.before)
+                sudo rm -rf "$d"
+            done
+        done
+        go version
+    fi
+fi
+SH
+driver="$(printf '%s' "$ticket" | tr '[:upper:]' '[:lower:]')"
+setup="$setup
+base=$base head=$head driver=scripts/evidence/drivers/${driver%-*}/${driver##*-}.sh
+$go_setup"
 boat push "$id" "$out/stage" --to "$BOX/in" </dev/null >"$out/push.log" 2>&1 || refuse "sandbox-failed push"
 boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup.json" 2>&1 && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
+jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
 boat exec "$id" --json --timeout 600 -- bash -c "$script" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
 reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
