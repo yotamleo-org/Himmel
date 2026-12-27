@@ -455,7 +455,7 @@ function stageHead(model, ui, go, s, c, unread) {
   return h;
 }
 
-const DROPPED_TIP = "Closed as won’t do, a duplicate, delivered elsewhere or let go. Left out of the totals.";
+const DROPPED_TIP = "Closed as won’t do, a duplicate or delivered elsewhere. Left out of the totals.";
 function stepCells(model, ui, go, s, c, unread) {
   const col = make("div", "w21-fs"), picked = new Set(list(ui.step));
   const cell = (id, n, label, on, fn, why, cls = "") => {
