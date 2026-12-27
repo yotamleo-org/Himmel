@@ -106,6 +106,7 @@ case "$* " in
         # the seam's own CR-trigger confirmation line on stdout
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
+        [ -z "${STUB_CREATE_LONG:-}" ] || awk 'BEGIN { for (i = 0; i < 4000; i++) print "more output after the URL, longer in all than a pipe holds" }'
         ;;
     *"api --hostname github.com repos/owner/repo/pulls/"*)
         [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
@@ -296,6 +297,13 @@ contains "argv contains pr edit 42" "$argv_b" "pr edit 42"
 contains "the body text reaches gh as the --body value on update too" "$argv_b" "$BODY_MARKER"
 not_contains "no pr create is called on the update path" "$argv_b" "pr create"
 
+echo "TEST: update path takes the first of a long list of open PRs"
+: > "$ARGV_LOG"
+out_many=$(STUB_OPEN_PR=$(awk 'BEGIN { print 42; for (i = 0; i < 12500; i++) print 1000000 + i }') run_sut "$TITLE_FILE" "$BODY_FILE"); rc_many=$?
+assert_eq "long list of open PRs exits 0" "0" "$rc_many"
+assert_eq "long list of open PRs prints exactly the success line of the first" \
+    "PR 42 https://github.com/owner/repo/pull/42 $HEAD_SHA" "$out_many"
+
 echo "TEST: refuses on main"
 git -C "$REPO" checkout -q main
 err_c=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_c=$?
@@ -418,6 +426,13 @@ unset STUB_CREATE_STDERR
 assert_eq "stderr-warning create path exits 0" "0" "$rc_f"
 assert_eq "stderr-warning create path prints exactly the success line" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_f"
+
+echo "TEST: create path survives long output after the URL"
+: > "$ARGV_LOG"
+out_long=$(STUB_CREATE_LONG=1 run_sut "$TITLE_FILE" "$BODY_FILE"); rc_long=$?
+assert_eq "long create output exits 0" "0" "$rc_long"
+assert_eq "long create output prints exactly the success line" \
+    "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_long"
 
 echo "TEST: refuses when local HEAD is unpushed relative to upstream"
 echo change2 > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change2

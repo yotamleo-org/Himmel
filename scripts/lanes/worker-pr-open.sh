@@ -503,7 +503,7 @@ if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
     exit 1
 fi
 rm -f "$find_open_err"
-existing_pr=$(printf '%s\n' "$existing_pr" | head -n 1)
+existing_pr=${existing_pr%%$'\n'*}
 
 if [ -z "$existing_pr" ]; then
     core_spec_fresh || exit 1
@@ -574,7 +574,7 @@ if [ -z "$existing_pr" ]; then
         exit 1
     fi
     rm -f "$create_err"
-    url=$(printf '%s\n' "$out" | head -n 1)
+    url=${out%%$'\n'*}
     number=${url##*/}
     size_note_real
 else
