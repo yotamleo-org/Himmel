@@ -127,9 +127,8 @@ that exits with anything but 0 or 1 warns once, and the run goes on without one.
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
 
-Note: this command never uses `git worktree remove --force`. For force
-removal (e.g., orphaned admin record, stuck lock), run
-`git worktree remove --force <path>` manually.'
+This command never forces removal. If it refuses, leave the worktree in place
+and check the reason with its owner.'
 
 usage_err() {
     printf '%s\n' "$USAGE_TEXT" >&2
@@ -2575,15 +2574,20 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             local drop_cmds drop_log=""
             drop_cmds="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
                 [ -n "$branch" ] || continue
-                [ -n "$wt" ] && printf 'git worktree remove %q\n' "$wt"
-                printf 'git branch -D %q\n' "$branch"
+                if [ -n "$wt" ]; then
+                    printf 'git -C %q status --short --ignored --untracked-files=all\n' "$wt"
+                    printf '# Save any files you need first. Stop if either command fails.\n'
+                    printf '# bash scripts/clean.sh --only %q --only-allow-unmerged\n' "$wt"
+                else
+                    printf 'git branch -D %q\n' "$branch"
+                fi
             done)"
             if [ "$(wt_detail_sink)" != /dev/null ]; then
                 drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
                 printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
             fi
-            echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
-            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^git branch/ { if (++c >= n) done = 1 }'
+            echo "  LANDED-ELSEWHERE drop commands ($n_landed branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^(git branch|# bash scripts\/clean\.sh )/ { if (++c >= n) done = 1 }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."
