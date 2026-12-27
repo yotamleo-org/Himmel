@@ -53,6 +53,7 @@ check_lock() {
     [ "$rc" != 0 ] && [[ "$failed" == *"lock call exit 65"* ]] || fail "$label discarded the failure"
     echo "$label skipped a held lock and reported exit 65"
 }
+export HIMMEL_TEST_FIXTURE=1
 export HIMMEL_RECOVER_ROOT="$w" HIMMEL_RECOVER_STATE="$w" PS_PRIMARY="$w" PS_STATE_DIR="$w"
 export SS_PRIMARY="$w" SS_STATE="$w/sync" CLOSE_SWEEP_STATE_DIR="$w"
 mkdir -p "$w/var/lib/himmel"
