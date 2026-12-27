@@ -6,6 +6,8 @@ Runs on macOS (Bash 3.2) and Linux. For native hooks, `adopt.sh` installs the pa
 in `<hooks dir>/himmel-payload/packs/` (under the Git common directory when
 `core.hooksPath` is set) and stamps `himmel-payload/VERSION`
 (`packs=<VERSION>`, `source=<commit>`); `himmel-doctor` warns when an adopted repo trails.
+With `core.hooksPath` set, it also copies the pack to `scripts/precommit-packs/`: commit
+it with your hooks, so that other clones can run them.
 
 ## Packs
 
@@ -13,7 +15,7 @@ in `<hooks dir>/himmel-payload/packs/` (under the Git common directory when
 |---|---|---|---|
 | `core` (default) | pre-commit | bash, git, gitleaks | `gitleaks git --pre-commit --staged --redact`, conflict markers (Markdown-safe), `core.hooksPath` sanity |
 | `core` | commit-msg | bash | conventional commit; ticket id only when `ticketRequired` |
-| `core` | pre-push | bash, git | refuse direct push, force-push and deletion on protected branches |
+| `core` | pre-push | bash, git | refuse direct push, force-push and deletion on protected branches (less under pre-commit, see Git plumbing) |
 | `hygiene` | pre-commit | git | staged blobs over the size limit (object database sizes, no `stat`), whitespace |
 | `shell` | pre-commit | shellcheck | staged `.sh`/`.bash`; `--extended-analysis=false` only above 32 KiB or when configured |
 | `privacy` | pre-commit | python3 | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
@@ -48,6 +50,8 @@ Known limit: a Markdown setext underline of exactly seven `=` reads as a conflic
 `git commit <file>` and `git commit -a` scan the right index. `commit-msg` takes the message
 file as its first argument. `pre-push` checks each ref from standard input. Under the
 pre-commit framework (`PRE_COMMIT=1`) it also builds a ref line from `PRE_COMMIT_REMOTE_BRANCH`,
-`PRE_COMMIT_FROM_REF` and `PRE_COMMIT_TO_REF`.
+`PRE_COMMIT_FROM_REF` and `PRE_COMMIT_TO_REF`. pre-commit names only the first ref of a push
+that brings commits, and skips deletions. So under pre-commit a branch deletion, or a second ref
+in the same push, is not checked: use the native hooks or branch protection on the server.
 
 `HIMMEL_PACK_PATH_EXTRA` replaces the default PATH augmentation list (colon-separated; empty disables it). The suite uses it to hide gitleaks.

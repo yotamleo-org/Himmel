@@ -68,7 +68,7 @@ if [ "$have_gitleaks" -eq 1 ]; then
   [ "$rc" -eq 0 ] || fail "core: a bare 40/64-hex git SHA was refused ($out)"
   ok "core passes 40/64-hex SHAs through the anchored allowlist"
 else
-  echo "skip: gitleaks not installed — secret and SHA scenarios not run"
+  echo "skip: gitleaks not installed — secret, SHA, conflict-marker, Markdown and clone scenarios not run"
 fi
 
 r="$(mkrepo conflict)"

@@ -59,7 +59,7 @@
 
 - id: himmel-core-pre-push
   name: himmel core (protected-branch push refusal)
-  description: Refuse direct push, force-push and deletion on main, master or the configured protectedBranches.
+  description: Refuse a direct push or force-push to main, master or the configured protectedBranches. pre-commit passes a hook only one pushed ref and no deletions, so those need branch protection on the server.
   entry: scripts/precommit-packs/run.sh --stage pre-push --pack core
   language: script
   pass_filenames: false

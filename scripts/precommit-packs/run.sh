@@ -74,6 +74,14 @@ EXTENDED="$(cfg HIMMEL_SHELL_EXTENDED_ANALYSIS extendedAnalysis shell.extendedAn
 
 has_pack() { case ",$(printf '%s' "$PACKS" | tr -d ' ')," in *",$1,"*) return 0 ;; esac; return 1; }
 
+IFS=', ' read -r -a pack_names <<< "$PACKS"
+for name in ${pack_names[@]+"${pack_names[@]}"}; do
+  case "$name" in
+    core|hygiene|shell|privacy) ;;
+    *) say "unknown pack '$name' (known: core, hygiene, shell, privacy)"; exit 1 ;;
+  esac
+done
+
 core_install_hint() {
   case "$(uname -s 2>/dev/null)" in
     Darwin) echo "brew install gitleaks" ;;
@@ -110,7 +118,7 @@ core_conflict_markers() {
 
 core_hookspath() {
   local hp dir top_c common common_c
-  hp="$(git config --get core.hooksPath 2>/dev/null)" || return 0
+  hp="$(git config --type=path --get core.hooksPath 2>/dev/null)" || return 0
   [ -n "$hp" ] || return 0
   # shellcheck source=scripts/precommit-packs/canon.sh
   . "$PACK_DIR/canon.sh" 2>/dev/null || { [ "${HIMMEL_HOOKSPATH_STRICT:-0}" != 1 ] || fail "core.hooksPath is set but $PACK_DIR/canon.sh cannot be sourced"; return 0; }
@@ -200,13 +208,20 @@ hygiene_pre_commit() {
   case "$HYGIENE_MAX_KIB" in ''|*[!0-9]*) fail "hygiene.maxKiB must be a positive integer (got '$HYGIENE_MAX_KIB')"; return ;; esac
   limit=$((10#$HYGIENE_MAX_KIB * 1024))
   tmp="$(mktemp -t "himmel-hyg.XXXXXX")" || { fail "cannot create a scratch file (mktemp failed)"; return; }
-  git diff --cached --raw -z --diff-filter=ACMR --no-renames 2>/dev/null \
-    | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-        # shellcheck disable=SC2086 # git raw output is space-separated fields
-        set -- $meta
-        oid="$4"
-        printf '%s %s\n' "$oid" "$(printf '%s' "$path" | tr '\n' '?')"
-      done > "$tmp"
+  if ! (
+    set -o pipefail
+    git diff --cached --raw -z --diff-filter=ACMR --no-renames \
+      | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+          # shellcheck disable=SC2086 # git raw output is space-separated fields
+          set -- $meta
+          oid="$4"
+          printf '%s %s\n' "$oid" "$(printf '%s' "$path" | tr '\n' '?')"
+        done > "$tmp"
+  ); then
+    rm -f "$tmp"
+    fail "hygiene: git could not list the staged files"
+    return
+  fi
   while read -r sz path; do
     [ -n "$sz" ] || continue
     if [ "$sz" -gt "$limit" ] 2>/dev/null; then
@@ -221,7 +236,7 @@ hygiene_pre_commit() {
 }
 
 shell_pre_commit() {
-  local blob out path size bad=0 first
+  local blob out path size bad=0 first dir
   local ext_flag=() shell_flag=()
   if ! command -v shellcheck >/dev/null 2>&1; then
     fail "shell pack: shellcheck not found on PATH — install it (brew install shellcheck / apt install shellcheck)"
@@ -238,8 +253,10 @@ shell_pre_commit() {
     fi
     first="$(head -n 1 "$blob")"
     case "$first" in "#!"*) shell_flag=() ;; *) shell_flag=(--shell=bash) ;; esac
-    if ! shellcheck ${ext_flag[@]+"${ext_flag[@]}"} ${shell_flag[@]+"${shell_flag[@]}"} --format=gcc "$blob" > "$out" 2>&1; then
-      sed "s#$blob#$path#" "$out" | head -n 20 >&2
+    dir="$TOP/$(dirname "$path")"
+    [ -d "$dir" ] || dir="$TOP"
+    if ! (cd "$dir" && shellcheck ${ext_flag[@]+"${ext_flag[@]}"} ${shell_flag[@]+"${shell_flag[@]}"} --format=gcc - < "$blob") > "$out" 2>&1; then
+      awk -v p="$path" 'index($0, "-:") == 1 { $0 = p substr($0, 2) } { print }' "$out" | head -n 20 >&2
       bad=1
     fi
   done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh' '*.bash')

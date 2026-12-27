@@ -1134,8 +1134,17 @@ install_native_hooks() {
       --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
     echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
+  if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
+    for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
+      if ! copy_recorded "$script"; then
+        echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
+        return 1
+      fi
+    done
+    echo "  git gate hooks — core pack copied to $TARGET/scripts too; commit it with your hooks so other clones can run them"
+  fi
   if [[ "$SCOPE" == "user" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
-    for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
+    for script in scripts/hooks/check-commit-msg.shscripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
       if ! copy_recorded "$script"; then
         echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
         return 1
@@ -1213,8 +1222,9 @@ else
 fi
 pack="\$hook_dir/himmel-payload/packs/run.sh"
 [ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
 if [ ! -f "\$pack" ]; then
-  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload or the git directory — re-run adopt.sh against this repository" >&2
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2
   gate_rc=1
 else
   bash "\$pack" --stage $hook -- "\$@" < "\$reffile" || gate_rc=1
@@ -1248,8 +1258,9 @@ bash "\$gate" "\$@"
 gate_rc=\$?
 pack="\$hook_dir/himmel-payload/packs/run.sh"
 [ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
 if [ ! -f "\$pack" ]; then
-  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload or the git directory — re-run adopt.sh against this repository" >&2
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2
   gate_rc=1
 else
   bash "\$pack" --stage $hook -- "\$@" || gate_rc=1
