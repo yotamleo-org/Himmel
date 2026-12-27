@@ -18,6 +18,7 @@ for file in .claude/settings.json .codex/hooks.json; do
   cp "$work/original" "$work/$file" || exit 2
 done
 
+PATH="$work/bin" python3 --version || exit 2
 echo "Running price-hooks with python3 available and no Node"
 out=$(PATH="$work/bin" HOME="$work" FNM_DIR="$work/fnm" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$work/nvm" \
   bash scripts/lib/graphify-bin.sh price-hooks "$work" 2>&1) || fail "price-hooks returned an error"
@@ -27,6 +28,7 @@ for file in .claude/settings.json .codex/hooks.json; do
   echo "$file unchanged"
 done
 [[ "$out" == *WARNING*'node not found'* ]] || fail "missing Node warning"
-[[ "$out" == *'bash scripts/lib/graphify-bin.sh price-hooks'* ]] || fail "missing retry command"
+printf -v retry 'bash scripts/lib/graphify-bin.sh price-hooks %q' "$work"
+[[ "$out" == *"$retry"* ]] || fail "missing retry command for the original project"
 echo "The warning names missing Node and gives the price-hooks retry command"
 echo "EVIDENCE-CLAIM holds"

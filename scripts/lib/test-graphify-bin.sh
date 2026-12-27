@@ -1910,7 +1910,7 @@ assert "identity: node engine reported repriced (codex)" price_verdict "$id_node
 assert "identity: node engine kept the em-dash raw (unescaped)" grep -qF "—" "$id_node_fixture/.claude/settings.json"
 
 echo "[test-graphify-bin] graphify_price_hooks: missing Node warns and leaves both files untouched"
-no_node_fixture="$tmpdir/price-no-node"
+no_node_fixture="$tmpdir/project without node"
 write_price_identity_fixture "$no_node_fixture"
 cp "$no_node_fixture/.claude/settings.json" "$tmpdir/no-node-settings-before.json"
 cp "$no_node_fixture/.codex/hooks.json" "$tmpdir/no-node-codex-before.json"
@@ -1920,7 +1920,8 @@ assert "no node: rc 0" test "$no_node_rc" -eq 0
 assert "no node: warning explains why pricing was skipped" grep -q "WARNING: graphify hook pricing SKIPPED -- node not found" <<<"$no_node_out"
 # shellcheck disable=SC2016
 assert "no node: does NOT downgrade to the old soft NOTE" bash -c '! grep -q "NOTE:" <<<"$1"' _ "$no_node_out"
-assert "no node: message names price-hooks" grep -q 'price-hooks' <<<"$no_node_out"
+printf -v retry_cmd 'bash %q price-hooks %q' "$SCRIPT_DIR/graphify-bin.sh" "$no_node_fixture"
+assert "no node: retry command quotes the script and original target" grep -Fq "$retry_cmd" <<<"$no_node_out"
 assert "no node: settings.json left byte-identical" cmp -s "$tmpdir/no-node-settings-before.json" "$no_node_fixture/.claude/settings.json"
 assert "no node: hooks.json left byte-identical" cmp -s "$tmpdir/no-node-codex-before.json" "$no_node_fixture/.codex/hooks.json"
 

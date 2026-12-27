@@ -1076,7 +1076,7 @@ PRICE_JS
   fi
 
   echo "  WARNING: graphify hook pricing SKIPPED -- node not found." >&2
-  echo "  Install Node.js, then re-apply: bash scripts/lib/graphify-bin.sh price-hooks" >&2
+  printf '  Install Node.js, then re-apply: bash %q price-hooks %q\n' "${BASH_SOURCE[0]}" "$root" >&2
   return 0
 }
 
