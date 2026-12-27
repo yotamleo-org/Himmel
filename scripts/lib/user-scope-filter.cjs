@@ -70,9 +70,16 @@ function invokesApproved(command, repoRoot) {
 
 const MORE = "\uFDD0";
 const PART = "[^\\s\"')\uFDD0]";
-const SETTING = "(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w*$/]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])";
-const REST = new RegExp(`${MORE}(?:(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~*]|[a-z][A-Z]))${PART}+)?`, "g");
+const SETTING = "(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w*$/.]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])";
+const REST = new RegExp(`${MORE}(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~*]|[a-z][A-Z]))${PART}+`, "g");
 const REST_LATE = new RegExp(`(?<![A-Za-z])((?:[Bb]earer|BEARER|[Bb]asic|BASIC)\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16})${PART}+`, "g");
+const NAME = `${SETTING}|[A-Za-z][\\w.-]*(?:\\s*:\\s|\\s+=\\s|=[\\w*$/])`;
+const PROSE = `(?:(?:tokens?|auth|header|scheme|${[...INTERPRETERS].join("|")})|(?<=[\\r\\n]\\s*)[A-Za-z][a-z]+|[A-Za-z][a-z]+(?=[.,:!?]?[^\\S\\r\\n]+[a-z]+(?:[\\s.,:;!?]|$)))[.,:;!?]?(?!${PART})`;
+const KEPT = new RegExp(`${MORE}([^\\S\\r\\n]+(?![A-Z][A-Z0-9_]*=)[A-Za-z][\\w.-]*=)(?=\\w)${PART}{4,}`, "g");
+const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+)?`, "g");
+const WORDY = "[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])";
+const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, "g");
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*["'])(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*["'])`, "g");
 const mask = (_m, name, value) => name + "***" + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
 
 function redact(text) {
@@ -83,8 +90,13 @@ function redact(text) {
     .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, mask)
     .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, mask)
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|gh[pos]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|github_pat_(?=[A-Za-z0-9]{20})|xox[abp]-|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]))[-_A-Za-z0-9]{12,}/g, "***")
-    .replace(REST, (_m, gap) => (gap ? gap + "***" : ""))
-    .replace(REST_LATE, "$1***");
+    .replace(REST, "$1***")
+    .replace(REST_LATE, "$1***")
+    .replace(QUOTED_NEXT, "$1***")
+    .replace(REST_SHORT, (m, gap) => (gap ? gap + "***" : m))
+    .replace(REST_WIDE, "$1***")
+    .replace(KEPT, "$1***")
+    .split(MORE).join("");
 }
 
 function scan(settings, repoRoot, opts) {
