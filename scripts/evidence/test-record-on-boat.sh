@@ -165,6 +165,27 @@ grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setu
 [ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
 [ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,title,url ] \
     && pass "14032 S1 the data file holds the eight fields" || bad "14032 S1 data file"
+sed -n '/^base=/,$p' "$SUITE/setup" > "$SUITE/go.sh"
+mkdir -p "$SUITE/gobin" "$SUITE/tool" "$FIX/core"
+fg checkout -q -b feat/go
+printf '#!/usr/bin/env bash\ngo test ./...\n' > "$FIX/scripts/evidence/drivers/test/1.sh"
+printf 'module fixture\n\ngo 1.99.0\n' > "$FIX/core/go.mod"
+fg add -A scripts/evidence/drivers core && fg commit -q -m go
+GOHEAD="$(fg rev-parse HEAD)"
+fg checkout -q feat/fixture
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$SUITE/curls"\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || printf %%s "{\\"files\\":0}" > "$2"; shift; done\ncase "$1" in *mode=json*) printf %%s "[{\\"files\\":[{\\"filename\\":\\"go1.99.0.linux-amd64.tar.gz\\",\\"sha256\\":\\"%s\\"}]}]" > ../tool/go.json ;; esac\n' "$GL_SHA" > "$SUITE/gobin/curl"
+printf '#!/usr/bin/env bash\necho "$*" >> "$SUITE/sudos"\n' > "$SUITE/gobin/sudo"
+chmod +x "$SUITE/gobin/curl" "$SUITE/gobin/sudo"
+gosetup() {
+    rm -f "$SUITE/curls" "$SUITE/sudos"
+    (cd "$FIX" && sed "s/ head=[0-9a-f]*/ head=$1/" "$SUITE/go.sh" | PATH="$SUITE/gobin:$PATH" bash -e) >"$SUITE/go.log" 2>&1; GRC=$?
+}
+gosetup "$HEAD40"
+[ -s "$SUITE/go.sh" ] && [ "$GRC" -eq 0 ] && [ ! -e "$SUITE/curls" ] && pass "14379 a change without Go fetches no Go" || bad "14379 no Go wanted (rc=$GRC)"
+gosetup "$GOHEAD"
+grep -q 'go.dev/dl/?mode=json' "$SUITE/curls" 2>/dev/null && grep -q 'go.dev/dl/go1.99.0.linux-amd64.tar.gz' "$SUITE/curls" && pass "14379 a driver that runs Go gets the version of the head's go.mod" || bad "14379 Go of go.mod (rc=$GRC)"
+[ "$GRC" -ne 0 ] && [ ! -e "$SUITE/sudos" ] && pass "14379 a download that does not fit go.dev's sum is not unpacked" || bad "14379 wrong sum (rc=$GRC)"
+
 reset; PINREF=refs/remotes/origin/main; run
 [ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 
