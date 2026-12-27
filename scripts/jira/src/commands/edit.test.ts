@@ -1,4 +1,7 @@
-vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
+vi.mock('../backlog.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../backlog.js')>(),
+  placeBacklog: vi.fn(),
+}));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1340,7 +1343,9 @@ describe('edit and the operator decision on a backlog Bug', () => {
   });
 
   it('moves a Bug out of Backlog when the priority raise also adds a version', async () => {
-    await edit('--priority', 'High', '--add-fix-version', 'v1.1.3');
+    const { placeBacklog } = await import('../backlog.js');
+    const actual = await vi.importActual<typeof import('../backlog.js')>('../backlog.js');
+    await vi.mocked(placeBacklog).withImplementation(actual.placeBacklog, () => edit('--priority', 'High', '--add-fix-version', 'v1.1.3'));
     expect(ticket).toMatchObject({ priority: 'High', status: 'To Do', fixVersions: [{ name: 'v1.1.3' }] });
   });
 
