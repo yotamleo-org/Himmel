@@ -3552,7 +3552,7 @@ end != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t != end) { held[++n] = $0
 { print }
 END { flush(1) }
 /^[[:space:]]*#/ { next }
-!/(^|[;&|({])[[:space:]]*(cat|tee)[[:space:]]/ || /(^|[^|])[|]([^|]|$)/ { next }
+!/(^|[;&|({])[[:space:]]*(cat|tee)[[:space:]]/ || /(^|[^|])[|]([^|]|$)/ || /[<>]\(/ { next }
 !/(^|[^0-9>&])>>?[[:space:]]*[^&>[:space:]]/ && !/(^|[;&|({])[[:space:]]*tee[[:space:]]/ { next }
 match($0, /(^|[^<])<<-?[[:space:]]*[\\"\047]?[A-Za-z_][^[:space:]\\"\047;|&<>()]*/) {
     end = substr($0, RSTART, RLENGTH); dash = end ~ /<<-/; runs = 0
