@@ -197,6 +197,10 @@ if command -v flock >/dev/null 2>&1; then
     exec 7>&-
     check "13a. a second helper on a worker already being acted on is busy" "SILENT-ACT N8 busy" "$out"
     check "13b. and sent no nudge" "$nudges_before" "$(count "$WORK/bus.log")"
+    mkdir -p "$WORK/badlock"; printf '#!/bin/sh\nexit 65\n' > "$WORK/badlock/flock"; chmod +x "$WORK/badlock/flock"
+    out="$(PATH="$WORK/badlock:$PATH" run N8 161)"; rc=$?
+    check "13c. a lock call that fails is an error, not busy" "1 silent-worker-act: cannot take the lock of N8 (lock call exit 65)" "$rc $out"
+    check "13d. and sent no nudge" "$nudges_before" "$(count "$WORK/bus.log")"
 fi
 
 echo

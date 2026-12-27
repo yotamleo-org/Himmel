@@ -205,6 +205,17 @@ check "6: read takes no lock and works while it is held" "$rc" 0
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 rc=0; sl add-item --ledger "$T" --key LK-1 >/dev/null 2>&1 || rc=$?
 check "6: add-item works once the lock is released" "$rc" 0
+cat > "$tmp/badlock.py" <<'PY'
+import fcntl, sys
+def bad(*a): raise OSError(9, "Bad file descriptor")
+fcntl.flock = bad
+import runpy
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+rc=0; out="$(SERIES_LEDGER_LOCK_TIMEOUT=1 python3 -I "$tmp/badlock.py" "$SCRIPT" add-item --ledger "$T" --key LK-2 2>&1)" || rc=$?
+check "6: a lock call that fails is rc 1, not a timeout" "$rc" 1
+contains "6: and the fault is named" "$out" "Bad file descriptor"
 
 rc=0; out="$(sl read --ledger "$tmp/missing.json" 2>&1)" || rc=$?
 check "7: read of a missing ledger rc 1" "$rc" 1

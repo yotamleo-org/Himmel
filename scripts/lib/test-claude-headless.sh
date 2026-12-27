@@ -173,6 +173,13 @@ rm -f "$LIVE_DIR"/*.json
 mkdir -p "$LIVE_DIR/.admission.lock"
 printf '999999999' > "$LIVE_DIR/.admission.lock/pid"
 ART10="$W/artifact10.txt"
+mkdir -p "$W/bad-lock"
+printf '#!/bin/sh\nexit 65\n' > "$W/bad-lock/flock"
+chmod +x "$W/bad-lock/flock"
+PATH="$W/bad-lock:$PATH" run_sut "$FAKE_OK" "$ART10" >"$W/reclaim.log" 2>&1
+check "failed reclamation exits nonzero" "1" "$?"
+check "failed reclamation reports the lock exit" 1 "$(grep -c 'lock call exit 65' "$W/reclaim.log")"
+check "a failed lock call leaves the marker in place" 999999999 "$(cat "$LIVE_DIR/.admission.lock/pid")"
 run_sut "$FAKE_OK" "$ART10" >/dev/null 2>&1
 RC10=$?
 check "stale admission lock is reclaimed (dispatch succeeds)" "0" "$RC10"

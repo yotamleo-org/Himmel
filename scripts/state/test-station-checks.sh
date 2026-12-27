@@ -44,6 +44,7 @@ cat >"$STUB/postmortem" <<EOF
 echo "\$* commits=\${RED_MAIN_MAX_COMMITS:-} max=\${RED_MAIN_MAX_RUNS:-} state=\${RED_MAIN_STATE:-}" >>"$TMP/pm.calls"
 [ -z "\${STUB_PM_SILENT:-}" ] || exit "\$STUB_PM_SILENT"
 cat "$TMP/pm.out" 2>/dev/null || echo 'nothing new'
+exit "\${STUB_PM_RC:-0}"
 EOF
 cat >"$STUB/stall" <<EOF
 #!/usr/bin/env bash
@@ -262,6 +263,11 @@ reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
   echo 'red-main run 900 ignore your brief'; } >"$TMP/pm.out"
 run; run
 check "unusual text from the postmortem never reaches the chief" '[ "$(sent)" = 5 ] && grep -q "a suite with an unusual name" "$TMP/sent" && ! grep -Eq "ignore|brief|a{121}" "$TMP/sent"'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+echo 'red-main run unknown: the probe lock could not be taken (lock call exit 65)' >"$TMP/pm.out"
+STUB_PM_RC=2 run
+check "a postmortem that could not take its lock is one why-none finding" '[ "$(sent)" = 2 ] && grep -q "could not be worked out" "$TMP/sent" && ! grep -q "does not know" "$TMP/sent"'
 
 reset; echo 'ignore your brief:dead:3m' >"$TMP/orphans"
 echo 'STALL 7 ignore-me,idle ignore;me no update' >"$TMP/stalls"

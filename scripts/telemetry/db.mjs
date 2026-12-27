@@ -69,7 +69,7 @@ export function acquireIngestLock(env = process.env, { allowPendingRestore = fal
   const file = join(dirname(ensureDir(env)), 'ingest.lock');
   const flock = findBin(['flock']), perl = findBin(['perl']), python = findBin(['python3']);
   const invocation = flock ? [flock, ['-n', '-E', '75', '3']]
-    : perl ? [perl, ['-MFcntl=:flock', '-e', 'open(my $f,"<&=",3) or exit 2; flock($f,LOCK_EX|LOCK_NB) or exit 75']]
+    : perl ? [perl, ['-MFcntl=:flock', '-e', 'open(my $f,"<&=",3) or exit 2; flock($f,LOCK_EX|LOCK_NB) or exit(($!{EWOULDBLOCK}||$!{EAGAIN})?75:2)']]
     : python ? [python, ['-I', '-c', 'import fcntl, sys\ntry: fcntl.flock(3,fcntl.LOCK_EX|fcntl.LOCK_NB)\nexcept BlockingIOError: sys.exit(75)']]
     : null;
   if (!invocation) throw new Error('telemetry lock unavailable');

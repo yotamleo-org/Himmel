@@ -127,6 +127,18 @@ import fcntl, subprocess, sys
 f = open(sys.argv[1] + "/lock", "w"); fcntl.flock(f, fcntl.LOCK_EX)
 r = subprocess.run(["python3", "-I", sys.argv[2], "check", "--root", sys.argv[3], "--state-dir", sys.argv[1], "--now", sys.argv[4], "--notify-cmd", sys.argv[5]], capture_output=True, text=True)
 sys.exit(0 if r.returncode == 0 and "holds the lock" in r.stderr else 1)' "$STATE" "$PY" "$R" "$NOW" "$SEND" && pass "a held lock skips the run" || fail "lock not honoured"
+cat > "$W/badlock.py" <<'PY'
+import fcntl, sys
+def bad(*a): raise OSError(9, "Bad file descriptor")
+fcntl.flock = bad
+import runpy
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+python3 -I "$W/badlock.py" "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1
+check "a lock call that fails exits 2" 2 $?
+has "a lock call that fails is reported" "cannot take the lock: [Errno 9]" "$W/run.out"
+hasnt "a lock call that fails is not read as another check" "another check" "$W/run.out"
 rm -rf "$W/dry-state"
 python3 -I "$PY" check --root "$R" --state-dir "$W/dry-state" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 [ ! -e "$W/dry-state" ] && pass "dry run creates no state directory" || fail "dry run created the state directory"

@@ -354,6 +354,14 @@ STUB
     out="$(prune_tick 7>&-)"
     [ -d "$W/prune-later" ] && pass 'a concurrent sweep lock suppresses a due tick' || fail 'cadence ignored a held sweep lock'
     exec 7>&-
+    not_contains 'a held sweep lock is no failed lock call' "$out" 'lock-failed='
+    printf '#!/bin/sh\nexit 65\n' > "$bin/flock"; chmod +x "$bin/flock"
+    printf '#!/usr/bin/env bash\necho ciguard=ok\n' > "$W/prune-ciguard.sh"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/flock"
+    [ -d "$W/prune-later" ] && pass 'a lock call that fails runs no sweep' || fail 'a sweep ran without its lock'
+    contains 'a lock call that fails is named on the tick line' "$out" ' lock-failed=wt-prune:65,ci-guardrail:65'
+    contains 'a lock call that fails gets its ACTION line' "$out" 'ACTION lock-failed=wt-prune:65,ci-guardrail:65: '
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'

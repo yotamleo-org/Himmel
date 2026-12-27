@@ -994,7 +994,20 @@ row_flock_held_skips() {
     assert_eq "flock_held_skips: graph did not run under a held flock" 0 "$(ncalls ast)"
     assert_eq "flock_held_skips: graphify_head_sha holds" "$W0" "$(sha_of graph)"
     assert_eq "flock_held_skips: qmd is unaffected" "$(head_sha)" "$(sha_of qmd)"
+    assert_eq "flock_held_skips: the tick exits 0" 0 "$TICK_RC"
     kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+}
+
+row_failed_lock_call_is_error() {
+    mkcase flkbad; seed_both; cm $((BASE+100)) docs/a.md
+    printf '#!/bin/sh\nexit 65\n' > "$C/bin/flock"; chmod +x "$C/bin/flock"
+    NOW=$((BASE+1000)); tick graph "PATH=$C/bin:$PATH"
+    assert_eq "failed_lock_call_is_error: the tick exits 1" 1 "$TICK_RC"
+    assert_contains "failed_lock_call_is_error: the lock and the exit code are named" "ERR graph cannot take $C/state/graph.flock (lock call exit 65)" "$TICK_OUT"
+    assert_not_contains "failed_lock_call_is_error: it is not read as a live lock" "skip=live-lock" "$TICK_OUT"
+    assert_eq "failed_lock_call_is_error: graph did not run" 0 "$(ncalls ast)"
+    assert_eq "failed_lock_call_is_error: graphify_head_sha holds" "$W0" "$(sha_of graph)"
+    assert_eq "failed_lock_call_is_error: the half's lock directory is released" no "$([ -d "$C/state/graph.lock" ] && echo yes || echo no)"
 }
 
 row_red_control_watermark_advances_on_failure() {
@@ -1026,7 +1039,7 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     refuses_outside_runner refuses_stale_marker runner_parent_runs runner_emits_marker \
     deadline_kills_the_whole_tree fast_run_under_deadline_is_clean index_writer_lock_skips_keyword \
     graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
-    cap_wraps_each_half flock_held_skips red_control_watermark_advances_on_failure; do
+    cap_wraps_each_half flock_held_skips failed_lock_call_is_error red_control_watermark_advances_on_failure; do
     echo "-- $row"
     "row_$row"
 done

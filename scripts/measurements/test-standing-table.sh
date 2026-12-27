@@ -259,6 +259,20 @@ if [ "$(head -1 <<< "$held")" = 3 ] && grepq "$held" 'locked' && cmp -s "$TMP/ev
 else
   bad "S10: lock rc=$(head -1 <<< "$held")" "$held"
 fi
+cat > "$TMP/badlock.py" <<'PY'
+import fcntl, sys
+def bad(*a): raise OSError(9, "Bad file descriptor")
+fcntl.flock = bad
+import runpy
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+out=$(python3 -I "$TMP/badlock.py" "$SCRIPT" collect --state "$TMP/state-s10" --since 2026-12-02 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'Bad file descriptor' && ! grepq "$out" 'locked by another'; then
+  ok "S10: a lock call that fails is reported (rc 2), not read as another collect"
+else
+  bad "S10: failed lock call rc=$rc" "$out"
+fi
 out=$(st collect --state "$TMP/state-s10" --since 2026-12-02 --until 2026-12-03 --repo-dir "$REPO" --fixture "$FX" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then ok "S10: control: the same collect runs once the lock is free"; else bad "S10: free-lock collect rc=$rc" "$out"; fi
 

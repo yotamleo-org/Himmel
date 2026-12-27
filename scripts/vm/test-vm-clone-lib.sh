@@ -78,6 +78,11 @@ out=$(HIMMEL_VM_AR_LOCK_DIR="$LD" HIMMEL_VM_AR_MAX=0 bash -c '. "$1"; vm_slot_ac
 if [ "$rc" -eq 1 ] && grep -q 'must be a positive integer' <<< "$out"; then
     pass "T1d a non-positive HIMMEL_VM_AR_MAX is refused"
 else fail_case "T1d MAX=0 rc=$rc: $out"; fi
+mkdir -p "$WORK/badlock"; printf '#!/bin/sh\nexit 65\n' > "$WORK/badlock/flock"; chmod +x "$WORK/badlock/flock"
+out=$(PATH="$WORK/badlock:$PATH" HIMMEL_VM_AR_LOCK_DIR="$LD" HIMMEL_VM_AR_MAX=2 HIMMEL_VM_AR_SLOT_WAIT=0 bash -c '. "$1"; vm_slot_acquire; echo claimed' _ "$LIB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "cannot lock $LD/himmel-vm-ar-1.lock (lock call exit 65)" <<< "$out" && ! grep -q 'busy\|claimed' <<< "$out"; then
+    pass "T1e a lock call that fails is reported at once, not read as a busy slot"
+else fail_case "T1e failed lock call rc=$rc: $out"; fi
 
 calls="$WORK/vbox-calls"; : > "$calls"
 out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE PATH="$BIN:$PATH" FAKE_VBOX_CALLS="$calls" HIMMEL_VM_AR_VBOXMANAGE_DEFAULT="$BIN/VBoxManage" \

@@ -10,7 +10,7 @@
 #   SILENT-ACT <label> [nudged|nudge=no-window|nudge=failed] [relaunched|relaunch=failed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
 # last= follows live-silent: the last assistant text of the newest session transcript written
 # since the worker's doc whose start names the worker (one line, at most 300 characters).
-# Exit 2: usage.
+# Exit 1: the worker's lock could not be opened or taken; stderr names why. Exit 2: usage.
 # PLATFORM GUARD: Linux-only kit (GNU stat, setsid), bash 3.2-safe; needs jq.
 set -uo pipefail
 
@@ -97,8 +97,14 @@ grace_left() { [ $(( $(date +%s) - $(nudge_epoch) )) -lt "$grace" ]; }
 nothing_due() { done_stage nudge && { [ "$silent" -lt "$bound2" ] || done_stage relaunch || grace_left; }; }
 if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
 if command -v himmel_flock >/dev/null 2>&1; then
-    exec 8>>"$bucket/silent-act.$label.lock" || { echo "SILENT-ACT $label busy"; exit 0; }
-    himmel_flock -n 8 || { echo "SILENT-ACT $label busy"; exit 0; }  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
+    exec 8>>"$bucket/silent-act.$label.lock" || { echo "silent-worker-act: cannot open the lock of $label" >&2; exit 1; }
+    lock_rc=0
+    himmel_flock -n 8 || lock_rc=$?  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
+    case "$lock_rc" in
+        0) ;;
+        1) echo "SILENT-ACT $label busy"; exit 0 ;;
+        *) echo "silent-worker-act: cannot take the lock of $label (lock call exit $lock_rc)" >&2; exit 1 ;;
+    esac
     if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
 fi
 

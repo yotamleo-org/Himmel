@@ -15,7 +15,7 @@
 #       python fetch-health.py
 #   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
 #       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
+#   HIMMEL-Pipeline-Synthesize  daily   (default 03:05, model: routed)
 #       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
 #   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
 #       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
@@ -32,13 +32,13 @@
 # runner's rc or stops the next step. The two writers also run on a night the
 # worker is skipped, and hold the vault's git index lock while they write so a
 # git-based sync cannot commit a half-applied state (a lock someone else holds
-# makes both steps skip with `vault sync busy`). Their ledgers are the tools' own
+# is waited for up to 120 s, then both steps skip with `vault sync busy`). Their ledgers are the tools' own
 # (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
 #
 # Defaults:
 # harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
 # keeps the Clippings/ inbox flowing and drains pending Instagram media
-# across nights); synthesize+archive DAILY at 03:00 — synthesis is now
+# across nights); synthesize+archive DAILY at 03:05 (off the vault sweep's */10 minute) — synthesis is now
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
@@ -135,7 +135,7 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
-SYNTH_TIME="03:00"
+SYNTH_TIME="03:05"
 HEALTH_TIME="04:00"
 HEALTH_DAY="SUN"
 FEED_CAP="2"
@@ -149,6 +149,8 @@ HEALTH_MODEL="@route"
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
 RETRY_BACKOFF_2=180
+NIGHTLY_LOCK_TRIES=24
+NIGHTLY_LOCK_WAIT=5
 
 VAULT="$(default_vault)"
 FORCE=0
@@ -192,7 +194,7 @@ Flags (arm only, except --dry-run):
                          24h local (default 02:00)
   --ig-limit <N>         Daily /ig-media-enrich --limit N (default 10;
                          0 = unlimited)
-  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:00)
+  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:05)
   --health-time <HH:MM>  Health fire time, 24h local (default 04:00)
   --health-day <DOW>     Health day: MON..SUN, or DAILY (default SUN —
                          demoted from daily by the 2026-08-23 cadence
@@ -592,11 +594,20 @@ emit_nightly_writers() {
         kill -0 "$_nl_pid" 2>/dev/null || _nl_stale=$_nl_pid
         return 1
     }
+    _nightly_lock_wait() {
+        _nl_try=0
+        until _nightly_lock_take "$1"; do
+SH
+    printf '            if [ -n "$_nl_stale" ] || [ "$_nl_try" -ge %s ]; then return 1; fi\n' "$NIGHTLY_LOCK_TRIES"
+    printf '            _nl_try=$((_nl_try + 1)); ${PIPELINE_CADENCE_SLEEP_CMD:-sleep} %s\n' "$NIGHTLY_LOCK_WAIT"
+    cat <<'SH'
+        done
+    }
     _nightly_writers() {
         _nw_hold=$(git rev-parse --git-path index.lock 2>/dev/null) || _nw_hold=
         _nw_held=0; _nl_stale=
         if [ -n "$_nw_hold" ]; then
-            if _nightly_lock_take "$_nw_hold"; then
+            if _nightly_lock_wait "$_nw_hold"; then
                 _nw_held=1
                 trap 'rm -f "$_nw_hold"' EXIT
                 trap 'exit 1' INT TERM

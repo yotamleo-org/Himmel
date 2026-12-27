@@ -1106,5 +1106,16 @@ chmod 644 "$RF/scripts/handover/chief-kit/wake-rules.tsv"
 rules_rc=0; bash "$RW" --rules > "$WORK/rules.print" 2>/dev/null || rules_rc=$?
 check "(10370-rules3) --rules on a readable table prints it and returns 0" "0 $(wc -c < "$HERE/wake-rules.tsv" | tr -d ' ')" "$rules_rc $(wc -c < "$WORK/rules.print" | tr -d ' ')"
 
+if command -v flock >/dev/null 2>&1; then
+    I="$(new_inbox lockcall)"
+    exec 7>>"$I.wait.lock"; flock -n 7
+    lock_rc=0; bash "$WAIT" "$I" --workers "N1.md" > "$WORK/lockheld.out" 2>&1 7>&- || lock_rc=$?
+    exec 7>&-
+    check "(13385) a held waiter lock refuses a second waiter with exit 3" "3 1" "$lock_rc $(grep -c 'a waiter is already live' "$WORK/lockheld.out")"
+    mkdir -p "$WORK/badlock"; printf '#!/bin/sh\nexit 65\n' > "$WORK/badlock/flock"; chmod +x "$WORK/badlock/flock"
+    lock_rc=0; PATH="$WORK/badlock:$PATH" bash "$WAIT" "$I" --workers "N1.md" > "$WORK/lockbad.out" 2>&1 || lock_rc=$?
+    check "(13385) a lock call that fails is an error, not a live waiter" "1 chief-wait: cannot take $I.wait.lock (lock call exit 65)" "$lock_rc $(grep '^chief-wait: ' "$WORK/lockbad.out")"
+fi
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

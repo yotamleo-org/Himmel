@@ -121,6 +121,19 @@ stage_left=""
 for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && stage_left=yes; done
 check "the stage left no staged file behind" "$stage_left" ""
 
+if command -v flock >/dev/null 2>&1; then
+    reset
+    exec 7>>"$tmp/mir/HIMMEL.lock"; flock -n 7
+    refresh 7>&-
+    exec 7>&-
+    check "a held lock prints busy and exits 0" "$(cat "$tmp/rc") $(out)" "0 focus=busy"
+    mkdir -p "$tmp/badlock"; printf '#!/bin/sh\nexit 65\n' > "$tmp/badlock/flock"; chmod +x "$tmp/badlock/flock"
+    PATH="$tmp/badlock:$PATH" refresh
+    check "a lock call that fails is a failed refresh, not busy" "$(cat "$tmp/rc") $(out)" "1 focus=FAILED:lock"
+    contains "and stderr names the lock and the exit code" "$(cat "$tmp/err")" "cannot take $tmp/mir/HIMMEL.lock (lock call exit 65)"
+    check "and --status keeps showing it" "$(bash "$FOCUS" --doc "$DOC" --status)" "focus=FAILED:lock"
+fi
+
 reset
 mv "$REGISTRY" "$tmp/doc/chains.json"
 refresh

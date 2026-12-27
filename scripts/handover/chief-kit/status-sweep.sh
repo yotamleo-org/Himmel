@@ -89,6 +89,7 @@ if [ -z "${TICKET_STATUS_SWEEP_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
     TICKET_STATUS_SWEEP_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 $((BUDGET + GRACE)) bash "${BASH_SOURCE[0]}" --repo "$REPO" ${SNAP_OUT:+--snapshot-out "$SNAP_OUT"} || rc=$?
     case "$rc" in
+        2) exit 2 ;;
         124|137)
             status_event event=sweep key=- result=miss stage=timeout
             prev=$(cat "$SDIR/wake-sig" 2>/dev/null) # swallow-ok: no prior signature reads empty, so the first timeout wakes
@@ -140,7 +141,13 @@ take_mkdir_lock() {
 }
 if command -v flock >/dev/null 2>&1; then
     exec 8>>"$SDIR/lock"
-    flock -n 8 || { echo "status-sweep: busy (another sweep holds the lock) wake=0"; exit 0; } # prim-ok: a non-blocking single-instance guard, not a wait
+    lock_rc=0
+    flock -n 8 || lock_rc=$? # prim-ok: a non-blocking single-instance guard, not a wait
+    case "$lock_rc" in
+        0) ;;
+        1) echo "status-sweep: busy (another sweep holds the lock) wake=0"; exit 0 ;;
+        *) echo "status-sweep: cannot take the lock $SDIR/lock (lock call exit $lock_rc); nothing swept" >&2; exit 2 ;;
+    esac
 elif ! take_mkdir_lock; then
     echo "status-sweep: busy (another sweep holds the lock) wake=0"
     exit 0

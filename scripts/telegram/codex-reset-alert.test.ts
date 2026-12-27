@@ -244,10 +244,10 @@ describe("serialized by flock -n on the state lock the CLI takes once an alert i
     limits: [{ usedPercent: 100, windowDurationMins: 10080, resetsAt: "2099-02-01T00:00:00.000Z" }],
   }));
 
-  function setup(tag: string) {
+  function setup(tag: string, path = process.env.PATH ?? "") {
     const log = join(dir, `flock-sent-${tag}.log`);
     const env = {
-      PATH: process.env.PATH ?? "",
+      PATH: path,
       HOME: dir,
       CODEX_USAGE_CACHE: cache,
       CODEX_RESET_ALERT_STATE: join(dir, `flock-state-${tag}.json`),
@@ -279,6 +279,41 @@ describe("serialized by flock -n on the state lock the CLI takes once an alert i
     } finally {
       t.release();
     }
+  });
+
+  test("a lock call that fails is reported and exits 1", () => {
+    const bin = join(dir, "badlock");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "flock"), "#!/bin/sh\nexit 65\n");
+    chmodSync(join(bin, "flock"), 0o755);
+    const t = setup("badlock", `${bin}:${process.env.PATH ?? ""}`);
+    const r = t.guarded();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("(lock call exit 65)");
+    expect(existsSync(t.log)).toBe(false);
+  });
+
+  test("a lock call ended by a signal is reported and exits 1", () => {
+    const bin = join(dir, "killedlock");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "flock"), "#!/bin/sh\nkill -9 $$\n");
+    chmodSync(join(bin, "flock"), 0o755);
+    const t = setup("killedlock", `${bin}:${process.env.PATH ?? ""}`);
+    const r = t.guarded();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("(lock call SIGKILL)");
+  });
+
+  test("a lock call that cannot be started sends nothing without the lock and exits 1", () => {
+    const bin = join(dir, "brokenlock");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "flock"), "exit 0\n");
+    chmodSync(join(bin, "flock"), 0o755);
+    const t = setup("brokenlock", `${bin}:${process.env.PATH ?? ""}`);
+    const r = t.guarded();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("(lock call ENOEXEC)");
+    expect(existsSync(t.log)).toBe(false);
   });
 
   test.skipIf(!haveFlock)("a lock freed by a killed holder lets the next run send", async () => {

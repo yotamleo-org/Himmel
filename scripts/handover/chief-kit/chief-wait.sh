@@ -844,7 +844,12 @@ if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
     exit 1
 fi
-if ! himmel_flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+lock_rc=0
+himmel_flock -n 9 || lock_rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+if [ "$lock_rc" -gt 1 ]; then
+    echo "chief-wait: cannot take $inbox.wait.lock (lock call exit $lock_rc)" >&2
+    exit 1
+elif [ "$lock_rc" -eq 1 ]; then
     # swallow-ok: the pid only decorates the refusal message below; exit 3 does not depend on it
     other="$(sed -n 's/.* pid=\([0-9][0-9]*\) .*/\1/p' "$hb_file" 2>/dev/null | head -n 1)"
     echo "chief-wait: a waiter is already live on $inbox (pid ${other:-?}) — not starting a second" >&2

@@ -192,6 +192,12 @@ if command -v flock >/dev/null 2>&1; then
 else
     pass "(no flock on this host: the flock path is skipped, the perl fallback below covers it)"
 fi
+mkdir -p "$TMP_ROOT/badlock"; printf '#!/bin/sh\nexit 65\n' > "$TMP_ROOT/badlock/flock"; chmod +x "$TMP_ROOT/badlock/flock"
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
+PATH="$TMP_ROOT/badlock:$PATH" run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_rc "a lock call that fails exits 1" 1 "$RC"
+assert_contains "the failed lock call is reported" "cannot take $TMP_REAP_CADENCE_LOCK (lock call exit 65)" "$OUT"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "a failed lock call runs no command" || fail "a failed lock call runs no command" "$(cat "$RAN")"
 export TMP_REAP_CADENCE_NO_FLOCK=1
 READY="$TMP_ROOT/holder-ready"
 rm -f "$READY"
@@ -214,6 +220,10 @@ run lock -- sh -c 'exit 7'
 assert_rc "no flock: the command's exit code passes through" 7 "$RC"
 run lock -- /nonexistent/tmp-reap-cmd
 assert_rc "no flock: a command that cannot start exits 126" 126 "$RC"
+printf 'package BadLock; BEGIN { *CORE::GLOBAL::flock = sub { $! = 9; 0 } } 1;\n' >"$TMP_ROOT/badlock/BadLock.pm"
+PERL5OPT="-I$TMP_ROOT/badlock -MBadLock" run lock -- true
+assert_rc "no flock: a lock call that fails exits 1" 1 "$RC"
+assert_contains "no flock: the failed lock call is reported" "cannot take the lock" "$OUT"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="

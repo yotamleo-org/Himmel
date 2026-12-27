@@ -21,7 +21,7 @@
 # the two ways it says the ledger artifact is absent; those are reported unknown and marked seen) leaves that run unreported for the next call and moves on to the
 # next older run; each try spends one of the call's RED_MAIN_MAX_RUNS.
 # One probe runs at a time (flock on <seen file>.lock).
-# Exit 0, or 2 on a bad option; an unreadable run list prints nothing.
+# Exit 0, or 2 on a bad option or a lock call that failed (one `unknown` line says so); an unreadable run list prints nothing.
 #
 # PLATFORM GUARD: chief kit, Linux-only; Bash 3.2-compatible.
 set -uo pipefail
@@ -56,7 +56,10 @@ max_commits=$((10#$max_commits))
 mkdir -p "$(dirname "$state")" 2>/dev/null || exit 0  # swallow-ok: an unwritable state dir would repeat lines every tick, so report nothing
 touch "$state" 2>/dev/null || exit 0  # swallow-ok: as above
 exec 9> "$state.lock" || exit 0  # swallow-ok: as above
-himmel_flock -n 9 || exit 0  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only; swallow-ok: a held lock means another probe is reporting
+lock_rc=0
+himmel_flock -n 9 || lock_rc=$?  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only; swallow-ok: a held lock means another probe is reporting
+[ "$lock_rc" -ne 1 ] || exit 0
+[ "$lock_rc" -eq 0 ] || { echo "red-main run unknown: the probe lock could not be taken (lock call exit $lock_rc)"; exit 2; }
 
 runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci.yml --status completed --limit 30 --json databaseId,headSha,conclusion,event --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable run list reports nothing this tick
 [ -n "$runs" ] || exit 0

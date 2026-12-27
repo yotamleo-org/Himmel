@@ -534,7 +534,7 @@ def lock_state(state):
     f = open(os.path.join(state, ".collect.lock"), "w")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         die("%s is locked by another collect; nothing was written" % state, 3)
     return f
 

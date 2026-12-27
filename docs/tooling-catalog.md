@@ -1426,7 +1426,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
-  (Harvest 02:00, Synthesize 03:00, Health 04:00) so the reindex picks up what
+  (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
   they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
@@ -1441,6 +1441,17 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
+  between two daily reindexes, with no claude session. `tier1` runs
+  `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
+  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
+  crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
+  because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
+  (every 10 minutes); arming again replaces them. `status` shows both with their
+  last log line, `disarm` removes both. Needs `flock`, `jq` and GNU `date`.
+  Arming is an operator flip, never auto-armed. Hermetic test
+  `test-qmd-luna-tier1.sh`.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
   collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`

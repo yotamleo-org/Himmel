@@ -47,7 +47,14 @@ mkdir -p "$(dirname "$STATE")" 2>/dev/null
 # prim-ok: a blocking lock held on fd 9 until the script exits; with_lock wraps one command
 exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
-if [ -z "$HEAL" ]; then himmel_flock 9; elif ! himmel_flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
+lock_rc=0
+if [ -z "$HEAL" ]; then
+    himmel_flock 9 || lock_rc=$?
+else
+    himmel_flock -n 9 || lock_rc=$?
+    [ "$lock_rc" -ne 1 ] || { echo "SKIP heal sync-running"; exit 0; }
+fi
+[ "$lock_rc" -eq 0 ] || { echo "station-sync: cannot take $STATE.lock (lock call exit $lock_rc)" >&2; exit 2; }
 found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
 owed_before=""
 case ",${found#BEHIND:}," in

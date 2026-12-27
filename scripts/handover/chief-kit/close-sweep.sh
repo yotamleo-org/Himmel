@@ -84,7 +84,13 @@ COST_LIB_OK=1
 
 mkdir -p "$STATE/pending" "$STATE/done" "$STATE/failed" || { echo "close-sweep: cannot create $STATE" >&2; exit 1; }
 exec 9>"$STATE/sweep.lock"
-himmel_flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
+take_sweep_lock() {
+    local rc=0
+    himmel_flock -n 9 || rc=$? # prim-ok: hold fd 9 across the drain, releasing it between scans
+    [ "$rc" -ne 1 ] || exit 0
+    [ "$rc" -eq 0 ] || { echo "close-sweep: cannot take $STATE/sweep.lock (lock call exit $rc)" >&2; exit 1; }
+}
+take_sweep_lock
 
 for stale in "$STATE"/run.*; do
     [ -d "$stale" ] || continue
@@ -455,7 +461,7 @@ while :; do
     fi
     himmel_flock -u 9 # prim-ok: release between scans, see the lock above
     [ -n "$(unseen)" ] || break
-    himmel_flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
+    take_sweep_lock
 done
 PRUNE_GONE_BIN="${DEDUPE_PLUGIN_INSTALLS_BIN:-$HERE/../../setup/dedupe-plugin-installs.sh}"
 [ ! -f "$PRUNE_GONE_BIN" ] || timeout -k 5 30 bash "$PRUNE_GONE_BIN" --prune-gone --apply >/dev/null 2>&1 9>&- || log "WARN the gone-path plugin prune failed"

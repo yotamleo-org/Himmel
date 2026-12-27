@@ -43,7 +43,7 @@ $code
 }
 
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
+    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile rc
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
@@ -60,12 +60,15 @@ vm_slot_acquire() {
             lockfile="$lock_dir/himmel-vm-ar-$i.lock"
             fd=$(( 200 + i ))
             eval "exec $fd>$(printf '%q' "$lockfile")" 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
+            rc=0
             # prim-ok: nonblocking multi-slot probe retains the winning fd in the caller; with_lock blocks inside a subshell.
-            if flock -n "$fd"; then
+            flock -n "$fd" || rc=$?
+            if [ "$rc" -eq 0 ]; then
                 CLONE_IDX=$i
                 CLONE_FD=$fd
                 break
             fi
+            [ "$rc" -eq 1 ] || _vm_fail "cannot lock $lockfile (lock call exit $rc)"
             eval "exec $fd>&-"
             i=$((i + 1))
         done

@@ -498,9 +498,12 @@ def cmd_sync(a):
     with open(os.path.join(path, ".sync.lock"), "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             print("jira sync skipped: another sync holds the ledger")
             return 0
+        except OSError as e:
+            print("bug-origin-report: cannot lock the ledger: %s" % e, file=sys.stderr)
+            return 2
         for n, row in sorted(judge_accuracy.load_ledger(path).items()):
             key = row.get("bug_key")
             if not isinstance(key, str) or row.get("synced") is True:

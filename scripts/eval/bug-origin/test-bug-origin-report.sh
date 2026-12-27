@@ -700,6 +700,18 @@ PY
 )"
 has "sync: a held ledger is skipped" "$out" "jira sync skipped: another sync holds the ledger"
 eq "sync: a held ledger gets no comment" "$([ -e "$TMP/jira4.log" ] && echo sent || echo none)" "none"
+cat > "$TMP/badlock.py" <<'PY'
+import fcntl, sys
+def bad(*a): raise OSError(9, "Bad file descriptor")
+fcntl.flock = bad
+import runpy
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+rc=0; out="$(JIRA_PROJECT_KEY=HIMMEL FAKE_JIRA_LOG="$TMP/jira4.log" python3 "$TMP/badlock.py" "$REPORT" sync --ledger-dir "$TMP/led-lock" --jira-cmd "$FAKEJIRA" 2>&1)" || rc=$?
+eq "sync: a lock call that fails exits 2" "$rc" "2"
+has "sync: a lock call that fails is reported" "$out" "cannot lock the ledger: [Errno 9]"
+hasnt "sync: a lock call that fails is not read as another sync" "$out" "another sync"
 ing "$TMP/led-nojira" >/dev/null
 EMPTYCONF="$TMP/conf-empty"; NOGIT="$TMP/nogit-cwd"
 mkdir -p "$EMPTYCONF" "$NOGIT"

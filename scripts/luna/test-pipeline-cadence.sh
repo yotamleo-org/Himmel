@@ -4,7 +4,7 @@
 #
 # Four cadence tasks are armed: HIMMEL-Pipeline-FetchHealth (daily 03:30 ->
 # direct fetch-health.py), HIMMEL-Pipeline-Harvest (daily 02:00 ->
-# /harvest-clips + /triage-clips), HIMMEL-Pipeline-Synthesize (daily 03:00
+# /harvest-clips + /triage-clips), HIMMEL-Pipeline-Synthesize (daily 03:05
 # -> /synthesize-clips + /archive-clips), and HIMMEL-Pipeline-Health (daily
 # 04:00 -> vault-lint / obsidian-triage:vault-lint).
 # The three Claude workers launch with explicit --model pins
@@ -22,7 +22,7 @@
 #   C1.  status with empty crontab ("no crontab for user") -> not armed.
 #   C2.  arm --dry-run prints runner bodies + all four entries, touches nothing.
 #   C3.  arm installs the marker-tagged entries (all daily: 30 03 and
-#        00 02/03/04 * * *) + executable runner .sh files; pre-existing
+#        00 02, 05 03, 00 04) + executable runner .sh files; pre-existing
 #        unrelated crontab lines survive.
 #   C4.  Runner .sh is interactive-claude shaped: bounded `< /dev/null`,
 #        chained synthesize->archive prompt, NO -p/--print/--bg, log
@@ -290,7 +290,8 @@ assert_contains "dry-run daily fetch-health entry" "30 03 * * *" "$out"
 assert_contains "dry-run fetch-health marker" "# HIMMEL-Pipeline-FetchHealth" "$out"
 assert_contains "dry-run fetch-health runner is no-LLM" "fetch-health.py" "$out"
 assert_contains "dry-run daily harvest entry" "00 02 * * *" "$out"
-assert_contains "dry-run daily synth entry"   "00 03 * * *" "$out"
+assert_contains "dry-run daily synth entry at 03:05" "05 03 * * *" "$out"
+assert_not_contains "dry-run synth entry is off the vault sweep minute" "00 03 * * *" "$out"
 assert_contains "dry-run weekly health entry"  "00 04 * * 0" "$out"
 assert_contains "dry-run harvest marker" "# HIMMEL-Pipeline-Harvest" "$out"
 assert_contains "dry-run synth marker"  "# HIMMEL-Pipeline-Synthesize" "$out"
@@ -327,7 +328,7 @@ fi
 assert_contains "fetch-health entry marker-tagged" "# HIMMEL-Pipeline-FetchHealth" "$tab"
 assert_contains "fetch-health entry fires the runner" "pipeline-fetch-health.sh" "$tab"
 assert_contains "daily harvest entry 02:00"  "00 02 * * *" "$tab"
-assert_contains "daily synth entry 03:00"    "00 03 * * *" "$tab"
+assert_contains "daily synth entry 03:05"    "05 03 * * *" "$tab"
 assert_contains "weekly health entry SUN 04:00"   "00 04 * * 0" "$tab"
 assert_contains "harvest entry marker-tagged" "# HIMMEL-Pipeline-Harvest"     "$tab"
 assert_contains "synth entry marker-tagged"  "# HIMMEL-Pipeline-Synthesize" "$tab"
@@ -1552,15 +1553,32 @@ assert_contains "bank at threshold: the feed pull still ran" "[nightly-feeds] fe
 rm -f "$NT_DIR"/pipeline-synthesize-none.sh "$NT_DIR"/pipeline-synthesize-bank.sh "$NT_DIR"/pipeline-harvest-bank.sh
 
 : > "$NT_VAULT/.git/index.lock"
+nt_slept="$TMP_ROOT/nt-slept"; : > "$nt_slept"
+cat > "$TMP_ROOT/nt-sleep.sh" <<STUB
+#!/bin/sh
+echo "\$1" >> "$nt_slept"
+if [ "\$(wc -l < "$nt_slept")" -ge "\${NT_FREE_AFTER:-9999}" ]; then rm -f "$NT_VAULT/.git/index.lock"; fi
+STUB
+chmod +x "$TMP_ROOT/nt-sleep.sh"
+export PIPELINE_CADENCE_SLEEP_CMD="$TMP_ROOT/nt-sleep.sh"
+NT_FREE_AFTER=3 nt_fire synthesize
+assert_contains "sync busy, then released: the promotion runs" "[nightly-promote] promote-summary: 3 done" "$NT_LOG"
+assert_contains "sync busy, then released: the action apply runs" "[nightly-actions] actions-summary: 3 done" "$NT_LOG"
+assert_not_contains "sync busy, then released: nothing is skipped" "vault sync busy" "$NT_LOG"
+assert_rc "sync busy, then released: stops waiting once the lock is free" 3 "$(count_lines "$nt_slept")"
+: > "$NT_VAULT/.git/index.lock"; : > "$nt_slept"
 nt_fire synthesize
 assert_rc "sync busy: the runner still exits 0" 0 "$rc"
+assert_rc "sync busy: the wait is bounded at 120 s" 120 "$(awk '{ s += $1 } END { print s + 0 }' "$nt_slept")"
 assert_contains "sync busy: the promotion is skipped and says why" "[nightly-promote] skipped: vault sync busy" "$NT_LOG"
 assert_contains "sync busy: the action apply is skipped and says why" "[nightly-actions] skipped: vault sync busy" "$NT_LOG"
 assert_rc "sync busy: no tool ran" 0 "$(count_lines "$NT_REC")"
 assert_rc "sync busy: someone else's lock is left alone" 1 "$([ -e "$NT_VAULT/.git/index.lock" ] && echo 1 || echo 0)"
 rm -f "$NT_VAULT/.git/index.lock"
 printf 'himmel-nightly 2147483646\n' > "$NT_VAULT/.git/index.lock"
+: > "$nt_slept"
 nt_fire synthesize
+assert_rc "stale own lock: no wait for a dead owner" 0 "$(count_lines "$nt_slept")"
 assert_contains "stale own lock (dead pid): both steps skip and name the pid and the file" "[nightly-promote] skipped: vault sync busy (stale himmel-nightly lock of dead pid 2147483646, remove .git/index.lock)" "$NT_LOG"
 assert_contains "stale own lock: the action apply skips too" "[nightly-actions] skipped: vault sync busy (stale himmel-nightly lock of dead pid 2147483646" "$NT_LOG"
 assert_rc "stale own lock: no tool ran" 0 "$(count_lines "$NT_REC")"
@@ -1581,6 +1599,7 @@ rm -f "$NT_VAULT/.git/index.lock"
 printf 'himmel-nightly %s\n' "$$" > "$NT_VAULT/.git/index.lock"
 nt_fire synthesize
 assert_contains "own lock of a live pid: treated as busy" "[nightly-promote] skipped: vault sync busy" "$NT_LOG"
+unset PIPELINE_CADENCE_SLEEP_CMD
 rm -f "$NT_VAULT/.git/index.lock"
 nt_fire synthesize
 assert_contains "a git vault: held while the tools run" "promote lock=held" "$(cat "$NT_REC")"

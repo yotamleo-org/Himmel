@@ -126,28 +126,36 @@ export function runCodexResetAlert({
   return "sent";
 }
 
-function runUnderLock(env: Env, path: string): void {
+function runUnderLock(env: Env, path: string): number {
   const lock = `${path}.lock`;
   try {
     mkdirSync(dirname(lock), { recursive: true });
   } catch {
     runCodexResetAlert({ env });
-    return;
+    return 0;
   }
   const r = spawnSync("flock", ["-n", "-F", lock, process.execPath, fileURLToPath(import.meta.url), LOCKED_FLAG], {
     env: { ...env, PATH: `${env.PATH || "/usr/bin:/bin"}:${fileURLToPath(new URL("../lib/flock-fallback", import.meta.url))}` } as NodeJS.ProcessEnv,
     stdio: "ignore",
     timeout: 20_000,
   });
-  if (r.error) runCodexResetAlert({ env });
+  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ENOENT") {
+    runCodexResetAlert({ env });
+    return 0;
+  }
+  if (!r.error && r.status !== null && r.status <= 1) return 0;
+  console.error(`codex-reset-alert: cannot take ${lock} (lock call ${code ?? r.signal ?? `exit ${r.status}`})`);
+  return 1;
 }
 
 if (import.meta.main) {
+  let code = 0;
   if (process.argv.includes(LOCKED_FLAG)) {
     runCodexResetAlert();
   } else {
     const due = dueWindow(process.env, defaultBank(process.env));
-    if (typeof due !== "string") runUnderLock(process.env, due.path);
+    if (typeof due !== "string") code = runUnderLock(process.env, due.path);
   }
-  process.exit(0);
+  process.exit(code);
 }

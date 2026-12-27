@@ -37,17 +37,20 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_lock() {
+  local rc=0
   mkdir -p "$(dirname "$LOCK")" || exit 1
   if [ -z "${TMP_REAP_CADENCE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
     exec 9>"$LOCK" || exit 1
     # prim-ok: a try-lock that skips the tick; with_lock would queue every hourly run behind a long one
-    flock -n 9 || { echo "tmp-reap-cadence: a previous run holds $LOCK; skipping this run"; exit 0; }
+    flock -n 9 || rc=$?
+    [ "$rc" -ne 1 ] || { echo "tmp-reap-cadence: a previous run holds $LOCK; skipping this run"; exit 0; }
+    [ "$rc" -eq 0 ] || { echo "ERR tmp-reap-cadence: cannot take $LOCK (lock call exit $rc)" >&2; exit 1; }
     "$@" 9>&-
     exit $?
   fi
   # prim-ok: a kernel try-lock through perl for hosts without flock (macOS), freed when the run dies; with_lock would queue every hourly run behind a long one
   command -v perl >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: neither flock nor perl is on PATH; refusing to run unlocked" >&2; exit 1; }
-  exec perl -e 'use Fcntl qw(:flock); $^F = 255; open(my $fh, ">>", shift) or exit 1; flock($fh, LOCK_EX | LOCK_NB) or do { print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n"; exit 0 }; exec { $ARGV[0] } @ARGV or exit 126' "$LOCK" "$@"
+  exec perl -e 'use Fcntl qw(:flock); $^F = 255; open(my $fh, ">>", shift) or exit 1; flock($fh, LOCK_EX | LOCK_NB) or do { unless ($!{EWOULDBLOCK} || $!{EAGAIN}) { print STDERR "ERR tmp-reap-cadence: cannot take the lock: $!\n"; exit 1 } print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n"; exit 0 }; exec { $ARGV[0] } @ARGV or exit 126' "$LOCK" "$@"
 }
 
 priority_prefix() {

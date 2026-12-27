@@ -150,6 +150,9 @@ printf '900\t%s\tfailure\n899\t%s\tsuccess\n' "$head" "$base" > "$W/runs"
 rm -f "$W/seen"
 out="$( ( exec 9>"$W/seen.lock"; flock -n 9 || { echo LOCKFAIL; exit 3; }; run_sut ) )"
 if [ -z "$out" ] && rc_zero && ! grep -Fxq 900 "$W/seen"; then pass 'a second probe while one runs reports nothing and marks nothing'; else fail "probe ran under a held lock: out=$out"; fi
+mkdir -p "$W/badlock"; printf '#!/bin/sh\nexit 65\n' > "$W/badlock/flock"; chmod +x "$W/badlock/flock"
+out="$(PATH="$W/badlock:$PATH" run_sut)"
+if [ "$out" = 'red-main run unknown: the probe lock could not be taken (lock call exit 65)' ] && [ "$(cat "$W/rc")" = 2 ] && ! grep -Fxq 900 "$W/seen"; then pass 'a lock call that fails is reported and exits 2'; else fail "failed lock call: out=$out rc=$(cat "$W/rc")"; fi
 
 rm -f "$W/seen"
 out="$(STUB_DL_ABSENT=1 run_sut)"

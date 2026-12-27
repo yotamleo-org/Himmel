@@ -822,13 +822,13 @@ _runner_flag_value() {
 }
 
 _pipeline_rearm_args() {
-    local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
-    local hm sm lm vault feed prom act ig
+    local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" old_synth_default=03:00 synth_default_moved_in_format=31 d fh hv sy he hdow hm sm lm vault feed prom act ig
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
     he=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Health) || return 1
     [ "${fh#* }" = "*" ] && [ "${hv#* }" = "*" ] && [ "${sy#* }" = "*" ] || return 1
+    if [ "${sy% *}" = "$old_synth_default" ] && [ "$(cadence_runner_stamp "$dir")" -lt "$synth_default_moved_in_format" ]; then sy="03:05 *"; fi
     hdow="${he#* }"
     case "$hdow" in
         '*') d=DAILY ;; 0|7) d=SUN ;; 1) d=MON ;; 2) d=TUE ;; 3) d=WED ;; 4) d=THU ;; 5) d=FRI ;; 6) d=SAT ;;

@@ -158,7 +158,7 @@ why_line() {
     elif [[ "$line" =~ $unread ]]; then
         run="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
         finding "why-$run-$(tag_of "$name")" why 1 "Why main went red is unknown for CI run $run, $(shown "$name" "a suite with an unusual name"): impacted-suites could not read the range." 1
-    else
+    elif [[ "$line" != "red-main run unknown: "* ]]; then
         finding "why-odd-$RED_RUN" why 1 "Why main went red: the postmortem printed a line this check does not know, for CI run $RED_RUN. Run bash scripts/handover/chief-kit/red-main-postmortem.sh and read its output." 1
     fi
 }

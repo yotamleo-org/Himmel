@@ -252,6 +252,18 @@ for lease in "$$.$(date -u +%s)" "2147483647.$(date -u +%s)" "$$.0"; do
     check "sweep: no-flock respects live leases and takes dead/expired leases ($lease)" "$(grep -c '^gh pr list ' "$STUB_LOG")" "$want"
     rm -rf "$TICKET_STATUS_STATE_DIR/sweep/lock.d"
 done
+if command -v flock >/dev/null 2>&1; then
+    : > "$STUB_LOG"
+    exec 7>>"$TICKET_STATUS_STATE_DIR/sweep/lock"; flock -n 7
+    rc=0; bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 7>&- || rc=$?
+    exec 7>&-
+    check "sweep: a held flock is busy and exits 0" "$rc $(cat "$tmp/out")" "0 status-sweep: busy (another sweep holds the lock) wake=0"
+    mkdir -p "$tmp/badlock"; printf '#!/bin/sh\nexit 65\n' > "$tmp/badlock/flock"; chmod +x "$tmp/badlock/flock"
+    rc=0; PATH="$tmp/badlock:$PATH" bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 || rc=$?
+    check "sweep: a lock call that fails exits 2" "$rc" 2
+    contains "sweep: and is reported, not read as busy" "$(cat "$tmp/out")" "cannot take the lock $TICKET_STATUS_STATE_DIR/sweep/lock (lock call exit 65)"
+    check "sweep: neither run read a PR" "$(grep -c '^gh pr list ' "$STUB_LOG")" 0
+fi
 reset "Backlog"; owned
 fn "$K" --event live
 check "D0: an off-ladder status is never touched" "$(ntrans)" 0

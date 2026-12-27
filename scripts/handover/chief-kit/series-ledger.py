@@ -106,7 +106,7 @@ class Locked:
     def _try_lock(self):
         try:
             fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             return False
         return True
 

@@ -12,6 +12,10 @@ bad() { echo "  FAIL: $1 ${2:-}"; FAIL=$((FAIL+1)); }
 calls() { wc -l < "$CALLS"; } # read-sink-ok: CALLS is the fake qmd log inside this test's own mktemp dir
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got '$2' want '$3'"; fi; }
 
+export HOME="$TMP/home" HIMMEL_PROVENANCE_DIR="$TMP/provenance"
+mkdir -p "$HOME" "$TMP/cronbin"
+for tool in bash node; do ln -s "$(command -v "$tool")" "$TMP/cronbin/$tool"; done
+export PATH="$TMP/cronbin:$PATH"
 VAULT="$TMP/vault"; STATE="$TMP/state"; CALLS="$TMP/calls"
 mkdir -p "$VAULT/Clippings"
 cat > "$TMP/qmd" <<EOF
@@ -72,6 +76,23 @@ rm -f "$TMP/slow"
 case "$out" in *"holds the lock"*) ok "second run yields" ;; *) bad "second run yields" "$out" ;; esac
 check "only one qmd call" "$(calls)" 1
 
+echo "- a lock call that fails is an error, not another run"
+mkdir -p "$TMP/badlock"; printf '#!/bin/sh\nexit 65\n' > "$TMP/badlock/flock"; chmod +x "$TMP/badlock/flock"
+for t in tier1 tier2; do
+    rc=0; out=$(PATH="$TMP/badlock:$PATH" run "$t" 2>&1) || rc=$?
+    check "$t exits 2" "$rc" 2
+    check "$t names the lock and the exit code" "$out" "ERR qmd-luna-tier1: cannot take $STATE/qmd-luna-$t.lock (lock call exit 65)"
+done
+
+cat > "$TMP/badlock/flock" <<'STUB'
+#!/bin/sh
+[ "$1" != -w ] || exit 65
+exit 0
+STUB
+rc=0; out=$(PATH="$TMP/badlock:$PATH" run tier2 2>&1) || rc=$?
+check "watermark lock failure reaches the tier-2 caller" "$rc" 2
+check "watermark failure names the exit code" "$out" "ERR qmd-luna: cannot take the watermark lock (lock call exit 65)"
+
 echo "- tier-2: batch cap 50, niced, bounded"
 rm -f "$CALLS"
 run tier2 >/dev/null
@@ -123,6 +144,129 @@ check "tier-1 every 2 minutes" "$(printf '%s\n' "$cron" | grep -c '^\*/2 \* \* \
 spaced=$(bash "$SCRIPT" print-cron --vault "$TMP/my vault" --state-dir "$STATE" --qmd-bin "$TMP/qmd")
 case "$spaced" in *'my\ vault'*) ok "paths with spaces are shell-quoted" ;; *) bad "paths with spaces are shell-quoted" "$spaced" ;; esac
 check "tier-2 line present" "$(printf '%s\n' "$cron" | grep -c 'qmd-luna-tier1.sh tier2 ')" 1
+
+echo "- a live daily reindex makes both tiers skip and keeps the queue"
+rm -f "$CALLS"
+LOCK="$HOME/.claude/qmd-cadence/qmd-reindex.log.lock"
+mkdir -p "$LOCK"; echo $$ > "$LOCK/pid"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/wait.md" --state-dir "$STATE"
+out="$(run tier1; run tier2)"
+check "both tiers name the reindex" "$(printf '%s\n' "$out" | grep -c 'the daily reindex is running')" 2
+check "no qmd call during the reindex" "$([ -f "$CALLS" ] && echo called || echo none)" none
+check "queue kept during the reindex" "$(cat "$STATE/qmd-dirty-paths.queue")" "$VAULT/Clippings/wait.md"
+echo 2147483646 > "$LOCK/pid"
+run tier1 >/dev/null
+check "a dead reindex owner does not block the tier" "$(calls | tr -d ' ')" 1
+rm -rf "$LOCK"
+
+echo "- a refused egress gate stops both tiers before qmd"
+rm -f "$CALLS"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/gated.md" --state-dir "$STATE"
+mkdir -p "$TMP/cache/qmd"; : > "$TMP/cache/qmd/.maintenance.marker"
+rc=0; XDG_CACHE_HOME="$TMP/cache" run tier1 >/dev/null 2>&1 || rc=$?
+check "tier-1 refused with rc 10" "$rc" 10
+rc=0; XDG_CACHE_HOME="$TMP/cache" run tier2 >/dev/null 2>&1 || rc=$?
+check "tier-2 refused with rc 10" "$rc" 10
+check "no qmd call past the gate" "$([ -f "$CALLS" ] && echo called || echo none)" none
+check "queue kept after the refusal" "$(cat "$STATE/qmd-dirty-paths.queue")" "$VAULT/Clippings/gated.md"
+
+echo "- arm, status and disarm the two entries in a fake crontab"
+TAB="$TMP/crontab.txt"
+cat > "$TMP/crontab" <<EOF
+#!/bin/sh
+case "\$1" in
+    -l) [ ! -f "$TMP/crontab-broken" ] || { echo "crontab: not allowed" >&2; exit 1; }
+        [ -f "$TAB" ] || { echo "no crontab for x" >&2; exit 1; }; cat "$TAB" ;;
+    -) cat > "$TAB" ;;
+esac
+EOF
+chmod +x "$TMP/crontab"
+export QMD_LUNA_CRONTAB="$TMP/crontab"
+entries() { grep -c "# HIMMEL-LunaQmd-Tier$1\$" "$TAB" || true; }
+printf '5 5 * * * /bin/true # HIMMEL-Qmd-Reindex\n' > "$TAB"
+out=$(run status)
+check "status before arm" "$(printf '%s\n' "$out" | grep -c '^not armed ')" 2
+out=$(run arm --dry-run)
+check "dry-run prints both entries" "$(printf '%s\n' "$out" | grep -c '# HIMMEL-LunaQmd-Tier[12]$')" 2
+check "dry-run arms nothing" "$(entries 1)$(entries 2)" 00
+rc=0; run arm --every-minutes 5 >/dev/null || rc=$?
+check "arm rc" "$rc" 0
+rc=0; run arm --every-minutes 5 >/dev/null || rc=$?
+check "arming twice leaves one tier-1 entry" "$(entries 1)" 1
+check "arming twice leaves one tier-2 entry" "$(entries 2)" 1
+check "the daily reindex entry is untouched" "$(grep -c '^5 5 .*# HIMMEL-Qmd-Reindex$' "$TAB")" 1
+check "tier-1 interval taken from the flag" "$(grep -c '^\*/5 .* tier1 ' "$TAB")" 1
+check "qmd pinned by absolute path" "$(grep -cF -- "--qmd-bin $TMP/qmd" "$TAB")" 2
+out=$(run status)
+check "status after arm" "$(printf '%s\n' "$out" | grep -c '^ARMED ')" 2
+rm -f "$CALLS"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/fired.md" --state-dir "$STATE"
+line=$(grep '# HIMMEL-LunaQmd-Tier1$' "$TAB" | cut -d' ' -f6- | sed 's/\\%/%/g')
+env -i HOME="$HOME" /bin/sh -c "$line"
+check "the armed tier-1 line refreshes the index from a bare cron environment" "$(calls | tr -d ' ')" 1
+for bad_every in 0 16 x 010; do
+    rc=0; run arm --every-minutes "$bad_every" >/dev/null 2>&1 || rc=$?
+    check "arm refuses --every-minutes $bad_every" "$rc" 1
+done
+printf '#!/bin/sh\nexit 1\n' > "$TMP/qmd-broken"; chmod +x "$TMP/qmd-broken"
+rc=0; bash "$SCRIPT" arm --vault "$VAULT" --state-dir "$STATE" --qmd-bin "$TMP/qmd-broken" >/dev/null 2>&1 || rc=$?
+check "arm refuses a qmd that does not answer" "$rc" 2
+mkdir -p "$TMP/rel-vault" "$TMP/gnubin" "$TMP/bat/qmd-reindex.log.lock"
+for rel in --vault=rel-vault --state-dir=rel-state --qmd-js=rel.js; do
+    rc=0; err=$( cd "$TMP" && bash "$SCRIPT" arm --dry-run --vault "$VAULT" --state-dir "$STATE" --qmd-bin "$TMP/qmd" "${rel%%=*}" "${rel#*=}" 2>&1 >/dev/null ) || rc=$?
+    check "arm refuses a relative ${rel%%=*}" "$rc" 2
+    case "$err" in *"give an absolute path, got '${rel#*=}'"*) ok "the refusal names ${rel#*=}" ;; *) bad "the refusal names ${rel#*=}" "$err" ;; esac
+done
+printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v date)" > "$TMP/gnubin/date"; chmod +x "$TMP/gnubin/date"
+out=$(PATH="$TMP/gnubin:$PATH" run arm --dry-run)
+first=$(printf '%s\n' "$out" | sed -n 's/.* PATH=\([^ ]*\) .*/\1/p' | head -n 1 | tr ':' '\n' | grep -xE "$TMP/gnubin|/usr/bin|/bin" | head -n 1)
+check "the armed PATH puts a non-system date ahead of the system directories" "$first" "$TMP/gnubin"
+mkdir -p "$TMP/toolbin"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/toolbin/node"
+printf '#!/bin/sh\necho "date: invalid date" >&2\nexit 1\n' > "$TMP/toolbin/date"
+chmod +x "$TMP/toolbin/node" "$TMP/toolbin/date"
+tab_before_path=$(cat "$TAB")
+rc=0; err=$(PATH="$TMP/gnubin:$TMP/toolbin:$PATH" run arm 2>&1 >/dev/null) || rc=$?
+check "arm refuses a cron PATH that would run another date" "$rc" 2
+case "$err" in *"GNU date is in '$TMP/gnubin', node is in '$TMP/toolbin'"*) ok "the refusal names both folders" ;; *) bad "the refusal names both folders" "$err" ;; esac
+check "a refused arm writes nothing" "$(cat "$TAB")" "$tab_before_path"
+rc=0; PATH="$TMP/gnubin:$PATH" run arm >/dev/null 2>&1 || rc=$?
+check "arm still arms with a non-system GNU date and no conflict" "$rc $(entries 1)$(entries 2)" "0 11"
+tab_armed=$(cat "$TAB")
+mkdir -p "$TMP/nodebin"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/nodebin/node"; cp "$TMP/nodebin/node" "$TMP/gnubin/node"; chmod +x "$TMP/nodebin/node" "$TMP/gnubin/node"
+out=$(PATH="$TMP/nodebin:$TMP/gnubin:$PATH" run arm --dry-run)
+check "a node beside that date does not shadow the node in use" "$(printf '%s\n' "$out" | grep -cF "PATH=$TMP/nodebin:$TMP/gnubin:")" 2
+rm -f "$TMP/gnubin/node"
+case "$(command -v date)" in
+    /bin/date|/usr/bin/date)
+        mkdir -p "$TMP/otherbin"
+        cp "$TMP/nodebin/node" "$TMP/otherbin/node"; ln -s "$(command -v bash)" "$TMP/otherbin/bash"
+        rc=0; err=$(PATH="$TMP/nodebin:$TMP/otherbin:$PATH" run arm 2>&1 >/dev/null) || rc=$?
+        check "arm refuses a cron PATH that would run another node" "$rc" 2
+        case "$err" in *"node is in '$TMP/nodebin'"*"and node '$TMP/otherbin/node'"*) ok "the refusal names both nodes" ;; *) bad "the refusal names both nodes" "$err" ;; esac
+        check "that refused arm writes nothing" "$(cat "$TAB")" "$tab_armed" ;;
+    *) echo "  SKIP: another node beside bash (this date is not a system date, so the cron PATH starts with the node in use)" ;;
+esac
+line=$(QMD_CADENCE_BAT_DIR="$TMP/bat" run arm --dry-run | grep '# HIMMEL-LunaQmd-Tier1$' | cut -d' ' -f6- | sed 's/\\%/%/g')
+echo $$ > "$TMP/bat/qmd-reindex.log.lock/pid"
+rm -f "$CALLS"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/bat.md" --state-dir "$STATE"
+rc=0; env -i HOME="$HOME" /bin/sh -c "$line" || rc=$?
+check "the armed line sees a reindex lock in a custom runner directory" "$([ -f "$CALLS" ] && echo called || echo none)" none
+check "that armed line exits 0" "$rc" 0
+check "that armed line logs the skip" "$(grep -c 'the daily reindex is running' "$STATE/qmd-luna-tier1.log")" 1
+before_tab=$(cat "$TAB")
+: > "$TMP/crontab-broken"
+rc=0; run disarm >/dev/null 2>&1 || rc=$?
+check "an unreadable crontab fails the disarm" "$rc" 4
+rm -f "$TMP/crontab-broken"
+check "an unreadable crontab is never rewritten" "$(cat "$TAB")" "$before_tab"
+run disarm >/dev/null
+check "disarm removes both entries" "$(entries 1)$(entries 2)" 00
+check "disarm keeps the daily reindex entry" "$(grep -c 'HIMMEL-Qmd-Reindex' "$TAB")" 1
+rc=0; run disarm >/dev/null || rc=$?
+check "a second disarm is a no-op" "$rc" 0
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
