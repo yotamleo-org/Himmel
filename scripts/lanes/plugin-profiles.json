@@ -822,6 +822,15 @@
       "contextMode": "standard",
       "autocompact": 200000
     },
+    "graphify": {
+      "purpose": "Extract a graph from supplied text with only the T3 result tool",
+      "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": [],
+      "contextBudget": 35000,
+      "contextMode": "standard",
+      "autocompact": 200000
+    },
     "readiness": {
       "purpose": "Restricted readiness probe",
       "_comment": "the readiness role: floor plugins only and exactly two MCP tool grants, mcp__readiness__inspect and mcp__readiness__act, with every native tool denied. The registry holds NO server definition: the strict MCP config is generated per launch attempt (it binds a private adapter configuration) and worker-claude-launcher.sh refuses a launch whose config is not exactly that one server. mcpServers is therefore the empty list (a strict, empty fallback). Never composed (non-additive), never widened (no gateAllow, chiefAllow, vmLaunch, enable, denyTools or overlay); plugin-profiles.mjs validateReadinessSpec enforces each.",

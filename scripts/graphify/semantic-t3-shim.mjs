@@ -27,7 +27,7 @@ const model = Object.hasOwn(alias, values.model) ? alias[values.model] : values.
 if (!/^claude-[a-z0-9-]+$/.test(model)) throw new Error('Expected a Claude model');
 
 const dir = dirname(process.argv[1]);
-const schema = join(dir, `pending-${process.pid}.json`);
+const schema = join(dir, `schema-${process.pid}.json`);
 writeFileSync(schema, values['json-schema'], { flag: 'wx' });
 const prompt = readFileSync(0, 'utf8');
 const run = spawnSync('t3', [
@@ -41,7 +41,7 @@ const run = spawnSync('t3', [
 if (run.error) throw run.error;
 let reply;
 try { reply = JSON.parse(run.stdout); } catch { throw new Error('T3 returned no JSON reply'); }
-if (typeof reply?.threadId !== 'string' || !/^[\w.-]+$/.test(reply.threadId)) throw new Error('T3 returned no thread id');
+if (typeof reply?.threadId !== 'string' || !/^[\w.:%-]+$/.test(reply.threadId)) throw new Error('T3 returned no thread id');
 appendFileSync(join(dir, 'threads'), `semantic-update: T3 thread ${reply.threadId}\n`);
 const graph = reply.output;
 const rows = (items, ...keys) => Array.isArray(items) && items.every(item =>

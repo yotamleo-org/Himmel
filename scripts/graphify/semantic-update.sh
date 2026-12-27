@@ -730,12 +730,8 @@ PY
     echo "semantic-update: replay answered $(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m") chunk(s) by full prompt hash and $(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m") by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
-  if [ -n "$T3_PROJECT" ]; then
-    [ ! -f "$WORK/bin/threads" ] || cat "$WORK/bin/threads" >&2
-    if [ -n "$FAILED_CHUNKS" ] || compgen -G "$WORK/bin/pending-*.json" >/dev/null; then
-      echo "semantic-update: incomplete T3 extraction, discarding the partial graph" >&2
-      rc=1
-    fi
+  if [ -n "$T3_PROJECT" ] && [ -f "$WORK/bin/threads" ]; then
+    cat "$WORK/bin/threads" >&2
   fi
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac

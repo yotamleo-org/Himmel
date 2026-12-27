@@ -219,6 +219,10 @@ EOF
 #!/usr/bin/env bash
 echo "$*" >> "$WS/threads"
 cat > "$WS/prompt"
+if [ "${T3_MIXED:-}" = 1 ] && grep -q 'extract b.md' "$WS/prompt"; then
+  echo '{"status":"stopped","threadId":"mcp:25b5400c-2236-4967-adb5-48f591940680%3A1"}'
+  exit 1
+fi
 while [ "$#" -gt 1 ]; do
   if [ "$1" = --output-schema ]; then cp "$2" "$WS/schema"; break; fi
   shift
@@ -227,16 +231,16 @@ echo "${T3_ANSWER}"
 exit "${T3_RC:-0}"
 EOF
   chmod +x "$WS/transport/claude" "$WS/transport/t3"
-  export T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{"id":"a","label":"A","source_file":"a.md"}],"edges":[]}}'
+  export T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[{"id":"a","label":"A","source_file":"a.md"}],"edges":[]}}'
   attempt() {
     : > "$WS/threads"; : > "$WS/claude.out"; : > "$WS/direct"
     new_corpus "$REPO/$1"
-    PATH="$WS/transport:$PATH" run --name graph --corpus-root "$REPO/$1" --corpus-class "${2:-himmel-code}" --max-files 1 > "$WS/transport.log"
+    PATH="$WS/transport:$PATH" run --name graph --corpus-root "$REPO/$1" --corpus-class "${2:-himmel-code}" --max-files "${3:-1}" > "$WS/transport.log"
   }
   GRAPHIFY_CLAUDE_CLI_TRANSPORT='' attempt direct
   [ -s "$WS/direct" ] && [ ! -s "$WS/threads" ] || fail "default skipped direct Claude"
   attempt success && [ "$(wc -l < "$WS/threads")" -eq 1 ] && [ ! -s "$WS/direct" ] &&
-    [ "$(lastrun "$REPO/success" backend)" = claude-t3 ] && grep -q 'T3 thread fixture' "$WS/transport.log" &&
+    [ "$(lastrun "$REPO/success" backend)" = claude-t3 ] && grep -q 'T3 thread mcp:4cd34e22-025f-441e-a3fe-3f230820f854' "$WS/transport.log" &&
     grep -q '^thread start .*--provider claudeAgent_graphify .*--model claude-sonnet-.*--option effort=medium .*--wait --json .* -$' "$WS/threads" &&
     grep -Fq -- "--wait --json $(cd "$REPO" && pwd -P) -" "$WS/threads" &&
     ! grep -q 'extract a.md' "$WS/threads" && grep -q 'extract a.md' "$WS/prompt" &&
@@ -255,16 +259,23 @@ EOF
   [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted an unrelated repository"
   for reason in waiting malformed badnode badedge stopped; do
     case "$reason" in
-      waiting) T3_ANSWER='{"status":"waiting","threadId":"fixture","output":{"nodes":[],"edges":[]}}' attempt "$reason" ;;
-      malformed) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[]}}' attempt "$reason" ;;
-      badnode) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{}],"edges":[]}}' attempt "$reason" ;;
-      badedge) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[],"edges":[{}]}}' attempt "$reason" ;;
+      waiting) T3_ANSWER='{"status":"waiting","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[],"edges":[]}}' attempt "$reason" ;;
+      malformed) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[]}}' attempt "$reason" ;;
+      badnode) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[{}],"edges":[]}}' attempt "$reason" ;;
+      badedge) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[],"edges":[{}]}}' attempt "$reason" ;;
       stopped) T3_RC=1 attempt "$reason" ;;
     esac
     rc=$?
-    [ "$rc" = 2 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] && [ ! -e "$REPO/$reason/graphify-out/semantic-manifest.json" ] ||
+    [ "$rc" = 5 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] &&
+      jq -e '(.files | has("a.md") | not) and .stuck["a.md"].attempts == 1' "$REPO/$reason/graphify-out/semantic-manifest.json" >/dev/null ||
       fail "T3 $reason was accepted, retried directly or stamped (rc=$rc)"
   done
+  T3_MIXED=1 attempt mixed himmel-code 2; rc=$?
+  [ "$rc" = 5 ] && [ "$(wc -l < "$WS/threads")" -eq 2 ] && [ ! -s "$WS/direct" ] &&
+    grep -q 'T3 thread mcp:25b5400c-2236-4967-adb5-48f591940680%3A1' "$WS/transport.log" &&
+    jq -e '(.files | keys) == ["a.md"] and .stuck["b.md"].attempts == 1' "$REPO/mixed/graphify-out/semantic-manifest.json" >/dev/null &&
+    jq -e 'any(.nodes[]; .id == "sem_a.md_alpha")' "$REPO/mixed/graphify-out/graph.json" >/dev/null &&
+    [ "$(lastrun "$REPO/mixed" failed_files)" = "['b.md']" ] || fail "T3 partial result: $(cat "$WS/transport.log")"
   [ "$FAILS" = 0 ]
 )
 test_t3_transport || fail "T3 transport"

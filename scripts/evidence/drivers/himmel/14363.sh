@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The opt-in code graph sends a chunk to T3 and accepts a completed graph. A stopped or incomplete thread cannot stamp the manifest or fall back to direct Claude.
+# evidence: The opt-in code graph accepts T3 thread IDs and keeps completed chunks. Failed chunks stay unstamped without falling back to direct Claude.
 # verify: feature
 # mutate: scripts/graphify/semantic-update.sh::ln -s "$HERE/semantic-t3-shim.mjs" "$WORK/bin/claude"
 # not-shown: A live provider or the T3 user interface. The command records its arguments and returns a fixture (https://github.com/pingdotgg/t3code).
