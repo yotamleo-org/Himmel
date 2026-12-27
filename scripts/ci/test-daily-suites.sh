@@ -117,21 +117,18 @@ run_job disarm
 row "disarm: our lines are gone" lacks "$TABLE" "HIMMEL-DailySuites"
 row "disarm: the other line stays" has "$TABLE" "# other"
 
-plan="$tmp/plan"
-mkdir -p "$plan/scripts/a" || exit 1
-printf '#!/usr/bin/env bash\n' >"$plan/scripts/a/test-one.sh"
-printf '#!/usr/bin/env bash\n' >"$plan/scripts/a/test-two.sh"
-printf 'scripts/a/test-one.sh\n' >"$plan/list"
+listed_one=scripts/lint/test-check-go-hygiene.sh
+printf '%s\n' "$listed_one" >"$tmp/list"
 planned() {
-    (cd "$plan" && env -u SUITE_TIER_MODE SUITE_LEAVE_OUT_LIST="$1" bash "$ROOT/scripts/ci/run-shell-tests.sh" --list "$plan/scripts") >"$tmp/said" 2>&1
+    env -u SUITE_TIER_MODE SUITE_LEAVE_OUT_LIST="$1" bash "$ROOT/scripts/ci/run-shell-tests.sh" --list "$ROOT/scripts/lint" >"$tmp/said" 2>&1
     rc=$?
 }
-planned "$plan/list"
-row "full run: a listed suite is left out" has "$tmp/said" "a/test-one.sh — full run: left to the daily job"
-row "full run: an unlisted suite still runs" has "$tmp/said" "[RUN ] $plan/scripts/a/test-two.sh"
+planned "$tmp/list"
+row "full run: a listed suite is left out" has "$tmp/said" "test-check-go-hygiene.sh — full run: left to the daily job"
+row "full run: an unlisted suite still runs" has "$tmp/said" "[RUN ] $ROOT/scripts/lint/test-shell-lint.sh"
 planned ""
-row "no list: the listed suite runs" has "$tmp/said" "[RUN ] $plan/scripts/a/test-one.sh"
-planned "$plan/nothing"
+row "no list: the listed suite runs" has "$tmp/said" "[RUN ] $ROOT/$listed_one"
+planned "$tmp/nothing"
 row "an unreadable list stops the run" rc_is 2
 
 wired="SUITE_LEAVE_OUT_LIST: \${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}"
