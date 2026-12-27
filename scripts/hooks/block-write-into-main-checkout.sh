@@ -2126,7 +2126,9 @@ _bwimc_read_opts() {
                         [lvtpczZh])
                             if [ "$neg" = 1 ]; then ro=""; else ro="$ro$c"; fi ;;
                         d|P|I|O)
+                            [ "$neg" = 0 ] || break
                             rest="${t:$k}"
+                            case "$c:$_bwimc_opnds" in [IO]:[1-9]*) break ;; esac
                             if [ -z "$rest" ]; then i=$((i+1)); rest="${_bwimc_toks[$i]:-}"; fi
                             [ "$c" != d ] || _bwimc_dest="$rest"
                             break ;;
@@ -2137,14 +2139,27 @@ _bwimc_read_opts() {
                 case "$name" in *=*) has=1; val="${name#*=}"; name="${name%%=*}" ;; esac
                 case "$prog" in
                     tar) _bwimc_long_opt "$name" extract:3:x get:2:x to-stdout:4:ro to-command:4:val \
-                            directory:3:dir one-top-level:5:top file:4:file files-from:5:val exclude:7:val \
-                            exclude-from:9:val transform:9:val xform:5:val label:5:val owner:5:val group:5:val \
-                            mode:4:val mtime:5:val newer:5:val newer-mtime:11:val after-date:10:val suffix:6:val \
-                            starting-file:13:val use-compress-program:20:val format:6:val strip-components:16:val ;;
+                            directory:3:dir directory:2:val one-top-level:5:top file:4:file files-from:5:val \
+                            exclude:7:val exclude-from:9:val transform:2:val xform:2:val label:2:val owner:2:val \
+                            group:2:val mode:4:val modification-time:2:doubt mtime:2:val newer:5:val \
+                            newer-mtime:7:val after-date:2:val suffix:2:val starting-file:3:val \
+                            use-compress-program:2:val format:2:val strip-components:3:val \
+                            exclude-ignore:9:val exclude-ignore-recursive:15:val exclude-tag:9:val \
+                            exclude-tag-all:13:val exclude-tag-under:13:val add-file:2:val blocking-factor:6:val \
+                            checkpoint-action:11:val group-map:6:val hole-detection:2:val index-file:3:val \
+                            info-script:3:val new-volume-script:4:val level:2:val listed-incremental:5:val \
+                            no-quote-chars:4:val owner-map:6:val pax-option:2:val quote-chars:5:val \
+                            quoting-style:5:val record-size:4:val rmt-command:2:val rsh-command:2:val \
+                            set-mtime-command:11:val set-mtime-format:11:val sort:2:val sparse-version:7:val \
+                            tape-length:2:val volno-file:2:val warning:2:val xattrs-exclude:7:val \
+                            xattrs-include:7:val cd:2:val block-number:6:doubt block-size:5:val gid:2:val \
+                            uid:2:val gname:2:val uname:2:val incremental:3:doubt include:3:val options:2:val \
+                            passphrase:3:val older:4:val older-mtime:7:val older-than:7:val \
+                            older-mtime-than:12:val newer-than:7:val newer-mtime-than:12:val ;;
                     cpio) _bwimc_long_opt "$name" extract:1:x pass-through:3:pass create:1:out list:3:ro \
-                            to-stdout:2:ro only-verify-crc:2:ro directory:2:dir file:2:file pattern-file:4:val \
-                            format:3:val owner:2:val block-size:1:val io-size:2:val message:2:val \
-                            rsh-command:2:val warning:1:val ;;
+                            to-stdout:2:ro only-verify-crc:2:ro directory:2:dir file:2:file pattern-file:3:val \
+                            format:2:val owner:2:val block-size:1:doubt io-size:2:val message:2:val \
+                            rsh-command:2:val warning:1:val passphrase:5:val ;;
                 esac
                 case "$_BWIMC_LONG" in
                     x) _bwimc_x=1 ;;
@@ -2152,6 +2167,7 @@ _bwimc_read_opts() {
                     out) _bwimc_out=1 ;;
                     ro) ro=1 ;;
                     val) [ "$has" = 1 ] || hold=1 ;;
+                    doubt) [ "$has" = 1 ] || [ "${_bwimc_toks[$((i+1))]:-}" != "--" ] || hold=1 ;;
                     top) _bwimc_top="$val" ;;
                     dir|file)
                         if [ "$has" = 0 ]; then i=$((i+1)); val="${_bwimc_toks[$i]:-}"; fi
@@ -2170,6 +2186,7 @@ _bwimc_read_opts() {
                         tar:O|cpio:t) ro=1 ;;
                         cpio:o) _bwimc_out=1 ;;
                         cpio:p) _bwimc_pass=1 ;;
+                        cpio:f) [ "$k" -lt "${#t}" ] || [ "${_bwimc_toks[$((i+1))]:-}" != "--" ] || hold=1 ;;
                         tar:[fCbLNTXFHIKVg]|cpio:[DFIOEHCMRW])
                             rest="${t:$k}"
                             if [ -z "$rest" ]; then i=$((i+1)); rest="${_bwimc_toks[$i]:-}"; fi

@@ -1140,7 +1140,13 @@ for c in 'tar --extrac -f /outside/x.tar' 'tar --ge -f /outside/x.tar' 'cpio --e
     'tar -xf /outside/x.tar -- m -C /outside' 'tar -xf /outside/x.tar -- --direc=/outside' \
     'tar -xf /outside/x.tar -- --one-top-level=/outside/o' \
     'tar -xf /outside/x.tar --one-top-level=/outside/o --one-top-level' 'tar --exclude -- -xf /outside/x.tar' \
-    'cpio -id -- -D /outside' 'cpio -id -- -o' 'cpio -id -- -p /outside' 'cpio --ex' 'unzip -l --v /outside/x.zip'; do
+    'cpio -id -- -D /outside' 'cpio -id -- -o' 'cpio -id -- -p /outside' 'cpio --ex' 'unzip -l --v /outside/x.zip' \
+    'tar --exclude-tag -- -xf /outside/x.tar' 'tar --index-file -- -xf /outside/x.tar' \
+    'tar -xf /outside/x.tar --index-file --to-stdo' 'tar -xf /outside/x.tar --exclude-tag --one-top-level=/outside/o' \
+    'unzip /outside/x.zip a --d /outside' 'cpio --passphrase -- -id' \
+    'tar --transf -- -xf /outside/x.tar' 'tar --newer-m -- -xf /outside/x.tar' 'tar --cd -- -xf /outside/x.tar' \
+    'tar --older -- -xf /outside/x.tar' 'tar --block- -- -xf /outside/x.tar' 'cpio -f -- -id' 'cpio --fo -- -id' \
+    'tar --old -xf /outside/x.tar' 'tar --block- -xf /outside/x.tar' 'tar --inc -xf /outside/x.tar' 'cpio --b -id'; do
     _n14369=$((_n14369+1))
     check_both "14369 d$_n14369 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
     check_both "14369 s$_n14369 $c from a folder outside any repo allows" allow "$(_j11798 "$c" "$FIX")"
@@ -1148,7 +1154,8 @@ done
 for c in "find . | cpio -pdm $FIX/primary/sub" "cpio -o -O $FIX/primary/x.cpio" "cpio -oF $FIX/primary/x.cpio" \
     "cpio -o --file=$FIX/primary/x.cpio" "tar -xf /outside/x.tar --direc=$FIX/primary" \
     "tar -xf /outside/x.tar --one-top-level=$FIX/primary/sub" \
-    "find . | cpio -pd $FIX/primary/sub --owner root" "find . | cpio -pd $FIX/primary/sub --format newc"; do
+    "find . | cpio -pd $FIX/primary/sub --owner root" "find . | cpio -pd $FIX/primary/sub --format newc" \
+    "unzip /outside/x.zip a -O -d $FIX/primary/sub"; do
     check_both "14369 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
 done
 for c in 'tar -xf /outside/x.tar --to-stdo' "tar -xf /outside/x.tar --one-top-level=$FIX/scratch11888/o" \
