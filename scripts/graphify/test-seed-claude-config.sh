@@ -320,13 +320,29 @@ else
   fail "unchanged Keychain credentials reseeded or failed (rc=$kc_noop_rc $kc_noop_before -> $kc_noop_after)"
 fi
 
+: > "$KC_HOME/.claude-graphify/plugins/marketplaces/live-chunk-marker"
 printf '{"claudeAiOauth":{"accessToken":"kc-v2"}}\n' > "$KC_FIXTURE"
-kc_rotate_rc=0
-run_kc_seed > /dev/null 2>&1 || kc_rotate_rc=$?
-if [ "$kc_rotate_rc" -eq 0 ] && cmp -s "$KC_FIXTURE" "$KC_HOME/.claude-graphify/.credentials.json"; then
-  pass "rotated Keychain credentials trigger a reseed"
+kc_mid_rc=0
+run_kc_seed > "$WS/kc-mid.log" 2>&1 || kc_mid_rc=$?
+kc_mid_seeded_after="$(stat -c %Y "$KC_HOME/.claude-graphify/.seeded" 2>/dev/null || stat -f %m "$KC_HOME/.claude-graphify/.seeded" 2>/dev/null)"
+kc_mid_mode="$(stat -c %a "$KC_HOME/.claude-graphify/.credentials.json" 2>/dev/null || stat -f %Lp "$KC_HOME/.claude-graphify/.credentials.json" 2>/dev/null)"
+if [ "$kc_mid_rc" -eq 0 ] \
+   && cmp -s "$KC_FIXTURE" "$KC_HOME/.claude-graphify/.credentials.json" \
+   && [ "$kc_mid_mode" = "600" ] \
+   && [ -f "$KC_HOME/.claude-graphify/plugins/marketplaces/live-chunk-marker" ] \
+   && [ "$kc_noop_after" = "$kc_mid_seeded_after" ] \
+   && ! grep -q 'kc-v2' "$WS/kc-mid.log" \
+   && ! ls "$KC_HOME/.claude-graphify"/.credentials.json.tmp.* > /dev/null 2>&1; then
+  pass "a Keychain rotation refreshes only the login copy, leaving the running profile in place"
 else
-  fail "rotated Keychain credentials were not re-seeded"
+  fail "a Keychain rotation disturbed the running profile or missed the login (rc=$kc_mid_rc mode=$kc_mid_mode seeded $kc_noop_after -> $kc_mid_seeded_after)"
+fi
+
+: > "$KC_FIXTURE"
+if run_kc_seed > "$WS/kc-invalid.log" 2>&1 || [ ! -s "$KC_HOME/.claude-graphify/.credentials.json" ]; then
+  fail "an empty Keychain response was accepted or replaced the working login"
+else
+  pass "an empty Keychain response fails without overwriting the working copy"
 fi
 
 printf '{"claudeAiOauth":{"accessToken":"file-restored"}}\n' > "$KC_HOME/.claude/.credentials.json"
