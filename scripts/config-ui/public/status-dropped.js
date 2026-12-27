@@ -88,5 +88,8 @@ export function droppedRows(model, ui, go) {
     add("dropped-gone", "Let go", loose(gone), "Closed, not done.");
   }
   if (elsewhere) out.push(make("p", "w21-hint w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`));
-  return out;
+  if (!out.length) return out;
+  const box = make("div", "w21-now");
+  box.append(...out);
+  return [box];
 }
