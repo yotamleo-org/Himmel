@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // Helpers are the programs that one check written in Go starts. Each has a
@@ -38,6 +39,7 @@ func (h *Helpers) Output(cmd *exec.Cmd) ([]byte, error) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = time.Second
 	if err := h.begin(cmd); err != nil {
 		return nil, err
 	}

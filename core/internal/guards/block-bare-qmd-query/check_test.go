@@ -204,6 +204,9 @@ func compare(t *testing.T, label string, samples []sample) {
 	if different > 0 {
 		t.Errorf("%d answers differ", different)
 	}
+	if silent > equal+different {
+		t.Errorf("the script gave no answer in %d cases, so they were not compared", silent)
+	}
 	if after := files(t, w.base); !slices.Equal(before, after) {
 		t.Errorf("files changed\n before %v\n after  %v", before, after)
 	}
@@ -381,6 +384,9 @@ func TestSameAnswerAsScript(t *testing.T) {
 func TestSameAnswerOnSuiteCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("long")
+	}
+	if *shard < 0 || *shard >= *shards {
+		t.Fatalf("shard %d of %d", *shard, *shards)
 	}
 	var mine []sample
 	for i, s := range commands(suiteCommands(t)) {

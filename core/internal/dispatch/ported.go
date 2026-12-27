@@ -17,6 +17,7 @@ import (
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
 	barequery "himmel/core/internal/guards/block-bare-qmd-query"
 	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
+	readsecrets "himmel/core/internal/guards/block-read-secrets"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
@@ -44,6 +45,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-bank-lift-writes.sh":      plain(banklift.Check),
 	"block-bare-qmd-query.sh":        plain(barequery.Check),
 	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
+	"block-read-secrets.sh":          plain(readsecrets.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),

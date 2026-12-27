@@ -276,6 +276,9 @@ func TestSameAnswerAsScript(t *testing.T) {
 	wg.Wait()
 	for from, n := range total {
 		t.Logf("%s: cases %d, equal %d, late %d, no answer %v", from, n, equal[from], late[from], none[from])
+		if late[from]*2 > n {
+			t.Errorf("%s: the script answered too late in %d of %d cases, so they were not compared", from, late[from], n)
+		}
 	}
 	t.Logf("different %d", different)
 	if different > 0 {
