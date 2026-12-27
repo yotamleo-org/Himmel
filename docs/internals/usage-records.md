@@ -166,6 +166,22 @@ runs in windows rather than all at once.
   or not yet, never twice and never lost, and the resumed store equals an uninterrupted
   run's. A transcript's new state exists only in the commit, so a kill loses at most the
   window in flight, which the next run reads again.
+- **The saved state.** A run compares what it computes with what `records.jsonl` already
+  holds, and keeps that so it need not read the file again: each ticket's last `digest` in
+  the checkpoint (`digests`), and the last `route-call` row of each `(session, tool_use_id)`
+  in `<store>/route-call-state.json`. The route-call rows have their own file because
+  there are many of them and every window rewrites the checkpoint; this file is rewritten
+  only when rows are added or it was built again. Both are part of the window commit.
+- **When `records.jsonl` is read in full.** `<store>.record-stamp`, beside the store
+  folder, holds the size, identity and times of `records.jsonl`, the checkpoint and the
+  route state after each commit. A run rebuilds both maps when the stamp is missing or
+  does not match (compaction, an append or a replacement by another writer, a run that
+  stopped inside a commit), or when `digests` or `route-call-state.json` is missing or not
+  a map of strings. A stamp that cannot be written (the folder above the store is
+  read-only) stops no run; a run with no matching stamp then reads the file, and a stamp
+  written earlier still counts while the file stays unchanged. A checkpoint that is not
+  readable JSON still stops the run. Without a
+  handover dir, a run also reads the file for the stored `leg_kind` values.
 - **Ticket records** are computed and appended only in the run's last window, once every
   changed session is in. A reader never sees a ticket's partial total. When nothing
   changed, a run still recomputes them, so a new CR ledger row shows up.
