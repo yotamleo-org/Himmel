@@ -115,6 +115,7 @@ scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
 scripts/ci/test-check-no-secrets.sh	pr	guard
+scripts/ci/test-check-packed-files.sh	pr	static-gate
 scripts/ci/test-check-removal-ratchets.sh	pr	trust-path
 scripts/ci/test-check-rename-diff.sh	pr	trust-path
 scripts/ci/test-check-run-timelines.sh	pr	trust-path

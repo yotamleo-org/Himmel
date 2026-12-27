@@ -19,6 +19,13 @@
 # Usage: check-removal-ratchets.sh [--root DIR]   (default: this repo)
 # Exit codes: 0 clean; 1 one FAIL line per violation; 2 usage or git error.
 set -uo pipefail
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+        && [ -n "$_staged_names" ] && ! grep -Eq '^"|^(scripts/one-shot/|scripts/hooks/|scripts/ci/(suite-tiers\.tsv|check-removal-ratchets\.sh)$|\.pre-commit-config\.yaml$|\.github/workflows/)|(^|/)test-[^/]*\.sh$' <<< "$_staged_names"; then
+        exit 0
+    fi
+fi
 
 HELPERS=scripts/one-shot/
 root="$(cd "$(dirname "$0")/../.." && pwd)"

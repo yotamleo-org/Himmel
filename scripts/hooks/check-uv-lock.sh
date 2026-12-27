@@ -5,6 +5,13 @@
 #   - run `uv lock --check` to detect drift between pyproject.toml and uv.lock
 # Soft-fail when `uv` is missing so contributors who don't touch Python aren't blocked.
 set -euo pipefail
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+        && [ -n "$_staged_names" ] && ! grep -Eq '^"|(^|/)(pyproject\.toml|uv\.lock)$|^scripts/hooks/check-uv-lock\.sh$' <<< "$_staged_names"; then
+        exit 0
+    fi
+fi
 
 projects=()
 while IFS= read -r _line; do projects+=("$_line"); done < <(find . -maxdepth 4 -name pyproject.toml \
