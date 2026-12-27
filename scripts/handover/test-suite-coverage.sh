@@ -188,6 +188,9 @@ accepts "a trailing comment after ;; is read" 'cap 1700s' "$H"$'\n'"      printf
 cp "$REAL" "$tmp/copied.sh" || exit 1
 out=$(bash "$SC" --runner "$tmp/copied.sh" scripts/handover/test-suite-coverage.sh 2>&1); rc=$?
 expect "a copied runner needs its own tier file" 'cannot read .*suite-tiers.tsv' "$out" 2
+mkdir "$tmp/suite-tiers.tsv" || exit 1
+out=$(bash "$SC" --runner "$tmp/copied.sh" scripts/handover/test-suite-coverage.sh 2>&1); rc=$?
+expect "a directory cannot supply tier data" 'cannot read .*suite-tiers.tsv' "$out" 2
 out=$(bash "$SC" --runner "$REAL" scripts/test-install-symmetry-vm.sh 2>&1); rc=$?
 expect "real: install-symmetry-vm not run in CI" 'not run in CI' "$out" 0
 out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume.sh 2>&1); rc=$?

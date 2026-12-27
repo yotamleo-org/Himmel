@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: suite-coverage.sh says the four extended suites run in PR CI and the daily-tier suites do not, every tracked JS/TS test file has a CI runner, and the other-js-suites job runs the files its new runner_for arms name and blocks ci-gate.
 # verify: fix
-# mutate: scripts/handover/suite-coverage.sh::if entry_for "$tier_rows" "$s"; then read
+# mutate: scripts/handover/suite-coverage.sh::tier_rows+="$path"
 # not-shown: the other-js-suites job green on a real pull request, which only GitHub's own run shows (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -21,11 +21,11 @@ for s in $extended; do
     echo "[$line]"
     case "$line" in "$s: runs in PR CI"*) ;; *) bad="$bad coverage:$s" ;; esac
 done
-for s in $daily; do
+while IFS= read -r s; do
     line="$(bash scripts/handover/suite-coverage.sh "$s")" || broken "suite-coverage.sh $s"
     echo "[$line]"
     case "$line" in "$s: not in PR CI (tier daily"*) ;; *) bad="$bad coverage:$s" ;; esac
-done
+done <<< "$daily"
 
 eval "$(sed -n '/^runner_for() {$/,/^}$/p' scripts/cr/impacted-suites.sh)"
 declare -F runner_for >/dev/null || broken "runner_for not found"
@@ -58,7 +58,7 @@ for step in re.split(r"\n      - ", job):
     cwd = re.search(r"working-directory: (\S+)", step)
     base = root / cwd.group(1) if cwd else root
     for glob in [a for a in shlex.split(run.group(1)) if not a.startswith("-") and re.search(r"\.test\.[cm]?[jt]s$", a)]:
-        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
+        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")) if not p.name.startswith("."))
 body = (root / "scripts/cr/impacted-suites.sh").read_text()
 body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
 arms = body[body.index("        scripts/api-lane/*.test.mjs"):body.rindex("        *)\n")]

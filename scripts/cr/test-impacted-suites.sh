@@ -455,7 +455,7 @@ for step in re.split(r"\n      - ", job):
     base = root / cwd.group(1) if cwd else root
     for glob in [a for a in shlex.split(run.group(1)) if not a.startswith("-") and re.search(r"\.test\.[cm]?[jt]s$", a)]:
         globs += 1
-        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
+        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")) if not p.name.startswith("."))
 body = (root / "scripts/cr/impacted-suites.sh").read_text()
 body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
 arms = body[body.index("        scripts/api-lane/*.test.mjs"):body.rindex("        *)\n")]
