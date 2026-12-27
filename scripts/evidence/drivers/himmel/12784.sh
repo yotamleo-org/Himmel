@@ -28,7 +28,7 @@ rm -f scripts/cr/coderabbit-local.mjs
 echo 'echo "evidence: not required (exempt: fixture)"' > scripts/evidence/required.sh
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
 s=scripts
-skipped=$s/handover/test-hop.sh
+skipped=$s/test-plugin-test.sh
 remote=$s/setup/test-remote-only.sh
 quick=$s/cr/test-cr-guarded-closure.sh
 printf '%s\n' '#!/usr/bin/env bash' 'test -f scripts/check-ci.sh' > "$skipped"
