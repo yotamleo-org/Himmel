@@ -376,9 +376,10 @@ apply "$VERB" "$RESOLVED"
 
 if [ "$VERB" = "enable" ] && in_list "$RESOLVED" "$(printf '%s' "$ONDEMAND_SPECS" | tr '\n' ' ')"; then
   echo "  note: this is an ON-DEMAND plugin. An opt-in reconcile"
-  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-ops:himmel-update) writes the template"
-  echo "        map verbatim and will turn it back off. To keep it on permanently on THIS"
+  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-ops:himmel-update) switches it off"
+  echo "        again if it still counts as himmel's. To keep it on permanently on THIS"
   echo "        machine, record \"$RESOLVED\": true in ~/.claude/settings.local.json as"
-  echo "        reconciliation input. The next opt-in reconcile copies it into settings.json;"
-  echo "        the user sibling is not a Claude Code runtime settings layer."
+  echo "        reconciliation input. The next opt-in reconcile copies it into settings.json"
+  echo "        when the install record can be used; the user sibling is not a Claude Code"
+  echo "        runtime settings layer."
 fi

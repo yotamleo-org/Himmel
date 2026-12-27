@@ -698,6 +698,15 @@ check_c15() {
     drift="$(jq -rn --argjson t "$tmpl_ep" --argjson l "$live_ep" --argjson lo "$local_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false)
           | .key as $k | select( (($t[$k]) != true) and (($lo | has($k)) | not) and (($od | has($k)) | not) ) | $k ] | .[]' 2>/dev/null || true)"
+    # shellcheck source=machine-setup/plugin-ownership.sh
+    . "$SELF_DIR/machine-setup/plugin-ownership.sh"
+    local own own_why others unchecked
+    own="$(CLAUDE_CONFIG_DIR="$CLAUDE_DIR_R" plugin_ownership_json user)"
+    own_why="$(jq -r '.why' <<<"$own" | tr -d '\r')"
+    others="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | select(length > 0) | select(. as $k | $own.owned | index($k) == null)
+        | . as $k | "\($k) (\($own.other[$k] // (if $own.why != "" then $own.why else "not recorded as installed by himmel" end)))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    unchecked="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | . as $k | select($own.other | has($k)) | "\($k) (\($own.other[$k]))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    drift="$(jq -Rr --argjson own "$own" 'rtrimstr("\r") | select(. as $k | $own.owned | index($k) != null)' <<<"$drift" | tr -d '\r')"
     count="$(printf '%s\n' "$drift" | grep -c . || true)"
     local on_demand_enabled on_demand_count
     on_demand_enabled="$(jq -rn --argjson l "$live_ep" --argjson od "$tmpl_od" '
@@ -708,14 +717,23 @@ check_c15() {
         [ -n "$od_list" ] || od_list="$(printf '%s' "$on_demand_enabled" | tr '\n' ' ')"
         emit INFO C15-plugins-ondemand "$on_demand_count on-demand plugin(s) intentionally enabled (informational, not drift): $od_list"
     fi
+    if [ -n "$others" ]; then
+        emit INFO C15-plugins-own "on, not on himmel's list, and left alone: $others"
+    fi
     if [ "${count:-0}" -eq 0 ]; then
-        emit OK C15-plugins "enabled plugins are at the lean floor — no drift"
+        if [ -n "$own_why" ]; then
+            emit INFO C15-plugins "drift not checked: $own_why"
+        elif [ -n "$unchecked" ]; then
+            emit INFO C15-plugins "drift not checked for: $unchecked"
+        else
+            emit OK C15-plugins "no plugin of himmel's is on beyond the lean floor"
+        fi
         return
     fi
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Apart from what settings.local.json lists, only plugins himmel installed are switched. Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 check_c17() {

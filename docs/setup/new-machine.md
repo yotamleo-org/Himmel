@@ -478,9 +478,8 @@ alone does not survive the next reconcile if its key is still `true` in
 
 **`/plugins` → "enabled in project settings but isn't installed."** A
 migrated `~/.claude/settings.json` can carry `false` keys for plugins never
-installed on *this* machine: `reconcile-enabled-plugins.sh`'s whitelist
-logic carries any unknown live key forward as `false` rather than deleting
-it, so a dead entry survives every reconcile untouched. That's an
+installed on *this* machine: `reconcile-enabled-plugins.sh` never deletes an
+entry, so a dead one survives every reconcile. That's an
 `enabledPlugins` cleanup, not an install problem:
 `f=~/.claude/settings.json; t=$(mktemp "$f.XXXXXX") && jq 'del(.enabledPlugins["<name>"])' "$f" > "$t" && mv "$t" "$f"`
 (a `mktemp` beside the target, never a predictable cwd-relative name).
@@ -490,12 +489,11 @@ sanctioned toggle. `himmelctl config set hooks.plugin.<name>` only knows the
 fixed table in `scripts/machine-setup/full-plugin-enable.json` (the
 lean-profile re-enable list above); it rejects any other plugin name, so
 reach for `claude plugin` directly for anything outside that list. That
-toggle alone doesn't survive the next reconcile, though (see
-[Lean profile](#lean-profile--disabled-by-default-enable-on-need)
-above): `claude plugin enable <name>` also needs `"<name>": true` under
-`enabledPlugins` in `~/.claude/settings.local.json`, or the next reconcile
-drops it back to the floor; `claude plugin disable <name>` mirrors this with
-`false` there, or the next reconcile brings it back.
+toggle alone doesn't survive the next reconcile for a plugin himmel installed
+(see [Lean profile](#lean-profile--disabled-by-default-enable-on-need) above):
+to keep your choice, also set `"<name>": true` or `false` under
+`enabledPlugins` in `~/.claude/settings.local.json`. A plugin you installed
+yourself is left as you set it unless that file lists it.
 
 **arm-resume on Linux.** Needs `at` + a running `atd`. On Arch/CachyOS:
 `sudo pacman -S at && sudo systemctl enable --now atd`; `cronie` is the
@@ -1486,13 +1484,14 @@ it (`neededBy`). Three have a toggle effect worth knowing:
 
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
-(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
-template's `enabledPlugins` map verbatim and turns it back off; see the
-floor-reapply note below, which now applies to this tier too. To keep one on
+(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) turns it
+back off while the plugin counts as himmel's; see the floor-reapply note below,
+which applies to this tier too. To keep one on
 permanently on **this** machine, record `"<spec>": true` in
 `~/.claude/settings.local.json` as himmel reconciliation input. The next
-opt-in reconcile copies that value into `settings.json`; Claude Code does not
-read the user sibling as a runtime settings layer.
+opt-in reconcile copies that value into `settings.json` when the install record
+can be used; Claude Code does not read the user sibling as a runtime settings
+layer.
 
 #### On-demand CONNECTORS — not installed or managed by himmel
 
@@ -1562,24 +1561,29 @@ that need one:
 > pre-lean default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
-> **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
-> `scripts/machine-setup/reconcile-enabled-plugins.sh`, a **whitelist**
-> reconciler, not the additive-only installer above: anything `true` in your
-> live `enabledPlugins` that isn't `true` in the template is forced back to
-> `false`, so a manual "turn it back on" toggle does not survive the next
-> update. Preview without writing: `bash
-> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`;
-> an already-converged machine prints `no drift — already at the lean floor.`
-> `~/.claude/settings.local.json` is the one file reconcile never rewrites;
-> it is read as an override that wins in **both** directions: a `true` there
-> keeps a personal plugin (e.g. `codex@openai-codex`) enabled through every
-> reconcile, a `false` there drops a floor plugin (e.g. `playwright`) you
-> don't want. Toggling a plugin off with `claude plugin disable` while its key
-> is still `true` in `settings.local.json` does not stick: the next
-> reconcile reads the override, not the live `claude plugin` state, and turns
-> it back on. Change the override, not just the live toggle. This is the same
-> mechanism the on-demand tier's escape hatch above relies on;
-> it is not floor-specific.
+> **Note:** with `HIMMEL_RECONCILE_PLUGINS=1` the floor is re-applied on every
+> `/himmel-ops:himmel-update` by
+> `scripts/machine-setup/reconcile-enabled-plugins.sh`; without it the update
+> only previews. Apart from what you list in `settings.local.json`, it switches
+> **only plugins himmel installed**, as
+> [updating.md](updating.md#lean-plugin-set--keeping-session-start-context-low)
+> describes. The install record decides this together with the install time in
+> Claude Code's `installed_plugins.json`: only a record line written for that
+> very `settings.json` counts, and a plugin installed later than it, also by a
+> second installer run, or more than an hour before it, or without a readable
+> time, is left alone. A plugin you installed with one of the commands above, after
+> himmel's install, has no record line and stays as you set it unless
+> `settings.local.json` lists it. A plugin that still counts as himmel's and
+> that you turned back on by hand is turned off again. Preview
+> without writing: `bash
+> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`.
+> `~/.claude/settings.local.json` is never written by the reconcile; its entries
+> win in **both** directions whenever the install record can be used: a `true`
+> there keeps a plugin (e.g. `codex@openai-codex`) enabled, a `false` there
+> turns a plugin off. Toggling a plugin off with `claude plugin disable` while
+> its key is still `true` in `settings.local.json` does not stick: the next
+> reconcile reads the override and turns it back on. Change the override, not
+> just the live toggle.
 
 #### `security-guidance` — recommended OFF
 

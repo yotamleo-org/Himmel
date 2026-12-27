@@ -50,8 +50,8 @@ after this one are the full map.
 |---|---|---|---|---|---|
 | Plugin profile, `lean` or `full` | user · `enabledPlugins` in `~/.claude/settings.json`, set with `/profile lean` or `/profile full` | next Claude session | `/profile list` | `/profile lean` | `scripts/machine-setup/plugin-profile.sh` |
 | One on-demand plugin | user · `~/.claude/settings.json`, set with `/profile enable <spec>` | next Claude session | `/profile list` shows it enabled | `/profile disable <spec>` | `scripts/machine-setup/plugin-profile.sh` |
-| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true` | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
-| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step disables off-floor plugins instead of warning | remove the export | `scripts/himmel-update.sh` |
+| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true`; the entry is applied only when the install record can be used | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
+| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step switches the plugins himmel installed back to the floor instead of previewing; plugins you installed are left alone unless `settings.local.json` lists them | remove the export | `scripts/himmel-update.sh` |
 
 ### Review by a second model
 
@@ -1264,12 +1264,13 @@ For the plugin-provided MCP servers — `obsidian-vault` (from
 is what disables its MCP server, so none of these need a separate profile
 representation.
 
-An on-demand plugin you enable is reset to disabled by the next opt-in
-reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`;
-`scripts/machine-setup/reconcile-enabled-plugins.sh` writes the template's map
-verbatim) — the escape hatch for "on permanently, on this machine" is a
+An on-demand plugin that still counts as himmel's and that you enable is reset to disabled by
+the next opt-in reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via
+`/himmel-ops:himmel-update`); a plugin you installed yourself is left alone unless `settings.local.json`
+lists it. The escape hatch for "on permanently, on this machine" is a
 `true` entry in `~/.claude/settings.local.json` as himmel reconciliation input.
-The next opt-in reconcile copies that value into `settings.json`; Claude Code
+The next opt-in reconcile copies that value into `settings.json` when the
+install record can be used; Claude Code
 does not read the user sibling as a runtime settings layer. The one exception is
 `scripts/luna/pipeline-cadence.sh`, which force-enables `obsidian-triage@himmel`
 per run via its own `--settings` fragment rather than touching
