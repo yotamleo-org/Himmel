@@ -344,6 +344,10 @@ These were the results on T3 `0.1.18-nightly.20261223.6701` on 24 December 2026.
   `worker-pr-open.sh --notify-ready` has queued a line.
 - On each wake, use `t3_thread_list` once to check the threads you launched that were still running.
   Read a thread only if it ended and you have no report.
+- For a later assignment, keep an independent wake in place until the report arrives. If none is due,
+  use `t3_thread_wait` for that run before ending your turn. If it ends in silence, read the thread.
+  If the wait times out and no other wake is due, report the outstanding thread and run to the main
+  chief as blocked so that someone still owns the check.
 - Coordinators leave `notifyOnCompletion` off. The notice lacks the event id they need. Send a
   [queued fresh event](../../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes). The coordinator's capped
   `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless

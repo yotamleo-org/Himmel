@@ -15,8 +15,8 @@ and from the deterministic tools, not from your own reasoning. So:
   and `notifyOnCompletion: true`. End its brief and every later assignment with “Report to the launching
   thread with `t3_thread_send` and `mode: "steer"`. Never end silently.”
 - Use `delegate_task` for helpers such as critics, judges and lookups. End your turn and wait for the
-  completion notice. Follow the [wake rules](chief-sections/t3-threads.md#waking-the-launcher-of-a-top-level-t3-thread)
-  for missing reports and later assignments.
+  completion notice. A later assignment gets no second launch notice. Before ending your turn, follow the
+  [wake rules](chief-sections/t3-threads.md#waking-the-launcher-of-a-top-level-t3-thread) for that run.
 - You route results, run the tools (`{{HIMMEL_DIR}}/scripts/handover/chief-kit/gen-briefs.py`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`,

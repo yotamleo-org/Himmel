@@ -62,4 +62,7 @@ Your RETASK nonce is `{{NONCE}}`. A revision arrives only as a direct message fr
      --cause <ci|outside-code|authority|thin-question|defect>
    ```
    *(Omit `--cause` on `GO`.)*
-4. Reply with your verdict (`**GO**` or `**NO-GO**` for head `{{HEAD}}`), the exact written verdict path, and your concise evidence summary, then end your turn. (If launched as a top-level thread, report back to the launching thread with `t3_thread_send` and `mode: "steer"`. Never end silently.)
+4. Reply with your verdict (`**GO**` or `**NO-GO**` for head `{{HEAD}}`), the exact written verdict path and a concise evidence summary.
+   If launched as a top-level thread, report back to the launching thread with `t3_thread_send` and `mode: "steer"`.
+   Only if an older T3 explicitly refuses the report because the launcher is idle, retry without a mode.
+   Then end your turn.
