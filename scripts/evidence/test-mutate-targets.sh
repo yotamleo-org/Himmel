@@ -130,11 +130,13 @@ self_tests() {
     check "text on a block keyword still fails" "$rc" 1
 
     ranged() {
-        local t="$scratch/$1"
-        mkdir -p "$t/scripts/evidence/drivers/x" "$t/scripts/ci" "$t/scripts/hooks" "$t/tools" || return 1
+        local t="$scratch/$1" dir=himmel
+        if [ "$1" = outside ]; then dir=live; fi
+        mkdir -p "$t/scripts/evidence/drivers/$dir" "$t/scripts/ci" "$t/scripts/hooks" "$t/tools" || return 1
         printf '^scripts/hooks/\n^tools/\n' > "$t/scripts/ci/ci-trust-paths.txt"
         if [ "$1" != legacy ]; then cp "$HERE/driver-class.py" "$t/scripts/evidence/" || return 1; fi
-        printf '#!/usr/bin/env bash\n# mutate: %s::echo target\n' "$2" > "$t/scripts/evidence/drivers/x/1.sh"
+        printf '#!/usr/bin/env bash\n# evidence: fixture\n# mutate: %s::echo target\n' "$2" > "$t/scripts/evidence/drivers/$dir/1.sh"
+        if [ "$1" = skipped ]; then printf '# mutate: src.sh::echo target\n' > "$t/scripts/evidence/drivers/$dir/1.sh"; fi
         printf 'echo target\n' > "$t/$2"
         git -C "$t" init -q && git -C "$t" add -A &&
             git -C "$t" -c user.name=t -c user.email=t@invalid commit -qm base &&
@@ -148,8 +150,15 @@ self_tests() {
     T=$(ranged plain src.sh) || exit 1
     out=$(run_tree "$T"); rc=$?
     check "an unchanged ordinary driver with a moved line waits for the nightly run" "$rc" 0
+    T=$(ranged outside src.sh) || exit 1
+    out=$(run_tree "$T"); rc=$?
+    check "a driver outside the nightly directory stays blocking" "$rc" 1
+    has "the uncovered target is named" "$out" "drivers/live/1.sh -> src.sh::echo target (no-match)"
+    T=$(ranged skipped src.sh) || exit 1
+    out=$(run_tree "$T"); rc=$?
+    check "a driver skipped by nightly for missing evidence stays blocking" "$rc" 1
     T=$(ranged mixed src.sh)
-    printf '# verify: refactor\n# mutate: scripts/hooks/h.sh::echo safe\n' >> "$T/scripts/evidence/drivers/x/1.sh"
+    printf '# verify: refactor\n# mutate: scripts/hooks/h.sh::echo safe\n' >> "$T/scripts/evidence/drivers/himmel/1.sh"
     printf 'echo safe\n' > "$T/scripts/hooks/h.sh"
     git -C "$T" add scripts && git -C "$T" -c user.name=t -c user.email=fixture commit -qm mixed || exit 1
     git -C "$T" update-ref refs/remotes/origin/main HEAD || exit 1
@@ -159,7 +168,7 @@ self_tests() {
     out=$(run_tree "$T"); rc=$?
     check "an unchanged safety driver with a moved line fails" "$rc" 1
     T=$(ranged touched src.sh)
-    printf ': edited\n' >> "$T/scripts/evidence/drivers/x/1.sh"
+    printf ': edited\n' >> "$T/scripts/evidence/drivers/himmel/1.sh"
     out=$(run_tree "$T"); rc=$?
     check "a changed plain driver with a moved line fails" "$rc" 1
     T=$(ranged nobase src.sh)
@@ -185,7 +194,7 @@ self_tests() {
     git -C "$T" add scripts/evidence scripts/lib
     git -C "$T" -c user.name=t -c user.email=fixture commit -qm programs
     git -C "$T" update-ref refs/remotes/origin/main HEAD
-    printf 'print("plain\\tscripts/evidence/drivers/x/1.sh\\tstub")\n' > "$T/scripts/evidence/driver-class.py"
+    printf 'print("plain\\tscripts/evidence/drivers/himmel/1.sh\\tstub")\n' > "$T/scripts/evidence/driver-class.py" || exit 1
     out=$(MUTATE_TARGETS_ROOT="$T" bash "$T/scripts/evidence/test-mutate-targets.sh" 2>&1); rc=$?
     check "a head program that calls everything plain frees no safety driver" "$rc" 1
     T=$(ranged spelled ./scripts/hooks/h.sh)
@@ -199,7 +208,7 @@ self_tests() {
     check "a path that cannot be normalised is safety" \
         "$(python3 -I "$HERE/driver-class.py" "$T" | cut -f1)" safety
     T=$(ranged noline src.sh)
-    printf '#!/usr/bin/env bash\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    printf '#!/usr/bin/env bash\n' > "$T/scripts/evidence/drivers/himmel/1.sh"
     check "a driver without a broken line is safety" \
         "$(python3 -I "$HERE/driver-class.py" "$T" | cut -f1)" safety
 
@@ -259,7 +268,10 @@ total=0
 failed=0
 freed=0
 for driver in scripts/evidence/drivers/*/*.sh; do
-    if grep -qxF -- "$driver" "$scratch/free"; then freed=$((freed + 1)); continue; fi
+    if [[ $driver =~ ^scripts/evidence/drivers/himmel/[A-Za-z0-9_.-]+\.sh$ && -f $driver && ! -L $driver ]] &&
+        grep -qxF -- "$driver" "$scratch/free" && grep -q '^# evidence:' "$driver"; then
+        freed=$((freed + 1)); continue
+    fi
     header=$(awk '
         !/^#/ { past = 1 }
         /^# verify:/ && !past { classes++; if ($0 ~ /^# verify:[ \t]*refactor[ \t\r]*$/) several = 1 }

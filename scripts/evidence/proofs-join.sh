@@ -19,6 +19,8 @@ for part in "$@"; do
     esac
 done > "$out-all.tsv" || exit 2
 awk -F'\t' '$2 != "holds" && $2 != "skipped"' "$out-all.tsv" > "$out-failing.tsv" || exit 2
+awk -F'\t' 'NF < 3 || $2 !~ /^(holds|broken|timeout|obsolete-target|skipped)$/ { exit 1 }' "$out-all.tsv" ||
+    { echo "proofs-join: incomplete or unknown driver result" >&2; exit 1; }
 want=$(find "$dir/" -maxdepth 1 -type f -name '*.sh' | sort) || exit 2  # gnu-ok: BSD find supports -maxdepth
 got=$(cut -f1 "$out-all.tsv" | sort) || exit 2
 if [ -z "$want" ] || [ "$want" != "$got" ]; then

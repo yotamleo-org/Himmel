@@ -68,7 +68,8 @@ jobs:
           rc=0
           bash scripts/evidence/proofs-join.sh scripts/evidence/drivers/himmel proofs parts/*.tsv || rc=$?
           {
-            echo "## Proofs of merged work that do not hold: $(wc -l < proofs-failing.tsv) of $(wc -l < proofs-all.tsv) drivers checked"
+            counts=$(awk -F'\t' '$2 == "skipped" { skipped++ } END { printf "%d drivers checked, %d skipped", NR-skipped, skipped }' proofs-all.tsv)
+            echo "## Proofs of merged work that do not hold: $(wc -l < proofs-failing.tsv) of $counts"
             [ "$rc" -eq 0 ] || echo "**This list is incomplete.**"
             echo '```'
             cat proofs-failing.tsv

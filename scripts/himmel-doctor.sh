@@ -5339,7 +5339,7 @@ check_c105_memory_truth() {
 }
 
 check_c150_proofs_night() {
-    local id=C150-proofs-night gh_bin="${HIMMEL_DOCTOR_GH:-gh}" age hours to=""
+    local id=C150-proofs-night gh_bin="${HIMMEL_DOCTOR_GH:-gh}" age hours fork to=""
     if [ ! -f "$REPO_ROOT/.github/workflows/proofs-nightly.yml" ]; then
         emit INFO "$id" "check not run: this checkout has no proofs-nightly workflow"
         return 0
@@ -5351,7 +5351,9 @@ check_c150_proofs_night() {
     fi
     case "$age" in
         ''|*[!0-9]*)
-            if [ "$(cd "$REPO_ROOT" && $to "$gh_bin" repo view --json isFork --jq .isFork 2>/dev/null)" = true ]; then
+            if ! fork="$(cd "$REPO_ROOT" && $to "$gh_bin" repo view --json isFork --jq .isFork 2>/dev/null)"; then
+                emit INFO "$id" "could not determine whether this repository is a fork"
+            elif [ "$fork" = true ]; then
                 emit INFO "$id" "the nightly run of the old proofs has not run in this fork"
             else
                 emit WARN "$id" "the nightly run of the old proofs has never succeeded on main" "gh workflow run proofs-nightly.yml, then read its list"

@@ -29,6 +29,8 @@ if [ "$(cut -f1 "$scratch/out-failing.tsv")" = "$scratch/d/2.sh" ]; then echo "o
 printf 'elsewhere/3.sh\tholds\tdetail\n' > "$scratch/other"
 check "a different driver with the same basename fails" 1 "$scratch/a" "$scratch/other"
 check "a missing part fails" 1 "$scratch/a"
+cut -f1 "$scratch/b" > "$scratch/paths"
+check "a path without a result fails" 1 "$scratch/a" "$scratch/paths"
 check "a short part fails" 1 "$scratch/short" "$scratch/b"
 check "a driver twice fails" 1 "$scratch/a" "$scratch/b" "$scratch/b"
 check "a part outside the working directory is refused" 2 "$scratch/a" "$repo/scripts/evidence/test-proofs-join.sh"
@@ -36,12 +38,13 @@ cat > "$scratch/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
     run) echo "$AGE" ;;
-    repo) echo false ;;
+    repo) [ "$FORK" != unknown ] || exit 1; echo "$FORK" ;;
 esac
 STUB
 chmod +x "$scratch/gh"
-for row in 108000:OK 108001:WARN 111600:WARN :WARN; do
-    out=$(AGE="${row%:*}" HIMMEL_DOCTOR_GH="$scratch/gh" bash scripts/himmel-doctor.sh --root "$repo" --only C150 2>&1)
-    if grep -Eq "^${row#*:}.*C150-proofs-night" <<< "$out"; then echo "ok   nightly age $row"; else echo "FAIL nightly age $row: $out"; fail=1; fi
+for row in 108000:false:OK 108001:false:WARN 111600:false:WARN :false:WARN :true:INFO :unknown:INFO; do
+    IFS=: read -r age fork level <<< "$row"
+    out=$(AGE="$age" FORK="$fork" HIMMEL_DOCTOR_GH="$scratch/gh" bash scripts/himmel-doctor.sh --root "$repo" --only C150 2>&1)
+    if grep -Eq "^$level.*C150-proofs-night" <<< "$out"; then echo "ok   nightly age $row"; else echo "FAIL nightly age $row: $out"; fail=1; fi
 done
 exit "$fail"
