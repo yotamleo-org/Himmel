@@ -1911,8 +1911,10 @@ POLICY
         check "no prepaid money: reason" said "no prepaid money left"
     done
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
+    cp "$F/second" "$CASE/second.kept"
     run -- true
     check "money above the reserve: runs" said "provider=instabox"
+    cp "$CASE/second.kept" "$F/second"
     cp "$F/free" "$F/usage"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
     run -- true
