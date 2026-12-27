@@ -2,7 +2,7 @@
 # evidence: With --staged, the uv-lock pre-commit gate skips a commit that stages nothing it reads, and still blocks a commit that deletes a uv.lock.
 # verify: fix
 # not-shown: The other six gates that gained --staged, the pre-commit config wiring, and the speed of a real commit.
-# mutate: scripts/hooks/check-uv-lock.sh::if _staged_names=::+2
+# mutate: scripts/hooks/check-uv-lock.sh::git diff --cached --quiet --no-renames
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
