@@ -820,6 +820,28 @@ cmd_acquire() {
     ensure_watcher
 }
 
+boat_allows() {
+    local repo="${WT:-.}" never head base branch texts changes
+    local GIT_NO_REPLACE_OBJECTS=1
+    export GIT_NO_REPLACE_OBJECTS
+    never="$(bash "$PLACES_READER" entry boat | jq -r '.never // [] | .[]')" || { log "boat refused: its vm.places entry cannot be read"; return 1; }
+    [ -n "$never" ] || return 0
+    head="$(git -C "$repo" rev-parse --verify HEAD)" || { log "boat refused: cannot tell what this run sends"; return 1; }
+    if grep -qx unpublished <<<"$never"; then
+        if [ -n "$WT" ]; then
+            changes="$(git -C "$repo" status --porcelain --untracked-files=all)" && [ -z "$changes" ]
+        else
+            [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head
+        fi && published_head "$repo" "$head" || { log "boat refused: vm.places keeps unpublished commits off Boat"; return 1; }
+    fi
+    if grep -qx internal <<<"$never"; then
+        branch="$(git -C "$repo" symbolic-ref --short HEAD)" &&
+            texts="$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --)" &&
+            changes="$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)')" &&
+            ! grep -qi internal <<<"$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
+    fi
+}
+
 instabox_policy() {
     local dir base changed list
     dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || return 1
@@ -856,18 +878,25 @@ instabox_fenced_change() {
     return 1
 }
 
-instabox_payload() {
-    local dir="$SCRATCH/payload" base tree commit expected
+published_head() { [ -n "$(git -C "$1" for-each-ref --contains "$2" --format='%(refname)' refs/remotes/origin)" ]; }
+
+payload_is_head() {
+    local dir="$SCRATCH/payload" tree commit expected
+    [ -f "$dir/meta" ] || return 1
     base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
         commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
     [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] &&
         [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head" || return 1
-    ! instabox_fenced_change "$base" || return 1
     expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
         git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
+    printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack"
+}
+
+instabox_payload() {
+    local base
+    payload_is_head && ! instabox_fenced_change "$base" || return 1
     gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
-    printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack" || return 1
-    gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$dir" >/dev/null 2>&1
+    gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$SCRATCH/payload" >/dev/null 2>&1
 }
 
 instabox_eligible() {
@@ -955,6 +984,10 @@ cmd_run() {
     else may_use; fi
     setup
     [ -z "$PAYLOAD" ] || stage_payload
+    if [ "$PLACED" = 1 ] && [ "$PLACES" != instabox ] && ! boat_allows; then
+        [[ "$PLACES" == *instabox* ]] || exit 125
+        PLACES=instabox
+    fi
     case "$PLACES" in
         instabox) offer_instabox "$@" || exit 125 ;;
         "instabox boat") offer_instabox "$@" || tidy ;;
@@ -1041,6 +1074,7 @@ cmd_fanout() {
     read_places
     boat_listed
     worktree_root
+    [ "$PLACED" = 0 ] || boat_allows || exit 125
     may_use
     setup
     : >"$SCRATCH/suites"

@@ -116,7 +116,7 @@ const PLACE_FIELDS = {
     org: placeName,
     snapshot: placeName,
     policyDir: (v) => placeText(v) && v.startsWith('/'),
-    repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v),
+    repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v) && !v.endsWith('.git'),
   },
 };
 const PLACE_REQUIRED = { ssh: ['ssh'], instabox: ['org', 'snapshot', 'repository', 'policyDir', 'atOnce', 'startsPerDay'] };

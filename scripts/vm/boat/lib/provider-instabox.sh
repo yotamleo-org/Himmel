@@ -61,7 +61,7 @@ instabox_run() {
         'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
     answer=$(instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
     rc=$?
-    [ "$rc" != 124 ] || return 124
+    [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
     jq -e --arg job "$job" --argjson rc "$rc" '.jobId == $job and .exitCode == $rc' <<<"$answer" >/dev/null || return 125
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125

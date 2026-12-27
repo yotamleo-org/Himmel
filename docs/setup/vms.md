@@ -151,6 +151,9 @@ only lower the pool's own limits. The InstaBox entry takes these fields.
 | `startsPerDay` | Your maximum daily start count |
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
 
+`never` on the Boat entry is obeyed the same way: a run it forbids goes to
+InstaBox when that is listed and takes it, and is refused otherwise.
+
 Sign in to the InstaBox CLI separately. The pool checks for a zero spending
 cap, disabled extra starts, a free next start and room in each included
 start window. It counts the whole workspace. It never changes these settings.

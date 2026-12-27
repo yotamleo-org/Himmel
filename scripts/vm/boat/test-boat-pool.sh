@@ -2073,6 +2073,42 @@ POLICY
     : >"$F/second"
     : >"$F/calls.log"
 
+    boat_never() {
+        jq --arg n "$1" '(.vm.places[] | select(.kind == "boat")).never = [$n]' "$CASE/home/.himmel/config.json" >"$CASE/places.new" &&
+            cat "$CASE/places.new" >"$CASE/home/.himmel/config.json"
+    }
+    places boat
+    boat_never unpublished
+    : >"$F/calls.log"
+    run --pool first -- true
+    check "Boat never unpublished: worktree refused" rc_is 125
+    check "Boat never unpublished: reason" said "unpublished commits off Boat"
+    echo scripts/t/test-ok.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --pool first
+    check "Boat never unpublished: fanout refused" rc_is 125
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "Boat never unpublished: upload refused" rc_is 125
+    check "Boat never unpublished: nothing sent" calls_are push 0
+    git -C "$WT" update-ref refs/remotes/origin/seen HEAD
+    run --pool first -- true
+    check "Boat never unpublished: a published head runs" rc_is 0
+    echo dirty >>"$WT/a.txt"
+    run --pool first -- true
+    check "Boat never unpublished: a changed worktree does not" rc_is 125
+    git -C "$WT" checkout -q -- a.txt
+    git -C "$WT" update-ref -d refs/remotes/origin/seen
+    boat_never internal
+    git -C "$WT" branch INTERNAL-boat
+    run --pool first -- true
+    check "Boat never internal: refused" said "internal changes off Boat"
+    git -C "$WT" branch -qD INTERNAL-boat
+    places boat instabox
+    boat_never unpublished
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "Boat forbidden: InstaBox takes the run" said "provider=instabox"
+
     places boat
     fake '.nextStartDollars = 1'
     (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
@@ -2110,6 +2146,11 @@ POLICY
     check "InstaBox alone and full: refused" rc_is 125
     check "InstaBox alone and full: reason" said "no free machine"
     check "InstaBox alone: Boat never called" no_calls
+    cp "$F/free" "$F/usage"
+    echo 124 >"$F/exit"
+    run --pool alone -- true
+    check "a job's own 124 is its exit code" rc_is 124
+    check "a job's own 124 keeps its output" printed ok-suite
 }
 
 if [ -z "$groups" ]; then
