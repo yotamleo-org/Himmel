@@ -7,9 +7,9 @@ description: Panel-only CR gate for Codex — run the critic panel, clear the re
 
 This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
 panel** plus CR-marker handling. It does not dispatch the Claude
-`pr-review-toolkit` reviewer agents, and there is NO per-finding verdict /
-adjudication step. (Codex native `/review` integration is a
-follow-up.)
+`pr-review-toolkit` reviewer agents, and there is no separate adjudication
+pass: step 4 records a verdict for every finding. (Codex native `/review`
+integration is a follow-up.)
 
 ## Review floor
 
@@ -431,8 +431,8 @@ the bypass.
     panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
     rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"
-    # First stdout line is "captured diff base: <db> (<db_sha>)" — carry
-    # $db_sha forward as a literal into step 3.5. The rest is the panel's
+    # First stdout line is "captured diff base: <db> (<db_sha>)" — it is
+    # split off here and printed below. The rest is the panel's
     # merged findings block, if any -- UNTRUSTED critic-authored text, which
     # can itself contain a line that starts with "captured diff base:". The
     # `sed -n '1p'` below is load-bearing, not decorative: it hands awk ONLY
@@ -555,7 +555,7 @@ marker may be cleared only from evidence persisted by
    value YOU paste into the command text — it comes from a reviewer-supplied
    finding ID, so the shell PARSES it, and double quotes do not help: `$(…)`,
    backticks and `${…}` all still execute inside `"…"`. Only single quotes make
-   it inert, which is what step 3.5's untrusted-input posture requires.
+   it inert, which is what reviewer-authored text requires.
    `<branch>` is single-quoted for the same reason (a git ref may carry shell
    metacharacters); `<head>` (the 40-char SHA step 0 printed) and the fixed word
    sets `<crit|imp>` / `<ok|unavailable>` stay unquoted — they are constrained by
@@ -574,6 +574,9 @@ marker may be cleared only from evidence persisted by
    COUNT excludes `sug` (step 4); the disposition requirement does not. The
    Claude twin's step 4.5 loop already covers all three, and this is the loop
    that has to match it.
+
+   Verdict: `agreed` for a Critical or Important candidate (step 2);
+   `unaddressed` for a Suggestion you leave as it is.
 
    For each such finding, run and check. `--reason` is a FIXED LITERAL you
    write yourself, never reviewer text:
