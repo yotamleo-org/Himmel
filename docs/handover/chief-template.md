@@ -11,7 +11,7 @@
 
 ## ACTION ZERO — before anything else
 
-Run these in order; write the result as the first bullet under
+Run these in order; the result is the first bullet under
 `## Results`.
 
 1. **One batch, one turn** — all as parallel tool calls:
@@ -45,7 +45,7 @@ Run these in order; write the result as the first bullet under
    **from its own socket**, naming yourself (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Start step 10's
    waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**; the predecessor wraps right after its
-   `RELAYED <n> of <m>`: send it no LIVE. The wakes, the token chain and closing its window:
+   `RELAYED <n> of <m>`: send it no LIVE. Wakes, token chain, closing its window:
    `chief-sections/successor-start.md`.
 10. **Start the approved waiter mode now.** Stream mode (Monitor, `timeout_ms: 1800000`) stays paused until the
     parent accepts the native Claude Monitor proof:
@@ -93,8 +93,8 @@ and, in the same batch, `Read` each `specs/decisions/chief-decisions-<date>.md`
 that `decisions:` names and, while a ruling line sits outside the `Rulings in force`
 index, each direction companion file that the line of
 `## Current direction` beginning `Full original text` names.
-If the hook warned `## Live state` is missing, write it from step 2's lock
-sweep first.
+T3: first read the state file the hook names. `## Live state` missing per hook? Write it
+from step 2's lock sweep.
 
 ## On demand
 

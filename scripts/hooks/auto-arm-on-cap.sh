@@ -32,7 +32,7 @@
 #      no arm), else now+5h. The explicit HH:MM matters: --time smart
 #      reads the SAME wedged cache and fail-closes on age>3600s, so
 #      detect and recover would die together (the 2026-06-10 chain).
-#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (default 90):
+#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (or 90/100):
 #      a. writes a mechanical status snapshot into the handover root
 #         (resolved via scripts/lib/handover-path.sh; falls back to the
 #         state dir if the root is unresolvable OR unwritable — the arm
@@ -88,10 +88,10 @@
 #
 # Env knobs (all optional):
 #   AUTO_ARM_DISABLE=1          kill switch (set in the launching shell)
-#   AUTO_ARM_THRESHOLD          utilization % that trips the arm (default 90).
+#   AUTO_ARM_THRESHOLD          % that trips the arm (five_hour 90, week 100).
 #                               INDEPENDENT of the slot-resolution wall
-#                               RESUME_SLOT_THRESHOLD (resume-slot.sh, also
-#                               default 90), which decides ASAP-vs-wait once
+#                               RESUME_SLOT_THRESHOLD (resume-slot.sh, same
+#                               defaults), which decides ASAP-vs-wait once
 #                               this hook has tripped. Raising one does NOT
 #                               raise the other — set both.
 #   AUTO_ARM_CACHE              usage-cache path override
@@ -149,6 +149,7 @@ if ! { [ -r "$_py_lib" ] && . "$_py_lib"; } 2>/dev/null; then
 fi
 
 THRESHOLD="${AUTO_ARM_THRESHOLD:-90}"
+WEEK_THRESHOLD="${AUTO_ARM_THRESHOLD:-100}"
 CACHE_PATH="${AUTO_ARM_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 STATE_DIR="${AUTO_ARM_STATE_DIR:-/tmp/claude}"
 CHECK_INTERVAL="${AUTO_ARM_CHECK_INTERVAL:-60}"
@@ -158,8 +159,8 @@ STALE_ESCALATE_AGE="${AUTO_ARM_STALE_ESCALATE_AGE:-1800}"
 STALE_MIN_CHECKS="${AUTO_ARM_STALE_MIN_CHECKS:-3}"
 ARM_BIN="${AUTO_ARM_BIN:-$hook_dir/../handover/arm-resume.sh}"
 
-case "$THRESHOLD" in ''|*[!0-9.]*|*.*.*) THRESHOLD=90 ;; esac
-awk -v t="$THRESHOLD" 'BEGIN { exit !(t >= 0 && t <= 100) }' || THRESHOLD=90
+case "$THRESHOLD" in ''|*[!0-9.]*|*.*.*) THRESHOLD=90; WEEK_THRESHOLD=100 ;; esac
+awk -v t="$THRESHOLD" 'BEGIN { exit !(t >= 0 && t <= 100) }' || { THRESHOLD=90; WEEK_THRESHOLD=100; }
 case "$CHECK_INTERVAL" in ''|*[!0-9]*) CHECK_INTERVAL=60 ;; esac
 case "$MAX_CACHE_AGE" in ''|*[!0-9]*) MAX_CACHE_AGE=300 ;; esac
 case "$MAX_ARM_FAILURES" in ''|*[!0-9]*) MAX_ARM_FAILURES=3 ;; esac
@@ -260,13 +261,13 @@ if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
 
     command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — stale-cache safety arm impossible"; exit 1; }
     stale_slot_out="$STATE_DIR/auto-arm-stale-slot"
-    py_armor - "$CACHE_PATH" "$THRESHOLD" <<'PY' >"$stale_slot_out" 2>/dev/null
+    py_armor - "$CACHE_PATH" "$THRESHOLD" "$WEEK_THRESHOLD" <<'PY' >"$stale_slot_out" 2>/dev/null
 import json, sys, datetime
 now = datetime.datetime.now().astimezone()
 target = now + datetime.timedelta(hours=5)
 source = "now+5h fallback (cached resets_at past/absent)"
 try:
-    threshold = float(sys.argv[2])
+    limits = {"five_hour": float(sys.argv[2]), "seven_day": float(sys.argv[3])}
     lo = now + datetime.timedelta(seconds=120)
     hi = now + datetime.timedelta(hours=24)
     with open(sys.argv[1]) as f:
@@ -291,7 +292,7 @@ try:
                 # threshold check: a leaked-timestamp utilization (~1.78e9)
                 # must not elect a bank and drag the safety arm up to 24h out.
                 continue
-            if u < threshold:
+            if u < limits[w]:
                 continue
             raw = o.get("resets_at")
             if not raw:
@@ -445,7 +446,7 @@ command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — u
 py_err="$STATE_DIR/auto-arm-py-err"
 py_out="$STATE_DIR/auto-arm-py-out"
 FH_THRESHOLD="$THRESHOLD"
-SD_THRESHOLD="$THRESHOLD"
+SD_THRESHOLD="$WEEK_THRESHOLD"
 _lift_lib="$hook_dir/../lib/usage-lift.sh"
 [ -r "$_lift_lib" ] || _lift_lib="$project_dir/scripts/lib/usage-lift.sh"
 # shellcheck source=../lib/usage-lift.sh
@@ -556,6 +557,8 @@ util=$(printf '%s' "$verdict" | cut -f2)
 window=$(printf '%s' "$verdict" | cut -f3)
 resets_display=$(printf '%s' "$verdict" | cut -f4)
 window_key=$(printf '%s' "$verdict" | cut -f5)
+limit="$FH_THRESHOLD"
+[ "$window" != seven_day ] || limit="$SD_THRESHOLD"
 
 read_session_id
 
@@ -585,7 +588,7 @@ write_snapshot() {
     {
         echo "---"
         echo "type: handover"
-        echo "task: auto-arm cap snapshot (usage ${util}% >= ${THRESHOLD}% on ${window})"
+        echo "task: auto-arm cap snapshot (usage ${util}% >= ${limit}% on ${window})"
         echo "created: $ts"
         echo "armed-by: auto-arm-on-cap hook"
         [ -n "$cwd_repo" ] && echo "resume_cwd: $cwd_repo"
@@ -594,7 +597,7 @@ write_snapshot() {
         echo "# Auto-armed resume — usage cap approached"
         echo
         echo "The auto-arm-on-cap hook detected ${window} utilization at ${util}%"
-        echo "(threshold ${THRESHOLD}%) and armed a resume via arm-resume.sh --time smart."
+        echo "(threshold ${limit}%) and armed a resume via arm-resume.sh --time smart."
         echo "Window resets at: ${resets_display}."
         echo
         echo "## Mechanical state at arm time"
@@ -646,7 +649,7 @@ case "$arm_rc" in
         touch "$fired_marker" 2>/dev/null || true
         rm -f "$failcount_file" 2>/dev/null || true
         {
-            echo "auto-arm-on-cap: usage ${util}% >= ${THRESHOLD}% on ${window} — RESUME ARMED (--time smart)."
+            echo "auto-arm-on-cap: usage ${util}% >= ${limit}% on ${window} — RESUME ARMED (--time smart)."
             echo "Status snapshot: $snapshot"
             echo "ACTION REQUIRED: write a full handover NOW (it will be picked up on resume),"
             echo "finish or park the in-flight step, then wind down. This block fires once;"
@@ -657,7 +660,7 @@ case "$arm_rc" in
     3)
         touch "$fired_marker" 2>/dev/null || true
         rm -f "$failcount_file" 2>/dev/null || true
-        warn "usage ${util}% >= ${THRESHOLD}% on ${window} — a resume is ALREADY armed (dedup); allowing tool call. Status snapshot: $snapshot"
+        warn "usage ${util}% >= ${limit}% on ${window} — a resume is ALREADY armed (dedup); allowing tool call. Status snapshot: $snapshot"
         exit 0
         ;;
     *)
@@ -674,7 +677,7 @@ case "$arm_rc" in
             touch "$fired_marker" 2>/dev/null || true
             rm -f "$failcount_file" 2>/dev/null || true
             {
-                echo "auto-arm-on-cap: usage ${util}% >= ${THRESHOLD}% on ${window} — COULD NOT ARM a resume"
+                echo "auto-arm-on-cap: usage ${util}% >= ${limit}% on ${window} — COULD NOT ARM a resume"
                 if [ "$_counter_unpersistable" -eq 1 ]; then
                     echo "(arm-resume.sh failed — counter unpersistable, escalating immediately (single observation), last rc=$arm_rc)."
                 else
