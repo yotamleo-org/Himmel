@@ -309,13 +309,12 @@ awk -F '\t' 'FILENAME == ARGV[1] { ign[$0] = 1; next } !($1 == "P" && ($4 in ign
 
 found=0
 while IFS=$'\t' read -r kind name lno what; do
+    case "$kind" in P|F) [ -z "${MEMORY_TRUTH_OWN:-}" ] || [ ! -e "$MEMORY_TRUTH_OWN/${what%% *}" ] || continue ;; esac
     case "$kind" in
-        P) [ -z "${MEMORY_TRUTH_OWN:-}" ] || [ ! -e "$MEMORY_TRUTH_OWN/$what" ] || continue
-           printf 'dead-path %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
+        P) printf 'dead-path %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
         M) printf 'stale-model %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
         K) printf 'known-wrong %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
-        F) [ -z "${MEMORY_TRUTH_OWN:-}" ] || [ ! -e "$MEMORY_TRUTH_OWN/${what%% *}" ] || continue
-           printf 'dead-flag %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
+        F) printf 'dead-flag %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
         D) printf 'info dead-decision %s:%s %s\n' "$name" "$lno" "$what" ;;
         L) printf 'stale-lane %s:%s %s\n' "$name" "$lno" "$what"; found=$((found + 1)) ;;
         O) printf 'info stale-lane %s:%s %s (dormant)\n' "$name" "$lno" "$what" ;;
