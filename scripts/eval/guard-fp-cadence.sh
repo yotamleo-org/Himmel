@@ -30,13 +30,12 @@ cmd_run() {
     done
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR guard-fp-cadence: cannot resolve the repo" >&2; return 1; }
     local out why
-    out="$(mktemp -t guard-fp.XXXXXX)" || out=""
-    node "$EVAL_MJS" --repo "$repo" ${extra[@]+"${extra[@]}"} | tee ${out:+"$out"}
-    rc="${PIPESTATUS[0]}"
-    why="$(sed -n 's/^ *FAIL //p' "${out:-/dev/null}" | tail -n 1)"
-    [ -z "$out" ] || rm -f "$out"
+    out="$(node "$EVAL_MJS" --repo "$repo" ${extra[@]+"${extra[@]}"})"
+    rc=$?
+    printf '%s\n' "$out"
     [ "${#extra[@]}" -eq 0 ] || return "$rc"
     if [ "$rc" -ne 0 ]; then
+        why="$(printf '%s\n' "$out" | sed -n 's/^ *FAIL //p' | tail -n 1)"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail guard-fp-eval "the weekly guard false-positive eval failed (exit $rc)" "$LOG" \
             "some tuning tickets may not have been filed or updated this week${why:+ ($why)}" "read the log for the error, then rerun the cadence runner by hand"
         return "$rc"
