@@ -115,11 +115,12 @@ has() { if grep -qF -- "$2" <<< "$3"; then assert_pass "$1"; else assert_fail "$
 hasnt() { if grep -qF -- "$2" <<< "$3"; then assert_fail "$1 — must not say '$2', got: $3"; else assert_pass "$1"; fi; }
 
 out="$(pins_run toolchain)"
-has "bun: its own installer, at the pin" "curl -fsSL https://bun.sh/install | bash -s bun-v1.5.0" "$out"
-has "uv: its installer at the pin, into the same folder" "https://astral.sh/uv/0.14.0/install.sh | UV_INSTALL_DIR=\"$TMP/prefix/bin\" sh" "$out"
+has "bun: its own installer, at the pin" "https://bun.sh/install)\" bun bun-v1.5.0" "$out"
+has "uv: its installer at the pin, into the same folder" "UV_INSTALL_DIR=\"$TMP/prefix/bin\" sh -c \"\$(curl -LsSf https://astral.sh/uv/0.14.0/install.sh)\"" "$out"
 has "node: named although .nvmrc's major matches" "node 26.14.0 is behind its pin 26.15.1" "$out"
 has "node: the macOS archive" "node-v26.15.1-darwin-arm64.tar.gz" "$out"
 hasnt "no Ubuntu script on a Mac" "ubuntu.sh" "$out"
+has "the table carries the command whole" "run: bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v1.5.0" "$out"
 out="$(pins_run toolchain 1.6.0)"
 hasnt "a newer bun gets no command" "bun.sh/install" "$out"
 out="$(pins_run tools)"

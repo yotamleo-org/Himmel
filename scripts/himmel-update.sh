@@ -3534,12 +3534,12 @@ _pin_command() {
             if [ "$owner" = npm ]; then
                 echo "npm install -g bun@$want"
             elif [ "$dir" = "$HOME/.bun/bin" ]; then
-                echo "curl -fsSL https://bun.sh/install | bash -s bun-v$want"
+                echo "bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             else
-                echo "curl -fsSL https://bun.sh/install | BUN_INSTALL=\"$(dirname "$dir")\" bash -s bun-v$want"
+                echo "BUN_INSTALL=\"$(dirname "$dir")\" bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             fi ;;
         uv)
-            echo "curl -LsSf https://astral.sh/uv/$want/install.sh | UV_INSTALL_DIR=\"$dir\" sh" ;;
+            echo "UV_INSTALL_DIR=\"$dir\" sh -c \"\$(curl -LsSf https://astral.sh/uv/$want/install.sh)\"" ;;
         rtk)
             if [ "$os" = Linux ] && command -v dpkg >/dev/null 2>&1 && dpkg -S "$found" >/dev/null 2>&1; then
                 echo "bash \"$ROOT/scripts/machine-setup/upgrade-rtk.sh\""
@@ -3551,7 +3551,7 @@ _pin_command() {
                 *:aarch64|*:arm64) arch=aarch64-unknown-linux-gnu ;;
                 *)             arch=x86_64-unknown-linux-musl ;;
             esac
-            echo "curl -fsSL https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz | tar -xzf - -C \"$dir\" rtk" ;;
+            echo "curl -fsSL -o \"\$HOME/rtk-$want.tar.gz\" https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz && tar -xzf \"\$HOME/rtk-$want.tar.gz\" -C \"$dir\" rtk" ;;
         node)
             case "$found" in
                 */.nvm/*) echo ". \"\$HOME/.nvm/nvm.sh\" && nvm install $want && nvm alias default $want"; return 0 ;;
@@ -3563,7 +3563,7 @@ _pin_command() {
             [ -w "$prefix/bin" ] || sudo="sudo "
             if [ "$os" = Darwin ]; then os=darwin; else os=linux; fi
             case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=x64 ;; esac
-            echo "curl -fsSL https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz | ${sudo}tar -xzf - -C \"$prefix\" --strip-components 1" ;;
+            echo "curl -fsSL -o \"\$HOME/node-$want.tar.gz\" https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/node-$want.tar.gz\" -C \"$prefix\" --strip-components 1" ;;
     esac
 }
 
