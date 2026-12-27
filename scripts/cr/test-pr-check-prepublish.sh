@@ -131,6 +131,7 @@ cat > scripts/ci/run-shell-tests.sh <<'RUN'
 if [ "$1" = --print-jobs ]; then echo 2; exit; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+echo "final=${SUITE_FINAL_CHECK:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
 echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
 broke=0
@@ -1316,9 +1317,14 @@ echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
+grep -Eq '^TIMES +[0-9]+s total$' <<< "$out" || fail "failed check lost its timing table: $out"
 has 'SKIP coderabbit github-app'
 has 'SKIP evidence evidence: not required'
 check 0
+for phase in fetch impact-list shell-suites review certificate total; do
+    grep -Eq "^TIMES +[0-9]+s $phase$" <<< "$out" || fail "missing time for $phase: $out"
+done
+grep -qx 'final=1' "$LOG" || fail "the shell batch was not marked as the final check"
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=600$' "$LOG" || fail "the runner does not queue 600s for the suite lock by default"
@@ -1396,6 +1402,7 @@ echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"
 LOCKED=5 check 75
+grep -Eq '^TIMES +[0-9]+s shell-suites$' <<< "$out" || fail "deferred suite wait was not timed"
 has 'DEFER suites: suite slots busy after 600s'
 has 'not a pass'
 [ ! -e "$cert" ] || fail "a deferred suite run left a certificate"

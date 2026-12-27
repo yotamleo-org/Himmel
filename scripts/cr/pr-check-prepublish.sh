@@ -45,6 +45,14 @@ case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
+check_from=0 phase_from=0 phase="" timings=()
+start_phase() {
+    local now=$SECONDS
+    if [ -n "$phase" ]; then
+        timings+=("$((now - phase_from))s $phase")
+    fi
+    phase=$1 phase_from=$now
+}
 ns_pids=()
 # shellcheck disable=SC2329
 stop_workers() {
@@ -62,6 +70,10 @@ stop_workers() {
 }
 # shellcheck disable=SC2329
 cleanup() {
+    if [ "$checking" = 1 ]; then
+        start_phase ""
+        printf 'TIMES %s\n' "${timings[@]}" "$((SECONDS - check_from))s total"
+    fi
     stop_workers
     rm -rf "$tmp"
     if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
@@ -243,7 +255,7 @@ reuse() {
 }
 
 station_runner() {
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
 }
 offbox_batch() {
@@ -629,21 +641,25 @@ ran_last() {
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv bad=0 fast_bad
     [ ! -L "$log" ] || return 1
+    start_phase impact-list
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
+    start_phase reuse
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
+        start_phase test-machines
         away || bad=1
         [ "$fast_place" != wanted ] || order=none
         [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
         [ -z "$order" ] || : > "$tmp/local" || return 1
     fi
     [ "$trial" = 0 ] || record=$common/$store/.fast/$tip.tsv
+    start_phase fast-local
     case "$fast_place" in
         wanted | here) if ! bash "$impact" --fast-local "$mb..$tip"; then bad=1 fast_place=""; fi ;;
     esac
@@ -651,14 +667,18 @@ suites() {
         awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
     fi
     fast_bad=$bad
+    start_phase offbox
     if [ -n "$way" ] || offbox_batch "$tmp/local"; then
+        start_phase shell-suites
         shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
     else
         bad=1
     fi
     if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
+    start_phase nonshell-suites
     nonshell_batch "$tmp/local" || bad=1
+    start_phase suite-results
     awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
         FILENAME==ARGV[2] {failed[$0];next}
         FILENAME==ARGV[3] {passed[$0];next}
@@ -893,9 +913,11 @@ check_github() {
     if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
     docs_status=skip
     suites_why="the suite row was not recorded" suites_fix="read the refusal above"
+    start_phase secret-scan
     scan_range
     [ "$failed" = 0 ] || finish
     for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
+    start_phase github-suites
     if suites_github; then return; fi
     if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "$suites_why" "$suites_fix"
@@ -933,7 +955,8 @@ check() {
     SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
     locked=1
     record_path
-    checking=1
+    checking=1 check_from=$SECONDS
+    start_phase fetch
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
     local -a fetch_args=(origin "$db")
@@ -964,7 +987,9 @@ check() {
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"
+    start_phase core
     core_step
+    start_phase body
     if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
         pass body
     else
@@ -974,19 +999,25 @@ check() {
         gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "run check without --tests"
         [ "$failed" = 0 ] || finish
     fi
+    start_phase evidence-decision
     evidence_decide
+    start_phase range-gates
     ranges cheap
     [ "$failed" = 0 ] || finish
     if [ "$tests_github" = 1 ]; then
         check_github
+        start_phase shellcheck
         ranges slow
+        start_phase review
         review
         if [ "$failed" = 0 ]; then
+            start_phase certificate
             clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
             write_certificate
         fi
         finish
     fi
+    start_phase evidence
     if [ "$trial" = 1 ]; then skip evidence trial
     elif [ -z "$way" ]; then evidence_steps
     elif [ -s "$tmp/ev-required" ]; then
@@ -994,6 +1025,7 @@ check() {
         skip evidence "owed: the recording is asked for before the merge"
     fi
     [ "$failed" = 0 ] || finish
+    start_phase documented-commands
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
@@ -1015,13 +1047,18 @@ check() {
     else
         fail suites "$suites_why" "$suites_fix"
     fi
+    start_phase model-replay
     if [ "$trial" = 1 ]; then skip model-replay trial
     elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
+    start_phase shellcheck
     ranges slow
+    start_phase review
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
+    start_phase install-recipe
     install_recipe
     if [ "$failed" = 0 ]; then
+        start_phase certificate
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
     fi
