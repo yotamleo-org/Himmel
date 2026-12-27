@@ -2,13 +2,14 @@
 # evidence: a second open of the state database in one process keeps the first connection's locks, so another process cannot cut the shared file under the reader, and a linked database file is still refused
 # verify: fix
 # mutate: scripts/state/db.mjs::st.isSymbolicLink()) throw contain(`${dbPath
-# not-shown: the end-early message of the shadow suite, which the suite itself covers (https://github.com/yotamleo-org/Himmel)
+# not-shown: the early-exit message printed by the shadow suite (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+abort() { echo "Cannot run the database check: $1" >&2; exit 2; }
 
 src="${EVIDENCE_REPO:-$PWD}"
-w="$(mktemp -d "${TMPDIR:?}/ev-state.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-state.XXXXXX")" || abort "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
 cat >"$w/cut.py" <<'EOF'
@@ -32,7 +33,9 @@ const db = M.openWriter(p, { create: true });
 db.exec('CREATE TABLE t(x); INSERT INTO t VALUES (1)');
 const second = M.openWriter(p);
 const r = spawnSync('python3', ['-I', `${dir}/cut.py`, `${p}-shm`], { encoding: 'utf8' });
-console.log(`lock ${r.stdout.trim()}`);
+if (r.status !== 0) throw new Error('lock probe failed');
+// Reading after a cut can kill this process with SIGBUS. Record the result first.
+fs.writeSync(1, `lock ${r.stdout.trim()}\n`);
 console.log(`rows ${second.prepare('SELECT count(*) c FROM t').get().c}`);
 fs.symlinkSync(p, `${dir}/link.db`);
 try { M.openReader(`${dir}/link.db`); console.log('link opened'); } catch (e) { console.log(`link refused: ${e.message}`); }
@@ -40,8 +43,13 @@ EOF
 
 node "$w/open.mjs" "$src" "$w" >"$w/out" 2>"$w/err"
 rc=$?
-grep -qx 'lock held' "$w/out" || fail "another process got the lock after the second open and cut the shared file (exit $rc)"
+grep -qx 'lock cut' "$w/out" && fail "another process got the lock after the second open and cut the shared file (exit $rc)"
+if ! grep -qx 'lock held' "$w/out"; then
+    grep -q 'No such built-in module: node:sqlite' "$w/err" && abort "node:sqlite is unavailable in $(node --version)"
+    abort "no lock result (exit $rc)"
+fi
 grep -qx 'rows 1' "$w/out" || fail "the reader did not survive (exit $rc)"
+[ "$rc" = 0 ] || abort "the link check did not finish (exit $rc)"
 echo "ok   the locks stay held after a second open, and the reader reads on"
 grep -q '^link refused: .*ELOOP' "$w/out" || fail "a linked database file is not refused as a link"
 echo "ok   a linked database file is refused"
