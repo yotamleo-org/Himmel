@@ -80,7 +80,7 @@ const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE}
 const WORDY = "[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])";
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, "g");
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+(?:\\*{3})?\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, "g");
-const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?![A-Za-z0-9._~+/-]*(?:bearer|basic))(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![\w=:])/gi;
+const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?![A-Za-z0-9._~+/-]*(?:bearer|basic))(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![A-Za-z0-9._~+/=:-]|[\x22\x27]?\s*[=:])/gi;
 const VOICED = /((?<![A-Za-z])(?:bearer|basic)\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/gi;
 const LIST_OPENS = /((?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]{0,64}\\*["']?\s*(?:=>|[=:])\s*\[)((?:\s*(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+)\s*,){0,200}\s*(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+)?\s*)(?=\])/gi;
 const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
