@@ -150,9 +150,8 @@ const atHead = (o, head) => {
 };
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
-let counted = [];
-try { counted = require(e.RG_AMEND).filterLines(lines); }
-catch (_) { process.stdout.write("degraded\tledger-amend-auth.js cannot be applied\n"); process.exit(0); }
+let counted = lines, broken = false;
+try { counted = require(e.RG_AMEND).filterLines(lines); } catch (_) { counted = []; broken = true; }
 for (const l of counted) {
     let a;
     try { a = JSON.parse(l); } catch (_) { continue; }
@@ -243,6 +242,10 @@ for (const o of recs) {
         out.push(["@judge-go", str(o.branch), str(o.source)].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
     if (o.kind === "dependabot-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
         out.push(["@dependabot-go", str(o.branch), str(o.source), Number.isInteger(o.pr) ? String(o.pr) : ""].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
+}
+if (broken && !out.some((l) => /\tfindings-(open|fixed)\t/.test(l))) {
+    process.stdout.write("degraded\tledger-amend-auth.js cannot be applied\n");
+    process.exit(0);
 }
 process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 '

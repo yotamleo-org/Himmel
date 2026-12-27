@@ -894,6 +894,15 @@ rgj F11-signed-amend-counts 0
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-9)" "$(fx_amend "$FX_R")" "$(fx_jg)"
 rgj F12-unsigned-amend-after-a-signed-one-does-not-count 1
 has "$TMP/out-F12-unsigned-amend-after-a-signed-one-does-not-count" '^HOLD: codex has open finding.*codex-1' "F12 HOLD names the finding"
+printf 'x\n' > "$HOME/.config/himmel/go-hmac.key"
+git -C "$TMP/repo" config --local --unset himmel.coderabbit
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)" "$(fx_finding "$FX_T")"
+rg F13-open-finding-still-holds 1
+has "$TMP/out-F13-open-finding-still-holds" '^HOLD: codex has open finding.*codex-1' "F13 HOLD names the finding"
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)"
+rg F14-no-finding-reads-degraded 3
+has "$TMP/err-F14-no-finding-reads-degraded" 'degraded' "F14 says degraded"
+git -C "$TMP/repo" config --local himmel.coderabbit true
 rm -f "$HOME/.config/himmel/go-hmac.key"
 mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
 mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }

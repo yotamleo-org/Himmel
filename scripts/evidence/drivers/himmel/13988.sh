@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: an unsigned note written after a signed one does not lower a finding for the merge check, so the finding stays open as the other reader of the review record has it.
+# evidence: the merge check counts the lines of the review record by the rule the other reader already uses.
 # verify: fix
 # mutate: scripts/lib/review-merge-gate.sh::counted = require(e.RG_AMEND).filterLines(lines)
-# not-shown: the other reader, which this change leaves as it was, and a record with no signed note, where both count every note (https://github.com/yotamleo-org/Himmel)
+# not-shown: the other reader itself, which this change leaves as it was (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -32,5 +32,8 @@ signed=$(note codex-9 | node -e 'const a=require(process.argv[1]);process.stdout
 out=$(cd "$r" && _crg_critic_states "$head" codex)
 echo "-- the merge check reads the record"
 printf '%s\n' "${out:-(nothing)}" | tr '\t' ' ' | sed 's/^/   /'
-[ "$out" = "$(printf 'codex\tfindings-open\tcodex-1')" ] || fail "the unsigned note lowered the finding"
+if [ "$out" != "$(printf 'codex\tfindings-open\tcodex-1')" ]; then
+    [[ $out != "$(printf 'codex\tpass')"* ]] || fail "the merge check counts by another rule"
+    fail "the merge check gave no usable answer"
+fi
 echo "EVIDENCE-CLAIM holds"
