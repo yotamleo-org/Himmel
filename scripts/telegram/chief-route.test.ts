@@ -9966,7 +9966,7 @@ const ASK_ONE = "Needs you: approve the bypass for the station restart. Blocks: 
 const ASK_TWO = "Needs you: sign the release notes. Blocks: the version cut.";
 async function sendAsk(r: string, text: string) { expect((await route(["--kind", "chief-reply", "1", text], { r })).code).toBe(0); }
 async function answer(r: string, f: string, text: string, extra: Record<string, unknown> = {}) {
-  await handleInbound(r, say(`/chief ${NAME} ${text}`, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${NAME} ${text}`, { ts: Math.floor(Date.now() / 1000) + 1, ...extra }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
   return readFileSync(f, "utf8").split("\n").filter(Boolean).at(-1)!;
 }
 

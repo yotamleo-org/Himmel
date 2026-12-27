@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
-# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--halt-if-exists <path>] [--halt-if-newer <path>] [--repeat-of <iso-time>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
+# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--refuse-retired] [--halt-if-exists <path>] [--halt-if-newer <path>]... [--halt-since <path>] [--repeat-of <iso-time>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
 # A threadId of this project is read alone, with no `thread list`; else the id or title must match one listed thread of it
 # (after trimming). Sends with `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
 # rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 9 right before the send the --halt-if-exists path is there, or the --halt-if-newer file changed after this call began (nothing sent); rc 10 --repeat-of, a send begun then, and the thread's messages since cannot be read (nothing sent; when they hold this message it is ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
+# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 9 right before the send the --halt-if-exists path is there, or a --halt-if-newer file changed after this call began, or after the --halt-since file was written (nothing sent); rc 10 --repeat-of, a send begun then, and the thread's messages since cannot be read (nothing sent; when they hold this message it is ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
@@ -73,7 +73,7 @@ warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
 die() { warn "t3-send: $2"; exit "$1"; }
 
 IDEM=""; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
-REFUSE_SETTLED=0; REFUSE_RETIRED=0; HALT_EXISTS=""; HALT_NEWER=""; REPEAT_OF=""
+REFUSE_SETTLED=0; REFUSE_RETIRED=0; HALT_EXISTS=""; HALT_NEWER=(); HALT_SINCE=""; REPEAT_OF=""
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -81,7 +81,8 @@ while [ $# -gt 0 ]; do
         --refuse-settled) REFUSE_SETTLED=1; shift ;;
         --refuse-retired) REFUSE_RETIRED=1; shift ;;
         --halt-if-exists) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-exists needs a path"; HALT_EXISTS="$2"; shift 2 ;;
-        --halt-if-newer) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-newer needs a path"; HALT_NEWER="$2"; shift 2 ;;
+        --halt-if-newer) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-newer needs a path"; HALT_NEWER+=("$2"); shift 2 ;;
+        --halt-since) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-since needs a path"; HALT_SINCE="$2"; shift 2 ;;
         --repeat-of) case "${2:-}" in ''|*[!0-9TZ:.-]*) die 2 "--repeat-of needs an ISO time" ;; *) REPEAT_OF="$2"; shift 2 ;; esac ;;
         --mcp-fallback) case "${2:-}" in none|unknown) FB_STATE="$2"; shift 2 ;; *) die 2 "--mcp-fallback needs none or unknown" ;; esac ;;
         --caller) [ $# -ge 2 ] || die 2 "--caller needs a value"; FB_CALLER="$2"; shift 2 ;;
@@ -258,7 +259,11 @@ arrived_since_repeat() {
 
 halted() {
     if [ -n "$HALT_EXISTS" ] && { [ -e "$HALT_EXISTS" ] || [ -L "$HALT_EXISTS" ]; }; then return 0; fi
-    [ -n "$HALT_NEWER" ] && [ -e "$HALT_NEWER" ] && ! [ "$TMP/started" -nt "$HALT_NEWER" ]
+    local f
+    for f in ${HALT_NEWER[@]+"${HALT_NEWER[@]}"}; do
+        if [ -e "$f" ] && ! [ "${HALT_SINCE:-$TMP/started}" -nt "$f" ]; then return 0; fi
+    done
+    return 1
 }
 
 write_state() {

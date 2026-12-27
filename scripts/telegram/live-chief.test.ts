@@ -522,7 +522,8 @@ describe("routing follows the live chief", () => {
     expect(sent.map((s) => s.thread)).toEqual([NEW]);
     const gone = sender({ [NEW]: { ok: false, detail: "settled", settled: true } });
     threads[1].settled = true;
-    await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    const out = await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    expect(out.map((o) => o.text)).toEqual(["→ chief Chief 1 (22222222 handed over)"]);
     expect(gone.sent.map((s) => s.thread)).toEqual([NEW, OLD]);
     expect(gone.sent[1].text).toContain('quote="a question from the second thread"');
   });
@@ -1305,6 +1306,13 @@ describe("spawnT3Send against the real t3-send.sh", () => {
     expect(await spawnT3Send(OLD, "hello")).toMatchObject({ ok: false, settled: false, down: true });
   }));
 
+  test("a watched file written after the given one stops the send", () => withStub({}, async (dir) => {
+    const since = join(dir, "since"); const access = join(dir, "watched"); const past = new Date(Date.now() - 60_000);
+    writeFileSync(since, "x"); utimesSync(since, past, past); writeFileSync(access, "y");
+    expect(await spawnT3Send(OLD, "hello", undefined, undefined, { lockdown: join(dir, "lockdown"), lockdownSeen: join(dir, "seen"), access, since })).toMatchObject({ ok: false, halted: true });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+  }));
+
   test("a RETIRED reply stops the actual send", () => withStub({ said: "RETIRED: handed over" }, async (dir) => {
     expect(await spawnT3Send(OLD, "hello")).toMatchObject({ ok: false, settled: true });
     expect(existsSync(join(dir, "sent"))).toBe(false);
@@ -1338,6 +1346,68 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts: now() - 60 }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
     await chiefDeliveriesIdle();
     expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("a notice is stored before it is told, so a stop in between does not send the line again", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const stored: unknown[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { for (const f of readdirSync(heldAt(r))) stored.push(JSON.parse(readFileSync(join(heldAt(r), f), "utf8")).say); }, async () => ({ ok: false, detail: "timed out" }), { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(stored).toEqual([expect.stringContaining("did not take the message (timed out)")]);
+  });
+
+  test("a lockdown notice that could not be queued is told at the next start", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { throw new Error("no room"); }, send, { t3: cli });
+    writeFileSync(join(r, "lockdown"), "locked\n");
+    await chiefDeliveriesIdle();
+    rmSync(join(r, "lockdown"));
+    await start(r, cli, send);
+    expect(sent).toEqual([]);
+    expect(texts(r)).toEqual([expect.stringMatching(/^⚠️ lockdown (is|was) on — nothing was sent\.$/)]);
+    expect(readdirSync(heldAt(r))).toEqual([]);
+  });
+
+  test("an ask opened in the second a line was written is not answered by it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await recordAsk(r, 7, "Needs you: sign the notes.");
+    const ts = Math.floor(Date.parse(JSON.parse(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8").split("\n")[0]).at) / 1000);
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("access taken away while the send waits drops the line and tells the operator", async () => {
+    const list = accessList(["7"]);
+    await withEnv({ TELEGRAM_ACCESS_PATH: list }, async () => {
+      const r = root(); const { cli } = fakeT3([thread(OLD)]);
+      const send: T3Send = async () => { writeFileSync(list, JSON.stringify({ allowFrom: ["8"] })); return { ok: false, detail: "halted", halted: true }; };
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, send, { t3: cli });
+      await chiefDeliveriesIdle();
+      expect(texts(r)).toEqual(["⚠️ a line was not sent: its sender is no longer allowed — nothing was sent."]);
+      expect(readdirSync(heldAt(r))).toEqual([]);
+    });
+  });
+
+  test("a plain line does not overtake a reply that waits for T3 while its chief settles", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, older)]);
+    await refreshLiveChief(r, cli);
+    let up = false; const got: string[] = [];
+    const send: T3Send = async (to, text) => {
+      if (!up) return { ok: false, detail: "thread show failed", down: true };
+      if (to === OLD) return { ok: false, detail: "settled", settled: true };
+      got.push(text.split("] ")[1]);
+      return { ok: true, detail: "" };
+    };
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, reply_to_message_id: 9 }, plain("one", OLD, true), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    threads[0].settled = true; up = true;
+    await refreshLiveChief(r, cli);
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 42 }, plain("two"), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(got).toEqual([]);
+    sendWaiting(r, Date.now() + 60_000);
+    await chiefDeliveriesIdle();
+    expect(got).toEqual(["one", "two"]);
   });
 
   test("a notice that could not be queued is told at the next start, and its line is not sent", async () => {

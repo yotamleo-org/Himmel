@@ -129,7 +129,7 @@ top-level thread of this project on a chief profile, pinned first, newest next,
 skipping one that has replied `RETIRED`. Pinning picks between two chiefs, but a
 retired one stays retired, pinned or not, until its thread is settled (kept in
 `consoles/retired-chiefs.json`). The answer is kept in `<bridge root>/consoles/live-chief.json`
-(`{project, thread, name, since}`) and refreshed behind your messages, because
+(`{project, checkout, thread, name, since}`) and refreshed behind your messages, because
 T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
 
 With no Konsole chief armed, `/chief <text>`, `/chief chief:<project> <text>`,
