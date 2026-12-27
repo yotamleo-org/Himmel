@@ -20,8 +20,9 @@ export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
 unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
-H1=1111111111111111111111111111111111111111
-H2=2222222222222222222222222222222222222222
+HREPO="$WORK/hrepo"
+hcommit() { git -C "$HREPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m "$1" && git -C "$HREPO" rev-parse HEAD; }
+if ! { git init -q "$HREPO" && H1="$(hcommit one)" && H2="$(hcommit two)"; }; then echo "FAIL: head fixture repo"; exit 1; fi
 KP=HIMMEL
 CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
 
@@ -55,7 +56,7 @@ printf '{"headRefOid":"%s","title":"feat(x): [%s-9002] a moved head"}\n' "$H2" "
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
 printf '{"headRefOid":"%s","title":"feat(x): [%s-9004] no request"}\n' "$H1" "$KP" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
-himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
+himmel_head="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>/dev/null || git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
 printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
@@ -67,7 +68,7 @@ files_before="$(find "$B" | LC_ALL=C sort)"
 
 OUT="$WORK/out"
 prep() {
-    (cd "${PREP_CWD:-.}" && bash "$SUT" "$@" --bucket "$B" --chief "$CHIEF" --out-dir "$OUT") >"$WORK/stdout" 2>"$WORK/stderr"
+    (cd "${PREP_CWD:-$HREPO}" && bash "$SUT" "$@" --bucket "$B" --chief "$CHIEF" --out-dir "$OUT") >"$WORK/stdout" 2>"$WORK/stderr"
     rc=$?
     so="$(cat "$WORK/stdout")"
     se="$(cat "$WORK/stderr")"

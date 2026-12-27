@@ -29,7 +29,9 @@ export HIMMEL_CEILINGS_LEDGER="$WORK/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$WORK"/*) ;; *) echo "FAIL: the ceilings ledger escapes the work dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR
 BUCKET="$WORK/bucket"
-HEAD40="0123456789abcdef0123456789abcdef01234567"
+HREPO="$WORK/hrepo"
+git init -q "$HREPO" && git -C "$HREPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && HEAD40="$(git -C "$HREPO" rev-parse HEAD)" && cd "$HREPO" || { echo "FAIL: head fixture repo"; exit 1; }
 CHIEF="HIMMEL-nextleg-2026-10-13Z-roadmap-chief"
 
 mkdir -p "$WORK/stub-jira"
@@ -534,6 +536,7 @@ printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- read the
         && git update-ref refs/remotes/origin/main HEAD
 ) || fail "delta fixture repo"
 DJ="$(git -C "$DREPO" rev-parse HEAD)"
+git -C "$DREPO" fetch -q "$HREPO" HEAD || fail "delta fixture repo: cannot take in the head fixture"
 : > "$DREPO/.git/cr-critic-scores.jsonl"
 dcommit() {
     git -C "$DREPO" checkout -q --detach "$DJ" && mkdir -p "$(dirname "$DREPO/$1")" && cat > "$DREPO/$1" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm "change $1" && git -C "$DREPO" rev-parse HEAD
@@ -604,8 +607,8 @@ g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "route: a trust-path first judge passes both hooks at high" || fail "route: trust-path first judge guards: $g"
 dspec e3 203 "$NHOOK" - 1;     drun e3
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
-dspec e5 205 "$HEAD40" - 1;    drun e5
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a head that is not a commit fails closed to high" "$(jf prompt)" "--effort high" || fail "effort unreadable head rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+dspec e5 205 0123456789abcdef0123456789abcdef01234567 - 1;    drun e5
+[ "$dj_rc" = 1 ] && has "real use: a head that is not a commit gets no judge" "$(cat "$WORK/dj.err")" "is not in this checkout" || fail "real use unreadable head rc=$dj_rc: $(cat "$WORK/dj.err")"
 EFFLINE='> **Effort exception:** high — '
 hrun() {
     hb_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --bucket "$WORK/hb-$1" --date 2026-10-13 \

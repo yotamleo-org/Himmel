@@ -97,7 +97,7 @@ start() {
 }
 judge() {
     local name="$1" pr="$2" packet="${3:-}" head
-    head="$(git -C "$repo" rev-parse "refs/heads/$name")"
+    head="${4:-$(git -C "$repo" rev-parse "refs/heads/$name")}"
     python3 -I - "$tmp/spec.json" "$pr" "$head" "$packet" "$name" <<'PY'
 import json, sys
 path, pr, head, packet, branch = sys.argv[1:]
@@ -120,7 +120,8 @@ PY
 }
 panel() {
     local name="$1"
-    out="$(cd "$repo" && bash "$fx/scripts/cr/panel-first-pass.sh" --branch "$name" --head "$(h)" 2>&1)"; rc=$?
+    shift
+    out="$(cd "$repo" && bash "$fx/scripts/cr/panel-first-pass.sh" --branch "$name" --head "$(h)" "$@" 2>&1)"; rc=$?
 }
 sum=0123456789abcdef
 real_use() {
@@ -195,7 +196,10 @@ assert_eq "$rc" 8 "round: a start without --head is held to the checked-out head
 panel feat/e
 assert_eq "$rc" 8 "panel: a first pass with no packet stops before any critic"
 assert_has "$out" "review-round.sh refused the round on feat/e: the three-round cap or the real-use check" "panel: and names the real-use check"
+panel feat/e --full
+assert_has "$out" "means write review-packet.md" "panel: a --full refusal also points at the packet"
 judge feat/e branch
+assert_eq "$(printf '%s\n' "$out" | tail -n 1 | grep -c 'there is no "real use" section')" 1 "judge: the last line says what is missing"
 assert_eq "$rc" 1 "judge: a branch spec with no packet is refused"
 assert_has "$out" "real use" "judge: the branch spec refusal names the missing section"
 printf 'test runs: none, because the machine is down\nreal use: none, because the change is text only\n' > "$repo/review-packet.md"
@@ -206,6 +210,37 @@ assert_eq "$rc" 0 "judge: a spec with no head is not checked ($out)"
 judge feat/e 7 " "
 assert_eq "$rc" 1 "judge: a blank packet key is refused"
 assert_has "$out" "packet must be non-blank" "judge: and names the key"
+
+judge feat/e 9 "" 9999999999999999999999999999999999999999
+assert_eq "$rc" 1 "judge: a head git cannot resolve is refused"
+assert_has "$out" "git fetch" "judge: and says to fetch"
+
+branch feat/names main core/x_test.go
+for f in scripts/test-y.mjs scripts/test_z.sh a/test-same.sh b/test-same.sh; do
+    mkdir -p "$repo/$(dirname "$f")"; printf 'x\n' > "$repo/$f"; git -C "$repo" add "$f"
+done
+git -C "$repo" commit -q -m more-tests
+real_use_none='real use: none, because the change is a test only'
+printf '%s\n' "$real_use_none" > "$repo/review-packet.md"
+start feat/names
+for f in x_test.go test-y.mjs test_z.sh; do
+    assert_has "$out" "$f" "round: a changed $f needs a run line"
+done
+names_packet() {
+    { printf '## test runs\n'; for f in x_test.go test-y.mjs test_z.sh "$@"; do printf -- '- %s green %s\n' "$f" "$sum"; done
+      printf '%s\n' "$real_use_none"; } > "$repo/review-packet.md"
+}
+names_packet test-same.sh
+start feat/names
+assert_eq "$rc" 8 "round: one line does not answer for two tests of one name"
+names_packet a/test-same.sh b/test-same.sh
+start feat/names
+assert_eq "$rc" 0 "round: each path of the same name goes through ($out)"
+
+branch feat/url main docs/url.md
+printf '## real use\nmachine: a rented machine\ncommand: bash scripts/x.sh\nrun: https://github.com/o/r/actions/runs/1\nhead: %s\neffect: it ran.\n' "$(h)" > "$repo/review-packet.md"
+start feat/url
+assert_eq "$rc" 0 "round: a run address with the head goes through ($out)"
 
 branch feat/f main docs/f.md
 git -C "$repo" checkout -q main
