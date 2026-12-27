@@ -249,13 +249,27 @@ check "paid20-guard-proof-passes-the-preflight: it reaches the config check" sai
 
 if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1
-    BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+    BOAT_RUN_SKIP_PROBE=1 GITHUB_ACTIONS='' PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
+    if [ "$(uname -s)" = Linux ]; then
+        BOAT_RUN_SKIP_PROBE=1 GITHUB_ACTIONS=true PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+        check "ci-without-namespaces: the run without them fails" rc_is 1
+        check "ci-without-namespaces: what is missing is named" grep -qE '^FAIL driver cases: not run in CI, missing: unprivileged user/network/mount namespace' "$WORK/probe.out"
+    fi
 fi
 
-if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+missing=()
+unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
+PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
+for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+if [ "${#missing[@]}" -gt 0 ]; then
+    why="$(printf '%s, ' "${missing[@]}")"
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Linux ]; then
+        check "driver cases: not run in CI, missing: ${why%, }" false
+    else
+        echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }"
+    fi
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
@@ -284,13 +298,16 @@ for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$
     ) &
 done
 wait
+ran=0
 for name in ${BOAT_CASES:-$names}; do
+    ran=$((ran + 1))
     rc="$(cat "$WORK/$name.rc" 2>/dev/null || echo 99)"
     grep -v '^ok ' "$WORK/$name.out"
     [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
     passed="$(grep -c '^ok ' "$WORK/$name.out")"
     check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
+echo "driver cases run: $ran"
 
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]
