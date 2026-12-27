@@ -12,7 +12,7 @@ check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected 
 marker="$(cd "$tmpl/.obsidian" && find . -type f | sort)" || exit 2
 check "template ships only the vault marker under .obsidian" "yes" "$([ "$marker" = ./app.json ] && echo yes || echo no)"
 optional="$(cd "$tmpl" && find . -path './optional/plugins/github-sync/*' -print)" || exit 2
-check "the optional plugin is absent" "" "$optional"
+check "the optional plugin is absent" "yes" "$([ -z "$optional" ] && echo yes || echo no)"
 work="$(mktemp -d "${TMPDIR:?}/ev13315.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
 state() { (cd "$1/.obsidian" && find . -type f -exec cksum {} + | sort -k3); }
