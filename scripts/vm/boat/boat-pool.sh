@@ -88,7 +88,9 @@ state_read() {
     local f="$POOL/pool.json" s
     if [ ! -e "$f" ]; then printf '%s\n' '{"version":1,"sandboxes":[],"starts":[]}'; return 0; fi
     s="$(jq -cse "select(length == 1) | .[0] | select($STATE_OK)" "$f" 2>/dev/null)" && [ -n "$s" ] || {
-        log "the pool state is malformed; nothing is started or dispatched until drain clears it"
+        case $? in
+            4|5) log "the pool state is malformed; nothing is started or dispatched until drain clears it" ;;
+        esac
         return 2
     }
     printf '%s\n' "$s"

@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/vm/boat/boat-pool.sh::pool state unchanged::+1
 # not-shown: a live Boat account or interruption of the whole process group. The pool uses local state and no remote machines (https://docs.boat.dev/cli-reference.md).
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 work="$(mktemp -d "${TMPDIR:?}/pool-state.XXXXXX")" || exit 2 # prim-ok: isolated recorder scratch

@@ -432,9 +432,10 @@ new_case update
 run -- true
 check "seed a warm sandbox" rc_is 0
 cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
-ln -s "$(command -v jq)" "$CASE/bin/real-jq"
+ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
 cat >"$CASE/bin/jq" <<'SH'
 #!/usr/bin/env bash
+if [[ $1 == -cse && $FAULT == read ]]; then kill -TERM "$$"; fi
 if [[ $1 == -ce && $2 == '.state | select('* ]]; then
     case "$FAULT" in
         interrupted) kill -TERM "$$" ;;
@@ -445,6 +446,9 @@ fi
 exec real-jq "$@"
 SH
 chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
+check "interrupted read: exits 2" rc_is 2
+check "interrupted read: does not recommend a drain" not_said "drain"
 for fault in interrupted invalid empty; do
     cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
     PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
