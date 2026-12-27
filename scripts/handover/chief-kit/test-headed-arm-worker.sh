@@ -538,7 +538,7 @@ sonnet_launch() {
     claude-fable*) sa_doc="$sa_fable_doc" ;;
   esac
   sa_rc=0
-  PLUGIN_PROFILES_REGISTRY="${sa_reg:-$sonnet_reg}" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS="--profile $2 ${4-}" some_doc="$sa_doc" \
+  PLUGIN_PROFILES_REGISTRY="$sonnet_reg" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS="--profile $2 ${4-}" some_doc="$sa_doc" \
     run_worker "$d" "$tmp/repo-sa-$1" "PROJ-7667-$1" "$3" >/dev/null 2>&1 || sa_rc=$?
   wait_record "$d" || true
   sa_rec="$(cat "$d/record" 2>/dev/null || true)"
@@ -598,7 +598,6 @@ check "prompt target: a record that cannot be read refuses the launch" "$rc" "2"
 contains "prompt target: the refusal says the record cannot be read" "$out" "pt-absent.json cannot be read"
 PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane deepseek
 check "prompt target: --no-profile on a file-channel lane checks the lane preface" "$rc" "2"
-sa_reg="$opus_reg"
 sonnet_launch pt-opus6 worker-impl claude-opus-6
 check "prompt target: claude-opus-6 launches" "$sa_rc" "0"
 contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.6 and this launch runs claude-opus-6 (Opus 6)."
@@ -606,7 +605,6 @@ sonnet_launch pt-alias worker-impl opus
 check "prompt target: the alias opus launches" "$sa_rc" "0"
 contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
 contains "prompt target: the alias opus passes auto" "$sa_rec" "--autocompact auto"
-sa_reg=""
 
 
 d8b="$tmp/c8b"; mk_launch_stubs "$d8b" "PROJ-7777-worker"; mkdir -p "$tmp/repo8b"
