@@ -620,7 +620,7 @@ hrun e1
 hrun e2
 [ "$hb_rc" = 0 ] && has "effort: a headed brief for a trust-path PR carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed trust path rc=$hb_rc: $hb_out"
 hrun e5
-[ "$hb_rc" = 0 ] && has "effort: a headed brief whose head is not a commit carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed unreadable head rc=$hb_rc: $hb_out"
+[ "$hb_rc" = 1 ] && has "real use: a head that is not a commit gets no headed brief" "$hb_out" "is not in this checkout" || fail "headed unreadable head rc=$hb_rc: $hb_out"
 has "effort: the first brief, whose PR head is not a commit, carries the Effort exception line" "$b" "$EFFLINE"
 RROOT="$(cd "$HERE/../../.." && pwd)"
 first_line() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"].split("\n")[0])'; }
@@ -798,10 +798,10 @@ lspec l1 401 "$MOVED" jl401a;   lrefused "live head: a head that is not the PR's
 lspec l2 401 "$HEAD40" jl401b;  lok "live head: the PR's live head dispatches"  l2
 python3 "$SUT" "$WORK/l1.json" --chief "$CHIEF" --bucket "$WORK/lbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/lverdicts" >/dev/null 2>"$WORK/l.err"; rc=$?
 if [ "$rc" = 1 ] && [ ! -e "$WORK/lbucket" ] && grep -q "not the live head of PR 401" "$WORK/l.err"; then pass "live head: the headed RESUME brief refuses a moved head and writes nothing"; else fail "live head headed rc=$rc: $(cat "$WORK/l.err")"; fi
-lspec l3 402 "$MOVED" jl402a;  lok "live head: a PR gh cannot read is not checked and dispatches" l3
+lspec l3 402 "$HEAD40" jl402a;  lok "live head: a PR gh cannot read is not checked and dispatches" l3
 has "live head: an unreadable PR says so on stderr" "$(cat "$WORK/s.err")" "not checked"
 printf 'not a sha\n' > "$GH_STUB_DIR/403"
-lspec l4 403 "$MOVED" jl403a;  lok "live head: an answer that is not a sha is not checked and dispatches" l4
+lspec l4 403 "$HEAD40" jl403a;  lok "live head: an answer that is not a sha is not checked and dispatches" l4
 
 printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/404"
 vrec NO-GO jn404a judge "$HEAD40" 404
