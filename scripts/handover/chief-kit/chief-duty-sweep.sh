@@ -712,7 +712,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
         [ "$age" -ge "$stall_secs" ] || continue
         blocker=""
         if [ -z "$odoc" ] || [ "$label" = none ]; then
-            blocker="no owner"; nx="relaunch the leg or name an owner; gh pr view $pr"
+            blocker="no owner"; nx="relaunch the worker or name an owner; gh pr view $pr"
         else
             st=$(chief_owed_state "$odoc")
             ask=$(printf '%s\n' "$st" | sed -n 's/^ask //p')
