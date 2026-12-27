@@ -29,7 +29,7 @@ func TestHelpersThroughASecondFolderVariable(t *testing.T) {
 		{"a copy", "d=$here\nbash \"$d/n.sh\"", []string{near}},
 		{"a copy with a tail", "d=\"$here/../lib\"\nbash \"$d/h.sh\"", []string{lib}},
 		{"cd and pwd", "d=\"$(cd \"$here/../lib\" 2>/dev/null && pwd)\" || exit 0\nbash \"$d/h.sh\"", []string{lib}},
-		{"cd -P up", "repo=\"$(cd -P \"$here/../..\" 2>/dev/null && pwd -P) || repo=none\nnode \"${repo}/scripts/top.mjs\"", []string{top}},
+		{"cd -P up", "repo=$(cd -P \"$here/../..\" 2>/dev/null && pwd -P) || repo=none\nnode \"${repo}/scripts/top.mjs\"", []string{top}},
 		{"dirname", "up=\"$(dirname \"$here\")\"\nbash \"$up/lib/h.sh\"", []string{lib}},
 		{"a third", "d=$here\ne=\"$(cd \"$d/..\" && pwd)\"\n\"$e/lib/h.sh\"", []string{lib}},
 		{"two values", "d=\"$here/../lib\"\nd=$here\nbash \"$d/n.sh\"", []string{near}},
