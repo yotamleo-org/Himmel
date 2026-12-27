@@ -6,7 +6,7 @@ case "$1" in
     --doctor|--update)
         if [ ! -e "$HOME/.himmel/station.json" ] && [ ! -L "$HOME/.himmel/station.json" ]; then
             for file in "$HOME/.codex/AGENTS.md" "$HOME/.gemini/GEMINI.md" "$HOME/.claude/CLAUDE.md"; do
-                if [ ! -L "${file%/*}" ] && [ ! -L "$file" ] && [ -f "$file" ] && grep -qF 'HIMMEL:station-facts' "$file"; then
+                if [ ! -L "${file%/*}" ] && [ ! -L "$file" ] && [ -f "$file" ] && grep -qF 'HIMMEL:station-facts' "$file" 2>/dev/null; then
                     echo "Station facts: installed but station.json is missing."
                     exit 1
                 fi

@@ -10,7 +10,7 @@ TMP=$(mktemp -d "$scratch/station-uninstall.XXXXXX") || exit 1
 . "$here/tests/testlib-uninstall.sh" || exit 1
 # shellcheck source=lib/user-claude-md.sh
 . "$here/lib/user-claude-md.sh" || exit 1
-fixture_home="$TMP/home"
+fixture_home="$TMP/suitehome"
 export HOME="$fixture_home"
 unset CLAUDE_CONFIG_DIR HIMMEL_PROVENANCE_IID
 link_hermetic_tool python3 "$HBIN" || exit 1
