@@ -746,8 +746,8 @@ pt_dry claude-fable-5-1 "$sa_fable_doc" --profile worker-impl
 check "prompt target: claude-fable-5-1 with the worker preface launches" "$rc" "0"
 not_contains "prompt target: claude-fable-5-1 prints nothing" "$out" "prompt-target:"
 pt_dry claude-opus-4-8 "$doc_tier_judge" --judge
-check "prompt target: a judge on claude-opus-4-8 launches" "$rc" "0"
-not_contains "prompt target: the judge preface has no row" "$out" "prompt-target:"
+check "prompt target: a judge on claude-opus-4-8 is refused" "$rc" "2"
+contains "prompt target: the refusal is the judge preface's model check" "$out" "judge-preface.md is written for Opus 5.6"
 printf '%s\n' '{"alias":{"opus":"claude-opus-5"}}' > "$tmp/pt-aliases.json"
 PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl --lane openrouter
 check "prompt target: openrouter compares OR_MODEL, not the alias" "$rc" "0"
