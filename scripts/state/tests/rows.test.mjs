@@ -298,6 +298,21 @@ test('L3 a line takes no question verb, no missing why and no secret', () => {
   assert.equal(s.events(), before);
 });
 
+test('legacy non-line ownership stays in the body through claim and replay', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('who reviews?', { owner: 'legacy' }));
+  const read = () => s.rowOk('list', { id })[0];
+  assert.equal(read().owner, null);
+  assert.equal(read().body.owner, 'legacy');
+  s.rowOk('claim', { id, actor: 'chief-a', role: 'chief' });
+  s.rowOk('answer', { id, actor: 'chief-a', role: 'chief', data: { answer: 'yes' } });
+  assert.equal(read().owner, 'chief-a');
+  assert.equal(read().body.owner, 'legacy');
+  const ledger = path.join(s.root, 'ledger');
+  s.ok('export', ledger);
+  assert.match(s.ok('rebuild', ledger), /zero differences/);
+});
+
 test('L4 lines export and rebuild with zero differences', () => {
   const s = sandbox();
   const a = s.rowOk('line', line({ what: 'one', place: 'front', owner: 'lead', tickets: 'PROJ-1,PROJ-2' })).id;

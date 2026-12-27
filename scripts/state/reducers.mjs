@@ -71,7 +71,7 @@ const claimEnd = (ts) => new Date(Date.parse(ts) + CLAIM_MS).toISOString();
 
 function changeRow(tx, row) {
   const b = row.body;
-  const cur = tx.get('SELECT state, owner, claim_until, body, event_id FROM rows WHERE id=?', [b.id]);
+  const cur = tx.get('SELECT type, state, owner, claim_until, body, event_id FROM rows WHERE id=?', [b.id]);
   if (!cur) throw new StateDbError('row-conflict', `no row ${b.id}`);
   if (cur.event_id !== b.prev) throw new StateDbError('row-conflict', `row ${b.id} is ${cur.state}${cur.owner ? `, held by ${cur.owner}` : ''}; it changed after event ${b.prev}`);
   let { owner, claim_until: until } = cur;
@@ -79,9 +79,13 @@ function changeRow(tx, row) {
   else if (row.kind === 'row.close') until = null;
   else if (b.state === 'open') { owner = null; until = null; }
   else if (owner === row.actor && until !== null) until = claimEnd(row.ts);
-  const { owner: named, ...data } = b.data ?? {};
+  const data = { ...b.data };
+  if (cur.type === 'line' && data.owner !== undefined) {
+    owner = data.owner;
+    delete data.owner;
+  }
   tx.run('UPDATE rows SET state=?, owner=?, claim_until=?, changed=?, body=?, event_id=? WHERE id=?',
-    [b.state, named ?? owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...data })), row.id, b.id]);
+    [b.state, owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...data })), row.id, b.id]);
 }
 
 const CTRL = /[\u0000-\u001f\u007f]/g;
@@ -369,7 +373,9 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
-    const { owner, ...data } = b.data;
+    const data = { ...b.data };
+    const owner = b.type === 'line' ? data.owner : null;
+    if (b.type === 'line') delete data.owner;
     tx.run('INSERT INTO rows(type,id,state,owner,level,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?,?)',
       [b.type, b.id, b.state ?? 'open', owner ?? null, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(data)), row.id]);
   },
