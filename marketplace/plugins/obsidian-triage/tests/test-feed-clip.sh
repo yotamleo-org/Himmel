@@ -66,6 +66,8 @@ node "$SCRIPT" --cap abc >/dev/null 2>&1; assert "--cap abc exits 1" 1 "$?"
 node "$SCRIPT" --cap >/dev/null 2>&1; assert "--cap with no value exits 1" 1 "$?"
 NOVAULT="$tmpdir/novault"; mkdir -p "$NOVAULT"
 node "$SCRIPT" --vault "$NOVAULT" >/dev/null 2>&1; assert "vault without .obsidian exits 2" 2 "$?"
+out="$(node "$SCRIPT" --vault "$NOVAULT" 2>&1)"
+case "$out" in *"not a Luna vault (no .obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 node "$SCRIPT" --vault "$tmpdir/does-not-exist" >/dev/null 2>&1; assert "missing vault exits 2" 2 "$?"
 
 cat > "$tmpdir/server.mjs" <<'EOF'

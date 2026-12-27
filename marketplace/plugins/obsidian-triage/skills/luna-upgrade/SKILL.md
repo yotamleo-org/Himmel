@@ -107,8 +107,7 @@ bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --dry-run
 Show the operator the engine's plan output verbatim (which files WRITE /
 WRITE-NEW / MERGE-JSON / MERGE-3WAY / REPORT, and the template-vs-vault
 versions). Call out explicitly if the plan includes:
-- a `MERGE-3WAY _CLAUDE.md` line (their operating manual may merge or conflict), or
-- a changed `.obsidian/PLUGINS-SETUP.md` (the manual-install list reprints on apply).
+- a `MERGE-3WAY _CLAUDE.md` line (their operating manual may merge or conflict).
 
 If the dry-run reports the vault is already current (exit 0, "already current"),
 say so and stop — nothing to do.
@@ -135,9 +134,6 @@ Report the engine's outcome, preserving its loud signals:
   loud alert verbatim — on a `_CLAUDE.md` conflict the original is kept and the
   conflicted 3-way merge is in `_CLAUDE.md.template-merge`; the operator
   resolves it by hand, deletes the sidecar, and re-runs (writes are idempotent).
-- **PLUGINS-SETUP reprint:** if the engine reprinted the manual-install table,
-  pass it through so the operator can install/update the AGPL/proprietary
-  plugins (Charts, Templater, …) that cannot be bundled.
 
 Do not attempt to resolve a conflict or re-run automatically — the
 content-preserving contract is the engine's; your job is to surface its result.

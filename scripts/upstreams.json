@@ -136,15 +136,6 @@
       "note": "Bundled third-party asset at templates/luna-second-brain/.obsidian/plugins/dataview. synced_base must match manifest.json version. No version_pin: updates require a reviewed re-vendor of the complete licensed asset set. UPSTREAM MANIFEST QUIRK: the 0.5.69/0.5.70 releases ship a manifest.json still reading 0.5.68 — upstream tagged and rebuilt main.js but never bumped the manifest (versions.json also stops at 0.5.68). The vendored manifest therefore carries a one-field local correction to the real release version, because scripts/test-check-plugin-drift.sh asserts synced_base == manifest.json version: honouring the stale upstream field instead would pin synced_base at 0.5.68 and make the drift guard report BEHIND forever while we actually carry 0.5.70 code. Self-correcting — once upstream ships a release with a bumped manifest, the correction disappears."
     },
     {
-      "name": "luna-github-sync",
-      "kind": "tag_release",
-      "mode": "base",
-      "tracked_repo": "kevinmkchin/Obsidian-GitHub-Sync",
-      "synced_base": "1.0.7",
-      "tier": "A",
-      "note": "Bundled third-party asset at templates/luna-second-brain/optional/plugins/github-sync (out of the template default — it races vault-autosync.sh's own commits, so upgrade.sh installs it only opt-in or when a vault already has it). synced_base must match manifest.json version. No version_pin: updates require a reviewed re-vendor; data.json stays a credential-free template fixture."
-    },
-    {
       "name": "luna-obsidian-banners",
       "kind": "tag_release",
       "mode": "base",

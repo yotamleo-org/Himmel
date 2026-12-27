@@ -113,6 +113,8 @@ assert "OBSIDIAN_VAULT_PATH resolves (total 7)" 7 "$et2"
 echo "Test 5: vault validation"
 NV="$tmpdir/novault"; mkdir -p "$NV"
 node "$SCRIPT" --vault "$NV" >/dev/null 2>&1; assert "vault without .obsidian exits 2" 2 "$?"
+out="$(node "$SCRIPT" --vault "$NV" 2>&1)"
+case "$out" in *"not a Luna vault (no .obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 node "$SCRIPT" --vault "$tmpdir/does-not-exist" >/dev/null 2>&1; assert "missing vault exits 2" 2 "$?"
 
 echo ""

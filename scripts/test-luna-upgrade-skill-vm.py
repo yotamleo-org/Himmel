@@ -99,12 +99,6 @@ def scaffold_vault(run, vault="~/luna-test-vault", himmel="~/github/himmel"):
         sys.exit(3)
     tmpl_setup_sha = out.strip().split()[0]
 
-    rc, out = run(f"sha256sum {tmpl}/.obsidian/app.json")
-    if rc != 0:
-        print(f"[scaffold] sha256sum template app.json failed (rc {rc}): {out.strip()[-200:]}")
-        sys.exit(3)
-    tmpl_app_sha = out.strip().split()[0]
-
     rc, out = run(f"printf 'USER DIVERGED\\n' > {vault}/scripts/setup.sh")
     if rc != 0:
         print(f"[scaffold] diverge setup.sh failed (rc {rc}): {out.strip()[-200:]}")
@@ -115,9 +109,15 @@ def scaffold_vault(run, vault="~/luna-test-vault", himmel="~/github/himmel"):
         print(f"[scaffold] diverge app.json failed (rc {rc}): {out.strip()[-200:]}")
         sys.exit(3)
 
+    rc, out = run(f"sha256sum {vault}/.obsidian/app.json")
+    if rc != 0:
+        print(f"[scaffold] sha256sum app.json failed (rc {rc}): {out.strip()[-200:]}")
+        sys.exit(3)
+    user_app_sha = out.strip().split()[0]
+
     run(f"rm -f {vault}/.vault-template.json")
 
-    return user_sha, tmpl_setup_sha, tmpl_app_sha
+    return user_sha, tmpl_setup_sha, user_app_sha
 
 
 def assert_s1_no_stamp(run, vault="~/luna-test-vault"):
@@ -131,8 +131,8 @@ def assert_s2_upgrade_complete(log_text):
     return log_text.count("Upgrade complete") == 1
 
 
-def assert_s3_owned_files_restored(run, vault, tmpl_setup_sha, tmpl_app_sha):
-    """S3: template-owned files restored to template sha (two sub-checks)."""
+def assert_s3_owned_files_restored(run, vault, tmpl_setup_sha, user_app_sha):
+    """S3: setup.sh restored to template sha; the user's app.json untouched."""
     rc1, out1 = run(f"sha256sum {vault}/scripts/setup.sh")
     got_setup = out1.strip().split()[0] if rc1 == 0 and out1.strip() else ""
 
@@ -140,7 +140,7 @@ def assert_s3_owned_files_restored(run, vault, tmpl_setup_sha, tmpl_app_sha):
     got_app = out2.strip().split()[0] if rc2 == 0 and out2.strip() else ""
 
     setup_ok = (rc1 == 0 and got_setup == tmpl_setup_sha)
-    app_ok = (rc2 == 0 and got_app == tmpl_app_sha)
+    app_ok = (rc2 == 0 and got_app == user_app_sha)
     return setup_ok, app_ok
 
 
@@ -275,7 +275,7 @@ def main():
         sys.exit(3)
     ok("S0 obsidian-triage plugin installed")
 
-    user_sha, tmpl_setup_sha, tmpl_app_sha = scaffold_vault(vm.run)
+    user_sha, tmpl_setup_sha, user_app_sha = scaffold_vault(vm.run)
 
     if assert_s1_no_stamp(vm.run):
         ok("S1 no .vault-template.json before upgrade")
@@ -325,16 +325,16 @@ def main():
              f"found {count}")
 
     setup_ok, app_ok = assert_s3_owned_files_restored(
-        vm.run, "~/luna-test-vault", tmpl_setup_sha, tmpl_app_sha
+        vm.run, "~/luna-test-vault", tmpl_setup_sha, user_app_sha
     )
     if setup_ok:
         ok("S3a scripts/setup.sh restored to template sha")
     else:
         fail("S3a scripts/setup.sh restored to template sha", "sha mismatch or missing")
     if app_ok:
-        ok("S3b .obsidian/app.json restored to template sha")
+        ok("S3b user's .obsidian/app.json untouched")
     else:
-        fail("S3b .obsidian/app.json restored to template sha", "sha mismatch or missing")
+        fail("S3b user's .obsidian/app.json untouched", "sha mismatch or missing")
 
     if assert_s4_user_content(vm.run, "~/luna-test-vault", user_sha):
         ok("S4 planted user content byte-identical")

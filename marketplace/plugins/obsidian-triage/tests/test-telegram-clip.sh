@@ -122,6 +122,8 @@ mkdir -p "$VAULT/.obsidian" "$VAULT/Clippings"
 NOVAULT="$tmpdir/novault"; mkdir -p "$NOVAULT"
 node "$SCRIPT" --vault "$NOVAULT" --sender a --msg-id 1 --text hi >/dev/null 2>&1
 assert "vault without .obsidian exits 2" 2 "$?"
+out="$(node "$SCRIPT" --vault "$NOVAULT" --sender a --msg-id 1 --text hi 2>&1)"
+case "$out" in *"not a Luna vault (no .obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 
 out="$(node "$SCRIPT" --vault "$VAULT" --sender alice --msg-id 100 --ts 2026-05-29T10:00:00Z --text 'dry note' --dry-run 2>&1)"; rc=$?
 assert "dry-run exits 0" 0 "$rc"

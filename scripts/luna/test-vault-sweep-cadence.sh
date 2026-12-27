@@ -102,7 +102,7 @@ mkdir -p "$V/.obsidian"
 printf '["github-sync","dataview"]\n' >"$V/.obsidian/community-plugins.json"
 out="$(sweep arm --vault "$V")"; rc=$?
 assert_eq "S1 arm refuses (rc 5) while github-sync is enabled" "5" "$rc"
-assert_has "S1b it says why" "github-sync" "$out"
+assert_has "S1b it says why, and no more" "ERR vault-sweep: Another sync tool commits to this vault. Automatic commits are off." "$out"
 assert_eq "S1c the crontab is untouched" "no" "$([ -e "$TMP/cron.tab" ] && echo yes || echo no)"
 printf '["dataview"]\n' >"$V/.obsidian/community-plugins.json"
 

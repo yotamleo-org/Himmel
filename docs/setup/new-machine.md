@@ -1629,7 +1629,7 @@ After restoring plugins, verify skills load:
 /triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
 ```
 
-Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
+Note: `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
 
 ### Scope: user vs project
 

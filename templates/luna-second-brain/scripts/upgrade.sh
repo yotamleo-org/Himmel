@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # upgrade.sh — content-preserving vault/template upgrade: refreshes template-owned files from a fresh himmel template without touching user content.
-# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--take REL] [--take-all] [--with-github-sync]
+# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--take REL] [--take-all]
 # Exit: 0 applied/current/dry-run/aborted; 1 partial (stamp NOT written); 2 env/usage; 3 NEEDS-RECONCILE (withheld local edits, stamp NOT written).
 set -uo pipefail
 
@@ -14,10 +14,6 @@ BACKUP_DIR=""
 declare -a KEEP_LIST=()
 declare -a TAKE_LIST=()
 TAKE_ALL=0
-case "${LUNA_WITH_GITHUB_SYNC:-}" in
-    ""|0) WITH_GITHUB_SYNC=0 ;;
-    *)    WITH_GITHUB_SYNC=1 ;;
-esac
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 while [ $# -gt 0 ]; do
@@ -33,7 +29,7 @@ while [ $# -gt 0 ]; do
         --dry-run)          DRY_RUN=1; shift ;;
         --check)            CHECK_ONLY=1; shift ;;
         --plan-paths)       PLAN_PATHS_OUT=1; shift ;;
-        --with-github-sync) WITH_GITHUB_SYNC=1; shift ;;
+        --with-github-sync) shift ;;
         --yes|-y)           ASSUME_YES=1; shift ;;
         -h|--help)
             cat <<'USAGE'
@@ -64,13 +60,8 @@ upgrade.sh — content-preserving vault/template upgrade
 
 Your own overrides survive every upgrade: CLAUDE.local.md, any *.local or
 *.local.* file under scripts/, and any file the template does not ship.
-  --with-github-sync  install the optional github-sync plugin (env twin:
-                      LUNA_WITH_GITHUB_SYNC=1). Mutually exclusive with
-                      vault-autosync.sh; a vault that already has it
-                      ENABLED keeps it with no flag needed, but only files
-                      missing from the install get written (skip-if-present).
 
-Refreshes template-owned files (scripts, .obsidian config, plugin assets, docs)
+Refreshes template-owned files (scripts, config, docs)
 WITHOUT touching user content (journal, notes, clips). Version source = the
 template's marketplace.json metadata.version vs the vault's .vault-template.json.
 USAGE
@@ -400,7 +391,8 @@ classify() {
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) echo skipexists ;;
         .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
-        .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
+        .obsidian/app.json)                          echo skipexists ;;
+        .obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
         scripts/*)                                    echo overwrite ;;
         docs/*)                                       echo overwrite ;;
         .pre-commit-config.yaml)                      echo overwrite ;;
@@ -528,8 +520,7 @@ PY
 
 SNAPSHOT_FILE=""
 KEPT_FILE=""
-GH_SYNC_CP_TMP=""
-trap '[ -n "${SNAPSHOT_FILE:-}" ] && rm -f "$SNAPSHOT_FILE"; [ -n "${KEPT_FILE:-}" ] && rm -f "$KEPT_FILE"; [ -n "${GH_SYNC_CP_TMP:-}" ] && rm -f "$GH_SYNC_CP_TMP"; true' EXIT
+trap '[ -n "${SNAPSHOT_FILE:-}" ] && rm -f "$SNAPSHOT_FILE"; [ -n "${KEPT_FILE:-}" ] && rm -f "$KEPT_FILE"; true' EXIT
 
 SNAPSHOT_FAILURES=0
 record_snapshot() {
@@ -560,53 +551,7 @@ record_kept() {
     fi
 }
 
-PLUGINS_SETUP_REL=".obsidian/PLUGINS-SETUP.md"
-PLUGINS_SETUP_PRIOR_SHA="$(sha_of "$VAULT_DIR/$PLUGINS_SETUP_REL")"
-
-GH_SYNC_REL=".obsidian/plugins/github-sync"
-GH_SYNC_SRC="$TEMPLATE_DIR/optional/plugins/github-sync"
 CP_REL=".obsidian/community-plugins.json"
-gh_sync_present() { [ -f "$VAULT_DIR/$GH_SYNC_REL/manifest.json" ]; }
-gh_sync_enabled() {
-    "$PYTHON" - "$VAULT_DIR/$CP_REL" <<'PY'
-import json, sys
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except (ValueError, OSError):
-    sys.exit(1)
-sys.exit(0 if isinstance(data, list) and "github-sync" in data else 1)
-PY
-}
-INSTALL_GITHUB_SYNC=0
-if [ "$WITH_GITHUB_SYNC" = 1 ] || { gh_sync_present && gh_sync_enabled; }; then
-    INSTALL_GITHUB_SYNC=1
-fi
-
-CP_MERGE_SRC="$TEMPLATE_DIR/$CP_REL"
-if [ "$INSTALL_GITHUB_SYNC" = 1 ] && [ -d "$GH_SYNC_SRC" ]; then
-    gh_sync_cp_ok=0
-    GH_SYNC_CP_TMP="$(mktemp "${TMPDIR:-/tmp}/luna-upgrade-gh-sync-cp.XXXXXX" 2>/dev/null)" || GH_SYNC_CP_TMP=""
-    if [ -n "$GH_SYNC_CP_TMP" ] && [ -f "$GH_SYNC_CP_TMP" ]; then
-        "$PYTHON" - "$CP_MERGE_SRC" "$GH_SYNC_CP_TMP" <<'PY' && gh_sync_cp_ok=1
-import json, os, sys
-tmpl_p, out_p = sys.argv[1], sys.argv[2]
-tmpl = json.load(open(tmpl_p, encoding="utf-8")) if os.path.exists(tmpl_p) else []
-if not isinstance(tmpl, list):
-    sys.exit(1)
-if "github-sync" not in tmpl:
-    tmpl = tmpl + ["github-sync"]
-with open(out_p, "w", encoding="utf-8") as fh:
-    json.dump(tmpl, fh)
-if not isinstance(json.load(open(out_p, encoding="utf-8")), list):
-    sys.exit(1)
-PY
-    fi
-    if [ "$gh_sync_cp_ok" = 1 ]; then
-        CP_MERGE_SRC="$GH_SYNC_CP_TMP"
-    else
-        echo "upgrade: WARNING — could not prepare the github-sync plugin enablement for community-plugins.json; merging from the template's own plugin list, so github-sync will not be enabled by this run." >&2
-    fi
-fi
 
 n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
@@ -813,6 +758,7 @@ skipexists_decision() {
     SKIP_DECISION=seed
     if [ -f "$dst" ]; then SKIP_DECISION=keep; return 0; fi
     case "$rel" in
+        .obsidian/app.json) if [ -d "$VAULT_DIR/.obsidian" ]; then SKIP_DECISION=keep; fi; return 0 ;;
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) ;;
         *) return 0 ;;
     esac
@@ -893,45 +839,12 @@ process() {
     done < <(find "$TEMPLATE_DIR" -type f 2>/dev/null)
 
     local cp_rel="$CP_REL"
-    if [ -f "$CP_MERGE_SRC" ]; then
-        local added; added="$(plugins_merge "$VAULT_DIR/$cp_rel" "$CP_MERGE_SRC" "0")"
+    if [ -f "$TEMPLATE_DIR/$cp_rel" ]; then
+        local added; added="$(plugins_merge "$VAULT_DIR/$cp_rel" "$TEMPLATE_DIR/$cp_rel" "0")"
         if [ -n "$added" ]; then
             plan_row MERGE-JSON "$cp_rel" " (+$(echo "$added" | tr '\n' ',' | sed 's/,$//'))"; n_jsonmerge=$((n_jsonmerge+1))
-            [ "$execute" = 1 ] && plugins_merge "$VAULT_DIR/$cp_rel" "$CP_MERGE_SRC" "1" >/dev/null
+            [ "$execute" = 1 ] && plugins_merge "$VAULT_DIR/$cp_rel" "$TEMPLATE_DIR/$cp_rel" "1" >/dev/null
         fi
-    fi
-
-    if [ "$INSTALL_GITHUB_SYNC" = 1 ] && [ -d "$GH_SYNC_SRC" ]; then
-        local gsrc gsub gsrel gsclass gsdst
-        while IFS= read -r gsrc; do
-            gsub="${gsrc#"$GH_SYNC_SRC"/}"
-            gsrel="$GH_SYNC_REL/$gsub"
-            gsclass="$(classify "$gsrel")"
-            gsdst="$VAULT_DIR/$gsrel"
-            case "$gsclass" in
-                skipexists)
-                    skipexists_decision "$gsrel" "$gsdst"
-                    case "$SKIP_DECISION" in
-                        keep) n_skip_exists=$((n_skip_exists+1)) ;;
-                        partial)
-                            plan_row REPORT "$gsrel" " (partial plugin install — other release files are present; not seeded so versions are not mixed)"; n_report=$((n_report+1)) ;;
-                        *)
-                            plan_row WRITE-NEW "$gsrel"; n_write=$((n_write+1))
-                            [ "$execute" = 1 ] && { write_file "$gsrc" "$gsdst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); } ;;
-                    esac ;;
-                *)
-                    case "$gsub" in
-                        LICENSE)
-                            if [ -f "$gsdst" ]; then
-                                n_skip_exists=$((n_skip_exists+1))
-                            else
-                                plan_row WRITE-NEW "$gsrel"; n_write=$((n_write+1))
-                                [ "$execute" = 1 ] && { write_file "$gsrc" "$gsdst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
-                            fi ;;
-                        *) : ;;
-                    esac ;;
-            esac
-        done < <(find "$GH_SYNC_SRC" -type f 2>/dev/null)
     fi
 
     claude_threeway "$execute"
@@ -1006,13 +919,6 @@ if [ -e "$VAULT_DIR/.git" ] && [ -f "$VAULT_DIR/scripts/hooks/install-nostash-ho
         echo "upgrade: the hook installer failed — this vault's secret scan may be off until it succeeds." >&2
         echo "  Fix the error above, then re-run the upgrade or run bash scripts/hooks/install-nostash-hooks.sh." >&2
     fi
-fi
-
-if [ "$(sha_of "$TEMPLATE_DIR/$PLUGINS_SETUP_REL")" != "$PLUGINS_SETUP_PRIOR_SHA" ] && [ -f "$VAULT_DIR/$PLUGINS_SETUP_REL" ]; then
-    echo ""
-    echo "================= PLUGINS-SETUP.md changed — manual-install table ================="
-    cat "$VAULT_DIR/$PLUGINS_SETUP_REL"
-    echo "==================================================================================="
 fi
 
 if [ "$CLAUDE_MERGE_RESULT" = "conflict" ]; then

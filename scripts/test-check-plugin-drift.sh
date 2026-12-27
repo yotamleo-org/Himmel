@@ -125,16 +125,6 @@ assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
 assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()
 assert (root / 'templates/luna-second-brain/.obsidian/app.json').is_file()
 
-# github-sync: opt-in, out of community-plugins.json, vendored
-# under optional/plugins/ instead of .obsidian/plugins/ — checked separately
-# since it is no longer one of the always-installed community entries above.
-gs_manifest = json.load(open(root / 'templates/luna-second-brain/optional/plugins/github-sync/manifest.json', encoding='utf-8'))
-gs_entry = entries['luna-github-sync']
-assert gs_entry['tracked_repo'] == 'kevinmkchin/Obsidian-GitHub-Sync'
-assert gs_entry['kind'] == 'tag_release' and gs_entry['mode'] == 'base'
-assert gs_entry['synced_base'].lstrip('v') == gs_manifest['version'].lstrip('v'), (gs_entry['synced_base'], gs_manifest['version'])
-assert 'version_pin' not in gs_entry
-
 audit = reg['coverage_audit']
 covered = {row['name'] for row in audit['covered_elsewhere']}
 skips = {row['name'] for row in audit['skips']}
@@ -147,7 +137,7 @@ PY
 )"
 audit_rc=$?
 if [ "$audit_rc" -eq 0 ]; then
-  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
+  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, scripts/lib pins, codex dynamic discovery, and explicit skips"
 else
   bad "zero-gap inventory invalid: $audit_out"
 fi

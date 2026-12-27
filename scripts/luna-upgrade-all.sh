@@ -595,8 +595,8 @@ cmd_apply() {
             if [ "$FORCE_UNSTAMPED" = 0 ]; then
                 echo "apply: $vault is unstamped (no .vault-template.json)." >&2
                 echo "  Without --force-unstamped, apply refuses unstamped vaults." >&2
-                echo "  Risk: upgrade.sh runs a FULL pass that can overwrite .obsidian/ config," >&2
-                echo "  README.md, scripts/, docs/, and other template-owned paths." >&2
+                echo "  Risk: upgrade.sh runs a FULL pass that can overwrite README.md," >&2
+                echo "  scripts/, docs/, and other template-owned paths." >&2
                 echo "  Only use --force-unstamped if you know this is a luna vault." >&2
                 exit 2
             fi

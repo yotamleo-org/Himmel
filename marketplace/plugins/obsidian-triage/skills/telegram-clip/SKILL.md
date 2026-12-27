@@ -76,7 +76,7 @@ the operator supplies.
 
 - `0` — clip written, or skipped as already-filed, or `--dry-run` printed it.
 - `1` — bad usage (missing `--msg-id` / `--text`).
-- `2` — env unusable (vault missing / not an Obsidian vault, no `--sender`, a path-safety violation, or a write/read failure).
+- `2` — env unusable (vault missing / not a Luna vault, no `--sender`, a path-safety violation, or a write/read failure).
 
 ## Scope (MVP)
 

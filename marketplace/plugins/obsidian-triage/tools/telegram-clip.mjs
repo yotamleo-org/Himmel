@@ -19,7 +19,7 @@
  *   0 — clip written, or skipped because the msg-id is already filed,
  *       or --dry-run printed the clip
  *   1 — bad usage / missing required arg (--msg-id, --text/--text-file)
- *   2 — env unusable (vault missing / not an Obsidian vault, no --sender,
+ *   2 — env unusable (vault missing / not a Luna vault, no --sender,
  *       path-safety violation)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
@@ -67,7 +67,7 @@ function resolveVault(arg) {
     die(2, `vault path not found: ${candidate} (pass --vault or set OBSIDIAN_VAULT_PATH)`);
   }
   if (!existsSync(join(candidate, ".obsidian"))) {
-    die(2, `not an Obsidian vault (no .obsidian/): ${candidate}`);
+    die(2, `not a Luna vault (no .obsidian/): ${candidate}`);
   }
   return resolve(candidate);
 }

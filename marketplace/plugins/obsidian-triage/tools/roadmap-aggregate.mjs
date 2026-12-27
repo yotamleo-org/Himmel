@@ -16,7 +16,7 @@
  *   component          30-Resources/Components/**.md    frontmatter name+type
  *
  * Usage:  node roadmap-aggregate.mjs [--vault <path>] [--emit json|none]
- * Exit:   0 ok · 1 usage · 2 env unusable (vault missing / not an Obsidian vault)
+ * Exit:   0 ok · 1 usage · 2 env unusable (vault missing / not a Luna vault)
  */
 import { existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { resolve, join, relative } from "node:path";
@@ -56,7 +56,7 @@ function resolveVault(arg) {
   if (!existsSync(c) || !statSync(c).isDirectory()) {
     die(2, `vault path not found: ${c} (pass --vault or set OBSIDIAN_VAULT_PATH)`);
   }
-  if (!existsSync(join(c, ".obsidian"))) die(2, `not an Obsidian vault (no .obsidian/): ${c}`);
+  if (!existsSync(join(c, ".obsidian"))) die(2, `not a Luna vault (no .obsidian/): ${c}`);
   return resolve(c);
 }
 

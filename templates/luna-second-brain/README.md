@@ -40,8 +40,6 @@ bash scripts/setup.sh
 
 Setup is idempotent — re-run safely after pulling.
 
-Open your vault folder in Obsidian to start using the vault.
-
 To import historical sessions and learn how the capture → triage → synthesize
 pipeline compounds over time, see the
 [compounding loop guide](https://github.com/yotamleo/himmel/blob/main/docs/luna/compounding.md).
@@ -53,23 +51,8 @@ pipeline compounds over time, see the
 > the vault as its own repo in a separate directory and delete the himmel
 > clone you copied it from.
 
-**Plugin credentials:** `obsidian-local-rest-api`'s `data.json` is
-gitignored. When you enable that plugin in Obsidian the first time, it
-generates a fresh `apiKey` + RSA cert/key pair on your machine —
-nothing leaks into commits. Other plugin `data.json` files stay
-tracked so a fresh clone inherits usable defaults (audited free of
-credentials).
-
-**Optional plugins:** five permissively-licensed plugins ship enabled by
-default under `.obsidian/plugins/` (each with its upstream `LICENSE`). A
-sixth, **GitHub Sync**, ships vendored under `optional/plugins/` but is
-**opt-in, not installed by default** — it is mutually exclusive with
-`scripts/vault-autosync.sh` (the sweeper), which is the default sync
-path; see `.obsidian/PLUGINS-SETUP.md` for how to switch. Three further
-plugins the source vault also used — Templater, Excalidraw, and Thino — are
-**not bundled** (incompatible licenses) and are optional; install them
-yourself from the Community Plugins browser per
-`.obsidian/PLUGINS-SETUP.md`.
+The vault is plain Markdown. `.obsidian/app.json` marks the folder as a vault.
+An upgrade leaves the files you already have under `.obsidian/` alone.
 
 ## Features
 
@@ -142,6 +125,4 @@ See `docs/contributing.md` for the full contribution workflow.
 ## License
 
 MIT — this template ships inside the [himmel](https://github.com/yotamleo/himmel)
-repository and is covered by its root `LICENSE`. Bundled `.obsidian`
-plugins retain their own upstream licenses (see each plugin's
-`LICENSE`/`LICENCE` file under `.obsidian/plugins/`).
+repository and is covered by its root `LICENSE`.

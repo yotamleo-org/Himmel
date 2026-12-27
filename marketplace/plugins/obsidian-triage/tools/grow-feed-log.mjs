@@ -42,7 +42,7 @@
  *       flag inapplicable to the selected --mode, a malformed --msg-id
  *       (charset [A-Za-z0-9._:-]) or --date (YYYY-MM-DD), an invalid
  *       --product name, an unreadable --note-file/--body-file path)
- *   2 — env unusable (vault missing / not an Obsidian vault, target file
+ *   2 — env unusable (vault missing / not a Luna vault, target file
  *       missing, no `## Log` table / `## Products` section, no --sender,
  *       path-safety violation, read/write failure, a concurrent-write race
  *       lost after retrying, a test-only env hook set without
@@ -126,7 +126,7 @@ function resolveVault(arg) {
     die(2, `vault path not found: ${candidate} (pass --vault or set OBSIDIAN_VAULT_PATH)`);
   }
   if (!existsSync(join(candidate, ".obsidian"))) {
-    die(2, `not an Obsidian vault (no .obsidian/): ${candidate}`);
+    die(2, `not a Luna vault (no .obsidian/): ${candidate}`);
   }
   return resolve(candidate);
 }

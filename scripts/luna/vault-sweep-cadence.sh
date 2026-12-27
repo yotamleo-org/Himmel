@@ -91,7 +91,7 @@ cmd_arm() {
     gitdir="$(git -C "$vault" rev-parse --absolute-git-dir 2>/dev/null)" || { echo "ERR vault-sweep: not a git repo: $vault" >&2; return 2; }
     vault="$(cd "$vault" && pwd -P)" || return 2
     if github_sync_on "$vault"; then
-        echo "ERR vault-sweep: github-sync is enabled in $vault/.obsidian/community-plugins.json - remove it first (one writer per vault)" >&2
+        echo "ERR vault-sweep: Another sync tool commits to this vault. Automatic commits are off." >&2
         return 5
     fi
     root="$(resolve_primary)" || { echo "ERR vault-sweep: cannot resolve the primary checkout" >&2; return 2; }

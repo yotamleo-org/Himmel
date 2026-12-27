@@ -259,7 +259,7 @@ Phase 1; the operator can inspect and remove old backups manually.
   the operator is aware. Upgrading a known-luna unstamped vault requires an
   explicit `apply --vault X --force-unstamped` — a deliberate, per-vault
   operator action with the honest risk that the engine runs a full pass that
-  can overwrite `.obsidian/` config and other template-owned paths. Phase 2
+  can overwrite template-owned paths (README.md, scripts/, docs/). Phase 2
   foreign-vault conversion is out of scope.
 - **`dirty=true` is advisory at sweep time.** Sweep still shows the dry-run
   plan; `apply` enforces the precondition and refuses. Tell the operator to

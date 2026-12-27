@@ -160,6 +160,15 @@ else
   (cd "$VC" && LUNA_VAULT_AUTOSYNC=1 bash "$VC/scripts/vault-autosync.sh") >/dev/null 2>&1
   assert_ok "C2 flag set + no remote: exit 0 (logged no-op)" "$?"
   assert_eq "C2b no remote: no new commit" "$base" "$(git_in "$VC" rev-list --count HEAD)"
+  mkdir -p "$VC/.obsidian"
+  cp "$VC/.obsidian/community-plugins.json" "$TMP/c2-plugins.bak" 2>/dev/null
+  printf '["github-sync"]\n' >"$VC/.obsidian/community-plugins.json"
+  gs_out=$( (cd "$VC" && LUNA_VAULT_AUTOSYNC=1 bash "$VC/scripts/vault-autosync.sh") 2>&1 )
+  assert_ok "C2d github-sync enabled: exit 0" "$?"
+  assert_eq "C2e github-sync enabled: says why, and no more" \
+    "[vault-autosync] Another sync tool commits to this vault. Automatic commits are off." "$gs_out"
+  if [ -f "$TMP/c2-plugins.bak" ]; then cp "$TMP/c2-plugins.bak" "$VC/.obsidian/community-plugins.json"
+  else rm "$VC/.obsidian/community-plugins.json"; fi
   assert_eq "C2c no remote no-op: working tree still dirty (nothing staged/discarded)" "yes" \
     "$(yn "$([ -n "$(git_in "$VC" status --porcelain)" ] && echo 0 || echo 1)")"
 

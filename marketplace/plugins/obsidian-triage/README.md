@@ -537,8 +537,7 @@ The clip-ingest brief (tracked in the operator's private handover repo) document
 This plugin lives in himmel as **independent triage LOGIC**, not embedded in a fork of any upstream skill. Why:
 
 - **LOGIC stays in himmel.** The `/triage-clips` and `/synthesize-clips` runbooks are pure-markdown agent instructions with no dependency on any specific upstream skill. They run against any vault that has a `Clippings/` folder and (optionally) a `_CLAUDE.md` Folder Map.
-- **Companion plugins are vendored, not absorbed.** `claude-obsidian` (AgriciDaniel) is tag-pinned directly to upstream in himmel's `marketplace.json` (the `yotamleo` vendor fork was retired at v2.2.0 once its whole carried delta landed upstream). `obsidian` (kepano) and `obsidian-second-brain` (eugeniughelbur) are NOT declared in himmel's marketplace — they install from their own sources (a bare-SHA himmel pin is not installable and kepano publishes no tags). We read their OUTPUTS (skill invocations, frontmatter conventions) — we don't fork their SOURCE.
-- **Forks (when needed) are minimal.** We forked `AgriciDaniel/claude-obsidian` as `yotamleo/claude-obsidian` for attribution (banner-only diff from upstream) — similar to how himmel forks `claude-statusline` purely for CRLF/hooks/.gitattributes guardrails. Triage LOGIC does NOT migrate into a fork when one exists; claude-obsidian's fork was retired once upstream absorbed its whole delta and the marketplace pin now points directly at upstream.
+- **Companion plugins are not absorbed.** `obsidian` (kepano) and `obsidian-second-brain` (eugeniughelbur) are NOT declared in himmel's marketplace — they install from their own sources (a bare-SHA himmel pin is not installable and kepano publishes no tags). We read their OUTPUTS (skill invocations, frontmatter conventions) — we don't fork their SOURCE.
 
 Trade-off accepted: a few Luna-flavored fallbacks in the command bodies (folder names like `30-Resources/Concepts/`, `20-Areas/`, `50-Journal/Daily/`). All such paths fall back to `<vault>/_CLAUDE.md` Folder Map for non-Luna vaults. Easy to delete the Luna-specific paragraphs if upstreaming a subset to `eugeniughelbur/obsidian-second-brain` later.
 
@@ -555,7 +554,6 @@ Companion plugins — read the **Install method** column carefully (different so
 | Plugin | Repo (pinned) | Install method | Why |
 |--------|--------------|----------------|-----|
 | `obsidian` (kepano) | [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) — NOT in himmel marketplace | `/plugin install obsidian@obsidian-skills` (kepano's own marketplace) | Provides `obsidian-markdown` skill that `/triage-clips` can use for OFM syntax. **Recommended, not required** — conservative-subset fallback is documented in the command body. *(Not himmel-pinned: a bare-SHA pin isn't installable and kepano publishes no tags.)* |
-| `claude-obsidian` (AgriciDaniel) | [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) @ tag `v3.1.0` in himmel marketplace.json | `/plugin install claude-obsidian` from himmel marketplace | `wiki-query` optionally powers richer Phase 4 Related Notes traversal. Optional. *(The vendor fork was retired at v2.2.0 once upstream absorbed its delta; the pin now points directly at upstream.)* |
 
 ## Usage
 
@@ -665,7 +663,7 @@ A `tests/test-synthesize-invariants.sh` covers the synthesize-side invariants (p
 Tracked in the operator's private handover repo (the clip-ingest next-session notes). Calibration-on-real-clips will tighten these:
 
 - **Phase 3 tag inference is heuristic.** Conservative ≥80% confidence threshold + "prefer existing vault tags" rule, but real-world false-positive rate unknown until calibration. Tune in command body if needed.
-- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when `claude-obsidian:wiki-query` skill is unavailable OR vault has >1000 notes. Quality depends on vault link-graph density.
+- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when the vault has >1000 notes. Quality depends on vault link-graph density.
 - **Concurrency with Obsidian's auto-save.** Documented at top of `/triage-clips` runbook. There is no cross-platform IPC to detect Obsidian holding a file open — the contract is "don't run while editing Clippings/ or today's daily note in Obsidian." The Phase 7 stale-read guard catches the race after the fact, but the work in Phases 2-6 is wasted if it fires.
 
 ## Follow-list scorer
@@ -726,16 +724,7 @@ content to send there.
 
 - Sibling task (install pipeline: the Web Clipper extension and templates): done
 - This plugin's clip-ingest work: shipped; the heuristics still awaiting calibration on real clips are listed under Known issues
-- `claude-obsidian`: tag-pinned to upstream; the `yotamleo/claude-obsidian` vendor fork was retired at v2.2.0 (LOGIC stays in himmel; see Pin update workflow)
 - Handover: tracked in the operator's private handover repo
 - Templates landed in luna: `_Templates/Web-Clipper/` + `_Templates/Web-Clipper/import/`
 - Reference page: luna `30-Resources/Tech/Obsidian Web Clipper Templates.md`
 - Source article (the *why*): Kanika (@KanikaBK) — "fill in Related Notes before closing the clip"
-
-## Pin update workflow
-
-The external `claude-obsidian` plugin is pinned in himmel's `marketplace/.claude-plugin/marketplace.json`. The `ref` MUST be an **immutable tag**, never a bare commit SHA: `claude plugin install` clones the source with `git clone --branch <ref>`, and `--branch` only resolves branch/tag *names* — a 40-hex SHA (even one that is the tip of `main`) fails with `fatal: Remote branch <sha> not found`. A branch name would install but moves, breaking reproducibility. So: **tag, not SHA, not branch.** This keeps the same hygiene posture as `npm-audit-signatures` / `pip-hashes` / `lockfile-integrity` — no moving refs in production marketplace entries — while staying installable.
-
-### Bumping the pin (`claude-obsidian`)
-
-`claude-obsidian` pins directly to upstream `AgriciDaniel/claude-obsidian` — the `yotamleo/claude-obsidian` vendor fork was retired at v2.2.0 once upstream merged its whole carried delta (#178 UTF-8 test-stdout guards, #179 CRLF-frontmatter fix). The fork repo stays up as an archive, not deleted. To pick up a new upstream release: in **one himmel PR**, move `marketplace.json`'s `ref` to the new upstream tag and bump `synced_base` in both `scripts/upstreams.json` and [`scripts/plugin-upstreams.json`](../../../scripts/plugin-upstreams.json) to match; `scripts/check-plugin-drift.sh` reports BEHIND once upstream tags newer than the recorded `synced_base` appear.
