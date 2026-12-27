@@ -51,8 +51,8 @@ read_usage() {
     rm -f "${CLAUDE_USAGE_CACHE}.probe-failed" "$HUD_USAGE_SNAPSHOT"
     printf '{"account":"%s","five_hour":{},"seven_day":{"utilization":6},"extra_usage":{},"primaries_refreshed_at":%s}' \
         "$account" "$((now - 28800))" > "$CLAUDE_USAGE_CACHE"
-    before="$(cat "$CLAUDE_USAGE_CACHE")"
-    EV_SEVEN="{\"utilization\":$percent,\"resets_at\":\"$(iso "$week_end" +00:00)\"}" bash scripts/statusline/usage-cache-producer.sh </dev/null 2> "$w/err"
+    cp "$CLAUDE_USAGE_CACHE" "$w/before" || fail "could not save the cache"
+    EV_SEVEN="{\"utilization\":$percent,\"resets_at\":\"$(iso "$week_end" +00:00)\"}" bash scripts/statusline/usage-cache-producer.sh </dev/null 2> "$w/err" || fail "producer exited with an error"
     cat "$w/err"
     stored="$(jq .seven_day.utilization "$CLAUDE_USAGE_CACHE")"
     echo "stored seven_day: $stored"
@@ -67,7 +67,7 @@ grep -qF "another sign-in than T3 Code's" "$w/err" || fail "no warning names the
 echo "2. the same, with a T3 Code figure 7 hours old"
 t3_entry "" 25200 15 "$ends_b"; t3_entry _chief 25200 15 "$ends_b"
 read_usage 99 "$ends_a"
-[ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || fail "the cache changed on a T3 Code figure too old to tell"
+cmp -s "$CLAUDE_USAGE_CACHE" "$w/before" || fail "the cache changed on a T3 Code figure too old to tell"
 grep -qF "too old to tell which sign-in is in use" "$w/err" || fail "no warning says the figure is too old"
 
 echo "3. control: the same week end a few minutes apart"

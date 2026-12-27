@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render. Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE: five_hour/seven_day ALWAYS JSON objects {utilization, resets_at}, plus extra_usage, oauth_checked_at; read by resume-slot's shape guard) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT: updated_at, five_hour/seven_day with EXACTLY the two keys used_percentage 0-100 and resets_at, optional balance_label; hud's write-throttle enforces it).
-# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. A queried reading whose week ends at another time than T3 Code's comes from another sign-in and counts as a failed query; if T3 Code's figure is over 6 hours old, nothing new is stored. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
+# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. Compare weekly resets within one hour modulo whole weeks, ignoring profiles older than seven days or for another login. After a conflict only a T3 majority checked within six hours may replace the cache. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
 # The statusline must NEVER break: any failure keeps the previous cache intact, emits a stderr WARN and exits 0.
 set -u
 
@@ -171,22 +171,22 @@ T3_OTHER_SIGN_IN="the reading belongs to another sign-in than T3 Code's"
 T3_TOO_OLD="T3 Code's figure is too old to tell which sign-in is in use"
 
 t3_sign_in_conflict() {
-  local file login config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
-  login=$(jq -c '.oauthAccount | {email: (.emailAddress | strings | ascii_downcase), org: (.organizationUuid | strings)}' "$config" 2>/dev/null) || login=""
-  {
-    printf '%s\n' "${login:-null}"
-    for file in "${HOME:-}"/.t3/caches/claudeAgent*.json; do
-      jq -c 'select(.driver == "claudeAgent" and .enabled == true and .auth.status == "authenticated")
-        | {email: ((.auth.email // "") | ascii_downcase), org: .auth.workspaceId} as $who
-        | .usageLimits | objects | select(.unavailable == null and .needsUsageAccess == null) | $who + {at: .checkedAt, end: (.windows[]? | select(.id == "seven_day") | .resetsAt)}' "$file" 2>/dev/null
-    done
-  } | jq -rs --argjson reading "$1" --argjson now "$(date +%s)" --arg other "$T3_OTHER_SIGN_IN" --arg old "$T3_TOO_OLD" "$JQ_EPOCH"'
+  local file config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
+  for file in "${HOME:-}"/.t3/caches/claudeAgent*.json; do
+    jq -c --slurpfile config "$config" '
+      $config[0].oauthAccount as $login
+      | select(.driver == "claudeAgent" and .enabled == true and .auth.status == "authenticated"
+          and (.auth.email | strings | ascii_downcase) == ($login.emailAddress | strings | ascii_downcase)
+          and .auth.workspaceId == ($login.organizationUuid | strings))
+      | .usageLimits | objects | select(.unavailable == null and .needsUsageAccess == null)
+      | .checkedAt as $at | .windows[]?
+      | select(.id == "seven_day" and (.usedPercent | type == "number" and . >= 0 and . <= 100))
+      | {at: $at, end: .resetsAt}' "$file" 2>/dev/null
+  done | jq -rs --argjson reading "$1" --argjson now "$(date +%s)" --arg other "$T3_OTHER_SIGN_IN" --arg old "$T3_TOO_OLD" "$JQ_EPOCH"'
     def same($a; $b): ((($a - $b) | fabs) % 604800) as $d | $d <= 3600 or $d >= 601200;
     ($reading.seven_day.resets_at? // null | epoch) as $ours
-    | .[0] as $login
-    | [.[1:][] | {ours: (.email == $login.email and .org == $login.org), at: (.at | epoch), end: (.end | epoch)}
-        | select(.at != null and .end != null and .at <= $now and $now - .at <= 604800)] as $all
-    | (if any($all[]; .ours) then [$all[] | select(.ours)] else $all end) as $seen
+    | [.[] | {at: (.at | epoch), end: (.end | epoch)}
+        | select(.at != null and .end != null and .at <= $now and $now - .at <= 604800)] as $seen
     | [$seen[] | select($now - .at <= 21600)] as $fresh
     | (if $fresh != [] then $fresh else ($seen | map(.at) | max) as $last | [$seen[] | select(.at == $last)] end) as $counting
     | select($ours != null and $counting != [] and (any($counting[]; same(.end; $ours)) | not))

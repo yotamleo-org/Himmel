@@ -1206,12 +1206,14 @@ si_t3() {
 si_stored() {
   produce || return 1
   cache_is .seven_day.utilization "$1" || return 1
-  if grep -q -E "another sign-in|too old to tell" "$W/err"; then cat "$W/err" >&2; return 1; fi
+  local rc=0
+  grep -q -E "another sign-in|too old to tell" "$W/err" || rc=$?
+  [ "$rc" = 1 ] || { cat "$W/err" >&2; return 1; }
 }
 si_refused() {
-  local before; before=$(cat "$CLAUDE_USAGE_CACHE")
+  cp "$CLAUDE_USAGE_CACHE" "$W/before" || return 1
   produce || return 1
-  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || { echo "cache changed: $(cat "$CLAUDE_USAGE_CACHE")" >&2; return 1; }
+  cmp -s "$W/before" "$CLAUDE_USAGE_CACHE" || { echo "cache changed" >&2; return 1; }
   [ ! -e "$HUD_USAGE_SNAPSHOT" ] || { echo "hud written" >&2; return 1; }
   grep -q "$1" "$W/err" || { echo "no warning: $1" >&2; cat "$W/err" >&2; return 1; }
   ! grep -q -E "@|uuid-t3|org-1" "$W/err"
@@ -1278,10 +1280,11 @@ run_test "(36) our week ended a minute ago and T3 Code already shows the next on
   si_stored 95 || exit 1;
 '
 
-run_test "(37) two fresh T3 Code profiles on two accounts: a reading of either one is stored" '
+run_test "(37) a reading matching either fresh profile of this login is stored" '
   si_station || exit 1;
   si_ours 30 $fri; si_t3 "" 60 15 $fri; si_t3 _b 60 40 $sat;
   si_stored 30 || exit 1;
+  si_reset; si_ours 31 $sat; si_stored 31 || exit 1;
 '
 
 run_test "(38) no T3 Code folder, or only a 34-day-old leftover with another week end: the reading is stored" '
@@ -1365,6 +1368,22 @@ run_test "(45) a stale profile cannot supply a higher percentage on a conflict o
   si_refused "another sign-in" || exit 1;
   si_t3 _chief 60 15 $sat;
   produce && cache_is .seven_day.utilization 15 || exit 1;
+'
+
+run_test "(46) a different login alone cannot veto our reading or confirm its own reset for us" '
+  si_station || exit 1;
+  si_t3 _b 60 40 $sat "{\"auth\":{\"email\":\"b@example.invalid\",\"workspaceId\":\"org-2\"}}";
+  si_ours 30 $fri; si_stored 30 || exit 1;
+  si_reset; rm -f "$HUD_USAGE_SNAPSHOT"; si_t3 "" 60 15 $fri;
+  si_ours 31 $sat; si_refused "another sign-in" || exit 1;
+'
+
+run_test "(47) a profile with no usable weekly percentage cannot veto the reading" '
+  si_station || exit 1;
+  si_ours 30 $fri;
+  for bad in null 101 -1 "\"15\""; do
+    si_reset; si_t3 "" 60 "$bad" $sat; si_stored 30 || exit 1;
+  done;
 '
 
 if [ "$_failures" -eq 0 ]; then
