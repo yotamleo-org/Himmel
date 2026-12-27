@@ -49,6 +49,17 @@ describe('runsVerdict', () => {
 
   it('takes a code block right after the line as its answer', async () => {
     await expect(close(p(RUNS), p('Called by: crontab'), p('Real run:'), code('$ audit\n3 rows'))).resolves.toBeUndefined();
+    await expect(close(p(RUNS), p('Called by: crontab'), p('Real run:'), code('Runs: 12, Failures: 0'))).resolves.toBeUndefined();
+  });
+
+  it('does not interpret pasted output as declarations or evidence fields', async () => {
+    await expect(close(code('Runs: 12'))).resolves.toBeUndefined();
+    await expect(close(p(RUNS), code('Called by: cron\nReal run: ok'))).rejects.toThrow('"Called by:"');
+  });
+
+  it.each(['pending', 'TODO', 'not yet run', 'N/A', 'none'])('refuses placeholder evidence %s', async (value) => {
+    await expect(close(p(RUNS), p('Called by: cron'), p(`Real run: ${value}`))).rejects.toThrow('"Real run:"');
+    await expect(close(p(RUNS), p('Called by:'), code(value), p('Real run: ok'))).rejects.toThrow('"Called by:"');
   });
 
   it('only needs readable comments when the description lacks evidence', async () => {

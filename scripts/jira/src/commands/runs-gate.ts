@@ -7,13 +7,31 @@ import { fetchAllComments } from './comments.js';
 export class RunsRefused extends Error {}
 
 const line = (name: string): RegExp => new RegExp(`^[ \\t]*(?:(?:[-*]|\\d+\\.)[ \\t]+)?${name}:`, 'im');
-const value = (name: string): RegExp =>
-  new RegExp(`${line(name).source}[ \\t]*(?:\\n[ \\t]*)?(?!(?:(?:[-*]|\\d+\\.)[ \\t]+)?(?:Runs|Called by|Real run):)\\S`, 'im');
+const placeholder = /^(?:pending|to[ -]?do|tbd|not (?:yet )?run|none|n\/a|[-–—.]+)[ .]*$/i;
+const evidence = (name: string, text: string): boolean => {
+  const values = new RegExp(`${line(name).source}[ \\t]*(?:\\n[ \\t]*)?([^\\n]+)`, 'gim');
+  return Array.from(text.matchAll(values)).some((match) => {
+    const answer = match[1]!.trim();
+    return answer && !placeholder.test(answer) && !['Runs', 'Called by', 'Real run'].some((field) => line(field).test(answer));
+  });
+};
 
-const blocks = (doc: ADFDocument | null | undefined): string =>
-  (doc?.content ?? [])
-    .map((node, i) => `${i === 0 ? '' : node.type === 'codeBlock' ? '\n' : '\n\n'}${adfToPlainText(node)}`)
-    .join('');
+function blocks(doc: ADFDocument | null | undefined): string {
+  const parts: string[] = [];
+  for (const node of doc?.content ?? []) {
+    const text = adfToPlainText(node);
+    if (node.type !== 'codeBlock') {
+      parts.push(text);
+      continue;
+    }
+    const last = parts.at(-1) ?? '';
+    if (/(?:Called by|Real run):[ \t]*$/i.test(last) && text && !placeholder.test(text)) {
+      parts[parts.length - 1] = last + ' ' + JSON.stringify(text);
+    }
+    parts.push('');
+  }
+  return parts.join('\n\n');
+}
 
 const RUNS = /^[ \t]*(?:(?:[-*]|\d+\.)[ \t]+)?Runs:[ \t]*(?!(?:no|none|nothing|n\/a)[ \t.]*$)\S/im;
 const SCRIPT = /(?:scripts|hooks)\/(?:[\w.-]+\/)*(?!test-)[\w-]+\.(?:sh|mjs|cjs|js|ts|py)\b/;
@@ -26,7 +44,7 @@ export function runsVerdict(key: string, description: string, comments: string[]
       : {};
   }
   const texts = [description, ...comments];
-  const missing = ['Called by', 'Real run'].filter((n) => !texts.some((t) => value(n).test(t)));
+  const missing = ['Called by', 'Real run'].filter((n) => !texts.some((t) => evidence(n, t)));
   return missing.length === 0
     ? {}
     : { refuse: `${key} stays open: its "Runs:" line says it should run, and it has no ${missing.map((n) => `"${n}:"`).join(' and no ')} line. Add it in a comment (what calls it; the output of one real run), with its value on the same line or in a code block right below. The transition was not sent.` };
