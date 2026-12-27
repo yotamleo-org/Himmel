@@ -8,6 +8,7 @@ const pct = (v) => (isNum(v) ? `${(v * 100).toFixed(1)}%` : "—");
 const num = (v) => (isNum(v) ? String(v) : "—");
 const ratio = (a, b) => (isNum(a) && isNum(b) && b > 0 ? a / b : null);
 const booked = (r) => (isNum(r.failures) ? r.failures + (r.copied || 0) : r.failures);
+const plus = (n, extra) => (extra ? `${num(n)} (+${extra} copied)` : num(n));
 const UNKNOWN_TOOL = "(unknown)";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -173,8 +174,8 @@ function kpis(data) {
   return `<div class="kpis">${[
     tile("calls", "Calls", num(calls), data ? (isNum(calls) ? "issued tool call attempts" : "calls not recorded for every session") : "—"),
     tile("failed", "Failed", num(failed), data ? `${sum("errors")} tool errors · ${sum("denials")} denied${sum("blocked") ? ` · ${sum("blocked")} blocked reports (not failures)` : ""}` : "—"),
-    tile("rate", "Failure rate", pct(rate), data ? (bad.size ? "Count check failed: rate hidden" : `${failed} of ${num(calls)} calls`) : "—"),
-    tile("highest", "Highest rate", worst ? pct(worst.r) : "—", data ? (worst ? `${worst.t.tool} · ${worst.t.failures} of ${worst.t.calls} calls` : "no tool with 10 or more calls") : "—"),
+    tile("rate", "Failure rate", pct(rate), data ? (bad.size ? "Count check failed: rate hidden" : `${plus(failed, sum("copied"))} of ${num(calls)} calls`) : "—"),
+    tile("highest", "Highest rate", worst ? pct(worst.r) : "—", data ? (worst ? `${worst.t.tool} · ${plus(worst.t.failures, worst.t.copied)} of ${worst.t.calls} calls` : "no tool with 10 or more calls") : "—"),
   ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}${telemetryNote(data)}`;
 }
 const TELEMETRY_SAYS = { ok: "current", stale: "stale", incomplete: "incomplete, so not every row is shown", missing: "missing, so its rows are not shown", unavailable: "unavailable" };
@@ -202,7 +203,7 @@ function dailyRows(data) {
     r.copied += isNum(d.copied) ? d.copied : 0;
     by.set(d.day, r);
   }
-  return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, rate: r ? ratio(booked(r), r.calls) : null, gap: !r }; });
+  return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, copied: r ? r.copied : 0, rate: r ? ratio(booked(r), r.calls) : null, gap: !r }; });
 }
 function shiftDays(shift) {
   const s = shift && shift.shift;
@@ -241,7 +242,7 @@ function dailyPanel(data, st) {
   const rows = dailyRows(data), today = new Date(st.loadedAt || Date.now()).toISOString().slice(0, 10), shift = shiftDays(st.shift);
   rows.forEach((r) => { r.shift = shift.has(r.day); });
   const maxF = Math.max(0, ...rows.map((r) => r.failures || 0)), maxR = Math.max(0, ...rows.map((r) => r.rate || 0));
-  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}${r.shift ? ' <span class="tag">AFK shift</span>' : ""}`)}${td(num(r.calls))}${td(num(r.failures))}${td(pct(r.rate))}</tr>`));
+  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}${r.shift ? ' <span class="tag">AFK shift</span>' : ""}`)}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(pct(r.rate))}</tr>`));
   return `<div class="th-charts"><figure class="card"><h3>Failures per day <span class="tag">failed calls</span></h3>${sub("A tall bar is the first thing to look into.")}${chart(rows, (r) => r.failures, maxF, String, "bar")}</figure><figure class="card"><h3>Failure rate per day <span class="tag">failed ÷ calls</span></h3>${sub("Tells a bad day from a busy one. A gap is a day with no calls recorded, not a healthy day.")}${chart(rows, (r) => r.rate, maxR, pct, "line")}</figure></div><details><summary>Exact values per day</summary>${table_}</details>`;
 }
 
@@ -296,7 +297,7 @@ function listRow(r, data, ui, bad, max) {
   const c = toolCounts(r, data), flagged = bad.has(r.key);
   const bar = isNum(c.failures) && max > 0 ? `<span class="thbar" data-w="${((c.failures / max) * 100).toFixed(1)}"></span>` : "";
   const rateCell = flagged ? '<span class="tag fail">Count check failed</span>' : `<span class="${c.rate >= 0.1 ? "bad-t" : c.rate >= 0.05 ? "warn-t" : ""}">${pct(c.rate)}</span>${isNum(c.calls) && c.calls > 0 && c.calls < 10 ? ' <span class="tag">few calls</span>' : ""}`;
-  return `<tr data-tool-row="${esc(r.key)}">${tdWrap(`<a class="tl" data-tool="${esc(r.key)}" href="${esc(toolHealthHref(ui, { tool: r.key }))}">${esc(displayName(r))}</a> ${chip}`)}${td(esc(srcText))}${td(num(c.calls))}${td(num(c.failures))}${td(num(c.errors))}${td(num(c.denials))}${td(rateCell)}${td(bar)}</tr>`;
+  return `<tr data-tool-row="${esc(r.key)}">${tdWrap(`<a class="tl" data-tool="${esc(r.key)}" href="${esc(toolHealthHref(ui, { tool: r.key }))}">${esc(displayName(r))}</a> ${chip}`)}${td(esc(srcText))}${td(num(c.calls))}${td(plus(c.failures, c.copied))}${td(num(c.errors))}${td(num(c.denials))}${td(rateCell)}${td(bar)}</tr>`;
 }
 function beforeSplit(data) {
   const out = new Map();
@@ -308,7 +309,7 @@ function beforeSplit(data) {
     out.set(key, r);
   }
   const rows = [...out.values()].sort((a, b) => b.failures - a.failures || (a.tool < b.tool ? -1 : 1));
-  return table(["Tool (before the split)", "Calls", "Failed", "Errors", "Denied", "Failure rate"], rows.map((r) => `<tr>${td(esc(r.tool))}${td(num(r.calls))}${td(num(r.failures))}${td(num(r.errors))}${td(num(r.denials))}${td(pct(ratio(booked(r), r.calls)))}</tr>`));
+  return table(["Tool (before the split)", "Calls", "Failed", "Errors", "Denied", "Failure rate"], rows.map((r) => `<tr>${td(esc(r.tool))}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(num(r.errors))}${td(num(r.denials))}${td(pct(ratio(booked(r), r.calls)))}</tr>`));
 }
 function toolList(data, inv, ui, opts = {}) {
   const bad = data ? badCounts(data) : new Set();
@@ -343,7 +344,7 @@ function toolList(data, inv, ui, opts = {}) {
 const isClassifier = (cls) => /^denied\/classifier(:|$)/.test(cls);
 function guardsPanel(data, ui) {
   const rows = (data.hooks || []).filter((h) => !isClassifier(h.class)).sort((a, b) => b.failures - a.failures || (a.class < b.class ? -1 : 1));
-  return table(["Guard", "Refused", "Rate", "Denominator", "Bash-only rate (legacy)", "Legacy denominator"], rows.map((h) => `<tr data-guard-row="${esc(h.class)}">${tdWrap(`<a data-guard="${esc(h.class)}" href="${esc(toolHealthHref(ui, { guard: h.class }))}">${esc(h.class.replace(/^denied\//, ""))}</a>`)}${td(num(h.failures))}${td(pct2(h.eligible_rate))}${tdWrap(eligibleWords(h))}${td(pct(h.rate))}${tdWrap(isNum(h.calls) ? `÷${h.calls} Bash calls (legacy)` : "÷ Bash calls not recorded (legacy)")}</tr>`), "No guard refused a call in this window", "thtab");
+  return table(["Guard", "Refused", "Rate", "Denominator", "Bash-only rate (legacy)", "Legacy denominator"], rows.map((h) => `<tr data-guard-row="${esc(h.class)}">${tdWrap(`<a data-guard="${esc(h.class)}" href="${esc(toolHealthHref(ui, { guard: h.class }))}">${esc(h.class.replace(/^denied\//, ""))}</a>`)}${td(plus(h.failures, h.copied))}${td(pct2(h.eligible_rate))}${tdWrap(eligibleWords(h))}${td(pct(h.rate))}${tdWrap(isNum(h.calls) ? `÷${h.calls} Bash calls (legacy)` : "÷ Bash calls not recorded (legacy)")}</tr>`), "No guard refused a call in this window", "thtab");
 }
 const pct2 = (v) => (isNum(v) ? `${(v * 100).toFixed(2)}%` : "—");
 function eligibleWords(h) {
@@ -532,7 +533,7 @@ function evidence(sessions, ids, token) {
 function trendTable(trend, attr) {
   const rows = (trend || []).map((p) => ({ ...p, rate: isNum(p.calls) && p.calls > 0 ? ratio(booked(p), p.calls) : null }));
   const max = Math.max(0, ...rows.map((r) => r.rate || 0));
-  return `${chart(rows, (r) => r.rate, max, pct, "line")}${table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((p) => `<tr ${attr}="${esc(p.day)}">${td(esc(dayLabel(p.day)))}${td(num(p.calls))}${td(num(p.failures))}${td(pct(p.rate))}</tr>`))}`;
+  return `${chart(rows, (r) => r.rate, max, pct, "line")}${table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((p) => `<tr ${attr}="${esc(p.day)}">${td(esc(dayLabel(p.day)))}${td(num(p.calls))}${td(plus(p.failures, p.copied))}${td(pct(p.rate))}</tr>`))}`;
 }
 const CAUSE_FILL = { command: "var(--crit)", rtk_hook: "var(--beta)", guard: "var(--road)", classifier: "var(--alpha)", other: "var(--rule-strong)" };
 function causeView(totals, b, rtkOk) {
@@ -578,7 +579,7 @@ function toolDrill(data, inv, ui, token) {
   const head = `${back(ui)}<h2>Tool drill-in: ${esc(displayName(r))} <span class="tag">${esc(KIND_LABEL[r.kind])}</span> <span class="tag">${esc(SRC_LABEL[r.src])}${r.source && r.src !== "core" ? ` · ${esc(r.source)}` : ""}</span></h2>`;
   if (!r.t) return `<section class="box">${head}${sub("What happened to this tool in the window?")}<p class="nodata">No recorded calls in this window. The station scan lists it; calls ${isNum(data && data.totalCalls) ? "0" : "—"}.</p></section>${toolChain(data, r.key, token)}`;
   const t = r.t, bad = badCounts(data).has(t.tool);
-  const stats = `<dl class="stats">${stat("calls", "Calls", num(t.calls))}${stat("failed", "Failed", num(t.failures))}${stat("errors", "Tool errors", num(t.errors))}${stat("denied", "Denied", num(t.denials))}${isNum(t.blocked) && t.blocked > 0 ? stat("blocked", "Blocked reports", num(t.blocked)) : ""}${stat("rate", "Failure rate", bad ? "Count check failed" : pct(t.rate))}${stat("error-rate", "Error rate", bad ? "—" : pct(t.error_rate))}${stat("recovery", "Changed/stopped after refusal", `${pct(t.recovery_rate)} (${num(t.recovered)} of ${num(t.known)} known)`)}</dl>`;
+  const stats = `<dl class="stats">${stat("calls", "Calls", num(t.calls))}${stat("failed", "Failed", plus(t.failures, t.copied))}${stat("errors", "Tool errors", plus(t.errors, t.copied_errors))}${stat("denied", "Denied", num(t.denials))}${isNum(t.blocked) && t.blocked > 0 ? stat("blocked", "Blocked reports", num(t.blocked)) : ""}${stat("rate", "Failure rate", bad ? "Count check failed" : pct(t.rate))}${stat("error-rate", "Error rate", bad ? "—" : pct(t.error_rate))}${stat("recovery", "Changed/stopped after refusal", `${pct(t.recovery_rate)} (${num(t.recovered)} of ${num(t.known)} known)`)}</dl>`;
   const classes = table(["Class", "Count", "Share of this tool's calls"], (t.classes || []).map((c) => `<tr data-class="${esc(c.class)}">${td(esc(c.class))}${td(num(c.count))}${td(pct(ratio(c.count, t.calls)))}</tr>`), "No failure class recorded");
   return `<section class="box">${head}${sub("Was it this tool, or its callers? The same population as the overview row.")}${stats}</section>
 ${t.tool === "Bash" ? bashSections(data) : ""}
@@ -596,7 +597,7 @@ function guardDrill(data, ui, token) {
   const days = windowDays(data).map((day) => ({ day, n: by.has(day) ? by.get(day) : cohort.has(day) ? 0 : null }));
   const max = Math.max(0, ...days.map((d) => d.n || 0));
   const peak = days.reduce((b, d) => (isNum(d.n) && d.n > 0 && (!b || d.n > b.n) ? d : b), null), counted = days.filter((d) => isNum(d.n));
-  const cards = `<h3>${data.selected && data.selected.days === 30 ? "This window (30 days)" : "This week"}</h3><div class="kpis th-cols">${weekCard("refused", "Refused", num(h.failures))}${weekCard("rate", "Rate ÷ eligible call attempts", pct2(h.eligible_rate))}${weekCard("busiest", "Busiest day", peak ? `${dayLabel(peak.day)} · ${peak.n}` : "—")}${weekCard("none", "Days with none", counted.length ? num(counted.filter((d) => d.n === 0).length) : "—")}</div>`;
+  const cards = `<h3>${data.selected && data.selected.days === 30 ? "This window (30 days)" : "This week"}</h3><div class="kpis th-cols">${weekCard("refused", "Refused", plus(h.failures, h.copied))}${weekCard("rate", "Rate ÷ eligible call attempts", pct2(h.eligible_rate))}${weekCard("busiest", "Busiest day", peak ? `${dayLabel(peak.day)} · ${peak.n}` : "—")}${weekCard("none", "Days with none", counted.length ? num(counted.filter((d) => d.n === 0).length) : "—")}</div>`;
   const counting = box("guard-counts", "How the rate is counted", "The eligible call attempts behind the rate, the older Bash-only rate kept for comparison, and how often a refused call was then changed or stopped.", `<dl class="stats">${stat("eligible", "Eligible call attempts", num(h.eligible_calls))}${stat("legacy-rate", "Rate ÷ Bash calls (legacy)", pct(h.rate))}${stat("bash", "Bash calls", num(h.calls))}${stat("recovery", "Changed/stopped after refusal", `${pct(h.recovery_rate)} (${num(h.recovered)} of ${num(h.known)} known)`)}</dl>`);
   const perDay = `<figure class="card"><h3>Refusals per day <span class="tag">refused calls</span></h3>${sub("Refusals per UTC day; a gap is a day with no calls recorded.")}${chart(days.map((d) => ({ day: d.day, n: d.n })), (d) => d.n, max, String, "bar")}<details><summary>Exact values per day</summary>${table(["Day (UTC)", "Refused"], days.map((d) => `<tr data-guard-day="${d.day}">${td(esc(dayLabel(d.day)))}${td(num(d.n))}</tr>`))}</details></figure>`;
   const week = `<figure class="card">${cards}</figure>`;

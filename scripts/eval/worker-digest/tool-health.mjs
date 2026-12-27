@@ -287,7 +287,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     }
   }
   const blank = () => ({ calls: 0, failures: 0, errors: 0, denials: 0, copied: 0, copied_errors: 0, blocked: 0, recovered: 0, known: 0, outcomes: zeroOutcomes(), outcome_gaps: 0, sessions: new Set(), classes: new Map(), class_copies: new Map(), ids: new Set() });
-  const finish = ({ outcome_gaps, copied_errors, class_copies, ...r }) => ({ ...r, outcomes: outcome_gaps ? null : r.outcomes, rate: rate(r.failures + r.copied, r.calls), error_rate: rate(r.errors + copied_errors, r.calls), recovery_rate: rate(r.recovered, r.known), retry_known: r.known, retry_changed_or_stopped: r.recovered, sessions: [...r.sessions], classes: [...r.classes].filter(([, count]) => count).sort((a, b) => b[1] - a[1]).map(([className, count]) => ({ class: className, count, copied: class_copies.get(className) || 0 })), tool_call_ids: [...r.ids].slice(0, 20) });
+  const finish = ({ outcome_gaps, class_copies, ...r }) => ({ ...r, outcomes: outcome_gaps ? null : r.outcomes, rate: rate(r.failures + r.copied, r.calls), error_rate: rate(r.errors + r.copied_errors, r.calls), recovery_rate: rate(r.recovered, r.known), retry_known: r.known, retry_changed_or_stopped: r.recovered, sessions: [...r.sessions], classes: [...r.classes].filter(([, count]) => count).sort((a, b) => b[1] - a[1]).map(([className, count]) => ({ class: className, count, copied: class_copies.get(className) || 0 })), tool_call_ids: [...r.ids].slice(0, 20) });
   const sumCalls = (a, b) => a === null || b === null ? null : a + b;
   function aggregate(list) {
     const tools = new Map(), daily = new Map(), hooks = new Map(), dailyHooks = new Map(), bashByGroup = new Map();
@@ -296,7 +296,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     for (const s of list) {
       const failed = s.failures.map((f) => {
         const dup = new Set();
-        for (const id of new Set(f.ids)) {
+        for (const id of f.class === 'blocked/-' ? [] : new Set(f.ids)) {
           const key = `${f.class}\0${id}`;
           if (!holder.has(key)) holder.set(key, s.session);
           else if (holder.get(key) !== s.session) dup.add(id);
