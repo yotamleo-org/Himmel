@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# In a phase copy, sourcing exits 2 if the project helper or HIMMEL_CHECK_PROJECT is missing.
+# A review call exits the caller with 44 before starting prepublish or judge-go from HIMMEL_REPO in a copy.
 
 # shellcheck disable=SC1091
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
