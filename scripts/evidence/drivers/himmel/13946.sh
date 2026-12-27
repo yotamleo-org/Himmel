@@ -145,6 +145,30 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
 echo "-- removal at the end of a run: $out"
 [ "$out" = "green:gone:./evidence/a/raw ./tree-logs/inner/report ./x y/run.log (mode 700) ; red:stays:; busy:stays:; open:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
 
+mkdir "$work/late" || fail "no late folder"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/late" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    sleep() { :; }
+    set -o pipefail
+    root=$2
+    d=$(himmel_tmp_mkdir run tree) || exit 9
+    pgrep() { return 1; }
+    find() { case "$1" in /proc/*) printf "%s/\n" "$d"; return 1 ;; esac; command find "$@"; }
+    own_tree_done "$d" 0 "$root" 2>/dev/null
+    [ -e "$d" ] && printf "search-error:stays; " || printf "search-error:gone; "
+    unset -f find pgrep
+    d=$(himmel_tmp_mkdir run tree) || exit 9
+    : > "$d/big"
+    holder=""
+    own_tree_copy_out() { (exec "$(command -v -p sleep)" 60) > "$d/held" 2>&1 & holder=$!; command sleep 1; }
+    own_tree_done "$d" 0 "$root" 2>/dev/null
+    [ -z "$holder" ] || kill "$holder"
+    [ -e "$d" ] && printf "opened-while-copying:stays; " || printf "opened-while-copying:gone; "' _ "$src" "$work/late" 2>&1) || bad="$bad late-setup"
+echo "-- late users: $out"
+[ "$out" = "search-error:stays; opened-while-copying:stays; " ] || bad="$bad late"
+
 mkdir "$work/nest" || fail "no nested folder"
 : > "$work/btlog"
 out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/nest" HIMMEL_TEST_FIXTURE=1 bash -c '
