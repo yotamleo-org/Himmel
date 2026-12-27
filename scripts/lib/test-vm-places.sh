@@ -86,7 +86,10 @@ check "a .git repository is refused" "2:" "$(places list)"
 check "himmelctl refuses .git too" bad "$(js "{\"vm\":{\"places\":$dotgit}}")"
 put '{"vm":{"mode":"local"}}'
 chmod 620 "$CFG"
-check "a file others can write is refused without places too" "2:" "$(places list)"
+check "a writable file without places stays not set" "3:" "$(places list)"
+rm -f "$CFG"
+printf '%s' '{"vm":{"mode":"local"}}' >"$W/elsewhere" && ln -s "$W/elsewhere" "$CFG"
+check "a linked file without places stays not set" "3:" "$(places list)"
 rm -f "$CFG"
 
 [ "$fails" = 0 ]

@@ -2,15 +2,15 @@
 # provider-instabox.sh — sourced by boat-pool.sh when vm.places names InstaBox.
 # Each lease is a new machine. Only a refusal before create returns to Boat.
 instabox_cli() {
-    env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
+    ${INSTA_CLI_SECS:+timeout -k 2 "$INSTA_CLI_SECS"} env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
 }
 
 instabox_room() {
     local org="$1" config="$2"
-    instabox_cli workspace get "$org" --json </dev/null |
+    INSTA_CLI_SECS=60 instabox_cli workspace get "$org" --json </dev/null |
         jq -se 'length == 1 and .[0].limits.spendCapUSD == 0' >/dev/null ||
         { log "instabox refused: cannot confirm a zero spending cap"; return 1; }
-    instabox_cli usage --org "$org" --json </dev/null |
+    INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null |
         jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org

@@ -44,8 +44,6 @@ vm_places_load() {
     VM_PLACES="" VM_PLACES_NOTE=""
     case "${HOME:-}" in /*) ;; *) VM_PLACES_NOTE="HOME is not an absolute directory"; return 2 ;; esac
     [ -e "$cfg" ] || [ -L "$cfg" ] || return 3
-    lane_config_trusted "$cfg" ||
-        { VM_PLACES_NOTE="$cfg is a link, or it or its folder can be written by others"; return 2; }
     command -v jq >/dev/null 2>&1 || { VM_PLACES_NOTE="jq not found, cannot read $cfg"; return 2; }
     out=$(jq -cs "$_VM_PLACES_JQ"'
         if length != 1 or (.[0] | type) != "object" then {bad: "the file is not one JSON object"}
@@ -64,6 +62,8 @@ vm_places_load() {
     [ "$out" != '{"unset":true}' ] || return 3
     if VM_PLACES_NOTE=$(jq -er .bad <<<"$out"); then return 2; fi
     VM_PLACES_NOTE=""
+    lane_config_trusted "$cfg" ||
+        { VM_PLACES_NOTE="$cfg is a link, or it or its folder can be written by others"; return 2; }
     VM_PLACES=$(jq -c .places <<<"$out")
 }
 

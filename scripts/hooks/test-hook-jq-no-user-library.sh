@@ -217,9 +217,11 @@ scripts/lib/update-channel.sh	pending	-	-
 scripts/lib/usage-cache-identity.sh	pending	-	-
 scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
+scripts/lib/vm-places.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
 scripts/vm/boat/boat-pool.sh	pending	-	-
+scripts/vm/google/google-pool.sh	pending	-	-
 scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
@@ -242,6 +244,8 @@ scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
 scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
+scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:141
+scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:922
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

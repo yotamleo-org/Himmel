@@ -102,5 +102,5 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |
 
 A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the
-list. A list that does not read, or a settings file that others can write, is refused as
-a whole.
+list. A list that does not read is refused as a whole, and so is a list in a settings
+file that is a link or that others can write.
