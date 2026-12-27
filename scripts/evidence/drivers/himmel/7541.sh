@@ -11,19 +11,19 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/telegram/auto-action.sh ] || fail "the executor is absent at this ref"
 tmp="$(mktemp -d "${TMPDIR:?}/handover-7541.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/home" "$tmp/handovers"
+mkdir "$tmp/home" || exit 2
 
 {
     printf -- '---\ntype: handover\n---\n' &&
     awk 'BEGIN { s = "x"; for (i = 0; i < 20; i++) s = s s; print s }'
-} > "$tmp/handovers/ACME-1-resume.md" || fail "the large handover was not written"
-printf -- '---\ntype: design\n---\n' > "$tmp/handovers/ACME-1-design.md" || fail "the second file was not written"
+} > "$tmp/ACME-1-resume.md" || fail "the large handover was not written"
+printf -- '---\ntype: design\n---\n' > "$tmp/ACME-1-design.md" || fail "the second file was not written"
 
 printf '#!/bin/sh\necho fixture\n' > "$tmp/thread"
 printf '#!/bin/sh\necho "sent fixture (stub)"\n' > "$tmp/send"
 chmod +x "$tmp/thread" "$tmp/send" || fail "cannot prepare the local stubs"
 
-out="$(HOME="$tmp/home" HANDOVER_DIR="$tmp/handovers" \
+out="$(HOME="$tmp/home" HANDOVER_DIR="$tmp" \
     AUTO_ACTION_THREAD_CMD="$tmp/thread" AUTO_ACTION_SEND_CMD="$tmp/send" \
     bash scripts/telegram/auto-action.sh arm-resume ACME-1 smart 2>&1)"
 rc=$?
