@@ -20,7 +20,7 @@ trap cleanup EXIT
 
 unset HIMMEL_COMMIT_SLOT
 for var in $(git rev-parse --local-env-vars); do unset "$var"; done
-export GIT_AUTHOR_NAME=ev GIT_AUTHOR_EMAIL=ev@example.invalid GIT_COMMITTER_NAME=ev GIT_COMMITTER_EMAIL=ev@example.invalid
+export GIT_AUTHOR_NAME=ev GIT_AUTHOR_EMAIL=ev GIT_COMMITTER_NAME=ev GIT_COMMITTER_EMAIL=ev
 
 repo="$work/repo"
 git init -q "$repo" || fail "no fixture repository"
