@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
-# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 Java absent (off).
+# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where the tests of this computer go elsewhere.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -59,6 +59,11 @@ touches_source() {
     grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
+    place="$(bash "$HERE/../../cr/pr-check-offbox.sh" place)" || error 'cannot read where the tests of this computer run'
+    case "$place" in
+        ''|boat) ;;
+        *) echo "model-check-report: not run; a model id runs the suites of the change, and the tests of this computer go to a test machine (PREPUBLISH_OFFBOX is $place). Item 19 of the ready check asks for those suites before the merge." >&2; exit 3 ;;
+    esac
     for cmd in timeout jq gh; do command -v "$cmd" >/dev/null || error "missing $cmd"; done
     read_pr
     registry="$(git show "$head:$registry_path")" || error "cannot read $registry_path at PR head $head; chief must make the head object available first"

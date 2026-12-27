@@ -100,6 +100,17 @@ run arm
 assert_contains "a drifted row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
 [ "$(rows)" = 1 ] && pass "still one row after a replace" || fail "still one row after a replace"
 assert_contains "the drifted row is rewritten" "17 * * * * " "$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+EXACT_ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+printf '%s\n%s\n' "$EXACT_ROW" "$EXACT_ROW" >"$CSTATE/crontab"
+run arm
+assert_rc "exact row followed by duplicate live row re-arms, rc 0" 0 "$RC"
+assert_contains "exact row followed by duplicate live row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
+[ "$(rows)" = 1 ] && pass "duplicate live row below exact row is collapsed to one" || fail "duplicate live row below exact row is collapsed to one" "$(cat "$CSTATE/crontab")"
+printf '%s\n#%s\n' "$EXACT_ROW" "$EXACT_ROW" >"$CSTATE/crontab"
+run arm
+assert_rc "exact row followed by commented row re-arms, rc 0" 0 "$RC"
+assert_contains "exact row followed by commented row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
+[ "$(rows)" = 1 ] && pass "commented row below exact row is collapsed to one" || fail "commented row below exact row is collapsed to one" "$(cat "$CSTATE/crontab")"
 
 echo "== status =="
 printf '[reap] tmp-reap: reaped 3 dir(s), 0 skipped, 12K considered\n' >"$TMP_REAP_CADENCE_LOG"
@@ -116,6 +127,35 @@ cmp -s "$CSTATE/crontab" "$CSTATE/before" && pass "disarm --dry-run leaves the c
 run arm --dry-run
 assert_contains "arm dry run prints the row" "would install the cron row" "$OUT"
 [ ! -s "$CSTATE/crontab" ] && pass "arm --dry-run installs nothing" || fail "arm --dry-run installs nothing"
+
+echo "== a paused row stays paused =="
+ROW_TAIL="17 * * * * PATH=/usr/bin bash /old/tmp-reap.sh --apply # HIMMEL-TmpReap"
+PAUSED_MSG="tmp-reap-cadence: HIMMEL-TmpReap is paused in the crontab, left alone; to switch it on again: disarm, then arm"
+for mark in "#2520# " "#" "  # "; do
+    printf '0 3 * * * echo keep-me # HIMMEL-Other\n%s%s\n\n5 * * * * echo mine\n' "$mark" "$ROW_TAIL" >"$CSTATE/crontab"
+    cp "$CSTATE/crontab" "$CSTATE/before"
+    run arm
+    assert_rc "arm on a row paused with '$mark' exits 2" 2 "$RC"
+    cmp -s "$CSTATE/crontab" "$CSTATE/before" && pass "arm leaves a crontab paused with '$mark' byte-identical" || fail "arm leaves a crontab paused with '$mark' byte-identical" "$(cat "$CSTATE/crontab")"
+    [ "$OUT" = "$PAUSED_MSG" ] && pass "arm says in one line that '$mark' is paused" || fail "arm says in one line that '$mark' is paused" "$OUT"
+    run arm --dry-run
+    assert_rc "arm --dry-run on a row paused with '$mark' exits 2" 2 "$RC"
+    run status
+    assert_contains "status shows a row paused with '$mark' as paused" "paused     HIMMEL-TmpReap" "$OUT"
+    case "$OUT" in *ARMED*) fail "status does not call a row paused with '$mark' armed" "$OUT" ;; *) pass "status does not call a row paused with '$mark' armed" ;; esac
+done
+run disarm
+assert_rc "disarm of a paused row exits 0" 0 "$RC"
+run arm
+assert_rc "arm after disarm exits 0" 0 "$RC"
+[ "$(rows)" = 1 ] && pass "disarm then arm leaves one row" || fail "disarm then arm leaves one row" "$(cat "$CSTATE/crontab")"
+assert_contains "that row is live" "17 * * * * " "$(grep '^17 .*# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+printf '#%s\n%s\n' "$ROW_TAIL" "$ROW_TAIL" >"$CSTATE/crontab"
+run status
+assert_contains "a live row beside a paused one reads as armed" "ARMED      HIMMEL-TmpReap (cron: 17 " "$OUT"
+run arm
+assert_contains "a live row beside a paused one is re-armed" "armed HIMMEL-TmpReap hourly" "$OUT"
+[ "$(rows)" = 1 ] && pass "one row after that arm" || fail "one row after that arm" "$(cat "$CSTATE/crontab")"
 
 echo "== disarm removes only its row =="
 printf '0 3 * * * echo keep-me # HIMMEL-Other\n' >"$CSTATE/crontab"

@@ -10,7 +10,7 @@ import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
 import { newAsks } from "../public/status-notes.js";
-import { operatorItems, plainNeed } from "../status-asks";
+import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
 import { ciOf, parsePrs, readGithub } from "../status-github";
 import { buildStatus, type Facts, type Issue } from "../status-model";
@@ -39,6 +39,47 @@ const facts = (x: Partial<Facts> = {}): Facts => ({
 const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
 const stepsOf = (m: StatusModel) => Object.fromEntries(m.tickets.flatMap((t) => t.prs.map((p) => [p.number, [p.step, p.ci]])));
 const countOf = (m: StatusModel, id: string) => m.stages.flatMap((s) => s.steps).find((s) => s.id === id)!.count;
+
+test("14315: the repository list follows GitHub across versions, duplicate tickets and a lagging database", () => {
+  const { jira, db } = facts();
+  jira!.issues.get("PROJ-3")!.sn = jira!.issues.get("PROJ-3")!.cat = "Done";
+  jira!.issues.get("PROJ-4")!.fv = [];
+  const saved = JSON.parse(readFileSync(join(FIX, "status-gh-prs.json"), "utf8"));
+  saved[1].title = "[PROJ-1] [PROJ-2] second change";
+  saved[1].headRefName = "fix/proj-1-more";
+  saved[1].isDraft = true;
+  const github = parsePrs(JSON.stringify(saved));
+  db!.prs = [PRS[0], { ...PRS[1], number: 90 }, { ...PRS[0], repo: "other/repo" }];
+  for (const database of [db, null]) {
+    const m = build({ jira, github, db: database });
+    expect(m.openPullRequests).toHaveLength(8);
+    expect(m.openPullRequests!.map((p) => [p.number, p.ticket, p.scope])).toEqual([
+      [51, "PROJ-1", "here"], [52, "PROJ-1", "here"], [53, "PROJ-3", "here"], [54, "PROJ-4", "elsewhere"],
+      [55, "PROJ-5", "here"], [56, null, "unlinked"], [57, null, "unlinked"], [58, null, "unlinked"],
+    ]);
+    expect(m.openPullRequests![1]).toMatchObject({ draft: true, step: "review/conflict" });
+    expect(m.tickets.flatMap((t) => t.prs.map((p) => p.number))).not.toContain(90);
+    expect(countOf(m, "checks/failing")).toBe(1);
+  }
+  expect(build({ github: new Map() }).openPullRequests).toEqual([]);
+  expect(build({ github: null }).openPullRequests).toBeNull();
+});
+
+test("14315: a failed GitHub refresh keeps newer database work off the last good GitHub list", () => {
+  const github = new Map([[51, GH.get(51)!]]);
+  const m = build({ github, sources: { ...SOURCES, github: { state: "error", stale: false } } });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([51]);
+  expect(stepsOf(m)[52]).toEqual(["checks/unknown", "unknown"]);
+  const current = build({ github });
+  expect(stepsOf(current)[52]).toBeUndefined();
+});
+
+test("14315: without Jira a replacement can use the ticket known from the previous PR", () => {
+  const github = parsePrs(JSON.stringify([{ number: 91, headRefName: "fix/proj-1-more" }]));
+  const m = build({ jira: null, github });
+  expect(m.openPullRequests).toMatchObject([{ number: 91, ticket: "PROJ-1" }]);
+  expect(stepsOf(m)).toEqual({ 91: ["review/open", "none"] });
+});
 
 test("failing checks and conflicts come from GitHub, not from the worker records", () => {
   const stale = { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }], "PROJ-2": [{ pr: 52, head: HEAD, ci: "green" }] };
@@ -126,6 +167,16 @@ test("13230: two ready rows on one ticket are two cards, and the earlier one tak
 test("13230: what a named row covered moves to the card of the row that names it", () => {
   const got = items([step("o1", { key: "PROJ-1" }), step("o2", { answers: "o1" }), notice("o3", "PROJ-1")]);
   expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["o1", "PROJ-1"]]]);
+});
+
+test("13824: a notice of a closed ticket is dropped, one of an open ticket stays, and one naming no cause is counted apart", () => {
+  const rows = [{ op: "add", id: "o1", kind: "proof", key: "PROJ-1", text: "Prove it" }, notice("o2", "o1"),
+    { op: "add", id: "o3", kind: "proof", key: "PROJ-2", text: "Prove that" }, notice("o4", "o3"),
+    step("o5", { key: "PROJ-1" }), step("o6"), ruling("o7"), step("o8", { key: "PROJ-2", answers: "o7" }),
+    ruling("o9"), step("o10", { key: "PROJ-1", answers: "o9" }),
+    ruling("o11", { key: "PROJ-2" }), step("o12", { key: "PROJ-1", answers: "o11" })];
+  const got = liveRows(readLedger(written(rows)).rows, (key) => key === "PROJ-1");
+  expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
 });
 
 test("13230: a damaged line is counted, and a blank one is not", () => {
@@ -226,6 +277,11 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const asked = gh(`echo "$@" > '${join(dir, "args")}'; echo '[]'`);
   expect(await readGithub(asked, "o/n")).toEqual({ prs: new Map() });
   expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,");
+  expect(readFileSync(join(dir, "args"), "utf8")).toContain("isDraft");
+  const full = Array.from({ length: 201 }, (_, i) => ({ number: i + 1 }));
+  const duplicate = [...full.slice(0, 199), full[0]];
+  const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(duplicate)}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
+  expect("prs" in over && over.prs.size).toBe(201);
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
@@ -235,7 +291,12 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const model = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const model = async () => {
+    let m = await read();
+    for (let i = 0; i < 300 && m.owed.reading; i++) { await Bun.sleep(50); m = await read(); }
+    return m;
+  };
   const steps = (m: StatusModel) => ["PROJ-2", "PROJ-3", "PROJ-11"].map((k) => m.tickets.find((t) => t.key === k)!.step);
   const m = await model();
   expect(steps(m)).toEqual(["checks/failing", "review/conflict", "review/open"]);
@@ -245,5 +306,6 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const after = await model();
   expect([after.sources.github.state, after.sources.github.reason, after.sources.github.at]).toEqual(["error", "HTTP 502: bad gateway", m.sources.github.at]);
   expect(steps(after)).toEqual(steps(m));
+  expect(after.openPullRequests).toEqual(m.openPullRequests);
   expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
 });
