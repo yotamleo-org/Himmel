@@ -20,12 +20,13 @@ spec.loader.exec_module(mod)
 seen = []
 
 
-def verify_key(self, key, ctx):
-    seen.append(ctx['ui_path'])
-    return dict(key=key, verdict='pass', reasons=[])
+class DecisionOnly(mod.Verifier):
+    def verify_key(self, key, ctx):
+        seen.append(ctx['ui_path'])
+        return dict(key=key, verdict='pass', reasons=[])
 
 
-mod.Verifier.verify_key = verify_key
+mod.Verifier = DecisionOnly
 mod.git = lambda *words: 'tree'
 folder = 'templates/luna-second-brain/optional/plugins/github-sync/'
 sheet = folder + 'styles.css'
