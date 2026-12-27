@@ -730,7 +730,7 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   const fp = sha(Buffer.from(JSON.stringify(ps)));
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
-  if (was === fp) { lossTold = true; return []; }
+  if (was === fp) return [];
   if (!rereadAgrees(snap, ps)) return [];
   lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });

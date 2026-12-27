@@ -258,6 +258,39 @@ test('CE7 a database that answers again gets the event from the second try, with
   assert.equal(s.events('config.drift').length, 0);
 });
 
+test('CE29 a write, a drift record and an accept leave the lease of a running ingest alone', () => {
+  const s = written();
+  const held = '{"run":"running-ingest"}';
+  const db = new DatabaseSync(s.db);
+  db.prepare("INSERT OR REPLACE INTO cache_meta(key,value) VALUES ('lease',?)").run(held);
+  db.close();
+  const lease = () => s.rows("SELECT value FROM cache_meta WHERE key='lease'")[0]?.value;
+  ok(s.luna('local'));
+  assert.equal(lease(), held, 'after a write');
+  fs.writeFileSync(s.json, '{"version":1,"reports":{"report_day":"by-hand"}}\n');
+  ok(s.ca('watch'));
+  assert.equal(s.drifts().length, 1);
+  assert.equal(lease(), held, 'after a drift record');
+  ok(s.ca('accept'));
+  assert.equal(s.events('config.ack').filter((e) => e.body.path === s.json).length, 1);
+  assert.equal(lease(), held, 'after an accept');
+});
+
+test('CE30 a key loss that was already told does not silence a later hand edit of the same file', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'HANDOVER_DIR=/x\nJIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  ok(s.ca('watch'));
+  assert.equal(s.alerts().length, 1);
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
+  ok(s.ca('watch'));
+  ok(s.ca('watch'));
+  assert.equal(s.alerts().length, 2);
+  assert.match(s.alerts()[1], /himmel\.conf changed, and no himmel write/);
+});
+
 test('CE7 a sandbox home without its own database directory never reaches another database', () => {
   const s = station({ enable: false });
   const r = ok(s.sh(process.execPath, ['--no-warnings', '-e', 'require(process.argv[1]).update((d) => { d.version = 1; }, { file: process.argv[2], reason: "t" });', LUNA, s.json], { HIMMEL_STATE_DB_DIR: '' }));

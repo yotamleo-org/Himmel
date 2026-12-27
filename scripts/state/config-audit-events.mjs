@@ -32,7 +32,7 @@ const reading = (station, fn) => {
 };
 const writing = (station, fn) => {
   const db = openDb(station, true);
-  try { return D.transact(db, (tx) => { requireEnabled(tx.get); fn(tx); }, { lifecycle: true }); } finally { db.close(); }
+  try { return D.transact(db, fn, { rows: true }); } finally { db.close(); }
 };
 
 function recorded(q, p) {
