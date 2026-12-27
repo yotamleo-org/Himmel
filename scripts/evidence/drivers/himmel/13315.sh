@@ -16,7 +16,12 @@ check "the optional plugin is absent" "yes" "$([ -z "$optional" ] && echo yes ||
 work="$(mktemp -d "${TMPDIR:?}/ev13315.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
 state() { (cd "$1/.obsidian" && find . -type f -exec cksum {} + | sort -k3); }
-upgrade() { bash "$tmpl/scripts/upgrade.sh" --template-dir "$tmpl" --vault-dir "$@" >/dev/null 2>&1; }
+upgrade() {
+    bash "$tmpl/scripts/upgrade.sh" --template-dir "$tmpl" --vault-dir "$@" >"$work/step.log" 2>&1
+    local rc=$?
+    [ "$rc" = 0 ] || sed -E 's#[^[:space:]]*/[^[:space:]]*#<path>#g; s/[0-9]{6,}/<number>/g' "$work/step.log" | tail -n 5
+    return "$rc"
+}
 for stamp in unstamped stamped; do
     for app in app noapp; do
         for mode in yes take-all; do
