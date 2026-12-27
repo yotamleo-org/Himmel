@@ -1839,11 +1839,13 @@ paid20_rows() {
 }
 
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123
+    local PATH="$PATH" head why tree commit ticket=123 unpublished
     new_case second
     PATH="$CASE/bin:$PATH"
     mkdir -p "$CASE/home/.himmel/state"
     echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    cp "$REPO_ROOT/.gitleaks.toml" "$WT/"
+    git -C "$WT" add .gitleaks.toml && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm rules || exit 1
     git clone -q "$WT" "$CASE/clean" || exit 1
     WT="$CASE/clean"
     git -C "$WT" checkout -qb "feat/himmel-$ticket-test"
@@ -1857,7 +1859,17 @@ second_service() {
     run -- bash scripts/t/test-ok.sh
     check "default: no second service" rc_is 125
     check "default: no query" test ! -f "$F/second"
-    echo '{"providers":["boat","instabox"],"org":"demo","snapshot":"clean","active":3,"starts_per_day":7,"repository":"https://github.com/example/project"}' >"$CASE/instabox.json"
+    mkdir "$CASE/policy"
+    echo 98765 >"$CASE/policy/stay-on-boat"
+    cat >"$CASE/policy/boat-fallback.sh" <<'POLICY'
+INSTA_HOME=${BASH_SOURCE[0]%/*}
+insta_may() {
+    printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
+    [ ! -e "$INSTA_HOME/deny" ] && ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3"
+}
+POLICY
+    jq -n --arg policy "$CASE/policy" '{providers:["boat","instabox"],org:"demo",snapshot:"clean",active:3,starts_per_day:7,
+        repository:"https://github.com/example/project",policy_dir:$policy}' >"$CASE/instabox.json"
     jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
@@ -1967,6 +1979,62 @@ second_service() {
     check "failed Boat transfer: no result" rc_is 125
     check "failed Boat transfer: reached the cap" said "active-cap"
     check "failed Boat transfer: no second service" test "$(grep -c '^create ' "$F/second")" = 6
+
+    rm "$F/on-new" "$F/fail-push"
+    echo new >"$WT/a.txt"
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam "eligible upload" || exit 1
+    unpublished=$(git -C "$WT" rev-parse HEAD)
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$head" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$unpublished" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' \
+        'if [ "$1" = dir ] && [ -f "${!#}/a.txt" ]; then cat "${!#}/a.txt" >"$HOME/scanned"; [ ! -f "$HOME/hit" ]; fi' >"$CASE/bin/gitleaks"
+    fake '.activeSandboxes = 0 | .nextStartDollars = 1'
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: InstaBox when Boat cannot start" rc_is 0
+    check "unpublished upload: exact commit" said "commit=$unpublished exit=0"
+    check "unpublished upload: shared policy saw the changed file" grep -qx a.txt "$CASE/policy/seen"
+    check "unpublished upload: scan sees the new tree" grep -qx new "$CASE/home/scanned"
+    for why in barred missing guard scan internal; do
+        case "$why" in
+            barred) echo "$ticket" >"$CASE/policy/stay-on-boat" ;;
+            missing) rm "$CASE/policy/stay-on-boat" ;;
+            guard) echo 98765 >"$CASE/policy/stay-on-boat"; touch "$CASE/policy/deny" ;;
+            scan) rm "$CASE/policy/deny"; touch "$CASE/home/hit" ;;
+            internal) rm "$CASE/home/hit"; git -C "$WT" branch INTERNAL-work ;;
+        esac
+        (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "unpublished upload: $why stays on Boat" rc_is 125
+        check "unpublished upload: Boat reports no room for $why" said "next-start-paid"
+    done
+    git -C "$WT" branch -d INTERNAL-work
+    check "unpublished upload: only one eligible start" test "$(grep -c '^create ' "$F/second")" = 7
+    fake '.nextStartDollars = 0'
+    jq '.machines = 3' "$F/free" >"$F/usage"
+    for why in barred missing full; do
+        case "$why" in
+            barred) echo "$ticket" >"$CASE/policy/stay-on-boat" ;;
+            missing) rm "$CASE/policy/stay-on-boat" ;;
+            full) echo 98765 >"$CASE/policy/stay-on-boat" ;;
+        esac
+        (cd "$WT" && payload --pool upload -- bash test-canon-path.sh && exit "$rc")
+        rc=$?
+        check "Boat takes the upload when the second service is $why" rc_is 0
+        check "Boat supplies the record for $why" said "provider=boat machine=bx_fake"
+    done
+    check "no further InstaBox starts" test "$(grep -c '^create ' "$F/second")" = 7
+    jq --argjson pid "$$" --argjson now "$T0" '.sandboxes[].busy = {pid:$pid,since:$now,until:($now+1)}' \
+        "$CASE/pool/upload/pool.json" >"$CASE/busy" && mv "$CASE/busy" "$CASE/pool/upload/pool.json" || exit 1
+    (cd "$WT" && payload --pool upload --max-sandboxes 1 --wait-secs 5 -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "full second service: waited and ran on Boat" rc_is 0
+    check "full second service: queried the capacity" said "instabox refused: no free machine"
+    check "full second service: one Boat result" said "provider=boat machine=bx_fake"
 }
 
 if [ -z "$groups" ]; then

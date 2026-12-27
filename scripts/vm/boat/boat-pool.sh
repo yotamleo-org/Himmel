@@ -790,6 +790,31 @@ cmd_acquire() {
     ensure_watcher
 }
 
+instabox_policy() {
+    local dir base changed list
+    dir=$(jq -er '.policy_dir | strings | select(startswith("/"))' <<<"$config") || return 1
+    lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || return 1
+    list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || return 1
+    base=$(git -C "$repo" merge-base origin/main "$head") &&
+        changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || return 1
+    [[ "$changed" != *'"'* ]] || return 1
+    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
+        bash -s -- "$dir" "$repo" "$head" "$texts" <<'POLICY'
+set -uo pipefail
+. "$1/boat-fallback.sh" || exit 1
+[ "$INSTA_HOME" = "$1" ] && insta_may "$2" "$3" "$4"
+POLICY
+}
+
+instabox_scan_tree() (
+    local objects
+    objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects) || return 1
+    mkdir "$SCRATCH/tree" && git init -q --bare --template= "$SCRATCH/scan.git" || return 1
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
+        -c core.symlinks=false read-tree --reset -u "$head" || return 1
+    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+)
+
 instabox_payload() {
     local dir="$SCRATCH/payload" base tree commit expected path
     base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
@@ -802,9 +827,9 @@ instabox_payload() {
     done <"$SCRATCH/changed"
     expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
         git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
-    gitleaks git --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
+    gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
     printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack" || return 1
-    gitleaks dir --redact --no-banner --config "$REPO_ROOT/.gitleaks.toml" "$dir" >/dev/null 2>&1
+    gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$dir" >/dev/null 2>&1
 }
 
 instabox_eligible() {
@@ -826,22 +851,27 @@ instabox_eligible() {
         [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] ||
             { log "instabox refused: payload does not name HEAD"; return 1; }
     fi
-    [ -n "$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin)" ] ||
-        { log "instabox refused: commit not on the public remote"; return 1; }
     texts=$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
         barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
         { log "instabox refused: cannot check barred tickets"; return 1; }
     texts="$branch $texts"
     ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
-    if [ -z "$ticket" ] || grep -qiE '(^|[^[:alnum:]])internal([^[:alnum:]]|$)' <<<"$texts"; then
+    if [ -z "$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin)" ]; then
+        [ -z "$WT" ] || { log "instabox refused: worktree fetch needs a published commit"; return 1; }
+        changes=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
+        texts="$texts $changes"
+    fi
+    if [ -z "$ticket" ] || grep -qi 'internal' <<<"$texts"; then
         log "instabox refused: unknown ticket or internal change"; return 1
     fi
     printf '%s\n' "$texts" | tr -cs '0-9' '\n' | sed 's/^0*//' >"$SCRATCH/numbers" || return 1
     printf '%s\n' "$barred" | sed 's/^0*//' >"$SCRATCH/barred" || return 1
     grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
     [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
-    printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" >/dev/null 2>&1 &&
-        gitleaks git --no-banner --redact --config "$REPO_ROOT/.gitleaks.toml" --log-opts="-1 $head" "$repo" >/dev/null 2>&1 ||
+    instabox_policy >/dev/null 2>&1 || { log "instabox refused: shared guard policy or barred list denied the change or is unavailable"; return 1; }
+    git -C "$repo" show origin/main:.gitleaks.toml >"$SCRATCH/rules.toml" 2>/dev/null &&
+        printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" >/dev/null 2>&1 &&
+        instabox_scan_tree >/dev/null 2>&1 ||
         { log "instabox refused: gitleaks hit or scan failed"; return 1; }
     [ -n "$WT" ] || instabox_payload || { log "instabox refused: payload verification or gitleaks failed"; return 1; }
 }

@@ -139,6 +139,7 @@ Use these fields in one JSON object.
 | `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
 | `org` | Workspace ID from `instabox usage --json` |
 | `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `policy_dir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `active` | Your maximum machine count, a positive integer |
 | `starts_per_day` | Your maximum daily start count, a positive integer |
 
@@ -147,14 +148,19 @@ cap, disabled extra starts, a free next start and room in each included
 start window. It counts the whole workspace. It never changes these settings.
 Remove the file to turn the second service off.
 
-The branch or commit must name a ticket, the ticket must clear the
-`~/.himmel/state/never-boat` list and the commit must be on an origin
-tracking branch. A clean worktree is fetched at that commit on the guest.
-An upload check needs a matching head, tree and pack and a snapshot that
-meets the check's package pins. A missing or failed gitleaks scan, an
-internal change or a barred ticket leaves the caller with Boat's usual
-refusal or wait. A failed transfer, uncertain start or failed command
-never switches services in the pool.
+The branch or commit must name a ticket. The pool checks
+`~/.himmel/state/never-boat` and runs the same `insta_may` function as
+the suite runner. Use only a helper you trust to run locally. It and its
+directory and list must pass the same ownership checks as the settings.
+Without that helper or either list, work stays on Boat.
+
+An upload check can send an unpublished head if the shared policy clears
+the change, the entire commit tree passes gitleaks, and the staged pack
+matches the head and base. Internal changes and changes that the runner
+flags as guard code stay on Boat. The snapshot must meet the upload
+check's package pins. For a direct worktree run, the guest fetches a
+published commit and the worktree must be clean. A failed transfer,
+uncertain start or failed command never switches services in the pool.
 
 The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with
