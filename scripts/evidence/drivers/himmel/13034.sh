@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: when the critic panel exits 5, both review wrappers exit 5, keep the finding on screen and emit no availability row.
 # verify: fix
-# mutate: scripts/cr/panel-first-pass.sh:625
+# mutate: scripts/cr/panel-first-pass.sh:687
 # not-shown: a real panel or ledger write failure (stubbed exit, https://man7.org/linux/man-pages/man3/exit.3.html), the rtk retry and the outside-PR path
 set -uo pipefail
 

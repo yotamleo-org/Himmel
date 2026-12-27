@@ -395,8 +395,14 @@ test('dropping a head-deleted fixture on the base never follows a link out of th
   assert.equal(readFileSync(join(target, 'old'), 'utf8'), 'mine');
 });
 
-test('a committed node_modules link is replaced, and the packages are not copied through it', async (t) => {
+for (const boxed of [false, true]) test(`a committed node_modules link is replaced, and the packages are not copied through it, ${boxed ? 'in' : 'without'} the sandbox`, async (t) => {
   const dir = scratch(t);
+  if (!boxed) {
+    chmodSync(put(dir, 'no-sandbox/bwrap', '#!/bin/sh\nexit 1\n'), 0o755);
+    const old = process.env.PATH;
+    process.env.PATH = `${join(dir, 'no-sandbox')}:${old}`;
+    t.after(() => { process.env.PATH = old; });
+  } else if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
   const repo = join(dir, 'repo');
   const work = join(dir, 'work');
   const target = join(dir, 'target');
@@ -407,8 +413,8 @@ test('a committed node_modules link is replaced, and the packages are not copied
   const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }, dep: { version: '1.0.0' }, 'node_modules/dep': { resolved: 'dep', link: true } } };
   const [head] = repoWith(repo, [{ 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }), 'package-lock.json': JSON.stringify(lock), 'dep/package.json': '{"name":"dep","version":"1.0.0"}' }]);
   const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
-  assert.equal(step.outcome, 'pass', step.lines.join());
   assert.deepEqual(readdirSync(target), ['keep']);
+  assert.deepEqual([step.outcome, step.runs[0]?.boxed], ['pass', boxed], step.lines.join());
 });
 
 test('a crash exits 2, never the 1 that means a confirmed defect', (t) => {

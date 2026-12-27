@@ -70,7 +70,7 @@ test("stale-while-revalidate: an expired cache answers the last report at once w
   let t = 1_000_000;
   const { port, runs } = boot({ STUB_FEED_SLEEP: "1500" }, { now: () => t });
   expect((await untilFeed(port)).j.stubRun).toBe(1);
-  t += 31_000;
+  t += 901_000;
   const stale = await timed(port);
   expect(stale.r.status).toBe(200);
   expect(stale.j.stubRun).toBe(1);
@@ -80,6 +80,20 @@ test("stale-while-revalidate: an expired cache answers the last report at once w
   await sleep(1600);
   expect((await timed(port)).j.stubRun).toBe(2);
 }, 20_000);
+
+test("14316: twenty asks within fifteen minutes start one report, a refresh starts the next at once", async () => {
+  let t = 1_000_000;
+  const { port, runs } = boot({}, { feedWaitMs: 5000, now: () => t });
+  expect((await untilFeed(port)).j.stubRun).toBe(1);
+  for (let i = 1; i < 20; i++) {
+    t += 47_000;
+    expect((await timed(port)).j.stubRun).toBe(1);
+  }
+  await sleep(500);
+  expect(runs()).toBe(1);
+  await fetch(`http://127.0.0.1:${port}/api/feed?refresh=1`, { headers: H });
+  expect(runs()).toBe(2);
+});
 
 function bootRun(x: Record<string, unknown> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-bgrun-"));
@@ -121,7 +135,7 @@ test("a refresh started before an action never becomes the cached report after i
   const { port, act, actedAt, sleepFile } = bootRun({ now: () => t });
   expect((await untilFeed(port)).r.status).toBe(200);
   writeFileSync(sleepFile, "1500");
-  t += 31_000;
+  t += 901_000;
   expect((await timed(port)).r.status).toBe(200);
   await act();
   await sleep(1800);
@@ -130,7 +144,7 @@ test("a refresh started before an action never becomes the cached report after i
   expect(after.j.seq).toBeGreaterThan(actedAt());
 }, 20_000);
 
-test("?refresh=1 re-probes past the 30 s cache and answers the new report; a plain GET inside it still gets the cached one", async () => {
+test("?refresh=1 re-probes past the cache and answers the new report; a plain GET inside it still gets the cached one", async () => {
   const { port, runs } = boot({}, { feedWaitMs: 5000 });
   const get = async (q = "") => (await fetch(`http://127.0.0.1:${port}/api/feed${q}`, { headers: H })).json();
   expect((await get()).stubRun).toBe(1);
