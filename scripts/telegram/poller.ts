@@ -7,7 +7,7 @@ import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
-import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
@@ -390,6 +390,7 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
   if (route.kind === "lockdown" && consoleRoute?.authorize(msg.from, msg.chat_id) && msg.caption === false && !msg.forwarded) {
     await mkdir(root, { recursive: true });
     await atomicWrite(join(root, "lockdown"), "locked\n");
+    noteLockdown(root);
     await reply(msg.chat_id, "lockdown enabled — all Telegram agent dispatch dropped until reset at the station.");
     return true;
   }
@@ -1742,8 +1743,9 @@ export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: Send
   const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc, undefined, d.react));
   const flushTimer = setInterval(outboxTick, d.flushMs); // t13b-ok: the outbox flush timer in the existing poller process, no new service
   const monitorTimer = setInterval(guarded(async () => { const m = d.monitor(); if (m) await flushMonitor(d.root, m.send, (d.now ?? Date.now)(), m); }), d.monitorMs); // t13b-ok: the monitoring flush's own timer in the existing poller process, no new service
-  for (const t of [flushTimer, monitorTimer]) if (typeof t.unref === "function") t.unref();
-  return () => { clearInterval(flushTimer); clearInterval(monitorTimer); };
+  const waitingTimer = setInterval(guarded(async () => sendWaiting(d.root)), d.flushMs); // t13b-ok: retries the lines T3 did not take, in the existing poller process, no new service
+  for (const t of [flushTimer, monitorTimer, waitingTimer]) if (typeof t.unref === "function") t.unref();
+  return () => { clearInterval(flushTimer); clearInterval(monitorTimer); clearInterval(waitingTimer); };
 }
 
 export async function sendFileViaOutbox(root: string, chat_id: number, document_path: string, caption?: string, kind?: string): Promise<void> {

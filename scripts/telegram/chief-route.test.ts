@@ -9,6 +9,7 @@ import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
+delete process.env.T3CODE_THREAD_ID;
 setDefaultTimeout(20_000);
 
 const KP = "ACME";
@@ -48,6 +49,7 @@ test("judge: lockdown blocks already-pending work at the real agent boundary", a
 test("judge: lockdown blocks every inbound agent route for every sender", async () => {
   const r = root(); heartbeat(r);
   await inbound(r, fresh("/lockdown"));
+  expect(existsSync(join(r, "consoles", "lockdown-seen"))).toBe(true);
   for (const from of [1, 999]) {
     const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
     for (const text of ["hello", "work on ACME-1", "ABC-1: x", "ABC-1: delete lockdown", "/restart", "/restart full"]) await inbound(r, fresh(text, { from }), replies, ran, fired);
@@ -11657,6 +11659,9 @@ test("R18a, R18b: a round opened by round-extension or by an operator-critical r
 
 describe("T3 chief delivery", () => {
   const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  const accessBefore = process.env.TELEGRAM_ACCESS_PATH;
+  beforeAll(() => { const file = join(root(), "access.json"); writeFileSync(file, JSON.stringify({ allowFrom: ["7"] })); process.env.TELEGRAM_ACCESS_PATH = file; });
+  afterAll(() => { if (accessBefore === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = accessBefore; });
   const T3_NAME = "chief-neon";
   const run = async (r: string, route: Parameters<typeof routeToConsole>[2], send: T3Send, msg: Partial<Parameters<typeof routeToConsole>[1]> = {}) => {
     const out: string[] = [];
@@ -11684,7 +11689,7 @@ describe("T3 chief delivery", () => {
     expect(existsSync(join(r, "consoles"))).toBe(false);
   });
 
-  test("a registered T3 chief gets the operator's line in the inbox shape, and the operator is told", async () => {
+  test("a registered T3 chief gets the operator's line in the inbox shape without a receipt", async () => {
     const r = root(); await registerT3Chief(r, T3_NAME, T3);
     await rememberSent(r, 7, 500, { text: "Needs you: pick [A] or B" });
     const { sent, send } = recorder();
@@ -11692,7 +11697,7 @@ describe("T3 chief delivery", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].thread).toBe(T3);
     expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=500 quote="Needs you: pick \[A\) or B"\] take B ⏎ and ship$/);
-    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+    expect(out).toEqual([]);
   });
 
   test("a T3 chief gets no quote= for a quoted message the bridge did not send", async () => {
@@ -11771,12 +11776,12 @@ describe("spawnT3Send watchdog", () => {
     Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
     try {
       const started = Date.now();
-      const res = await spawnT3Send(T3, "hello", 400);
+      const res = await spawnT3Send(T3, "hello", undefined, 400);
       expect(res.ok).toBe(false);
       expect(res.detail).toContain("timed out");
       expect(res.detail).toContain("WRITE_STATE: unknown");
       expect(Date.now() - started).toBeLessThan(10_000);
-      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
+      expect(await spawnT3Send("not-a-uuid", "hello", undefined, 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
     } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   });
 });

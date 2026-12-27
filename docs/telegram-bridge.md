@@ -73,7 +73,9 @@ trigger one of these commands.
 
 `/chief <text>` delivers to the **one live chief**, without needing its
 session name. Live means its waiter heartbeat is `waiting` or `sampling` and
-less than five minutes old. With none live, nothing is queued. With several
+less than five minutes old. With none live, the line goes to the live T3 chief
+([below](#a-chief-that-runs-in-a-t3-code-thread)); with no T3 chief either,
+nothing is queued. With several
 of one lineage (the same prefix and name), the newest gets it; with several
 lineages, the bridge lists them and asks you to choose
 `/chief <session-name> <text>`. `/chief chief:<project> <text>` reaches the
@@ -104,7 +106,7 @@ file, so a line is never lost across a re-start).
   forwarded, not captioned) message. Anyone else's `/chief …` is ordinary
   chat, exactly as before. `access.json` remains the only sender gate.
 - **Ack:** `→ chief <name>` means the line was queued, not that the chief
-  has read it. A response with no live chief, or an ambiguous one, queues nothing;
+  has read it. With no Konsole and no T3 chief, or an ambiguous one, nothing is queued;
   delivery never creates a chief inbox.
 - **Reply:** the chief answers through the same outbox as every other bridge
   reply (`bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`); the
@@ -122,31 +124,91 @@ file, so a line is never lost across a re-start).
 
 ### A chief that runs in a T3 Code thread
 
-A chief running in a T3 Code thread has no inbox file to start a waiter on. Register it once
-and your Telegram replies go straight into its thread:
+You register nothing. The bridge asks T3 which chief is live: the unsettled,
+top-level thread of this project on a chief profile, pinned first, newest next,
+skipping one that has replied `RETIRED`. Pinning picks between two chiefs, but a
+retired one stays retired, pinned or not, until its thread is settled (kept in
+`consoles/retired-chiefs.json`). The answer is kept in `<bridge root>/consoles/live-chief.json`
+(`{project, thread, name, since}`) and refreshed behind your messages, because
+T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
+
+With no Konsole chief armed, `/chief <text>`, `/chief chief:<project> <text>`,
+`/chiefs`, the chief buttons, and plain text in a chief-inbox chat or a reply
+group all reach that thread. A plain private message that is not a reply still
+goes to the ordinary session. A configured `telegram.default_chief` still wins while its thread is live.
+A reply to a chief's line goes to the thread that sent it. Once that thread has
+been settled it goes to the live chief with the quoted line, and the
+confirmation ends `(<old name> handed over)`. A thread the send cannot find, such as a chief of another project or one T3 no
+longer knows, is never redirected: you are told nothing was sent.
+
+A line that reached a chief which has replied `RETIRED` is also copied to the
+successor; when there is no successor yet, you are told only the retired chief
+has it. The bridge checks this again behind every reply to a thread and every
+line it sent to the chief it already knew; the next line does not wait for that
+check. A check that a restart cuts off is made at the next start. When T3 does
+not answer it, you are told that the chief could not be checked.
+
+The thread gets the `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
+with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
+A line that arrives more than a minute after you wrote it also carries
+` written=<UTC time>`.
+
+- **Same gates:** operator-only typed messages, the stale check, and the code
+  screen run before delivery, exactly as for a Konsole chief. A line that waits
+  is checked again just before the send. `/lockdown` drops every waiting line
+  within about a second, so none is sent later, not even once the lockdown is
+  lifted; you get one line for each.
+- **T3 is down:** a line that T3 did not take waits and is tried again about
+  every 15 seconds, for up to 60 minutes from the time you wrote it. You hear
+  nothing unless the line fails. If the time runs out you get one notice. The lines of one thread
+  arrive in the order you wrote them. While T3 cannot say who the live chief is,
+  later lines wait behind a line that needs that answer. A send that hangs holds
+  back the lines of its own thread, and also later lines to the current chief in
+  another thread, so that a line handed to a successor keeps its place. A line is
+  not sent if the bridge works for another project by then. The access list is
+  read again right before each send: a line whose sender is no longer on it is
+  not sent and you are told, and while the list is empty or unreadable the line
+  waits. A line that T3 has not refused and that goes stale while it is queued is
+  not sent.
+- **Delivery:** T3 starts a turn or queues one if the chief is busy. The bridge
+  sends no success receipt. With no live chief you get one line saying
+  nothing was sent, and an open ask stays open. A send that times out says it may
+  have arrived; the bridge does not send that line again. `/chiefs` and the
+  buttons say that T3 did not answer. A station with no `t3` program behaves as
+  if there were no T3 chief.
+- **Restart:** a line still waiting for T3 is kept in `<bridge root>/consoles/held/`
+  and sent first, in order, when the poller starts again. A line that T3 had not
+  taken keeps its 60 minutes; any other is refused once it is stale. A file that
+  cannot be read is renamed to `*.unreadable` and you are told. An entry that
+  cannot be read or removed at all stays there, one notice names it, and the other
+  lines go on. With an empty or unreadable access list the files are left where
+  they are. A line that is stale at the restart and was already being sent is not
+  sent again: you are told it may have arrived. A line whose send was under way
+  when the bridge stopped is not sent twice: the bridge looks in the thread
+  first, and if it cannot tell, or the chief is settled by then, you are told it
+  may have arrived and it is not sent again.
+- **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
+  that thread, so your reply to it comes back there.
+- **Read, nothing to add:** inside the thread,
+  `bun scripts/telegram/chief-route.ts ack <message_id>` marks that message of
+  yours with 👍 and sends no text (if Telegram refuses the reaction, the bridge
+  sends `👍 read`). `ack` with no id works only when exactly one line in the
+  thread has no mark. It prints `acked <chat_id> <message_id>`; when it
+  cannot mark it prints the reason to stderr and exits non-zero.
+- **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed
+  name, gets the line through the inbox, not T3. A reply to a chief whose Konsole
+  inbox is gone, or an unset default inbox, goes to the live T3 chief even while
+  another Konsole chief is armed; with no T3 chief the answer is "no live chief".
+- **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)
+  only see Konsole chiefs.
+
+A fixed name can still be registered for one thread, and `/chief <name> <text>`
+then reaches it:
 
 ```bash
 bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
 bun scripts/telegram/chief-route.ts t3-unregister <chief name>
 ```
-
-The name is the one the chief passes as `--chief <name>` when it replies; the thread id is a
-UUID (`t3 thread list --json` shows it). Registration writes
-`<bridge root>/consoles/<name>.t3.json`. After that, a reply to that chief's
-line, `/chief <name> <text>`, and a line sent to `telegram.default_chief: "<name>"`
-all deliver the same `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
-sent with `scripts/t3/t3-send.sh` (the local `t3` CLI, no URL or host of its own).
-
-- **Same gates:** operator-only typed messages, the stale check, and the code
-  screen run before delivery, exactly as for a Konsole chief.
-- **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
-  queued if the chief is busy). If the T3 server is down or the thread is gone you
-  get `⚠️ T3 chief "<name>" did not take the message (…)`, and an open ask stays open.
-- **Konsole wins:** a chief with an inbox file of the same name still gets its
-  line through the inbox, not T3.
-- **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)
-  and `chief:<project>` aliases only see Konsole chiefs. A registration never expires; unregister it when the thread
-  is retired.
 
 ## Slash chief requests and emergency lockdown
 

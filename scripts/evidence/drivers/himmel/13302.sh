@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The harness runs the real bridge poller against a fake of the Bot API (https://core.telegram.org/bots/api) and a stub T3 command, prints one row per Telegram path with no failing row, shows a reply-group approval stored and a chief command delivered to the thread, and reports unbuilt slices as not built.
+# evidence: The harness runs the real bridge poller against a fake of the Bot API (https://core.telegram.org/bots/api) and a stub T3 command, prints one row per Telegram path with no failing row, shows a reply-group approval stored and a chief command delivered to the thread, and reports unbuilt slices as not built. It also judges a bridge that finds the live chief by itself: a thread list counts against the message path only before the send, the default chief alias follows the checkout folder, and the second mark names its message.
 # verify: feature
 # not-shown: a real chat on the Bot API (https://core.telegram.org/bots/api), a real T3 thread (the --throwaway-thread flag), and the model runs behind the private chat and the front desk
 # mutate: scripts/telegram/e2e/world.ts::thread: sends.find(
@@ -34,4 +34,31 @@ TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|sudo|row 
 rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the HTTP front or sudo tests failed: $(tail -c 400 "$tmp/test")"
+echo "3. a bridge that finds the live chief by itself is judged by the rules it needs"
+cat >"$tmp/rules.ts" <<'TS'
+import { writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+const telegram = `${process.cwd()}/scripts/telegram`;
+const { makeWorld, REPO, DIRECT } = await import(`${telegram}/e2e/world.ts`);
+const { scratchEnv } = await import(`${telegram}/e2e/scratch.ts`);
+const dir = process.argv[2];
+Object.assign(process.env, scratchEnv(dir, "1:e2e-fake-token"));
+const { ROWS } = await import(`${telegram}/e2e/rows.ts`);
+const { readRoutes } = await import(`${telegram}/routes.ts`);
+const world = makeWorld(dir, { calls: [] }, "live");
+const counted = (...verbs) => {
+  writeFileSync(join(dir, "calls.jsonl"), verbs.map((verb, ts) => JSON.stringify({ ts, verb, id: null, text: "", rc: 0 })).join("\n") + "\n");
+  return world.observe({ pushed: 0, chat: DIRECT, messageId: 1, picked: 0 }, 0, 0).listCalls;
+};
+world.setup();
+const alias = readRoutes().defaultChief;
+let ack = [];
+const stand = { thread: "live", setup() {}, say: async () => ({ messageId: 41 }), chiefSends: async (args) => { ack = args; return { rc: 0, sent: [] }; } };
+await ROWS.find((r) => r.id === "M2").run(stand);
+const got = { listBehindTheSend: counted("send", "list"), listBeforeTheSend: counted("list", "send"), alias, ack: ack.join(" ") };
+const want = { listBehindTheSend: 0, listBeforeTheSend: 1, alias: `chief:${basename(REPO).toLowerCase()}`, ack: "ack 41" };
+console.log(`   ${JSON.stringify(got)}`);
+if (JSON.stringify(got) !== JSON.stringify(want)) process.exit(1);
+TS
+bun "$tmp/rules.ts" "$tmp/rules" || fail "the harness does not judge by the live-chief rules"
 echo "EVIDENCE-CLAIM holds"

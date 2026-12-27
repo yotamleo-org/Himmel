@@ -138,10 +138,10 @@
 ^scripts/cr/perspectives/outside-security\.md$
 # The CodeRabbit thread recorder merge-on-green.sh runs after a merge.
 ^scripts/cr/cr-thread-recorder\.sh$
-# The Telegram routing files that carry an approval: the chief route, gate, router and poller.
-^scripts/telegram/(chief-route|gate|router|poller)\.ts$
+# The Telegram routing files that carry an approval: the chief route, live chief file, gate, router and poller.
+^scripts/telegram/(chief-route|live-chief|gate|router|poller)\.ts$
 ^scripts/telegram/(bus|afk-sudo-route|config-restore-route)\.ts$
-^scripts/telegram/(chief-route|gate|router|poller)\.test\.ts$
+^scripts/telegram/(chief-route|live-chief|gate|router|poller)\.test\.ts$
 # The message class table (which kinds reach the operator), its lint, the plain-words rule and the lint's fixtures.
 ^scripts/telegram/(message-classes\.json|key-brief\.ts|key-brief\.test\.ts|test-message-classes\.sh)$
 ^scripts/telegram/fixtures/
