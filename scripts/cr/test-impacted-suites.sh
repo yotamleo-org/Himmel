@@ -4456,7 +4456,7 @@ for px_e in md json tsv; do
     pxf "scripts/lib/tofile-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n[ -n "$c" ] || exit 1\nprintf "%s" "$c" > job\n. "$other"'
     pxf "scripts/lib/child-$px_e.sh" 'c="check the ready state in '"$px_p"$'" bash child\n. "$other"'
     pxf "scripts/lib/indirect-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nkey=c\neval "${!key}"\n. "$other"'
-    pxf "scripts/lib/allexport-$px_e.sh" 'set -a\nc="check the ready state in '"$px_p"$'"\nbash child\n. "$other"'
+    pxf "scripts/lib/allexport-$px_e.sh" $'set -a\nc="check the ready state in '"$px_p"$'"\nbash child\n. "$other"'
     for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
     pxf "scripts/test-names-$px_e.sh" "grep -q x $px_p"
 done
