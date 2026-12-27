@@ -136,7 +136,7 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | `boat` | Boat alone |
 | `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, its active limit is reached or its next start would cost extra |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
-| `instabox`, then `boat` | Refused |
+| `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits. The InstaBox entry takes these fields.

@@ -146,8 +146,7 @@ read_places() {
     PLACES="$(grep -Ex 'boat|instabox' <<<"$list" | tr '\n' ' ')"
     PLACES="${PLACES% }"
     case "$PLACES" in
-        boat | instabox | "boat instabox") ;;
-        "instabox boat") die 2 "vm.places: this pool takes Boat before InstaBox, or one of them alone" ;;
+        boat | instabox | "boat instabox" | "instabox boat") ;;
         *) die 2 "vm.places names no place this pool rents; nothing is started" ;;
     esac
 }
@@ -956,7 +955,11 @@ cmd_run() {
     else may_use; fi
     setup
     [ -z "$PAYLOAD" ] || stage_payload
-    if [ "$PLACES" = instabox ]; then offer_instabox "$@" || exit 125; else tidy; fi
+    case "$PLACES" in
+        instabox) offer_instabox "$@" || exit 125 ;;
+        "instabox boat") offer_instabox "$@" || tidy ;;
+        *) tidy ;;
+    esac
     while [ -z "$INSTA_ID" ]; do
         lease "$WT"
         rc=$?

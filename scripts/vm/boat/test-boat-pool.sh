@@ -2052,14 +2052,26 @@ POLICY
     places google
     run --pool none -- true
     check "a list without a pool service: refused" rc_is 2
-    places instabox boat
-    run --pool none -- true
-    check "InstaBox before Boat: refused with the reason" said "Boat before InstaBox"
     echo '{"vm":{"places":"boat"}}' >"$CASE/home/.himmel/config.json"
     run --pool none -- true
     check "malformed list: refused" rc_is 2
     check "refused lists: no Boat call" no_calls
     check "refused lists: no InstaBox call" test ! -s "$F/second"
+
+    fake '.nextStartDollars = 0'
+    places instabox boat
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "InstaBox first: it takes the run" said "provider=instabox"
+    check "InstaBox first: no Boat call" no_calls
+    jq '.machines = 3' "$F/free" >"$F/usage"
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "InstaBox first and full: the run succeeds" rc_is 0
+    check "InstaBox first and full: Boat takes it" said "provider=boat machine=bx_fake"
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    : >"$F/calls.log"
 
     places boat
     fake '.nextStartDollars = 1'
