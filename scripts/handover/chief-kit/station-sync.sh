@@ -253,7 +253,7 @@ else
     elif [ -n "$rec" ]; then
         bridge_diff "$rec" "$head"; rc=$?
         case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
-    elif [ -n "$wait_head" ]; then
+    elif [ -n "$wait_head" ] && { [ -z "$bridge" ] || [ -z "$pr_oid" ] || ! bridge_here "$pr_oid"; }; then
         bridge_diff "$wait_head" "$head"; rc=$?
         case "$rc" in 0) hold="merge-not-in-checkout" ;; 1) due=1; wait_head="" ;; *) hold="git-unanswered" ;; esac
     elif [ -n "$bridge$owed_before" ]; then due=1

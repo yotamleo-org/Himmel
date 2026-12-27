@@ -394,11 +394,23 @@ check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
 
 fresh_bridge; phead > "$REC"
 gh_merge main "" scripts/lib/unnamed.sh
-SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
+out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 2>&1)"; rc=$?
+check "a7b the --pr run ends normally" "$rc" 0
+contains "a7b and holds for the missing merge commit" "$out" "SKIP bridge_restart merge-not-in-checkout"
 check "a7b empty merge commit does not store unnamed" "$(sed -n 3p "$REC")" ""
 sync_again
 check "a7b without unnamed, a checkout already matching the record clears the marker" "$(cat "$SS_STATE")" "ok"
 check "a7b and does not restart on the same commit" "$(restarts)" 0
+
+fresh_bridge
+pcommit scripts/lib/here.sh
+gh_merge main "" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c no record, merge in the checkout, GitHub names no commit: held" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+gh_merge main "$(phead)" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c once GitHub names the merge commit the hold ends: one restart" "$(restarts)" 1
+check "a7c the marker is gone" "$(cat "$SS_STATE")" "ok"
 
 fresh_bridge
 pahead scripts/lib/norec.sh

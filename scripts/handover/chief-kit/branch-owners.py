@@ -220,7 +220,7 @@ def reverts(repo, main):
     for entry in git(repo, 'log', '-i', '--grep=revert', '--format=%H%x00%B%x01', main).split('\x01'):
         sha, _, text = entry.lstrip('\n').partition('\0')
         title = text.split('\n')[0]
-        own = re.findall(r'\(#(\d+)\)$', title)
+        own = re.findall(r'\(#(\d+)\)$', title) or re.findall(r'^Merge pull request #(\d+)\b', title)
         sure = {*re.findall(r'(?m)^This reverts commit ([0-9a-f]{40})', text),
                 *('#' + n for n in re.findall(rf'(?m)^Reverts {pref}#(\d+)\b', text))} \
             or {'#' + n for n in re.findall(r'^Revert ".*\(#(\d+)\)"', title)}
@@ -254,7 +254,7 @@ def reverts(repo, main):
                          '--format=%H%x00%P%x00%s%x01', main).split('\x01'):
             parts = entry.lstrip('\n').split('\0')
             if len(parts) == 3 and parts[0] and parts[0] not in back:
-                if re.search(rf'(?:Merge pull request #({pat})\b|\(#({pat})\)$)', parts[2]):
+                if re.search(rf'(?:^Merge pull request #({pat})\b|\(#({pat})\)$)', parts[2]):
                     heads.add(parts[0])
                     parents = parts[1].split()
                     if len(parents) >= 2:

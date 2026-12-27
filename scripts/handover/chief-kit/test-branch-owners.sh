@@ -307,7 +307,14 @@ s commit -q --allow-empty -m 'chore: upstream note (#56)' -m 'Reverts other/lib#
 taken demo-101-conv53.txt 'Revert "conv53 (#53)" (#57)' 'Reverts acme/app#53'
 printf 'reapplied\n' > "$S/demo-101-conv53.txt"; s add demo-101-conv53.txt
 s commit -qm 'revert(app): take back #57 (#58)' -m 'Reverts acme/app#57'
+sb feat/demo-101-m66; s merge -q --no-ff -m 'Merge pull request #66' feat/demo-101-m66
+sb feat/demo-101-undo67; s merge -q --no-ff -m 'Merge pull request #67' -m 'Reverts #66' feat/demo-101-undo67
+s commit -q --allow-empty -m 'chore: restore (#68)' -m 'Reverts #67'
+sb feat/demo-101-talk71; s merge -q --no-ff -m 'chore: notes on Merge pull request #71' feat/demo-101-talk71
+s commit -q --allow-empty -m 'chore: drop (#72)' -m 'Reverts #71'
 publish; scan
+check "11 c a merge-commit revert that was itself taken back: not listed" "$(row feat/demo-101-m66)" ""
+check "11 c a merge subject that only mentions a merged PR takes no branch with it" "$(row feat/demo-101-talk71)" ""
 check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-m50)" "NO-OWNER no"
 check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ff51)" "NO-OWNER no"
 check "11 c foreign owner/repo#n revert does not list our PR" "$(row feat/demo-101-keep52)" ""
