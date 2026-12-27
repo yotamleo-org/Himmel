@@ -183,11 +183,11 @@ fails=""
 add_fail() { fails="$fails$1:$2:$3"$'\n'; }
 
 report_other_misses() {
-    local seen=0 count rows key event result stage
-    [ -f "$LOG" ] || return 0
-    [ ! -f "$SDIR/events-seen" ] || read -r seen < "$SDIR/events-seen"
-    count=$(wc -l < "$LOG") || return 1
+    local seen count=0 rows key event result stage
+    [ ! -f "$LOG" ] || count=$(wc -l < "$LOG") || return 1
     count=$((count + 0))
+    seen=$count
+    [ ! -f "$SDIR/events-seen" ] || read -r seen < "$SDIR/events-seen"
     [[ "$seen" =~ ^[0-9]+$ ]] && [ "$seen" -le "$count" ] || seen=0
     if [ "$seen" -lt "$count" ]; then
         rows=$(sed -n "$((seen + 1)),${count}p" "$LOG" | jq -Rr '

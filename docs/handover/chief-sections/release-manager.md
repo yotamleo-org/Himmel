@@ -205,7 +205,8 @@ release is declared (`jira release state <R>` prints a status other than
   next `tick.sh` you run yourself; past the newest 3 (per release for repairs,
   in all for `rm-run`) they are only counted. The waiter's and the board's ticks leave them for you,
   and no wake announces them. A run whose output cannot be copied into that log
-  keeps its `*.out.*` file, and the same line names it, also after exit 0.
+  keeps its `*.out.*` file even after exit 0. Individual warnings name the
+  retained files. The count of older failures omits their paths.
   `rm-queue=off` means a declared release has no usable doc line,
   or the state read failed or returned non-OK; repair the wiring/read, not the lease.
   `rm-queue=?` means the tick's deadline cut the state read: it says nothing about

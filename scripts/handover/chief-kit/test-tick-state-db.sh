@@ -359,7 +359,7 @@ tick_bg_run() {
         fi
     fi
     [ "$rc" -ne 0 ] || [ -n "$lost" ] || return 0
-    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s).$(printf %07d "$$")"
+    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s.%N).$(printf %07d "$$")"
 }
 tick_bg_sh="$(declare -f tick_bg_run); tick_bg_run \"\$@\""
 tick_bg_warn() {
@@ -409,28 +409,28 @@ POOL
 chief-wait's action key; no alert, no wake.
 POOL
     cat > "$SCR/tk8-bg16.new" <<'POOL'
-"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash
+"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >/dev/null
 POOL
     cat > "$SCR/tk8-bg16.old" <<'POOL'
-"${rm_launcher[@]}" bash
+"${rm_launcher[@]}" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log"
 POOL
     cat > "$SCR/tk8-bg17.new" <<'POOL'
-"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node
+"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node "$rm_cli" release rm-run "$rm_rel" </dev/null >/dev/null
 POOL
     cat > "$SCR/tk8-bg17.old" <<'POOL'
-"${rm_launcher[@]}" node
+"${rm_launcher[@]}" node "$rm_cli" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log"
 POOL
     cat > "$SCR/tk8-bg18.new" <<'POOL'
-"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash
+"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null
 POOL
     cat > "$SCR/tk8-bg18.old" <<'POOL'
-"${rp_launcher[@]}" bash
+"${rp_launcher[@]}" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log"
 POOL
     cat > "$SCR/tk8-bg19.new" <<'POOL'
-"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node
+"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null
 POOL
     cat > "$SCR/tk8-bg19.old" <<'POOL'
-"${rp_launcher[@]}" node
+"${rp_launcher[@]}" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log"
 POOL
     cat > "$SCR/tk8-bg20.new" <<'POOL'
 if [ "$emit_fp" -eq 0 ] && [ "${TICK_BOARD_RENDER:-0}" != 1 ]; then

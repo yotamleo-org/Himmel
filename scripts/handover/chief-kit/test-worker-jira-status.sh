@@ -253,10 +253,16 @@ contains "9591: a funnel that dies without a row is named" "$(cat "$tmp/out")" "
 if command -v flock >/dev/null 2>&1; then
     reset "Done"; owned WRAPPED; stale_live
     mkdir -p "$TICKET_STATUS_STATE_DIR/status-locks"
-    flock "$TICKET_STATUS_STATE_DIR/status-locks/$K" sleep 6 &
+    (
+        flock 9 || exit 1
+        touch "$FX/locked"
+        for ((i=0; i<300; i++)); do [ ! -e "$FX/release" ] || break; sleep 0.1; done
+    ) 9>"$TICKET_STATUS_STATE_DIR/status-locks/$K" &
     holder=$!
-    sleep 1
+    for ((i=0; i<100; i++)); do [ ! -e "$FX/locked" ] || break; sleep 0.1; done
+    check "9591: the background holder acquired the lock" "$([ -e "$FX/locked" ] && echo yes)" yes
     TICKET_STATUS_LOCK_WAIT=1 one_key_sweep
+    touch "$FX/release"
     contains "9591: a deferred refresh of a Done ticket is named" "$(cat "$tmp/out")" "status-sweep: $K status not synced (deferred lock)"
     wait "$holder"
 fi
@@ -265,6 +271,12 @@ reset "To Do"; owned; touch "$FX/comment.fail"
 one_key_sweep
 contains "9591: a failed worker comment is named as one" "$(cat "$tmp/out")" "status-sweep: $K worker comment not written"
 check "9591: and the moved ticket is not called unsynced" "$(grep -c 'status not synced' "$tmp/out" || true)" 0
+
+reset "Done"; owned WRAPPED
+printf '{"key":"%s","event":"pr-open","result":"miss","stage":"transition"}\n' "$K" > "$LOG"
+one_key_sweep
+check "9591: the first sweep does not replay historical failures" "$(grep -c 'pr-open failed' "$tmp/out" || true)" 0
+contains "9591: historical failures do not wake the chief" "$(cat "$tmp/out")" "wake=0"
 
 reset "To Do"; owned; touch "$FX/other.miss"
 one_key_sweep

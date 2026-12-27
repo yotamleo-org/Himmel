@@ -139,6 +139,18 @@ for a in "$TMP4"/bodies/*.args; do
   if grep -q -e '--backlog --proposed-version backlog --why [^ ]' "$a"; then pass=$((pass+1)); else echo "FAIL: create not placed with --backlog --proposed-version backlog --why: $a"; fail=$((fail+1)); fi
 done
 
+fixture_setup "$TMP4/installed-root"
+cp "$MIGRATE" "$TMP4/bin/migrate"
+cat > "$TMP4/bin/jira" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  create) echo "Created ACME-940" ;;
+  transition) echo "$0 $*" >> "$STUB_DIR/transitions" ;;
+esac
+EOF
+HIMMEL_REPO="" GIT_CEILING_DIRECTORIES="$TMP4" STUB_DIR="$TMP4" PATH="$TMP4/bin:$PATH" "$TMP4/bin/migrate" --root "$TMP4/installed-root" --quiet >"$TMP4/installed-out" 2>&1
+assert_grep "$TMP4/transitions" '^/.*/bin/jira transition ACME-940 Done$'
+
 TMP5="$(mktemp -d "${TMPDIR:-/tmp}/migrate-test5.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP" "$TMP4" "$TMP5"' EXIT
 fixture_setup "$TMP5/root"

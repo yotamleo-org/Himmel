@@ -66,7 +66,7 @@ mkdir -p "$HIMMEL_RELEASE_STATE_DIR"
 
 printf '#!/bin/sh\necho "$@" >> "%s/state-asked"\ncat "%s/state.json"\nexit "${TICK_RMQ_EXIT:-0}"\n' "$W" "$W" > "$W/rmq-probe.sh"
 printf '#!/bin/sh\necho "$@" >> "%s/rmrun-ran"\n' "$W" > "$W/rmrun-probe.sh"
-export TICK_RMQ_PROBE="$W/rmq-probe.sh" TICK_RMRUN_PROBE="$W/rmrun-probe.sh" TICK_RMRUN_LAUNCHER=env
+export TICK_RMQ_PROBE="$W/rmq-probe.sh" TICK_RMQ_EXIT=0 TICK_RMRUN_PROBE="$W/rmrun-probe.sh" TICK_RMRUN_LAUNCHER=env
 
 ago() { /bin/date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%SZ; }
 state() { printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":%s,"requests":{"open":%s,"claimed":[],"oldest_open":%s}}\n' "$3" "$1" "$2" > "$W/state.json"; }
@@ -104,7 +104,7 @@ all="$(tick)"
 check '9591: and warns once' 0 "$(warns "$all")"
 reset; state '["Q-1"]' "\"$(ago 45)\"" null
 all="$(tick)"
-ran > /dev/null
+check '9591: the successful probe ran' 1 "$(ran)"
 sleep 1
 all="$all
 $(tick)"
@@ -116,11 +116,13 @@ TICK_RMRUN_MIN_SECS=0 failing rmrun-fail >/dev/null
 recorded 1
 TICK_RMRUN_MIN_SECS=0 failing rmrun-fail2 >/dev/null
 recorded 2
-padded=0
+padded=0 precise=0
 for f in "$W/state/tick-rm-run.failed."*; do
     case "$f" in *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9]) padded=$((padded + 1)) ;; esac
+    [[ "$f" =~ \.failed\.[0-9]+\.[0-9]{9}\.[0-9]+$ ]] && precise=$((precise + 1))
 done
 check '9591: a record name pads the process number to seven digits' 2 "$padded"
+check '9591: completion time sorts within a second before the process number' 2 "$precise"
 all="$(tick)"
 check '9591: a second failure before a tick reads the first leaves both to warn of' '1 1' "$(warns "$all") $(printf '%s\n' "$all" | grep -c '^WARN release rm-run failed: exit 2: rm-run bang (log: ')"
 
@@ -223,14 +225,15 @@ check '9591: a later run with the process number of a killed one leaves its outp
 all="$(tick)"
 check '9591: and that later run still logs its output and is warned of' '1 1' "$(inlog 'rm-run boom') $(warns "$all")"
 
-for log_state in writable blocked; do
+for log_state in writable blocked blocked_at_launch; do
     {
         printf '#!/bin/sh\n'
-        [ "$log_state" = writable ] || printf 'rm -f "%s"; mkdir "%s"\n' "$W/state/tick-rm-run.log" "$W/state/tick-rm-run.log"
+        [ "$log_state" != blocked ] || printf 'rm -f "%s"; mkdir "%s"\n' "$W/state/tick-rm-run.log" "$W/state/tick-rm-run.log"
         printf 'echo "rm-run fine line"\n: > "%s"\n' "$W/fine-ran"
     } > "$W/rmrun-fine.sh"
     reset; state '["Q-1"]' "\"$(ago 45)\"" null
     mkdir -p "$W/state"; rm -f "$W/fine-ran"
+    [ "$log_state" != blocked_at_launch ] || mkdir "$W/state/tick-rm-run.log"
     failing rmrun-fine >/dev/null
     i=0
     while [ ! -e "$W/fine-ran" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -243,7 +246,7 @@ for log_state in writable blocked; do
         recorded
         all="$(tick)"
         kept="$(printf '%s\n' "$all" | sed -n 's/^WARN release rm-run failed: exit 0: log copy failed, output kept in \(.*\) (log: .*$/\1/p')"
-        check '9591: a succeeding run whose output cannot be copied is warned of, and the named file holds it' '1 rm-run fine line' "$(printf '%s\n' "$all" | grep -c '^WARN release rm-run failed: exit 0: log copy failed, ') $(cat "${kept:-$W/no-kept-file}" 2>/dev/null)"
+        check "9591: log $log_state leaves a warning naming the successful run's output" '1 rm-run fine line' "$(printf '%s\n' "$all" | grep -c '^WARN release rm-run failed: exit 0: log copy failed, ') $(cat "${kept:-$W/no-kept-file}" 2>/dev/null)"
     fi
 done
 

@@ -234,14 +234,21 @@ BODY
           jira="$(echo "$out" | grep -oE '[A-Z]+-[0-9]+' | head -1)"
         fi
         if [ "$status" = "done" ]; then
-          local anchor="${HIMMEL_REPO:-}" common
+          local anchor="${HIMMEL_REPO:-}" common installed
+          local -a cli=()
           if [ -z "$anchor" ]; then
             common="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="${common%/.git}"
           fi
-          if [[ "$anchor" != /* ]] || [ ! -f "$anchor/scripts/jira/dist/index.js" ]; then
+          if [[ "$anchor" = /* ]] && [ -f "$anchor/scripts/jira/dist/index.js" ]; then
+            cli=(node "$anchor/scripts/jira/dist/index.js")
+          elif [ -z "${HIMMEL_REPO:-}" ] && installed="$(type -P jira)"; then
+            [[ "$installed" = /* ]] || installed="$PWD/$installed"
+            cli=("$installed")
+          fi
+          if [ "${#cli[@]}" -eq 0 ]; then
             echo "WARN: cannot transition $jira to Done. Set HIMMEL_REPO to the primary checkout with the built Jira CLI." >&2
           else
-            node "$anchor/scripts/jira/dist/index.js" transition "$jira" Done >/dev/null ||
+            "${cli[@]}" transition "$jira" Done >/dev/null ||
               echo "WARN: transition of $jira to Done failed (exit $?). Check Jira before retrying." >&2
           fi
         fi

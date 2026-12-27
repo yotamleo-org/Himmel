@@ -59,7 +59,7 @@ tick_bg_run() {
         fi
     fi
     [ "$rc" -ne 0 ] || [ -n "$lost" ] || return 0
-    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s).$(printf %07d "$$")"
+    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s.%N).$(printf %07d "$$")"
 }
 tick_bg_sh="$(declare -f tick_bg_run); tick_bg_run \"\$@\""
 tick_bg_warn() {
@@ -3425,10 +3425,10 @@ rm_launch_run() {
         for rm_w in "${rm_launcher[@]}"; do command -v "$rm_w" >/dev/null 2>&1 || rm_have=0; done
         if [ "$rm_have" = 1 ]; then
             if [ -n "${TICK_RMRUN_PROBE:-}" ]; then
-                "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log" 2>&1 &
+                "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >/dev/null 2>&1 &
                 rm_queue="$rm_queue,run"
             elif [ -n "$rm_anchor" ] && [ -f "$rm_cli" ]; then
-                ( export JIRA_PROJECT_KEY="$rm_pk"; "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node "$rm_cli" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log" 2>&1 & )
+                ( export JIRA_PROJECT_KEY="$rm_pk"; "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node "$rm_cli" release rm-run "$rm_rel" </dev/null >/dev/null 2>&1 & )
                 rm_queue="$rm_queue,run"
             fi
         fi
@@ -3781,9 +3781,9 @@ print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
                 fi
                 if [ "$rp_prep" = 1 ]; then
                     if [ -n "${TICK_REPAIR_PROBE:-}" ]; then
-                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log" 2>&1 & )
+                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null 2>&1 & )
                     else
-                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log" 2>&1 & )
+                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null 2>&1 & )
                     fi
                 elif [ -z "$rp_why" ]; then
                     rp_why=unavailable
