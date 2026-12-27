@@ -19,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex>] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex> [--place boat|instabox]] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -65,7 +65,7 @@ DARWIN_TRACE=none
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref="" main_commit=""
 no_media=0 no_sandbox=0 gh_flag=0
 expect="" base="" mutate="" header_of="" probe_file=""
-pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0
+pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0 place=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -87,6 +87,7 @@ while [ $# -gt 0 ]; do
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
+        --place) [ $# -ge 2 ] || usage; gh_flag=1; place="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
@@ -127,6 +128,7 @@ if [ -z "$probe_file" ]; then
             [ "$mode" = pr ] && [ -z "$test_gh" ] && [ "$no_sandbox" -eq 0 ] || usage
         fi
         [ "$boat_flag" -eq 0 ] || { [ -n "$pr_data" ] && [[ $boat_number =~ ^[0-9a-f]{32}$ ]]; } || usage
+        [ -z "$place" ] || { [ "$boat_flag" -eq 1 ] && { [ "$place" = boat ] || [ "$place" = instabox ]; }; } || usage
         [ -z "$test_machine" ] || { [ -n "$pr_data" ] && [ -n "$pin_ref" ]; } || usage
         if [ -n "$test_gh" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
@@ -140,7 +142,7 @@ if [ -n "$pr_data" ]; then
     machine="${test_machine:-/sys/class/dmi/id/product_name}"
     if [ -n "$boat_number" ]; then
         [ "$plat" = linux ] && [ ! -e "$machine" ] || refuse "machine-not-rented"
-        recorded_on=boat
+        recorded_on="${place:-boat}"
     else
         product=""
         IFS= read -r product 2>/dev/null < "$machine" || true

@@ -11,6 +11,7 @@ const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
+const PLACES = ['boat', 'instabox'];
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
@@ -130,11 +131,11 @@ function sideJsonShape(s) {
 function rentShape(s) {
     if (s.recorded_on === undefined && s.pr_data_sha256 === undefined && s.boat_number === undefined) return true;
     if (typeof s.pr_data_sha256 !== 'string' || !HEX64.test(s.pr_data_sha256)) return false;
-    if (s.recorded_on === 'boat') return typeof s.boat_number === 'string' && HEX32.test(s.boat_number);
+    if (PLACES.includes(s.recorded_on)) return typeof s.boat_number === 'string' && HEX32.test(s.boat_number);
     return s.recorded_on === 'google' && s.boat_number === undefined;
 }
 
-const RENTED = { google: 'on a rented Google machine, ', boat: 'on a rented Boat machine, ' };
+const RENTED = { google: 'on a rented Google machine, ', boat: 'on a rented Boat machine, ', instabox: 'on a rented InstaBox machine, ' };
 
 const driverPath = (ticket) => {
     const [project, number] = ticket.split('-');
@@ -163,7 +164,8 @@ function toolPins(root, main) {
 
 function boatCommand(r, pins) {
     const pin = r.pin ? ` --pin-ref ${r.main}` : '';
-    const side = (name, ref) => `run ${name} --mode pr --side ${name} --ref ${ref} --pr ${r.pr} --slug ${r.slug} --pr-data ../in/pr.json --boat-number ${r.number}${pin}`;
+    const place = r.place === 'instabox' ? ' --place instabox' : '';
+    const side = (name, ref) => `run ${name} --mode pr --side ${name} --ref ${ref} --pr ${r.pr} --slug ${r.slug} --pr-data ../in/pr.json --boat-number ${r.number}${place}${pin}`;
     return [
         `: himmel-record ${r.number} ${r.base} ${r.head} ${r.main} ${r.dataSha}`,
         `cd himmel-rec/repo || exit 1`,
@@ -192,35 +194,52 @@ function boatCommand(r, pins) {
     ].join('\n');
 }
 
-function boatStored(script) {
-    return `bash -c '${script.replaceAll("'", "'\\''")}'`;
+function boatStored(script, place) {
+    return `${place === 'instabox' ? "'bash'" : 'bash'} -c '${script.replaceAll("'", "'\\''")}'`;
 }
 
 function boatArgs(opt) {
     const forms = { '--ticket': TICKET, '--pr': /^[1-9][0-9]*$/, '--slug': SLUG, '--base': HEX40, '--head': HEX40, '--main': HEX40, '--number': HEX32, '--data-sha': HEX64 };
     for (const [k, re] of Object.entries(forms)) if (!re.test(opt[k] ?? '')) usage(`${k} is missing or malformed`);
-    return { ticket: opt['--ticket'], pr: opt['--pr'], slug: opt['--slug'], base: opt['--base'], head: opt['--head'], main: opt['--main'], number: opt['--number'], dataSha: opt['--data-sha'], pin: opt['--pin'] === true };
+    const place = opt['--place'] ?? 'boat';
+    if (!PLACES.includes(place)) usage('--place is boat or instabox');
+    return { place, ticket: opt['--ticket'], pr: opt['--pr'], slug: opt['--slug'], base: opt['--base'], head: opt['--head'], main: opt['--main'], number: opt['--number'], dataSha: opt['--data-sha'], pin: opt['--pin'] === true };
 }
 
-function boatProof(file, command, sidecars) {
+function serviceRecord(r, command, place) {
     const unproven = () => refuse('boat-unproven');
-    const r = readJson(file);
-    const box = r?.sandbox?.sandbox?.id;
-    const entry =Array.isArray(r?.history?.commands) ? r.history.commands.find((c) => c?.command === command) : undefined;
-    if (typeof box !== 'string' || !entry || entry.sandboxId !== box) unproven();
+    const insta = place === 'instabox';
+    const box = insta ? r?.sandbox?.id : r?.sandbox?.sandbox?.id;
+    const entry = Array.isArray(r?.history?.commands) ? r.history.commands.find((c) => c?.command === command) : undefined;
+    if (typeof box !== 'string' || !entry || (insta ? entry.machineId : entry.sandboxId) !== box) unproven();
     if (entry.status !== 'exited' || entry.exitCode !== 0 || entry.outputTruncated !== false) unproven();
-    if (![entry.commandId, entry.startedAt, entry.finishedAt].every((v) => typeof v === 'string' && v !== '')) unproven();
+    const [id, startedAt, finishedAt] = insta ? [entry.id, entry.startedAt, entry.endedAt] : [entry.commandId, entry.startedAt, entry.finishedAt];
+    if (![id, startedAt, finishedAt].every((v) => typeof v === 'string' && v !== '')) unproven();
+    const ran = { sandbox: box, command: id, started_at: startedAt, finished_at: finishedAt };
     const o = r.output;
-    if (o?.commandId !== entry.commandId || o.done !== true || typeof o.data !== 'string') unproven();
+    if (insta) {
+        const t = r.sandbox.template;
+        if (entry.truncated !== false || entry.timedOut !== false) unproven();
+        if (![t?.id, t?.version, t?.digest].every((v) => typeof v === 'string' && v !== '')) unproven();
+        if (o?.id !== id || o.command !== command || typeof o.stdout !== 'string' || Buffer.byteLength(o.stdout) !== entry.stdoutBytes) unproven();
+        return { ran: { ...ran, template: { id: t.id, version: t.version, digest: t.digest } }, data: o.stdout };
+    }
+    if (o?.commandId !== id || o.done !== true || typeof o.data !== 'string') unproven();
     if (o.offset !== 0 || o.size !== Buffer.byteLength(o.data) || o.nextOffset !== o.size) unproven();
-    const lines = o.data.split('\n');
+    return { ran, data: o.data };
+}
+
+function boatProof(file, command, place, sidecars) {
+    const unproven = () => refuse('boat-unproven');
+    const { ran, data } = serviceRecord(readJson(file), command, place);
+    const lines = data.split('\n');
     if (lines.some((l) => l.startsWith('mutant ')) && !sidecars.some(([name]) => name === 'mutant')) unproven();
     for (const [name, dir] of sidecars) {
         let bytes;
         try { bytes = readFileSync(join(dir, 'side.json')); } catch { unproven(); }
         if (!lines.includes(`${name} 0 ${sha256(bytes)}`)) unproven();
     }
-    return { sandbox: box, command: entry.commandId, started_at: entry.startedAt, finished_at: entry.finishedAt };
+    return ran;
 }
 
 function boatScript(opt) {
@@ -229,17 +248,17 @@ function boatScript(opt) {
 }
 
 function printBoatCommand(argv) {
-    const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin', '--script'] });
+    const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--place'], bool: ['--pin', '--script'] });
     const script = boatScript(opt);
-    process.stdout.write(opt['--script'] ? script : boatStored(script));
+    process.stdout.write(opt['--script'] ? script : boatStored(script, opt['--place']));
     return 0;
 }
 
 function boatCheck(argv) {
-    const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--boat-record', '--dir'], bool: ['--pin'] });
+    const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--place', '--boat-record', '--dir'], bool: ['--pin'] });
     if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
     const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
-    boatProof(opt['--boat-record'], boatStored(boatScript(opt)), names.map((n) => [n, join(opt['--dir'], n)]));
+    boatProof(opt['--boat-record'], boatStored(boatScript(opt), opt['--place']), opt['--place'] ?? 'boat', names.map((n) => [n, join(opt['--dir'], n)]));
     for (const name of names) {
         const dir = join(opt['--dir'], name);
         const s = readJson(join(dir, 'side.json'));
@@ -486,12 +505,13 @@ function build(argv) {
     }
 
     let boat = null;
-    if (before.recorded_on === 'boat') {
+    const place = before.recorded_on;
+    if (PLACES.includes(place)) {
         if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
         const main = before.toolchain === 'test' ? pinCommit : before.toolchain.slice('main@'.length);
         const pins = toolPins(root, main);
-        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }, pins));
-        const ran = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test', place }, pins), place);
+        const ran = boatProof(opt['--boat-record'], command, place, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
         boat = { ...ran, tools: { node: pins.node, bun: pins.bun } };
     } else if (opt['--boat-record']) {
         refuse('boat-unproven');
@@ -536,7 +556,7 @@ function build(argv) {
         schema: 1, kind: 'himmel-pr-evidence', ticket, slug, pr, base, head, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${head.slice(0, 12)}`,
         sandbox: before.sandbox, toolchain: before.toolchain, test: effectiveTest,
         ...(before.recorded_on ? { recorded_on: before.recorded_on } : {}),
-        ...(boat ? { boat } : {}),
+        ...(boat ? { [place]: boat } : {}),
         ...(mutant ? { mutant } : {}),
         driver: { path: before.driver_path, blob: before.driver_blob, claim: claimLine[1].trim() },
         not_shown: before.not_shown, sides: { before: sideEntry(before), after: sideEntry(after) }, assets,
@@ -567,8 +587,8 @@ function manifestShape(m) {
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
-        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '')
-            && ['node', 'bun'].every((k) => typeof m.boat.tools?.[k] === 'string' && VERSION.test(m.boat.tools[k])) : m.boat === undefined)
+        && PLACES.every((p) => (m.recorded_on === p ? isObj(m[p]) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m[p][k] === 'string' && m[p][k] !== '')
+            && ['node', 'bun'].every((k) => typeof m[p].tools?.[k] === 'string' && VERSION.test(m[p].tools[k])) : m[p] === undefined))
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
