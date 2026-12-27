@@ -97,7 +97,7 @@ out=$(arm --handover "$NEWW"); rc=$?
 assert_rc "T8 RETASK-nonce worker doc dry-run" 0 "$rc"
 assert_contains "T8 RETASK-nonce worker doc -> worker-impl profile file" "/worker-impl.json" "$out"
 
-PROSE=$(make_doc handover-prose.md '# plain notes' 'Per-worker RETASK nonces live in the chief doc.')
+PROSE=$(make_doc handover-prose.md '# plain notes' 'Per-worker RETASK nonces use the phrase "Your RETASK nonce is".')
 out=$(arm --handover "$PROSE"); rc=$?
 assert_rc "T9 prose-only doc dry-run" 0 "$rc"
 assert_contains "T9 prose naming RETASK nonces is not a worker doc" "/user.json" "$out"

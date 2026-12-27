@@ -207,7 +207,10 @@ done
 for t in worker-brief judge-brief rm-brief; do
     sed -E "s/<chief letter>-(N<n>|<qid>|RM-<R>)-<hex>/$retask/g; s/<token>/$retask/g" \
         "$ROOT/docs/handover/$t-template.md" > "$WORK/$t.md"
-    if ! grep -qF -- "$retask" "$WORK/$t.md"; then fail "$t-template: no nonce placeholder was filled"; continue; fi
+    if ! sed 's/^> //' "$WORK/$t.md" | tr '\n' ' ' | grep -F "Your RETASK nonce is \`$retask\`" >/dev/null; then
+        fail "$t-template: no RETASK declaration with the fixture value"
+        continue
+    fi
     bash "$BUCKET" --config "$CONFIG" "$WORK/$t.md" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 0 ] && pass "$t-template filled with an R-32hex value scans clean" || fail "$t-template filled with an R-32hex value: bucket-gitleaks rc=$rc, expected 0"
     [ "$t" = worker-brief ] || continue

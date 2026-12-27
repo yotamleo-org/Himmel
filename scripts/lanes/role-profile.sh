@@ -13,7 +13,7 @@
 set -u
 DOC="${1:-}"
 # shellcheck disable=SC2015  # the braced group exits; A && B || C is the intended guard
-[ -n "$DOC" ] && [ -f "$DOC" ] || { echo "role-profile: usage: role-profile.sh <handover doc> (not a file: '$DOC')" >&2; exit 2; }
+[ -n "$DOC" ] && [ -f "$DOC" ] && [ -r "$DOC" ] || { echo "role-profile: usage: role-profile.sh <handover doc> (not a readable file: '$DOC')" >&2; exit 2; }
 HEAD60="$(head -n 60 "$DOC")"
 # shellcheck disable=SC2016  # backticks in the sed regex are literal
 EXPLICIT="$(printf '%s\n' "$HEAD60" | sed -n -E 's/^[>* -]*profile:[[:space:]]*`?([A-Za-z0-9._-]+)`?[[:space:]]*$/\1/p' | head -n 1)"
@@ -22,6 +22,6 @@ BASE="$(basename "$DOC")"
 FIRST_HEADING="$(printf '%s\n' "$HEAD60" | grep -m1 '^# ')"
 case "$FIRST_HEADING" in *CHIEF*) echo chief; exit 0 ;; esac
 case "$BASE" in *console*|*-chief.md) echo chief; exit 0 ;; esac
-if grep -qE 'RETASK token|[Yy]our RETASK nonce is' "$DOC"; then echo worker-impl; exit 0; fi
+if grep -qE "RETASK token|[Yy]our RETASK nonce is($| \`[^\` ]+\`| [[:alnum:]]+-[[:alnum:]])" "$DOC"; then echo worker-impl; exit 0; fi
 echo "role-profile: $BASE is neither a chief nor a worker doc; defaulting to profile 'user'" >&2
 echo user
