@@ -164,6 +164,15 @@ Surface the engine's `LOCAL-EDIT` lines and tell the operator:
 > that only differs by a trailing newline or JSON formatting is no longer
 > reported), then re-run `/luna-upgrade-all`.
 
+`apply` takes neither choice. Apply the operator's choices with the
+single-vault engine, one `--take` or `--keep` per file, then re-run:
+
+```bash
+bash "$HIMMEL/templates/luna-second-brain/scripts/upgrade.sh" \
+  --template-dir "$HIMMEL/templates/luna-second-brain" --vault-dir "<vault-path>" \
+  --take "<rel>" --keep "<rel>" --yes
+```
+
 Continue to the next vault.
 
 ### Signal: `CONFLICT\t<vault>\t<sidecar>`
