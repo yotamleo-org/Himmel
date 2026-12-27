@@ -341,6 +341,8 @@ extend_anchor() {
     program "$ANCHOR/scripts/cr/impacted-suites.sh" 'case "$1:${2:-}" in
     --runner:*vitest*) echo "vitest run $2" ;;
     --run:*vitest*) cat "$2"; ! grep -q unexpectedly "$2" ;;
+    --run:scripts/handover/chief-kit/readiness-tools.test.mjs)
+        env -i PATH="$PATH" node --test --test-reporter="$HIMMEL_OFFBOX_NODE_REPORTER" "$2" ;;
     --fast-local:*)
         read -r status code <fast.txt
         commit=${2#*..} run="$(git rev-parse --absolute-git-dir)/fast-local/${2#*..}.d/run1"
@@ -2009,6 +2011,31 @@ case_next_machine() {
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
+case_js_setup() {
+    local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
+    real_places
+    program "$MB/tools/npm" 'case "$1 $2" in
+        "ci --ignore-scripts") touch installed.log ;;
+        "run build") test -f installed.log && touch built.log ;;
+        *) exit 1 ;;
+    esac'
+    mkdir -p "$WT/scripts/jira" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    write scripts/jira/package.json '{}'
+    write "$env_test" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("Bitbucket and scratch", () => {
+    accessSync("scripts/bitbucket/built.log");
+    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
+});'
+    write "$ready" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("Jira", () => accessSync("scripts/jira/built.log"));'
+    printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
+    ask boat
+    check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
+    check "js-setup: nothing is left" clean_machine "$MB"
+}
 case_boat_run() {
     real_places
     echo 215 >"$CASE/money"
@@ -2183,7 +2210,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup boat-run install-fails"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
