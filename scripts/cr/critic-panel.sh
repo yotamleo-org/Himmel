@@ -1463,7 +1463,9 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                     for (const r of (Array.isArray(b.standby) ? b.standby : [])) {
                       if (r && typeof r.slug === "string" && !P.roles(r, b).includes("standby")) pairOnly.add(r.slug);
                     }
-                  } catch (err) { pairOnly.clear(); }
+                  } catch (err) {
+                    fs.writeSync(1, String(err.message)); process.exit(3);
+                  }
                   const reg = JSON.parse(fs.readFileSync(e.FM_REG, "utf8"));
                   const list = (k) => (Array.isArray(reg[k]) ? reg[k] : []);
                   const fams = e.FM_FAMILIES.split(",").filter(Boolean);
@@ -1495,6 +1497,10 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                     }
                   }
                   process.stdout.write(out.join("\n"));' 2>/dev/null)" || {
+                    if [ "$?" = 3 ]; then
+                        echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=registry-unreadable (the base registry of reviewers could not be used through $_PAIR_PY: $_fm_plan) - dispatching nothing (exit 9)" >&2
+                        exit 9
+                    fi
                     echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (the slot rows could not be read from $REG) - dispatching nothing (exit 9)" >&2
                     exit 9
                 }

@@ -731,5 +731,21 @@ run n29e both "PATH=$W/shafail:$W/bin:$PATH" -- --context-file "$W/ctx.txt"
 has "QN29: the digest failure names its own cause" "$(cat "$W/err-n29e")" "the review input digest could not be computed"
 check "QN29: a failed digest is an incomplete config-error row with no digests" "$(qj '[pair.result, pair.reason, pair.diff_sha256 === undefined, pair.context_sha256 === undefined]')" '["incomplete","config-error",true,true]'
 
+mkdir -p "$W/anchor" && cp -R "$T/." "$W/anchor/"
+new_repo docs; stamp claude-opus-5-5
+run n30a both HIMMEL_REPO="$W/anchor"
+check "QN30: with a readable base registry the panel picks as before" "$rc|$(caplist n30a)" "0|codex "
+printf 'critics_config_resolve() { return 1; }\n' >> "$W/anchor/scripts/lib/critics-config.sh"
+new_repo docs; stamp claude-opus-5-5
+run n30b both HIMMEL_REPO="$W/anchor"
+check "QN30: with an unreadable base registry no reviewer runs" "$rc|$(caplist n30b)" "9|"
+has "QN30: the stop names the registry" "$(cat "$W/err-n30b")" "reason=registry-unreadable"
+has "QN30: the stop says what is wrong" "$(cat "$W/err-n30b")" "the base registry cannot be resolved"
+reg badroles blast "$CODEX,$RABBIT" "$(gem_row yotamleo-org/himmel '"pair"')"
+new_repo docs; stamp claude-opus-5-5
+run n30c badroles
+check "QN30: with a malformed roles field no reviewer runs" "$rc|$(caplist n30c)" "9|"
+has "QN30: the stop names the malformed row" "$(cat "$W/err-n30c")" "roles of gemini-api must be a non-empty subset of standby, pair"
+
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all rows passed"
