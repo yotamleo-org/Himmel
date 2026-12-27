@@ -49,7 +49,7 @@ test("a broken file after rollback hides only the order until the file is repair
   const pointer = join(env.HIMMEL_STATE_DB_DIR, "chief-order.json"), saved = readFileSync(pointer);
   rmSync(pointer);
   for (const damaged of [false, true]) {
-    if (damaged) writeFileSync(pointer, "{}");
+    if (damaged) writeFileSync(pointer, "{}", { mode: 0o600 });
     const facts = readDbFacts(env);
     expect(facts.orderUnread).toBe(true);
     expect(facts.rows).toEqual([]);
