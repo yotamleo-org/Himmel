@@ -76,7 +76,9 @@ ctl_in() {
   ( cd "$dir" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
       CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=0 "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
 }
-rc=0; out=$(ctl_in "$work/new" "$work/adopter" scope set user) || rc=$?
+mkdir -p "$work/sset/.claude/himmel"
+cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/sset/.claude/himmel/install-profile.json"
+rc=0; out=$(ctl_in "$work/sset" "$work/adopter" scope set user) || rc=$?
 [ "$rc" -eq 2 ] || fail "new computer, scope set user: want 2, got $rc: $out"
 grep -q 'A new install is per project' <<<"$out" || fail "scope set user: no clear refusal: $out"
 echo "ok: scope set user is refused on a new computer"
