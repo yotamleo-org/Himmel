@@ -1546,6 +1546,7 @@ not_contains 'R19-tracker: a spec under the cap with findings is not an unsigned
 contains 'a key at ledger round 5 is owed though no round-5 critic file is on disk' "$c9687" ''"$KP"'-454-moved.md: latest critic round 5 reads SPEC FINDINGS 4'
 t=453
 printf '%s\n' "Operator, on HIMMEL-$t: sign it as it stands, the paid seat is approved." > "$bk/specs/decisions/verbatim-decision-901-seat.txt"
+printf '{"id": 901, "reserved": true, "taken": %s}\n' "$((($(date +%s) + 1) * 1000))" > "$bk/specs/decisions/rulings-in-force.jsonl"
 o="$(HIMMEL_CONSOLE=1 bun "$ROUTE" round-critical "HIMMEL-$t" --finding o1 --decision 901 --quote 'sign it as it stands, the paid seat is approved' --no-round --specs "$bk/specs" 2>&1)" \
     || fail "R19-tracker: the --no-round record was refused: $o"
 v9611render --owed-dir "$bk"

@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const APPROVED = new Set(['trusted', 'managed']);
@@ -61,6 +62,10 @@ function report(result) {
 function unchecked(why) {
   row('unchecked', why);
   return 3;
+}
+
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(signal, () => finish(() => 128 + constants.signals[signal]));
 }
 
 const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], detached: true });

@@ -976,7 +976,11 @@ build_claude_payload() {
         input as $in
         | ($in.toolCall.args // {}) as $a
         | (if $mode == "bash" then {command: ($a.CommandLine // "")}
-           elif $mode == "file" then {file_path: ($a.Path // "")}
+           elif $mode == "file" then
+             ([$a.StartLine, $a.EndLine] | map(if type == "number" and . >= 1 and . == floor then floor else null end)) as [$first, $last]
+             | {file_path: ($a.Path // "")}
+             + (if $mt == "Read" and $first != null then {offset: $first} else {} end)
+             + (if $mt == "Read" and $last != null and $last >= ($first // 1) then {limit: ($last - ($first // 1) + 1)} else {} end)
            elif $mode == "lazy" then ($a.Arguments // {})
            else $a end) as $ti
         | {

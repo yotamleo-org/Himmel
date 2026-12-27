@@ -67,19 +67,22 @@ run_hook() {
 }
 
 test_harness_fixture() {
-    local name="$1" fixture="$2" event="$3" reply="$4" sb note log
+    local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
     sb="$(make_sandbox)"
     { printf '\npartial record\n'; cat "$(dirname "$HOOK")/testdata/transcripts/$fixture"; } > "$sb/transcript.jsonl"
-    if (
+    wrong="$(
         . "$(dirname "$HOOK")/../lib/session-transcript.sh"
-        parse_session_transcript "$sb/transcript.jsonl"
-        [ "$LAST_ASSISTANT" = "$reply" ] && [ "$COMMANDS" = "git status --short" ] &&
-            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] &&
-            [ "$TRANSCRIPT_READABLE" -eq 1 ] && [ "$HAS_CONTENT" -eq 1 ]
-    ); then
+        parse_session_transcript "$sb/transcript.jsonl" >/dev/null
+        [ "$LAST_ASSISTANT" = "$reply" ] || printf ' assistant-text'
+        [ "$COMMANDS" = "git status --short" ] || printf ' shell-command'
+        [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] || printf ' start-time'
+        [ "$TRANSCRIPT_READABLE" -eq 1 ] || printf ' readable'
+        [ "$HAS_CONTENT" -eq 1 ] || printf ' has-content'
+    )" || wrong="${wrong:- parser}"
+    if [ -z "$wrong" ]; then
         pass "$name parser returns assistant text, shell command, and start time"
     else
-        fail "$name parser did not return assistant text, shell command, and start time"
+        fail "$name parser got a wrong value for:$wrong"
     fi
     run_hook "$sb" "$event" >/dev/null
     note="$(find "$sb/vault" -name '*.md' -print)"

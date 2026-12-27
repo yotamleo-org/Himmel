@@ -427,7 +427,11 @@ async function refreshFeed() {
     const r = await fetch("/api/feed", { headers: { "X-Himmel-Token": token } });
     if (r.status !== 200) return;
     const f = await r.json();
-    if (gen === feedGen && feed && f.generatedAt !== feed.generatedAt) { feed = f; paint(); if (currentPage.id === "health") loadProjects(); }
+    if (gen !== feedGen || !feed) return;
+    const fresh = f.generatedAt !== feed.generatedAt, health = currentPage.id === "health";
+    if (fresh) feed = f;
+    if (fresh || health) paint();
+    if (fresh && health) loadProjects();
   } catch (_) { }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshFeed(); });
@@ -1200,7 +1204,7 @@ document.addEventListener("keydown", (e) => {
     if (!r.ok) {
       let why = "";
       try { why = (await r.json()).reason || ""; } catch (_) { }
-      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. Reload to retry.`);
+      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. It is not run again for five minutes; reload after that.`);
       return;
     }
     feed = await r.json();

@@ -7,9 +7,9 @@ description: Panel-only CR gate for Codex — run the critic panel, clear the re
 
 This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
 panel** plus CR-marker handling. It does not dispatch the Claude
-`pr-review-toolkit` reviewer agents, and there is NO per-finding verdict /
-adjudication step. (Codex native `/review` integration is a
-follow-up.)
+`pr-review-toolkit` reviewer agents, and there is no separate adjudication
+pass: step 4 records a verdict for every finding. (Codex native `/review`
+integration is a follow-up.)
 
 ## Review floor
 
@@ -413,13 +413,18 @@ responders: the marker is RETAINED per the review floor above and `SKIP_CR=1` is
 the bypass.
 
     panel_tmp=$(mktemp -t critic-panel-avail.XXXXXX)
-    panel_rc=0
-    panel_out=$(bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>' 2>"$panel_tmp") || panel_rc=$?
-    cat "$panel_tmp" >&2
+    out_tmp=$(mktemp -t critic-panel-out.XXXXXX)
+    rc_tmp=$(mktemp -t critic-panel-rc.XXXXXX)
+    # Both streams pass through as they come: the run may take over 10 minutes,
+    # so run this block in the background.
+    { { bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>' 2>&1 1>&3; echo $? > "$rc_tmp"; } | tee "$panel_tmp" >&2; } 3>&1 | tee "$out_tmp"
+    panel_rc=$(cat "$rc_tmp")
+    panel_rc=${panel_rc:-7}   # a status that could not be written counts as the STOP
+    panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
-    rm -f "$panel_tmp"
-    # First stdout line is "captured diff base: <db> (<db_sha>)" — carry
-    # $db_sha forward as a literal into step 3.5. The rest is the panel's
+    rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"
+    # First stdout line is "captured diff base: <db> (<db_sha>)" — it is
+    # split off here and printed below. The rest is the panel's
     # merged findings block, if any -- UNTRUSTED critic-authored text, which
     # can itself contain a line that starts with "captured diff base:". The
     # `sed -n '1p'` below is load-bearing, not decorative: it hands awk ONLY
@@ -430,7 +435,7 @@ the bypass.
     # fixed $2 would have read (codex-3).
     db_sha=$(printf '%s\n' "$panel_out" | sed -n '1p' | awk -F'[()]' '/^captured diff base:/{print $(NF-1)}')
     panel_out=$(printf '%s\n' "$panel_out" | sed '1d')
-    # PRINT both, in the block that computes them. The Codex
+    # PRINT what later blocks need, in the block that computes it. The Codex
     # harness runs each block as a SEPARATE PROCESS (proven by a two-block
     # probe skill run through `codex exec`: block 2 read back an empty string
     # for a canary block 1 had assigned), so nothing below can expand
@@ -440,7 +445,6 @@ the bypass.
     # literal <db_sha> — 40 hex chars, so it is left unquoted like <head>.
     printf 'pr-check: db_sha=%s\n' "$db_sha" >&2
     printf 'pr-check: panel_rc=%s\n' "$panel_rc" >&2
-    printf '%s\n' "$panel_out"
     # The exit-7 stale-input STOP lives HERE, in the same block that captured
     # the rc. It used to sit in a later block, where $panel_rc was empty and
     # `[ "$panel_rc" -eq 7 ]` raised "integer expression expected" instead of
@@ -468,10 +472,14 @@ As a fence of its own it read an unset variable, so `[ "$panel_rc" -eq 7 ]`
 raised "integer expression expected" and the STOP never fired. `panel_rc=` is
 also echoed to the transcript there, so this stop is auditable after the fact.
 
-## 3.5. CodeRabbit — the GitHub App, not a local pass
+## 3.5. CodeRabbit — local advice beside the panel, and the GitHub App
 
-**There is no CodeRabbit step in this lane.** CodeRabbit is the GitHub App
-and reviews the PR only after it exists, so nothing here invokes it. The CLI
+**The panel runner also starts the local CodeRabbit review**
+(`scripts/cr/coderabbit-local.mjs`) and prints one `coderabbit-local:` line
+after the panel report. It is advice: answer each point listed under
+`## CodeRabbit (advice)` in your report. It adds no ledger row, holds no marker
+and is never retried; `not reviewed` is not a clean review. The GitHub App still
+reviews the PR once it exists. The CLI
 wrapper (`scripts/cr/coderabbit-review.sh`) and the conserve-or-run gate
 (`scripts/cr/coderabbit-gate.sh`) that used to run in this slot are DELETED,
 along with `CODERABBIT_BIN`, `CODERABBIT_WSL`, `CODERABBIT_TIMEOUT_SECS` and
@@ -539,7 +547,7 @@ marker may be cleared only from evidence persisted by
    value YOU paste into the command text — it comes from a reviewer-supplied
    finding ID, so the shell PARSES it, and double quotes do not help: `$(…)`,
    backticks and `${…}` all still execute inside `"…"`. Only single quotes make
-   it inert, which is what step 3.5's untrusted-input posture requires.
+   it inert, which is what reviewer-authored text requires.
    `<branch>` is single-quoted for the same reason (a git ref may carry shell
    metacharacters); `<head>` (the 40-char SHA step 0 printed) and the fixed word
    sets `<crit|imp>` / `<ok|unavailable>` stay unquoted — they are constrained by
@@ -558,6 +566,9 @@ marker may be cleared only from evidence persisted by
    COUNT excludes `sug` (step 4); the disposition requirement does not. The
    Claude twin's step 4.5 loop already covers all three, and this is the loop
    that has to match it.
+
+   Verdict: `agreed` for a Critical or Important candidate (step 2);
+   `unaddressed` for a Suggestion you leave as it is.
 
    For each such finding, run and check. `--reason` is a FIXED LITERAL you
    write yourself, never reviewer text:

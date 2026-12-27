@@ -560,7 +560,7 @@ check_app_connector() {
                 *) return 0 ;;
             esac
             case "$name" in
-                qmd|obsidian-vault|t3-code|context7) ;;
+                qmd|t3-code|context7) ;;
                 *) return 0 ;;
             esac
         done
