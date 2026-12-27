@@ -535,7 +535,7 @@ replay_ask() {
         replay_owed_said "$models" "the job cannot be written"
         return
     fi
-    bash "$anchor/cr/pr-check-offbox.sh" run --order boat --mode all --base "$mb" --head "$tip" --jobs-file "$tmp/replay-jobs" --jobs 1 --js-jobs 1 --out "$tmp/replay-away" 2> "$tmp/replay-away.err" || rc=$?
+    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --base "$mb" --head "$tip" --order boat --jobs-file "$tmp/replay-jobs" --jobs 1 --js-jobs 1 --out "$tmp/replay-away" 2> "$tmp/replay-away.err" || rc=$?
     cat "$tmp/replay-away.err" >&2
     if [ "$rc" != 0 ]; then
         why=$(sed -n 's/^OFFBOX none: //p' "$tmp/replay-away.err" | tail -n 1)

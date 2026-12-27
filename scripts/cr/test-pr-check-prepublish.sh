@@ -1272,6 +1272,7 @@ ox_case_replay_owed() {
     gx_replay no
     ox_says 'SKIP model-replay owed: m: stand-in'
     [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
+    grep -q '^run --mode all ' "$C/replay-asked" || ox_fail "the sender asks PREPUBLISH_OFFBOX of this start: $(cat "$C/replay-asked")"
     if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
     gx_red && cp "$S/google.edit" "$S/boat.edit" || ox_fail set-up
     ox_write scripts/t/again text
