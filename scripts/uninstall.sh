@@ -599,6 +599,7 @@ rerun_command() {
   cmd="HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --yes"
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
+  [ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"
@@ -2497,6 +2498,13 @@ EOF
         echo "  kept (not in ledger): $_p — revoke it in Claude Code if you want it gone"
       fi
     else
+      if [ -f "$_p" ] && grep -qF 'HIMMEL:station-facts' "$_p"; then
+        if ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p" "$_dry"; then
+          _kept_lbl="  kept"; [ "$_dry" -eq 1 ] && _kept_lbl="DRY: would keep"
+          echo "$_kept_lbl station facts in $_p" >&2
+          echo "    To remove the block, delete the lines by hand from <!-- BEGIN HIMMEL:station-facts ... --> through <!-- END HIMMEL:station-facts -->." >&2
+        fi
+      fi
       _block_unit=""
       if [ "$LEDGER_OK" -eq 1 ]; then
         _block_unit="$(prov_read_units --path "$_p" --kind block | head -n1)"

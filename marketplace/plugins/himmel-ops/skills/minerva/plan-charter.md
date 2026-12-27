@@ -1,5 +1,6 @@
-Red-team this implementation plan. You are adversarial. Check ONLY these
-dimensions and return findings as a list (or "PLAN CLEAN" if none):
+Red-team this implementation plan. You are adversarial. Cover these
+dimensions, report anything else that would make the build fail, and return
+findings as a list (or "PLAN CLEAN" if none):
 1. Unordered or missing dependencies between tasks/steps.
 2. Untestable / unverifiable steps (no clear done-check).
 3. Missing verification at the end of a task.

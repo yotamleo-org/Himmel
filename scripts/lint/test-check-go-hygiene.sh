@@ -16,6 +16,7 @@ if [ ! -f "$CHECK" ]; then
 fi
 
 . "$SELF_DIR/../lib/prim.sh" || exit 1
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX
 T="$(tmpdir)" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
@@ -36,6 +37,8 @@ expect() {
 mkdir -p "$T/nogo"
 ln -s "$(command -v dirname)" "$T/nogo/dirname"
 printf 'package p\n' > "$T/min.go"
+mkdir -p "$T/gitonly"
+for t in git dirname mktemp rm cat; do ln -s "$(command -v "$t")" "$T/gitonly/$t"; done
 OUT="$(PATH="$T/nogo" "$BASH" "$CHECK" "$T/min.go" 2>"$T/err")"; RC=$?
 ERR="$(cat "$T/err")"
 expect "a missing go toolchain fails closed" 2 "no go toolchain"
@@ -134,6 +137,193 @@ expect "a directory is walked and the nested file is flagged" 1 "sub/b.go:5:"
 ln -s "$T/tree" "$T/link"
 run "$T/link"
 expect "a symlink to a directory is walked" 1 "b.go:5:"
+
+R=""
+g() { git -C "$R" "$@"; }
+mkrepo() {
+    R="$(tmpdir "$T/repo.XXXXXX")" || exit 1
+    g init -q -b main && g config user.email t@example.invalid && g config user.name t || exit 1
+    printf 'package p\n\nfunc Old() {\n\t// old note\n}\n' > "$R/old.go"
+    printf '// Package p is documented.\npackage p\n' > "$R/doc.go"
+    printf 'notes\n' > "$R/notes.txt"
+    commit base
+}
+commit() { g add -A && g commit -q -m "$1" || exit 1; BASE="$(g rev-parse HEAD~0)"; }
+gate() { OUT="$(cd "$R" && bash "$CHECK" "$@" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
+nogo() { OUT="$(cd "$R" && PATH="$T/gitonly" "$BASH" "$CHECK" "$@" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
+staged() { g add -A || exit 1; gate --staged; }
+
+mkrepo
+printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/new.go"
+staged
+expect "staged: a new file with a stray comment is refused" 1 "new.go:4: stray comment"
+g commit -q -m new || exit 1
+gate --range "$BASE"
+expect "range: a new file with a stray comment is refused" 1 "new.go:4: stray comment"
+gate --range "$BASE" --tip "$BASE"
+expect "range: an explicit tip without the change passes" 0
+
+mkrepo
+printf 'package p\n\nfunc Old() {\n\t// old note\n\t// fresh note\n}\n' > "$R/old.go"
+staged
+expect "a touched file gaining a comment is refused at the new line" 1 "old.go:5: stray comment"
+case "$OUT" in *"old.go:4:"*) fail "the old comment is billed: $OUT" ;; *) pass "the old comment is not billed" ;; esac
+
+mkrepo
+printf 'package p\n\nfunc Old() {\n\t// old note\n\tprintln()\n}\n' > "$R/old.go"
+staged
+expect "a touched file with old findings and no new one passes" 0
+
+mkrepo
+g mv old.go moved.go || exit 1
+staged
+expect "a rename keeps the old allowance" 0
+printf 'package p\n\nfunc Old() {\n\t// old note\n\t// fresh note\n}\n' > "$R/moved.go"
+staged
+expect "a rename that gains a comment is refused" 1 "moved.go:5:"
+
+mkrepo
+g mv notes.txt notes.go || exit 1
+printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/notes.go"
+staged
+expect "a file renamed into Go is allowed none" 1 "notes.go:4:"
+
+mkrepo
+g rm -q old.go || exit 1
+staged
+expect "a deletion passes" 0
+
+mkrepo
+printf 'more\n' >> "$R/notes.txt"
+g add -A || exit 1
+nogo --staged
+expect "a change without Go files passes without a toolchain" 0
+printf 'package p\n\nvar V int\n' > "$R/v.go"
+g add -A || exit 1
+nogo --staged
+expect "a changed Go file without a toolchain fails closed" 2 "no go toolchain"
+
+mkrepo
+printf 'package p\nfunc (\n' > "$R/broken.go"
+staged
+expect "staged invalid Go fails closed and names the file" 2 "cannot parse broken.go"
+
+mkrepo
+printf 'package p\nfunc (\n' > "$R/old.go"
+commit broken
+printf 'package p\n' > "$R/old.go"
+staged
+expect "repairing a base that did not parse passes when clean" 0
+
+mkrepo
+mkdir -p "$R/testdata" "$R/vendor/x"
+printf 'package p\nfunc (\n' > "$R/testdata/bad.go"
+printf 'package x\n\n// narrate\n\nvar A int\n' > "$R/vendor/x/a.go"
+staged
+expect "testdata and vendor are left out, as in path mode" 0
+
+mkrepo
+printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/a b.go"
+staged
+expect "a path with a space is judged" 1 "a b.go:4:"
+printf 'package p\n' > "$R/a b.go"
+gate --staged
+expect "staged judges the index, not the work tree" 1 "a b.go:4:"
+
+mkrepo
+g checkout -q -b side || exit 1
+printf 'package p\n\nfunc S() {\n\t// from side\n}\n' > "$R/side.go"
+commit side
+g checkout -q main || exit 1
+printf 'x\n' >> "$R/notes.txt"
+commit main
+g merge -q --no-commit --no-ff side >/dev/null 2>&1 || exit 1
+gate --staged
+expect "a merge does not bill the other parent's comments" 0
+printf 'package p\n\nfunc S() {\n\t// from side\n\t// in the merge\n}\n' > "$R/side.go"
+staged
+expect "a comment added while merging is refused" 1 "side.go:5:"
+
+unborn() {
+    R="$(tmpdir "$T/repo.XXXXXX")" || exit 1
+    g init -q -b main && g config user.email t@example.invalid && g config user.name t || exit 1
+    printf 'notes\n' > "$R/notes.txt"
+}
+unborn
+staged
+expect "a first commit without Go files passes" 0 "no Go file changed"
+printf 'package p\n' > "$R/new.go"
+staged
+expect "a first commit with a clean Go file passes" 0
+printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/new.go"
+staged
+expect "a first commit with a stray comment is refused" 1 "new.go:4: stray comment"
+
+mkrepo
+g checkout -q --orphan fresh || exit 1
+g rm -q --cached old.go || exit 1
+gate --staged
+expect "a first commit on an orphan branch passes" 0
+
+mkrepo
+printf '%s\n' 1111111111111111111111111111111111111111 > "$R/.git/refs/heads/main"
+gate --staged
+expect "a HEAD that names a missing commit fails closed" 2 "cannot read HEAD"
+printf 'broken\n' > "$R/.git/refs/heads/main"
+gate --staged
+expect "a branch ref that cannot be read fails closed" 2 "cannot read HEAD"
+
+mkrepo
+gate --range no-such-ref
+expect "an unreadable base fails closed" 2 "cannot evaluate"
+gate --range
+expect "range without a base fails closed" 2 "usage"
+gate --staged extra
+expect "staged with an extra argument fails closed" 2 "usage"
+
+ci="$SELF_DIR/../../.github/workflows/ci.yml"
+awk '/^      - name: Go comment gate \(PR range\)$/ { s = 1; next } s && /^        run: \|$/ { r = 1; next } r && !/^          / { exit } r { print substr($0, 11) }' "$ci" > "$T/step.sh"
+ci_step() { OUT="$(cd "$R" && RUNNER_TEMP="$(tmpdir "$T/runner.XXXXXX")" bash -e "$T/step.sh" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
+pr_commit() {
+    g checkout -q -b pr || exit 1
+    printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/new.go"
+    commit change
+    g checkout -q main && g merge -q --no-ff -m merge pr || exit 1
+}
+
+mkrepo
+pr_commit
+ci_step
+expect "ci: a base without the gate passes with a message" 0 "the gate is absent"
+
+mkrepo
+mkdir -p "$R/scripts/lint"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R/scripts/lint/check-go-hygiene.sh"
+commit path-only-gate
+pr_commit
+ci_step
+expect "ci: a base gate without the range mode passes with a message" 0 "no range mode"
+
+mkrepo
+mkdir -p "$R/scripts/lint" "$R/scripts/lib"
+cp "$CHECK" "$R/scripts/lint/"
+cp -R "$SELF_DIR/gohygiene" "$R/scripts/lint/"
+cp "$SELF_DIR/../lib/prim.sh" "$R/scripts/lib/"
+commit gate
+g checkout -q -b weaken || exit 1
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R/scripts/lint/check-go-hygiene.sh"
+printf 'package main\n\nfunc main() {}\n' > "$R/scripts/lint/gohygiene/main.go"
+printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/new.go"
+commit weaken
+g checkout -q main && g merge -q --no-ff -m merge weaken || exit 1
+ci_step
+expect "ci: the base copy judges a change that weakens the gate" 1 "new.go:4: stray comment"
+
+pc="$SELF_DIR/../../.pre-commit-config.yaml"
+# shellcheck disable=SC2016
+for want in 'check-go-hygiene.sh --staged' 'check-go-hygiene.sh --range "$base" --tip "$tip"'; do
+    if grep -qF -- "$want" "$pc"; then pass "pre-commit runs $want"; else fail "pre-commit lacks $want"; fi
+done
 
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"

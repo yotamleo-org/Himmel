@@ -253,7 +253,7 @@ plan_gated() { grep -qE 'needs:[[:space:]]*(\[[^]]*)?plan|needs\.plan'; }
 if printf '    needs: plan\n' | plan_gated && printf "    if: \${{ needs.plan.outputs.run_x == 'false' }}\n" | plan_gated; then
   pass "A8 control: the matcher detects a plan dependency"
 else fail "A8 control: the matcher missed a plan dependency (vacuous pin)"; fi
-for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:claude_startup bun-suites:bun_suites; do
+for pair in lanes-and-trust-suites:lanes_and_trust hook-lib-suites:hook_lib observability-and-himmelctl-suites:observability_and_himmelctl lint:lint claude-startup:claude_startup bun-suites:bun_suites; do
   job=${pair%%:*}; grp=${pair##*:}
   blk=$(job_block "$job")
   if [ -z "$blk" ]; then fail "A8 job $job not found in ci.yml (vacuous pin)"
