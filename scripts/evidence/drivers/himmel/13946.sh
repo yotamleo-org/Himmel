@@ -9,7 +9,6 @@ unset HIMMEL_TMP_ROOT
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD/scripts"
-[ -r "$src/lib/own-tree.sh" ] || fail "no scripts/lib/own-tree.sh at this ref"
 work=$(mktemp -d "${TMPDIR:?}/ev-13946.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$work"' EXIT
 work=$(cd "$work" && pwd -P) || fail "no scratch directory"
@@ -53,6 +52,7 @@ row other-filesystem "$with" ext2/ext3 "" 0
 row macos "$with" bsd "" 0
 row no-btrfs-program "$work/nobtrfs" btrfs "" 0
 row create-refused "$with" btrfs refuse 0
+[ -z "$bad" ] || fail "$bad"
 
 mkdir "$work/many" || fail "no warning folder"
 : > "$work/btlog"
