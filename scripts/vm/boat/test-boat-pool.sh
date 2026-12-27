@@ -2059,6 +2059,12 @@ POLICY
     check "a machine that is not running: no run" rc_is 125
     check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
     rm "$F/starting"
+    : >"$F/second"
+    touch "$F/failed"
+    run -- true
+    check "a create that fails: no run" rc_is 125
+    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    rm "$F/failed"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true

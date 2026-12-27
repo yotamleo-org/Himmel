@@ -10,7 +10,8 @@ case "$1" in
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
         state=running
         [ ! -f "$f/starting" ] || state=starting
-        jq -cn --arg name "$3" --arg state "$state" '{id:"i_demo",name:$name,state:$state,deleteAt:"later"}' ;;
+        jq -cn --arg name "$3" --arg state "$state" '{id:"i_demo",name:$name,state:$state,deleteAt:"later"}'
+        [ ! -f "$f/failed" ] || exit 1 ;;
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
@@ -29,6 +30,6 @@ case "$1" in
             */stderr) : >"$4" ;;
             *) exit 2 ;;
         esac ;;
-    rm) [ "$2" = i_demo ] && [ "$3" = --yes ] ;;
+    rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac

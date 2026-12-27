@@ -937,7 +937,8 @@ instabox_eligible() {
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
         if [ -n "$WT" ]; then
-            changes=$(git -C "$repo" merge-base origin/main "$head") && ! instabox_fenced_change "$changes" || return 1
+            changes=$(git -C "$repo" merge-base origin/main "$head") && ! instabox_fenced_change "$changes" ||
+                { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
             SEND_TREE=1
         fi
         changes=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1

@@ -59,7 +59,14 @@ done <<'BAD'
 [{"kind":"ssh","ssh":"h","t3EnvironmentId":"nope"}]
 [{"kind":"instabox"}]
 [{"kind":"boat","org":"o1"}]
+[{"kind":"google","never":["unpublished"]}]
+[{"kind":"ssh","ssh":"h","never":["internal"]}]
+[{"kind":"local-vm","never":[]}]
 BAD
+
+put '{"vm":{"places":[{"kind":"google","never":["unpublished"]}]}}'
+places list >/dev/null
+check "the never refusal names the kind" yes "$(grep -q 'google: unknown field never' "$W/err" && echo yes)"
 
 for order in instabox 'instabox boat' 'boat instabox'; do
     list=""

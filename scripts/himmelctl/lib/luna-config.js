@@ -104,8 +104,10 @@ const placeText = (v) => typeof v === 'string' && v !== '' && !/[\x00-\x1f\x7f]/
 const placePlain = (v) => placeText(v) && !v.startsWith('-');
 const placeCount = (v) => Number.isInteger(v) && v >= 1;
 const placeName = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v);
-const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount, never: (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal') };
+const placeNever = (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal');
+const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount };
 const PLACE_FIELDS = {
+  boat: { never: placeNever },
   ssh: {
     ssh: (v) => placePlain(v) && !/\s/.test(v),
     port: (v) => placeCount(v) && v <= 65535,
@@ -113,6 +115,7 @@ const PLACE_FIELDS = {
     t3EnvironmentId: (v) => typeof v === 'string' && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(v),
   },
   instabox: {
+    never: placeNever,
     maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
     org: placeName,
     snapshot: placeName,
