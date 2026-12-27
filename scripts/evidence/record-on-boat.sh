@@ -99,7 +99,11 @@ if [ "$place" = boat ]; then
     id="$(bash "$ROOT/scripts/vm/boat/boat-pool.sh" acquire --billed --no-watch --pool "$pool" --max-sandboxes 1 --max-starts-per-day 1 --idle-ttl-secs "$LIFE")" || refuse "no-sandbox-available"
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
-    instabox usage --json </dev/null | jq -e '.cost.starts | .extraStarts == "fail" and .nextStartUSD == 0' >/dev/null || refuse "no-sandbox-available"
+    instabox usage --json </dev/null | jq -e 'def money: type == "number" and . >= 0;
+        .cost | .starts.extraStarts as $e | .starts.nextStartUSD as $next
+        | $e == "fail" and $next == 0
+          or $e == "pay" and ([$next, .allowanceUSD, .costUSD, .creditsUSD] | all(money))
+             and $next + ([.costUSD - .allowanceUSD, 0] | max) <= .creditsUSD' >/dev/null || refuse "no-sandbox-available"
     id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
         say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
         refuse "no-sandbox-available"
