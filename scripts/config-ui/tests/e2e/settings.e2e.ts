@@ -280,10 +280,8 @@ async function show(page: Page, row: Locator, name: string) {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((t) => {
-        if (t === "light") document.documentElement.dataset.theme = t;
-        else delete document.documentElement.dataset.theme;
-      }, theme);
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
       await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
       expect(await row.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width + 1);
       if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}-${width}-${theme}.png`), animations: "disabled" });

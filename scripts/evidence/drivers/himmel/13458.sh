@@ -9,10 +9,11 @@ set -u
 setup() { echo "setup: $1"; exit 2; }
 [ -f scripts/config-ui/actions.ts ] && [ -f scripts/config-ui/public/render.js ] || setup "the settings page sources are absent"
 command -v bun >/dev/null || setup "bun is absent"
-w="$(mktemp -d "${TMPDIR:?}/ev-13458.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+[ -n "${TMPDIR:-}" ] || setup "no scratch root"
+w="$(mktemp -d "${TMPDIR}/ev-13458.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-cat > "$w/check.ts" <<'TS'
+cat > "$w/check.ts" <<'TS' || setup "could not write checker"
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
