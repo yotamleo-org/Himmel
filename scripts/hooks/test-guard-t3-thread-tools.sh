@@ -387,6 +387,65 @@ run "S5: a hashed file outside the settings directory: refused" 2 "\"otherDir\":
 run "S5b: the settings directory is a string prefix, never a pattern: refused" 2 "\"dotDir\": $OWN (--settings $CT/Xlp/$OH/x.json: not a resolved profile file under $CT/.lp)" \
     "$(from_to codex dotDir)" HIMMEL_PROFILE_SETTINGS_DIR="$CT/.lp"
 run "S6: an own-settings instance as the source: refused" 2 "\"inlineSettings\": $OWN" "$(from_to inlineSettings codex)"
+sha64() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -c1-64; else shasum -a 256 "$1" | cut -c1-64; fi; }
+mkdir -p "$LP/t3" "$CT/away"
+for n in worker-impl edited maintainer-hooks maintainer-extra; do printf '{"env":{"N":"%s"}}\n' "$n" > "$LP/t3/$n.json"; done
+printf '{"mcpServers":{}}\n' > "$LP/t3/worker-impl.mcp.json"
+printf '{"mcpServers":{"a":{}}}\n' > "$LP/t3/edited.mcp.json"
+printf '{"env":{"N":"absent"}}\n' > "$LP/t3/absent.json"
+record() {
+    local out="$LP/t3/approved.json" files='{}' f
+    for f in worker-impl.json worker-impl.mcp.json edited.json edited.mcp.json maintainer-hooks.json maintainer-extra.json; do
+        files=$(jq -c --arg n "$f" --arg s "$(sha64 "$LP/t3/$f")" '.[$n] = $s' <<<"$files")
+    done
+    rm -f "$out"
+    jq -cn --arg s "${1:-$T3_SETTINGS}" --argjson f "$files" '{v: 1, settings_file: $s, files: $f}' > "$out"
+}
+record
+printf 'x' >> "$LP/t3/edited.json"
+printf 'x' >> "$LP/t3/edited.mcp.json"
+fixed() { printf -- '--settings %s/t3/%s.json' "$LP" "$1"; }
+FIXED_SETTINGS="$TMP/fixed-settings.json"
+jq -n --arg ok "$(fixed worker-impl)" \
+    --arg mcp "$(fixed worker-impl) --mcp-config $LP/t3/worker-impl.mcp.json --strict-mcp-config" \
+    --arg ed "$(fixed edited)" \
+    --arg edm "$(fixed worker-impl) --mcp-config $LP/t3/edited.mcp.json --strict-mcp-config" \
+    --arg absent "$(fixed absent)" --arg mh "$(fixed maintainer-hooks)" --arg mx "$(fixed maintainer-extra)" \
+    --arg rec "$(fixed approved)" '
+    def c($a): {driver: "claudeAgent", enabled: true, config: {launchArgs: $a}};
+    {providerInstances: {fixedOk: c($ok), fixedMcp: c($mcp), fixedEdited: c($ed), fixedEditedMcp: c($edm),
+        fixedAbsent: c($absent), fixedMaint: c($mh), fixedMaintExtra: c($mx), fixedRecord: c($rec)}}' > "$FIXED_SETTINGS"
+cp "$T3_SETTINGS" "$TMP/settings.keep"
+jq -s '.[0] * .[1]' "$TMP/settings.keep" "$FIXED_SETTINGS" > "$T3_SETTINGS"
+fx() { from_to codex "$1"; }
+own_fixed() { printf '"%s": %s (--settings %s/t3/%s.json: %s)' "$1" "$OWN" "$LP" "$2" "$3"; }
+run "G1: a fixed path whose sum matches the record: allowed" 0 - "$(fx fixedOk)"
+run "G1: a fixed settings path and a fixed servers path: allowed" 0 - "$(fx fixedMcp)"
+run "G2: a settings file changed by hand: refused" 2 "$(own_fixed fixedEdited edited 'its content does not match the approved sum')" "$(fx fixedEdited)"
+run "G2: a servers file changed by hand: refused" 2 "(--mcp-config $LP/t3/edited.mcp.json: its content does not match the approved sum)" "$(fx fixedEditedMcp)"
+rm -f "$LP/t3/approved.json"
+run "G3: no record: refused" 2 "$(own_fixed fixedOk worker-impl 'there is no record of approved sums')" "$(fx fixedOk)"
+record; mv "$LP/t3/approved.json" "$CT/away/approved.json"; ln -s "$CT/away/approved.json" "$LP/t3/approved.json"
+run "G3: the record is a link: refused" 2 "$(own_fixed fixedOk worker-impl 'the record of approved sums is a link')" "$(fx fixedOk)"
+rm -f "$LP/t3/approved.json"; printf '{"v":1,' > "$LP/t3/approved.json"
+run "G3: a broken record: refused" 2 "$(own_fixed fixedOk worker-impl 'the record of approved sums is not one JSON document of version 1')" "$(fx fixedOk)"
+record "$CT/other-settings.json"
+run "G3: a record for another T3 settings file: refused" 2 "$(own_fixed fixedOk worker-impl 'the record of approved sums is for another T3 settings file')" "$(fx fixedOk)"
+record
+run "G3: a profile the record does not hold: refused" 2 "$(own_fixed fixedAbsent absent 'the record holds no sum for this file')" "$(fx fixedAbsent)"
+mv "$LP/t3/worker-impl.json" "$CT/away/worker-impl.json"; ln -s "$CT/away/worker-impl.json" "$LP/t3/worker-impl.json"
+run "G3: the profile file is a link: refused" 2 "$(own_fixed fixedOk worker-impl 'the file is a link')" "$(fx fixedOk)"
+rm -f "$LP/t3/worker-impl.json"; mv "$CT/away/worker-impl.json" "$LP/t3/worker-impl.json"
+mv "$LP/t3" "$CT/away/t3"; ln -s "$CT/away/t3" "$LP/t3"
+run "G3: the folder t3 is a link: refused" 2 "$(own_fixed fixedOk worker-impl 'the folder of the file is a link')" "$(fx fixedOk)"
+rm -f "$LP/t3"; mv "$CT/away/t3" "$LP/t3"
+run "G4: a fixed path naming maintainer-hooks: refused" 2 '"fixedMaint": is a maintainer-profile instance' "$(fx fixedMaint)"
+run "G4: a fixed path naming another maintainer file, sum in the record: refused" 2 \
+    "$(own_fixed fixedMaintExtra maintainer-extra 'a maintainer profile is not named by a fixed path')" "$(fx fixedMaintExtra)"
+run "G4: the record is not a profile file: refused" 2 "\"fixedRecord\": $OWN (--settings $LP/t3/approved.json: not a resolved profile file under $LP)" "$(fx fixedRecord)"
+run "G1 control: the fixture is whole again: allowed" 0 - "$(fx fixedOk)"
+cp "$TMP/settings.keep" "$T3_SETTINGS"
+run "G5 control: a path with the sum in it is judged as before: allowed" 0 - "$(from_to codex claudeAgent_worker-impl)"
 run "S7: a codex instance's launch args are not judged by the Claude rule: allowed" 0 - "$(from_to codex codexArgs)"
 run "S8b: a settings directory with a trailing slash: refused" 2 "\"claudeAgent_worker-impl\": $UNKNOWN_DIR" \
     "$(from_to codex claudeAgent_worker-impl)" HIMMEL_PROFILE_SETTINGS_DIR="$LP/"

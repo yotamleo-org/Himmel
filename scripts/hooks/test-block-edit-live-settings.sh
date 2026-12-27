@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # payloads carry literal $HOME / $DATA text the hook must see unexpanded
-# Smoke test for scripts/hooks/block-edit-live-settings.sh.
-#
 # Usage: bash scripts/hooks/test-block-edit-live-settings.sh
-#
-# Builds real throwaway git fixtures under a sandbox (a primary checkout with
-# a linked worktree) rather than asserting against the live himmel checkout,
-# so the test is hermetic and does not depend on this machine's layout.
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 KEY_PFX=HIMMEL
+unset HIMMEL_PROFILE_SETTINGS_DIR
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/block-edit-live-settings.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
@@ -4361,6 +4352,81 @@ assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the s
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
+
+PROF_HOME="$SANDBOX/profhome"
+PD="$PROF_HOME/.himmel/launch-profiles"
+PALT="$SANDBOX/altprofiles"
+PW="$SANDBOX/primary/.claude/worktrees/feat+x"
+mkdir -p "$PD/t3" "$PD/0123456789ab" "$PALT/t3"
+printf '{}\n' > "$PD/t3/approved.json"
+printf '{}\n' > "$PD/t3/worker.json"
+printf '{}\n' > "$PD/0123456789ab/worker.json"
+pf() { bash_rc_of "${2:-$PW}" "$1" HOME="$PROF_HOME"; }
+pfile() { rc_of "$1" "$2" file_path HOME="$PROF_HOME"; }
+
+assert_rc "P-F1 Write on the record denies" 2 "$(pfile "$PD/t3/approved.json" Write)"
+assert_rc "P-F1 Edit on a file beside the record denies" 2 "$(pfile "$PD/t3/worker.json" Edit)"
+assert_rc "P-F1 Write of a new file below t3 denies" 2 "$(pfile "$PD/t3/new.json" Write)"
+while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    assert_rc "P-F1 bash denies: ${c//"$SANDBOX"/S}" 2 "$(pf "$c")"
+done <<EOF
+cp new.json $PD/t3/approved.json
+echo x | tee $PD/t3/approved.json
+rm $PD/t3/worker.json
+echo x > $PD/t3/approved.json
+echo x > ~/.himmel/launch-profiles/t3/approved.json
+rm "\$HOME/.himmel/launch-profiles/t3/approved.json"
+EOF
+while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    assert_rc "P-F3 bash denies: ${c//"$SANDBOX"/S}" 2 "$(pf "$c")"
+done <<EOF
+mv $PD $SANDBOX/old-profiles
+rm -r $PD
+rm -rf $PD/
+ln -s $SANDBOX/evil $PD
+cp -r $SANDBOX/evil $PD
+cp -r $PD $SANDBOX/copied
+rsync -a $SANDBOX/evil/ $PD/
+rm -rf $PD/*
+rm -rf $PROF_HOME/.himmel/launch-*
+find $PD -name approved.json -delete
+cd $PD && tee t3/approved.json
+cd $PROF_HOME/.himmel && mv launch-profiles old
+bash -c 'rm -r $PD'
+python3 -c 'import shutil; shutil.rmtree("$PD")'
+python3 -c 'open("$PD/t3/approved.json", "w").write("x")'
+EOF
+assert_rc "P-F3 a relative write with the session in the folder denies" 2 "$(pf 'tee t3/approved.json' "$PD")"
+assert_rc "P-F3 removing the folder from inside it denies" 2 "$(pf 'rm -rf .' "$PD")"
+assert_rc "P-F3 a bare name with the session in t3 denies" 2 "$(pf 'rm approved.json' "$PD/t3")"
+assert_rc "P-F3 a set profile folder is fenced" 2 \
+    "$(bash_rc_of "$PW" "rm -r $PALT" HOME="$PROF_HOME" HIMMEL_PROFILE_SETTINGS_DIR="$PALT")"
+assert_rc "P-F3 with a set profile folder the default one stays fenced" 2 \
+    "$(bash_rc_of "$PW" "rm -r $PD" HOME="$PROF_HOME" HIMMEL_PROFILE_SETTINGS_DIR="$PALT")"
+while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    assert_rc "P-F2 control, bash allows: ${c//"$SANDBOX"/S}" 0 "$(pf "$c")"
+done <<EOF
+cat $PD/t3/approved.json
+jq . $PD/t3/approved.json
+grep v $PD/t3/approved.json
+ls $PD
+ls $PD/t3
+echo x > $PD/other.txt
+rm -r $PD/0123456789ab
+cp $PD/0123456789ab/worker.json $SANDBOX/copied.json
+bash scripts/himmel-update.sh --only t3_providers
+EOF
+assert_rc "P-F2 control: Write beside t3 allows" 0 "$(pfile "$PD/other.json" Write)"
+assert_rc "P-F2 control: the set bypass allows" 0 \
+    "$(rc_of "$PD/t3/approved.json" Write file_path HOME="$PROF_HOME" EDIT_LIVE_SETTINGS_OK=1)"
+PF_MSG="$(jq -n --arg f "$PD/t3/approved.json" '{tool_name: "Write", tool_input: {file_path: $f}}' | env HOME="$PROF_HOME" bash "$HOOK" 2>&1 >/dev/null)"
+case "$PF_MSG" in
+    *'bash scripts/himmel-update.sh --only t3_providers'*) assert_rc "P-F1 the refusal names the writer" 0 0 ;;
+    *) assert_rc "P-F1 the refusal names the writer" 0 1 ;;
+esac
 
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true

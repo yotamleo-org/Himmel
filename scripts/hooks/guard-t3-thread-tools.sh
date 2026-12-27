@@ -481,8 +481,9 @@ case "$findings" in
             ($D | test("\\A/[A-Za-z0-9._/-]*\\z") and (test("//|/\\z|/\\.\\.?(/|\\z)") | not)) as $dok
             | ($D + "/") as $Dp
             | def under($re): type == "string" and startswith($Dp) and (.[($Dp | length):] | test($re));
-              def pfile: under("\\A[0-9a-f]{12}/[A-Za-z0-9._-]+\\.json\\z");
-              def mfile: under("\\Amcp-[0-9a-f]{12}/[A-Za-z0-9._-]+\\.mcp\\.json\\z");
+              def rfile: under("\\At3/[A-Za-z0-9._-]+\\.json\\z") and ((endswith(".mcp.json") or endswith("/approved.json")) | not);
+              def pfile: under("\\A[0-9a-f]{12}/[A-Za-z0-9._-]+\\.json\\z") or rfile;
+              def mfile: under("\\Amcp-[0-9a-f]{12}/[A-Za-z0-9._-]+\\.mcp\\.json\\z") or under("\\At3/[A-Za-z0-9._-]+\\.mcp\\.json\\z");
               def classify:
                 if . == "" then {own: [], files: []}
                 elif test("--settings") and contains("{") then {own: [own("inline settings JSON")], files: []}
@@ -492,10 +493,10 @@ case "$findings" in
                 | if (($t | length) == 2 and $t[0] == "--settings" and ($t[1] | pfile))
                      or (($t | length) == 5 and $t[0] == "--settings" and ($t[1] | pfile) and $t[2] == "--mcp-config"
                          and ($t[3] | mfile) and $t[4] == "--strict-mcp-config") then
-                    {own: [], files: ([{flag: "--settings", path: $t[1], shown: ($t[1] | shown), hash: $t[1][($Dp | length):][0:12],
+                    {own: [], files: ([{flag: "--settings", path: $t[1], shown: ($t[1] | shown), hash: (if ($t[1] | rfile) then "record" else $t[1][($Dp | length):][0:12] end),
                                         name: ($t[1] | split("/")[-1] | rtrimstr(".json"))}]
                                       + (if ($t | length) == 5 then [{flag: "--mcp-config", path: $t[3], shown: ($t[3] | shown),
-                                          hash: $t[3][($Dp | length) + 4:][0:12], name: ""}] else [] end))}
+                                          hash: (if ($t[3] | under("\\At3/")) then "record" else $t[3][($Dp | length) + 4:][0:12] end), name: ""}] else [] end))}
                   else
                     ([range(0; $t | length) as $i
                       | if $t[$i] == "--settings" then ($t[$i + 1] // "")
@@ -559,6 +560,43 @@ case "$findings" in
 esac
 
 sha256_12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12; }
+sha256_64() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
+record_read=0 record_json="" record_why=""
+load_record() {
+    local rec="$profile_dir/t3/approved.json"
+    [ "$record_read" = 0 ] || return 0
+    record_read=1
+    if [ -L "$profile_dir/t3" ]; then record_why="the folder of the file is a link"
+    elif [ -L "$rec" ]; then record_why="the record of approved sums is a link"
+    elif [ ! -e "$rec" ]; then record_why="there is no record of approved sums"
+    elif [ ! -f "$rec" ] || [ ! -r "$rec" ]; then record_why="the record of approved sums cannot be read"
+    elif ! { [ -r "$guard_dir/../lib/result.sh" ] && . "$guard_dir/../lib/result.sh"; }; then
+        record_why="the record reader is unavailable"
+    elif ! run_or_unknown jq -cs 'if length == 1 and (.[0] | type == "object" and .v == 1 and (.files | type) == "object") then .[0] else error("shape") end' "$rec" 2>/dev/null; then
+        record_why="the record of approved sums is not one JSON document of version 1"
+    elif ! jq -e --arg s "$T3_SETTINGS" '.settings_file == $s' <<<"$RESULT_OUT" >/dev/null 2>&1; then
+        record_why="the record of approved sums is for another T3 settings file"
+    else
+        record_json=$RESULT_OUT
+    fi
+}
+check_record() {
+    local file="$1" base="${1##*/}" want got
+    file_why=""
+    case "$base" in [mM][aA][iI][nN][tT][aA][iI][nN][eE][rR]-*) file_why="a maintainer profile is not named by a fixed path"; return ;; esac
+    load_record
+    if [ -n "$record_why" ]; then file_why="$record_why"; return; fi
+    if ! run_or_unknown jq -r --arg n "$base" ".files[\$n] | strings" <<<"$record_json" 2>/dev/null; then
+        file_why="the sum cannot be read"
+        return
+    fi
+    want=$RESULT_OUT
+    if ! [[ "$want" =~ ^[0-9a-f]{64}$ ]]; then file_why="the record holds no sum for this file"
+    elif [ -L "$file" ]; then file_why="the file is a link"
+    elif [ ! -f "$file" ] || [ ! -r "$file" ] || ! got=$(sha256_64 <"$file") || [ -z "$got" ]; then file_why="the file cannot be read"
+    elif [ "$got" != "$want" ]; then file_why="its content does not match the approved sum"
+    fi
+}
 bad_instances="" bad_titles="" bad_rules="" bad_ids="" bad_title_vals=""
 note_rule() { bad_rules="$bad_rules$1"$'\n'; }
 note_id() {
@@ -614,7 +652,13 @@ while IFS= read -r line; do
                     note_rule own-settings-unverifiable
                     break
                 fi
-                if [ ! -f "$f_path" ] || [ ! -r "$f_path" ] || ! f_got=$(sha256_12 <"$f_path") || [ -z "$f_got" ]; then
+                if [ "$f_hash" = record ]; then
+                    check_record "$f_path"
+                    if [ -n "$file_why" ]; then
+                        own_lines="$own_lines  ${val}: carries settings of its own in its launchArgs ($f_flag $f_shown: $file_why)"$'\n'
+                        note_rule own-settings-instance
+                    fi
+                elif [ ! -f "$f_path" ] || [ ! -r "$f_path" ] || ! f_got=$(sha256_12 <"$f_path") || [ -z "$f_got" ]; then
                     own_lines="$own_lines  ${val}: carries settings of its own in its launchArgs ($f_flag $f_shown: the file cannot be read)"$'\n'
                     note_rule own-settings-instance
                 elif [ "$f_got" != "$f_hash" ]; then

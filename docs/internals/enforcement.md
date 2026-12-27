@@ -3620,6 +3620,15 @@ and narrowing parts), messages to old threads, chief titles,
   `maintainer-hooks` or `maintainer-billed` (any case) makes the instance a
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
+
+  A second form names a fixed path, `<D>/t3/<n>.json` (servers file
+  `<D>/t3/<n>.mcp.json`), with no sum in it. Its approved sum stands in
+  `<D>/t3/approved.json`:
+  `{"v":1,"settings_file":"<T3's settings file>","files":{"<file name>":"<sha256>"}}`.
+  The call is denied unless the record is a regular file (no link), one JSON
+  document with `v` 1, names this T3 settings file and holds a 64-hex sum for the
+  file, the folder `t3` and the file are no links, and the file's full sha256
+  equals that sum. A file named `maintainer-*` is never accepted by a fixed path.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
   harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
   judge a descriptor's completeness: a launch onto any driver, with a complete
@@ -3668,6 +3677,17 @@ and narrowing parts), messages to old threads, chief titles,
   <GO file>` from the worktree root. The refusal row's title is the tool name.
   Section "Pull-request tools" of the [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)
   has the route and its limits.
+
+The launch profile folder `<D>` has a fence in `block-edit-live-settings.sh`
+too. `<D>/t3` and everything below it take no file-tool or Bash write; reading it
+with the read-only commands stays allowed. `<D>` itself is not moved, removed,
+replaced, copied or linked over (`mv`, `rm`, `rmdir`, `ln`, `cp`, `rsync`,
+`find -delete` or `-exec`), while writing beside `t3/` stays allowed. A relative
+spelling counts when the command changes into `<D>` or the session stands in it.
+With `HIMMEL_PROFILE_SETTINGS_DIR` set, both that folder and the default one are
+fenced. The writer is `bash scripts/himmel-update.sh --only t3_providers`. Not
+covered: moving all of `~/.himmel`, a path an interpreter or a variable builds at
+run time, and a session whose checkout predates this fence.
 
 The two files these rules protect have their own fence in
 `block-edit-live-settings.sh` (same `EDIT_LIVE_SETTINGS_OK` bypass; reads stay

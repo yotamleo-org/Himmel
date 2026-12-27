@@ -1,119 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Edit/Write/MultiEdit/NotebookEdit, plus Bash and
-# PowerShell write-path arms.
-#
-# Denies writing to a LIVE settings.json/settings.local.json — the operator's
-# actual $HOME/.claude/ user-scope config, or the PRIMARY checkout's
-# .claude/settings*.json (a change there only takes effect after PR review,
-# merge, and the operator's next launch) — while ALLOWING the identical edit
-# inside a linked git worktree, where landing a settings change is the
-# legitimate mechanism.
-#
-# Replaces two now-removed `permissions.deny` rules
-# (`Edit(**/.claude/settings.json)`, `Edit(**/.claude/settings.local.json)`)
-# that were too broad: they also blocked a worker from editing the WORKTREE COPY
-# of settings.json, which is harmless — a worktree edit has no effect until
-# it rides that worker's PR through review and merge.
-#
-# Deny requires ALL of:
-#   1. basename is settings.json or settings.local.json
-#   2. immediate parent dir is named .claude
-#   3. EITHER under $HOME/.claude/ (user-scope live config)
-#      OR the target's repo is a PRIMARY checkout: `git rev-parse --git-dir`
-#      and `--git-common-dir`, both resolved to absolute paths, are EQUAL.
-# A linked worktree has git-dir != git-common-dir -> ALLOW.
-#
-# Deliberately NOT the cheaper `.git`-is-a-directory-vs-file proxy that
-# block-edit-on-main.sh uses: that proxy would ALLOW a SUBMODULE's
-# settings.json too (a submodule's `.git` is also a FILE, same shape as a
-# linked worktree's). A submodule is a real checkout, not disposable
-# work-in-progress — its settings.json should stay protected. The
-# git-dir/git-common-dir comparison denies it correctly; do not "simplify"
-# this back to the .git file/dir proxy.
-#
-# A second full clone of the repo elsewhere on disk also has
-# git-dir == git-common-dir and is therefore DENIED too — intended: this
-# hook protects by REPO LAYOUT (primary checkout vs. linked worktree), not by
-# a specific machine path.
-#
-# Known limitation, deliberately not chased:
-# canon() follows symlinks (both `realpath -m` and
-# `pathlib.resolve()` dereference existing symlink components), so if
-# `.claude/settings.json` is ITSELF a symlink to a differently-named/located
-# file, the basename/parent check runs against the SYMLINK'S TARGET, not
-# "settings.json"/".claude" — a bypass. Out of scope for this arm's actual
-# threat model: mediating CLAUDE's own tool calls against a live config file,
-# not defending against an attacker who can already plant an arbitrary
-# symlink inside the checkout, which is filesystem write access at least as
-# strong as editing settings.json directly. Consistent with the existing
-# "not a complete write fence" scope (below) — Copy-Item/Move-Item/New-Item
-# under PowerShell aren't covered (see the PowerShell arm below).
-#
-# Bash/PowerShell arm:
-# the replaced permission rules also covered Bash redirect targets, so a
-# bare `Edit`/`Write`/etc. arm alone would silently reopen
-# `echo x > <primary>/.claude/settings.json`.
-#
-# v1 of this arm extracted a "destination argument" per verb (redirect
-# target, cp/mv's last arg, tee/sed -i's write args, a node -e/python3 -c
-# fail-closed carve-out). Chief adversarial review (NO-GO on PR #1115)
-# found per-verb argument extraction cannot be made complete: trailing
-# `;`/`&`/`#`/`2>&1`/`| cat`/`> /dev/null`, a directory destination
-# (`cp x .claude/`, `-t .claude/`), combined short flags (`sed -Ei`),
-# subshells/aliasing/indirection (`(cp …)`, `\cp`, `/bin/cp`, `xargs cp`,
-# `bash -c '…'`, `eval`, `$(cp …)`, a for-loop) and other interpreters
-# (`node -p`) all defeated the per-verb scan on the very verbs it claimed to
-# cover — while ALSO false-positive-denying a worktree's own interpreter
-# writes and read-only pipelines (`tee /tmp/log < .claude/settings.json`)
-# because the target was never resolved against cwd.
-#
-# v2 (this version) drops per-verb argument extraction entirely and asks
-# only two questions of the WHOLE command text, case-insensitively:
-#   1. Does it mention a live settings file at all (substring match on
-#      `settings.json` / `settings.local.json` — any prefix, quoting, or
-#      trailing chaining/redirection, none of which changes whether the
-#      file is NAMED)? If so, deny — UNLESS the command is one of a short
-#      read-only allowlist (cat/head/tail/less/grep/rg/jq without a
-#      redirect or `-i`/diff/wc/git diff|show|log|status|blame) with no
-#      chaining or redirection metacharacter anywhere (so a trailing
-#      `&& rm -rf /` can't ride in on an allowlisted first verb).
-#   2. Does it target the primary's `.claude/` DIRECTORY itself as a
-#      destination (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git
-#      checkout/restore, or a `-t`/`--target-directory` flag) without
-#      necessarily naming settings.json in the text (`cp x .claude/`)?
-# Either question denies ONLY when the mention resolves to a LIVE file: cwd
-# is itself the primary checkout, or the command text contains the primary
-# checkout's own absolute path or $HOME's (resolved once via
-# git-common-dir/canon(), not re-parsed per candidate). A RELATIVE mention (no `..`, cd or -C)
-# while cwd is a linked worktree names that worktree's OWN settings.json —
-# allowed for every verb, matching a Write/Edit to the same path (fixes the
-# false positives above).
-#
-# v3 keeps the deny for everything that can WRITE a live file
-# and lets a command through that provably only reads one. The exceptions are
-# an allowlist, not a write-verb scan (v1's lesson): a command that names a
-# live settings file is allowed only when each segment is one allowlisted
-# reader (_tok_readonly_ok) — cat/head/tail/grep/rg/jq/sort/cut/tr/wc/diff,
-# read-only git, plus `uniq` (at most one operand: the second is an output
-# file), `awk` (-F, -v and a program with no `>`, `|`, `@`, `system` or
-# `getline`), `python3 [-IB…] -c BODY` (the read-only body check of
-# python_heredoc_readonly), `cp` of a live file to a literal scratch path under
-# /tmp (no `..` or `.claude`, canon()ed so a symlink to a live file fails, never
-# the primary or home root, no option but -fpaRrvnu, no `$` or glob in the
-# segment), `rg` over a glob that starts with `/` or `~/`, and a python heredoc
-# whose only writes open a literal /tmp path (python_heredoc_scratch_write). An
-# ANSI-C word such as `sort -t$'\t'` no longer reads as a mention of
-# `settings`/`claude` found in another word (_ansi_words_inert). A refusal's
-# working exit stays in its text: the worktree copy, or the Write tool for a
-# heredoc that only mentions a settings path. Still denied, and pinned by rows
-# 9850-9899: a redirect or tee, sed -i, cp/mv/install/ln/rsync onto a live
-# file or into the primary .claude/, python or node writing one, git checkout
-# or restore of one, and any write chained after a reader.
-#
-#
-# Hook input arrives on stdin as JSON. Exit codes:
-#   0 — allow
-#   2 — block; stderr is shown to Claude and the user
+# PreToolUse hook: refuses a write to a live settings file, T3's settings, the launch profile record and other fenced folders.
+# Hook JSON on stdin; exit 0 allow, 2 block. Operator bypass: EDIT_LIVE_SETTINGS_OK=1. Page: docs/internals/enforcement.md.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -640,7 +527,7 @@ canon() {
     esac
 }
 
-FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
+FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS="" PROF_T3="" PROF_D=""
 _hrn_live_dir() {
     local root="$SCRIPT_DIR/../.." line=""
     _HRN="$root/scripts/harnesses"
@@ -673,6 +560,12 @@ fence_paths() {
     fi
     _hrn_live_dir
     fp_want[${#fp_want[@]}]="$_HRN" fp_kind[${#fp_kind[@]}]=h
+    for h in "${HOME:+$HOME/.himmel/launch-profiles}" "${HIMMEL_PROFILE_SETTINGS_DIR:-}"; do
+        h=${h%/}
+        [ -n "$h" ] || continue
+        fp_want[${#fp_want[@]}]="$h/t3" fp_kind[${#fp_kind[@]}]=p
+        fp_want[${#fp_want[@]}]="$h" fp_kind[${#fp_kind[@]}]=q
+    done
     n=${#fp_want[@]}
     [ "$n" -gt 0 ] || return 0
     if [ "$CANON_MODE" = realpath-m ]; then
@@ -709,6 +602,8 @@ fence_paths() {
                 r) REG_DIRS="$REG_DIRS$g"$'\n' ;;
                 a) AGY_DIRS="$AGY_DIRS$g"$'\n' ;;
                 h) HRN_DIRS="$HRN_DIRS$g"$'\n' ;;
+                p) PROF_T3="$PROF_T3$g"$'\n'"$w"$'\n' ;;
+                q) PROF_D="$PROF_D$g"$'\n'"$w"$'\n' ;;
             esac
         fi
         i=$((i + 1))
@@ -816,6 +711,197 @@ _agy_strip_own_worktrees() {
     _AGY_STRIPPED="$out$rest"
 }
 
+_prof_component_matches() {
+    local name=$1 pattern=$2 s
+    if shopt -q nocasematch || [[ "$name$pattern" == *\\* || "$pattern" == *\[* ]]; then return 0; fi
+    s="/$name/"
+    [ -n "$name" ] && [ -z "${s/\/$pattern\//}" ]
+}
+
+_prof_path() {
+    local p=$1 part d r pre='' comp='' rest=''
+    local -a parts
+    case "$p" in
+        *'*'* | *'?'* | *'['* | *'{'*)
+            IFS=/ read -r -a parts <<< "$p"
+            for part in ${parts[@]+"${parts[@]}"}; do
+                [ -n "$part" ] || continue
+                if [ -n "$comp" ]; then
+                    rest="$rest/$part"
+                else
+                    case "$part" in *'*'* | *'?'* | *'['* | *'{'*) comp=$part ;; *) pre="$pre/$part" ;; esac
+                fi
+            done
+            r=$(canon "${pre:-/}") || return 0
+            if _fence_match "$PROF_T3" "$r" under; then _PH_T=1; return 0; fi
+            if _fence_match "$PROF_D" "$r"; then
+                if [[ "$comp" == *'{'* ]] || _prof_component_matches t3 "$comp"; then _PH_T=1; fi
+                return 0
+            fi
+            while IFS= read -r d; do
+                [ -n "$d" ] && [ "${d%/*}" = "$r" ] || continue
+                [[ "$comp" == *'{'* ]] || _prof_component_matches "${d##*/}" "$comp" || continue
+                case "$rest" in '') _PH_D=1 ;; /t3 | /t3/*) _PH_T=1 ;; esac
+            done <<< "$PROF_D"
+            ;;
+        *)
+            r=$(canon "$p") || return 0
+            if _fence_match "$PROF_T3" "$r" under; then _PH_T=1
+            elif _fence_match "$PROF_D" "$r"; then _PH_D=1
+            fi
+            ;;
+    esac
+    return 0
+}
+
+_prof_word() {
+    local w=$1 b
+    case "$w" in
+        --*=* | -*=* | [A-Za-z_]*=*) w=${w#*=} ;;
+        -t?*) w=${w#-t} ;;
+        -*) return 0 ;;
+    esac
+    case "$w" in *$'\n'*) return 0 ;; esac
+    [ "${#w}" -le 1024 ] || return 0
+    case "$w" in *'$'*/t3 | *'$'*/t3/*) _PH_VAR=1 ;; t3 | t3/* | ./t3 | ./t3/*) _PH_REL=1 ;; esac
+    w=${w//\$\{HIMMEL_PROFILE_SETTINGS_DIR\}/$_PROF_DIR}
+    w=${w//\$HIMMEL_PROFILE_SETTINGS_DIR/$_PROF_DIR}
+    _exp_home "$w"
+    w=$_EH
+    [ -n "$w" ] || return 0
+    case "$w" in
+        /* | [A-Za-z]:/*) _prof_path "$w"; return 0 ;;
+        */* | . | .. | t3 | *'*'* | *'?'* | *'['* | *'{'*) ;;
+        *) [ "$_PH_NEAR" = 1 ] || return 0 ;;
+    esac
+    _prof_path "$cwd/$w"
+    for b in ${CD_B[@]+"${CD_B[@]}"}; do _prof_path "$b/$w"; done
+}
+
+_prof_verb() {
+    case "$1" in
+        mv | rm | ln | cp | rsync | rmdir | remove-item | move-item | copy-item | rename-item) return 0 ;;
+    esac
+    return 1
+}
+
+_prof_text() {
+    local t=$1 line
+    local home_re="(~[a-z0-9._-]*|\\\$home|\\\$\{home\}|[)\`])/\.himmel/launch-profiles"
+    local var_re='\$\{?himmel_profile_settings_dir\}?'
+    local t3_re='/t3([^a-z0-9_.-]|$)'
+    local self_re='(/\.?)*([^a-z0-9_./-]|$)'
+    local hit=0 self=0
+    shopt -s nocasematch
+    [[ $t =~ $home_re$t3_re ]] && _PH_T=1
+    [[ $t =~ $var_re$t3_re ]] && _PH_T=1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [[ $t == *"$line" ]] || [[ $t == *"$line"[!a-z0-9_.-]* ]]; then _PH_T=1; fi
+    done <<< "$PROF_T3"
+    [[ $t =~ $home_re ]] && hit=1
+    [[ $t =~ $var_re ]] && hit=1
+    [[ $t =~ $home_re$self_re ]] && self=1
+    [[ $t =~ $var_re$self_re ]] && self=1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        [[ $t == *"$line"* ]] || continue
+        hit=1
+        if [[ $t == *"$line" ]] || [[ $t == *"$line"[!a-z0-9_./-]* ]] || [[ $t == *"$line"/ ]] || [[ $t == *"$line"/[!a-z0-9_.-]* ]]; then self=1; fi
+    done <<< "$PROF_D"
+    shopt -u nocasematch
+    _PH_NAMED=$hit
+    if [ "$self" = 1 ] && interp_write_api "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')"; then _PH_DIR=1; fi
+}
+
+profiles_scan() {
+    local hit=0 b i s w lw txt any=0 nog=0 nc=0
+    local -a words=() segs=() verb=() found=()
+    _PH_T=0 _PH_DIR=0 _PH_NEAR=0 _PH_NAMED=0 _PH_VAR=0 _PH_REL=0 _PH_D=0
+    _PROF_DIR=${HIMMEL_PROFILE_SETTINGS_DIR:-${HOME:-}/.himmel/launch-profiles}
+    _PROF_DIR=${_PROF_DIR%/}
+    shopt -q nocasematch && nc=1
+    shopt -s nocasematch
+    case "$cmd_n" in *launch-* | *.himmel* | *himmel_profile_settings_dir*) hit=1 ;; esac
+    [ -z "${HIMMEL_PROFILE_SETTINGS_DIR:-}" ] || case "$cmd_n" in *"${_PROF_DIR##*/}"*) hit=1 ;; esac
+    for b in "$cwd" ${CD_B[@]+"${CD_B[@]}"}; do
+        case "$b" in */.himmel | */.himmel/*) _PH_NEAR=1 ;; esac
+        ! _fence_match "$PROF_D" "${b%/}" under || _PH_NEAR=1
+    done
+    [ "$nc" = 1 ] || shopt -u nocasematch
+    [ "$hit" = 1 ] || [ "$_PH_NEAR" = 1 ] || return 0
+    _prof_text "$cmd_n"
+    [ "$nc" = 0 ] || shopt -s nocasematch
+
+    if [ "$TOK" = 1 ]; then
+        i=0
+        while [ "$i" -lt "$ST_N" ]; do
+            words[i]=${ST_W[i]} segs[i]=${ST_S[i]}
+            i=$((i + 1))
+        done
+    else
+        case $- in *f*) nog=1 ;; esac
+        set -f
+        s=0
+        txt=${cmd_n//[<>()]/ }
+        txt=${txt//[;&|$'\n']/ ; }
+        for w in $txt; do
+            if [ "$w" = ';' ]; then s=$((s + 1)); continue; fi
+            i=${#words[@]}
+            words[i]=$w segs[i]=$s
+        done
+        [ "$nog" = 1 ] || set +f
+    fi
+
+    i=0
+    shopt -s nocasematch
+    while [ "$i" -lt "${#words[@]}" ]; do
+        s=${segs[i]}
+        lw=${words[i]##*/}
+        if _prof_verb "$lw"; then verb[s]=1; fi
+        case "$lw" in
+            find) found[s]=1 ;;
+            -delete | -exec | -execdir | -ok | -okdir) [ "${found[s]:-0}" != 1 ] || verb[s]=1 ;;
+            xargs) any=1 ;;
+        esac
+        i=$((i + 1))
+    done
+    [ "$nc" = 1 ] || shopt -u nocasematch
+    [ "$any" = 0 ] || { any=0; [ "${#verb[@]}" = 0 ] || any=1; }
+
+    i=0
+    while [ "$i" -lt "${#words[@]}" ]; do
+        _PH_D=0
+        _prof_word "${words[i]}"
+        if [ "$_PH_D" = 1 ] && { [ "${verb[segs[i]]:-0}" = 1 ] || [ "$any" = 1 ]; }; then _PH_DIR=1; fi
+        i=$((i + 1))
+    done
+    if [ "$_PH_NAMED" = 1 ] && { [ "$_PH_VAR" = 1 ] || { [ "$CD_UNK" = 1 ] && [ "$_PH_REL" = 1 ]; }; }; then _PH_T=1; fi
+    [ "$_PH_T" = 0 ] || prof_t3=1
+    [ "$_PH_DIR" = 0 ] || prof_dir=1
+}
+
+profiles_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write the record of
+approved T3 launch settings (\${HIMMEL_PROFILE_SETTINGS_DIR:-\$HOME/.himmel/launch-profiles}/t3/)
+or move, remove, replace or link the folder that holds it.
+
+An agent's T3 launch is checked against that record, so only one command writes it
+and the settings files beside it:
+
+    bash scripts/himmel-update.sh --only t3_providers
+
+Reading them with cat, jq, ls, grep or the Read tool stays allowed, and so does
+writing beside t3/.
+
+Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
+reach the hook process):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
+}
+
 _foreign_repo() {
     local common="$1" mine=""
     [ "${HIMMEL_ANTIGRAVITY_FOREIGN:-}" = 1 ] || return 1
@@ -849,6 +935,12 @@ check_target() {
     fi
     if _fence_match "$HRN_DIRS" "$real" under; then
         echo "deny harness live harness registry: $real"
+        return
+    fi
+
+    if _fence_match "$PROF_T3" "$real" under \
+        || { [ "$tool_name" != Bash ] && [ "$tool_name" != PowerShell ] && _fence_match "$PROF_D" "$real"; }; then
+        echo "deny profiles T3 launch profile record: $real"
         return
     fi
 
@@ -2106,6 +2198,8 @@ _py_body_readonly() {
             wp=$(canon "$wp") || return 1
             case "$wp" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
             case "$wp" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
+            fence_paths
+            _fence_match "$PROF_T3" "$wp" under && return 1
             ob=${ob/"$wm"/ x }
         done
         ob=$(printf '%s' "$ob" | sed -E 's/\.[[:space:]]*write(lines)?[[:space:]]*\(/.append(/g')
@@ -2859,6 +2953,8 @@ _tok_cp_end() {
     _fence_match "$REG_DIRS" "$r" under && return 1
     _fence_match "$AGY_DIRS" "$r" under && return 1
     _fence_match "$HRN_DIRS" "$r" under && return 1
+    _fence_match "$PROF_T3" "$r" under && return 1
+    _fence_match "$PROF_D" "$r" && return 1
     if [ -d "$r" ]; then
         local i=0 s f
         while [ "$i" -lt $((_CPN - 1)) ]; do
@@ -2874,6 +2970,7 @@ _tok_cp_end() {
             _fence_match "$REG_DIRS" "$f" under && return 1
             _fence_match "$AGY_DIRS" "$f" under && return 1
             _fence_match "$HRN_DIRS" "$f" under && return 1
+            _fence_match "$PROF_T3" "$f" under && return 1
             i=$((i + 1))
         done
     fi
@@ -4433,6 +4530,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             deny\ agy\ *) symlink_dest=1 agy_dest=1 ;;
             deny\ harness\ *) symlink_dest=1 harness_dest=1 ;;
             deny\ t3\ *) symlink_dest=1 t3_dest=1 ;;
+            deny\ profiles\ *) symlink_dest=1 prof_t3=1 ;;
             deny\ *) symlink_dest=1 ;;
         esac
     }
@@ -4499,6 +4597,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     registry_dest=0
     agy_dest=0
     harness_dest=0
+    prof_t3=0 prof_dir=0
     fence_paths
     op_scan=0
     if [ "$write_verb" = 1 ]; then
@@ -4758,11 +4857,12 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$harness_dest" = 0 ] && { mentions_harness_registry "$cmd_lc" || cwd_in_harness_registry; }; then
         harness_dest=1
     fi
+    profiles_scan
 
     if [ "$mentions_settings" = "0" ] && [ "$dir_dest" = "0" ] && [ "$dirdest_climb" = "0" ] \
         && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] && [ "$variant_dest" = "0" ] \
         && [ "$t3_dest" = "0" ] && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] \
-        && [ "$harness_dest" = "0" ]; then
+        && [ "$harness_dest" = "0" ] && [ "$prof_t3" = "0" ] && [ "$prof_dir" = "0" ]; then
         exit 0
     fi
 
@@ -4772,7 +4872,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$is_primary_cwd" = "1" ] || [ "$ansi_c" = "1" ] || [ "$dirdest_climb" = "1" ] \
         || [ "$symlink_dest" = "1" ] || [ "$brace_dir_dest" = "1" ] || [ "$variant_dest" = "1" ] \
         || [ "$t3_dest" = "1" ] || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] \
-        || [ "$harness_dest" = "1" ]; then
+        || [ "$harness_dest" = "1" ] || [ "$prof_t3" = "1" ] || [ "$prof_dir" = "1" ]; then
         live=1
     elif changes_directory "$cmd_lc" "$cmd_n"; then
         live=1
@@ -4795,11 +4895,12 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$TOK" = 1 ] && [ "$dir_dest" = "1" ] && [ "$dirdest_climb" = "0" ] \
         && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] \
         && [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "0" ] && [ "$t3_dest" = "0" ] \
-        && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] && [ "$harness_dest" = "0" ]; then
+        && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] && [ "$harness_dest" = "0" ] \
+        && [ "$prof_t3" = "0" ] && [ "$prof_dir" = "0" ]; then
         _tok_readonly_ok && exit 0
     fi
-    if [ "$mentions_settings" = "1" ] || [ "$variant_dest" = "1" ] || [ "$t3_dest" = "1" ] \
-        || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] || [ "$harness_dest" = "1" ]; then
+    if [ "$prof_dir" = "0" ] && { [ "$mentions_settings" = "1" ] || [ "$variant_dest" = "1" ] || [ "$t3_dest" = "1" ] \
+        || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] || [ "$harness_dest" = "1" ] || [ "$prof_t3" = "1" ]; }; then
         if [ "$TOK" = 1 ]; then
             _tok_readonly_ok && exit 0
         elif is_readonly_allowlisted "$cmd_lc"; then
@@ -4821,6 +4922,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         t3_deny_message "a $tool_name command" "$cmd"
     elif [ "$harness_dest" = "1" ]; then
         harness_deny_message "a $tool_name command" "$cmd"
+    elif [ "$prof_t3" = "1" ] || [ "$prof_dir" = "1" ]; then
+        profiles_deny_message "a $tool_name command" "$cmd"
     elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
         _say_operand
@@ -4859,6 +4962,13 @@ case "$result" in
             exit 0
         fi
         t3_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
+    deny\ profiles\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        profiles_deny_message "$tool_name" "$target"
         exit 2
         ;;
     deny\ harness\ *)
