@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/impacted-suites.sh::writing the judged list
 # not-shown: a change to protected files with a judge's yes, where --plan and a second check still work the list out again; test-pr-check-prepublish-b.sh covers that road (https://github.com/yotamleo-org/Himmel)
-# not-shown: the range checks, the two scanners, the evidence decision and the review, which are stand-ins that pass here; test-pr-check-prepublish.sh covers them (https://github.com/yotamleo-org/Himmel)
+# not-shown: the range checks, the two scanners, the signed-spec gate for core files, the evidence decision and the review, which are stand-ins that pass here; test-pr-check-prepublish.sh covers them (https://github.com/yotamleo-org/Himmel)
 # not-shown: which suites the check refuses to leave to GitHub, which this change leaves as it is; the rows OL of test-impacted-suites.sh cover it (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -22,6 +22,7 @@ suite=scripts/test-sample.sh
 export LISTINGS=$case_dir/listings
 mkdir -p "$home/scripts/ci" "$HOME" || fail setup-folders
 cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs
+echo 'core_spec_default() { echo "SKIP stand-in"; }' >> "$home/scripts/lib/core-spec-gate.sh"
 printf '\n' > "$home/scripts/ci/tree-invariant-suites.txt"
 cat >> "$home/scripts/lib/ticket-status.sh" <<'KEYS'
 ticket_keys_from_title() { echo sample > "$tmp/proofs"; }

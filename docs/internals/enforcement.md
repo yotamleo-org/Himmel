@@ -235,6 +235,7 @@ CI or inherently local.
 |---|---|
 | `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
+| `no-new-go-comments` | `lint` job, step "Go comment gate (PR range)": the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the range mode passes with a message; also run at pre-push by `go-comment-gate-push`; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -1582,8 +1583,9 @@ critic round (decisions 804 to 806).
   without asking for a spec:
   - `design`: a key that is core by its label only, on a docs-only worker. This is
     the worker that writes the spec.
-  - `emergency`: a Bug at Highest or Blocker, or a `red-main` or `regression`
-    label. A red main cannot wait for a critic round.
+  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
+    a critic round. A priority alone exempts nothing; an operator waive-spec
+    record waives the spec.
 - **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
   and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
   are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
@@ -1604,8 +1606,14 @@ critic round (decisions 804 to 806).
   the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
   of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
   has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
-  `merge-on-green.sh` do not read core-check, so a PR already open still merges.
+  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
+  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
+  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
+  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
+  there; Check 23 still refuses the merge. Prepublish and PR open read
+  the core list of the default branch, never the branch's own; Check 23 reads the
+  list of the checkout it runs from. The docs-only exception above does not apply
+  here, because these callers pass no docs-only flag.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
