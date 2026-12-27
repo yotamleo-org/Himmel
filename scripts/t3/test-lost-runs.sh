@@ -260,10 +260,21 @@ def _(w):
     w.thread("both")
     w.turn("both", status="failed", error=LIMIT)
     w.item("both", "error", "failed", failure=CLOSED)
+    w.thread("codex-limit")
+    w.turn("codex-limit", status="failed", error=LIMIT)
+    w.db.execute(f"UPDATE {P}runs SET provider = 'codex' WHERE thread_id = 'codex-limit'")
+    w.put(P + "provider_threads", provider_thread_id="list-codex-limit", thread_id="codex-limit", provider="codex", driver="codex",
+          provider_session_id="session-codex-limit", payload_json=json.dumps({"pendingBackgroundTasks": []}))
+    w.thread("stopped-par")
+    w.turn("stopped-par", status="cancelled")
+    w.thread("kid-limit", parent="stopped-par")
+    w.turn("kid-limit", status="failed", error=LIMIT)
     w.look()
     w.later(100)
     w.look("--wake")
     check("a usage limit that ends in a closed stream is no cut-off turn", ["cut-off", "usage-limit"], [r[:2] for r in w.rows if r[2] == "both"][0])
+    check("a non-Claude thread hitting usage_limit gets usage-limit", ["failed", "usage-limit"], [r[:2] for r in w.rows if r[2] == "codex-limit"][0])
+    check("a usage-limited child under a stopped parent gets usage-limit", ["failed", "usage-limit"], [r[:2] for r in w.rows if r[2] == "kid-limit"][0])
     check("no message for any of them", [], w.calls())
 
 
@@ -285,6 +296,24 @@ def _(w):
     check("it names the run, not the Monitor", (True, False), ("endless is still running since" in w.messages()[0], "watcher" in w.messages()[0]))
     w.turn("t", 2, "completed", start=0, end=0)
     check("a turn later the same run gives no second message", ("past-limit:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("second wake carries new task time")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "first-run", "awaited": True}, {"taskId": "second-run", "awaited": True})
+    w.look()
+    w.later(135 * 60)
+    check("first-run and second-run: first wake wakes both or first", "past-limit:woken", w.look("--wake"))
+    first_since = w.rows[0][5]
+    w.list("t", {"taskId": "first-run", "awaited": True}, {"taskId": "second-run", "awaited": True}, {"taskId": "third-run", "awaited": True})
+    w.look()
+    w.later(131 * 60)
+    check("a later task added to the same turn wakes with its own time, not the earlier task's", "past-limit:woken", w.look("--wake"))
+    second_since = w.rows[0][5]
+    check("the second wake names only third-run and advances since", (["third-run"], True, True, True),
+          (w.rows[0][4].split(","), second_since > first_since, second_since in w.messages()[-1], first_since not in w.messages()[-1]))
 
 
 @case("person: the chief hears once")
@@ -439,6 +468,32 @@ def _(w):
     w.later(100)
     w.look("--wake")
     check("the chief is still held, as it is for every other kind of message", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
+
+
+@case("person: a second waiting run carries its own time")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    older = {"taskId": "older-login", "awaited": True, "needsUserAction": True}
+    newer = {"taskId": "newer-login", "awaited": True, "needsUserAction": True}
+    w.list("kid", older)
+    w.look("--wake")
+    w.later(200)
+    w.look("--wake")
+    w.list("kid", older, newer)
+    w.look("--wake")
+    w.later(100)
+    tasks = json.loads((w.record() / "seen.json").read_text())["projects"]["p"]["threads"]["kid"]["tasks"]
+    older_ts = datetime.fromtimestamp(tasks["older-login"]["first"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    newer_ts = datetime.fromtimestamp(tasks["newer-login"]["first"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    w.look("--wake")
+    check("the second message names only the newer run and its own time",
+          ("person:woken", 2, ["newer-login"], newer_ts, True, True),
+          (w.verdicts().get("kid"), len(w.calls()), w.rows[0][4].split(","), w.rows[0][5],
+           f"since {newer_ts}, at background run newer-login," in w.messages()[-1],
+           older_ts not in w.messages()[-1]))
 
 
 @case("no loss")
