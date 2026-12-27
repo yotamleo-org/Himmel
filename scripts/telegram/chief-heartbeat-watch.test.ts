@@ -1,7 +1,7 @@
 // scripts/telegram/chief-heartbeat-watch.test.ts
 // Hermetic: fixture dirs only, never the live consoles/ inbox.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,16 @@ import {
   parseHeartbeat,
   type AlertedState,
 } from "./chief-heartbeat-watch";
+import { BASH_BIN } from "./run";
+
+const WAITER = join(import.meta.dir, "..", "handover", "chief-kit", "chief-wait.sh");
+function waiterLine(dir: string, state: string, predHangs: number, ageSec: number): string {
+  const file = join(dir, "waiter.line");
+  const script = `eval "$(sed -n '/^heartbeat() {/,/^}/p' "$1")"; hb_file=$2 cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$3; heartbeat "$4"`;
+  const run = Bun.spawnSync([BASH_BIN, "-c", script, "_", WAITER, file, String(predHangs), state]);
+  if (run.exitCode !== 0) throw new Error(`the waiter's writer failed: ${run.stderr}`);
+  return readFileSync(file, "utf8").trim().replace(/^hb=(\d+)/, (_m, hb) => `hb=${Number(hb) - ageSec}`);
+}
 
 let tmp: string;
 beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), "chief-hb-watch-")); });
@@ -55,6 +65,19 @@ test("a stale waiting heartbeat plus a live chief gives exactly one alert", asyn
   await run();
   expect(alerts.length).toBe(1);
 });
+
+for (const [state, predHangs] of [["sampling", 0], ["waiting", 1], ["sampling", 2]] as const) {
+  test(`a stale line the waiter wrote as state=${state} pred_hangs=${predHangs} alerts`, async () => {
+    writeHb(join(tmp, "consoles"), "HIMMEL-H-chief", waiterLine(tmp, state, predHangs, 600));
+    const alerts: string[] = [];
+    await checkStaleHeartbeats(
+      tmp, Date.now(), DEFAULT_STALE_MS, new Map(),
+      async () => true,
+      async (name) => { alerts.push(name); },
+    );
+    expect(alerts).toEqual(["HIMMEL-H-chief"]);
+  });
+}
 
 test("a fresh heartbeat gives no alert and re-arms the episode", async () => {
   const chiefs = join(tmp, "consoles");

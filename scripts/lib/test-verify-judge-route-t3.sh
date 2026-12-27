@@ -410,6 +410,11 @@ ask_row 0b0b0b0b0b0b deep first trust "$SHA_CLAUDE"
 
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ1. standard Sonnet/high T3 verdict of a Gemini-authored PR admitted with --delta-verified J" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+check "DJ1m. the same re-judge of an ordinary change at medium is admitted" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J" --trust-change true)"; rc=$?
+check "DJ1t. the same at medium on a protected change is refused" "$rc" 2
+has "DJ1t. refusal names the high floor" "$out" "below the required high effort"
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102)"; rc=$?
 check "DJ6. the same standard verdict without the option is refused" "$rc" 2
 has "DJ6. refusal names the deep floor" "$out" "below the required deep"
@@ -613,6 +618,9 @@ row "BG41. ...of a configured instance stays refused" 6 "a lane GO of this T3 ju
 relaunch judge-bare claudeAgent "${AT[@]}"
 row "BG27. the bare claudeAgent without pr=" 6 "no configured judge instance" bind_go bg26
 row "BG27. ...also at the merge check of an earlier bind" 2 "no configured judge instance" check_trust bg26 "$SHA_CODEX" 101
+bare_branch() { (cd "$FX" && node "$VJR" "$RB" "$SHA_CODEX" t3:judge-bare --branch feat/codex-work --repo "$ORIGIN" --bound-from bg26/judge.md "$@" 2>&1); }
+row "BG27. ...nor in a branch call without the disposition option" 2 "no configured judge instance" bare_branch
+row "BG27. ...nor in such a call with the disposition option" 2 "no configured judge instance" bare_branch --branch-disposition true --base main
 
 relaunch judge-br claudeAgent_console-judge "${AT[@]}"
 second_record launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
@@ -699,6 +707,15 @@ for at in '1; /^route_id: / { print "tests-by-github: no" }' '1; /^route_id: / {
     row "PV1. another line, another place or a second one is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
     n=$((n + 1))
 done
+forge bg97 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh"; print "suite-skip: scripts/b/test-b.sh" }'
+row "RV1. a signed branch GO with two suite-skip lines after tests-by-github: yes is proof" 0 "" direct --bound-from bg97/judge.md
+n=98
+for at in '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh" }' '1; /^route_id: / { print "suite-skip: scripts/a/test-a.sh"; print "tests-by-github: yes" }' \
+    '/^route_id: / { print "suite-skip: scripts/a/test-a.sh" } 1' '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/a/test-a.sh and more" }'; do
+    forge "bg$n" "$at"
+    row "RV1. the line in another place or of another form is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
 row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
 bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
 mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
@@ -714,6 +731,12 @@ row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
 out="$(branch_go pw4n judge-br "$CJ")" || bad "PW4 setup: $out"
 row "PW4. a branch GO without the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4n
 check "PW4. ...the bound record has no line" "$(bound_line pw4n)" 0
+forge rv2 '1; /^route_id: / { print "tests-by-github: yes"; print "suite-skip: scripts/b/test-b.sh"; print "suite-skip: scripts/a/test-a.sh" }'
+row "RV2. a branch GO with two suite-skip lines binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go rv2
+check "RV2. ...the bound record has both, in order, before the judge's session" "$(sed -n '/^tests-by-github:/,/^route-session:/p' "$verdicts/rv2/bind-pr101-$SHA_CODEX.md" | sed '$d')" "tests-by-github: yes
+suite-skip: scripts/b/test-b.sh
+suite-skip: scripts/a/test-a.sh"
+row "RV2. ...and passes the merge check" 0 "" check_trust rv2 "$SHA_CODEX" 101
 AS_REPO=github.com/acme/fork row "BG55. a merge check for another repository" 2 "is no proof for another repository" direct --bound-from bg1/judge.md
 row "BG55. ...for no named repository" 2 "is no proof for another repository" \
     node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work --pr 101 --bound-from bg1/judge.md
@@ -899,6 +922,34 @@ check "BG91. the signed origin is the address after git's rewrite" "$(bash -c '.
 git -C "$FX" config --unset url.https://github.com/.insteadOf
 git -C "$FX" config remote.origin.url "$home_url"
 rm "$(find "$BGROOT" -path '*/verdicts/bg89n/judge.md')"
+
+mk_thread judge-me claudeAgent_console-judge claude-opus-5-5 medium
+mk_thread judge-lo claudeAgent_console-judge claude-opus-5-5 low
+eff_thread() {
+    local tid="$1" route="$2" eff="$3"
+    shift 3
+    rm -f "$LOGS"/*.log
+    bash "$LAUNCH_RECORD" me bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" "$eff" --provider claudeAgent_console-judge "${AT[@]}" --pr 101 || return 1
+    (cd "$FX" && node "$VJR" "$route" "$SHA_CODEX" "t3:$tid" --branch feat/codex-work --pr 101 "$@" 2>&1)
+}
+eff_api() { (cd "$FX" && node "$VJR" --api-preflight "$1" "$SHA_CODEX" anthropic claude-opus-5-5 "$2" feat/codex-work "q-eff-$2" t3:judge-me 2>&1); }
+R3="$(mk_route "$SHA_CODEX" first non-trust)"
+R0="$(mk_route "$SHA_CODEX" first trust)"
+R1J="$(mk_route "$SHA_CODEX" re-judge non-trust)"
+ask_row cccccccccc01 deep first non-trust "$SHA_CODEX"
+ask_row cccccccccc01 deep first trust "$SHA_CODEX"
+rm -f "$LOGS"/*.log
+row "EF1. a J3 thread judge at medium" 0 "" eff_thread judge-me "$R3" medium
+rm -f "$LOGS"/*.log
+row "EF2. a J3 paid-interface judge at medium" 0 "" eff_api "$R3" medium
+rm -f "$LOGS"/*.log
+row "EF3. ...the thread judge, change said protected" 2 "below the required high effort" eff_thread judge-me "$R3" medium --trust-change true
+row "EF4. a J0 route at medium" 2 "below the required high effort" eff_thread judge-me "$R0" medium
+row "EF5. a J1 route at medium" 2 "below the required high effort" eff_thread judge-me "$R1J" medium
+row "EF6. a route with one J3 and one J0 ask" 2 "below the required high effort" eff_thread judge-me cccccccccc01 medium
+row "EF7. a J3 route at low" 2 "below the required" eff_thread judge-lo "$R3" low
+rm -f "$LOGS"/*.log
+row "EF8. a paid-interface judge on a J0 route at medium" 2 "below the effort" eff_api "$R0" medium
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

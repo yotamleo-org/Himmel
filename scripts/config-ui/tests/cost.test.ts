@@ -189,7 +189,7 @@ test("cost: a store with phase-cost rows gives the table", () => {
   const m = readCost({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH }, DAY);
   expect(m).toMatchObject({ state: "ok", day: DAY, usd: 53 });
   const html = renderCost(m, { open: [] });
-  expect(html).toContain("Cost by phase");
+  expect(html).toContain("Claude cost by phase, at list prices");
   expect(html).toContain("<table");
   expect(html).not.toContain("not been built");
 });
@@ -334,6 +334,32 @@ test("cost: a day with Claude work in T3 Code since the copies began says its su
     expect(readCost(env, day)).toMatchObject({ state: "ok", usd: 1 });
     expect(page(day)).not.toContain(TOO_HIGH);
   }
+  const until = join(env.HIMMEL_USAGE_STORE!, "copies-counted-until");
+  writeFileSync(until, `${days.copied}\n`);
+  expect(readCost(env, days.copied).tooHigh).toBe(TOO_HIGH);
+  writeFileSync(until, `${days.before}\n`);
+  expect(readCost(env, days.copied)).toMatchObject({ state: "ok", usd: 1 });
+  expect(page(days.copied)).not.toContain(TOO_HIGH);
+});
+
+test("cost: an unreadable T3 store on a day since the copies began flags the day instead of reading as no copies", () => {
+  const day = "2026-12-15";
+  const { home, env } = makeT3Home([], {});
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 1, day, mark: "counted" })) + "\n");
+  writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
+  expect(readCost(env, day).tooHigh).toBe(TOO_HIGH);
+  expect(renderCost(readCost(env, day), { open: [] })).toContain(TOO_HIGH);
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "copies-counted-until"), "2026-12-14\n");
+  expect(readCost(env, day).tooHigh).toBeUndefined();
+});
+
+test("cost: a computer with no T3 database on a day since the copies began does not flag tooHigh", () => {
+  const day = "2026-12-15";
+  const { home, env } = makeT3Home([], {});
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 1, day, mark: "counted" })) + "\n");
+  rmSync(join(home, "userdata", "statev2.sqlite"), { force: true });
+  expect(readCost(env, day).tooHigh).toBeUndefined();
+  expect(renderCost(readCost(env, day), { open: [] })).not.toContain(TOO_HIGH);
 });
 
 test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
