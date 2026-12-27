@@ -560,7 +560,7 @@ during() { env -u SECOND_OPINION_GUARD_PY -u SECOND_OPINION_GUARD_ROOT "$PY" -I 
 assert "an unchanged harmless clip is safe and lowers the flag" "safe True" "$(during unchanged)"
 assert "a clip replaced during the codex step is never safe" "error False" "$(during replaced)"
 assert "a clip emptied during the codex step is never safe" "error False" "$(during emptied)"
-assert "a clip linked elsewhere during the codex step is never safe" "error False" "$(during linked)"
+assert "a clip swapped for a link to different bytes during the codex step is never safe" "error False" "$(during linked)"
 
 echo "---"
 echo "harvest-second-opinion: $pass passed, $fail failed"
