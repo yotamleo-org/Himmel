@@ -11,11 +11,8 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 kit="$(pwd -P)/scripts/handover/chief-kit"
 [ -f "$kit/tests/testlib-ready-check.sh" ] || fail "no ready-check test library at this ref"
 
-w="$(mktemp -d "${TMPDIR:?}/ev-14350.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
-trap 'rm -rf "$w"' EXIT
-
-cat > "$w/rows.sh" <<'ROWS'
-. "$1"
+read -r -d '' rows <<'ROWS'
+. "$(dirname "$0")/tests/testlib-ready-check.sh"
 seed="$tmp/seed"
 git init -q --bare "$tmp/pw.git"
 git -C "$tmp/pw.git" symbolic-ref HEAD refs/heads/main
@@ -44,7 +41,7 @@ stand='#!/usr/bin/env bash\nset -u\ncat > gh <<EOF\ncase x in\n  *"--state open"
 row stand-in "$stand"
 row real-flag "${stand}case x in\n  --shadow-log) shift ;;\nesac\n"
 ROWS
-out="$(bash -c '. "$2"' "$kit/14350" "$kit/tests/testlib-ready-check.sh" "$w/rows.sh")" || fail "the rows did not run"
+out="$(bash -c "$rows" "$kit/14350")" || fail "the rows did not run"
 printf '%s\n' "$out"
 
 part() { printf '%s\n' "$out" | awk -v h="== $1" '$0 == h { f = 1; next } /^== / { f = 0 } f'; }
