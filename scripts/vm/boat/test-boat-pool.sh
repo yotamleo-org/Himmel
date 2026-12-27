@@ -1904,7 +1904,7 @@ POLICY
         check "no room: the caller can wait" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: active-cap"
     done
     for why in '.cost.costUSD = 8' '.cost.costUSD = 50' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
-        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 7'; do
+        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 8'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
@@ -1918,10 +1918,13 @@ POLICY
     jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
     run -- true
     check "a paid start the money covers: runs" said "provider=instabox"
+    jq "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 6 | .cost.overageUSD = 2" "$F/free" >"$F/usage"
+    run -- true
+    check "paid starts with the allowance used up: runs" said "provider=instabox"
     jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
     run -- true
     check "a paid start the money does not cover: refused" rc_is 125
-    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' \
+    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.overageUSD = 3' \
         '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
         jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
         run -- true

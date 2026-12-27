@@ -11,8 +11,10 @@ instabox_room() {
     jq -se '
         def money: type == "number" and . >= 0;
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and (.starts.extraMonthUSD | money)
-            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2)' <<<"$usage" >/dev/null 2>&1 ||
+            and (.overageUSD | money) and (.starts.extraMonthUSD | money)
+            and ([.costUSD, .starts.extraMonthUSD] | max) as $spent
+            | if .starts.extraStarts == "pay" then .creditsUSD - ([$spent - .allowanceUSD, 0] | max) > 2
+              else .overageUSD == 0 and .allowanceUSD + .creditsUSD - $spent > 2 end)' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
     jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
@@ -22,7 +24,7 @@ instabox_room() {
                 and (.cost as $m | .cost.starts | .extraStarts as $e | .enforced == true
                     and ($e == "fail" and .nextStartUSD == 0
                         or $e == "pay" and (.nextStartUSD | type == "number" and . >= 0)
-                            and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                            and $m.creditsUSD - ([([$m.costUSD, .extraMonthUSD] | max) - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
                             and ((has("extraDayCapUSD") | not)
                                 or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
                                     and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))
