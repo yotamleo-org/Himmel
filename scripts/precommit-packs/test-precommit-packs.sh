@@ -198,6 +198,40 @@ out="$(run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
 [ "$rc" -ne 0 ] || fail "hygiene: trailing whitespace was allowed"
 ok "hygiene refuses trailing whitespace"
 
+r="$(mkrepo typo)"
+out="$(run_pack "$r" --stage pre-commit --pack cores)"; rc=$?
+[ "$rc" -ne 0 ] || fail "packs: a misspelt pack name turned every check off"
+case "$out" in *"unknown pack 'cores'"*) ;; *) fail "packs: the refusal did not name the unknown pack ($out)" ;; esac
+ok "an unknown pack name is refused"
+
+r="$(mkrepo rawfail)"
+printf 'small\n' > "$r/small.txt"
+git -C "$r" add small.txt
+stub="$tmp/git-raw-fails"; mkdir -p "$stub"
+printf '#!/bin/sh\ncase " $* " in *" --raw "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$stub/git"
+chmod +x "$stub/git"
+out="$( cd "$r" && HOME="$fakehome" PATH="$stub:$sandbox" HIMMEL_PACK_PATH_EXTRA="" "$sandbox/bash" "$run_sh" --stage pre-commit --pack hygiene 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "hygiene: passed although git could not list the staged files ($out)"
+ok "hygiene refuses when git cannot list the staged files"
+
+r="$(mkrepo tilde)"
+mkdir -p "$fakehome/myhooks"
+printf '[core]\n\thooksPath = ~/myhooks\n' >> "$r/.git/config"
+out="$(run_pack "$r" --stage pre-commit --pack core)"
+case "$out" in *"does not exist"*) fail "core: a ~ in core.hooksPath was read literally ($out)" ;; esac
+ok "core reads core.hooksPath the way git does"
+
+if command -v shellcheck >/dev/null 2>&1; then
+  r="$(mkrepo shellrc)"
+  mkdir -p "$r/sub"
+  printf 'disable=SC2086\n' > "$r/.shellcheckrc"
+  printf '#!/bin/sh\necho $1\n' > "$r/sub/a.sh"
+  git -C "$r" add .shellcheckrc sub/a.sh
+  out="$(run_pack "$r" --stage pre-commit --pack shell)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "shell: the project's .shellcheckrc was not read ($out)"
+  ok "shell pack reads the project's .shellcheckrc"
+fi
+
 if command -v shellcheck >/dev/null 2>&1; then
   r="$(mkrepo shell)"
   printf '#!/bin/sh\necho $1\n' > "$r/bad.sh"
@@ -315,6 +349,30 @@ for case_name in default hookspath; do
   echo "ok: adopted privacy pack finds leak-classes.sh, blocks a leak, allows a clean commit ($case_name)"
   passed=$((passed + 1))
 done
+
+out="$(adopt_target team "native hooks")" || fail "adopt team failed ($out)"
+t="$work/pk-team"; mate="$work/pk-mate"
+HOME="$pchome" git -C "$t" checkout -q -b feat/team
+HOME="$pchome" git -C "$t" add -A
+HOME="$pchome" git -C "$t" -c commit.gpgsign=false commit -q --no-verify -m "chore: adopt" || fail "team: cannot commit the adopted tree"
+HOME="$pchome" git clone -q "$t" "$mate" || fail "team: cannot clone"
+HOME="$pchome" git -C "$mate" config user.email m@example.invalid
+HOME="$pchome" git -C "$mate" config user.name M
+HOME="$pchome" git -C "$mate" config core.hooksPath "native hooks"
+if [ "$have_gitleaks" = 1 ]; then
+  printf 'clean\n' > "$mate/clean.txt"
+  HOME="$pchome" git -C "$mate" add clean.txt
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: a teammate's commit" 2>&1)" \
+    || fail "team: a clone with the committed hooks could not commit: $lout"
+  printf 'aws = "%s"\n' "$(aws_key)" > "$mate/fixture.txt"
+  HOME="$pchome" git -C "$mate" add fixture.txt
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: add fixture" 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] || ! grepq "$lout" REDACTED; then
+    fail "team: the clone's hooks did not block and redact a key: $lout"
+  fi
+  echo "ok: a clone with the committed hooks commits, and refuses a synthetic key"
+  passed=$((passed + 1))
+fi
 
 dry_t="$work/pk-dry"; mkdir -p "$dry_t"
 HOME="$pchome" git -C "$dry_t" init -q
