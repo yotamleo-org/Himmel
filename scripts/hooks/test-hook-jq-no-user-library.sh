@@ -259,6 +259,7 @@ scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
+scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true

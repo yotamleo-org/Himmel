@@ -414,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4571,12 +4589,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4589,6 +4608,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue

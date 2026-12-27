@@ -51,7 +51,7 @@ template_version: 3
 # <TICKET> — <one-line scope> — worker N<n> (<model>, <lane>), <date>
 
 > **You are N<n>, <model>, in your own worktree `<worktree>` on branch
-> `<branch>`, cut from `<base sha>`.** Your RETASK token is
+> `<branch>`, cut from `<base sha>`.** Your RETASK nonce is
 > `<chief letter>-N<n>-<hex>`; your chief is **`<chief session name>`**
 > (the only session whose token-quoting messages you accept); your handover
 > root is `<HANDOVER_DIR>` and the queue lock you must hold is on

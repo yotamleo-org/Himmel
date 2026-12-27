@@ -39,7 +39,7 @@ template_version: 1
 
 > **You are the release manager for `<R>`, <model>, dispatched by
 > `<chief session name>`** (the only session whose token-quoting messages
-> you accept). Your RETASK token is `<chief letter>-RM-<R>-<hex>`. Your
+> you accept). Your RETASK nonce is `<chief letter>-RM-<R>-<hex>`. Your
 > handover root is `<HANDOVER_DIR>`; hold the queue lock on THIS document
 > and write its release token in your LIVE bullet in backticks.
 

@@ -771,6 +771,30 @@ denominators either.
 A `since` cutoff uses day cohorts; a partial first UTC day has unknown
 call denominators because daily data cannot certify an intraday shift rate.
 
+A tool call copied into a forked session (its assistant journal line carries
+`forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
+fork counts it neither as a call nor as a failure. Limits: a copied call
+without that `forkedFrom` mark still counts again, and if the parent session
+was never digested its copied calls are counted nowhere.
+
+Digest v4 marks this change. Rows recorded before it stay as they are, with
+the copied calls in them (of what was listed from 15 to 25 December 2026,
+about 16 % of the failures and 25 % of the calls were copies); only
+`backfill --refresh` corrects them. Rates from before and after the change are
+not comparable: while the chosen days hold both, the Tool health page says "mixed
+definition versions, not a certified comparison", and the daily record of a
+day that holds both is `partial`.
+
+The report counts a failed call once when two sessions hold the same
+tool-call id in the same class, in rows already written too: failures, errors,
+denials, class counts, guard refusals and the Bash command table. Calls outside
+that table, and the failure and error rates, keep every booking; where copies
+were left out, the Tool health page shows them beside the count the rate is made
+from (`12 (+6 copied)`). A blocked report is no failure and is not reduced. The
+recovery rate counts each failed call once. Limit: a row written before keeps at most five ids per
+session, agent and class (refusals and Bash calls keep more), so copies beyond
+those still count.
+
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,
 plus per-lane comparisons and deltas relative to native. All rate math stays
