@@ -48,7 +48,7 @@ machine, and where it is wired.
   download, so updating the download is the whole update.
 - **Project scope:** the install copied the hooks and scripts into the
   project's own `scripts/` and `.claude/`. Updating the download does **not**
-  refresh those copies; after the update, re-run the project install (step 4
+  refresh those copies; after the update, re-run the project install (step 5
   under [Update](#update)) and commit the result.
 
 Not sure which scope you have? `node ~/himmel/scripts/himmelctl/bin.js scope get`

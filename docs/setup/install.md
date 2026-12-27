@@ -34,8 +34,10 @@ hints: `git`, `bash` 3.2+, `node`, `jq`, `python3`, and the Claude Code CLI on
 your `PATH`. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
-machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
-installs Node (on a Mac it runs `brew install node bun`, so Homebrew must be there first).
+machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
+project. On a Mac it runs `brew install node bun`, so Homebrew must be there
+first. It then starts the install wizard in that folder, so do not run the
+install again.
 
 **On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
 and `bun` if you want them. A new Mac leaves three things for you to do:
@@ -67,19 +69,19 @@ for each file and setting it would write. A preview leaves nothing to undo.
 ## Install
 
 ```bash
-node ~/himmel/scripts/himmelctl/bin.js install --scope project   # or --scope user
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 `--scope` is the non-interactive path: it loads a shipped, runnable preset
-([`docs/setup/profiles/adopter-project.install-profile.json`](profiles/adopter-project.install-profile.json)
-or the `adopter-user` twin) and installs without asking anything. Drop the flag
+([`docs/setup/profiles/adopter-project.install-profile.json`](profiles/adopter-project.install-profile.json))
+and installs without asking anything. Drop the flag
 to get the wizard instead; it asks a handful of questions and lets you confirm
 each default.
 
 Three words name three different choices, and the installer asks for them
 separately: the **preset** is the shipped install-profile file that supplies
 answers (`--scope` loads one, `--from-profile <file>` loads another); the
-**installation scope** is where the harness is wired (`project` or `user`); the
+**installation scope** is where the harness is wired (your project); the
 **plugin profile** is which marketplace plugins are on (an install starts
 `lean`; `/profile full` turns the rest on later). Detail
 and the exact values are in
@@ -129,10 +131,10 @@ the plain pre-push hook the installer places when your project has no `.pre-comm
 worktree. A project with no `origin` branches from the local `main`. The commands say `main`; use your default branch's name if it
 differs.
 
-`.claude/settings.json` carries the path of your himmel download (the status
-line and `HIMMEL_REPO` point at it), so this commit puts this machine's path
-into the project. In a repository you share, a teammate whose download sits
-elsewhere needs those two values changed to their own path.
+The path of your himmel download (the status line and `HIMMEL_REPO`) is written
+to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+committed `.claude/settings.json` holds no path of this machine, so a teammate
+needs no edit: they run the install once in their clone.
 
 A project-scope install also copies and wires the unresolved-review merge gate
 and its libraries. The install commit adds `scripts/ci/ci-trust-paths.txt`,
@@ -267,7 +269,9 @@ worker or lane session launches with; ignore it for a solo install.
 ### What you are opting into
 
 Every file, hook and setting these choices write, where each one goes and
-what uninstall does with it: [What changes on your machine](footprint.md).
+what uninstall does with it: [What changes on your machine](footprint.md). If this
+computer already has himmel installed for every project, see
+[An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
 Four independent axes; pick one value from each. Nothing here is a package
 deal, and every guard has an off switch (see
@@ -276,7 +280,6 @@ deal, and every guard has an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| | `user` | The harness is wired in **`~/.claude/settings.json`** | Nothing extra | Applies to *every* project you open on this machine, including ones you did not mean to gate |
 | **Install profile** | `starter` → `core` | 49 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: the Jira CLI build (`--with-jira`) and qmd search (`--with-qmd`): a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181 (without `bun` there is no qmd and a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3`; `bun` for qmd search | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, graphify MCP, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (61 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
@@ -412,18 +415,8 @@ worktree workflow.
 
 ## Hook owner
 
-A guard hook wired from two settings layers (user settings, project settings, an enabled plugin) runs twice per matching call: two bash startups, and two rows from a hook that logs. Each hook has one owner:
-
-| Where the session runs | Owner | How the other layer stays quiet |
-|---|---|---|
-| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
-| An adopted repo with no project entry | The user layer | The install wires the hooks there, and they run in every repo. |
-
-A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
-
-`inject-initiative` (SessionStart) is wired by `scripts/setup.sh` and `adopt --scope user`, not by `himmelctl install`, so it is not skipped for you: on a machine that wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
-
-`bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
+Only an install for every project on a computer can wire a guard twice. See
+[Hook owner](migrating.md#hook-owner).
 
 ## Lifecycle
 
@@ -431,8 +424,7 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 |---|---|
 | See what drifted | `node ~/himmel/scripts/himmelctl/bin.js status` |
 | Fix what drifted | `node ~/himmel/scripts/himmelctl/bin.js ensure` |
-| Change scope after the fact | `node ~/himmel/scripts/himmelctl/bin.js scope set <project\|user>` |
-| Update the harness | `bash scripts/himmel-update.sh`, or `/himmel-ops:himmel-update` once `himmel-ops` is installed (Claude Code's own `autoUpdate` does **not** deliver himmel) |
+| Update the harness | `bash ~/himmel/scripts/himmel-update.sh`, then the install again from your project; or `/himmel-ops:himmel-update` once `himmel-ops` is installed (Claude Code's own `autoUpdate` does **not** deliver himmel) |
 | Diagnose a sick install | `/himmel-doctor` (`--fix` repairs the node wiring) |
 | Preview an offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` (or `-n`) |
 | Offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (add `--yes` when there is no terminal to confirm) |

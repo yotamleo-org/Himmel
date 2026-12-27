@@ -8,10 +8,7 @@ instead, that contributor path is in
 
 The ten steps below are the same sequence as the
 [adoption trail's practice climb](adoption-trail-levels.html#trial), and that
-sequence is the canonical one. On 2026-10-23 it was run end to end on a clean
-Linux virtual machine with a sandboxed home folder: install, commit, worktree
-and undo. The editor refusal in step 7 was checked by calling the edit hook
-directly, not in a live Claude Code session. The steps work on a Mac with Apple Silicon too;
+sequence is the canonical one. The steps work on a Mac with Apple Silicon too;
 Intel Macs are not supported. Each step says which folder to run it from and what you should see, and
 step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
@@ -49,7 +46,8 @@ sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl
 curl -fsSL https://claude.ai/install.sh | bash
 
-# macOS with Homebrew; the bash and python3 macOS ships are too old for some scripts
+# macOS with Homebrew (none yet? install it first: https://brew.sh)
+# the bash and python3 macOS ships are too old for some scripts
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
@@ -156,9 +154,6 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git status --short
 ```
 
-These steps were run with project scope only. A `--scope user` install wires
-himmel for every project on the machine instead (see
-[setup/install.md](setup/install.md)); steps 8 to 10 are not written for it.
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
@@ -200,11 +195,9 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 
 ### 8. Commit and merge the install
 
-Run from `~/try-himmel`. On a machine without the `pre-commit` tool the
-installer places plain git hooks, and the commit hook then refuses a commit
-made directly on `main`. (With `pre-commit` present the hooks run whatever
-your `.pre-commit-config.yaml` lists, and a starter install writes none, so
-nothing refuses.) Commit on a branch and
+Run from `~/try-himmel`. The installer placed plain git hooks, because this
+project has no `.pre-commit-config.yaml`. The commit hook refuses a commit made
+directly on `main`. Commit on a branch and
 fast-forward either way:
 
 ```bash
@@ -230,11 +223,10 @@ install is in `main`'s history before step 9.)
 You should see: `git log --oneline -1` on `main` shows
 `chore: install himmel #1`, and `git status` is clean.
 
-`.claude/settings.json` carries the path of your himmel download (the status
-line and `HIMMEL_REPO` point at `~/himmel`), so the commit above bakes this
-machine's path into the project. That is fine for a throwaway; in a repo you
-share, a teammate whose download sits elsewhere needs those two values changed
-to their own path.
+The path of your himmel download (the status line and `HIMMEL_REPO`) is written
+to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+committed `.claude/settings.json` holds no path of this machine, so a teammate
+needs no edit: they run the install once in their clone.
 
 ### 9. Create the worktree, then relaunch inside it
 
@@ -281,8 +273,8 @@ uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json`
 hook, ignore it. The project files are removed all the same.
 
 That is the whole install for the common case. **The full guide is
-[setup/install.md](setup/install.md)**: prerequisites, what each scope and
-install profile lands, the Windows caveat, and the adaptation checklist for a
+[setup/install.md](setup/install.md)**: prerequisites, what each install
+profile lands, the Windows caveat, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 

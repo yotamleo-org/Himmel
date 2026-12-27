@@ -317,13 +317,16 @@ p.ok b { color: var(--ship); font-weight: 600; }
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
           <div class="tabpanel tp-mac">
-            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>brew install node git jq python bash uv
+            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if brew --version answers
+<span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+<span class="p">$ </span>brew install node git jq python bash uv
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
-<span class="p">$ </span>uv tool install pre-commit</code></pre></div>
+<span class="p">$ </span>uv tool install pre-commit
+<span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
             <p>The bash and python3 that macOS ships are too old for some himmel scripts.</p>
           </div>
         </div>
-        <p class="ok"><span><b>Success:</b> if <code>claude</code> is not found, open a new terminal and it will be.</span></p>
+        <p class="ok"><span><b>Success:</b> open a new terminal; <code>claude --version</code> prints a version.</span></p>
       </div></li>
       <li class="step"><div>
         <h3>Sign in to Claude Code</h3>
@@ -335,6 +338,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
       <li class="step"><div>
         <h3>Make a spare project</h3>
         <p>One empty commit on <code>main</code>. No remote is needed: without one, himmel cuts worktrees from your local <code>main</code>.</p>
+        <p>On a Mac that has never used git, set your name first: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>.</p>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>mkdir ~/himmel-trial
 <span class="p">$ </span>cd ~/himmel-trial
 <span class="p">$ </span>git init -b main
@@ -505,11 +509,11 @@ DRY: Reconcile report - ledger …, 96 units
 </div>
 </details>
 <details class="lvl trk-core" id="m-guardrails" data-track="core">
-<summary><span class="alias" id="lvl-1"></span><span class="lk">2</span><span class="lt"><strong>Ship with guardrails</strong><span>Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is on by default.</span></span><span class="lc"></span></summary>
+<summary><span class="alias" id="lvl-1"></span><span class="lk">2</span><span class="lt"><strong>Ship with guardrails</strong><span>Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is a separate plugin you turn on.</span></span><span class="lc"></span></summary>
 <div class="lvl-body">
 <p class="outcome">Every change Claude makes lands on its own branch in its own worktree, and the moves that can hurt a project are refused before they run.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p>Included in the starter install, the destructive-command guard too.</p></dd>
+<dt>Turn it on</dt><dd><p>Included in the starter install. The destructive-command guard is a separate plugin you turn on.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Worktree isolation</span></summary>
@@ -525,7 +529,7 @@ DRY: Reconcile report - ledger …, 96 units
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Destructive-command guard</span></summary>
-<div class="cd"><p>On by default. It refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p></div>
+<div class="cd"><p>Off until you turn it on: run the installer without <code>--scope</code> and answer yes to the himmel-guard question, or add <code>--with-guard-plugin</code> to <code>adopt.sh</code>. Then it refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn"><code>/pr-check</code> review panel</span></summary>

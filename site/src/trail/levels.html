@@ -25,13 +25,16 @@
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
           <div class="tabpanel tp-mac">
-            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>brew install node git jq python bash uv
+            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if brew --version answers
+<span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+<span class="p">$ </span>brew install node git jq python bash uv
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
-<span class="p">$ </span>uv tool install pre-commit</code></pre></div>
+<span class="p">$ </span>uv tool install pre-commit
+<span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
             <p>The bash and python3 that macOS ships are too old for some himmel scripts.</p>
           </div>
         </div>
-        <p class="ok"><span><b>Success:</b> if <code>claude</code> is not found, open a new terminal and it will be.</span></p>
+        <p class="ok"><span><b>Success:</b> open a new terminal; <code>claude --version</code> prints a version.</span></p>
       </div></li>
       <li class="step"><div>
         <h3>Sign in to Claude Code</h3>
@@ -43,6 +46,7 @@
       <li class="step"><div>
         <h3>Make a spare project</h3>
         <p>One empty commit on <code>main</code>. No remote is needed: without one, himmel cuts worktrees from your local <code>main</code>.</p>
+        <p>On a Mac that has never used git, set your name first: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>.</p>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>mkdir ~/himmel-trial
 <span class="p">$ </span>cd ~/himmel-trial
 <span class="p">$ </span>git init -b main

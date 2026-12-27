@@ -208,3 +208,42 @@ it dropped on the next render.
 - [updating.md](updating.md) — routine updates, release channels, offboarding.
 - [configuration.md](../configuration.md) — every knob and every gate's off
   switch, once you are converged.
+
+## An existing machine-wide install
+
+A new install is project scope. A computer that already has himmel installed for
+every project keeps it, and update and repair go on as before. This section is
+for such a computer.
+
+### Change scope
+
+```bash
+himmelctl scope set user --dry-run
+himmelctl scope set user
+```
+
+The first command prints the plan. The second wires the new scope and
+unwires the old one, after you confirm. `himmelctl scope get` prints the scope
+you are on. If an item would end up wired in both scopes, the command refuses
+and changes nothing.
+
+### Optional user working principles
+
+`bash scripts/adopt.sh --profile core --scope user --with-user-rules` adds the
+block of [the shared template](user-scope-claude-md-template.md) to your user rule
+files.
+
+### Hook owner
+
+A guard hook wired from two settings layers (user settings, project settings, an enabled plugin) runs twice per matching call: two bash startups, and two rows from a hook that logs. Each hook has one owner:
+
+| Where the session runs | Owner | How the other layer stays quiet |
+|---|---|---|
+| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
+| An adopted repo with no project entry | The user layer | The install wires the hooks there, and they run in every repo. |
+
+A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
+
+`inject-initiative` (SessionStart) is wired by `scripts/setup.sh` and `adopt --scope user`, not by `himmelctl install`, so it is not skipped for you: on a machine that wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
+
+`bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.

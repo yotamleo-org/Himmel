@@ -31,8 +31,10 @@ Codex loads the repository’s `AGENTS.md`. Edit that file directly when changin
 Codex loads marketplaces + `@himmel` plugins from `config.toml`. The himmel
 marketplace and the `himmel-ops` plugin (stuck-playbook / minerva / vm /
 himmel-doctor skills **and** the plugin-delivered security hooks) are enabled
-there. Verify your `~/.codex/config.toml` registers the himmel
-marketplace and enables `himmel-ops@himmel`. A few external plugins (warp,
+there. Run `bash scripts/codex/install-himmel-codex.sh` from the himmel checkout.
+It registers the himmel marketplace and the plugins for every Codex session on this
+machine. The first time Codex starts in the checkout it asks you to trust the
+hooks: accept, or no guard runs. A few external plugins (warp,
 hookify, ralph-loop, security-guidance) ship a top-level `description` in their
 `hooks.json` that Codex **before `rust-v0.143.0`** rejects ("unknown field
 description") and skips with a boot warning. The installer does not touch those

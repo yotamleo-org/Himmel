@@ -47,15 +47,15 @@
       "track": "core",
       "requires": ["install"],
       "title": "Ship with guardrails",
-      "summary": "Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is on by default.",
+      "summary": "Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is a separate plugin you turn on.",
       "audience": "Anyone who installs himmel.",
-      "turn_on": "included in the starter install, the destructive-command guard too.",
+      "turn_on": "included in the starter install. The destructive-command guard is a separate plugin you turn on.",
       "outcome": "Every change Claude makes lands on its own branch in its own worktree, and the moves that can hurt a project are refused before they run.",
       "components": [
         { "id": "worktree-isolation", "name": "Worktree isolation", "status": "shipped", "detail": "<p>Claude may not edit files while your checkout is on main. The refusal names the command that cuts a worktree: <code>bash scripts/worktree.sh feat/&lt;scope&gt;</code>.</p>" },
         { "id": "secret-file-protection", "name": "Secret-file protection", "status": "shipped", "detail": "<p>Reads of <code>.env</code> files, keys and similar secret files are refused. To read one on purpose, start Claude Code with <code>READ_SECRETS_OK=1</code> for that session.</p>" },
         { "id": "git-gates-commit-message-push-to-main", "name": "Git gates: commit, message, push to main", "status": "shipped", "detail": "<p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. No tracker? Put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>.</p>" },
-        { "id": "destructive-command-guard", "name": "Destructive-command guard", "status": "shipped", "plugin": "himmel-guard@himmel", "detail": "<p>On by default. It refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p>" },
+        { "id": "destructive-command-guard", "name": "Destructive-command guard", "status": "shipped", "plugin": "himmel-guard@himmel", "detail": "<p>Off until you turn it on: run the installer without <code>--scope</code> and answer yes to the himmel-guard question, or add <code>--with-guard-plugin</code> to <code>adopt.sh</code>. Then it refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p>" },
         { "id": "pr-check-review-panel", "name": "<code>/pr-check</code> review panel", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Reviews a branch before its pull request opens: Claude reads the diff (and a second model family too, once you turn on the <a href=\"#t-review\">Cross-model review</a> track), you rule on each finding, and a round repeats until nothing blocking is left.</p>" }
       ],
       "example": {

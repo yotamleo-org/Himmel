@@ -152,6 +152,10 @@ installers do NOT cover:
 
 ### Linux clean install, end to end
 
+These steps set up a machine for working on himmel itself. They install himmel for
+every project on the machine. To protect one project of your own, follow
+[Getting started](../getting-started.md) instead.
+
 The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
 ```bash
@@ -319,8 +323,11 @@ both are installed and working.
 ### macOS clean install, end to end
 
 Use a Mac with Apple Silicon on macOS 26, and a terminal in the desktop session. These steps take
-you from a bare Mac to a green `himmelctl status`. They install at user scope, as the Linux steps
-do. Intel Macs are not supported.
+you from a bare Mac to a green `himmelctl status`. Intel Macs are not supported.
+
+These steps set up a Mac for working on himmel itself. They install himmel for
+every project on the Mac. To protect one project of your own, follow
+[Getting started](../getting-started.md) instead.
 
 **Step 1. Install Homebrew.** Its installer also installs the Xcode command line tools.
 
@@ -742,9 +749,8 @@ Claude, Codex and Gemini user rule files belong to the user. Ordinary adoption
 (including user-scope adoption) and updates leave them alone. Himmel’s workflow,
 model routing, and integration rules live in the repository.
 
-To install the working-principles block as part of a core install,
-use `bash scripts/adopt.sh --profile core --scope user --with-user-rules`.
-The [shared template](user-scope-claude-md-template.md) covers four general
+To use the working-principles block, copy it from the template into your own rule
+file. The [shared template](user-scope-claude-md-template.md) covers four general
 habits: understand the task, keep changes simple, edit surgically, and verify
 the result. The installer preserves personal text outside its markers and skips
 unmarked files that already express the principles. Existing marked blocks and symlinked rule files are preserved even on repeat
@@ -870,11 +876,11 @@ kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 one of the shipped, placeholder-free adopter profiles:
 
 ```bash
-node scripts/himmelctl/bin.js install --scope project   # or: --scope user
+node scripts/himmelctl/bin.js install --scope project
 ```
 
 This is shorthand for `--from-profile
-docs/setup/profiles/adopter-<scope>.install-profile.json`: a plain `starter`,
+docs/setup/profiles/adopter-project.install-profile.json`: a plain `starter`,
 `pluginSet: lean` install with no lanes, no vault, and no telegram bridge (see
 `docs/setup/profiles/README.md`). Point `--from-profile` at your own saved or
 hand-authored profile instead for anything more; combining `--from-profile`

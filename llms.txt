@@ -10,13 +10,13 @@ Install [Claude Code](https://claude.com/claude-code) first. The wizard checks t
 
 ```bash
 git clone https://github.com/yotamleo-org/Himmel himmel   # env-literal-ok: canonical
-node himmel/scripts/himmelctl/bin.js install --scope project   # or --scope user
+node himmel/scripts/himmelctl/bin.js install --scope project
 # node-less machine? run first: bash himmel/scripts/himmelctl/bootstrap.sh
 ```
 
 Four independent axes:
 
-- **Scope** — `project` wires the target repo's `.claude/settings.json`; `user` wires `~/.claude/settings.json` (you, in every project). Change it later with `himmelctl scope set <project|user>`.
+- **Scope** — a new install is `project` scope: it wires the target repo's `.claude/settings.json`.
 - **Install profile** — `starter`, `luna`, `operator` or `custom`, resolving to the manifest categories `core`, `luna`, `all`. Membership: `scripts/install/manifest.json`.
 - **Saved install-profile file** — a `*.install-profile.json` preset of the wizard's answers; `--scope` loads a shipped one, `--from-profile <file>` your own. Detail: [docs/setup/profiles/README.md](docs/setup/profiles/README.md).
 - **Release channel** — `stable` (highest `vX.Y.Z` tag) or `pre` (prereleases too), from `HIMMEL_UPDATE_CHANNEL` or the saved file's `channel` (a new install records `stable`); neither set means a plain `git pull`. Detail: [docs/setup/updating.md](docs/setup/updating.md).

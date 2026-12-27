@@ -150,18 +150,6 @@ not installed (the machine had neither `uv` nor `pipx`) and no search daemon
 Scheduled jobs you added before the move are not turned off for you; the
 installer prints the command to disarm each one.
 
-### Change scope
-
-```bash
-himmelctl scope set user --dry-run
-himmelctl scope set user
-```
-
-The first command prints the plan. The second wires the new scope and
-unwires the old one, after you confirm. `himmelctl scope get` prints the scope
-you are on. If an item would end up wired in both scopes, the command refuses
-and changes nothing.
-
 ### More or fewer plugins
 
 ```bash
