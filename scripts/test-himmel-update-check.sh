@@ -794,7 +794,7 @@ assert_contains "non-git --check newer: names the latest release" "v0\.4\.0" "$o
 assert_contains "non-git --check newer: says it is not a git checkout" "not a git checkout" "$out"
 assert_contains "non-git --check newer: names the pacman route" "pacman -Syu himmel" "$out"
 assert_contains "non-git --check newer: names the tarball route" "tarball" "$out"
-assert_contains "non-git --check newer: asked only the fixed releases URL" "https://api.github.com/repos/yotamleo/Himmel/releases/latest" "$(cat "$NGLOG")"
+assert_contains "non-git --check newer: asked only the fixed releases URL" "https://api.github.com/repos/yotamleo-org/Himmel/releases/latest" "$(cat "$NGLOG")"
 if grepq "$out" "up to date"; then assert_fail "non-git --check newer: must not say 'up to date'"; else assert_pass "non-git --check newer: does not say 'up to date'"; fi
 
 echo "Test 25: non-git --check, already on the latest release → up to date"

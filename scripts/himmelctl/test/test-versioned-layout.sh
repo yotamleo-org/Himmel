@@ -146,7 +146,7 @@ out=$(run_ctl "$td" update); rc=$?
 [ -f "$td/share/current/RELEASE-MARKER" ] || fail "caseC: current/ does not resolve to the new tree"
 leftover=$(compgen -G "$td/share/.[!.]*")
 [ -z "$leftover" ] || fail "caseC: staging left behind: $leftover"
-grep -Fxq "https://github.com/yotamleo/Himmel/releases/download/v0.4.0/himmel-0.4.0-linux.tar.gz" "$td/curl.log" \
+grep -Fxq "https://github.com/yotamleo-org/Himmel/releases/download/v0.4.0/himmel-0.4.0-linux.tar.gz" "$td/curl.log" \
   || fail "caseC: tarball not fetched from the release URL: $(cat "$td/curl.log")"
 grepq "$out" -F 'ln -sfn 0.3.0' || fail "caseC: no rollback line printed: $out"
 grep -Fq "\"$td/share/current/scripts/himmelctl/bin.js\"" "$td/bin/himmelctl.js" \

@@ -96,6 +96,7 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	local	behaviour su
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+packaging/aur/test-pkgbuild-static.sh	pr	static-gate
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/api-lane/test-claude-api.sh	pr	trust-path
@@ -968,6 +969,7 @@ scripts/lib/test-red-control-extraction-lint.sh	pr	trust-path
 scripts/lib/test-red-control-lint.sh	pr	trust-path
 scripts/lib/test-red-control.sh	pr	trust-path
 scripts/lib/test-register-auto-arm-hook.sh	pr	trust-path
+scripts/lib/test-release-check-slug.sh	pr	static-gate
 scripts/lib/test-rename-aliases.sh	pr	trust-path
 scripts/lib/test-render-lease.sh	pr	trust-path
 scripts/lib/test-resolve-hermes-py.sh	pr	trust-path

@@ -289,7 +289,7 @@ i=0
 while [ "$i" -lt 20 ] && [ ! -s "$SD/himmel-latest-release" ]; do sleep 1; i=$((i + 1)); done
 assert_eq_hook() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 assert_eq_hook "refresh wrote the latest tag to the cache" "v0.9.0" "$(cat "$SD/himmel-latest-release" 2>/dev/null || true)"
-assert_contains "refresh asked ONLY the fixed releases/latest URL over https" "https://api.github.com/repos/yotamleo/Himmel/releases/latest" "$(cat "$CURLLOG")"
+assert_contains "refresh asked ONLY the fixed releases/latest URL over https" "https://api.github.com/repos/yotamleo-org/Himmel/releases/latest" "$(cat "$CURLLOG")"  # read-sink-ok: test reads its own curl log under its mktemp dir
 assert_contains "refresh pins the protocol to https, redirects included" "proto =https --proto-redir =https" "$(cat "$CURLLOG")"
 out=$(run_nongit "$SD" UPDATE_CHECK_INTERVAL=0)
 assert_contains "next check nudges off the tag the detached refresh left" "v0\.9\.0" "$out"
