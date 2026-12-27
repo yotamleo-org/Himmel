@@ -15,6 +15,11 @@ src="$PWD"
 w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 
+step_failed() {
+    sed -nE '/\//d; /[0-9]{5}/d; /^[[:space:]]*(error:|failed:|FAIL |WARN )/p' "$w/step.log"
+    fail "$1"
+}
+
 mkdir "$w/feed" || fail "cannot make the feed fixture"
 HOME="$w/feed" bun -e '
 import { startServer } from "./scripts/config-ui/server.ts";
@@ -41,7 +46,8 @@ try {
     if (runs !== 1) throw Error("started " + runs + " reports");
     if (await get("?refresh=1") !== 2) throw Error("refresh did not return report 2");
 } finally { s.stop(); }
-' || fail "the health report did not honor the cache or refresh"
+' > "$w/step.log" 2>&1 || step_failed "the health report did not honor the cache or refresh"
+echo "Twenty requests shared one health report. Refresh started the next."
 
 co="$w/co"
 mkdir -p "$co/scripts/lib" "$co/scripts/guardrails" "$co/scripts/station-ops" "$w/bin" "$w/home" "$w/units" || fail "cannot build fixtures"
@@ -80,12 +86,13 @@ for u in warden sampler; do echo "t 1700000000000000" > "$w/units/himmel-cgroup-
 
 update() {
     (cd "$co" && HOME="$w/home" XDG_CONFIG_HOME="$w/xdg" PATH="$w/bin:$PATH" UNITS="$w/units" HIMMEL_CGROUP_CONFIRM_SECS=0 HIMMEL_UPDATE_LIB=1 \
-        bash -c '. scripts/himmel-update.sh; update_cgroup_watch apply') || fail "the update step failed"
+        bash -c '. scripts/himmel-update.sh; update_cgroup_watch apply') > "$w/step.log" 2>&1 || step_failed "the update step failed"
 }
 update
-[ "$(cat "$w/units/calls")" = "himmel-cgroup-warden.service" ] || fail "restarted: $(tr '\n' ' ' < "$w/units/calls"), wanted the changed watcher only"
+[ "$(cat "$w/units/calls")" = "himmel-cgroup-warden.service" ] || step_failed "expected only the changed watcher to restart"
 update
-[ "$(wc -l < "$w/units/calls" | tr -d ' ')" = 1 ] || fail "the watcher was restarted a second time without a change"
+[ "$(wc -l < "$w/units/calls" | tr -d ' ')" = 1 ] || step_failed "the watcher was restarted a second time without a change"
+echo "Only the changed watcher restarted. A second update left it running."
 
 d="$w/doctor"
 tree="$d/repo/marketplace/plugins/p1" cache="$d/cache" real_cmp="$(command -v cmp)"
@@ -98,8 +105,9 @@ git init --quiet "$d/repo" || fail "cannot make the doctor's checkout"
 printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$d" "$real_cmp" > "$d/bin/cmp"
 chmod +x "$d/bin/cmp"
 jq -n --arg c "$cache" --arg p "$d/proj" '{version: 2, plugins: {"p1@himmel": [range(20) | {scope: "project", projectPath: $p, installPath: $c, version: "1.0.0"}]}}' > "$d/claude/plugins/installed_plugins.json"
-out="$(CLAUDE_DIR="$d/claude" HOME="$d/home" PATH="$d/bin:$PATH" bash "$src/scripts/himmel-doctor.sh" --only C79 --no-color --root "$d/repo" 2>&1)" || fail "the doctor's check failed: $out"
-case "$out" in *"20 installed @himmel plugin cache(s) match"*) ;; *) fail "the doctor did not count 20 installs: $out" ;; esac
+CLAUDE_DIR="$d/claude" HOME="$d/home" PATH="$d/bin:$PATH" bash "$src/scripts/himmel-doctor.sh" --only C79 --no-color --root "$d/repo" > "$w/step.log" 2>&1 || step_failed "the doctor's check failed"
+grep -Fq "20 installed @himmel plugin cache(s) match" "$w/step.log" || step_failed "the doctor did not count 20 installs"
 n="$(wc -l < "$d/cmps" | tr -d ' ')"
 [ "$n" = 1 ] || fail "20 installs of one folder with one file took $n file compares, wanted 1"
+echo "The doctor counted 20 installs and compared the shared file once."
 echo "EVIDENCE-CLAIM holds"
