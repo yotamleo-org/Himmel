@@ -159,7 +159,7 @@ export async function transitionIssue(
       throw new KeepUsage(openOnly(key, now.name));
     }
   }
-  await runsCheck(key, isDone(match), already, req);
+  await runsCheck(key, isDone(match), already || Boolean(options.guarded), req);
   for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;

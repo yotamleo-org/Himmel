@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: a ticket whose text has a "Runs:" line is refused at Done until its text or a comment has a "Called by:" and a "Real run:" line, a ticket without that line closes as before, and a ticket that cannot be read is not refused; run by Bun (https://bun.com/docs/runtime) over the check that the transition command calls
+# evidence: a ticket whose text has a "Runs:" line is refused at Done until its text or a comment has a "Called by:" and a "Real run:" line, a ticket without that line closes as before, and a ticket whose description cannot be read is not refused; run by Bun (https://bun.com/docs/runtime) over the check that the transition command calls
 # tools: bun
 # mutate: scripts/jira/src/commands/runs-gate.ts::const missing =
 # not-shown: a live Jira (https://developer.atlassian.com/cloud/jira/platform/rest/v3/), a stand-in answers the reads; and the transition command itself, whose call of the check is read in its source here
@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
 [ -f scripts/jira/src/commands/runs-gate.ts ] || fail "nothing checks a ticket that says it runs"
-grep -q 'await runsCheck(key, isDone(match), already, req);' scripts/jira/src/commands/transition.ts || fail "the transition does not call the check"
+grep -q 'await runsCheck(key, isDone(match), already || Boolean(options.guarded), req);' scripts/jira/src/commands/transition.ts || fail "the transition does not call the check"
 
 js="$(cat <<'JS'
 const { runsCheck } = await import(`${process.cwd()}/scripts/jira/src/commands/runs-gate.ts`);

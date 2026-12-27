@@ -1,6 +1,7 @@
 // Promise: an explicit Runs ticket needs both an identified caller and a real run before Done.
 import { describe, expect, it } from 'vitest';
 import { runsCheck, runsVerdict } from './runs-gate.js';
+import { markdownToAdf } from '../adf.js';
 
 const RUNS = 'Runs: the weekly audit';
 
@@ -60,6 +61,20 @@ describe('runsVerdict', () => {
   it.each(['pending', 'TODO', 'not yet run', 'N/A', 'none'])('refuses placeholder evidence %s', async (value) => {
     await expect(close(p(RUNS), p('Called by: cron'), p(`Real run: ${value}`))).rejects.toThrow('"Real run:"');
     await expect(close(p(RUNS), p('Called by:'), code(value), p('Real run: ok'))).rejects.toThrow('"Called by:"');
+  });
+
+  const written = (description: string, comment: string) =>
+    runsCheck('ACME-1', true, false, (async (_m: string, path: string) =>
+      path.includes('/comment')
+        ? { comments: [{ id: '1', body: markdownToAdf(comment) }], total: 1, startAt: 0, maxResults: 100 }
+        : { fields: { description: markdownToAdf(description) } }) as never);
+
+  it('sees a "Runs:" line written right after prose', async () => {
+    await expect(written('Some prose.\nRuns: the audit', '')).rejects.toThrow('"Called by:"');
+  });
+
+  it('takes the two evidence lines of one written comment', async () => {
+    await expect(written('Runs: the audit', 'Called by: cron\nReal run: 3 rows')).resolves.toBeUndefined();
   });
 
   it('only needs readable comments when the description lacks evidence', async () => {
