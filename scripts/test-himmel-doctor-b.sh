@@ -2710,15 +2710,15 @@ printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
 grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C150 setup: the row holds no path with a space"
 out="$(c150_run)"
 if grepq "$out" 'INFO C150-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C150'; then pass "C150 a path with a space -> not checked, never OK"; else fail "C150 spaced -> $out"; fi
-cat > "$t/bin/other-crontab" <<'EOF'
+cat > "$t/bin/other-crontab" <<EOF
 #!/bin/sh
-[ "$1" = -l ] || exit 9
-cat "$C150_ALT"
+[ "\$1" = -l ] || exit 9
+cat "$t/alt"
 EOF
 chmod +x "$t/bin/other-crontab"
 cp "$t/tab" "$t/alt"
 printf '%s\n' "$row" > "$t/tab"
-out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" C150_ALT="$t/alt" c150_run)"
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" c150_run)"
 if grepq "$out" 'INFO C150-tmp-reap' && grepq "$out" -F 'is not checked'; then pass "C150 the space check reads the crontab program the status read"; else fail "C150 override -> $out"; fi
 printf '#%s\n' "$row" > "$t/tab"
 out="$(c150_run)"
