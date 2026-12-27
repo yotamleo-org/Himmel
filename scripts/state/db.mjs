@@ -651,22 +651,20 @@ const FRONT_MAX = 5;
 const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'why', 'reverses'];
 const SHOWN = ['what', 'rank', 'tickets', 'sentence', 'sentence_at', 'branch'];
 
-export function writeLine(db, { actor, role, id, back, data = {} }, { check } = {}) {
+export function writeLine(db, { actor, role, id, back, data: input = {} }, { check } = {}) {
   if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
   if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
   if (typeof check !== 'function') throw new StateDbError('bad-call', 'a row write needs its secret check');
-  const unknown = Object.keys(data).filter((k) => !LINE_KEYS.includes(k));
-  if (unknown.length) throw new StateDbError('bad-call', `a line has no ${unknown.join(', ')}`);
-  const { why, reverses, rank, place, ...fields } = data;
-  if (!why) throw new StateDbError('bad-call', 'a line change needs why');
-  if (place !== undefined && !PLACES.includes(place)) throw new StateDbError('bad-call', `place must be one of ${PLACES.join(', ')}`);
-  if (rank !== undefined && !/^[1-9][0-9]{0,3}$/.test(rank)) throw new StateDbError('bad-call', 'rank must be a number from 1');
-  if (id === undefined && !(fields.what && place && fields.owner)) throw new StateDbError('bad-call', 'a new line needs what, place and owner');
-  if (['what', 'owner'].some((k) => fields[k] === '')) throw new StateDbError('bad-call', 'what and owner cannot be emptied');
   const who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
-  let out;
-  transact(db, (tx) => {
-    if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+  const put = (tx, data) => {
+    const unknown = Object.keys(data).filter((k) => !LINE_KEYS.includes(k));
+    if (unknown.length) throw new StateDbError('bad-call', `a line has no ${unknown.join(', ')}`);
+    const { why, reverses, rank, place, ...fields } = data;
+    if (!why) throw new StateDbError('bad-call', 'a line change needs why');
+    if (place !== undefined && !PLACES.includes(place)) throw new StateDbError('bad-call', `place must be one of ${PLACES.join(', ')}`);
+    if (rank !== undefined && !/^[1-9][0-9]{0,3}$/.test(rank)) throw new StateDbError('bad-call', 'rank must be a number from 1');
+    if (id === undefined && !(fields.what && place && fields.owner)) throw new StateDbError('bad-call', 'a new line needs what, place and owner');
+    if (['what', 'owner'].some((k) => fields[k] === '')) throw new StateDbError('bad-call', 'what and owner cannot be emptied');
     const lines = new Map(tx.all("SELECT * FROM rows WHERE type='line'").map((r) => [r.id, { ...JSON.parse(r.body), place: r.state, owner: r.owner, event_id: r.event_id }]));
     if (id !== undefined && !lines.has(id)) throw new StateDbError('row-conflict', `no line ${id}`);
     const write = tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n;
@@ -695,7 +693,7 @@ export function writeLine(db, { actor, role, id, back, data = {} }, { check } = 
     Object.assign(next.get(target), fields, fields.sentence === undefined || fields.sentence === old?.sentence ? {} : { sentence_at: ts });
     const view = (l) => l && Object.fromEntries(['place', 'owner', ...SHOWN].filter((k) => l[k] !== undefined).map((k) => [k, l[k]]));
     const changed = [...next].filter(([k, l]) => JSON.stringify(view(l)) !== JSON.stringify(view(lines.get(k))));
-    if (!changed.length) { out = { id: target, place: to, rank: old.rank, existing: true }; return; }
+    if (!changed.length) return { id: target, place: to, rank: old.rank, existing: true };
     changed.sort(([a], [b]) => (a === target ? -1 : b === target ? 1 : 0));
     for (const [k, l] of changed) {
       const before = lines.get(k);
@@ -708,7 +706,15 @@ export function writeLine(db, { actor, role, id, back, data = {} }, { check } = 
       if (k === changed[0][0]) scan(check, tx, r.id);
     }
     const mine = next.get(target);
-    out = { id: target, place: mine.place, rank: mine.rank, event_id: write };
+    return { id: target, place: mine.place, rank: mine.rank, event_id: write };
+  };
+  let out;
+  transact(db, (tx) => {
+    if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    if (!Array.isArray(input)) { out = put(tx, input); return; }
+    if (!input.length || id !== undefined || back !== undefined) throw new StateDbError('bad-call', 'import needs new lines');
+    if (tx.get("SELECT 1 FROM rows WHERE type='line' LIMIT 1")) throw new StateDbError('row-conflict', 'there are lines already; import-lines runs once');
+    out = input.map((data) => put(tx, data));
   }, { rows: true });
   return out;
 }

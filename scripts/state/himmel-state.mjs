@@ -244,7 +244,7 @@ const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
   if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
   let a;
-  try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
+  try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
   if (op === 'list' || op === 'log') {
     const { db } = openRead();
@@ -254,9 +254,11 @@ function cmdRow([, op, json, ...rest]) {
     out(JSON.stringify((op === 'log' ? D.rowLog : D.listRows)(db, { type: a.type, id: a.id })));
     return 0;
   }
-  const values = Object.values(a.data ?? {});
-  if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
-  if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  for (const data of op === 'line' && Array.isArray(a.data) ? a.data : [a.data]) {
+    const values = Object.values(data ?? {});
+    if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
+    if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  }
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));

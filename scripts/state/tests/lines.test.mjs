@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { orderAt, toImport } from '../lines.mjs';
 
@@ -25,7 +27,8 @@ function sandbox() {
   const ok = (...args) => { const r = lines(...args); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const rows = (op) => JSON.parse(node('himmel-state.mjs', 'row', op, '{"type":"line"}').stdout);
   const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'lead');
-  return { lines, ok, rows, add };
+  env.HIMMEL_FILL_ORDER = path.join(root, 'fill-order.jsonl');
+  return { lines, ok, rows, add, env, root, node };
 }
 const front = (s) => s.rows('list').filter((r) => r.state === 'front').sort((a, b) => a.body.rank - b.body.rank).map((r) => r.body.what);
 
@@ -61,12 +64,66 @@ test('the earlier order can be read back after a line is parked, and a state sen
   assert.deepEqual(then, ['a', 'b']);
 });
 
-test('an import that stopped half way takes only the rest, and a finished one is refused', () => {
+test('import keeps source order, parked buckets and the front limit', () => {
   const buckets = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((title) => ({ title, waves: [], hold: title === 'b' }));
-  assert.deepEqual(toImport(buckets, new Set()).map((l) => l.place), ['front', 'parked', 'front', 'front', 'front', 'front', 'behind']);
-  assert.deepEqual(toImport(buckets, new Set(['a', 'b', 'c', 'd', 'e', 'f'])).map((l) => [l.what, l.place]), [['g', 'behind']]);
-  assert.equal(toImport(buckets, new Set(buckets.map((b) => b.title))), null);
-  assert.equal(toImport(buckets, new Set(['a', 'other'])), null);
+  assert.deepEqual(toImport(buckets).map((l) => l.place), ['front', 'parked', 'front', 'front', 'front', 'front', 'behind']);
+});
+
+const importArgs = ['import-lines', '--by', 'chief-t', '--owner', 'lead'];
+function fill(s, second = 'second') {
+  const buckets = ['first', second].map((title, i) => ({ id: 'group-' + i, title, waves: [['PROJ-' + (i + 1)]] }));
+  const candidate = { overlay: { buckets, kind: 'pivot', opened: '2026-12-01', title: 'work' }, plan: { buckets: [] } };
+  const confirm = createHash('sha256').update('0\n' + JSON.stringify(candidate)).digest('hex').slice(0, 12);
+  fs.writeFileSync(s.env.HIMMEL_FILL_ORDER, JSON.stringify({ ...candidate, rev: 1, prev: '', confirm, at: '2026-12-01', by: 't', decision: 1, words: 'order', yes: 'yes' }) + '\n');
+}
+
+test('a refused second bucket rolls back the first line and its history, and names the omitted buckets', () => {
+  const s = sandbox();
+  const secret = 'ghp_' + randomBytes(18).toString('hex');
+  for (const bad of ['x'.repeat(1001), secret]) {
+    fill(s, bad);
+    const r = s.lines(...importArgs);
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(s.rows('list'), []);
+    assert.deepEqual(s.rows('log'), []);
+    assert.match(r.stderr, /group-0.*group-1/);
+    assert.ok(!r.stderr.includes(secret));
+  }
+  fill(s);
+  s.ok(...importArgs);
+  assert.deepEqual(front(s), ['first', 'second']);
+});
+
+test('a manual line with the same title refuses the entire import instead of resuming', () => {
+  const s = sandbox();
+  fill(s);
+  s.add('first');
+  const before = s.rows('list');
+  const r = s.lines(...importArgs);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /group-0.*group-1/);
+  assert.deepEqual(s.rows('list'), before);
+});
+
+test('two competing imports and the real feed leave one order and the independent work row', async () => {
+  const s = sandbox();
+  fill(s);
+  fs.writeFileSync(path.join(s.root, 'work-import.json'), JSON.stringify({ ledger: 'ledger.jsonl' }));
+  fs.writeFileSync(path.join(s.root, 'ledger.jsonl'), JSON.stringify({ id: 'W1', kind: 'work', state: 'running', what: 'read the order', owner: 'chief-t', ts: 1768000000 }) + '\n');
+  const empty = path.join(s.root, 'empty.ts');
+  fs.writeFileSync(empty, '');
+  const env = { ...s.env, STATE_FEED_WORK_DIR: s.root, STATE_FEED_GH_READ: '/bin/true', STATE_FEED_LINE_PASS: empty,
+    STATE_FEED_HOLD_RELEASE: empty, STATE_FEED_RESET_ALERT: empty, CADENCE_ALERT_SEND_CMD: '/bin/true' };
+  const exec = promisify(execFile);
+  const attempt = () => exec(process.execPath, [path.join(STATE, 'lines.mjs'), ...importArgs], { env }).then(() => ({ code: 0 }), (e) => e);
+  const [a, b, feed] = await Promise.all([attempt(), attempt(), exec('bash', [path.join(STATE, 'state-feed-cadence.sh'), 'run', '--repo', s.root], { env })]);
+  assert.match(feed.stdout + feed.stderr, /import-work: .*written/);
+  assert.equal(JSON.parse(s.node('himmel-state.mjs', 'row', 'list', '{"type":"work"}').stdout)[0].body.src, 'ledger:W1');
+  assert.deepEqual([a.code, b.code].sort(), [0, 4], [a.stderr, b.stderr].join());
+  assert.match((a.code ? a : b).stderr, /group-0.*group-1/);
+  assert.deepEqual(front(s), ['first', 'second']);
+  assert.deepEqual(s.rows('list').map((r) => r.body.tickets), ['PROJ-1', 'PROJ-2']);
+  assert.equal(s.rows('log').length, 2);
 });
 
 test('a line command without a writer or a reason writes nothing', () => {

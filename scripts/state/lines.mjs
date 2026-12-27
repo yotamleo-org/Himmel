@@ -34,8 +34,8 @@ function parse(args) {
   return { opts, words };
 }
 
-function run(command, args) {
-  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+function run(command, args, input) {
+  const r = spawnSync(command, args, { input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   if (r.status !== 0) throw new Stop((r.stderr || r.error?.message || 'the command failed').trim(), r.status ?? 1);
   return r.stdout;
 }
@@ -71,11 +71,9 @@ function shift({ opts, words }) {
   return write(opts, { ...(id ? { id } : {}), ...(opts.back ? { back: opts.back } : {}), data });
 }
 
-export function toImport(buckets, have) {
-  const titles = new Set(buckets.map((b) => b.title));
-  if (have.size && ([...have].some((w) => !titles.has(w)) || buckets.every((b) => have.has(b.title)))) return null;
+export function toImport(buckets) {
   let front = 0;
-  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : front++ < 5 ? 'front' : 'behind' })).filter((l) => !have.has(l.what));
+  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : front++ < 5 ? 'front' : 'behind' }));
 }
 
 function importLines({ opts }) {
@@ -83,9 +81,14 @@ function importLines({ opts }) {
   const record = JSON.parse(run('bash', [PRIORITY, 'export-json']));
   const buckets = record.overlay?.buckets ?? [];
   if (!buckets.length) throw new Stop('the fill order has no overlay to import', 1);
-  const todo = toImport(buckets, new Set(rows('list').map((r) => r.body.what)));
-  if (!todo) throw new Stop('there are lines already; import-lines runs once', 1);
-  for (const { tickets, ...line } of todo) write(opts, { data: { ...line, owner: opts.owner, why: 'imported from the fill order', ...(tickets ? { tickets } : {}) } });
+  const data = toImport(buckets).map(({ tickets, ...line }) => ({
+    ...line, owner: opts.owner, why: 'imported from the fill order', ...(tickets ? { tickets } : {}),
+  }));
+  try {
+    run(process.execPath, [CLI, 'row', 'line', '-'], JSON.stringify({ actor: opts.by, role: opts.role ?? 'chief', data }));
+  } catch (e) {
+    throw new Stop(`${e.message}\nBuckets not imported: ${buckets.map((b) => b.id).join(', ')}`, e.code);
+  }
 }
 
 export function main(argv) {
