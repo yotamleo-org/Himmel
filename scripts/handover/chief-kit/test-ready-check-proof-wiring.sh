@@ -216,6 +216,13 @@ for opener in "<<'RUN' >\"\$log\" && cat \"\$log\"" "<<'RUN' >\"\$log\" && cat <
     STUB_BODY="$COV" pw_run full
     contains "17b a here-document bash runs counts beside a later cat: $opener" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
 done
+for line in "bash -s -- \"\$(cat ids)\" <<'RUN' >\"\$log\"" "cat <<<\"\$x\" >note; bash <<'RUN'"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -u' 'python3 -I scripts/cr/prefilter-rerank.py --model m' "$line" \
+        'case x in' '  --shadow-log) shift ;;' 'esac' RUN >"$PW_SEED/scripts/cr/panel-first-pass.sh"
+    pw_pr
+    STUB_BODY="$COV" pw_run full
+    contains "17b a here-document bash runs counts when a cat only feeds its line: $line" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+done
 PW_REAL_AWK=$(command -v awk)
 export PW_REAL_AWK
 mkdir -p "$tmp/awkshim"
