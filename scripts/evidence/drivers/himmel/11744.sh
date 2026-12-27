@@ -17,7 +17,10 @@ for t in env bash sh sleep mktemp rm cat pkill perl; do
     p=$(command -v "$t") || { echo "setup: $t absent"; exit 2; }
     ln -s "$p" "$bin/$t"
 done
-printf '#!/bin/sh\nexit 1\n' > "$bin/timeout"; chmod +x "$bin/timeout"
+if ! printf '#!/bin/sh\nexit 1\n' > "$bin/timeout" || ! chmod +x "$bin/timeout"; then
+    echo "setup: cannot create the timeout stub"
+    exit 2
+fi
 
 run() {
     local t0=$SECONDS rc=0
@@ -26,10 +29,10 @@ run() {
 }
 
 echo "== stub PATH has no GNU timeout/gtimeout"
-r1=$(run 1 sleep 10); echo "  hung sleep 10 under 1s:     $r1"
-r2=$(run 5 sh -c 'exit 0'); echo "  fast exit 0:                $r2"
-r3=$(run 5 sh -c 'exit 7'); echo "  fast exit 7:                $r3"
-r4=$(run -k 1 1 sh -c 'trap "" TERM; sleep 10'); echo "  -k 1 1 TERM-trapping child: $r4"
+r1=$(run 1 sleep 10); echo "  hung sleep 10 under 1s:     ${r1%% *}"
+r2=$(run 5 sh -c 'exit 0'); echo "  fast exit 0:                ${r2%% *}"
+r3=$(run 5 sh -c 'exit 7'); echo "  fast exit 7:                ${r3%% *}"
+r4=$(run -k 1 1 sh -c 'trap "" TERM; sleep 10'); echo "  -k 1 1 TERM-trapping child: ${r4%% *}"
 
 case "$r1" in "rc=124 secs="[0-4]) ;; *) fail "hung command not bounded with rc 124 ($r1)" ;; esac
 case "$r2" in "rc=0 secs="[01]) ;; *) fail "fast exit 0 not passed through ($r2)" ;; esac

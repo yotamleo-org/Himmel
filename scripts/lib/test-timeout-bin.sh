@@ -71,6 +71,7 @@ echo "[test-timeout-bin] T2 no timeout/gtimeout: empty, one note, idiom runs unb
 d2="$(stub_dir t2 sleep)"
 got="$(resolve "$d2")"
 eq "T2 _TIMEOUT_BIN empty" "${got%%|*}" ""
+case "${got#*|}" in *"watchdog --version failed"*) ok "T2 names failed watchdog probe" ;; *) bad "T2 probe failure missing: [${got#*|}]" ;; esac
 case "${got#*|}" in *"no GNU 'timeout'/'gtimeout'"*) ok "T2 stderr note names the miss" ;; *) bad "T2 note missing: [${got#*|}]" ;; esac
 eq "T2 exactly one note line" "$(printf '%s\n' "${got#*|}" | grep -c .)" "1"
 rc=0
@@ -263,9 +264,11 @@ else
 fi
 
 echo "[test-timeout-bin] T9 no GNU timeout or gtimeout: the resolver itself bounds a sleeper"
-printf '#!/bin/sh\nexit 1\n' > "$d7/timeout"; chmod +x "$d7/timeout"
+printf '#!/bin/sh\nexit 1\n' > "$d7/timeout" && chmod +x "$d7/timeout" || exit 1
 got="$(resolve "$d7")"
 eq "T9 resolves the bundled watchdog without a warning" "$got" "$SCRIPT_DIR/shims/timeout|"
+got="$(cd "$SCRIPT_DIR/.." && CDPATH=. LIBF=lib/timeout-bin.sh resolve "$d7")"
+eq "T9 CDPATH cannot add a second path when sourced relatively" "$got" "$SCRIPT_DIR/shims/timeout|"
 rc=0; t0=$SECONDS
 # shellcheck disable=SC2016 # the child shell resolves the watchdog
 PATH="$d7" "$BASH_BIN" -c '. "$1"; "$_TIMEOUT_BIN" -k 1 1 sleep 10' _ "$LIBF" 2>/dev/null || rc=$?
