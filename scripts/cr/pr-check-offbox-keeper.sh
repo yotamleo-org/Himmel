@@ -348,6 +348,14 @@ batch() {
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
+build_for() {
+    grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
+        die "cannot build $2 for $1"
+}
+build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
+build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
+
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"
 while IFS=$'\t' read -r _ suite sign; do
     jobs=$((jobs + 1))
@@ -367,8 +375,8 @@ lane() {
         [ -f "$group" ] && mkdir "$group.taken" 2>/dev/null || continue
         while IFS=$'\t' read -r n sign suite; do
             options=()
-            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters")
-            job "$n" js "$suite" env HIMMEL_REPO="$anchor" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
+            job "$n" js "$suite" env HIMMEL_REPO="$anchor" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
         done <"$group"
     done
 }
