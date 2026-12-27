@@ -466,7 +466,7 @@ CHECK_PROJECT=""
 if [ -r "${BASH_SOURCE[0]%/*}/../lib/check-project.sh" ]; then
     # shellcheck disable=SC1091
     . "${BASH_SOURCE[0]%/*}/../lib/check-project.sh"
-elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+elif [[ $(builtin cd -P -- "$SCRIPT_DIR" && builtin pwd -P) == */.himmel/phase/copies/* ]]; then
     echo "block-edit-live-settings.sh: check-project.sh is missing in this copy - refusing" >&2
     exit 2
 fi

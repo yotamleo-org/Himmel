@@ -4356,7 +4356,7 @@ assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denie
 
 CP_SRC=$(cd "$(dirname "$HOOK")/../.." && pwd -P)
 CP=$SANDBOX/copyrows
-CP_MADE=""
+CP_MADE=()
 cp_git() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 cp_place() {
     mkdir -p "$1/scripts/hooks" "$1/scripts/harnesses" &&
@@ -4405,7 +4405,7 @@ if [ -n "$CP_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" = 
     cp_copy() {
         CP_COPY=$CP_HOME/.himmel/phase/copies/$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
         mkdir -p "$CP_HOME/.himmel/phase/copies" && mkdir "$CP_COPY" || exit 1
-        CP_MADE="$CP_MADE $CP_COPY"
+        CP_MADE+=("$CP_COPY")
         cp_place "$CP_COPY" && printf 'gitdir: %s\n' "$1" > "$CP_COPY/.git"
     }
     cp_copy "$CP/main/.git"; CP_CM=$CP_COPY
@@ -4416,7 +4416,9 @@ if [ -n "$CP_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" = 
     cp_copy "$CP/store-b/plain-name"
     cp_sep_rows copy "$CP_COPY" "$CP/sep2" "of another name"
     assert_rc "CP a copy without the variable ends with 2" 2 "$(cp_rc "$CP_CM" "" "$CP/main" Write file_path "$CP/main/README.md")"
-    for CP_COPY in $CP_MADE; do rm -rf "$CP_COPY"; done
+    rm -f "$CP_CM/scripts/lib/check-project.sh"
+    assert_rc "CP relative hook without its helper" 2 "$(cp_rc . "$CP/main" "$CP_CM" Write file_path "$CP/main/README.md")"
+    for CP_COPY in "${CP_MADE[@]}"; do rm -rf "$CP_COPY"; done
 else
     echo "SKIP the rows from a copy: this account's home is not a test machine's"
 fi

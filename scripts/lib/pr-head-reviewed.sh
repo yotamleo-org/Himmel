@@ -6,29 +6,34 @@
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CHECK_PROJECT=""
-if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
+_pr_lib_dir=${BASH_SOURCE[0]%/*}
+[[ ${BASH_SOURCE[0]} == */* ]] || _pr_lib_dir=.
+if [ -r "$_pr_lib_dir/check-project.sh" ]; then
     # shellcheck disable=SC1091
-    . "${BASH_SOURCE[0]%/*}/check-project.sh"
-elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    . "$_pr_lib_dir/check-project.sh"
+elif [[ $(CDPATH='' builtin cd -P -- "$_pr_lib_dir" && builtin pwd -P) == */.himmel/phase/copies/* ]]; then
     echo "pr-head-reviewed.sh: check-project.sh is missing in this copy - refusing" >&2
     exit 2
 fi
+_pr_check_project=$CHECK_PROJECT
 
 _pr_stop_start_in_copy() {
-    [ -n "${CHECK_PROJECT:-}" ] || return 0
+    [ -n "$_pr_check_project" ] || return 0
     echo "pr-head-reviewed.sh: nothing is started from HIMMEL_REPO in a copy" >&2
     exit 44
 }
 
 pr_prepublish_active() {
-    case "${HIMMEL_REPO:-}" in /*) [ ! -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ] || _pr_stop_start_in_copy ;; esac
-    (
-    cd "$1" || exit 2
+    local script=""
     case "${HIMMEL_REPO:-}" in
         /*) if [ -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ]; then
-                exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" active
+                _pr_stop_start_in_copy
+                script="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
             fi ;;
     esac
+    (
+    cd "$1" || exit 2
+    [ -z "$script" ] || exec bash "$script" active
     pr_default_has_prepublish . || exit $?
     echo "Update HIMMEL_REPO before publishing" >&2
     exit 2

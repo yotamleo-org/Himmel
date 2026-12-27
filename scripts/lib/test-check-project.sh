@@ -7,10 +7,10 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 . "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 W=$(himmel_tmp_mkdir check-project) || exit 1
 W=$(cd "$W" && pwd -P)
-MADE=""
+MADE=()
 cleanup() {
     local d
-    for d in $MADE; do rm -rf "$d"; done
+    for d in ${MADE[@]+"${MADE[@]}"}; do rm -rf "$d"; done
     rm -rf "$W"
 }
 trap cleanup EXIT
@@ -69,7 +69,7 @@ run() {
     env -u HIMMEL_CHECK_PROJECT HOME="$W/h" HIMMELCTL_CACHE_DIR="$W/nocache" STARTED="$W/started" "$@"
 }
 # shellcheck disable=SC2016 # expanded by the child shell
-answer() { run "${@:2}" bash -c '. "$1" >/dev/null; printf %s "${CHECK_PROJECT-unset}"' _ "$1" 2>/dev/null; }
+answer() { run "${@:2}" bash -c '. "$1" >/dev/null && printf %s "${CHECK_PROJECT-unset}"' _ "$1" 2>/dev/null || echo "failed $?"; }
 # shellcheck disable=SC2016
 gate() { run "${@:2}" CP_PROBE_SEAM=1 bash -c '. "$1/scripts/lib/chokepoint-seam-guard.sh" && _csg_gate "$2" 20 scripts/probe.sh' _ "$1" "$PROC" >/dev/null 2>&1; echo $?; }
 # shellcheck disable=SC2016
@@ -106,7 +106,7 @@ echo "-- a folder that only looks like a copy"
 F=$W/h/.himmel/phase/copies/$(newkey)
 place "$F"
 printf 'gitdir: %s\n' "$P/.git" > "$F/.git"
-eq "C11b another folder of the same look" "" "$(answer "$F/scripts/lib/check-project.sh" "$V")"
+eq "C11b another folder of the same look" "" "$(answer "$F/scripts/lib/check-project.sh" "$V" HOME="$W/other")"
 eq "C11c the same with HOME set to its folder" "" "$(answer "$F/scripts/lib/check-project.sh" "$V" HOME="$W/h")"
 
 USER_HOME=""
@@ -118,7 +118,7 @@ if [ -n "$USER_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" 
     copy() {
         COPY=$COPIES/$(newkey)
         mkdir "$COPY" || exit 1
-        MADE="$MADE $COPY"
+        MADE+=("$COPY")
         printf 'gitdir: %s\n' "$1" > "$COPY/.git"
     }
     copy "$P/.git"; C=$COPY; place "$C"
@@ -160,9 +160,17 @@ if [ -n "$USER_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" 
         # shellcheck disable=SC2016 # expanded by the child shell
         run "$V" bash -c '. "$1"; echo after' _ "$BARE/scripts/lib/$f.sh" >/dev/null 2>&1
         eq "a copy that lacks check-project.sh: $f.sh ends with 2" 2 "$?"
+        (cd "$BARE" && run "$V" bash -c ". \"\$1\"; echo after" _ "scripts/lib/$f.sh" >/dev/null 2>&1)
+        eq "missing helper from a relative path: $f.sh" 2 "$?"
     done
 
     eq "place 2 seam guard from a copy refuses the changed seam" 96 "$(gate "$C" "$V")"
+    eq "the copy refuses another project" 2 "$(gate "$C" HIMMEL_CHECK_PROJECT="$W/tree")"
+    run "$V" bash -c ". \"\$1/scripts/lib/chokepoint-seam-guard.sh\" && _csg_gate \"\$2\" 20 scripts/probe.sh" _ "$C" "$PROC"
+    eq "the same copy allows the unchanged seam" 0 "$?"
+    g init -q "$W/other"
+    eq "the invoking repository cannot replace the copy project" "$P" "$(cd "$W/other" && run "$V" bash -c ". \"\$1/scripts/lib/load-dotenv.sh\" && _load_dotenv_root" _ "$C")"
+    eq "loading checkout dotenv cannot reopen review starts" "44||" "$(publish "$C" ". \"\$P/scripts/lib/load-dotenv.sh\"; pr_prepublish_active \"\$P\" || true" "$V")"
     eq "place 3 the .env root from a copy is the project" "$P" "$(dotroot "$C" "$V")"
     eq "place 3 the primary of the copy's own tree is the project" "$P" "$(primary "$C" "$V")"
     eq "place 3 a key from the project's .env" "$W/from-project-env" "$(key "$C" "$V")"

@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# scripts/lib/chokepoint-seam-guard.sh - refuse a registered chokepoint seam
-# that differs from the Claude Code session's LAUNCH environment.
-# Sourced, never run, near the top of every chokepoint in scripts/chokepoints.json:
-# https://code.claude.com/docs/en/settings ("Settings precedence": managed >
+# Sourced by registered chokepoints to check seams against the session launch environment.
+# A missing or mismatched copy project exits 2 during sourcing. A guard refusal exits 96.
 
 CHECK_PROJECT=""
-if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
+_csg_lib_dir=${BASH_SOURCE[0]%/*}
+[[ ${BASH_SOURCE[0]} == */* ]] || _csg_lib_dir=.
+if [ -r "$_csg_lib_dir/check-project.sh" ]; then
     # shellcheck disable=SC1091
-    . "${BASH_SOURCE[0]%/*}/check-project.sh"
-elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    . "$_csg_lib_dir/check-project.sh"
+elif [[ $(CDPATH='' builtin cd -P -- "$_csg_lib_dir" && builtin pwd -P) == */.himmel/phase/copies/* ]]; then
     echo "chokepoint-seam-guard.sh: check-project.sh is missing in this copy - refusing" >&2
     exit 2
 fi
+_csg_check_project=$CHECK_PROJECT
 
 CSG_DENY_RC=96
 
@@ -228,7 +229,7 @@ _csg_gate() {
     if pid=$(_csg_find_outermost "$proc" "$start"); then :; else
         _csg_deny "$name" "cannot walk this process's ancestry in /proc"
     fi
-    root=$("$(_csg_bin readlink)" -f "${CHECK_PROJECT:-${BASH_SOURCE[0]%/*}/../..}" 2>/dev/null) || root=""
+    root=$("$(_csg_bin readlink)" -f "${_csg_check_project:-$_csg_lib_dir/../..}" 2>/dev/null) || root=""
     [ -n "$root" ] || _csg_deny "$name" "cannot resolve this copy's tree"
     if [ -z "$pid" ]; then
         _csg_orphan "$proc" "$start" "$key" "$name" "$root"

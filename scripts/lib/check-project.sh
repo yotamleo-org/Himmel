@@ -29,7 +29,17 @@ _check_project_in_copy() {
     key=${rest%%/*}
     [ "${#key}" = 64 ] || return 1
     case "$key" in *[!0123456789abcdef]*) return 1 ;; esac
+    _check_project_copy=$copies/$key
     return 0
+}
+
+_check_project_matches() {
+    local git env copy_dir project_dir
+    [ -f "$_check_project_copy/.git" ] && [ -e "$1/.git" ] || return 1
+    git=$(_check_project_tool git) && env=$(_check_project_tool env) || return 1
+    copy_dir=$("$env" -i "$git" -C "$_check_project_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    project_dir=$("$env" -i "$git" -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    [ "$copy_dir" -ef "$project_dir" ]
 }
 
 CHECK_PROJECT=""
@@ -37,6 +47,10 @@ if _check_project_in_copy "${BASH_SOURCE[0]}"; then
     CHECK_PROJECT=${HIMMEL_CHECK_PROJECT:-}
     if [ -z "$CHECK_PROJECT" ]; then
         echo "${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}: runs from a copy without HIMMEL_CHECK_PROJECT - refusing" >&2
+        exit 2
+    fi
+    if ! _check_project_matches "$CHECK_PROJECT"; then
+        echo "${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}: HIMMEL_CHECK_PROJECT does not match the copy's Git directory - refusing" >&2
         exit 2
     fi
 fi
