@@ -25,11 +25,10 @@ _load_dotenv_trim() {
 
 _load_dotenv_root() {
     local common
-    if [ -n "$_ld_check_project" ]; then printf '%s\n' "$_ld_check_project"; return 0; fi
     if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ( cd "$common/.." && pwd ) && return 0
     fi
-    ( cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd )
+    ( cd "${_ld_check_project:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd )
 }
 
 _load_dotenv_primary_for() {

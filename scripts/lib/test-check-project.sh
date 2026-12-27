@@ -169,7 +169,11 @@ if [ -n "$USER_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" 
     run "$V" bash -c ". \"\$1/scripts/lib/chokepoint-seam-guard.sh\" && _csg_gate \"\$2\" 20 scripts/probe.sh" _ "$C" "$PROC"
     eq "the same copy allows the unchanged seam" 0 "$?"
     g init -q "$W/other"
-    eq "the invoking repository cannot replace the copy project" "$P" "$(cd "$W/other" && run "$V" bash -c ". \"\$1/scripts/lib/load-dotenv.sh\" && _load_dotenv_root" _ "$C")"
+    # shellcheck disable=SC2016 # expanded by the child shell
+    eq "a worktree's copy asks the working folder's repository first" "$P|$W/from-project-env" "$(cd "$W/tree" && run HIMMEL_CHECK_PROJECT="$W/tree" bash -c '. "$1/scripts/lib/load-dotenv.sh" && r=$(_load_dotenv_root) && load_dotenv HANDOVER_DIR && printf "%s|%s" "$r" "${HANDOVER_DIR-}"' _ "$CT" 2>/dev/null)"
+    # shellcheck disable=SC2016 # expanded by the child shell
+    root_here() { (cd "$W/other" && run "${@:2}" bash -c '. "$1/scripts/lib/load-dotenv.sh" && _load_dotenv_root' _ "$1" 2>/dev/null); }
+    eq "a copy called in another repository answers as the project does there" "$(root_here "$P")" "$(root_here "$C" "$V")"
     eq "loading checkout dotenv cannot reopen review starts" "44||" "$(publish "$C" ". \"\$P/scripts/lib/load-dotenv.sh\"; pr_prepublish_active \"\$P\" || true" "$V")"
     eq "place 3 the .env root from a copy is the project" "$P" "$(dotroot "$C" "$V")"
     eq "place 3 the primary of the copy's own tree is the project" "$P" "$(primary "$C" "$V")"
