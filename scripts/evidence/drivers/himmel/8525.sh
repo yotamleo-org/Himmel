@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # evidence: the feed keeps the first merge's remaining work and blocks registering a merged slice, and a rebuild agrees
 # verify: feature
-# mutate: scripts/state/ingest.mjs::for (const event of mergeEvents(rows, slg)) events.push(event);
+# mutate: scripts/state/ingest.mjs::for (const event of mergeEvents(rows, slg, diffs)) events.push(event);
 # not-shown: a live GitHub merge, Jira, dispatch or the station database. All inputs are made up.
 set -uo pipefail
+cd "${EVIDENCE_REPO:-.}" || exit 2
 
 node --input-type=module <<'JS'
 import fs from 'node:fs';

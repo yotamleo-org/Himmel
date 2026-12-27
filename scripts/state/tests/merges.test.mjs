@@ -93,12 +93,42 @@ test('002 accepts rows while 003 is pending and migrates once without losing the
 test('secret-shaped remaining work reaches neither the ledger nor the projection', (t) => {
   const f = fixture(t);
   const value = 'ghp_' + crypto.randomBytes(18).toString('hex');
-  f.append({ ...row, repo: 'Acme/Example', remaining_text: 'check ' + value });
+  f.append({ ...row, repo: 'Acme/Example', remaining_text: 'check ' + value },
+    { event: 'hold', result: 'moved', key: row.key, ts: row.ts, owner: 'operator', reason: 'needs a review' },
+    { ...row, pr: '4400', repo: 'Acme/Example', contract: 'yes' });
   const feed = f.cli('ingest', '--json');
-  assert.equal(f.q("SELECT * FROM events WHERE kind='merge.recorded'").length, 0);
+  assert.equal(feed.status, 0);
+  assert.equal(f.q('SELECT * FROM ticket_holds').length, 1);
+  assert.deepEqual(f.q('SELECT number FROM merges'), [{ number: 4400 }]);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-secret'").length, 1);
+  assert.equal(f.q("SELECT offset FROM cursor WHERE source='status-log'")[0].offset, fs.statSync(f.log).size);
   const history = f.cli('import', 'merges', f.log);
   assert.notEqual(history.status, 0);
   assert.ok(!(feed.stderr + feed.stdout + history.stderr + history.stdout).includes(value));
+  assert.equal(f.q("SELECT * FROM events WHERE kind='merge.recorded'").length, 1);
+  f.replay();
+});
+
+test('rebase keeps a prior intent, short text and the known repository', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, stage: 'pre-merge', repo: 'Acme/Other' });
+  f.ok('ingest', '--json');
+  f.append({ ...row, remaining_text: 'Add tests' });
+  f.ok('source', 'rebase', 'status-log', 'fixture');
+  const [merge] = f.q('SELECT repo, remaining FROM merges');
+  assert.equal(merge.repo, 'acme/other');
+  assert.match(merge.remaining, /Add tests/);
+  f.replay();
+});
+
+test('ambiguous intents and unknown outcomes never block a slice', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, stage: 'pre-merge', repo: 'Acme/One' }, { ...row, stage: 'pre-merge', repo: 'Acme/Two' },
+    { ...row, slice: 'one' }, { ...row, pr: '12', repo: 'Acme/One', stage: undefined, result: 'nonsense', slice: 'two' });
+  f.ok('ingest', '--json');
+  assert.equal(f.q('SELECT * FROM v_dispatch_blocked').length, 0);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-ambiguous'").length, 1);
+  assert.notEqual(f.cli('import', 'merges', f.log).status, 0);
   assert.equal(f.q('SELECT * FROM merges').length, 0);
 });
 

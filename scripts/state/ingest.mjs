@@ -327,7 +327,23 @@ const EV = { actor: 'himmel-state', actor_role: 'ingest', trust: 'claim' };
 
 export const SLICE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
-function mergeEvents(rows, slg, history = false) {
+function screenedMerges(root, events, diffs) {
+  try {
+    leakCheck(root, events.map((e) => JSON.stringify(e)).join('\n'));
+    return events;
+  } catch (e) {
+    if (!diffs || e.code !== 'secret-found') throw e;
+    if (events.length === 1) {
+      diffs.push({ subject: events[0].source_key, detail: 'merge-secret' });
+      return [];
+    }
+    const mid = Math.floor(events.length / 2);
+    return screenedMerges(root, events.slice(0, mid), diffs).concat(screenedMerges(root, events.slice(mid), diffs));
+  }
+}
+
+function mergeEvents(rows, slg, diffs) {
+  const history = slg === null;
   const intents = new Map(), selected = new Map();
   let primary;
   for (const { merge: m, offset, line } of rows) {
@@ -338,11 +354,18 @@ function mergeEvents(rows, slg, history = false) {
     const intent = m.stage === 'pre-merge';
     const explicit = parseRepo(m.repo);
     if (m.repo && !explicit) continue;
-    if (intent && explicit) intents.set(id, explicit);
-    if (intent && (!history || m.result !== 'pending')) continue;
-    if (m.result === 'not-merged' || (m.result === 'pending' && !intent && m.stage !== 'pre-jira')) continue;
+    if (intent) {
+      if (m.result !== 'pending') continue;
+      if (explicit) intents.set(id, intents.has(id) && intents.get(id) !== explicit ? false : explicit);
+      if (!history) continue;
+    } else if (!(m.stage === 'pre-jira' && m.result === 'pending') && !['moved', 'miss', 'deferred', 'noop', 'skip'].includes(m.result)) continue;
     if (!['yes', 'no'].includes(m.contract)) continue;
     const known = explicit ?? intents.get(id);
+    if (known === false) {
+      if (history) throw new StateDbError('bad-body', 'ambiguous repository for ' + ticket + ' PR #' + number);
+      diffs.push({ subject: 'se:' + slg + ':' + offset, detail: 'merge-ambiguous' });
+      continue;
+    }
     const repo = known ?? (primary ??= repoId(dbHooks.checkout()));
     if (!parseRepo(repo) || repo.length > 1024) throw new StateDbError('bad-body', 'cannot resolve the repository of ' + ticket + ' PR #' + number);
     const key = repo + ':' + id;
@@ -354,7 +377,9 @@ function mergeEvents(rows, slg, history = false) {
     if (m.contract === 'no') {
       const text = typeof m.remaining_text === 'string' ? m.remaining_text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim() : '';
       const kind = typeof m.remainder === 'string' && /^[a-z_-]{1,32}$/i.test(m.remainder) ? m.remainder : 'remaining';
-      body.remaining = [...text].length >= 10 ? [...text].slice(0, 500).join('') : kind + ': text not recorded on the merge row; read PR #' + number;
+      const chars = [...text];
+      if (!chars.length) body.remaining = kind + ': text not recorded on the merge row; read PR #' + number;
+      else body.remaining = chars.length < 10 ? text + ' (see PR #' + number + ')' : chars.slice(0, 500).join('');
     }
     const source_key = history ? 'bf:' + sha(line) : 'se:' + slg + ':' + offset;
     const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'status-log', source_key, body };
@@ -362,8 +387,7 @@ function mergeEvents(rows, slg, history = false) {
     selected.set(key, { rank, event });
   }
   const events = Array.from(selected.values(), (v) => v.event);
-  if (events.length) leakCheck(resolveRoot(), events.map((e) => JSON.stringify(e)).join('\n'));
-  return events;
+  return events.length ? screenedMerges(resolveRoot(), events, diffs) : [];
 }
 
 export function mergeHistory(file) {
@@ -377,7 +401,7 @@ export function mergeHistory(file) {
     try { merge = JSON.parse(line); } catch { continue; }
     if (merge?.event === 'merge') rows.push({ merge, line });
   }
-  return { events: mergeEvents(rows, null, true), incomplete: !!r.stderr };
+  return { events: mergeEvents(rows, null), incomplete: !!r.stderr };
 }
 
 function statusEvents(rows, slg, rebase, schema) {
@@ -389,7 +413,7 @@ function statusEvents(rows, slg, rebase, schema) {
     else if (r.release) events.push({ ...EV, actor: r.release.actor, kind: 'ticket.hold-released', subject: r.release.key, ts: r.release.ts, source: 'status-log', source_key: `se:${slg}:${r.offset}`, body: { ticket: r.release.key, line_sha: r.release.line_sha, ...rb } });
   }
   if (schema >= 3) {
-    for (const event of mergeEvents(rows, slg)) events.push(event);
+    for (const event of mergeEvents(rows, slg, diffs)) events.push(event);
   }
   return { events, diffs };
 }

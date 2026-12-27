@@ -437,7 +437,7 @@ test('SC14 schema floor and pending migration', () => {
   const { db } = opened();
   const fence = enable(db);
   const w = () => M.write(db, [ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', record_present: 1 })], { fence });
-  db.exec("UPDATE meta SET value='3' WHERE key='schema_version'");
+  db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(M.SCHEMA_MAX + 1));
   assert.equal(w().skipped, undefined);
   db.exec("UPDATE meta SET value='4' WHERE key='writer_min_version'");
   assert.throws(w, codeOf('schema-too-new'));
