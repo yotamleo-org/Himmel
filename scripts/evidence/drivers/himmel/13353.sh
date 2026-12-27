@@ -15,6 +15,8 @@ cat >"$w/probe.ts" <<'TS'
 import { rmSync, writeFileSync } from "node:fs";
 const { registerT3Chief, routeToConsole, chiefDeliveriesIdle, sendWaiting, noteLockdown } = await import(`${process.cwd()}/scripts/telegram/chief-route.ts`);
 const root = process.argv[2];
+let now = Date.now();
+Date.now = () => now;
 const thread = "11111111-1111-4111-8111-111111111111";
 await registerT3Chief(root, "demo-chief", thread);
 let up = true;
@@ -60,7 +62,9 @@ console.log(`sent to T3 after a lockdown: ${sent.slice(1).join(" | ") || "nothin
 if (sent.length !== 1) process.exit(1);
 
 up = false;
+now += 1000;
 await write(43, "and this one");
+if (said.length !== 1) process.exit(1);
 writeFileSync(`${root}/lockdown`, "locked\n");
 noteLockdown?.(root);
 rmSync(`${root}/lockdown`);
