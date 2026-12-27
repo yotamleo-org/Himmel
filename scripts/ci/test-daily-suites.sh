@@ -20,6 +20,7 @@ row() {
 has() { grep -Fq -- "$2" "$1"; }
 lacks() { ! grep -Fq -- "$2" "$1"; }
 
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 repo="$tmp/repo"
 mkdir -p "$repo/scripts/ci" "$repo/scripts/luna" "$tmp/home" || exit 1
 cp -R "$ROOT/scripts/lib" "$repo/scripts/lib" || exit 1
@@ -58,22 +59,27 @@ export DAILY_SUITES_CRONTAB="$tmp/crontab" TABLE="$tmp/table"
 unset DAILY_SUITES_NOW
 job="$repo/scripts/ci/daily-suites.sh"
 state="$HOME/.himmel/state/daily-suites.tsv"
+cad="$HOME/.claude/daily-suites-cadence"
 later() { echo $(($(date +%s) + 2 * 86400)); }
 run_job() {
     : >"$ALERTS"
     bash "$job" "$@" >"$tmp/said" 2>&1
     rc=$?
 }
+green_run() {
+    printf '[PASS] scripts/a/test-one.sh (1s)\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
+    run_job run --runner "$runner" --ticket TEST-1
+}
 rc_is() { [ "$rc" = "$1" ]; }
 verdict_of() { awk -F'\t' -v s="$1" '$1 == s { print $2 }' "$state"; }
 verdict_is() { [ "$(verdict_of "$1")" = "$2" ]; }
+no_green() { [ -z "$(awk -F'\t' '$2 == "pass"' "$state" 2>/dev/null)" ]; }
 
 run_job check
 row "no run ever: the check fails" rc_is 1
 row "no run ever: every listed suite is reported" has "$ALERTS" "fail daily-suites-missed no result in a day for 2 suites: test-one.sh test-two.sh"
 
-printf '[PASS] scripts/a/test-one.sh (1s)\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
-run_job run --runner "$runner" --ticket TEST-1
+green_run
 row "green run: exit 0" rc_is 0
 row "green run: the alert is cleared" has "$ALERTS" "clear daily-suites"
 row "green run: the runner got main and the listed suites" has "$RUNNER_ARGS" "--ticket TEST-1 --commit $sha scripts/a/test-one.sh scripts/a/test-two.sh"
@@ -91,17 +97,61 @@ row "red suite: exit 1" rc_is 1
 row "red suite: it is reported by name" has "$ALERTS" "fail daily-suites 1 red: test-one.sh"
 row "red suite: it is kept as red" verdict_is scripts/a/test-one.sh red
 
-cp "$state" "$tmp/before"
 printf 'no machine\n[PASS] scripts/a/test-one.sh (1s)\n' >"$RUNNER_OUT"
 RUNNER_RC=125 run_job run --runner "$runner" --ticket TEST-1
 row "broken runner: exit 2" rc_is 2
 row "broken runner: it is reported" has "$ALERTS" "2 without a result (runner exit 125)"
-row "broken runner: the old results stay" cmp -s "$state" "$tmp/before"
+row "broken runner: a red stays red" verdict_is scripts/a/test-one.sh red
+row "broken runner: no old green is left" no_green
 
 printf 'ALREADY GREEN at %s, not started again: scripts/a/test-one.sh, run 1, log x, sha256 y\nLEFT TO GITHUB, not run here: scripts/a/test-two.sh\n' "$sha" >"$RUNNER_OUT"
 run_job run --runner "$runner" --ticket TEST-1
 row "a suite the runner did not start is reported" has "$ALERTS" "1 without a result (runner exit 0): test-two.sh"
 row "a suite proven green at this commit counts" verdict_is scripts/a/test-one.sh pass
+
+green_run
+cp "$RUNNER_OUT" "$cad/daily-suites.log" && chmod 400 "$cad/daily-suites.log"
+: >"$tmp/empty"
+RUNNER_OUT="$tmp/empty" RUNNER_RC=1 run_job run --runner "$runner" --ticket TEST-1
+row "an old green log: it is not read" has "$ALERTS" "2 without a result (runner exit 1)"
+row "an old green log: no old green is left" no_green
+rm -f "$cad/daily-suites.log"
+
+green_run
+git -C "$repo" remote set-url origin "$tmp/nothing.git"
+run_job run --runner "$runner" --ticket TEST-1
+row "a run that cannot start: exit 2" rc_is 2
+row "a run that cannot start: no old green is left" no_green
+run_job check
+row "a run that cannot start: the check reports it" has "$ALERTS" "fail daily-suites-missed no result in a day for 2 suites"
+git -C "$repo" remote set-url origin "$tmp/origin.git"
+
+cat >"$tmp/slow.sh" <<'EOF'
+#!/usr/bin/env bash
+mkdir "$BUSY" 2>/dev/null || echo overlap >>"$BUSY.seen"
+sleep 2
+cat "$RUNNER_OUT"
+rmdir "$BUSY" 2>/dev/null
+EOF
+export BUSY="$tmp/busy"
+green_run
+bash "$job" run --runner "$tmp/slow.sh" --ticket TEST-1 >"$tmp/first" 2>&1 &
+bash "$job" run --runner "$tmp/slow.sh" --ticket TEST-1 >"$tmp/second" 2>&1
+second=$?
+wait "$!"
+first=$?
+row "two runs at once: one waits for the other" [ ! -e "$BUSY.seen" ]
+row "two runs at once: both are green" [ "$first$second" = 00 ]
+logs=("$cad"/run-log.*)
+row "each run writes its own log" [ "${#logs[@]}" -gt 1 ]
+
+git -C "$repo" config remote.origin.fetch '+refs/heads/other:refs/remotes/origin/other'
+git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m next || exit 1
+git -C "$repo" push -q origin HEAD:main || exit 1
+git -C "$repo" update-ref refs/remotes/origin/main "$sha"
+next="$(git -C "$repo" rev-parse HEAD)"
+green_run
+row "the commit this run fetched is the one that runs" has "$RUNNER_ARGS" "--commit $next "
 
 printf '0 1 * * * true # other\n' >"$TABLE"
 run_job arm --runner "$runner" --ticket TEST-1
@@ -111,11 +161,21 @@ row "arm twice: one run line, one check line, the other line stays" [ "$(wc -l <
 row "arm: the run line is there" has "$TABLE" "40 2 * * *"
 row "arm: the check line is there" has "$TABLE" "40 8 * * *"
 rm -f "$state"
-bash "$HOME/.claude/daily-suites-cadence/daily-suites.sh" check
-row "arm: the installed script runs the job" has "$HOME/.claude/daily-suites-cadence/cron.log" "daily-suites: no result in a day for test-one.sh test-two.sh"
+bash "$cad/daily-suites.sh" check
+row "arm: the installed script runs the job" has "$cad/cron.log" "daily-suites: no result in a day for test-one.sh test-two.sh"
+real="$(cd "$tmp" && pwd -P)"
+(cd "$tmp" && bash "$job" arm --runner ./runner.sh --ticket TEST-1) >"$tmp/said" 2>&1
+row "arm: a relative runner path is stored absolute" has "$TABLE" "run --runner \"$real/runner.sh\""
 run_job disarm
 row "disarm: our lines are gone" lacks "$TABLE" "HIMMEL-DailySuites"
 row "disarm: the other line stays" has "$TABLE" "# other"
+
+git -C "$repo" worktree add -q --detach "$tmp/linked" || exit 1
+rm "$job"
+bash "$tmp/linked/scripts/ci/daily-suites.sh" arm --runner "$runner" --ticket TEST-1 >"$tmp/said" 2>&1
+rc=$?
+row "arm: refused when the scheduled checkout has no job" rc_is 1
+row "arm: nothing is scheduled then" lacks "$TABLE" "HIMMEL-DailySuites"
 
 listed_one=scripts/lint/test-check-go-hygiene.sh
 printf '%s\n' "$listed_one" >"$tmp/list"
@@ -131,12 +191,13 @@ row "no list: the listed suite runs" has "$tmp/said" "[RUN ] $ROOT/$listed_one"
 planned "$tmp/nothing"
 row "an unreadable list stops the run" rc_is 2
 
-wired="SUITE_LEAVE_OUT_LIST: \${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}"
-row "ci: the run step and its check both get the list outside pull requests" [ "$(grep -cF -- "$wired" "$ROOT/.github/workflows/ci.yml")" = 2 ]
+row "ci: no run leaves a suite out before the daily job is proven" lacks "$ROOT/.github/workflows/ci.yml" SUITE_LEAVE_OUT_LIST
+listed_text="$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/full-run-leaves-out.txt")" || listed_text=""
+row "the list of suites is read" [ -n "$listed_text" ]
 absent=""
 while IFS= read -r suite; do
     [ -f "$ROOT/$suite" ] || absent="$absent $suite"
-done < <(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/full-run-leaves-out.txt")
+done <<<"$listed_text"
 row "every listed suite exists" [ -z "$absent" ]
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }

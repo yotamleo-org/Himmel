@@ -11,7 +11,7 @@ LIST=scripts/ci/full-run-leaves-out.txt
 STATE="${HOME:-}/.himmel/state/daily-suites.tsv"
 RUNNER_DIR="${HOME:-}/.claude/daily-suites-cadence"
 CRONTAB_BIN="${DAILY_SUITES_CRONTAB:-crontab}"
-LOG="$RUNNER_DIR/daily-suites.log"
+LOG="$RUNNER_DIR/cron.log"
 TASK_NAME=HIMMEL-DailySuites
 MAX_AGE=93600
 
@@ -64,13 +64,27 @@ no_run() {
     return 2
 }
 
+drop_old_greens() {
+    [ -f "$STATE" ] || return 0
+    awk -F'\t' '$2 != "pass"' "$STATE" | atomic_write "$STATE"
+}
+
 cmd_run() {
+    parse_options "$@"
+    if ! mkdir -p "$RUNNER_DIR" "$(dirname "$STATE")" || ! : >>"$RUNNER_DIR/run.lock"; then
+        no_run "the job's folders cannot be written"
+        return
+    fi
+    with_lock "$RUNNER_DIR/run.lock" run_locked
+}
+
+run_locked() {
     local root sha list rc prior merged suite verdict red=() missing=() reason=""
     local -a suites=()
-    parse_options "$@"
-    mkdir -p "$RUNNER_DIR" "$(dirname "$STATE")" || return 2
+    drop_old_greens || { no_run "the old results cannot be set aside"; return; }
+    LOG="$(mktemp "$RUNNER_DIR/run-log.XXXXXX")" || { LOG="$RUNNER_DIR/cron.log"; no_run "no log can be written"; return; }
     root="$(repo_root)" || { no_run "the checkout cannot be found"; return; }
-    git -C "$root" fetch --quiet --no-tags origin main || { no_run "origin main cannot be fetched"; return; }
+    git -C "$root" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main || { no_run "origin main cannot be fetched"; return; }
     sha="$(git -C "$root" rev-parse --verify origin/main)" || { no_run "origin main cannot be read"; return; }
     list="$(listed "$root" "$sha")" || { no_run "the list of suites cannot be read"; return; }
     while IFS= read -r suite; do suites+=("$suite"); done <<<"$list"
@@ -94,11 +108,12 @@ cmd_run() {
                 else print s, "none", 0, "-", "old"
             }
         }
-    ' <(printf '%s\n' "$list") "$prior" "$LOG")" || return 2
+    ' <(printf '%s\n' "$list") "$prior" "$LOG")" || { no_run "the results cannot be read"; return; }
     while IFS=$'\t' read -r suite verdict _ _ reason; do
         if [ "$reason" != new ]; then missing+=("$suite"); elif [ "$verdict" = red ]; then red+=("$suite"); fi
     done <<<"$merged"
-    awk -F'\t' -v OFS='\t' '$2 != "none" { print $1, $2, $3, $4 }' <<<"$merged" | atomic_write "$STATE" || return 2
+    awk -F'\t' -v OFS='\t' '$2 != "none" { print $1, $2, $3, $4 }' <<<"$merged" | atomic_write "$STATE" ||
+        { no_run "the results cannot be written"; return; }
     reason=""
     [ "${#red[@]}" -eq 0 ] || reason="${#red[@]} red: $(short_names "${red[@]}")"
     [ "${#missing[@]}" -eq 0 ] || reason="${reason:+$reason; }${#missing[@]} without a result (runner exit $rc): $(short_names "${missing[@]}")"
@@ -108,7 +123,7 @@ cmd_run() {
         return 0
     fi
     echo "daily-suites: $reason at $sha"
-    alert fail daily-suites "$reason" "$LOG" "the full run leaves these suites to the daily job, commit ${sha:0:12}" "read the log and repair main"
+    alert fail daily-suites "$reason" "$LOG" "a slow suite of the daily job, commit ${sha:0:12}" "read the log and repair main"
     [ "${#red[@]}" -eq 0 ] || return 1
     return 2
 }
@@ -144,7 +159,11 @@ cmd_arm() {
     parse_options "$@"
     [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
     hour=$((10#${at%:*})) minute=$((10#${at#*:}))
+    runner="$(CDPATH='' cd -- "$(dirname "$runner")" && pwd -P)/${runner##*/}" || return 2
+    [ -f "$runner" ] || { echo "daily-suites: arm refused, no runner at $runner" >&2; return 1; }
     root="$(repo_root)" || return 2
+    [ -f "$root/scripts/ci/daily-suites.sh" ] ||
+        { echo "daily-suites: arm refused, the checkout the schedule runs has no scripts/ci/daily-suites.sh, bring it up to date first: $root" >&2; return 1; }
     script="$RUNNER_DIR/daily-suites.sh"
     run_line="$minute $hour * * * \"$script\" run --runner \"$runner\" --ticket $ticket # $TASK_NAME"
     check_line="$minute $(((hour + 6) % 24)) * * * \"$script\" check # ${TASK_NAME}Check"

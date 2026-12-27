@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A full run leaves 18 slow suites to a daily job, a pull request that touches one still runs it, and the job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
+# evidence: The test runner can leave 18 slow suites out of a full run, a pull request that touches one still runs it, and a daily job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/ci/daily-suites.sh::function mark(
 # not-shown: scripts/telegram/message-classes.json holds the two new alert kinds, which their own suite checks
@@ -16,7 +16,7 @@ w="$(mktemp -d "${TMPDIR:?}/13437.XXXXXX")" || fail "no scratch" # prim-ok: the 
 trap 'rm -rf "$w"' EXIT
 
 slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
-list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml | sort -u)"
+list=scripts/ci/full-run-leaves-out.txt
 
 plan() { HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_TIER_MODE="$1" SUITE_LEAVE_OUT_LIST="$2" SUITE_CHANGED_SINCE="$3" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1; }
 starts() { grep -cE "^\[RUN \] (.*/)?test-$2\.sh$" <<<"$1"; }
@@ -31,7 +31,11 @@ done
 echo "full run: of $total slow suites it starts $started and leaves $left to the daily job"
 [ "$started" -eq 0 ] && [ "$left" -eq "$total" ] || fail "the full run still starts slow suites"
 
-cp -R . "$w/tree" || fail "no copy of the tree"
+# shellcheck source=/dev/null
+. scripts/lib/git-clean.sh || fail "no git cleaner"
+git_env_scrub || fail "the git environment cannot be cleared"
+mkdir "$w/tree" || fail "no folder for the copy"
+(set -o pipefail; tar -cf - --exclude=./.git . | tar -xf - -C "$w/tree") || fail "no copy of the tree"
 (
     cd "$w/tree" || exit 1
     git -c init.defaultBranch=main init -q . && git add -A &&
