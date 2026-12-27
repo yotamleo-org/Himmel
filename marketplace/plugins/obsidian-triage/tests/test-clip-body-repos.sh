@@ -57,9 +57,6 @@ source: https://x.com/alice/status/111
 author: alice
 harvested_at: 2026-12-01
 harvest_verdict: promote
-body_repos_extracted: false
-body_repos:
-  - old/placeholder
 ---
 Check out https://github.com/acme/hot-tool and https://github.com/all-hands-ai/openhands!
 Also see https://github.com/settings/profile and https://github.com/org/existing-by-slug.
@@ -181,9 +178,6 @@ rc_cap=$?
 check "capped apply exits 0, stamps eligible clips up to --stamp-limit 2, defers --limit 1 truncated clips, leaves linkless untouched" \
     "$rc_cap|$(jq -r '.stamped_clips' <<<"$out_cap")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-1.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/_done/2026-12/x-post-2.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/no-links.md")" \
     "0|2|1|0|0"
-check "updating existing body_repos_extracted: false writes no duplicate key" \
-    "$(grep -c '^body_repos_extracted:' "$VAULT/Clippings/x-post-1.md")|$(grep -c '^body_repos:' "$VAULT/Clippings/x-post-1.md")|$(grep -c 'old/placeholder' "$VAULT/Clippings/x-post-1.md")" \
-    "1|1|0"
 
 cat >"$TMP/bin/gh-fail" <<'EOF'
 #!/usr/bin/env bash
@@ -288,7 +282,7 @@ check "second run on stamped CRLF clip changes nothing and makes 0 api calls" \
 
 V1="$TMP/vault-p1"
 mkdir -p "$V1/Clippings"
-cat >"$V1/Clippings/unindented-replace.md" <<'EOF'
+cat >"$V1/Clippings/keyed.md" <<'EOF'
 ---
 source: https://x.com/p1a/status/1
 author: alice
@@ -296,12 +290,12 @@ harvested_at: 2026-12-01
 body_repos_extracted: false
 body_repos:
 - old/placeholder
-
--
-keep_key: keep-val
+# a comment
+- old/other
 ---
 Check https://github.com/acme/hot-tool here.
 EOF
+cp "$V1/Clippings/keyed.md" "$TMP/keyed.orig"
 cat >"$V1/Clippings/unindented-prior.md" <<'EOF'
 ---
 source: https://x.com/p1b/status/2
@@ -316,22 +310,14 @@ Already extracted.
 EOF
 out_p1="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$V1" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 10 2>&1)"
 rc_p1=$?
-p1_fm="$(awk '/^---$/{c++; print; if (c==2) exit; next} c==1{print}' "$V1/Clippings/unindented-replace.md")"
-p1_want_fm='---
-source: https://x.com/p1a/status/1
-author: alice
-harvested_at: 2026-12-01
-keep_key: keep-val
-body_repos_extracted: true
-body_repos:
-  - acme/hot-tool
----'
-check "unindented body_repos block, empty line, and lone dash are replaced cleanly while keeping later keys" \
-    "$p1_fm" \
-    "$p1_want_fm"
+cmp -s "$V1/Clippings/keyed.md" "$TMP/keyed.orig"
+p1_same=$?
+check "a clip that already has a body_repos key stays byte for byte and is reported in stamp_errors" \
+    "$rc_p1|$p1_same|$(jq -r '"\(.stamped_clips)|\(.stamp_errors | length)"' <<<"$out_p1")" \
+    "4|0|0|1"
 check "stamped clip with unindented body_repos list after empty line still counts as mention and author" \
-    "$rc_p1|$(jq -r '"\(.missing[0].mentions)|\(.missing[0].distinct_authors)"' <<<"$out_p1")" \
-    "0|2|2"
+    "$(jq -r '"\(.missing[0].mentions)|\(.missing[0].distinct_authors)"' <<<"$out_p1")" \
+    "2|2"
 
 V2="$TMP/vault-p2"
 mkdir -p "$V2/Clippings"
@@ -557,6 +543,65 @@ rc_p9=$?
 check "clip edited during run is not stamped, keeps added line, records one stamp_error, and exits 4" \
     "$rc_p9|$(jq -r '"\(.stamped_clips)|\(.stamp_errors | length)"' <<<"$out_p9")|$(grep -c '^body_repos_extracted: true' "$V9/Clippings/race.md")|$(grep -c '^concurrent edit$' "$V9/Clippings/race.md")" \
     "4|0|1|0|1"
+
+one_clip() {
+    mkdir -p "$(dirname "$1")"
+    printf -- '---\nsource: https://x.com/q/status/1\nauthor: q\nharvested_at: 2026-12-01\n---\nSee https://github.com/%s now.\n' "$2" >"$1"
+}
+stamped() { grep -c '^body_repos_extracted: true$' "$1"; }
+mark() { GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$1" --extract-body-repos --resolve-redirects 2>/dev/null; }
+
+L="$TMP/vault-list"
+one_clip "$L/Clippings/a.md" acme/hot-tool
+mkdir "$L/.harvest-body-repos.jsonl"
+mark "$L" >/dev/null
+rc_l1=$?
+l_before="$(stamped "$L/Clippings/a.md")"
+rmdir "$L/.harvest-body-repos.jsonl"
+mark "$L" >/dev/null
+check "the list is in the vault before a clip is marked, and no clip is marked when it cannot be written" \
+    "$([ "$rc_l1" -ne 0 ] && echo stopped)|$l_before|$(jq -r '[.[].repo] | join(",")' "$L/.harvest-body-repos.jsonl")|$(stamped "$L/Clippings/a.md")" \
+    "stopped|0|acme/hot-tool|1"
+
+S="$TMP/vault-link"
+mkdir -p "$S/Clippings"
+one_clip "$S/Elsewhere/target.md" acme/hot-tool
+cp "$S/Elsewhere/target.md" "$TMP/target.orig"
+ln -s ../Elsewhere/target.md "$S/Clippings/linked.md"
+mark "$S" >/dev/null
+check "a linked clip is skipped: the link stays a link and its target is unchanged" \
+    "$([ -L "$S/Clippings/linked.md" ] && echo link)|$(cmp -s "$S/Elsewhere/target.md" "$TMP/target.orig" && echo same)" \
+    "link|same"
+
+N="$TMP/vault-long"
+long="$N/Clippings/$(printf 'a%.0s' {1..247}).md"
+one_clip "$long" acme/hot-tool
+mark "$N" >/dev/null
+check "a clip with a 250 byte name is marked" "$?|$(stamped "$long")" "0|1"
+
+H="$TMP/vault-host"
+one_clip "$H/Clippings/a.md" acme/hot-tool
+cat >"$TMP/bin/gh-host" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *"--hostname github.com"*) echo '{"full_name":"acme/hot-tool","stars":1}' ;;
+  *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/bin/gh-host"
+out_h="$(GH_BIN="$TMP/bin/gh-host" python3 -I "$TOOL" "$H" --extract-body-repos --resolve-redirects --dry-run 2>&1)"
+check "lookups name github.com, whatever host gh defaults to" \
+    "$(jq -r '"\([.missing[].repo] | join(","))|\(.not_found | length)"' <<<"$out_h")" \
+    "acme/hot-tool|0"
+
+C="$TMP/vault-comment"
+one_clip "$C/Clippings/a.md" acme/hot-tool
+mkdir -p "$C/Tech"
+printf -- '---\nsource: https://github.com/acme/hot-tool # upstream\n---\n' >"$C/Tech/note.md"
+out_c="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$C" --extract-body-repos --dry-run 2>&1)"
+check "a comment after a note's source address does not hide the note" \
+    "$(jq -r '"\(.missing | length)|\(.existing[0].existing_note)"' <<<"$out_c")" \
+    "0|Tech/note.md"
 
 echo "test-clip-body-repos: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

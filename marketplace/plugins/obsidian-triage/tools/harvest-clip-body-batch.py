@@ -2385,6 +2385,7 @@ def main():
             p for p in clippings.rglob("*.md")
             if "_synthesis" not in p.relative_to(clippings).parts
             and not any(part.startswith(".") for part in p.relative_to(clippings).parts)
+            and not p.is_symlink()
         )
         rep = extract_and_rank_clip_body_repos(
             args.vault,

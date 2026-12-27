@@ -102,7 +102,7 @@ def is_harvested(fm_raw: str) -> bool:
 def repo_slug_from_url(url: str) -> str | None:
     if not url:
         return None
-    raw = url.strip()
+    raw = re.split(r"\s#", url.strip(), maxsplit=1)[0].strip().strip("\"'")
     if raw.lower().startswith(("github.com/", "www.github.com/")):
         raw = "https://" + raw
     try:
@@ -177,7 +177,7 @@ def index_existing_vault_repos(vault: Path) -> tuple[dict[str, str], dict[str, s
 def resolve_github_repo(slug: str, gh_bin: str = "gh") -> dict:
     try:
         proc = subprocess.run(
-            [gh_bin, "api", f"repos/{slug}", "--jq", "{full_name: .full_name, stars: .stargazers_count}"],
+            [gh_bin, "api", f"repos/{slug}", "--hostname", "github.com", "--jq", "{full_name: .full_name, stars: .stargazers_count}"],
             capture_output=True,
             text=True,
             timeout=20,
@@ -232,27 +232,6 @@ def _clip_verdict_score(rel: str, fm: dict[str, str]) -> int:
     return 0
 
 
-def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
-    if not fm_raw:
-        return []
-    kept: list[str] = []
-    skip_block = False
-    for line in re.split(r"\r?\n", fm_raw):
-        if skip_block:
-            if not line.strip() or line.startswith((" ", "\t", "- ", "-\t")) or line == "-":
-                continue
-            skip_block = False
-        if not line.startswith((" ", "\t")) and ":" in line:
-            key = line.split(":", 1)[0].strip().lower()
-            if key == "body_repos_extracted":
-                continue
-            if key == "body_repos":
-                skip_block = True
-                continue
-        kept.append(line)
-    return kept
-
-
 def _stamp_clip(
     path: Path,
     repos: list[str],
@@ -265,8 +244,11 @@ def _stamp_clip(
     m_nl = re.search(r"\r\n|\n", text)
     nl = m_nl.group(0) if m_nl else "\n"
     has_fm, fm_raw, body = split_frontmatter(text)
-    if has_fm and parse_simple_fm(fm_raw).get("body_repos_extracted", "").lower() == "true":
+    fm = parse_simple_fm(fm_raw)
+    if fm.get("body_repos_extracted", "").lower() == "true":
         return False
+    if "body_repos" in fm or "body_repos_extracted" in fm:
+        raise RuntimeError("the clip already has a body_repos key; delete body_repos and body_repos_extracted to have it read again")
 
     extra = ["body_repos_extracted: true"]
     if repos:
@@ -276,9 +258,7 @@ def _stamp_clip(
         extra.append("body_repos: []")
 
     if has_fm:
-        fm_lines = _strip_existing_body_repo_keys(fm_raw)
-        fm_lines.extend(extra)
-        new_fm = nl.join(fm_lines)
+        new_fm = nl.join([*re.split(r"\r?\n", fm_raw), *extra])
         new_text = f"---{nl}{new_fm}{nl}---{nl}{body}"
     else:
         new_fm = nl.join(extra)
@@ -287,16 +267,16 @@ def _stamp_clip(
     expect_text = text.replace("\r\n", "\n").replace("\r", "\n")
     ctx = lock_fn(path, expect=expect_text) if lock_fn is not None else contextlib.nullcontext()
     with ctx:
-        if path.read_bytes() != raw_bytes:
-            raise RuntimeError("the clip changed since it was read")
         st = path.stat()
-        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".harvest-", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(new_text.encode("utf-8"))
                 fh.flush()
                 os.fsync(fh.fileno())
             os.chmod(tmp_name, stat.S_IMODE(st.st_mode))
+            if path.read_bytes() != raw_bytes:
+                raise RuntimeError("the clip changed since it was read")
             os.replace(tmp_name, path)
         except BaseException:
             try:
@@ -305,17 +285,6 @@ def _stamp_clip(
                 pass
             raise
     return True
-
-
-def _normalize_resolve(info) -> dict:
-    if info is None:
-        return {"status": "error"}
-    if isinstance(info, dict):
-        if "status" in info:
-            return info
-        if isinstance(info.get("canonical"), str):
-            return {"status": "ok", **info}
-    return {"status": "error"}
 
 
 def extract_and_rank_clip_body_repos(
@@ -328,7 +297,6 @@ def extract_and_rank_clip_body_repos(
     stamp_limit: int = 50,
     dry_run: bool = True,
     gh_bin: str = "gh",
-    resolver=None,
     lock_fn=None,
 ) -> dict:
     by_source, by_slug = index_existing_vault_repos(vault)
@@ -376,7 +344,6 @@ def extract_and_rank_clip_body_repos(
                 entry["authors"].add(author)
         clip_records.append((clip, rel, repos, raw_bytes))
 
-    resolve_fn = resolver or (lambda s: resolve_github_repo(s, gh_bin=gh_bin))
     api_used = 0
     unresolved_slugs: set[str] = set()
     not_found_slugs: set[str] = set()
@@ -399,7 +366,7 @@ def extract_and_rank_clip_body_repos(
         stars = 0
         if resolve:
             if api_used < api_budget:
-                info = _normalize_resolve(resolve_fn(slug))
+                info = resolve_github_repo(slug, gh_bin=gh_bin)
                 api_used += 1
                 if info["status"] == "ok":
                     canonical = info["canonical"]
@@ -506,6 +473,9 @@ def extract_and_rank_clip_body_repos(
             stamping_skipped_reason = "resolve-redirects-off"
             deferred_stamp_clips = sum(1 for _, _, repos, _ in clip_records if repos)
         else:
+            if capped:
+                with open(vault / ".harvest-body-repos.jsonl", "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(capped) + "\n")
             for clip, rel, repos, raw_bytes in clip_records:
                 if not repos:
                     continue
@@ -523,7 +493,7 @@ def extract_and_rank_clip_body_repos(
                 try:
                     if _stamp_clip(clip, canon_repos, lock_fn=lock_fn, expected_bytes=raw_bytes):
                         stamped_clips += 1
-                except (OSError, TimeoutError, Exception) as exc:
+                except Exception as exc:
                     stamp_errors.append({"clip": rel, "error": str(exc)})
 
     return {
