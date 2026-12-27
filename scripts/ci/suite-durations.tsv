@@ -132,7 +132,6 @@ marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh	2
 marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh	6
 marketplace/plugins/lean-skills/hooks/test-note-superpowers-prefix.sh	0
 marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	1
-marketplace/plugins/obsidian-triage/tests/test-archive-deload.sh	0
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	1
 marketplace/plugins/obsidian-triage/tests/test-component-scan.sh	1
 marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	1
@@ -175,7 +174,6 @@ marketplace/plugins/obsidian-triage/tests/test-scrape-backends.sh	0
 marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh	4
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	1
-marketplace/plugins/obsidian-triage/tests/test-synthesize-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	6
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	1
@@ -183,7 +181,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	3
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
-marketplace/plugins/obsidian-triage/tests/test-triage-evidence-move.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	6
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	1
@@ -297,7 +294,6 @@ scripts/codex/test-install-himmel-codex.sh	1
 scripts/codex/test-reap-mcp-fleet.sh	0
 scripts/codex/test-sanitize-plugin-hooks.sh	0
 scripts/codex/test-startup-health.sh	2
-scripts/config-ui/tests/test-configure-controls.sh	0
 scripts/config-ui/tests/test-workers.sh	1
 scripts/chief/test-base-status.sh	21
 scripts/chief/test-sweep-cr-threads.sh	0
@@ -307,7 +303,6 @@ scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
 scripts/cr/test-clear-cr-marker.sh	534
-scripts/cr/test-coderabbit-yaml-carveouts.sh	0
 scripts/cr/test-cr-guarded-closure.sh	10
 scripts/cr/test-cr-pending-audit.sh	2
 scripts/cr/test-cr-round-metrics.sh	23
@@ -1119,7 +1114,6 @@ scripts/observability/test-suite-flake-summary.sh	1
 scripts/observability/test-tool-call-census.sh	11
 scripts/openrouter/test-free-watch.sh	1
 scripts/afk/test-build-plan.sh	1
-scripts/afk/test-dispatch-stop-poll.sh	1
 scripts/afk/test-morning-report.sh	5
 scripts/afk/test-per-project.sh	1
 scripts/afk/test-self-heal.sh	16
@@ -1180,7 +1174,6 @@ scripts/test-adopt-sequences-b.sh	372
 scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
-scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-rest.sh	7
@@ -1360,7 +1353,6 @@ scripts/test-check-ci.sh	330
 scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
-scripts/handover/test-windows-arms-dropped.sh	0
 scripts/handover/chief-kit/test-intake-backfill.sh	1
 scripts/handover/chief-kit/test-enable-remote-control.sh	1
 scripts/eval/test-chief-wake-classes.sh	1
