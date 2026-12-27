@@ -1193,7 +1193,7 @@ if phase_above_glob "$cfg_text" && { [ -n "$RAW_REASON" ] || ! phase_reads_only 
     deny_phase "the command names the phase folder through a wildcard"
 fi
 phase_named=0
-if names_phase "$cmd" || names_phase "$lc" || names_phase "$cfg_text" || phase_by_parts; then
+if names_phase "$cmd" || names_phase "$lc" || names_phase "$cfg_text" || { phase_by_parts && ! phase_reads_only "$lc"; }; then
     phase_named=1
     names_guarded_file "$lc" || REMEDY="$PHASE_SAYS"
 fi
