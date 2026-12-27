@@ -75,7 +75,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   bogus lock drift), uv-lock-integrity, pip-hashes
   (requirements*.txt must use --generate-hashes).
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
-  (egress + voice-policy invariants), fail-open-lint
+  (egress invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
 - **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
   function above the audited max),
