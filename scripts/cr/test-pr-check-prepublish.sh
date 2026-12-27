@@ -2726,10 +2726,12 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
     wb_row "Boat sends the shell, Node, fast and documented jobs, leaves evidence owed and verifies the certificate"
     lp_owed() {
-        printf '\n0 1 no answer\n' > "$HOME/stub/boat.does" && lp_boat --tests boat && wb_certified && [[ "$out" == *'SKIP model-replay owed: m'* ]] &&
-            grep -Fxq 'ran owed model-replay m: the merge waits for the run on Boat' "$wcert" && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 2 ]
+        local before=''
+        [ "$1" = 1 ] || before=$'\n'
+        printf '%s0 1 no answer\n' "$before" > "$HOME/stub/boat.does" && lp_boat --tests boat && wb_certified && [[ "$out" == *'SKIP model-replay owed: m'* ]] &&
+            grep -Fxq 'ran owed model-replay m: the merge waits for the run on Boat' "$wcert" && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = "$1" ]
     }
-    lp_change boat-model scripts/model/covered.sh && lp_owed
+    lp_change boat-model scripts/model/covered.sh && lp_owed 2
     wb_row "Boat asks Boat for the model run of a covered change and writes it as owed without an answer"
     lp_held() {
         local gaps
@@ -2746,11 +2748,11 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
             jq -n --arg key "$key" --arg base "$mb" --arg head "$head" --arg verdict "$1" --arg id "${2:-m}" \
                 '{v:1, $key, $base, $head, $verdict, models:[{$id, $verdict, reason:"fixture", bundle:"bundle.json", infra:null}]}' > ".git/qa-replay/$head.json"
     }
-    : > "$HOME/stub/boat.calls" && lp_replay CONFIRMED && lp_owed
+    : > "$HOME/stub/boat.calls" && lp_replay CONFIRMED && lp_owed 1
     wb_row "Boat asks Boat again over a kept CONFIRMED replay"
     lp_held confirmed && pg_verified
     wb_row "Boat: a kept CONFIRMED with no newer result is still refused at the merge"
-    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED other && lp_owed
+    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED other && lp_owed 1
     wb_row "Boat does not take a replay for another model"
     : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED && lp_boat --tests boat && wb_certified && [[ "$out" == *"PASS model-replay"* ]] &&
         [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ]
