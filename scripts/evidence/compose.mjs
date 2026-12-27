@@ -34,8 +34,8 @@ const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 const HELP = `usage:
   compose.mjs build  --ticket <KEY> --pr <N> --slug <owner/name> --base <40 hex> --head <40 hex> --before <dir> --after <dir> [--out <bundle>] [--allow-unsandboxed] [--pin-ref <ref>] [--mutant <dir>] [--boat-record <boat.json>]
   compose.mjs verify <bundle> [--test-mode] [--pin-ref <ref>]
-  compose.mjs boat-command <record> [--pin] [--script]
-  compose.mjs boat-check   <record> [--pin] --boat-record <boat.json> --dir <folder of the sides>
+  compose.mjs boat-command <record> [--pin] [--script] [--place boat|instabox]
+  compose.mjs boat-check   <record> [--pin] --boat-record <boat.json> --dir <folder of the sides> [--place boat|instabox]
       <record> is --ticket, --pr, --slug, --base, --head, --main <40 hex>, --number <32 hex>, --data-sha <64 hex>
 
 verify options:

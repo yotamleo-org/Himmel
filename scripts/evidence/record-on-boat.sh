@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# record-on-boat.sh - records both sides of a pull request (not a closed one) on a rented Boat machine and keeps Boat's own record of the command.
-#   record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]
-# standalone-cli: operator — run by hand where gh works, to record a pull request's proof on a rented Boat machine
+# record-on-boat.sh - records both sides of a pull request (not a closed one) on a rented Boat or InstaBox machine and keeps that service's own record of the command.
+#   record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>] [--place boat|instabox]
+# standalone-cli: operator — run by hand where gh works, to record a pull request's proof on a rented Boat or InstaBox machine
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C BOAT_NO_UPDATE=1
@@ -99,11 +99,17 @@ if [ "$place" = boat ]; then
     id="$(bash "$ROOT/scripts/vm/boat/boat-pool.sh" acquire --billed --no-watch --pool "$pool" --max-sandboxes 1 --max-starts-per-day 1 --idle-ttl-secs "$LIFE")" || refuse "no-sandbox-available"
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
-    instabox usage --json </dev/null | jq -e 'def money: type == "number" and . >= 0;
-        .cost | .starts.extraStarts as $e | .starts.nextStartUSD as $next
-        | $e == "fail" and $next == 0
-          or $e == "pay" and ([$next, .allowanceUSD, .costUSD, .creditsUSD] | all(money))
-             and $next + ([.costUSD - .allowanceUSD, 0] | max) <= .creditsUSD' >/dev/null || refuse "no-sandbox-available"
+    instabox usage --json </dev/null | jq -se 'def money: type == "number" and . >= 0;
+        length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
+            and (.starts.extraMonthUSD | money)
+            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2
+            and (. as $m | .starts | .extraStarts as $e | .enforced == true
+                and ($e == "fail" and .nextStartUSD == 0
+                    or $e == "pay" and (.nextStartUSD | money)
+                        and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                        and ((has("extraDayCapUSD") | not)
+                            or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
+                                and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' >/dev/null || refuse "no-sandbox-available"
     id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
         say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
         refuse "no-sandbox-available"
