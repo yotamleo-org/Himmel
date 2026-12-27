@@ -60,7 +60,7 @@
 #           SUITE <path> = SKIP <reason>          (reason required)
 #           SUITE <path> = BLOCKED <denial>       (denial required)
 #           SUITE <path> = CI                     (CI runs it)
-#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's model list names no changed file, and its trust and core lists name none or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
+#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust and core lists name no changed file or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
 #       HIMMEL_SUITES_LOCAL=1 set: a test-*.sh that
 #       scripts/handover/suite-coverage.sh says runs in PR CI, or a JS/TS suite
 #       --runner maps, that is not on the CI-skips list and, for a vitest suite,
