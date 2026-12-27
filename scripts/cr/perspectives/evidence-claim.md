@@ -6,7 +6,7 @@ mutant failed) and the ticket's Proof section. Judge whether the driver's claim 
 adequate to the Proof. The receipt says the claim holds on the after side; you say
 whether holding means anything.
 
-Report a finding only in one of these four classes, and only at `crit` or `imp`:
+Report a finding only in one of these five classes, and only at `crit` or `imp`:
 
 - **E1** — the claim does not exercise the behaviour that Proof names. The driver
   never opens, runs or reads the changed file, or reads some other file that
@@ -19,6 +19,9 @@ Report a finding only in one of these four classes, and only at `crit` or `imp`:
 - **E4** — the mutant line is unrelated to the behaviour that Proof names. The
   `# mutate:` target is dead code, a comment, a usage string or a line the claim
   never reaches, so a failing mutant says nothing about the behaviour.
+- **E5** — a driver of class `refactor` (see "Refactorings" in
+  `docs/internals/pr-evidence.md`) opens a changed file without exercising it, or
+  behaves differently by looking at the code.
 
 Use `crit` when the driver would hold with the Proof's behaviour absent. Use `imp`
 when it would still hold for a narrower behaviour than Proof names.

@@ -13,6 +13,7 @@ command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"
 
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
+unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-publish-channel.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -114,15 +115,77 @@ BAD_PUSHES="$(awk '{ for (i = 1; i <= NF; i++) if ($i == "push") break; n = NF -
 check_eq "the push check read the logged pushes" 0 "$AWK_RC"
 check_eq "each publisher push names one remote and one refspec, the literal graph-data ref" "" "$BAD_PUSHES"
 
+echo "graph.json is published without blanks, with the same data"
+printf '{"nodes": [{"id": "a", "label": "one, two: three"}], "edges": [], "built_at_commit": "%s"}\n' "$SEED_SHA" > "$SRC/graph.json"
+cp "$SRC/graph.json" "$TMP/spaced.json"
+run_publish
+check_eq "a graph with blanks publishes rc 0" 0 "$PUB_RC"
+published() { git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json; }
+check_eq "the published bytes lose only the blanks between items" \
+    "{\"nodes\":[{\"id\":\"a\",\"label\":\"one, two: three\"}],\"edges\":[],\"built_at_commit\":\"$SEED_SHA\"}" "$(published)"
+if published | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin) != json.load(open(sys.argv[1])))' "$TMP/spaced.json"; then
+    ok "the published graph equals the source as data"
+else
+    bad "the published graph differs from the source as data"
+fi
+if cmp -s "$SRC/graph.json" "$TMP/spaced.json"; then ok "the source graph.json is left as it was"; else bad "the publisher rewrote the source graph.json"; fi
+
+echo "a write error at the last flush publishes nothing"
+mkdir -p "$TMP/full-disk"
+cat > "$TMP/full-disk/sitecustomize.py" <<'PY'
+import builtins, errno, io
+real_open = builtins.open
+class Full(io.FileIO):
+    def write(self, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+def opener(file, mode="r", *args, **kwargs):
+    if mode == "wb" and str(file).endswith("/graph.json"):
+        return io.BufferedWriter(Full(file, "w"))
+    return real_open(file, mode, *args, **kwargs)
+builtins.open = opener
+PY
+FLUSH_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "flush"}\n' "$SEED_SHA" > "$SRC/graph.json"
+PYTHONPATH="$TMP/full-disk" run_publish
+check_eq "a failed flush is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal says the graph was not written" "graph.json could not be written without blanks" "$PUB_OUT"
+check_eq "a failed flush leaves the published graph" "$FLUSH_TIP" "$(tip)"
+
+echo "the size limit and the warning, set low"
+SIZE="$(published | wc -c | tr -d ' ')"
+SIZE_TIP="$(tip)"
+SIZE_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "pad": "%s"}\n' "$SEED_SHA" "$(printf '%0200d' 0)" > "$SRC/graph.json"
+: > "$TMP/alerts.log"
+GRAPH_CHANNEL_SIZE_LIMIT="$SIZE" run_publish
+check_eq "a graph above the limit is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal names the file and the rule" "file=graph.json rule=size-limit" "$PUB_OUT"
+check_has "the refusal names the limit" "above the limit of $SIZE bytes" "$PUB_OUT"
+check_has "the refusal raises an alert" "fail graph-channel-publish" "$(alerts)"
+check_has "the alert names the file and the limit" "is above the limit of $SIZE bytes" "$(alerts)"
+check_eq "a refused graph leaves the published one" "$SIZE_TIP" "$(tip)"
+check_eq "a refused graph is not pushed" "$SIZE_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+GRAPH_CHANNEL_SIZE_WARN="$SIZE" run_publish
+check_eq "a graph above the warning size publishes rc 0" 0 "$PUB_RC"
+check_has "it publishes with a warning" "WARNING graph.json is $(published | wc -c | tr -d ' ') bytes" "$PUB_OUT"
+if [ "$(tip)" != "$SIZE_TIP" ]; then ok "the warned graph is on the branch"; else bad "the warned graph was not pushed: $PUB_OUT"; fi
+GRAPH_CHANNEL_SIZE_LIMIT="$(published | wc -c | tr -d ' ')" run_publish
+check_eq "a graph exactly at the limit is not refused" 0 "$PUB_RC"
+AT_SIZE="$(published | wc -c | tr -d ' ')"
+GRAPH_CHANNEL_SIZE_WARN="$AT_SIZE" run_publish
+check_has "a graph exactly at the warning size warns" "WARNING graph.json is $AT_SIZE bytes" "$PUB_OUT"
+
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
+SAME_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+check_eq "the four publishes that changed the branch were pushed and logged" 4 "$SAME_PUSHES"
 : > "$TMP/alerts.log"
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"
 check_eq "an unchanged publish leaves the tip where it was" "$SAME_TIP" "$(tip)"
 check_has "an unchanged publish says so" "publish-graph-channel: graph-data unchanged at $SAME_TIP (built at $SEED_SHA)" "$PUB_OUT"
 check_lacks "an unchanged publish does not claim a publish" "published graph-data" "$PUB_OUT"
-check_eq "an unchanged publish runs no push" 2 "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+check_eq "an unchanged publish runs no push" "$SAME_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
 check_has "an unchanged publish clears the alert" "clear graph-channel-publish" "$(alerts)"
 printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":3}\n' "$SEED_SHA" > "$SRC/graph.json"
 run_publish
