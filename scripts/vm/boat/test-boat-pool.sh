@@ -1988,12 +1988,15 @@ POLICY
     done
     for why in '.cost.costUSD = 8 | .cost.creditsUSD = 2' '.cost.costUSD = 50 | .cost.creditsUSD = 0' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
         'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 8' \
-        'del(.cost.extraStartsUSD)' '.cost.extraStartsUSD = "0"' '.cost.costUSD = 4 | .cost.extraStartsUSD = 1 | .cost.starts.extraMonthUSD = 5'; do
+        'del(.cost.extraStartsUSD) | .cost.starts.extraMonthUSD = 0.5' '.cost.extraStartsUSD = null' '.cost.extraStartsUSD = "0"' '.cost.costUSD = 4 | .cost.extraStartsUSD = 1 | .cost.starts.extraMonthUSD = 5'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
         check "no prepaid money: reason" said "no prepaid money left"
     done
+    jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no paid start listed yet: runs" said "provider=instabox"
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
     run -- true
@@ -2060,6 +2063,7 @@ POLICY
     run -- true
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
+    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
     rm "$F/unclear"
     cp "$F/second" "$CASE/second.kept"
     : >"$F/second"

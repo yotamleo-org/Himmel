@@ -8,13 +8,14 @@ instabox_cli() {
 instabox_room() {
     local org="$1" config="$2" usage money
     money='def money: type == "number" and . >= 0;
-        def unrated: [.starts.extraMonthUSD - .extraStartsUSD, 0] | max;
+        def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
+        def unrated: [.starts.extraMonthUSD - rated, 0] | max;
         def spent: .costUSD + unrated;
         def balance: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);'
     usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
     jq -se "$money"'
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (.extraStartsUSD | money)
+            and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (rated | money)
             and (if .starts.extraStarts == "pay" then balance > 2
               else .overageUSD == 0 and ([.allowanceUSD - spent, 0] | max) + balance > 2 end))' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
@@ -57,7 +58,7 @@ instabox_start() {
         | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
         local left
         left=$(jq -r --arg name "$machine" 'select(.name == $name) | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" 2>/dev/null)
-        [ -z "$left" ] || INSTA_ID="$left" instabox_stop
+        INSTA_ID="${left:-$machine}" instabox_stop
         return 2
     }
 }
