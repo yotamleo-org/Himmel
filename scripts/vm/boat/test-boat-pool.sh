@@ -1994,13 +1994,13 @@ POLICY
         check "no prepaid money: $why" rc_is 125
         check "no prepaid money: reason" said "no prepaid money left"
     done
-    jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
-    run -- true
-    check "no paid start listed yet: runs" said "provider=instabox"
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
     run -- true
     check "money above the reserve: runs" said "provider=instabox"
+    jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no paid start listed yet: runs" said "provider=instabox"
     paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1].used = 8'
     jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
     run -- true
