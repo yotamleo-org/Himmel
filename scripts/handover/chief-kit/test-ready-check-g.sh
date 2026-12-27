@@ -501,6 +501,8 @@ for s17_infra in java-absent jar-absent jar-mismatch tlc-error tlc-incomplete mo
 done
 s17_model_row "19 MR a time-out before TLC started: refused" '.models[0] |= (.infra = "tlc-timeout" | .started = false | .verdict = "INCONCLUSIVE")' "m: it did not run: tlc-timeout"
 s17_model_row "19 MR control: a time-out of a model that TLC had started: passes" '.models[0] |= (.infra = "tlc-timeout" | .verdict = "INCONCLUSIVE")' "[PASS] 19."
+s17_model_row "19 MR a result without a verdict: refused" 'del(.models[0].verdict)' "m: it did not run: the answer has no known verdict"
+s17_model_row "19 MR a result with an unknown verdict: refused" '.models[0].verdict = "PASS"' "m: it did not run: the answer has no known verdict"
 for s17_verdict in INCONCLUSIVE MODEL-ONLY PREEXISTING CLEAR-BOUNDED; do
     s17_model_row "19 MR control: a counted $s17_verdict result: passes" ".models[0].verdict = \"$s17_verdict\"" "[PASS] 19."
 done

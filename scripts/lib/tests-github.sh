@@ -47,7 +47,7 @@ tests_github_replay_gaps() {
     if [ ! -f "$file" ] || [ -L "$file" ]; then printf '%s\tmissing\tno result is kept for this version\n' "$models"; return 0; fi
     jq -es 'length == 1 and (.[0] | .v == 1 and (.models | type) == "array" and all(.models[]; type == "object"))' "$file" > /dev/null 2>&1 &&
         jq -r --arg k "$key" --arg b "$mb" --arg h "$head" --arg models "$models" '
-            def ran: .started == true and (.infra | IN("java-absent", "jar-absent", "jar-mismatch", "tlc-error", "tlc-incomplete", "model-absent", "model-mismatch") | not);
+            def ran: .started == true and (.verdict | IN("PREEXISTING", "CLEAR-BOUNDED", "MODEL-ONLY", "INCONCLUSIVE")) and (.infra | IN("java-absent", "jar-absent", "jar-mismatch", "tlc-error", "tlc-incomplete", "model-absent", "model-mismatch") | not);
             def said: tostring | gsub("[[:cntrl:]]"; " ") | .[0:200];
             if .head != $h then "\($models)\tmissing\tthe kept result is for another version"
             elif .base != $b then "\($models)\tmissing\tthe kept result is for another merge base"
@@ -58,7 +58,7 @@ tests_github_replay_gaps() {
                   elif any($a[]; .verdict == "CONFIRMED") then "\($id)\tconfirmed\t\([$a[] | select(.verdict == "CONFIRMED") | .reason][0] | said)"
                   elif all($a[]; ran) then empty
                   else [$a[] | select(ran | not)][0] as $n
-                      | "\($id)\tmissing\tit did not run: \($n.infra // "TLC was not started")\(if $n.file then " " + ($n.file | said) else "" end), \($n.reason // "" | said)"
+                      | "\($id)\tmissing\tit did not run: \($n.infra // (if $n.started == true then "the answer has no known verdict" else "TLC was not started" end))\(if $n.file then " " + ($n.file | said) else "" end), \($n.reason // "" | said)"
                   end
             end' "$file" 2> /dev/null || printf '%s\tmissing\tthe kept result cannot be read\n' "$models"
 }
