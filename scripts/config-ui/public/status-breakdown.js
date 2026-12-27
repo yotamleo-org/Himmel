@@ -479,7 +479,7 @@ function stepCells(model, ui, go, s, c, unread) {
 
 function boardHead(model, ui, go, grid, stages, c, unread) {
   const lead = make("div"), shown = new Set(stages.map((s) => s.id));
-  grid.append(make("div", "w21-gb w21-gb-none"));
+  grid.append(make("div", "w21-gb", "Tickets by stage"));
   for (const [label, ids] of BASE) {
     const n = ids.filter((id) => shown.has(id)).length;
     if (!n) continue;
