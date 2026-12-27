@@ -67,7 +67,7 @@ func RunHook(args []string, hio HookIO) int {
 	if exe, executableErr := os.Executable(); executableErr == nil {
 		o.CorePath = exe
 	}
-	payload, err := io.ReadAll(hio.Stdin)
+	payload, err := readBy(hio.Stdin, dispatch.ReadBy(o))
 	if err != nil {
 		cause := fmt.Sprintf("himmel hook: reading the payload: %v", err)
 		_, _ = fmt.Fprintln(hio.Stderr, cause)
@@ -103,6 +103,26 @@ func RunHook(args []string, hio HookIO) int {
 		telemetry.Write(telemetryDB(o.StateDir), e, hio.Stderr)
 	}
 	return e.Exit
+}
+
+// readBy reads the whole input and gives up at deadline: a caller that never
+// closes it would otherwise hold the program. The reader is left behind then.
+func readBy(in io.Reader, deadline time.Time) ([]byte, error) {
+	type input struct {
+		body []byte
+		err  error
+	}
+	read := make(chan input, 1)
+	go func() {
+		body, err := io.ReadAll(in)
+		read <- input{body, err}
+	}()
+	select {
+	case got := <-read:
+		return got.body, got.err
+	case <-time.After(time.Until(deadline)):
+		return nil, errors.New("the input did not end before the entry deadline")
+	}
 }
 
 func faultStatus(o dispatch.Options, hio HookIO, cause string) int {

@@ -459,37 +459,73 @@ func scanSources(raw []byte, file, root string, isFile func(string) bool, every 
 const sourceDir = `\$\{BASH_SOURCE(?:\[0\])?%/\*\}`
 
 var sourceDirRef = regexp.MustCompile(sourceDir)
+
+// The ways one folder variable is set from another, read on the unquoted value.
+const folderRef = `\$\{?(` + varName + `)\}?(/[[:alnum:]_./-]*)?`
+
+var fromFolder = []struct {
+	re *regexp.Regexp
+	of func(string) string
+}{
+	{regexp.MustCompile(`^` + folderRef + `$`), filepath.Clean},
+	{regexp.MustCompile(`^\$\(\s*cd\s+(?:-P\s+)?(?:--\s+)?` + folderRef + `(?:\s+2>/dev/null)?\s*&&\s*pwd(?:\s+2>/dev/null)?\s*\)$`), filepath.Clean},
+	{regexp.MustCompile(`^\$\(\s*dirname\s+(?:--\s+)?` + folderRef + `\s*\)$`), filepath.Dir},
+}
 var siblingPath = regexp.MustCompile(
 	`(\b(?:bash|sh|exec|node|python3)(?:\s+-[[:alpha:]]+)*\s+"?)?` +
 		`(?:` + sourceDir + `|\$\(dirname\s+"?(?:\$0|\$\{BASH_SOURCE\[0\]\})"?\)|\$\{?(` + varName + `)\}?)/` +
 		`([[:alnum:]_./-]+\.(?:sh|[cm]?js|py)|test-run-guard)\b`)
 
+// siblingHelpers lists the helpers body starts. It holds, per variable, the
+// folders its assignments name: the check's own, and those set from a variable
+// already held. A variable set from itself is not followed, as it would grow
+// with every such line. Outside the check's own folder an unpinned name that is
+// no file is left out: it may be a message's text.
 func siblingHelpers(body []byte, file, root string, pins map[string]string) []string {
 	scan := closureScan{fileDir: filepath.Dir(file), root: root}
-	dirs := map[string]bool{}
+	dirs := map[string][]string{}
+	hold := func(name, dir string) {
+		if !slices.Contains(dirs[name], dir) {
+			dirs[name] = append(dirs[name], dir)
+		}
+	}
 	var helpers []string
 	for line := range strings.SplitSeq(string(body), "\n") {
 		if commentLine.MatchString(line) {
 			continue
 		}
 		for _, m := range assign.FindAllStringSubmatchIndex(line, -1) {
+			name := line[m[2]:m[3]]
 			value := unquoteWord(firstShellWord(line[m[1]:]))
 			value = sourceDirRef.ReplaceAllLiteralString(value, "$0")
 			value = strings.ReplaceAll(value, "pwd -P", "pwd")
 			if value == "$0" || countUps(value) == 0 && scan.isSelfDirSubst(value, 0) {
-				dirs[line[m[2]:m[3]]] = true
+				hold(name, scan.fileDir)
+				continue
+			}
+			for _, form := range fromFolder {
+				ref := form.re.FindStringSubmatch(value)
+				if ref == nil || ref[1] == name {
+					continue
+				}
+				for _, dir := range dirs[ref[1]] {
+					hold(name, form.of(filepath.Join(dir, ref[2])))
+				}
 			}
 		}
 		for _, m := range siblingPath.FindAllStringSubmatch(line, -1) {
-			if m[2] != "" && !dirs[m[2]] {
-				continue
+			bases := []string{scan.fileDir}
+			if m[2] != "" {
+				bases = dirs[m[2]]
 			}
-			helper := filepath.Join(scan.fileDir, m[3])
-			rel, inside := under(helper, root)
-			// A guard can try several installation layouts. Include every
-			// pinned alternative, even if deleted, and reject local additions.
-			if inside && !guardData.MatchString(rel) && (pins[rel] != "" || pinned(rel) && (m[1] != "" || isFile(helper))) {
-				helpers = append(helpers, helper)
+			for _, base := range bases {
+				helper := filepath.Join(base, m[3])
+				rel, inside := under(helper, root)
+				// A guard can try several installation layouts. Include every
+				// pinned alternative, even if deleted, and reject local additions.
+				if inside && !guardData.MatchString(rel) && (pins[rel] != "" || pinned(rel) && (m[1] != "" && base == scan.fileDir || isFile(helper))) {
+					helpers = append(helpers, helper)
+				}
 			}
 		}
 	}

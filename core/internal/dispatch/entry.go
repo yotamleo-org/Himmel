@@ -41,6 +41,9 @@ const ownTime = 9500 * time.Millisecond
 // fault the grant is left for the chain that runs next.
 const grantCheck = "approval-grant-check.sh"
 
+// RunEntry runs the checks of an entry's index in order. All are compared
+// before the first one starts, so none runs from a damaged chain; runCheck
+// looks again from the record's kept reading.
 func RunEntry(o Options, payload []byte) (Entry, error) {
 	if o.Start.IsZero() {
 		o.Start = time.Now()
@@ -64,6 +67,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
 	if err := r.onceRules(members); err != nil {
 		return Entry{}, err
+	}
+	for i := range members {
+		if _, err := r.record.VerifyCheck(members[i].script); err != nil {
+			return Entry{}, fmt.Errorf("%s: the file check failed: %w", members[i].base, err)
+		}
 	}
 	var e Entry
 	var said held

@@ -76,7 +76,8 @@ function config() {
   const file = policyConfigPath();
   const raw = readFile(dirname(file), basename(file));
   const doc = raw === undefined ? {} : JSON.parse(raw);
-  if (!record(doc) || (doc.policy != null && !record(doc.policy))) throw new Error('invalid policy');
+  const objects = [doc?.policy, doc?.policy?.guards, doc?.policy?.workflowGuards];
+  if (!record(doc) || objects.some(value => value != null && !record(value))) throw new Error('invalid policy');
   return doc;
 }
 
