@@ -43,7 +43,7 @@ const KEYED = '\\b(?=[A-Za-z0-9_]*?(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOK
 const QUOTE_OPENS = new RegExp(`${KEYED}\\\\*["']?\\s*[=:]\\s*\\\\*["']`, 'gi');
 const QUOTED = new RegExp(`(["'])${OPEN}(?:(?!\\1)(?:[^\\\\\\r\\n]|\\\\.)){4,}`, 'y');
 const OPENER = new RegExp(`(?<!\\\\)\\\\*["']${OPEN}`, 'g');
-const LINE_END = '\\n[^\\S\\n]*(?:\\n|(?:export\\s+|set\\s+)?[A-Za-z_][\\w.-]*[^\\S\\n]*[=:][^\\S\\n]*(?:[\\w‹$/]|["\'](?=[^\\s,;)}\\]])))';
+const LINE_END = '\\n[^\\S\\n]*(?:\\n|(?:export\\s+|set\\s+)?[A-Za-z_][\\w.-]*[^\\S\\n]*[=:][^\\S\\n]*(?:[\\w‹$/]|["\'](?=\uFDD1?[^\\s,;)}\\]\uFDD1])))';
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, 'g');
 const LINES = new RegExp(`(["'])${OPEN}(?:(?!\\1|${LINE_END})(?:[^\\\\]|\\\\[\\s\\S])){4,8000}(?=\\1(?![A-Za-z0-9]))`, 'y');
 const DEEP = new RegExp(`(\\\\+(["']))${OPEN}(?:(?!\\2|\\\\\\2|\\1)(?:\\\\+[^\\\\\\r\\n]|[^\\\\\\r\\n])){4,}`, 'y');
@@ -73,7 +73,7 @@ const TAILED_OPENS = new RegExp(`${TAILED}\\\\*["']`, 'g');
 const TAILED_SCHEME = new RegExp(`(${TAILED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
 const TAILED_BARE = new RegExp(`(${TAILED})(?!(?<!--[\\w-]{0,80}=)${WORD})(${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*)`, 'g');
 const LIST_ITEMS = /(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+)/.source;
-const LIST_OPENS = new RegExp(`(${HELD}(?:-[A-Za-z0-9_]{1,64}){0,8}\\\\*["']?\\s*(?:=>|[=:])\\s*\\[)((?:\\s*${LIST_ITEMS}\\s*,){0,200}\\s*(?:${LIST_ITEMS})?\\s*)(?=\\])`, 'g');
+const LIST_OPENS = new RegExp(`(${HELD}(?:-[A-Za-z0-9_]{1,64}){0,8}\\\\*["']?\\s*(?:=>|[=:])\\s*\\[)((?:\\s*${LIST_ITEMS}\\s*,){0,200}(?:\\s*${LIST_ITEMS})?\\s*)(?=\\])`, 'g');
 const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
 const ONE_WORD = /^[A-Za-z][a-z]{0,10}$/;
 const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
@@ -81,8 +81,10 @@ const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, op
   if (value.length < 4 || ONE_WORD.test(value) || value.includes('‹') || (COUNTS.test(lead) && /^[\d.]+$/.test(value))) return item;
   return open ? open + REDACTED + close : REDACTED;
 });
-const marks = (s) => s.replace(TAILED_OPENS, (m, at, all) => (kept(m, all.slice(at + m.length, at + m.length + 200)) ? m : m + OPEN));
-const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){3}[^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
+const NAMED_NEXT = { '"': /[^"\r\n]*"\s*[=:]/y, "'": /[^'\r\n]*'\s*[=:]/y };
+const named = (all, at) => { const re = NAMED_NEXT[all[at - 1]]; re.lastIndex = at; return re.test(all); };
+const marks = (s) => s.replace(TAILED_OPENS, (m, at, all) => (named(all, at + m.length) || kept(m, all.slice(at + m.length, at + m.length + 200)) ? m : m + OPEN));
+const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){2}[0-9]+[^0-9"'\\s\\\\][^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
 
@@ -203,7 +205,7 @@ function redact(input, opts) {
     s = s.replace(SECRET_ASSIGN, (m, name, sep, quote, at, all) => name + sep + mask(m) + (!quote && /[,;)]/.test(all[at + m.length] || '') ? CUT : ''));
     s = s.replace(SHORT_HEAD, `$&${CUT}`);
     s = s.replace(QUOTE_OPENS, `$&${OPEN}`);
-    s = marks(s.replace(DASHED_OPENS, `$&${OPEN}`));
+    s = marks(s.replace(DASHED_OPENS, (m, at, all) => (named(all, at + m.length) ? m : m + OPEN)));
     s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : mask(m)));
   }
   for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
