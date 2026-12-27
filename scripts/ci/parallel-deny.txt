@@ -4,6 +4,7 @@
 # reason. A suite belongs here only for a shared resource its own temp root
 # cannot isolate (a fixed port, the CPU a tight wall-clock budget needs, or
 # repo-root state another suite can change), found by reading it.
+*/scripts/codex/test-dispatch-codex-exec.sh              the dispatch timing checks exceed their budget alongside other suites
 */scripts/docs-site/test-serve.sh        binds the fixed port 4321
 */scripts/vm/test-after-report.sh        binds fixed ports from 2231 (BASE_PORT_T*)
 */scripts/vm/test-dry-run-restore.sh     binds the fixed ports 2281-2284

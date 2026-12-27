@@ -71,6 +71,7 @@ done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
+scratch="/var/lib/himmel-scratch-$user"
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
@@ -79,14 +80,14 @@ no_file() {
     local found
     found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit) && [ -z "$found" ]
 }
-gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
+gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && [ ! -e "$scratch" ] && no_file "${shared[@]}"; }
 clean_up() {
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         sudo -n find "${shared[@]}" -xdev -uid "$uid" -delete >/dev/null 2>&1
         sudo -n rm -f "$linger"
-        sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
+        sudo -n rm -rf "${kept:?}" "${scratch:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
             if no_file / /run; then return 0; else return 1; fi
@@ -340,11 +341,15 @@ batch() {
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" "$kind" "$name" env SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
+    job "$jobs" "$kind" "$name" env TMPDIR="$scratch" HIMMEL_TMP_ROOT="$scratch" \
+        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
     end_all
 }
+if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
+    sudo -n install -d -m 700 -o "$user" "$scratch" || die "cannot make the shell scratch directory"
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 

@@ -174,6 +174,7 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
+    case "$*" in "install -d -m 700 -o offbox-"*" $machine/scratch-"*) exec mkdir -m 700 "${!#}" ;; esac
     case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
@@ -358,6 +359,7 @@ esac'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
+    swap "$keeper" 'scratch="/var/lib/himmel-scratch-' 'scratch="$HOME/.machine/scratch-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -2011,6 +2013,23 @@ case_next_machine() {
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
+case_shell_isolation() {
+    local T=scripts/codex
+    real_places
+    mkdir -p "$WT/$T"
+    write "$T/test-dispatch-codex-exec.sh" 'case "${HIMMEL_SUITE_HOST_LOCK_HELD:-}" in *:x:*) exit 0 ;; *) exit 1 ;; esac'
+    write "$T/test-scratch.sh" 'account=${HOME%/himmel-offbox/run/home}
+dir=$(cd "$TMPDIR" && pwd -P) || exit 1
+case "$dir/" in "$account"/*) exit 1 ;; esac
+: >"$dir/probe"'
+    jobs_are dispatch-codex-exec scratch
+    left_out_on
+    ask boat
+    check "shell-isolation: the run counts" ran_at boat
+    check "shell-isolation: the dispatch suite holds the exclusive host lock" says dispatch-codex-exec pass 0
+    check "shell-isolation: writable scratch outside the account home" says scratch pass 0
+    check "shell-isolation: the machine is clean" clean_machine "$MB"
+}
 case_js_setup() {
     local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
     real_places
@@ -2255,7 +2274,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
