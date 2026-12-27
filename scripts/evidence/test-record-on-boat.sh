@@ -133,7 +133,7 @@ cat > "$SUITE/bin/instabox" <<'SH'
 printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
-    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; else printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
+    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
     create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
@@ -207,7 +207,7 @@ if [ "$RC" -eq 2 ] && grep -qx 'EVIDENCE-REFUSED tool-checksum bun' <<<"$OUT" &&
 
 refused_before() {
     run
-    if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls"; then pass "$1"; else bad "$1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+    if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls" && ! grep -q '^create ' "$SUITE/insta"; then pass "$1"; else bad "$1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
 }
 reset; printf '999\n%s\n' "$NUM" > "$HOME/never-boat"; refused_before "14032 S3 a ticket on the list is refused before a sandbox is made" never-boat
 LISTED=999
@@ -240,10 +240,13 @@ grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I th
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
 reset; PLACE=instabox; printf 'on' > "$SUITE/extra"; refused_before "14032 I a start that would cost is refused" no-sandbox-available
-money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"starts":{"extraStarts":"%s"%s}}}\n' "$1" "$2" "$3" > "$SUITE/usage"; }
-reset; PLACE=instabox; money 4 pay ',"nextStartUSD":1'; run
+money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"overageUSD":%s,"starts":{"enforced":true,"extraStarts":"%s"%s%s}}}\n' "$1" "${5:-0}" "$2" "$3" "${4-,\"extraMonthUSD\":0}" > "$SUITE/usage"; }
+reset; PLACE=instabox; money 7 pay ',"nextStartUSD":1'; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a paid start the credit covers is used" || bad "14032 I paid start (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; money 3 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
+reset; PLACE=instabox; money 6 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
+reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ',"extraMonthUSD":5'; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
+reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ''; refused_before "14032 I a month of paid starts that cannot be read is refused" no-sandbox-available
+reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ',"extraMonthUSD":0' 1; refused_before "14032 I a start is refused while overage is due" no-sandbox-available
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 mkdir -p "$FIX/scripts/lib"
