@@ -34,12 +34,12 @@ list() { (cd "$r" && HOME="$work/home" HIMMEL_SUITES_LOCAL=0 HIMMEL_IMPACTED_MEM
 
 bad=""
 check() {
-    local rc=0 out
+    local rc=0 out has=no
     out=$(list) || rc=$?
-    echo "-- list $1: exit $rc"
-    printf '%s\n' "${out:-(empty list)}" | sed 's/^/   /'
+    ! grep -qFx scripts/test-r1.sh <<< "$out" || has=yes
+    echo "-- list $1: exit $rc, test-r1 listed: $has"
     [ "$rc" -eq 0 ] || bad="$bad $1-exit-$rc"
-    grep -qFx scripts/test-r1.sh <<< "$out" || bad="$bad $1-lacks-test-r1"
+    [ "$has" = yes ] || bad="$bad $1-lacks-test-r1"
 }
 check replaced
 g replace -d "$old" >/dev/null || fail "cannot remove the replacement"
