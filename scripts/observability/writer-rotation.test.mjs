@@ -1,5 +1,5 @@
-// The session and flow run rows of ledgers.json match their writers across two
-// rollovers. Run by test-ledgers-registry.sh, which passes FLOW_START.
+// Promise: the session and flow run rows of ledgers.json match what their
+// writers do across two rollovers. test-ledgers-registry.sh runs this file.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, readdirSync, truncateSync } from 'node:fs';
@@ -10,9 +10,10 @@ import { appendFlowRun, FLOW_RUN_ROTATE_BYTES } from '../telegram/flow-run-ledge
 
 const { ledgers } = JSON.parse(readFileSync(new URL('./ledgers.json', import.meta.url), 'utf8'));
 const session = { v: SESSION_RUN_SCHEMA_VERSION, kind: 'session', ev: 'start', session_id: 'first', started_at: '2026-01-01T00:00:00Z' };
+const flow = { v: 1, ev: 'start', flow: 'fixture', run_id: 'first', fired_at: '2026-01-01T00:00:00Z', host: null, lane: null, model: null, task_name: null, log_path: null, pid: null };
 for (const [id, append, bytes, row, key] of [
   ['session-runs', appendSessionRun, SESSION_RUN_ROTATE_BYTES, session, 'session_id'],
-  ['flow-runs', appendFlowRun, FLOW_RUN_ROTATE_BYTES, JSON.parse(process.env.FLOW_START), 'run_id'],
+  ['flow-runs', appendFlowRun, FLOW_RUN_ROTATE_BYTES, flow, 'run_id'],
 ]) test(id + ' registry matches the writer across two rollovers', () => {
   const entry = ledgers.find(l => l.id === id);
   const dir = makeTmpDir(id + '-');

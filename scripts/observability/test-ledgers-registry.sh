@@ -287,10 +287,7 @@ if command -v node >/dev/null 2>&1; then
   fi
   echo "drift controls clean"
 
-  # shellcheck source=../lib/flow-run-ledger.sh
-  . "$DIR/../lib/flow-run-ledger.sh"
-  flow_start=$(flow_run_row_start fixture first)
-  if ! FLOW_START="$flow_start" node "$DIR/check-writer-rotation.mjs"; then
+  if ! node "$DIR/writer-rotation.test.mjs"; then
     echo "FAIL test-ledgers-registry"
     exit 1
   fi
