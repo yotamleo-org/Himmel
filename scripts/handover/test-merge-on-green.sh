@@ -2377,6 +2377,29 @@ assert_recorder_not_called "11w: no ledger, no recorder call"
 run_mog 0 "11x: a dry run records no threads" -- --dry-run
 assert_recorder_not_called "11x: dry-run never calls the recorder"
 
+fw_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-fw.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+mkdir -p "$fw_root/zed/himmel"
+fw_add() {
+    bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$fw_root/zed/himmel" --chief Z --kind step --text waits \
+        --metadata "{\"ticket\":\"$1\",\"head\":\"399a44b1\",\"waits_for\":\"merged:$2\",\"taker\":\"$3\"}" >/dev/null || fail "13815: setup row $1"
+}
+fw_reader() { mkdir -p "$1/scripts/state" && cp "$SCRIPT_DIR/../state/"*.mjs "$1/scripts/state/"; }
+fw_run() { MOG_ANCHOR_SETUP=fw_reader HANDOVER_DIR="$fw_root" MOG_STDOUT="$fw_root/$1" STUB_PR_TITLE="$2" run_mog 0 "$3"; }
+fw_add ACME-7 ACME-1 mcp:launch:1f
+fw_add ACME-8 ACME-9 ""
+fw_add ACME-6 ACME-1 ""
+fw_run out 'fix(x): [ACME-1] stub title' "13815: a merge names the rows that wait for it"
+if grep -qF 'free now: ACME-7 @399a44b1, taker mcp:launch:1f (row o1, waited for ACME-1' "$fw_root/out"; then pass; else fail "13815: the waiting row was not named: $(cat "$fw_root/out")"; fi
+if grep -qF 'free now: ACME-6 @399a44b1, taker none (row o3' "$fw_root/out"; then pass; else fail "13815: a row without a taker did not say so"; fi
+if grep -qF 'ACME-8' "$fw_root/out"; then fail "13815: a row waiting for another ticket was named"; else pass; fi
+fw_run revert 'Revert "fix(x): [ACME-1] stub title"' "13815: a revert merges"
+if grep -qF 'free now' "$fw_root/revert"; then fail "13815: a revert named rows as free"; else pass; fi
+mkdir -p "$fw_root/zed/other"
+echo 'not json' > "$fw_root/zed/other/owed.jsonl"
+fw_run broken 'fix(x): [ACME-1] stub title' "13815: a broken second ledger does not change the merge"
+if grep -qF 'zed/other/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/broken"; then pass; else fail "13815: the broken ledger was not said or hid the good one: $(cat "$fw_root/broken")"; fi
+rm -rf "$fw_root"
+
 bo_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-bo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 bo_row() { local f; for f in "$bo_root"/zed/*/bug-origin/"$1".md; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
 bo_line=$'bug-origin: #10 test-gap \xe2\x80\x94 the first reason\nRemaining: the next slice'

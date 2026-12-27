@@ -2653,6 +2653,28 @@ record_conflicts() {
     return 0
 }
 
+name_free_waits() {
+    local reader="$himmel_repo/scripts/state/merge-waits.mjs" root="" ledger
+    local args=(--pr "$pr_num" --title "$fresh_title" --contract "${_MERGE_CONTRACT:-no}")
+    [ -f "$reader" ] || return 0
+    # shellcheck source=scripts/lib/handover-path.sh
+    if . "$himmel_repo/scripts/lib/handover-path.sh" && declare -F go_resolve_root >/dev/null 2>&1; then
+        root=$(go_resolve_root "$himmel_repo") || root=""
+    fi
+    if [ -z "$root" ]; then
+        echo "merge-on-green: WARN no handover root, so the owed rows waiting for this merge were not named" >&2
+    else
+        for ledger in "$root"/*/*/owed.jsonl; do
+            [ -f "$ledger" ] || continue
+            node "$reader" "${args[@]}" --bucket "${ledger%/owed.jsonl}" \
+                || echo "merge-on-green: WARN the waiting rows of $ledger could not be printed" >&2
+        done
+    fi
+    node "$reader" "${args[@]}" --repo "$nwo" --origin "$HIMMEL_PUBLIC_ORIGIN_NWO" \
+        || echo "merge-on-green: WARN the imported waits were not all read" >&2
+    return 0
+}
+
 STATION_RESULT="not-attempted"
 trigger_station_post_merge() {
     local pr="$1" slog="" script="$himmel_repo/scripts/handover/chief-kit/station-sync.sh" station=()
@@ -3298,6 +3320,7 @@ if [ "$merge_rc" -ne 0 ]; then
         trigger_station_post_merge "$pr_num"
         audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 gh-exit=$merge_rc prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash); MERGED at the certified sha/base although gh exited $merge_rc: ${merge_out:-<no output>}"
+        name_free_waits
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
         _merge_owe_exit
@@ -3351,6 +3374,7 @@ if [ "$merge_rc" -eq 0 ]; then
         trigger_station_post_merge "$pr_num"
         audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash). ${merge_out:-}"
+        name_free_waits
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
         _merge_owe_exit
