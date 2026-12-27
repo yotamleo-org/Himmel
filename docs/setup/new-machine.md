@@ -20,7 +20,7 @@ same tiering applied to hook/skill/agent compatibility.
 
 ### Floors, by platform
 
-The tool floors are the table in [§1](#1-required-environment); `scripts/install/deps.json` carries the declared build floors for `himmelctl deps` (not npm 11, node 20.17 to push, git 2.31 or the Claude floor). The Claude Code CLI floor is `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`: armed launches refuse below it and `himmel-doctor` C63 WARNs.
+The tool floors are the table in [§1](#1-required-environment); `scripts/install/deps.json` carries the declared build floors for `himmelctl deps` (not npm 11, node 20.17 to push or the Claude floor). The Claude Code CLI floor is `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`: armed launches refuse below it and `himmel-doctor` C63 WARNs.
 
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | Min version | Why |
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
-| `git` | 2.30+ declared; **2.31** needed | Worktrees + `--show-toplevel`. `git rev-parse --path-format` needs 2.31, so a 2.30 box passes the preflight and fails later; raising the declared floor in `scripts/install/deps.json` is a known follow-up |
+| `git` | 2.31+ | Worktrees and `git rev-parse --path-format=absolute` |
 | `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
