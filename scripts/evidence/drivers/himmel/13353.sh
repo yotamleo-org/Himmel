@@ -13,9 +13,10 @@ trap 'rm -rf "$w"' EXIT
 
 cat >"$w/probe.ts" <<'TS'
 import { rmSync, writeFileSync } from "node:fs";
-const { routeToConsole, chiefDeliveriesIdle, sendWaiting, noteLockdown } =await import(`${process.cwd()}/scripts/telegram/chief-route.ts`);
+const { registerT3Chief, routeToConsole, chiefDeliveriesIdle, sendWaiting, noteLockdown } = await import(`${process.cwd()}/scripts/telegram/chief-route.ts`);
 const root = process.argv[2];
 const thread = "11111111-1111-4111-8111-111111111111";
+await registerT3Chief(root, "demo-chief", thread);
 let up = true;
 const sent: string[] = [];
 const said: string[] = [];
@@ -31,10 +32,10 @@ const send = async (_to: string, text: string, key?: string) => {
   return { ok: true, detail: "" };
 };
 const write = async (id: number, text: string) => {
-  await routeToConsole(root, { from: 7, chat_id: 7, message_id: id }, { kind: "console", name: thread, text, thread: true }, async (_chat: number, line: string) => { said.push(line); }, send, { t3 });
-  await chiefDeliveriesIdle();
+  await routeToConsole(root, { from: 7, chat_id: 7, message_id: id }, { kind: "console", name: "demo-chief", text, thread: true }, async (_chat: number, line: string) => { said.push(line); }, send, { t3 });
+  await chiefDeliveriesIdle?.();
 };
-const retry = async () => { sendWaiting?.(root, Date.now() + 60_000); await chiefDeliveriesIdle(); };
+const retry = async () => { sendWaiting?.(root, Date.now() + 60_000); await chiefDeliveriesIdle?.(); };
 
 up = false;
 await write(41, "status please");
