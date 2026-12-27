@@ -488,7 +488,7 @@ if [ -z "$CLASS_FILTER" ] || [ "$CLASS_FILTER" = "LANDED-ELSEWHERE" ]; then
             [ "$c" = "LANDED-ELSEWHERE" ] || continue
             if [ -n "$wt" ]; then
                 printf '    git -C %q status --short --ignored --untracked-files=all\n' "$wt"
-                printf '    # Save any files you need first. Stop if either command fails.\n'
+                printf '    # Save any files you need. Run cleanup from the parent checkout. Stop on failure.\n'
                 printf '    # bash scripts/clean.sh --only %q --only-allow-unmerged\n' "$wt"
             else
                 printf '    git branch -D %q\n' "$b"

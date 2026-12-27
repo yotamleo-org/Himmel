@@ -203,12 +203,12 @@ value as described below. Once the files are accounted for, run this from
 the main repo root if it has Himmel's cleanup scripts.
 
 ```bash
-bash scripts/clean.sh --only "$WORKTREE_PATH"
+bash scripts/clean.sh --only "$WORKTREE_PATH" --only-allow-unmerged
 ```
 
-This also deletes the branch. A discarded branch usually has no merged PR,
-so cleanup can refuse. If the scripts are missing or cleanup refuses, leave
-the worktree and branch in place and report why you stopped.
+This also deletes the branch. With no merged PR, the branch must be
+pushed or have no commits beyond main. If the scripts are missing or
+cleanup refuses, keep the worktree and branch and report why you stopped.
 
 **If removal is refused** over modified or untracked files, or
 Step 2 listed files: the worktree holds files that exist nowhere else —

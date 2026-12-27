@@ -38,9 +38,9 @@ printf 'printed:\n%s\n' "${advice//"$w"/scratch}"
 
 listing="$(printf '%s\n' "$advice" | sed -n '/^ *git -C .* status --short --ignored --untracked-files=all$/p')"
 [ -n "$listing" ] || fail "the advice does not name a way to list the ignored files"
-named="$(bash -c "$listing" 2>&1)"
+named="$(bash -c "$listing" 2>&1)" || fail "the printed listing failed"
 printf 'the printed listing answers:\n%s\n' "$named"
-case "$named" in *"notes.txt"*) ;; *) fail "the ignored file in the tree is not named" ;; esac
+grep -Fxq '!! notes.txt' <<< "$named" || fail "the ignored file in the tree is not named"
 case "$advice" in *"scripts/clean.sh --only "*) ;; *) fail "the advice does not name scripts/clean.sh --only" ;; esac
 printf '%s\n' "$advice" | grep -q '^ *git worktree remove ' && fail "the advice still prints the bare removal"
 printf '%s\n' "$advice" | grep -q '^ *bash scripts/clean.sh ' && fail "a pasted block removes the worktree before the list is read"

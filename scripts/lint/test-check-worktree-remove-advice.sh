@@ -22,8 +22,11 @@ SKILL="marketplace/plugins/lean-skills/skills/finishing-a-development-branch/SKI
 check() {
     local rc=0 hits
     [ -r "$1" ] || { echo "cannot read $1"; return 2; }
-    hits="$(grep -n -E -- "$BARE" "$1")"
-    [ -z "$hits" ] || { echo "bare removal: $hits"; rc=1; }
+    if hits="$(grep -n -E -- "$BARE" "$1")"; then
+        echo "bare removal: $hits"; rc=1
+    elif [ "$?" -ne 1 ]; then
+        echo "bare removal scan failed"; return 2
+    fi
     grep -q -F -- 'scripts/clean.sh --only' "$1" || { echo "does not name scripts/clean.sh --only"; rc=1; }
     grep -q -E -- 'status --short --ignored' "$1" || { echo "does not list ignored files"; rc=1; }
     return "$rc"
@@ -49,7 +52,7 @@ EOF
 
 # shellcheck disable=SC2016
 real="$(grep -E 'git -C "\$PRIMARY_WORKTREE".* worktree remove ' "$REPO/scripts/worktree.sh")"
-if [ -n "$real" ] && ! printf '%s\n' "$real" | grep -q -E -- "$BARE"; then
+if [ -n "$real" ] && ! grep -q -E -- "$BARE" <<< "$real"; then
     pass "control: the gated removals inside worktree.sh are not flagged"
 else
     fail "control: gated removals -> '$real'"
