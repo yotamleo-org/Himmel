@@ -150,6 +150,20 @@ test('a later retry never changes the first contract or invents a second repo ac
   }
 });
 
+test('a second head for the same repository, PR and ticket keeps the first merge', (t) => {
+  const f = fixture(t);
+  const first = { ...row, repo: 'Acme/Widgets', slice: 'C1a' };
+  const second = { ...first, head: 'b'.repeat(40), contract: 'yes', remaining_text: undefined, slice: 'C1b' };
+  f.append(first, second);
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q("SELECT json_extract(body, '$.sha') AS sha FROM events WHERE kind='merge.recorded' ORDER BY id"),
+    [{ sha: first.head }, { sha: second.head }]);
+  assert.deepEqual(f.q('SELECT sha, contract, remaining, slice FROM merges'),
+    [{ sha: first.head, contract: 'no', remaining: row.remaining_text, slice: first.slice }]);
+  assert.deepEqual(f.q('SELECT slice FROM v_dispatch_blocked'), [{ slice: first.slice }]);
+  f.replay();
+});
+
 test('a malformed repository never selects the primary checkout or stalls a later merge', (t) => {
   const f = fixture(t);
   f.append({ ...row, repo: false }, { ...row, repo: 'Acme/' + 'a'.repeat(1024), pr: '2' },
@@ -173,6 +187,34 @@ test('#4313 keeps pre-Jira text through a later result, both feeds, both backfil
   f.ok('import', 'merges', f.log);
   assert.deepEqual(f.q("SELECT count(*) n FROM events WHERE kind='merge.recorded'"), count);
   assert.deepEqual(f.q(query), want);
+  f.replay();
+});
+
+test('a completing PR leaves the earlier partial merge in the ticket history', (t) => {
+  const f = fixture(t);
+  const partial = { ...row, repo: 'Acme/Widgets' };
+  f.append(partial);
+  f.ok('ingest', '--json');
+  f.append({ ...partial, pr: '4400', head: 'b'.repeat(40), contract: 'yes', remaining_text: undefined });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT ticket, number, contract FROM merges ORDER BY number'),
+    [{ ticket: row.key, number: 4313, contract: 'no' }, { ticket: row.key, number: 4400, contract: 'yes' }]);
+  assert.deepEqual(f.q('SELECT ticket, number, remaining FROM v_partial_merges'),
+    [{ ticket: row.key, number: 4313, remaining: row.remaining_text }]);
+  f.replay();
+});
+
+test('adding the same open slice is a no-op and a different spec conflicts', (t) => {
+  const f = fixture(t);
+  f.ok(...slice);
+  const events = f.q('SELECT id FROM events ORDER BY id');
+  assert.equal(f.q("SELECT count(*) n FROM events WHERE kind='slice.added'")[0].n, 1);
+  f.ok(...slice);
+  assert.deepEqual(f.q('SELECT id FROM events ORDER BY id'), events);
+  const conflict = f.cli(...slice.slice(0, -1), 'another spec');
+  assert.equal(conflict.status, 4);
+  assert.match(conflict.stderr, /different spec/);
+  assert.deepEqual(f.q('SELECT spec, state FROM slices'), [{ spec: slice[4], state: 'open' }]);
   f.replay();
 });
 
