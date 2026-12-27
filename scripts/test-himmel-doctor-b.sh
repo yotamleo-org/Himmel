@@ -1279,6 +1279,37 @@ rm -rf "$c79_t"
 c79_paths() { c79_tree="$c79_t/repo/marketplace/plugins/p1"; c79_cachedir="$c79_t/claude/plugins/cache/himmel/p1/1.0.0"; }
 c79_run() { CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1; }
 
+echo "== C79 (14316): many installs of one cache folder are compared once, and a second folder is still compared =="
+c79_setup "$c79_main"; c79_paths
+cp -R "$c79_cachedir" "$c79_t/second"
+printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
+mkdir -p "$c79_t/proj" "$c79_t/bin"
+c79_real_cmp="$(command -v cmp)"
+printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
+chmod +x "$c79_t/bin/cmp"
+c79_rows() {
+    local i=0
+    printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
+    while [ "$i" -lt 20 ]; do printf ',{"scope":"project","projectPath":"%s/proj","installPath":"%s","version":"1.0.0"}' "$c79_t" "$1"; i=$((i + 1)); done
+    printf ']}}\n'
+}
+c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(PATH="$c79_t/bin:$PATH" c79_run)"
+c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
+    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+else
+    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+fi
+c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(c79_run)"
+if [ "$(printf '%s\n' "$out" | grep -o 'p1@himmel 1.0.0: hooks/hooks.json' | wc -l | tr -d ' ')" = 1 ]; then
+    pass "C79 (14316) a second, drifted folder is compared too and named once"
+else
+    fail "C79 (14316) second folder -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
 echo "== C79 (11344-e1): an agents/ drift -> WARN naming the file =="
 c79_setup "$c79_main"; c79_paths
 mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
