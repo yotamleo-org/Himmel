@@ -82,7 +82,7 @@ test("a ticket with one piece let go and one open is in the filter and under Let
 
 test("the filters on Now find the second audit's piece of a ticket", () => {
   const second = piece("PROJ-1", { text: "the other words", worth: "5" }, "a2");
-  const shown = model([piece("PROJ-1"), second]).work;
+  const shown = model([piece("PROJ-1"), second, work("w", [])]).work;
   const el = () => ({ dataset: {} as Record<string, string>, kids: [] as unknown[], append(...kids: unknown[]) { this.kids.push(...kids); }, setAttribute() {} });
   const before = (globalThis as { document?: unknown }).document;
   (globalThis as { document?: unknown }).document = { createElement: el };
