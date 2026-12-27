@@ -2740,7 +2740,7 @@ else
     fail "C151 control -> $out"
 fi
 out="$(c151_run new empty)"
-if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'ensure-qmd-daemon.sh'; then
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
     pass "C151 the helper with no token file is a WARN naming the step"
 else
     fail "C151 no token -> $out"

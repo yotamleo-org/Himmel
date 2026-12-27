@@ -6186,7 +6186,7 @@ check_c151_codex_qmd_signin() {
             emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
         else
             emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, its mode is not 600, or the script fails)" \
-                "start the server once: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+                "start a Claude Code session with the qmd plugin once, so that the qmd server writes the token file"
         fi
     fi
 }
