@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# test-promtool-validation.sh — REAL-BINARY positive control for promtool validation.
-#
-# WHY: a stub promtool that always exits 0 or 1 on command proves no more
+# test-promtool-validation.sh - parity, noDataState policy, and real-binary promtool validation.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,7 +58,8 @@ for pair in \
     "himmel_eval_stale|- uid: himmel_eval_stale|HimmelEvalStale|- alert: HimmelEvalStale" \
     "himmel_eval_absent|- uid: himmel_eval_absent|HimmelEvalAbsent|- alert: HimmelEvalAbsent" \
     "himmel_guard_denial_share_high|- uid: himmel_guard_denial_share_high|HimmelGuardDenialShareHigh|- alert: HimmelGuardDenialShareHigh" \
-    "himmel_guard_denial_repeat|- uid: himmel_guard_denial_repeat|HimmelGuardDenialRepeat|- alert: HimmelGuardDenialRepeat"
+    "himmel_guard_denial_repeat|- uid: himmel_guard_denial_repeat|HimmelGuardDenialRepeat|- alert: HimmelGuardDenialRepeat" \
+    "himmel_observability_dark_data|- uid: himmel_observability_dark_data|HimmelObservabilityDarkData|- alert: HimmelObservabilityDarkData"
 do
     IFS='|' read -r label grafana_marker _name prom_marker <<<"$pair"
     grafana_for="$(extract_for "$SCRIPT_DIR/provisioning/alerting/rules.yaml" "$grafana_marker")"
@@ -110,21 +109,21 @@ nodatastate_table() {
         "himmel_quiet_run_orphans|OK" \
         "himmel_watcher_down|OK" \
         "${PRIVATE_REPO_METRIC_UID}|OK" \
-        "himmel_session_dead|NoData" \
-        "himmel_hook_chain_budget_pressure|NoData" \
-        "himmel_hook_chain_budget_denials|NoData" \
-        "himmel_hook_chain_log_unreadable|NoData" \
+        "himmel_session_dead|OK" \
+        "himmel_hook_chain_budget_pressure|OK" \
+        "himmel_hook_chain_budget_denials|OK" \
+        "himmel_hook_chain_log_unreadable|OK" \
         "himmel_eval_regression|OK" \
         "himmel_eval_stale|OK" \
         "himmel_eval_absent|OK" \
         "himmel_guard_denial_share_high|OK" \
-        "himmel_guard_denial_repeat|OK"
+        "himmel_guard_denial_repeat|OK" \
+        "himmel_observability_dark_data|OK"
     do
         echo "$pair"
     done
 }
 
-# renames example-ws_inbox_backlog_rising to example-ws_inbox_backlog_rising) # leak-allow: hostname doc comment naming the rule uid this scrub renames
 ACTUAL_UIDS="$(grep -oE '^[[:space:]]*- uid: [A-Za-z0-9_-]+' "$RULES_FILE" | awk '{print $NF}')"
 
 DUP_UIDS="$(printf '%s\n' "$ACTUAL_UIDS" | sort | uniq -d)"
@@ -165,6 +164,9 @@ while IFS='|' read -r t_uid _t_want; do
     [ "$found" -eq 1 ] || fail "$t_uid: expected-noDataState table entry has a matching rule in rules.yaml" \
         "table references a uid not present in the file"
 done < <(nodatastate_table)
+
+NODATA_COUNT="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData[[:space:]]*(#.*)?$' "$RULES_FILE" || true)"
+assert_eq "no rule in rules.yaml uses noDataState: NoData" "0" "$NODATA_COUNT"
 
 PROMTOOL=""
 if [ -z "$PROMTOOL" ] && command -v promtool >/dev/null 2>&1; then

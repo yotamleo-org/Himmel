@@ -449,7 +449,7 @@ contains 'chief template: the wake digest line' "$(cat "$CHIEF")" 'absorbed sinc
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'chief template: no worker WRAPPED/MERGED message to file by hand' "$(cat "$CHIEF")" "Write each worker's .MERGED. or .WRAPPED. message"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'pin: decisions, questions and blockers go to the chief over the channel' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'decision, question, blocker and permission problem to the chief over your channel'
+contains 'pin: blockers and permission problems go to the chief, the worker decides the rest' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'Send every blocker and permission problem to the chief over your channel; decide the rest yourself and say what you chose in your bullet'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'pin: the native channel is SendMessage' "$(tr '\n' ' ' < "$NATIVE" | tr -s ' ')" 'Your channel is `SendMessage`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
