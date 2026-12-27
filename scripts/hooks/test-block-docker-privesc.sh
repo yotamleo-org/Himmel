@@ -43,7 +43,21 @@ assert_rc() {
 
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 
-assert_rc "motivating: -v /etc:/host-etc:rw + install" 2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
+lang_dir=$(mktemp -d "${TMPDIR:-/tmp}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
+assert_rc "motivating: -v /etc:/host-etc:rw + install"2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
 assert_rc "-v /:/host (root, any mode)"        2 "$(run_case "$(j_bash 'docker run -v /:/host alpine cat /host/etc/shadow')")"
 assert_rc "-v /root:/r"                         2 "$(run_case "$(j_bash 'docker run -v /root:/r img sh')")"
 assert_rc "-v ~/.ssh:/k (tilde expand)"        2 "$(run_case "$(j_bash 'docker run -v ~/.ssh:/k img sh')")"

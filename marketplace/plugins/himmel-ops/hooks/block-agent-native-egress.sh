@@ -50,6 +50,7 @@
 #
 # Hook contract (PreToolUse): JSON on stdin; exit 0 allows, exit 2 blocks
 # (stderr reaches Claude). bash 3.2-safe.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 t0=$SECONDS
 

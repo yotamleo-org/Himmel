@@ -245,6 +245,8 @@
 #
 # Exit codes: 0/return allow (see mode note above); 2 block. Bash 3.2-safe.
 
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
     _bwimc_sourced=1
 else

@@ -16,6 +16,18 @@ TMP="$(mktemp -d)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+
+cat > "$TMP/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$TMP/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$TMP/lang-probe.sh" LANG_SEEN="$TMP/lang-seen" \
+        bash "$SCRIPT" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$TMP/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: 14008 every check starts with a language: got $lang_seen"; fi
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE
 

@@ -35,6 +35,20 @@ _bwimc_no_worker_env() {
 }
 _bwimc_no_worker_env
 
+lang_dir=$(mktemp -d "${TMPDIR:-/tmp}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$(dirname "$0")/block-write-into-main-checkout.sh" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: got $lang_seen"; fi
+
 echo "== DENY rows (destination-based, both wirings) =="
 
 check_both "1 incident shape: cat > primary/scripts/hooks/x.sh (cwd=wt)" block \
