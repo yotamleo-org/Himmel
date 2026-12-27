@@ -748,6 +748,72 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
   }
 }
 
+const DAY = 86400;
+const UNUSED_WARN_PCT = 10;
+function expiryRow(c, s, a, account, now) {
+  if (!object(s)) return { account, state: 'no-reading' };
+  let grant, remaining, watermark;
+  try {
+    grant = money(s.grant_usd); remaining = money(s.remaining_usd); watermark = money(s.reconciled_spent_usd ?? '0');
+    identity(s, c);
+    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
+    if (remaining > grant || s.starts_at >= s.expires_at) refuse('unreconciled-amounts');
+  } catch (e) { return { account, state: 'invalid-reading', reason: e.message }; }
+  const reset = resetAt(c, account);
+  const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
+  const expiresOn = new Date(expires * 1000).toISOString().slice(0, 10);
+  if (expires <= now) return { account, state: 'expired', expires_on: expiresOn };
+  const mine = a && a.organization_id === c.organization_id ? totals(a, s.starts_at) : { spent: 0n, reserved: 0n };
+  const consumed = grant - remaining + (mine.spent > watermark ? mine.spent - watermark : 0n);
+  const left = grant - consumed - mine.reserved > 0n ? grant - consumed - mine.reserved : 0n;
+  const elapsed = BigInt(Math.max(1, now - s.starts_at)), ahead = BigInt(expires - now);
+  const projected = left - consumed * ahead / elapsed > 0n ? left - consumed * ahead / elapsed : 0n;
+  const age = now - s.observed_at;
+  return { account, state: 'ok', grant_usd: usd(grant), remaining_usd: usd(left), expires_on: expiresOn,
+    days_left: Math.ceil((expires - now) / DAY),
+    burn_usd_per_day: usd(consumed * BigInt(DAY) / elapsed), projected_unused_usd: usd(projected),
+    alert: projected * 100n > BigInt(UNUSED_WARN_PCT) * grant,
+    ...(age > ROUTE_MAX_AGE ? { reading_age_days: Math.floor(age / DAY) } : {}),
+  };
+}
+function readIfPresent(path, absent) {
+  try { lstatSync(path); } catch (e) {
+    if (e.code === 'ENOENT') return absent;
+    refuse('unreadable-state');
+  }
+  return read(path);
+}
+export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 1000)) {
+  try {
+    const path = configPathFor(env);
+    const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, undefined);
+    if (config === undefined) return { verdict: 'PROCEED', accounts: [] };
+    configs(config);
+    const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
+    ledgerCheck(ledger);
+    const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
+    if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
+    return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) =>
+      expiryRow(config.accounts[account], snapshot.accounts[account], ledger.accounts[account], account, now)) };
+  } catch (e) {
+    return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', accounts: [] };
+  }
+}
+export function expiryLines(summary) {
+  if (summary.verdict !== 'PROCEED') return [`api-credit: unknown (${summary.reason})`];
+  const cents = (v) => v.replace(/(\.\d\d)\d*$/, '$1');
+  return summary.accounts.map((r) => {
+    const head = `api-credit ${r.account}:`;
+    if (r.state === 'no-reading') return `${head} unknown (no grant reading)`;
+    if (r.state === 'invalid-reading') return `${head} unknown (unreadable grant reading: ${r.reason})`;
+    if (r.state === 'expired') return `${head} expired ${r.expires_on}`;
+    return `${head} ${cents(r.remaining_usd)} of ${cents(r.grant_usd)} usd left, expires ${r.expires_on} (${r.days_left}d),`
+      + ` burn ${cents(r.burn_usd_per_day)}/d, projected unused ${cents(r.projected_unused_usd)}`
+      + `${r.alert ? ' BURN-BEFORE-EXPIRY' : ''}`
+      + `${r.reading_age_days === undefined ? '' : ` (reading ${r.reading_age_days}d old)`}`;
+  });
+}
+
 const COST_REPORT = 'https://api.anthropic.com/v1/organizations/cost_report';
 export function adminKey(env, account) {
   return namedKey(env, `ANTHROPIC_ORG_${account}_KEY`);
@@ -846,7 +912,13 @@ function main() {
     console.log(JSON.stringify(ok ? pickAccount(args[1], process.env, only, withRows) : { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' }));
     return;
   }
-  if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }  const options = {};
+  if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }
+  if (command === 'expiry') {
+    const summary = creditExpiry(process.env);
+    if (args[0] === '--text') { for (const line of expiryLines(summary)) console.log(line); } else console.log(JSON.stringify(summary));
+    return;
+  }
+  const options = {};
   const valued = ['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd', '--version', '--rows', '--last',
     '--carry-usd', '--proof', '--allowance-usd', '--allowance-proofs', '--allowance-anchor', '--allowance-chain', '--chain'];
   for (let i = 0; i < args.length;) {
