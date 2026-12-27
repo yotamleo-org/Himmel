@@ -8,7 +8,7 @@ const stateLib = require('./state.js');
 const probesLib = require('./probes.js');
 const lunaConfig = require('./luna-config.js');
 const adopterProfileLib = require('./adopter-profile.js');
-const { which } = require('./helpers.js');
+const { which, optInFlags } = require('./helpers.js');
 
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
@@ -248,6 +248,14 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
         && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
+    }
+    if (scope === 'project' && target.profile === 'core' && severity !== 'green') {
+      const part = item.id === 'jira-cli-dist-build' ? ['--with-jira', 'Jira']
+        : (item.id === 'qmd-binary' || item.id === 'qmd-daemon') ? ['--with-qmd', 'qmd search'] : null; // t13b-ok: compares manifest row ids, starts nothing
+      if (part && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
+        severity = 'n/a';
+        detail = `${probe.detail} — not chosen for this install (${part[1]} is off)`;
+      }
     }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';

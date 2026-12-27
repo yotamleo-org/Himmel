@@ -102,3 +102,30 @@ echo "ok: claude missing stops before writing"
 rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
 grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
 echo "ok: claude missing with codex goes on"
+
+mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
+printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"
+severities() {
+  local scope="$1" tracker="$2" root="$3" qmdcfg="$4"
+  ( cd "$work/adopter" && HOME="$work/status" HIMMELCTL_CACHE_DIR="$work/status/cache" \
+      HIMMELCTL_REPO_ROOT="$root" QMD_CONFIG_DIR="$qmdcfg" "$node_bin" -e '
+const { statusReport } = require(process.argv[1]);
+const manifest = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+const [scope, tracker] = process.argv.slice(3);
+const answers = { role: "adopter", tier: "standard", scope, vault: { mode: "none", path: "" }, handover: { mode: "inline", path: "" }, pluginSet: "lean", lanes: [], alwaysOn: false };
+if (tracker) answers.commitRules = { tracker };
+const r = statusReport({ manifest, scope, targetPath: process.cwd(), answers, itemIds: ["jira-cli-dist-build", "qmd-binary", "qmd-daemon"] });
+console.log(r.items.map((i) => i.id + "=" + i.severity).join(" "));
+' "$repo_root/scripts/himmelctl/lib/status-report.js" "$repo_root/scripts/install/manifest.json" "$scope" "$tracker" )
+}
+
+got=$(severities project '' "$work/fakeroot" "$work/nojq")
+[ "$got" = 'jira-cli-dist-build=n/a qmd-binary=n/a qmd-daemon=n/a' ] || fail "starter, nothing chosen: got $got"
+echo "ok: a part a starter install did not choose is no red"
+got=$(severities project jira "$work/fakeroot" "$work/nojq")
+[[ "$got" == 'jira-cli-dist-build=red '* ]] || fail "starter with the jira tracker: want red, got $got"
+echo "ok: a chosen Jira with no built CLI stays red"
+mkdir -p "$work/bunbin"; printf '#!/bin/sh\nexit 0\n' >"$work/bunbin/bun"; chmod +x "$work/bunbin/bun"
+got=$(PATH="$work/bunbin:$PATH" severities project '' "$repo_root" "$work/qmdcfg")
+[[ "$got" != *'qmd-binary=n/a'* ]] || fail "starter with the himmel collection: qmd must still be checked, got $got"
+echo "ok: a chosen qmd search is still checked"
