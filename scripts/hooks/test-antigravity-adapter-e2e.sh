@@ -722,8 +722,10 @@ assert_pass "invoke_subagent from a HIMMEL_SESSION_CLASS=leaf caller passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}')" HIMMEL_SESSION_CLASS=leaf
 assert_pass "invoke_subagent from medium Helium on standard ROUTE research passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-helium-tiered-medium" | .transcriptPath = $tp')"
-assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-carbon" \
+assert_pass "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and may use its claude-opus-5-5 for design" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses claude-sonnet-5-5 for design" "gemini-4-carbon" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-sonnet-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_pass "invoke_subagent from a gemini-helium-tiered-high standard caller passes" \

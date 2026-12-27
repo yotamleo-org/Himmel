@@ -44,6 +44,8 @@ docs/operator-conventions.md	  prompting guide flags that Fable 5.1 can write de
 docs/operator-conventions.md	qmd bun-install Windows hotfix (already a structural fix in
 docs/why-himmel.md	  run, with each change attesting the platform it was tested on. Windows is
 docs/internals/claude-md-detail.md	OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
+docs/internals/claude-md-detail.md	`antigravity-gemini` ("Gemini Models") and Claude Opus and Sonnet 5.5 draw bank
+docs/internals/claude-md-detail.md	Claude Opus and Sonnet 5.5 (Opus ranked on `impl`, `think` and `helper`, Sonnet on `impl` and `helper`, never as a judge,
 docs/internals/egress-matrix.md	ad-hoc egress decisions (ollama-only → DeepSeek override → GLM-Clippings
 docs/internals/egress-matrix.md	`~/.config/claude-glm/{phi-roots,egress-denylist}` list files
 docs/internals/egress-matrix.md	(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
@@ -325,13 +327,13 @@ docs/evals/review-panel.md	| `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0
 docs/handover/afk-mode.md	[Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
 docs/handover/running-a-chief.md	at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 docs/internals/enforcement.md	default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
+docs/internals/enforcement.md	| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
 docs/internals/environment-gotchas.md	read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
 docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,
 docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
 docs/internals/lane-calibration.md	and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
 docs/internals/lane-calibration.md	and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
 docs/internals/lane-calibration.md	Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
-docs/internals/lane-calibration.md	| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
 docs/internals/lane-calibration.md	| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
 docs/internals/lane-calibration.md	`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
 docs/internals/lane-calibration.md	cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
@@ -359,9 +361,13 @@ docs/internals/lane-calibration.md	volume classification/extraction/routing is H
 docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
-docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
-docs/internals/lane-calibration.md	| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| standard | google-antigravity | antigravity-t3 | claude-sonnet-5-5 (scoped) | impl, helper | medium, high | decision 2123 |
+docs/internals/lane-calibration.md	| deep | google-antigravity | antigravity-t3 | claude-opus-5-5 (scoped) | impl, think, helper | medium, high | decision 2123 |
+docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+docs/internals/lane-calibration.md	`--exclude-family` excludes by the model's vendor family, so `claude-opus-5-5` on this
+docs/internals/lane-calibration.md	`antigravity-t3` with `claude-opus-5-5`, and work for Sonnet at the same efforts with
+docs/internals/lane-calibration.md	`claude-sonnet-5-5`. Work that needs `xhigh` or `max` effort, a tool that only Claude
 docs/internals/token-economy-bench.md	`BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
 docs/internals/worker-context-guard.md	337180, 346893, 343339; none compacted). The earliest auto compaction seen in a Sonnet 5.5
 EOF
