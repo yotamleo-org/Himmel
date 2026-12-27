@@ -273,7 +273,7 @@ cat "$T/record.json"
 exit "\${RECORD_RC:-0}"
 READER
 export CHIEF_TARGET_THREAD_LIST="sh $T/rec.sh" CP_STATE_DIR="$T/cp-pass" CHIEF_TARGET_NOW=1000000
-unset CHIEF_TARGET_RECORD_TIMEOUT
+unset CHIEF_TARGET_RECORD_TIMEOUT RECORD_SLEEP RECORD_RC
 F="$CP_STATE_DIR/chief-target.json"
 mkdir -p "$CP_STATE_DIR"
 DOC="$T/next-chief.md"; : > "$DOC"
@@ -418,6 +418,7 @@ said="$(cat "$T/err")"; same=0; cmp -s "$F" "$T/before.json" && same=1; reg=0
 if [ "$rc" = 1 ] && [ "$same" = 1 ] && [ "$reg" = 0 ] && case "$said" in *"T3 did not answer within 2 s"*) true ;; *) false ;; esac; then ok "$name"
 else bad "$name (rc=$rc same=$same register=$reg: $said)"; fi
 
+mkdir -p "$T/co/scripts/t3" && cp "$HERE/../../t3/thread-list.sh" "$T/co/scripts/t3/" || exit 1
 for run in cancelled rolled_back; do
     mkdir -p "$T/t3-$run" && python3 -I - "$T/t3-$run/statev2.sqlite" "$run" <<'PY' || exit 1
 import json, sqlite3, sys
@@ -430,7 +431,7 @@ c.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('thr-new', 1, ?,
 c.commit()
 PY
     seed
-    if T3_USERDATA="$T/t3-$run" CHIEF_TARGET_THREAD_LIST="bash $HERE/../../t3/thread-list.sh" refused "no turn of thread thr-new was completed or is running" && [ "$(primaries)" = old ]; then
+    if T3_USERDATA="$T/t3-$run" CHIEF_TARGET_THREAD_LIST="" refused "no turn of thread thr-new was completed or is running" && [ "$(primaries)" = old ]; then
         ok "14134 refused: the successor's only turn was $run"
     else bad "14134 refused: the successor's only turn was $run $(why)"; fi
 done
