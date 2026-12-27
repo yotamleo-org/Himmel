@@ -54,6 +54,7 @@ ships are too old for some scripts. The last line puts `~/.local/bin`, where `cl
 `pre-commit` land, on your `PATH`.
 
 ```bash
+eval "$(/opt/homebrew/bin/brew shellenv)" && echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit

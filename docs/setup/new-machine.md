@@ -152,9 +152,9 @@ installers do NOT cover:
 
 ### Linux clean install, end to end
 
-These steps set up a machine for working on himmel itself. They install himmel for
-every project on the machine. To protect one project of your own, follow
-[Getting started](../getting-started.md) instead.
+These steps set up a machine for working on himmel itself: the clone gets the
+contributor checks, and himmel is installed into one project of yours. If you only
+want to protect a project, follow [Getting started](../getting-started.md) instead.
 
 The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
@@ -331,9 +331,9 @@ both are installed and working.
 Use a Mac with Apple Silicon on macOS 26, and a terminal in the desktop session. These steps take
 you from a bare Mac to a green `himmelctl status`. Intel Macs are not supported.
 
-These steps set up a Mac for working on himmel itself. They install himmel for
-every project on the Mac. To protect one project of your own, follow
-[Getting started](../getting-started.md) instead.
+These steps set up a Mac for working on himmel itself: the clone gets the
+contributor checks, and himmel is installed into one project of yours. If you only
+want to protect a project, follow [Getting started](../getting-started.md) instead.
 
 **Step 1. Install Homebrew.** Its installer also installs the Xcode command line tools.
 
@@ -1650,8 +1650,8 @@ back.
 #   /plugin marketplace add kepano/obsidian-skills && /plugin install obsidian@obsidian-skills
 ```
 
-After restoring plugins, verify skills load:
-This obsidian-triage command should exit 0, with either "no Clippings/" or a preview of each clip:
+After restoring plugins, verify skills load. This obsidian-triage command should
+exit 0, with either "no Clippings/" or a preview of each clip:
 
 ```
 /triage-clips --dry-run
