@@ -2810,5 +2810,55 @@ else
 fi
 rm -rf "$t"
 
+echo "== C152: the hourly clean-up of the temp folder =="
+t="$(mktemp -d -t c152.XXXXXX)" || { echo "FATAL: C152 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' '[ "$1" = -l ] || exit 9' '[ -z "${C152_DENY:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }' \
+    '[ -f "$C152_TAB" ] || { echo "crontab: no crontab for u" >&2; exit 1; }' 'cat "$C152_TAB"' > "$t/bin/crontab"
+chmod +x "$t/bin/crontab"
+ln -s "$REPO_ROOT/scripts/lib" "$t/bare/scripts/lib"
+c152_env() { env PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_TMP_ROOT="$t/tmp" CLAUDE_DIR="$t/claude" C152_TAB="$t/tab" "$@"; }
+c152_run() { c152_env bash "$DOC" --only C152 --no-color "$@" 2>&1; }
+row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run | sed -n 's/^DRY tmp-reap-cadence: would install the cron row: //p')"
+[ -n "$row" ] || fail "C152 setup: arm --dry-run printed no cron row"
+printf '%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
+printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c152.sh}" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
+spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
+printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
+grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C152 setup: the row holds no path with a space"
+out="$(c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 a path with a space -> not checked, never OK"; else fail "C152 spaced -> $out"; fi
+cat > "$t/bin/other-crontab" <<EOF
+#!/bin/sh
+[ "\$1" = -l ] || exit 9
+cat "$t/alt"
+EOF
+chmod +x "$t/bin/other-crontab"
+cp "$t/tab" "$t/alt"
+printf '%s\n' "$row" > "$t/tab"
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked'; then pass "C152 the space check reads the crontab program the status read"; else fail "C152 override -> $out"; fi
+printf '#%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'commented out' && grepq "$out" -F 'tmp-reap-cadence.sh disarm && bash' && ! grepq "$out" 'OK   C152'; then pass "C152 a commented-out line -> WARN, disarm then arm"; else fail "C152 commented -> $out"; fi
+printf '0 0 * * * true\n' > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab' && grepq "$out" -F 'tmp-reap-cadence.sh arm' && ! grepq "$out" 'OK   C152'; then pass "C152 no line -> WARN with the remedy"; else fail "C152 missing -> $out"; fi
+rm -f "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab'; then pass "C152 no crontab at all -> WARN"; else fail "C152 empty -> $out"; fi
+out="$(C152_DENY=1 c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 an unreadable crontab -> not checked, never OK"; else fail "C152 unreadable -> $out"; fi
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/no-such-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: no crontab program' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 no crontab program -> no warning"; else fail "C152 no program -> $out"; fi
+out="$(c152_run --root "$t/bare")"
+if grepq "$out" 'OK   C152-tmp-reap' && grepq "$out" -F 'not found (skipped)'; then pass "C152 the script is not in the checkout -> skipped"; else fail "C152 no script -> $out"; fi
+rm -rf "$t"
+
 rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
