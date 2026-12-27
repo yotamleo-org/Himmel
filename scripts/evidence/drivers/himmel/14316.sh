@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 const token = "t".repeat(64), count = process.env.HOME + "/runs";
 let t = 1_000_000;
 const s = startServer({ port: 0, token, now: () => t, onIdle: () => {}, env: {
-    HOME: process.env.HOME, PATH: process.env.PATH,
+    HOME: process.env.HOME, PATH: process.env.PATH, NODE_ENV: "test",
     CONFIG_UI_HIMMELCTL: process.cwd() + "/scripts/config-ui/tests/stub-himmelctl.js", STUB_FEED_COUNT: count,
 } });
 async function get(query = "") {
@@ -58,9 +58,10 @@ for u in warden sampler; do
 done
 cat > "$w/bin/busctl" <<'STUB'
 #!/bin/sh
+cd "$UNITS" || exit 1
 case "$4" in
-    *_2dwarden_2eservice) cat "$UNITS/himmel-cgroup-warden.service" ;;
-    *_2dsampler_2eservice) cat "$UNITS/himmel-cgroup-sampler.service" ;;
+    *_2dwarden_2eservice) cat himmel-cgroup-warden.service ;;
+    *_2dsampler_2eservice) cat himmel-cgroup-sampler.service ;;
     *) exit 64 ;;
 esac
 STUB
@@ -68,7 +69,7 @@ cat > "$w/bin/systemctl" <<'STUB'
 #!/bin/sh
 case "$2" in
     is-active) echo active ;;
-    show) sed 's/^ExecStart=/{ argv[]=/;s/$/ ; }/' "$XDG_CONFIG_HOME/systemd/user/$3" ;;
+    show) cd "$XDG_CONFIG_HOME" && sed 's/^ExecStart=/{ argv[]=/;s/$/ ; }/' "systemd/user/$3" ;;
     try-restart) echo "$3" >> "$UNITS/calls"; echo "t $(date +%s%6N)" > "$UNITS/$3" ;;
     *) exit 64 ;;
 esac
