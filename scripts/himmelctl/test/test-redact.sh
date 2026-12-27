@@ -229,7 +229,7 @@ const DASH_PLAIN = [
 ];
 const WRAPS = ['"', "'", '\\"'];
 JOBS.P = WORDS.flatMap((word) => ['', 'n_'].flatMap((before) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => WRAPS.flatMap((q) => [MADE, SMALL[0]].map((value) => ['run ' + lead + before + word + ' ' + q + value + q + ' end', value])))));
-const AFTER = [' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"'].map((rest) => ['AUTH_TOKEN_KIND=client_secret_basic', rest]);
+const AFTER = [' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"'].map((rest) => ['AUTH_TOKEN_KIND=client_secret_basic', rest]);
 const seen = (rule, group) => JOBS[group].flatMap(([text, value], i) => (shows(rule(text), value) ? [i] : [])).join(' ');
 row('group P: every row is hidden', () => eq(seen(redact, 'P'), ''));
 row('group P: ordinary quoted text behind a row stays readable', () => { for (const [lead, rest] of AFTER) eq(redact(lead + rest), lead.split('=')[0] + '=' + REDACTED + rest); });

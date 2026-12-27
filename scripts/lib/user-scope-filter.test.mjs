@@ -131,5 +131,5 @@ test('group P is hidden in a hook command, and ordinary text stays readable', ()
   for (const word of ['Bearer', 'n_Bearer', 'basic', 'BASIC']) for (const lead of ['run --token ', 'run --api-key ', 'run --api-key=', 'AUTH_TOKEN=']) for (const q of ["'", '"', '\\"']) {
     for (const value of [MADE, 'abcd' + 'efgh']) assert.equal(filter.redact(lead + word + ' ' + q + value + q + ' end').includes(value.slice(-6)), false, lead + word + ' ' + q);
   }
-  for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
+  for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
 });

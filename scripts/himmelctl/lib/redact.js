@@ -44,7 +44,7 @@ const QUOTE_OPENS = new RegExp(`${KEYED}\\\\*["']?\\s*[=:]\\s*\\\\*["']`, 'gi');
 const QUOTED = new RegExp(`(["'])${OPEN}(?:(?!\\1)(?:[^\\\\\\r\\n]|\\\\.)){4,}`, 'y');
 const OPENER = new RegExp(`(?<!\\\\)\\\\*["']${OPEN}`, 'g');
 const LINE_END = '\\n[^\\S\\n]*(?:\\n|(?:export\\s+|set\\s+)?[A-Za-z_][\\w.-]*[^\\S\\n]*[=:][^\\S\\n]*(?:[\\w‹$/]|["\'](?=[^\\s,;)}\\]])))';
-const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*["'])(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*["'])`, 'g');
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2)`, 'g');
 const LINES = new RegExp(`(["'])${OPEN}(?:(?!\\1|${LINE_END})(?:[^\\\\]|\\\\[\\s\\S])){4,8000}(?=\\1(?![A-Za-z0-9]))`, 'y');
 const DEEP = new RegExp(`(\\\\+(["']))${OPEN}(?:(?!\\2|\\\\\\2|\\1)(?:\\\\+[^\\\\\\r\\n]|[^\\\\\\r\\n])){4,}`, 'y');
 const NEXT = '[A-Za-z][\\w.-]+(?:=(?![=\\s,;)]|$)|:)';

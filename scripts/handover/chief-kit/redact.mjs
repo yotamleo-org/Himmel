@@ -28,7 +28,7 @@ const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE}
 const WORDY = '[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])';
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*${MARK}${PART})(?=${PART}*(?:[0-9+]|[a-z][A-Z]|${MARK})|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, 'g');
 const DASHED_SCHEME = new RegExp(`(\\b[A-Za-z0-9_]*[Aa][Pp][Ii]-[Kk][Ee][Yy][A-Za-z0-9_]*\\\\*["']?\\s*[=:]\\s*\\\\*["']?[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+`, 'g');
-const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*["'])(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*["'])`, 'g');
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2)`, 'g');
 
 export const redact = (s) => s
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[po]_|gh[po]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
