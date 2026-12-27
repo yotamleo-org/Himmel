@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
+import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
+import { wrap } from '../himmel/go-phase.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
@@ -42,7 +43,7 @@ function unwire(text) {
   for (const groups of Object.values(settings.hooks)) {
     for (const group of groups) {
       group.hooks = group.hooks.flatMap((hook) => {
-        const command = String(hook.command || '');
+        const command = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
         if (!command.startsWith(WIRED_LAUNCHER)) return [hook];
         const scripts = [...new Set(
           [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1])
@@ -112,9 +113,48 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
   });
 });
 
+const PHASED = 'record-read-clamp';
+const TODAY = `${WIRED_LAUNCHER} "$CLAUDE_PROJECT_DIR/scripts/hooks/${PHASED}.sh"; else node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" "$CLAUDE_PROJECT_DIR/scripts/hooks/${PHASED}.sh"; fi`;
+
+function checkPhased(change) {
+  return withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const hook = settings.hooks.PostToolUse.flatMap((g) => g.hooks).find((h) => (readPhaseEntry(h.command)?.today ?? h.command) === TODAY);
+    hook.command = change(wrap('PostToolUse', PHASED, hook.timeout, TODAY), hook);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    return invoke('--check', fixture);
+  }, { wired: true });
+}
+
+test('a wrapped entry of the phase list is read as today\'s entry', () => {
+  const result = checkPhased((command) => command);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /already wired/);
+});
+
+for (const [name, change] of [
+  ['a name outside the list', (c) => wrap('PostToolUse', 'bus-deliver-hook', 30, TODAY.replaceAll(PHASED, 'bus-deliver-hook'))],
+  ['another event', (c) => c.replace(' PostToolUse ', ' Stop ')],
+  ['another limit', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout + 1, TODAY)],
+  ['another script inside', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout, TODAY.replaceAll(PHASED, 'read-clamp'))],
+  ['text after the quoted command', (c) => `${c} ; true`],
+  ['a second quoted word', (c) => `${c} 'true'`],
+]) {
+  test(`a wrapped entry with ${name} is refused`, () => {
+    const result = checkPhased(change);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /REFUSED/);
+  });
+}
+
+test('another wrapper path is not read as today\'s entry', () => {
+  const result = checkPhased((c) => c.replace('phase-entry.sh', 'other-entry.sh'));
+  assert.doesNotMatch(result.stdout, /already wired/);
+});
+
 test('no hook command in the live settings.json invokes bash by bare name', () => {
   const live = JSON.parse(readFileSync(SETTINGS, 'utf8'));
-  const bare = commands(live).filter((command) => /(^|\s)bash(\s|$)/.test(command));
+  const bare = commands(live).map((command) => readPhaseEntry(command)?.today ?? command).filter((command) => /(^|\s)bash(\s|$)/.test(command));
   assert.deepEqual(bare, [], 'every hook command must route through run-hook-with-bash.js');
 });
 

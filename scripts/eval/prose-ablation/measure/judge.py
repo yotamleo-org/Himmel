@@ -85,7 +85,9 @@ def judge(job):
     bid, p = job
     res_path = os.path.join(OUT, "blind", f"{bid}.pass{p}.json")
     if os.path.exists(res_path):
-        return json.load(open(res_path))
+        stored = json.load(open(res_path))
+        if stored.get("model") == MODEL:
+            return stored
     task = key[bid].split("/")[0]
     ticket = open(os.path.join(HERE, f"prompt-{task}.md")).read()
     diff = open(os.path.join(OUT, "blind", bid + ".diff")).read()

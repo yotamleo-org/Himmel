@@ -39,9 +39,9 @@ completed `CI` run on main is red: the merge proceeds and prints one
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
 (`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
-still refused by the PR-green gate (exit 14), and the run list, a run being re-run whose
+still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
-still exit 22, because main's state is then unknown. A run that is being re-run counts by its previous
+is advice too (`main-red=unknown`): the merge goes ahead. A run that is being re-run counts by its previous
 attempt. The gate reads the failed log and prints
 `main-red: <class> (<suites>)`; a red made only of runner cap timeouts with assertions
 passing (`cap-only`), in suites the PR does not reach per `scripts/cr/impacted-suites.sh`,
@@ -67,7 +67,7 @@ First classify the red, then act:
 | Class | Example | Action |
 |---|---|---|
 | **Test only** | a flaky, racy or skewed test case; no product breakage | **Quarantine at once** (next section) with a ticket so the fleet keeps merging, then fix it ASAP, usually the same shift. |
-| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **HOLD the fleet.** Freeze GOs and merges until main is fixed (the merge gate only advises now, so the chief's withheld GO is the hold). Dispatch the fix. |
+| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **Dispatch the repair, or the revert, at once.** Other green PRs keep merging. If pulling this main would break the live agents on a station, the pull waits, not the merges. |
 | **Complex fix** | the cause or the fix is beyond the worker that found it | **Escalate** to a higher tier, a judge or the operator. Never leave it skipped and forgotten. |
 
 <!-- mem:a79804f5adf1 -->

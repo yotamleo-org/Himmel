@@ -68,17 +68,29 @@ if [ $# -gt 0 ]; then
     for f in "$@"; do scan_file "$f" || exit 2; done
 else
     root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "check-cr-best-effort: not a git repo — cannot evaluate" >&2; exit 2; }
+    here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null && pwd) || exit 2
     cd "$root" || exit 2
-    files=$(git ls-files -- 'docs/*.md' 'docs/**/*.md' '.claude/commands/*.md' '.agents/skills/**/*.md' \
-        'scripts/*.sh' 'scripts/**/*.sh' 'scripts/*.md' 'scripts/**/*.md' CLAUDE.md README.md 2>/dev/null) \
+    . "$here/../lib/prim.sh" || { echo "check-cr-best-effort: no prim.sh — cannot evaluate" >&2; exit 2; }
+    tmp=$(tmpdir) || { echo "check-cr-best-effort: no scratch folder — cannot evaluate" >&2; exit 2; }
+    trap 'rm -rf "$tmp"' EXIT
+    git ls-files -z -- 'docs/*.md' 'docs/**/*.md' '.claude/commands/*.md' '.agents/skills/**/*.md' \
+        'scripts/*.sh' 'scripts/**/*.sh' 'scripts/*.md' 'scripts/**/*.md' CLAUDE.md README.md > "$tmp/tracked" 2>/dev/null \
         || { echo "check-cr-best-effort: git ls-files failed — cannot evaluate" >&2; exit 2; }
-    [ -n "$files" ] || { echo "check-cr-best-effort: no in-scope tracked files — cannot evaluate" >&2; exit 2; }
-    while IFS= read -r f; do
-        case "$f" in */fixtures/*|scripts/hooks/test-check-cr-best-effort.sh) continue ;; esac
-        scan_file "$f" || exit 2
-    done <<EOF
-$files
-EOF
+    [ -s "$tmp/tracked" ] || { echo "check-cr-best-effort: no in-scope tracked files — cannot evaluate" >&2; exit 2; }
+    while IFS= read -r -d '' f; do
+        case "$f" in
+            */fixtures/*|scripts/hooks/test-check-cr-best-effort.sh) continue ;;
+            *$'\n'*) echo "check-cr-best-effort: cannot read $f" >&2; exit 2 ;;
+        esac
+        printf '%s\0' "$f"
+    done < "$tmp/tracked" > "$tmp/scoped" || exit 2
+    if [ -s "$tmp/scoped" ]; then
+        xargs -0 sh -c "grep -lE --null -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$CR_RE" < "$tmp/scoped" > "$tmp/naming" \
+            || { echo "check-cr-best-effort: cannot scan the tracked files — cannot evaluate" >&2; exit 2; }
+        while IFS= read -r -d '' f; do
+            scan_file "$f" || exit 2
+        done < "$tmp/naming"
+    fi
 fi
 
 exit "$fail"

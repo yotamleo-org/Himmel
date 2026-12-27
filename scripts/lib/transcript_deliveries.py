@@ -61,14 +61,24 @@ ANY_CHIEF = object()
 _inventory = None
 
 
-def classify_trigger(text):
+def _inv():
     global _inventory
     if _inventory is None:
         path = os.path.join(HERE, "..", "eval", "chief-load-inventory.py")
         spec = importlib.util.spec_from_file_location("chief_load_inventory", path)
         _inventory = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_inventory)
-    return _inventory.classify_trigger(text)
+    return _inventory
+
+
+def classify_trigger(text):
+    return _inv().classify_trigger(text)
+
+
+def row_sender_known(d):
+    """True only when the row itself proves a human sent it (origin.kind human, no senderUnknown flag): the one
+    positive operator signal, shared with the eval readers."""
+    return _inv().row_sender_known(d)
 
 
 class Item:
@@ -95,7 +105,7 @@ class Item:
         return self.delivery(chiefs) and self.kind != "bus-read"
 
 
-def sort_user_text(text, meta, sender_known=True):
+def sort_user_text(text, meta, sender_known=False):
     if text == WAKE_LINE:
         return "wake", None
     if text.startswith(CROSS_SESSION_STARTS):
@@ -194,12 +204,12 @@ def classify_rows(rows):
             if not text:
                 items.append(Item(n, "other", ""))
                 continue
-            kind, sender = sort_user_text(text, meta, not d.get("senderUnknown"))
+            kind, sender = sort_user_text(text, meta, row_sender_known(d))
             items.append(Item(n, kind, text, sender))
         elif t == "attachment" and att.get("type") == "queued_command":
             text = att.get("prompt") if isinstance(att.get("prompt"), str) else ""
             meta = bool(att.get("isMeta") or d.get("isMeta") or d.get("isCompactSummary"))
-            kind, sender = sort_user_text(text, meta) if text else ("other", None)
+            kind, sender = sort_user_text(text, meta, row_sender_known(d)) if text else ("other", None)
             items.append(Item(n, kind, text, sender))
         elif t == "attachment" and att.get("type") == "hook_additional_context":
             content = att.get("content")
