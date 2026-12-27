@@ -51,6 +51,9 @@ installed_hook() (
     }
     call() {
         jq -nc --arg cwd "$proj" --arg cmd "$1" --arg sid "$2" '{session_id:$sid,cwd:$cwd,tool_name:"Bash",tool_input:{command:$cmd}}' > "$work/input"
+        run_hook
+    }
+    run_hook() {
         (cd "$proj" && HOME="$work/home" CLAUDE_PROJECT_DIR="$proj" bash "$base/bin/himmel-hook" PreToolUse hook --harness claude --event PreToolUse < "$work/input") > "$work/out" 2>"$work/err"
         rc=$?
         cat "$work/err"
@@ -71,6 +74,16 @@ installed_hook() (
     grep -qF 'block-unbounded-tmp-walk: refused' "$work/today" || fail "unexpected refusal"
     jq -e --rawfile reason "$work/today" '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($reason | rtrimstr("\n")))' "$work/out" >/dev/null || fail "same refusal reason"
     echo 'ok - installed hook denies with the same reason'
+    agent=scripts/hooks/guard-agent-model.sh
+    jq -nc --arg cwd "$proj" '{session_id:"judge",cwd:$cwd,tool_name:"Agent",tool_input:{subagent_type:"judge",model:"sonnet",prompt:"ROUTE: judge"}}' > "$work/input" || exit 1
+    HOME="$work/home" bash "$agent" < "$work/input" > "$work/decision" 2>"$work/today"
+    today=$?
+    [ "$today" = 2 ] || fail "today allowed a judge on Sonnet"
+    grep -qF 'agent-model-deny:' "$work/today" || fail "unexpected judge refusal"
+    run_hook
+    [ "$rc" = 42 ] || fail "installed hook allowed a judge on Sonnet"
+    jq -e --rawfile reason "$work/today" '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($reason | rtrimstr("\n")))' "$work/out" >/dev/null || fail "different agent-model-deny reason"
+    echo 'ok - installed hook denies a judge on Sonnet with the same reason'
     for path in manifest.json scripts registry; do
         mv "$stage/$path" "$work/held" || exit 1
         archive_release
@@ -103,11 +116,19 @@ installed_hook() (
     install_release "$base/runtime" || fail "same binary, new checks"
     [ "$(readlink "$base/runtime/previous")" = "$active" ] || fail "lost previous release"
     cmp "$stage/$guard" "$(dirname "$(readlink "$base/runtime/active")")/$guard" || fail "same binary overwrote its old checks"
-    printf '\n' >> "$(dirname "$(readlink "$base/runtime/active")")/$guard"
+    store=$(dirname "$(readlink "$base/runtime/active")")
+    printf '\n' >> "$store/$guard"
     call pwd four
     [ "$rc" = 42 ] || fail "changed check ran"
     grep -qF "$guard" "$work/err" || fail "changed installed check"
     echo 'ok - a changed installed check denies'
+    rm "$store/$agent" || exit 1
+    install_release "$base/runtime" || fail "repair installed checks"
+    cmp "$stage/$guard" "$store/$guard" || fail "changed check not restored"
+    cmp "$stage/$agent" "$store/$agent" || fail "missing check not restored"
+    call pwd five
+    [ "$rc" = 0 ] || fail "repaired hook unusable"
+    echo 'ok - reinstall repairs changed and missing checks'
 )
 if GOTOOLCHAIN=local go -C "$root/core" list -m >/dev/null 2>&1; then
     installed_hook || exit 1

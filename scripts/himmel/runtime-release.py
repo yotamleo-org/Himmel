@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import stat
@@ -64,15 +65,14 @@ def check_layout(stage, files):
 def pack(stage):
     roots = ["scripts/" + name for name in (
         "hooks", "lib", "guardrails", "harnesses", "himmelctl/lib", "himmel", "handover",
-        "lanes/lib", "chokepoints.json", "context-fill.sh", "qmd/vocab-expand.py")]
+        "lanes", "models", "chokepoints.json", "context-fill.sh", "qmd/vocab-expand.py")]
     roots += ["marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib"]
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0")
-    for name in paths:
+    for name in paths[:-1]:
         path = Path(name)
         if name != "scripts/lib/test-run-guard":
-            if path.name.startswith("test-") or "fixtures" in path.parts or "testdata" in path.parts:
-                continue
-            if path.suffix not in {".sh", ".py", ".js", ".cjs", ".mjs", ".jq", ".json", ".tsv"}:
+            if (path.name.startswith("test-") or ".test." in path.name
+                    or any(p in {"fixtures", "testdata", "tests"} or p.endswith("-fixtures") for p in path.parts)):
                 continue
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"not a regular release file: {name}")
@@ -106,8 +106,7 @@ def unpack(stage, archive, name, binary, manifest, home):
             target.parent.mkdir(parents=True, exist_ok=True)
             with tgz.extractfile(entry) as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
-            executable = rel in ("himmel", "scripts/lib/test-run-guard") or path.suffix in {
-                ".sh", ".py", ".js", ".cjs", ".mjs"}
+            executable = path.suffix in {"", ".sh", ".py", ".js", ".cjs", ".mjs"}
             target.chmod(0o755 if executable else 0o644)
             files[rel] = digest(target)
     if files.pop(MANIFEST, None) != manifest or files.get("himmel") != binary:
@@ -139,15 +138,18 @@ def unpack(stage, archive, name, binary, manifest, home):
         raise ValueError("linked store entry")
     if dest.exists():
         files[MANIFEST] = key
-        del files["himmel"]
+        for parent in sorted({p for rel in files for p in Path(rel).parents}):
+            folder = dest / parent
+            folder.mkdir(exist_ok=True)
+            info = folder.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+                raise ValueError(f"unsafe store directory: {parent}")
         for rel, expected in files.items():
             path = dest / rel
-            if path.resolve() != path or not stat.S_ISREG(path.lstat().st_mode) or digest(path) != expected:
-                raise ValueError(f"damaged stored file: {rel}")
-        program = dest / "himmel"
-        if (program.is_symlink() or not program.is_file() or digest(program) != binary
-                or not program.stat().st_mode & 0o100):
-            (stage / "himmel").replace(program)
+            source = stage / rel
+            if (path.is_symlink() or not path.is_file() or path.stat().st_mode != source.stat().st_mode
+                    or digest(path) != expected):
+                source.replace(path)
     else:
         stage.rename(dest)
     print(key)
