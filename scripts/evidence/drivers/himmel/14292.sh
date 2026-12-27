@@ -36,7 +36,7 @@ step() {
     local out rc seen
     echo "$1"
     out="$(at scripts/state/import-work.mjs "$w/lists" 2>&1)"; rc=$?
-    printf '  %s\n' "$out"
+    printf '  %s\n' "${out//"$w"/<scratch>}"
     [ "$rc" = "$2" ] || fail "the import ended with $rc, not $2"
     seen="$(page)"
     echo "  the page holds: $seen"
