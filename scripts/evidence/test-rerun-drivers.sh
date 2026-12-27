@@ -148,10 +148,23 @@ text_row "a text target in a symbolic link is obsolete-target" 'link.sh::x=1' ob
 text_row "an absolute text target is obsolete-target" "$tx/src.sh::x=1" obsolete-target
 text_row "a text target below a linked folder is obsolete-target" 'linked-dir/src.sh::x=1' obsolete-target
 text_row "a text target through .. is obsolete-target" 'scripts/../src.sh::x=1' obsolete-target
+text_row "a second refactor target that has moved is reported" $'src.sh::x=1\n# verify: refactor\n# mutate: src.sh::gone' obsolete-target
+for n in 1 2 3; do cp "$scratch/d/01-holds.sh" "$scratch/txd/$n.sh"; done
+for i in 1 2; do
+    bash "$tx/scripts/evidence/rerun-drivers.sh" --dir "$scratch/txd" --shard "$i/2" --report-only --report "$scratch/part$i" > /dev/null
+    check "shard $i completes" "$?" 0
+    check "shard $i has half the drivers" "$(awk 'END {print NR}' "$scratch/part$i")" 2
+done
+check "the two shards name every driver once" "$(cut -f1 "$scratch/part1" "$scratch/part2" | sort)" "$(printf '%s\n' "$scratch/txd"/*.sh | sort)"
+bash "$tx/scripts/evidence/rerun-drivers.sh" --dir "$scratch/txd" --shard "" --report-only >/dev/null 2>&1
+check "empty shard is refused" "$?" 2
 rm "$tx/scripts/evidence/mutate-resolve.awk"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\n# mutate: src.sh:2\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/txd/a.sh"
 out=$(bash "$tx/scripts/evidence/rerun-drivers.sh" --driver "$scratch/txd/a.sh" --report-only 2>&1); check "a missing resolver exits 2" "$?" 2
 case "$out" in *"cannot open "*mutate-resolve.awk*) ok "the missing resolver is named" ;; *) bad "missing resolver: $out" ;; esac
+
+mk 09-side "if [ -z \"\${EVIDENCE_SIDE:-}\" ]; then echo \"EVIDENCE-CLAIM holds\"; else echo \"EVIDENCE-CLAIM fails: the driver was told its side\"; exit 1; fi"
+EVIDENCE_SIDE=before bash "$RUN" --driver "$scratch/d/09-side.sh" > /dev/null 2>&1; check "a re-run does not tell the driver its side" "$?" 0
 
 after=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
 check "the checkout is unchanged" "$after" "$before"
