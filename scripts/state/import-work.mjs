@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
+import { worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
@@ -212,8 +213,8 @@ export function apply(R, db, list, scan = L.leakCheck) {
   return refused;
 }
 
-export function main(dir) {
-  if (!dir) { console.error('usage: import-work.mjs <dir>'); return 64; }
+export function main(dir, repo, cache) {
+  if (!dir || Boolean(repo) !== Boolean(cache)) { console.error('usage: import-work.mjs <dir> [repo pr-cache]'); return 64; }
   if (!fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
   const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
   const R = D.resolveRoot();
@@ -222,9 +223,13 @@ export function main(dir) {
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
-    const want = wanted(dir);
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    let want;
+    if (repo) {
+      try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [] }; }
+      catch { console.error('import-work: worktree inventory unavailable, previous rows preserved'); return 1; }
+    } else want = wanted(dir);
     const isCount = (r) => r.src === 'list:ledger';
     const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
@@ -239,4 +244,4 @@ export function main(dir) {
   } finally { db.close(); }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv[2]);
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(...process.argv.slice(2));

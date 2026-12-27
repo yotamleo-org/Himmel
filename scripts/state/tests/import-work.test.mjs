@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
 import { BREAK, needRows, orderRows } from '../import-work.mjs';
@@ -47,13 +48,13 @@ function sandbox(files) {
   const node = (file, ...args) => spawnSync(process.execPath, [path.join(STATE, file), ...args], { env, encoding: 'utf8' });
   const put = (name, text) => fs.writeFileSync(path.join(lists, name), Array.isArray(text) ? text.map((r) => JSON.stringify(r)).join('\n') : text);
   for (const [name, text] of Object.entries(files)) put(name, text);
-  const run = () => node('import-work.mjs', lists);
+  const run = (...args) => node('import-work.mjs', lists, ...args);
   const cli = (...args) => { const r = node('himmel-state.mjs', ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
   const read = (sql) => { const db = D.openReader(path.join(dbDir, 'himmel-state.db')); try { return db.prepare(sql).all(); } finally { db.close(); } };
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists };
+  return { put, run, cli, rows, events, lists, home };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
 
@@ -249,4 +250,65 @@ test('a row that is opened again, or names no piece any more, keeps nothing of i
   assert.equal(s.run().status, 0);
   assert.deepEqual(workData(s), [['ledger:L1', 'running', [`${AUDIT}#A`], '', '', '', ''], ['ledger:L2', 'done', [], undefined, '', '', '']]);
   assert.match(s.run().stdout, /, 0 written/);
+});
+
+test('the hourly worktree audit keeps lost tips visible until they reach main', () => {
+  const s = sandbox({ 'work-import.json': '{}' });
+  s.cli('enable');
+  const repo = path.join(s.lists, 'repo'), cache = path.join(s.lists, 'prs');
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: s.lists, GIT_CONFIG_NOSYSTEM: '1', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git(s.lists, 'init', '-q', '-b', 'main', repo);
+  git(repo, 'config', 'user.email', 'worker@example.invalid');
+  git(repo, 'config', 'user.name', 'worker');
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/example/project.git');
+  git(repo, 'commit', '-qm', 'init', '--allow-empty');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const old = new Date('2020-01-01');
+  const make = (name, ...args) => {
+    const dir = path.join(s.lists, name);
+    git(repo, 'worktree', 'add', '-q', ...args, dir, 'main');
+    if (name !== 'landed') git(dir, 'commit', '--allow-empty', '-qm', name);
+    if (name !== 'fresh') {
+      fs.utimesSync(dir, old, old);
+      fs.utimesSync(path.join(dir, '.git'), old, old);
+    }
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+  const lost = make('lost', '-b', 'fix/lost'), detached = make('copy', '--detach');
+  make('landed', '--detach');
+  make('fresh', '-b', 'fix/current');
+  make('held', '--lock', '-b', 'fix/held');
+  make('working', '-b', 'fix/working');
+  const user = path.join(s.home, '.t3', 'userdata');
+  fs.mkdirSync(user, { recursive: true });
+  const owners = new DatabaseSync(path.join(user, 'statev2.sqlite'));
+  owners.exec('CREATE TABLE orchestration_v2_projection_threads(thread_id, payload_json, deleted_at, archived_at)');
+  owners.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, NULL, NULL)').run('live', JSON.stringify({ worktreePath: path.join(s.lists, 'working') }));
+  owners.close();
+  const open = make('open', '-b', 'fix/review'), merged = make('merged', '-b', 'fix/done');
+  const snapshot = ['# nwo=example/project', '# scope=all', 'example/project\tfix/review\topen\t' + open, 'example/project\tfix/done\tmerged\t' + merged, '# complete rows=2', ''].join('\n');
+  s.put('prs', snapshot);
+  const run = () => s.run(repo, cache);
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(s.rows('piece').map((r) => r.body.key).sort(), [lost, detached].sort());
+  assert.match(run().stdout, /, 0 written/);
+  git(repo, 'worktree', 'remove', path.join(s.lists, 'lost'));
+  assert.equal(run().status, 0);
+  assert.equal(s.rows('piece').length, 2);
+  assert.equal(s.rows('work').length, 0);
+  s.put('prs', snapshot.replace('example/project', 'example/foreign'));
+  assert.equal(run().status, 1);
+  s.put('prs', snapshot.replace('rows=2', 'rows=3'));
+  assert.equal(run().status, 1);
+  assert.equal(s.rows('piece').length, 2);
+  s.put('prs', snapshot);
+  git(repo, 'update-ref', 'refs/remotes/origin/main', lost);
+  assert.equal(run().status, 0);
+  assert.deepEqual(s.rows('work').map((r) => [r.body.pieces, r.body.end, r.body.proof]), [[['worktrees#' + lost], 'done', 'commit ' + lost]]);
+  assert.match(run().stdout, /, 0 written/);
 });

@@ -187,6 +187,9 @@ check "run-hourly refreshes the plan index when the check reads stale" 'grep -q 
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
 check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep -q "^pr-cache" "$TMP/worktree.calls" && grep -q "^prune " "$TMP/worktree.calls" && ! grep -q "^--refresh" "$TMP/plan.calls"'
+: >"$TMP/worktree.calls"
+STUB_WORK_RC=1 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/no-inventory.out" 2>&1; rc=$?
+check "inventory runs even with a warm cache and failure stops the prune" '[ "$rc" = 1 ] && tail -n 1 "$TMP/work.calls" | grep -Fq " $TMP $TMP/state/wt-prs" && ! grep -q "^prune" "$TMP/worktree.calls"'
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
