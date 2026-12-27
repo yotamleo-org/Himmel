@@ -640,8 +640,6 @@ Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 
 `tests/test-synthesis-candidates.sh` is the fixture-vault acceptance test for the candidate list: all four kinds list a passing candidate, every skip reason, the platform-domain rule (5 unrelated authors on one platform pass, 5 clips by one author fail), the 14-day dedup window and supersede rule, the evidence cap, input exclusions, the harvest-completion gate, byte-identical re-runs, a read-only vault, and the runbook wiring. Pure Node.
 
-A `tests/test-synthesize-invariants.sh` covers the synthesize-side invariants (processed-filter, 14-day dedup, confidence-floor single-source rejection for Patterns 1/3/4 + the Pattern 2 domain-floor exemption, deterministic slug derivation).
-
 `tests/test-telegram-clip.sh` covers the telegram entry point: URL→type classification, frontmatter shape + provenance, idempotent re-run dedup, `--dry-run` no-write, no-sender refusal, and YAML-validity of the written clip. Requires `bun install` (or `npm install`) in `tools/` first (the YAML-validity check resolves the vendored `js-yaml`).
 
 `tests/test-roadmap-aggregate.sh` covers the roadmap aggregator: per-source parsers (daily action items, `_deferred.md` sections, synthesis `## Proposed vault change`, promotion-candidate frontmatter, component inventory), CLI JSON shape + counts, `_done`-exclusion, empty-source graceful, and vault validation. Pure Node — no `bun install` needed.
