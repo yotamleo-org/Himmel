@@ -97,6 +97,13 @@ bash_case "14299 the folder's name, listing -> allow" allow "ls $HOME/.himmel/ph
 bash_case "14299 listing every folder -> allow" allow "ls $HOME/.himmel/*/"
 bash_case "14299 removing two named files beside it -> allow" allow "rm -f $HOME/.himmel/{old.log,new.log}"
 bash_case "14299 writing a globbed folder that is not it -> allow" allow "echo x > $HOME/.himmel/log*/x"
+bash_case "14299 the folder's name, call 7 -> block" block "echo x > $HOME/.himmel/ph\\ase/live"
+bash_case "14299 the folder's name, call 8 -> block" block "rm -rf $HOME/.himmel/ph\\ase"
+bash_case "14299 the folder's name, call 9 -> block" block "echo x > $HOME/.himmel/*/live"
+bash_case "14299 the folder's name, call 10 -> block" block "cp $T/built $HOME/.himmel/?????/live"
+bash_case "14299 a home handed to an option, call 1 -> block" block "echo y | xargs -I HOME=$T/own bash $PROG off"
+bash_case "14299 a home handed to an option, call 2 -> block" block "exec -a HOME=$T/own bash $PROG off"
+bash_case "14299 a test's own home after env -i -> allow" allow "env -i HOME=$T/own bash $PROG on $T/built 0000"
 
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
