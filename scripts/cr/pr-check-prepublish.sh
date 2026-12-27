@@ -70,14 +70,14 @@ stop_workers() {
 }
 # shellcheck disable=SC2329
 cleanup() {
-    if [ "$checking" = 1 ]; then
-        start_phase ""
-        printf 'TIMES %s\n' "${timings[@]}" "$((SECONDS - check_from))s total"
-    fi
     stop_workers
     rm -rf "$tmp"
     if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
+    if [ "$checking" = 1 ]; then
+        start_phase ""
+        printf 'TIMES %s\n' "${timings[@]}" "$((SECONDS - check_from))s total"
+    fi
 }
 trap cleanup EXIT
 fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; hard=1; }

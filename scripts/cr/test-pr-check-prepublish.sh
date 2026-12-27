@@ -1400,6 +1400,21 @@ cp "$tmp/review.keep" "$review_stub"
 [ ! -e "$cert" ] || fail "recheck: an interrupted second check of the same head left the old certificate"
 run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
 has missing-certificate
+printf '%s\n' ': > "$LOG.in-review"' 'for ((i = 0; i < 300; i++)); do [ ! -e "$LOG.in-review" ] && exit 0; sleep 0.1; done' 'exit 1' > "$review_stub"
+mkfifo "$tmp/pipe"
+perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/pipe" 2>&1 &
+piped=$!
+exec 9< "$tmp/pipe"
+for ((i = 0; i < 600; i++)); do [ ! -e "$LOG.in-review" ] || break; sleep 0.1; done
+[ -e "$LOG.in-review" ] || fail "closed pipe: the check never reached the review"
+[ -d .git/himmel-prepublish/topic.lock ] || fail "closed pipe: the check holds no branch lock"
+exec 9<&-
+rm -f "$LOG.in-review"
+rc=0
+wait "$piped" || rc=$?
+cp "$tmp/review.keep" "$review_stub"
+[ "$rc" = 141 ] || fail "closed pipe: rc=$rc, the check did not die on the pipe"
+[ ! -e .git/himmel-prepublish/topic.lock ] || fail "closed pipe: a closed output pipe left the branch lock"
 echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"
