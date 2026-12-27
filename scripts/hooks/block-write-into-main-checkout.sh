@@ -2100,7 +2100,7 @@ _bwimc_long_opt() {
 }
 
 _bwimc_read_opts() {
-    local prog="$1" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 neg ro="" weak=0 was ro0 top0
+    local prog="$1" dialect="${2:-}" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 neg ro=""
     _bwimc_x=0; _bwimc_out=0; _bwimc_pass=0; _bwimc_dirs=(); _bwimc_files=(); _bwimc_top=""; _bwimc_dest=""; _bwimc_opnds=0; _bwimc_names=()
     while [ "$i" -lt "$n" ]; do
         t="${_bwimc_toks[$i]}"
@@ -2116,7 +2116,6 @@ _bwimc_read_opts() {
         if [ "$t" = "--" ] && [ "$prog" != unzip ]; then
             end=1; i=$((i+1)); continue
         fi
-        was=$weak; weak=0; ro0=$ro; top0=$_bwimc_top
         case "$prog:$t" in
             unzip:--*|unzip:-?*)
                 k=1; neg=0
@@ -2148,7 +2147,7 @@ _bwimc_read_opts() {
                     tar) _bwimc_long_opt "$name" extract:3:x get:2:x to-stdout:4:ro to-command:4:val \
                             directory:3:dir directory:2:val one-top-level:5:top file:4:file files-from:5:val \
                             exclude:7:val exclude-from:9:val transform:2:val xform:2:val label:2:val owner:2:val \
-                            group:2:val mode:4:val modification-time:2:doubt mtime:2:val newer:5:val \
+                            group:2:val mode:4:val modification-time:17:flag modification-time:2:gval mtime:2:val newer:5:val \
                             newer-mtime:7:val after-date:2:val suffix:2:val starting-file:3:val \
                             use-compress-program:2:val format:2:val strip-components:3:val \
                             exclude-ignore:9:val exclude-ignore-recursive:15:val exclude-tag:9:val \
@@ -2159,13 +2158,13 @@ _bwimc_read_opts() {
                             quoting-style:5:val record-size:4:val rmt-command:2:val rsh-command:2:val \
                             set-mtime-command:11:val set-mtime-format:11:val sort:2:val sparse-version:7:val \
                             tape-length:2:val volno-file:2:val warning:2:val xattrs-exclude:7:val \
-                            xattrs-include:7:val cd:2:dir block-number:6:doubt block-size:5:val gid:2:val \
-                            uid:2:val gname:2:val uname:2:val incremental:3:doubt include:3:val options:2:val \
+                            xattrs-include:7:val cd:2:dir block-number:12:flag block-number:6:bval block-size:5:val gid:2:val \
+                            uid:2:val gname:2:val uname:2:val incremental:11:flag incremental:3:bval include:3:val options:2:val \
                             passphrase:3:val older:4:val older-mtime:7:val older-than:7:val \
                             older-mtime-than:12:val newer-than:7:val newer-mtime-than:12:val ;;
                     cpio) _bwimc_long_opt "$name" extract:1:x pass-through:3:pass create:1:out list:3:ro \
                             to-stdout:2:ro only-verify-crc:2:ro directory:2:dir file:2:file pattern-file:3:val \
-                            format:2:val owner:2:val block-size:1:doubt io-size:2:val message:2:val \
+                            format:2:val owner:2:val block-size:1:gval rename-batch-file:7:val io-size:2:val message:2:val \
                             rsh-command:2:val warning:1:val passphrase:5:val ;;
                 esac
                 case "$_BWIMC_LONG" in
@@ -2174,7 +2173,8 @@ _bwimc_read_opts() {
                     out) _bwimc_out=1 ;;
                     ro) ro=1 ;;
                     val) [ "$has" = 1 ] || hold=1 ;;
-                    doubt) [ "$has" = 1 ] || { weak=1; [ "${_bwimc_toks[$((i+1))]:-}" != "--" ] || hold=1; } ;;
+                    gval) [ "$has" = 1 ] || [ "$dialect" != gnu ] || hold=1 ;;
+                    bval) [ "$has" = 1 ] || [ "$dialect" != bsd ] || hold=1 ;;
                     top) _bwimc_top="$val" ;;
                     dir|file)
                         if [ "$has" = 0 ]; then i=$((i+1)); val="${_bwimc_toks[$i]:-}"; fi
@@ -2193,7 +2193,7 @@ _bwimc_read_opts() {
                         tar:O|cpio:t) ro=1 ;;
                         cpio:o) _bwimc_out=1 ;;
                         cpio:p) _bwimc_pass=1 ;;
-                        cpio:f) [ "$k" -lt "${#t}" ] || { weak=1; [ "${_bwimc_toks[$((i+1))]:-}" != "--" ] || hold=1; } ;;
+                        cpio:f) if [ "$dialect" = bsd ]; then [ "$k" -lt "${#t}" ] || hold=1; break; fi ;;
                         tar:[fCbLNTXFHIKVg]|cpio:[DFIOEHCMRW])
                             rest="${t:$k}"
                             if [ -z "$rest" ]; then i=$((i+1)); rest="${_bwimc_toks[$i]:-}"; fi
@@ -2224,7 +2224,6 @@ _bwimc_read_opts() {
                     esac
                 fi ;;
         esac
-        [ "$was" = 0 ] || { ro=$ro0; [ -z "$_bwimc_top" ] || _bwimc_top=$top0; }
         i=$((i+1))
     done
     _bwimc_so=0
@@ -5986,8 +5985,9 @@ while IFS= read -r _bwimc_clause; do
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\.exe)?[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
-        _bwimc_read_opts tar
-        if [ "$_bwimc_x" = 1 ]; then
+        for _bwimc_dia in gnu bsd; do
+            _bwimc_read_opts tar "$_bwimc_dia"
+            [ "$_bwimc_x" = 1 ] || continue
             _bwimc_explicit_dirs=${#_bwimc_dirs[@]}
             if [ -n "$_bwimc_top" ] && [ "$_bwimc_so" = 0 ]; then _bwimc_dirs+=("$_bwimc_top"); _bwimc_explicit_dirs=1; fi
             if [ "${#_bwimc_dirs[@]}" = 0 ] && [ "$_bwimc_so" = 0 ]; then _bwimc_dirs=(.); fi
@@ -6005,27 +6005,29 @@ while IFS= read -r _bwimc_clause; do
                 fi
                 _bwimc_cd_guard "$_bwimc_cum"; _bwimc_check_target "$_bwimc_cum" "$_bwimc_ecwd"
             done
-        fi
+        done
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(cpio|bsdcpio)[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
-        _bwimc_read_opts cpio
-        if [ "$_bwimc_pass" = 1 ]; then
-            for _bwimc_t in ${_bwimc_names[@]+"${_bwimc_names[@]}"}; do
-                _bwimc_unqv "$_bwimc_t"
-                [[ -z $_bwimc_dest || $_BWIMC_UNQ == /* || $_bwimc_t == '~'* || $_bwimc_t == '$'* ]] || _bwimc_t="$_bwimc_dest/$_bwimc_t"
-                _bwimc_check_extract_cwd "$_bwimc_t"
-            done
-        fi
-        if [ "$_bwimc_out" = 1 ]; then
-            for _bwimc_t in ${_bwimc_files[@]+"${_bwimc_files[@]}"}; do
-                _bwimc_check_extract_cwd "$_bwimc_t"
-            done
-        fi
-        if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ]; then
-            _bwimc_check_extract_cwd "$_bwimc_dest"
-        fi
+        for _bwimc_dia in gnu bsd; do
+            _bwimc_read_opts cpio "$_bwimc_dia"
+            if [ "$_bwimc_pass" = 1 ]; then
+                for _bwimc_t in ${_bwimc_names[@]+"${_bwimc_names[@]}"}; do
+                    _bwimc_unqv "$_bwimc_t"
+                    [[ -z $_bwimc_dest || $_BWIMC_UNQ == /* || $_bwimc_t == '~'* || $_bwimc_t == '$'* ]] || _bwimc_t="$_bwimc_dest/$_bwimc_t"
+                    _bwimc_check_extract_cwd "$_bwimc_t"
+                done
+            fi
+            if [ "$_bwimc_out" = 1 ]; then
+                for _bwimc_t in ${_bwimc_files[@]+"${_bwimc_files[@]}"}; do
+                    _bwimc_check_extract_cwd "$_bwimc_t"
+                done
+            fi
+            if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ]; then
+                _bwimc_check_extract_cwd "$_bwimc_dest"
+            fi
+        done
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?unzip[[:space:]]+'; then
         _bwimc_toks=()
