@@ -727,8 +727,16 @@ remove_native_gate_hooks() {
       if command -v git >/dev/null 2>&1 && git -C "$HOOKS_REPO_ROOT" config --get core.hooksPath >/dev/null 2>&1; then
         hooks_path_configured=1
       fi
-      if [ "$hooks_path_configured" -eq 0 ]; then
-        payload_dir="$hooks_dir/himmel-payload"
+      payload_dir="$hooks_dir/himmel-payload"
+      if [ "$hooks_path_configured" -eq 1 ]; then
+        payload_dir="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || payload_dir=""
+        case "$payload_dir" in
+          "") ;;
+          /*|[A-Za-z]:[/\\]*) payload_dir="$payload_dir/himmel-payload" ;;
+          *) payload_dir="$HOOKS_REPO_ROOT/$payload_dir/himmel-payload" ;;
+        esac
+      fi
+      if [ -n "$payload_dir" ]; then
         if [ -L "$payload_dir" ]; then
           echo "  ERROR: himmel-payload is a symlink, refusing to remove: $payload_dir" >&2
           rc=1

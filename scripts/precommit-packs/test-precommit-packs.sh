@@ -221,6 +221,73 @@ out="$(run_pack "$r" --stage pre-commit --pack core)"
 case "$out" in *"does not exist"*) fail "core: a ~ in core.hooksPath was read literally ($out)" ;; esac
 ok "core reads core.hooksPath the way git does"
 
+r="$(mkrepo spaced)"
+out="$(push_stdin topic main | run_pack "$r" --stage pre-push --pack "core shell")"; rc=$?
+[ "$rc" -ne 0 ] || fail "packs: a space-separated list turned every check off ($out)"
+out="$(run_pack "$r" --stage pre-commit --pack "  ")"; rc=$?
+[ "$rc" -ne 0 ] || fail "packs: a list that names no pack passed"
+if [ "$have_gitleaks" -eq 1 ]; then
+  printf 'aws = "%s"\n' "$(aws_key)" > "$r/creds.txt"
+  git -C "$r" add creds.txt
+  out="$(run_pack "$r" --stage pre-commit --pack "core shell")"
+  case "$out" in *REDACTED*) ;; *) fail "packs: 'core shell' ran no secret scan ($out)" ;; esac
+fi
+ok "a space-separated pack list runs its checks and an empty one is refused"
+
+r="$(mkrepo merge)"
+HOME="$fakehome" git -C "$r" commit -q --allow-empty -m "chore: base"
+HOME="$fakehome" git -C "$r" checkout -q -b side
+HOME="$fakehome" git -C "$r" commit -q --allow-empty -m "chore: theirs"
+HOME="$fakehome" git -C "$r" checkout -q feat/work
+HOME="$fakehome" git -C "$r" commit -q --allow-empty -m "chore: ours"
+HOME="$fakehome" git -C "$r" merge -q --no-ff --no-commit side >/dev/null 2>&1 || fail "merge fixture"
+printf 'Integrate release\n' > "$tmp/merge-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/merge-msg")"; rc=$?
+[ "$rc" -eq 0 ] || fail "commit-msg: a merge commit's own message was refused ($out)"
+ok "commit-msg lets a merge commit keep its own message"
+
+r="$(mkrepo jsonesc)"
+mkdir -p "$r/.himmel"
+printf '%s\n' '{"ticketRequired": true, "ticketPattern": "ACME\\.[0-9]+"}' > "$r/.himmel/config.json"
+printf 'feat: add a thing ACME.12\n' > "$tmp/json-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/json-msg")"; rc=$?
+[ "$rc" -eq 0 ] || fail "config.json: an escaped ticketPattern was not unescaped ($out)"
+ok "config.json: string values are unescaped"
+
+r="$(mkrepo gitlink)"
+git -C "$r" update-index --add --cacheinfo "160000,1234567$(printf '0%.0s' $(seq 1 33)),vendored.sh"
+out="$(run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
+[ "$rc" -eq 0 ] || fail "hygiene: a staged submodule was read as a large file ($out)"
+if command -v shellcheck >/dev/null 2>&1; then
+  out="$(run_pack "$r" --stage pre-commit --pack shell)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "shell: a staged submodule named like a script was refused ($out)"
+fi
+ok "a staged submodule is not read as a file"
+
+if command -v shellcheck >/dev/null 2>&1; then
+  r="$(mkrepo shellfail)"
+  printf '#!/bin/sh\necho ok\n' > "$r/a.sh"
+  git -C "$r" add a.sh
+  for word in --name-only show; do
+    stub="$tmp/git-fails$word"; mkdir -p "$stub"
+    printf '#!/bin/sh\ncase " $* " in *" %s "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$word" "$(command -v git)" > "$stub/git"
+    chmod +x "$stub/git"
+    out="$( cd "$r" && HOME="$fakehome" PATH="$stub:/usr/bin:/bin:/usr/sbin:/sbin" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
+    [ "$rc" -ne 0 ] || fail "shell: passed although git $word failed ($out)"
+  done
+  ok "shell pack refuses when git cannot list or read the staged scripts"
+fi
+
+if [ "$have_gitleaks" -eq 1 ]; then
+  r="$(mkrepo attr)"
+  printf '*.txt whitespace=blank-at-eol\n' > "$r/.gitattributes"
+  printf 'trailing   \n' > "$r/w.txt"
+  git -C "$r" add .gitattributes w.txt
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "core: trailing space was refused as a conflict marker ($out)"
+  ok "core looks for conflict markers only, whatever .gitattributes says"
+fi
+
 if command -v shellcheck >/dev/null 2>&1; then
   r="$(mkrepo shellrc)"
   mkdir -p "$r/sub"
@@ -398,4 +465,7 @@ grepq "$dout" 'C65-pack-version' || fail "doctor: a stale pack VERSION in the gi
 echo "ok: doctor warns on a stale pack VERSION in the git dir of a core.hooksPath repo"
 passed=$((passed + 1))
 
-echo "PASS: precommit-packs suite ($passed scenarios)"
+not_run=""
+[ "$have_gitleaks" -eq 1 ] || not_run=" secret scan (no gitleaks)"
+command -v shellcheck >/dev/null 2>&1 || not_run="$not_run shell pack (no shellcheck)"
+echo "PASS: precommit-packs suite ($passed scenarios)${not_run:+; NOT RUN:$not_run}"

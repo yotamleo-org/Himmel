@@ -693,6 +693,24 @@ assert_not_has "SC6J no payload removal line under configured hooksPath" "native
 if [ -e "$H_EXTHOOKS/himmel-payload/unrelated-file.txt" ]; then echo "PASS SC6J unrelated himmel-payload survived"
 else echo "FAIL SC6J unrelated himmel-payload was removed"; FAILED=$((FAILED + 1)); fi
 
+H_PROJECT4B="$TMP/h-home/h-project4b"
+mkdir -p "$H_PROJECT4B"
+git init -q "$H_PROJECT4B"
+git -C "$H_PROJECT4B" config core.hooksPath .githooks
+mkdir -p "$H_PROJECT4B/.githooks" "$H_PROJECT4B/.git/himmel-payload/packs"
+for hook in commit-msg pre-commit pre-push; do
+    printf '#!/usr/bin/env bash\n%s\nexit 0\n' "$NATIVE_MARKER" > "$H_PROJECT4B/.githooks/$hook"
+    chmod 755 "$H_PROJECT4B/.githooks/$hook"
+done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$H_PROJECT4B/.git/himmel-payload/packs/run.sh"
+out=$(cd "$H_PROJECT4B" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN4:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
+    bash "$H_CHECKOUT/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1) || true
+assert_has "SC6J2 git-directory payload removal reported" "removed native payload: $H_PROJECT4B/.git/himmel-payload" "$out"
+if [ ! -e "$H_PROJECT4B/.git/himmel-payload" ]; then echo "PASS SC6J2 git-directory payload removed"
+else echo "FAIL SC6J2 git-directory payload survived"; FAILED=$((FAILED + 1)); fi
+
 H_BIN5="$TMP/h-home/h-bin5"
 mkdir -p "$H_BIN5"
 link_hermetic_tool git "$H_BIN5"

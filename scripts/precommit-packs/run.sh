@@ -48,7 +48,7 @@ json_get() {
     \[*) printf '%s' "$rest" \
         | sed -n -E 's/^\[[[:space:]]*(("[^"]*"([[:space:]]*,[[:space:]]*"[^"]*")*)?)[[:space:]]*\].*/\1/p' \
         | sed -E -e 's/"[[:space:]]*,[[:space:]]*"/,/g' -e 's/^"//' -e 's/"$//' ;;
-    \"*) printf '%s' "$rest" | sed -n -E 's/^"([^"]*)".*/\1/p' ;;
+    \"*) printf '%s' "$rest" | sed -n -E 's/^"(([^"\\]|\\.)*)".*/\1/p' | sed -E 's#\\(["\\/])#\1#g' ;;
     *) printf '%s' "$rest" | sed -n -E 's/^([A-Za-z0-9_.-]*).*/\1/p' ;;
   esac
 }
@@ -72,10 +72,10 @@ TICKET_PATTERN="$(cfg HIMMEL_TICKET_PATTERN ticketPattern ticket.pattern '[A-Z][
 HYGIENE_MAX_KIB="$(cfg HIMMEL_HYGIENE_MAX_KIB hygieneMaxKiB hygiene.maxKiB 1024)"
 EXTENDED="$(cfg HIMMEL_SHELL_EXTENDED_ANALYSIS extendedAnalysis shell.extendedAnalysis true)"
 
-has_pack() { case ",$(printf '%s' "$PACKS" | tr -d ' ')," in *",$1,"*) return 0 ;; esac; return 1; }
-
-IFS=', ' read -r -a pack_names <<< "$PACKS"
-for name in ${pack_names[@]+"${pack_names[@]}"}; do
+IFS=$', \t\r\n' read -r -d '' -a pack_names <<< "$PACKS" || true
+[ "${#pack_names[@]}" -gt 0 ] || { say "no pack named in '$PACKS' (known: core, hygiene, shell, privacy)"; exit 1; }
+has_pack() { local name; for name in "${pack_names[@]}"; do [ "$name" != "$1" ] || return 0; done; return 1; }
+for name in "${pack_names[@]}"; do
   case "$name" in
     core|hygiene|shell|privacy) ;;
     *) say "unknown pack '$name' (known: core, hygiene, shell, privacy)"; exit 1 ;;
@@ -109,9 +109,16 @@ core_secret_scan() {
 }
 
 core_conflict_markers() {
-  local out
-  if ! out="$(git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,-indent-with-non-tab,-tab-in-indent,-cr-at-eol diff --cached --check 2>&1)"; then
+  local out marks grc
+  out="$(LC_ALL=C git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,-indent-with-non-tab,-tab-in-indent,-cr-at-eol diff --cached --check 2>&1)"
+  grc=$?
+  [ "$grc" -ne 0 ] || return 0
+  marks="$(printf '%s\n' "$out" | grep -E ':[0-9]+: leftover conflict marker$')"
+  if [ -n "$marks" ]; then
     fail "conflict markers in staged changes:"
+    printf '%s\n' "$marks" | head -n 20 >&2
+  elif [ "$grc" -ne 2 ]; then
+    fail "git could not check the staged changes for conflict markers (rc=$grc)"
     printf '%s\n' "$out" | head -n 20 >&2
   fi
 }
@@ -150,6 +157,7 @@ core_commit_msg() {
     fail "commit-msg: message file argument missing or unreadable ('$file')"
     return
   fi
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
   subject="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file" | head -n 1)"
   case "$subject" in
     "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) return ;;
@@ -214,6 +222,7 @@ hygiene_pre_commit() {
       | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
           # shellcheck disable=SC2086 # git raw output is space-separated fields
           set -- $meta
+          [ "$2" != 160000 ] || continue
           oid="$4"
           printf '%s %s\n' "$oid" "$(printf '%s' "$path" | tr '\n' '?')"
         done > "$tmp"
@@ -236,7 +245,7 @@ hygiene_pre_commit() {
 }
 
 shell_pre_commit() {
-  local blob out path size bad=0 first dir
+  local blob out path size bad=0 first dir list
   local ext_flag=() shell_flag=()
   if ! command -v shellcheck >/dev/null 2>&1; then
     fail "shell pack: shellcheck not found on PATH — install it (brew install shellcheck / apt install shellcheck)"
@@ -244,8 +253,19 @@ shell_pre_commit() {
   fi
   blob="$(mktemp -t "himmel-shell-blob.XXXXXX")" || { fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
   out="$(mktemp -t "himmel-shell-out.XXXXXX")" || { rm -f "$blob"; fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
+  list="$(mktemp -t "himmel-shell-list.XXXXXX")" || { rm -f "$blob" "$out"; fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
+  if ! git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh' '*.bash' > "$list"; then
+    rm -f "$blob" "$out" "$list"
+    fail "shell pack: git could not list the staged files"
+    return
+  fi
   while IFS= read -r -d '' path; do
-    git show ":$path" > "$blob" 2>/dev/null || continue
+    case "$(git ls-files -s -- ":(literal)$path")" in 160000*) continue ;; esac
+    if ! git show ":$path" > "$blob" 2>/dev/null; then
+      say "shell pack: cannot read the staged $path"
+      bad=1
+      continue
+    fi
     size="$(git cat-file -s ":$path" 2>/dev/null || echo 0)"
     ext_flag=()
     if shellcheck --help 2>&1 | grep -q 'extended-analysis'; then
@@ -259,8 +279,8 @@ shell_pre_commit() {
       awk -v p="$path" 'index($0, "-:") == 1 { $0 = p substr($0, 2) } { print }' "$out" | head -n 20 >&2
       bad=1
     fi
-  done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh' '*.bash')
-  rm -f "$blob" "$out"
+  done < "$list"
+  rm -f "$blob" "$out" "$list"
   [ "$bad" -eq 0 ] || fail "shellcheck reported problems in staged shell files"
 }
 
