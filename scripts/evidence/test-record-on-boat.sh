@@ -177,7 +177,7 @@ reset() {
     unset PLACE
 }
 run() {
-    OUT="$(cd "${FROM:-$FIX}" && bash "$FIX/scripts/evidence/record-on-boat.sh"--ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} ${PLACE:+--place "$PLACE"} 2>&1)"; RC=$?
+    OUT="$(cd "${FROM:-$FIX}" && bash "$FIX/scripts/evidence/record-on-boat.sh" --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} ${PLACE:+--place "$PLACE"} 2>&1)"; RC=$?
 }
 steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; last = s }' "$SUITE/calls"; }
 head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
