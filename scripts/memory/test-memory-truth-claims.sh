@@ -114,6 +114,12 @@ p = argparse.ArgumentParser()
 p.add_argument('--since')
 p.parse_args()
 E
+file scripts/rest.py <<'E'
+import argparse
+p = argparse.ArgumentParser()
+p.add_argument('cmd', nargs=argparse.REMAINDER)
+p.parse_args()
+E
 g() { git -C "$REPO" -c user.name=fixture -c user.email=fixture -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 registry() { printf '{"lanes": [%s]}\n' "$1" > "$REPO/scripts/lanes/lanes.json"; }
 LIVE='{"id": "sonnet"}, {"id": "codex-exec", "dormant": {"reason": "x", "optInEnv": "CODEX_EXEC_LANE_OK"}}'
@@ -158,6 +164,7 @@ A file sourced two deep reads it: `bash scripts/chain.sh --from-inner`.
 Do not run `cd scripts; ls` or `bash scripts/own.sh --force`.
 `bash scripts/own.sh --force` is `removed`.
 A slice goes on: `node scripts/sliced.mjs --stat`.
+The rest of the line is a command: `python3 scripts/rest.py git --no-pager`.
 `python3 scripts/report.py --since 2026-12-01 --help`
 Another program follows: `bash scripts/own.sh --root x | jq --slurp .` and `scripts/own.sh "$(git log --all)"`.
 Text in quotes is no flag: `bash scripts/own.sh "say --hello there"`.

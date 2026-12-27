@@ -159,7 +159,7 @@ const handsOn = once((file) => {
   switch (language(file)) {
     case 'shell': return handsOnInShell(file);
     case 'js': return handsOnInJs(text);
-    case 'python': return /parse_known_args|(\*|\+\s*)sys\.argv/.test(text) ? [''] : [];
+    case 'python': return /parse_known_args|REMAINDER|(\*|\+\s*)sys\.argv/.test(text) ? [''] : [];
     default: return [''];
   }
 });

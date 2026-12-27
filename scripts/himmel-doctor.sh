@@ -5339,7 +5339,7 @@ check_c140_profile_e2e() {
 }
 
 check_c105_memory_truth() {
-    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why own
     if [ ! -f "$script" ]; then
         emit INFO C105-memory-truth "check not run: $script is missing"
         return 0
@@ -5353,7 +5353,9 @@ check_c105_memory_truth() {
     first="${MEMDIR:-$(cd "$REPO_ROOT" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir 2>/dev/null)}"
     [ ! -d "$vault" ] || [ "$vault" -ef "$first" ] || stores+=("$vault")
     for store in "${stores[@]}"; do
-        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
+        own=""
+        if [ -n "$vault" ] && [ "${store:-$first}" -ef "$vault" ]; then own="$(cd "$vdir" && pwd)"; fi
+        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; [ -z "$own" ] || export MEMORY_TRUTH_OWN="$own"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
         if grep -q '^memory-truth: removed lanes were not fully checked' <<< "$out"; then
             lanes="; removed lanes were not fully checked (lane registry gone, or its history shallow or broken)"
         fi
@@ -5361,7 +5363,7 @@ check_c105_memory_truth() {
             0) ;;
             1)
                 n=$((n + $(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')))
-                lists="${lists:+$lists and }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
+                lists="${lists:+$lists and }${own:+MEMORY_TRUTH_OWN=$(printf '%q' "$own") }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
                 if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
                     unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
                 fi ;;

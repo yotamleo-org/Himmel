@@ -2666,7 +2666,19 @@ case "$c105_vault" in "$t"/home/*) ;; *) fail "C105: the vault fixture store is 
 mkdir -p "$c105_vault"
 printf -- '---\nname: v\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\nRun \140bash scripts/himmel-doctor.sh --no-such-flag-c105\140 too.\n' > "$c105_vault/v.md"
 out="$(c105_run "$t/mem" "$t/vault")"
-if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F "MEMDIR=$c105_vault bash"; then pass "C105 a dead path and a dead flag in the vault's memory folder -> WARN counting 2, naming the folder"; else fail "C105 vault store -> $out"; fi
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F "MEMORY_TRUTH_OWN=$(cd "$t/vault" && pwd) MEMDIR=$c105_vault bash"; then pass "C105 a dead path and a dead flag in the vault's memory folder -> WARN counting 2, naming the folder"; else fail "C105 vault store -> $out"; fi
+mv "$c105_vault/v.md" "$t/v.kept"
+mkdir -p "$t/vault/scripts"
+printf 'exit 0\n' > "$t/vault/scripts/vault-only-c105.sh"
+printf -- '---\nname: own\n---\n\nRun scripts/vault-only-c105.sh now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 a vault note naming a script only the vault has -> OK"; else fail "C105 vault's own script -> $out"; fi
+printf 'exit 0\n' > "$t/vault/scripts/himmel-doctor.sh"
+printf -- '---\nname: own\n---\n\nRun \140bash scripts/himmel-doctor.sh --vault-only-c105\140 now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 an option of the vault's own copy of a script -> OK"; else fail "C105 vault's own option -> $out"; fi
+rm -rf "$t/vault/scripts" "$c105_vault/own.md"
+mv "$t/v.kept" "$c105_vault/v.md"
 printf -- '---\nname: dead\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\n' > "$t/mem/dead.md"
 out="$(c105_run "$t/mem" "$t/vault")"
 if grepq "$out" -F 'WARN C105-memory-truth: 3 memory note finding(s)'; then pass "C105 counts both memory folders together"; else fail "C105 both stores -> $out"; fi
