@@ -37,14 +37,13 @@ _ask_chokepoint() {
     fi
     [ "${CODEX_EXEC_RAW_OK:-0}" != "1" ] || _WG_RAW_CHOKEPOINT=0
 }
-INPUT_LC="$(printf '%s' "$INPUT" | tr '[:upper:]' '[:lower:]')"
 HAVE_TOKENS=1
-case "$INPUT_LC" in
-    *codex*) : ;;
+case "$INPUT" in
+    *[Cc][Oo][Dd][Ee][Xx]*) : ;;
     *) HAVE_TOKENS=0 ;;
 esac
-case "$INPUT_LC" in
-    *exec*) : ;;
+case "$INPUT" in
+    *[Ee][Xx][Ee][Cc]*) : ;;
     *) HAVE_TOKENS=0 ;;
 esac
 
@@ -209,8 +208,10 @@ _scan_script() {
     return 0
 }
 
-CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD"
-OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
+CMD_OPS="$CMD"
+case "$CMD" in *command*) CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD" ;; esac
+OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"
+    case "$CMD_OPS" in */*) printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}" ;; esac)"
 _n=0
 _t=0
 while IFS= read -r _m; do

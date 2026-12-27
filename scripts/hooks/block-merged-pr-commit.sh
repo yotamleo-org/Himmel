@@ -13,8 +13,6 @@
 #
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 if ! command -v jq >/dev/null 2>&1; then
     exit 0
 fi
@@ -29,9 +27,10 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 raw_cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
 
 raw_cmd=${raw_cmd//$'\r'/}
-raw_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)
 
-[ -z "$raw_cmd" ] && exit 0
+case "$raw_cmd" in *commit*) ;; *) exit 0 ;; esac
+
+raw_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)
 
 commit_segment=""
 commit_dir_flag=""
@@ -183,6 +182,7 @@ esac
 
 # shellcheck source=../lib/branch-shipped.sh
 # shellcheck disable=SC1091
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! . "$SCRIPT_DIR/../lib/branch-shipped.sh" 2>/dev/null; then
     exit 0
 fi
