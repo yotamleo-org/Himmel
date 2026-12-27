@@ -235,6 +235,7 @@ CI or inherently local.
 |---|---|
 | `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
+| `no-new-go-comments` | `lint` job, step "Go comment gate (PR range)": the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the range mode passes with a message; also run at pre-push by `go-comment-gate-push`; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -1582,8 +1583,9 @@ critic round (decisions 804 to 806).
   without asking for a spec:
   - `design`: a key that is core by its label only, on a docs-only worker. This is
     the worker that writes the spec.
-  - `emergency`: a Bug at Highest or Blocker, or a `red-main` or `regression`
-    label. A red main cannot wait for a critic round.
+  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
+    a critic round. A priority alone exempts nothing; an operator waive-spec
+    record waives the spec.
 - **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
   and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
   are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
@@ -1604,8 +1606,14 @@ critic round (decisions 804 to 806).
   the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
   of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
   has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
-  `merge-on-green.sh` do not read core-check, so a PR already open still merges.
+  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
+  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
+  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
+  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
+  there; Check 23 still refuses the merge. Prepublish and PR open read
+  the core list of the default branch, never the branch's own; Check 23 reads the
+  list of the checkout it runs from. The docs-only exception above does not apply
+  here, because these callers pass no docs-only flag.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -7059,7 +7067,8 @@ Tests: `scripts/telegram/{router,auto-action,poller}.test.ts` (bun) +
 ## Claude invocation billing
 
 Subscription-authenticated `claude -p` / `--print` / `--bg` draws from the
-**same** 5-hour/weekly subscription usage budget as interactive sessions:
+**same** 5-hour/weekly subscription usage budget as interactive sessions (Claude models
+in Antigravity: [Antigravity pools](#antigravity-pools-and-the-claude-bank-fallback)):
 
 - Anthropic's Help Center says the Agent SDK, `claude -p` and third-party apps
   still draw from subscription limits.
@@ -7135,6 +7144,43 @@ usage counters, so counting lines instead of requests inflates the total by
 
 `scripts/lib/usage-preflight.sh` states when its fleet-size cap refuses (a caller declaring `CADENCE_USAGE_LAUNCH=1`) and when it only reports — detail:
 [lane-calibration.md § Launch vs. read](lane-calibration.md#fleet-size-cap--a-provisional-4-grounded-in-the-incident).
+
+## Antigravity pools and the Claude bank fallback
+
+The Antigravity subscription holds two quota pools with separate 5-hour and
+weekly buckets; `scripts/lanes/lanes.json` names each model's pool in
+`quota.bank`. A Claude or GPT model run through `antigravity-t3` draws the
+Antigravity pool below, not the Anthropic 5-hour or weekly budget and not the
+Codex weekly budget:
+
+| Bank | `agy usage` group | Models |
+|---|---|---|
+| `antigravity-gemini` | `Gemini Models` | every Gemini model, the Orchestrators included |
+| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
+
+`scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
+no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
+a missing `status` counts as success. It fails closed: a bucket without a numeric
+`remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with
+`reason=unreadable-usage-json`, and stderr with `Please sign in to view account
+usage` exits 2 with `reason=agy-not-signed-in`. A caller treats 2 as refuse. The
+probe never opens a token file; `bash scripts/t3/antigravity-profiles.sh --apply`
+links the default agy CLI login to the bare T3 provider's when the CLI has none.
+
+`scripts/lanes/resolve.mjs` gives each model the verdict of its own pool and the
+lane `antigravity-t3` the verdict `open` while either pool has headroom, so a spent
+Gemini pool fails over to the third-party pool and the reverse. `route.mjs` checks an
+excluded family against the model's vendor (`scripts/lib/model-family.cjs`), not the
+lane's provider: a Claude model on `antigravity-t3` is Anthropic for `--exclude-family`.
+
+When the Claude subscription bank refuses, `usage-preflight.sh` still prints the one
+verdict `SKIPPED-BANK` on stdout and adds a stderr line `THIRD-PARTY-ADMIT` naming the
+lane (read from `lanes.json`, today `antigravity-t3`, pool `antigravity-third-party`)
+only while that pool reads open. When both banks are exhausted or either is
+unreadable it names no lane. A model `lanes.json` does not list stays
+`SKIPPED-BANK` (fail closed).
 
 ## Operator conventions — worked examples
 

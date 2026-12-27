@@ -1833,6 +1833,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(o.items.filter((i) => i.key === K(2))).toEqual([]);
   expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), `${KP}-5-moved.md: latest critic round 5 reads SPEC FINDINGS 4, no spec row in operator.jsonl`]]);
   writeFileSync(join(specs, "decisions", "verbatim-decision-901-seat.txt"), `Operator, on ${K(1)}: sign it as it stands, the paid seat is approved.\n`);
+  writeFileSync(join(specs, "decisions", "rulings-in-force.jsonl"), `${JSON.stringify({ id: 901, reserved: true, taken: Date.now() + 1000 })}\n`);
   route(["round-critical", K(1), "--finding", "o1", "--decision", "901", "--quote", "sign it as it stands, the paid seat is approved", "--no-round", "--specs", specs], { HIMMEL_CONSOLE: "1" });
   const ruled = readOwed(env);
   expect(ruled.state === "ok" && ruled.items.filter((i) => i.source === "operator-critical finding")).toEqual([]);

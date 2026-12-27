@@ -582,6 +582,19 @@ assert_contains "luna_mcp failed build: the build ran" "luna-mcp|run build" "$ca
 assert_not_contains "luna_mcp failed build: never restarts" "try-restart" "$calls_11"
 assert_contains "luna_mcp failed build: the row says failed" "luna_mcp  *failed  *build failed" "$out_11"
 
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+: > "$TMP/lm11/calls"; rc_11=0
+out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" LM11_UNIT=yes LM11_NPM_RC=0 \
+        HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --skip luna_mcp,codex 2>&1) || rc_11=$?
+assert_eq "--skip luna_mcp,codex: rc 0" "0" "$rc_11"
+assert_contains "--skip luna_mcp,codex: the pull landed" "pull  *updated" "$out_11"
+assert_eq "--skip luna_mcp: neither build nor restart" "" "$(grep 'luna-mcp' "$TMP/lm11/calls" || true)"
+assert_contains "--skip luna_mcp: the row says left out" "luna_mcp  *left out" "$out_11"
+assert_not_contains "--skip codex: the Codex step does not start" "codex plugin re-sync" "$out_11"
+assert_contains "--skip codex: the row says left out" "codex  *left out" "$out_11"
+
 rm "$fake_home_11/.local/share/himmel/luna-mcp"
 mkdir -p "$TMP/elsewhere-11" && ln -s "$TMP/elsewhere-11" "$fake_home_11/.local/share/himmel/luna-mcp"
 push_change_11 marketplace/plugins/luna-mcp/src/server.ts

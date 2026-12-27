@@ -87,6 +87,7 @@ base ci/check-hardcoded-env-values.sh base ci/hardcoded-env-values-allow.txt
 base lint/check-history-comments.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
 base lint/check-new-ticket-ids.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
 base lint/check-new-comments.sh range lint/comment-count.awk lint/ticket-refs.awk lint/ticket-ref-allow.tsv
+base lint/check-go-hygiene.sh range lib/prim.sh lint/gohygiene/go.mod lint/gohygiene/main.go lint/gohygiene/check.go
 base lint/check-platform-dropped.sh range lint/platform-dropped-allow.json handover/chief-kit/platform-dropped.re
 base lint/check-no-tmp-literal.sh range lint/no-tmp-literal-allow.tsv
 base lint/check-no-npx-test-tools.sh range
@@ -115,6 +116,14 @@ shellcheck_cache_dir() {
 gate() (
     local src=$1 path=$2 form=$3 dir=scripts file
     shift 3
+    if [ "$path" = lint/check-go-hygiene.sh ]; then
+        git --no-literal-pathspecs grep -qF -e '--range)' "$mb" -- ":/scripts/$path"
+        case $? in
+            0) ;;
+            1) echo "prepublish: check-go-hygiene.sh has no range mode at the merge base, nothing to judge with" >&2; exit 0 ;;
+            *) exit 2 ;;
+        esac
+    fi
     if [ "$src" = base ]; then
         dir=$tmp/scripts
         for file in "$path" "$@"; do
@@ -993,13 +1002,13 @@ check_github() {
     fi
 }
 check() {
-    local title="" body=""
+    local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
     local docs_status=0 evidence_status=skip suite_count=0
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
-            --body-file) body=$2 ;;
+            --body-file) body=$2 ;; --base) pr_base=$2 ;;
             --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
             --trial) case "$2" in google|boat-google) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google or boat-google" ;; esac ;;
             --google-hostkey) hostkey=(--google-hostkey "$2") ;;
@@ -1025,14 +1034,35 @@ check() {
     checking=1
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
-    timeout "$net_timeout" git fetch origin "$db" || die "fetch failed or timed out after ${net_timeout}s"
+    local -a fetch_args=(origin "$db")
+    # shellcheck disable=SC1091
+    if [ -r "$anchor/lib/core-spec-gate.sh" ] && . "$anchor/lib/core-spec-gate.sh"; then
+        core_default=$(core_spec_default "$net_timeout")
+        case "$core_default" in
+            "FAIL "*) die "$core_default"$'\n'"$(core_spec_remedy "$core_default")" ;;
+            "DEFAULT "*)
+                fetch_args=(--refmap= origin "+refs/heads/$db:refs/remotes/origin/$db")
+                if [ -n "$pr_base" ] && [ "$pr_base" != "$db" ]; then
+                    git check-ref-format --branch "$pr_base" >/dev/null || die "bad --base $pr_base"
+                    fetch_args+=("+refs/heads/$pr_base:refs/remotes/origin/$pr_base")
+                fi ;;
+        esac
+    fi
+    timeout "$net_timeout" git fetch "${fetch_args[@]}" || die "fetch failed or timed out after ${net_timeout}s"
     rm -f "$cert" || die "cannot invalidate certificate"
+    case "$core_default" in
+        "DEFAULT "*)
+            git merge-base --is-ancestor "${core_default##* }" "$base" || die "the fetched $db does not contain origin's default commit, rerun check"
+            default_commit=$(git rev-parse --verify "$base^{commit}") || die "cannot read $db"
+            base_commit=$(git rev-parse --verify "refs/remotes/origin/${pr_base:-$db}^{commit}") || die "cannot read origin/${pr_base:-$db}" ;;
+    esac
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
     git diff --name-status -M -z "$mb" "$tip" > "$tmp/names" || die "cannot list paths"
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"
+    core_step
     if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
         pass body
     else
@@ -1204,6 +1234,21 @@ write_certificate() {
         'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' && cat "$tmp/ran"; } | atomic_write "$cert"; then
         die "cannot save certificate"
     fi
+}
+
+core_step() {
+    local verdict first
+    case "$core_default" in
+        "") fail core "unread (cannot load core-spec-gate.sh at $anchor/lib)" "update the primary checkout"; return ;;
+        "SKIP "*) skip core "${core_default#SKIP }"; return ;;
+    esac
+    verdict=$(core_spec_rules "$default_commit")
+    case "$verdict" in
+        RULES) if verdict=$(core_spec_gate_range "$(head -n 1 "$tmp/title")" "$default_commit" "$base_commit"); then pass core; return; fi ;;
+        "SKIP "*) skip core "${verdict#SKIP }"; return ;;
+    esac
+    first=$(printf '%s\n' "$verdict" | awk '/^FAIL / { sub(/^FAIL /, ""); print; exit }')
+    fail core "${first:-unread (the core gate gave no result)}" "$(core_spec_remedy "$verdict")"
 }
 
 refuse() { echo "REFUSED $1"; failed=1; }
