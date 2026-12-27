@@ -7,6 +7,7 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const pct = (v) => (isNum(v) ? `${(v * 100).toFixed(1)}%` : "—");
 const num = (v) => (isNum(v) ? String(v) : "—");
 const ratio = (a, b) => (isNum(a) && isNum(b) && b > 0 ? a / b : null);
+const booked = (r) => (isNum(r.failures) ? r.failures + (r.copied || 0) : r.failures);
 const UNKNOWN_TOOL = "(unknown)";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -162,9 +163,9 @@ function kpis(data) {
   const tools = data ? data.tools || [] : null, bad = data ? badCounts(data) : new Set();
   const sum = (k) => (tools ? tools.reduce((n, t) => n + (isNum(t[k]) ? t[k] : 0), 0) : null);
   const calls = data ? data.totalCalls : null, failed = sum("failures"), known = sum("known"), recovered = sum("recovered");
-  const rate = bad.size ? null : ratio(failed, calls);
+  const rate = bad.size || failed === null ? null : ratio(failed + sum("copied"), calls);
   const tile = (id, label, value, note) => `<div class="kpi" data-kpi="${id}"><span class="k">${esc(label)}</span><b class="kv">${esc(value)}</b><span class="ks">${esc(note)}</span></div>`;
-  const worst = data && !bad.size ? tools.filter((t) => isNum(t.calls) && t.calls >= 10 && isNum(t.failures)).map((t) => ({ t, r: t.failures / t.calls })).sort((a, b) => b.r - a.r || b.t.failures - a.t.failures || (a.t.tool < b.t.tool ? -1 : 1))[0] : null;
+  const worst = data && !bad.size ? tools.filter((t) => isNum(t.calls) && t.calls >= 10 && isNum(t.failures)).map((t) => ({ t, r: booked(t) / t.calls })).sort((a, b) => b.r - a.r || b.t.failures - a.t.failures || (a.t.tool < b.t.tool ? -1 : 1))[0] : null;
   const recovery = data ? `<p class="sub" data-note="recovery">Changed/stopped after refusal ${pct(ratio(recovered, known))} (${recovered} of ${known} known · ${failed - known} unclassified)</p>` : "";
   const cov = data ? data.outcome_coverage : null, o = data ? data.outcomes : null;
   const outcomes = !data ? "" : o ? `<p class="sub" data-note="outcomes">Issued calls by outcome: ${o.ok} ok · ${o.ok_blocked} ok reporting BLOCKED · ${o.error} tool errors · ${o.denied} denied · ${o.no_verdict} not run (no verdict) · ${o.interrupted} interrupted · ${o.unknown} no result${cov && !cov.comparable ? " · mixed definition versions, not a certified comparison" : ""}</p>`
@@ -195,12 +196,13 @@ function coverageNote(data) {
 function dailyRows(data) {
   const by = new Map();
   for (const d of data.daily || []) {
-    const r = by.get(d.day) || { calls: 0, failures: 0 };
+    const r = by.get(d.day) || { calls: 0, failures: 0, copied: 0 };
     r.calls = isNum(r.calls) && isNum(d.calls) ? r.calls + d.calls : null;
     r.failures += isNum(d.failures) ? d.failures : 0;
+    r.copied += isNum(d.copied) ? d.copied : 0;
     by.set(d.day, r);
   }
-  return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, rate: r ? ratio(r.failures, r.calls) : null, gap: !r }; });
+  return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, rate: r ? ratio(booked(r), r.calls) : null, gap: !r }; });
 }
 function shiftDays(shift) {
   const s = shift && shift.shift;
@@ -300,13 +302,13 @@ function beforeSplit(data) {
   const out = new Map();
   for (const t of data.tools || []) {
     const key = t.tool.startsWith("Skill:") ? "Skill" : t.tool.startsWith("Agent:") ? "Agent" : /^mcp__/.test(t.tool) ? "mcp" : t.tool === "Task" ? "Agent" : t.tool;
-    const r = out.get(key) || { tool: key, calls: 0, failures: 0, errors: 0, denials: 0 };
+    const r = out.get(key) || { tool: key, calls: 0, failures: 0, errors: 0, denials: 0, copied: 0 };
     r.calls = isNum(r.calls) && isNum(t.calls) ? r.calls + t.calls : null;
-    for (const k of ["failures", "errors", "denials"]) r[k] += isNum(t[k]) ? t[k] : 0;
+    for (const k of ["failures", "errors", "denials", "copied"]) r[k] += isNum(t[k]) ? t[k] : 0;
     out.set(key, r);
   }
   const rows = [...out.values()].sort((a, b) => b.failures - a.failures || (a.tool < b.tool ? -1 : 1));
-  return table(["Tool (before the split)", "Calls", "Failed", "Errors", "Denied", "Failure rate"], rows.map((r) => `<tr>${td(esc(r.tool))}${td(num(r.calls))}${td(num(r.failures))}${td(num(r.errors))}${td(num(r.denials))}${td(pct(ratio(r.failures, r.calls)))}</tr>`));
+  return table(["Tool (before the split)", "Calls", "Failed", "Errors", "Denied", "Failure rate"], rows.map((r) => `<tr>${td(esc(r.tool))}${td(num(r.calls))}${td(num(r.failures))}${td(num(r.errors))}${td(num(r.denials))}${td(pct(ratio(booked(r), r.calls)))}</tr>`));
 }
 function toolList(data, inv, ui, opts = {}) {
   const bad = data ? badCounts(data) : new Set();
@@ -528,7 +530,7 @@ function evidence(sessions, ids, token) {
   return `<p class="sub">${ok.length} sessions with observations (not every session that ran)</p><p>${links.join("<br>") || "—"}</p>${bad.length ? `<p class="sub">Not a session id, so not a link: ${bad.map((s) => `<code>${esc(s)}</code>`).join(", ")}</p>` : ""}<p class="sub">Sampled call ids (up to 20, samples only): ${(ids || []).map(esc).join(", ") || "—"}</p>`;
 }
 function trendTable(trend, attr) {
-  const rows = (trend || []).map((p) => ({ ...p, rate: isNum(p.calls) && p.calls > 0 ? ratio(p.failures, p.calls) : null }));
+  const rows = (trend || []).map((p) => ({ ...p, rate: isNum(p.calls) && p.calls > 0 ? ratio(booked(p), p.calls) : null }));
   const max = Math.max(0, ...rows.map((r) => r.rate || 0));
   return `${chart(rows, (r) => r.rate, max, pct, "line")}${table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((p) => `<tr ${attr}="${esc(p.day)}">${td(esc(dayLabel(p.day)))}${td(num(p.calls))}${td(num(p.failures))}${td(pct(p.rate))}</tr>`))}`;
 }
@@ -678,7 +680,7 @@ function mapTab(data, inv, ui) {
     const counts = items.map((r) => toolCounts(r, data));
     const calls = outside ? null : sumOf(counts, (c) => c.calls);
     const failed = outside ? (data ? items.reduce((n, r) => n + (isNum(r.refused) ? r.refused : 0), 0) : null) : sumOf(counts, (c) => c.failures);
-    const rate = ratio(failed, calls);
+    const rate = ratio(outside ? failed : sumOf(counts, booked), calls);
     const tint = outside ? "" : !isNum(calls) || calls === 0 || !isNum(failed) ? " zero" : failed === 0 ? " good-t" : rate >= 0.1 ? " bad-t" : rate >= 0.05 ? " warn-t" : " ok-t";
     const runs = k === "hook" ? items.reduce((n, r) => (n === null || !isNum(r.runs) ? null : n + r.runs), 0) : null;
     const unused = items.filter((r, i) => (r.kind === "hook" ? r.runs === 0 : !outsideKind(r.kind) && counts[i].calls === 0)).length;
@@ -701,7 +703,7 @@ function mapTab(data, inv, ui) {
   const grid = `<div class="thmap" data-cols="${kindCols.length}">${head}${body}${foot}</div>`;
   const cards = `<div class="thcards">${ordered.map((s) => {
     const own = rows.filter((r) => r.src === s), counted = own.filter((r) => !outsideKind(r.kind)).map((r) => toolCounts(r, data));
-    const none = isNum(data && data.totalCalls) ? 0 : null, calls = sumOf(counted, (c) => c.calls, none), rate = ratio(sumOf(counted, (c) => c.failures, none), calls);
+    const none = isNum(data && data.totalCalls) ? 0 : null, calls = sumOf(counted, (c) => c.calls, none), rate = ratio(sumOf(counted, booked, none), calls);
     const summary = `${own.length} ${own.length === 1 ? "tool" : "tools"} · ${num(calls)} calls${isNum(rate) ? ` · ${pct(rate)}` : ""}`;
     const tiles = KINDS.map((k) => ({ k, info: tileInfo(s, k) })).filter((x) => x.info).map(({ k, info }) => {
       const on = (ui.src || "") === s && (ui.kind || "") === k;

@@ -923,5 +923,36 @@ if [ "$fk_b_marks" = 3 ]; then
 fi
 check "forked session with copied guard refusal counts only its own call and reports no denial divergence" '[ "$fk_b_marks" = 3 ] && [ "$fk_b_rc" = 0 ] && jq -e ".status == \"ok\" and .metrics.tool_calls == 1 and .metrics.fail_denied == 0 and ([.failures[] | select(.failure == \"denied\")] | length) == 0 and .stats.denial_divergence == []" "$FK/fb.json" >/dev/null'
 
+echo "24. rows already written count a call that two sessions hold once, and keep the rate"
+cat >"$FK/rows.mjs" <<'EOF'
+const { rollupToolHealth } = await import(process.env.TH_PATH);
+const now = Date.parse('2026-10-08T12:00:00Z');
+const day = (day, cls, denied) => ({ agent: { id: 'main' }, day, tool: 'Read', calls: 2, failures: 1, errors: denied ? 0 : 1, denials: denied ? 1 : 0, classes: { [cls]: 1 }, denied_calls: denied ? [[denied, cls]] : [] });
+function report(sessions, query = 'days=7') {
+  const evals = sessions.map((s, i) => ({ eval: 'leg-trajectory', run_id: `s${i}`, status: 'ok', ts: '2026-10-07T08:00:00Z', lane: 'native', config: { digest_v: 3 }, meta: { leg: 'N1', tool_health: s.days.map((d, n) => day(d, s.cls, s.denied ? s.ids[n] : null)) } }));
+  const rows = sessions.map((s, i) => ({ session: `s${i}`, class: s.cls, failure: s.denied ? 'denied' : 'error', count: s.days.length, agent: { id: 'main' }, tool_call_ids: s.ids }));
+  return rollupToolHealth(evals, rows, new URLSearchParams(query), now);
+}
+const pair = (a, b, extra = {}) => [{ days: ['2026-10-07'], cls: 'error/Read', ids: a, ...extra }, { days: ['2026-10-07'], cls: 'error/Read', ids: b, ...extra }];
+const read = (r) => r.tools.find((t) => t.tool === 'Read');
+const shared = report(pair(['a'], ['a']));
+const t = read(shared), point = t.trend.find((p) => p.day === '2026-10-07');
+const denied = report(pair(['d'], ['d'], { cls: 'denied/read-clamp', denied: true }));
+const two = [{ days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'p'] }, { days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'f'] }];
+console.log(JSON.stringify({
+  shared: [t.failures, t.errors, t.copied, t.calls, t.rate, t.error_rate, shared.class_counts['error/Read'], t.classes[0].count, point.failures, point.rate, shared.class_rates['error/Read']],
+  distinct: read(report(pair(['a'], ['b']))).failures,
+  noIds: read(report(pair([], []))).failures,
+  denied: [read(denied).failures, read(denied).denials, denied.hooks[0].failures, denied.class_counts['denied/read-clamp']],
+  allDays: read(report(two)).failures,
+  lastDay: read(report(two, 'since=2026-10-07T00:00:00Z')).failures,
+}));
+EOF
+TH_PATH="$TH" bun "$FK/rows.mjs" >"$FK/rows.json" 2>"$FK/rows.err"
+check "rows already written: a shared call counts once in failures, errors and class counts; calls and rates keep every booking" 'jq -e ".shared == [1,1,1,4,0.5,0.5,1,1,1,0.5,0.5]" "$FK/rows.json" >/dev/null'
+check "rows already written: two different calls, and rows without ids, still count as two" 'jq -e ".distinct == 2 and .noIds == 2" "$FK/rows.json" >/dev/null'
+check "rows already written: a copied refusal counts once" 'jq -e ".denied == [1,1,1,1]" "$FK/rows.json" >/dev/null'
+check "rows already written: a copy before the window does not come off a later failure inside it" 'jq -e ".allDays == 3 and .lastDay == 2" "$FK/rows.json" >/dev/null'
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
