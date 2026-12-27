@@ -3516,73 +3516,80 @@ _tool_pin() {
 }
 
 _pin_command() {
-    local tool="$1" want="$2" found real dir os arch owner
+    local tool="$1" want="$2" found real dir os arch owner pkg sudo=""
     found="$(command -v "$tool")"
     real="$(_cli_realpath "$found" 2>/dev/null || echo "$found")"
     owner="$(_cli_owner "$real")"
     dir="$(dirname "$found")"
     os="$(uname -s 2>/dev/null)"
     arch="$(uname -m 2>/dev/null)"
+    [ -w "$dir" ] || sudo="sudo "
     case "$owner" in
-        brew) echo "brew upgrade $tool"; return 0 ;;
+        brew)
+            case "$real" in */Cellar/*) pkg="${real#*/Cellar/}"; echo "brew upgrade ${pkg%%/*}" ;; esac
+            return 0 ;;
         pacman)
-            if [ "$tool" = node ]; then echo "sudo pacman -Syu nodejs"; else echo "sudo pacman -Syu $tool"; fi
+            pkg="$(pacman -Qoq "$real" 2>/dev/null)" && [ -n "$pkg" ] && echo "sudo pacman -Syu $pkg"
+            return 0 ;;
+        npm)
+            [ "$tool" != bun ] || echo "${sudo}npm install -g bun@$want"
             return 0 ;;
     esac
+    case "$tool:$found" in
+        node:*/.nvm/*) echo ". \"\$HOME/.nvm/nvm.sh\" && nvm install $want && nvm alias default $want"; return 0 ;;
+        node:*fnm*)    echo "fnm install $want && fnm default $want"; return 0 ;;
+    esac
+    case "$dir" in
+        "$HOME/.local/bin"|"$HOME/.bun/bin"|/usr/local/bin) ;;
+        *) return 0 ;;
+    esac
+    [ "$(dirname "$real")" = "$(_cli_realpath "$dir")" ] || return 0
     case "$tool" in
         bun)
-            if [ "$owner" = npm ]; then
-                echo "npm install -g bun@$want"
-            elif [ "$dir" = "$HOME/.bun/bin" ]; then
+            if [ "$dir" = "$HOME/.bun/bin" ]; then
                 echo "bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             else
-                echo "BUN_INSTALL=\"$(dirname "$dir")\" bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
+                echo "${sudo:+sudo env }BUN_INSTALL=\"$(dirname "$dir")\" bash -c \"\$(curl -fsSL https://bun.sh/install)\" bun bun-v$want"
             fi ;;
         uv)
-            echo "UV_INSTALL_DIR=\"$dir\" sh -c \"\$(curl -LsSf https://astral.sh/uv/$want/install.sh)\"" ;;
+            echo "${sudo:+sudo env }UV_INSTALL_DIR=\"$dir\" sh -c \"\$(curl -LsSf https://astral.sh/uv/$want/install.sh)\"" ;;
         rtk)
-            if [ "$os" = Linux ] && command -v dpkg >/dev/null 2>&1 && dpkg -S "$found" >/dev/null 2>&1; then
-                echo "bash \"$ROOT/scripts/machine-setup/upgrade-rtk.sh\""
-                return 0
-            fi
             case "$os:$arch" in
                 Darwin:arm64)  arch=aarch64-apple-darwin ;;
                 Darwin:*)      arch=x86_64-apple-darwin ;;
                 *:aarch64|*:arm64) arch=aarch64-unknown-linux-gnu ;;
                 *)             arch=x86_64-unknown-linux-musl ;;
             esac
-            echo "curl -fsSL -o \"\$HOME/rtk-$want.tar.gz\" https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz && tar -xzf \"\$HOME/rtk-$want.tar.gz\" -C \"$dir\" rtk" ;;
+            echo "curl -fsSL -o \"\$HOME/rtk-$want.tar.gz\" https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/rtk-$want.tar.gz\" -C \"$dir\" rtk" ;;
         node)
-            case "$found" in
-                */.nvm/*) echo ". \"\$HOME/.nvm/nvm.sh\" && nvm install $want && nvm alias default $want"; return 0 ;;
-                *fnm*)    echo "fnm install $want && fnm default $want"; return 0 ;;
-            esac
-            local prefix sudo=""
-            prefix="$(dirname "$dir")"
-            [ "$prefix" != /usr ] || prefix=/usr/local
-            [ -w "$prefix/bin" ] || sudo="sudo "
             if [ "$os" = Darwin ]; then os=darwin; else os=linux; fi
             case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=x64 ;; esac
-            echo "curl -fsSL -o \"\$HOME/node-$want.tar.gz\" https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/node-$want.tar.gz\" -C \"$prefix\" --strip-components 1" ;;
+            echo "curl -fsSL -o \"\$HOME/node-$want.tar.gz\" https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz && ${sudo}tar -xzf \"\$HOME/node-$want.tar.gz\" -C \"$(dirname "$dir")\" --strip-components 1" ;;
     esac
 }
 
 _report_behind_pin() {
-    local tool="$1" mode="$2" want have cmd
+    local tool="$1" mode="$2" want have cmd say row
     command -v "$tool" >/dev/null 2>&1 || return 0
     want="$(_tool_pin "$tool")"
     [ -n "$want" ] || return 0
     have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
     [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
     cmd="$(_pin_command "$tool" "$want")"
-    echo "    $tool $have is behind its pin $want — not installed by the update. Run: $cmd"
+    if [ -n "$cmd" ]; then
+        say="Run: $cmd" row="run: $cmd"
+    else
+        say="Update it to $want with the tool you installed it with."
+        row="update it with the tool you installed it with"
+    fi
+    echo "    $tool $have is behind its pin $want — not installed by the update. $say"
     if [ "$tool" = node ]; then
         echo "    after moving node, re-check the guardrail-mode block: a node move can leave its baked path in ~/.claude/settings.json stale."
     fi
     [ "$mode" = "apply" ] || return 0
     PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
     [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
-    _probe_tool_row "$tool" skipped "have $have, wanted $want — run: $cmd"
+    _probe_tool_row "$tool" skipped "have $have, wanted $want — $row"
 }
 
 report_toolchain() {

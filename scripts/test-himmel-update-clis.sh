@@ -349,25 +349,27 @@ rm -f "$STUBS/pacman"
 echo "bun: report only — a version off the .bun-version pin is never self-upgraded"
 reset_state
 run_only toolchain
-if has 'bun 1\.2\.3 differs from the \.bun-version pin \(1\.4\.4\) — NOT self-upgrading' \
-    && has 'fix: bash scripts/machine-setup/ubuntu\.sh' && has '^    bun +skipped' \
-    && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "off-pin bun is reported with the pinned-installer remedy, a skipped row and no bun upgrade"
+if has 'bun 1\.2\.3 is behind its pin 1\.4\.4 .* Update it to 1\.4\.4 with the tool you installed it with\.' \
+    && has '^    bun +skipped' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
+    assert_pass "bun behind its pin in an unknown folder gets no command, a skipped row and no bun upgrade"
 else
-    assert_fail "off-pin bun → NOT self-upgrading + remedy + skipped row, no upgrade run: $OUT"
+    assert_fail "bun behind its pin → left to its own tool + skipped row, no upgrade run: $OUT"
 fi
 
 cat > "$STUBS/pacman" <<'EOF'
 #!/bin/sh
-[ "$1" = "-Qo" ] && { echo "$2 is owned by bun 1.2.3-1"; exit 0; }
-exit 1
+case "$1" in
+    -Qo) exit 0 ;;
+    -Qoq) echo bun-bin ;;
+    *) exit 1 ;;
+esac
 EOF
 chmod +x "$STUBS/pacman"
 run_only toolchain
-if has 'fix: sudo pacman -Syu bun' && has 'owned by pacman' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "pacman-owned bun names the exact pacman command and never self-upgrades"
+if has 'Run: sudo pacman -Syu bun-bin' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
+    assert_pass "pacman-owned bun names its own package and never self-upgrades"
 else
-    assert_fail "pacman-owned bun → 'fix: sudo pacman -Syu bun', no upgrade: $OUT"
+    assert_fail "pacman-owned bun → 'Run: sudo pacman -Syu bun-bin', no upgrade: $OUT"
 fi
 rm -f "$STUBS/pacman"
 
@@ -382,7 +384,7 @@ esac
 EOF
 chmod +x "$HOME/.bun/bin/bun"
 run_only toolchain
-if has 'bun 1\.4\.4 matches the \.bun-version pin' && [ ! -f "$STATE/bun.log" ] && has '^    bun +up-to-date'; then
+if has 'bun 1\.4\.4 is not behind the \.bun-version pin 1\.4\.4'&& [ ! -f "$STATE/bun.log" ] && has '^    bun +up-to-date'; then
     assert_pass "the user Bun wins over PATH; at the pin it is up-to-date and its updater never runs"
 else
     assert_fail "preferred user Bun at the pin → current row, no upgrade: $OUT"

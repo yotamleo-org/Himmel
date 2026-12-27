@@ -89,7 +89,9 @@ run_case "nightly node vs numeric pin → plain report, pin not blamed" "20" "v2
 
 echo ""
 echo "report_toolchain: a tool behind its pin is named with a command for this system"
-mkdir -p "$CLONE/scripts/machine-setup" "$HOME/.bun/bin" "$TMP/prefix/bin"
+plain="$HOME/.local/bin"
+managed="$HOME/.volta/bin"
+mkdir -p "$CLONE/scripts/machine-setup" "$CLONE/scripts/upstreams" "$HOME/.bun/bin" "$plain" "$managed"
 printf 'NODE_VERSION="26.15.1"\nUV_VERSION="0.14.0"\nRTK_VERSION="1.4.0"\n' > "$CLONE/scripts/machine-setup/installer-pins.sh"
 printf '1.5.0\n' > "$CLONE/.bun-version"
 printf '26\n' > "$CLONE/.nvmrc"
@@ -97,18 +99,20 @@ cat > "$HOME/.bun/bin/bun" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${STUB_BUN_VERSION:-1.4.5}"
 STUB
-printf '#!/bin/sh\necho v26.14.0\n' > "$TMP/prefix/bin/node"
-printf '#!/bin/sh\necho "uv 0.13.13 (made up)"\n' > "$TMP/prefix/bin/uv"
-printf '#!/bin/sh\necho "rtk 1.3.0"\n' > "$TMP/prefix/bin/rtk"
-cat > "$TMP/prefix/bin/uname" <<'STUB'
+printf '#!/bin/sh\necho v26.14.0\n' > "$plain/node"
+printf '#!/bin/sh\necho "uv 0.13.13 (made up)"\n' > "$plain/uv"
+printf '#!/bin/sh\necho "rtk 1.3.0"\n' > "$plain/rtk"
+cat > "$plain/uname" <<'STUB'
 #!/bin/sh
 if [ "$1" = -m ]; then echo arm64; else echo Darwin; fi
 STUB
-printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$TMP/prefix/bin/npm"
-chmod +x "$HOME/.bun/bin/bun" "$TMP/prefix/bin/"*
+printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$plain/npm"
+printf '#!/bin/sh\nexit 1\n' > "$plain/gh"
+cp "$plain/node" "$managed/node"
+chmod +x "$HOME/.bun/bin/bun" "$plain/"* "$managed/node"
 
 pins_run() {
-    (cd "$CLONE" && PATH="$TMP/prefix/bin:$HOME/.bun/bin:/usr/bin:/bin" STUB_BUN_VERSION="${2:-1.4.5}" \
+    (cd "$CLONE" && PATH="${PATH_PRE:-}$plain:$HOME/.bun/bin:/usr/bin:/bin" STUB_BUN_VERSION="${2:-1.4.5}" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)
 }
 has() { if grep -qF -- "$2" <<< "$3"; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got: $3"; fi; }
@@ -116,16 +120,25 @@ hasnt() { if grep -qF -- "$2" <<< "$3"; then assert_fail "$1 — must not say '$
 
 out="$(pins_run toolchain)"
 has "bun: its own installer, at the pin" "https://bun.sh/install)\" bun bun-v1.5.0" "$out"
-has "uv: its installer at the pin, into the same folder" "UV_INSTALL_DIR=\"$TMP/prefix/bin\" sh -c \"\$(curl -LsSf https://astral.sh/uv/0.14.0/install.sh)\"" "$out"
+has "uv: its installer at the pin, into the same folder" "UV_INSTALL_DIR=\"$plain\" sh -c \"\$(curl -LsSf https://astral.sh/uv/0.14.0/install.sh)\"" "$out"
 has "node: named although .nvmrc's major matches" "node 26.14.0 is behind its pin 26.15.1" "$out"
 has "node: the macOS archive" "node-v26.15.1-darwin-arm64.tar.gz" "$out"
 hasnt "no Ubuntu script on a Mac" "ubuntu.sh" "$out"
-hasnt "no command holds a pipe, which the status table would turn into a slash" "|" "$(grep -F 'Run: ' <<< "$out")"
+cmds="$(grep -F 'Run: ' <<< "$out")"
+if [ -n "$cmds" ] && ! grep -qF '|' <<< "$cmds"; then assert_pass "commands are printed and none holds a pipe, which the status table would turn into a slash"
+else assert_fail "expected commands without a pipe, got: $out"; fi
 out="$(pins_run toolchain 1.6.0)"
-hasnt "a newer bun gets no command" "bun.sh/install" "$out"
+hasnt "a newer bun gets no run or fix line" "bun" "$(grep -E 'Run:|fix:' <<< "$out" | grep -F bun)"
+out="$(PATH_PRE="$managed:" pins_run toolchain)"
+has "node from a version manager: left to that tool" "Update it to 26.15.1 with the tool you installed it with." "$out"
+hasnt "node from a version manager: no archive over its folder" "node-v26.15.1" "$out"
 out="$(pins_run tools)"
 has "rtk: the macOS release at the pin" "releases/download/v1.4.0/rtk-aarch64-apple-darwin.tar.gz" "$out"
-hasnt "rtk: no guess about gh" "gh unavailable?" "$out"
+printf '{"entries":[{"name":"rtk","kind":"tag_release","mode":"probe","upgrade":{"command":"x","unattended":true}}]}\n' > "$CLONE/scripts/upstreams.json"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/check-plugin-drift.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
+out="$(pins_run tools)"
+has "rtk: says why the latest release was not checked" "latest release not checked: gh is not signed in" "$out"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

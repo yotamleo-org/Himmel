@@ -849,11 +849,16 @@ unconditional rather than drift-driven:
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs). It installs neither bun, uv, rtk nor
-  node: each one that is older than the version Himmel pins gets one row with
-  the version you have, the version wanted and a command for your system,
-  chosen by how the tool was installed (Homebrew, pacman, npm, nvm, fnm or
-  the tool's own release). A tool at or past its pin gets no command. If `bun` is
+  current node the instant this runs). It installs neither bun, uv nor node;
+  rtk is upgraded by the station-tools step when `gh` is signed in and rtk is
+  behind its latest release. Each of the four still older than the version
+  Himmel pins gets one row with the version you have and the version wanted. A
+  command is printed for Homebrew, pacman, nvm, fnm, Bun from npm, and a tool
+  that sits as a file of its own in `~/.local/bin`, `~/.bun/bin` or
+  `/usr/local/bin`; anything else says to update it with the tool you installed
+  it with. The Homebrew, pacman, npm, nvm, fnm and `sudo` commands have not been
+  run, and `pacman -Syu` upgrades the whole system. A tool at or past its pin
+  gets no command. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.
