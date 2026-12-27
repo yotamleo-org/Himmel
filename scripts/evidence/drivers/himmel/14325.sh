@@ -56,7 +56,7 @@ boat_admission paid20 "$1" 1797768000 "$(boat_reservation 3600 0.5 0.2)" '{}' '{
 CHECK
     rc=$?
     answer="$(cat "$case_dir/out")"
-    echo "$1: exit $rc, ${answer:-admitted}"
+    echo "$1: ${answer:-admitted}, exit $rc"
 }
 
 boat_says plan_A 7 0
