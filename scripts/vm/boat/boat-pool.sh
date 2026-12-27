@@ -877,7 +877,7 @@ instabox_scan_tree() (
     [ -z "$SEND_TREE" ] || GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks dir--redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
 )
 
 instabox_fenced_change() {
