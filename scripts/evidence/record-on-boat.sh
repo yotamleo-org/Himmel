@@ -118,7 +118,8 @@ pins="$ROOT/scripts/vm/ci-runner/check25-tools.sh"
 gl_version="$(sed -n 's/^GITLEAKS_VERSION=//p' "$pins")" && [[ $gl_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
     gl_sha="$(sed -n 's/^GITLEAKS_SHA256=//p' "$pins")" && [[ $gl_sha =~ ^[0-9a-f]{64}$ ]] || refuse "scanner-pin-unreadable"
 packages=""
-[ "$place" = boat ] || packages="sudo apt-get -qq update >/dev/null
+[ "$place" = boat ] || packages="! mountpoint -q /proc/sys/kernel/random/boot_id || sudo umount /proc/sys/kernel/random/boot_id
+sudo apt-get -qq update >/dev/null
 sudo env DEBIAN_FRONTEND=noninteractive apt-get -qq -y install --no-install-recommends bubblewrap ffmpeg >/dev/null"
 setup="set -e
 $packages
