@@ -818,6 +818,7 @@ printf '{"fields":{"status":{"name":"In Progress"},"issuetype":{"name":"Task"}}}
 EOF
 cat > "$tmp/qbin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 printf '%s\n' "$*" >> "$QGH_LOG"
 printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$QGH_LOG.tok"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${QGH_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi

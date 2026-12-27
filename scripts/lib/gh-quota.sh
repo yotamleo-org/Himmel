@@ -122,8 +122,69 @@ _ghb_read_token2() {
     )
 }
 
+ghq_fingerprint() {
+    { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-16
+}
+
+ghq_main_fingerprint() {
+    local t="${GH_TOKEN:-${GITHUB_TOKEN:-}}" f="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
+    export -n t
+    if [ -n "$t" ]; then printf '%s' "$t" | ghq_fingerprint; return 0; fi
+    { echo stored; stat -Lc '%i %s %y' "$f" 2>/dev/null || stat -Lf '%i %z %Fm' "$f" 2>/dev/null; } | ghq_fingerprint  # gnu-ok: GNU stat first, BSD stat -f fallback
+}
+
+_ghq_account_in() {
+    printf '%s\n' "${1:-}" | grep -oE '"id": *[0-9]+' | head -n 1 | tr -dc '0-9'
+}
+
+ghq_slot_replaced() {
+    awk -F'\t' -v n="$1" -v p="$2" 'NF == 4 && $1 == n && n != "main" { old = $2 } END { exit !(old != "" && old != p) }' "$(_ghq_dir)/accounts.tsv" 2>/dev/null
+}
+
+_ghq_drop_rows() {
+    [ ! -s "$1" ] || awk -F'\t' -v t="$2" '$1 != t' "$1" 2>/dev/null | atomic_write "$1" 2>/dev/null
+}
+
+ghq_account_put() {
+    local f
+    f="$(_ghq_dir)/accounts.tsv"
+    [ -n "$2" ] || return 0
+    mkdir -p "${f%/*}" 2>/dev/null || return 0
+    if ghq_slot_replaced "$1" "$2"; then with_lock "${f%/*}/.lock" _ghq_drop_rows "${f%/*}/quota.tsv" "$1" >/dev/null 2>&1; fi
+    {
+        [ ! -f "$f" ] || awk -F'\t' -v n="$1" -v p="$2" 'NF == 4 && !($1 == n && (n != "main" || $2 == p))' "$f" | tail -n 9
+        printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date +%s)"
+    } 2>/dev/null | atomic_write "$f" 2>/dev/null
+    return 0
+}
+
+ghq_account_known() {
+    awk -F'\t' -v p="$1" -v now="$(date +%s)" \
+        'NF == 4 && $2 == p && ($3 != "-" || now - $4 < 600) { a = $3 } END { if (a != "") print a }' "$(_ghq_dir)/accounts.tsv" 2>/dev/null
+}
+
+ghq_account() {
+    local name="$1" fp="$2" tok="${3:-}" dir acct t="${GH_READ_TIMEOUT:-5}"
+    export -n tok
+    dir=$(_ghq_dir)
+    [ -n "$fp" ] || { echo -; return 0; }
+    acct=$(ghq_account_known "$fp")
+    if [ -n "$acct" ]; then
+        if ghq_slot_replaced "$name" "$fp"; then ghq_account_put "$name" "$fp" "$acct"; fi
+        echo "$acct"
+        return 0
+    fi
+    { mkdir -p "$dir" && [ -w "$dir" ]; } 2>/dev/null || { printf '%s\n' -new; return 0; }
+    case "$t" in ''|*[!0-9]*|0) t=5 ;; esac
+    [ "$t" -le 5 ] || t=5
+    acct=$(_ghb_bounded "$t" "$tok" api -i user 2>/dev/null </dev/null) || acct=""
+    acct=$(_ghq_account_in "$acct")
+    ghq_account_put "$name" "$fp" "${acct:--}"
+    printf '%s\n' "${acct:--new}"
+}
+
 _ghb_probe() {
-    local who="$1" out rc t tok="" now ra
+    local who="$1" out rc t tok="" now ra acct=""
     shift
     GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""; GHB_STATE=unreadable
     t="${GHQ_PROBE_TIMEOUT:-10}"
@@ -144,6 +205,13 @@ _ghb_probe() {
             fi ;;
     esac
     out=$(printf '%s\n' "$out" | tr -d '\r')
+    [ "$rc" -ne 0 ] || acct=$(_ghq_account_in "$out")
+    if [ -n "$acct" ]; then
+        case "$who" in
+            read|read2) ghq_account_put "$who" "$(printf '%s' "$tok" | ghq_fingerprint)" "$acct" ;;
+            main) ghq_account_put main "$(ghq_main_fingerprint)" "$acct" ;;
+        esac
+    fi
     GHB_REMAINING=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-remaining" {print $2; exit}')
     GHB_RESET=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-reset" {print $2; exit}')
     GHB_LIMIT=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-limit" {print $2; exit}')

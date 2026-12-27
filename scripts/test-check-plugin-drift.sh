@@ -1726,6 +1726,7 @@ cat >"$W19/bin/gh" <<'GH'
 #!/usr/bin/env bash
 a="$*"
 [ "$1" = auth ] && [ "$2" = status ] && exit 0
+if [ "$a" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 case "$1" in api) printf 'tok=%s argv=%s\n' "${GH_TOKEN:-main}" "$a" >>"$GH19LOG" ;; esac
 case "$a" in
   *"commits/HEAD"*) printf 'ffffeeeeddddcccc999988887777666655554444\n'; exit 0 ;;
