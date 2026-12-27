@@ -36,6 +36,7 @@ _check_project_in_copy() {
 _check_project_matches() {
     local git env copy_dir project_dir
     [ -f "$_check_project_copy/.git" ] && [ -e "$1/.git" ] || return 1
+    [ ! "$1/.." -ef "${_check_project_copy%/*}" ] || return 1
     git=$(_check_project_tool git) && env=$(_check_project_tool env) || return 1
     copy_dir=$("$env" -i "$git" -C "$_check_project_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 1
     project_dir=$("$env" -i "$git" -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1

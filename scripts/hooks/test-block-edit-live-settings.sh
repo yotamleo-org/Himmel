@@ -4390,6 +4390,7 @@ cp_sep_rows() {
     local from=$1 tree=$2 p=$3 label=$4
     assert_rc "CP $from separate git folder $label: Write its harness file" 2 "$(cp_rc "$tree" "$p" "$p" Write file_path "$p/scripts/harnesses/registry.json")"
     assert_rc "CP $from separate git folder $label: redirect into it" 2 "$(cp_rc "$tree" "$p" "$p" Bash command "echo x > scripts/harnesses/registry.json")"
+    assert_rc "CP $from separate git folder $label: Write a plain file" 0 "$(cp_rc "$tree" "$p" "$p" Write file_path "$p/README.md")"
 }
 mkdir -p "$CP/home" "$CP/store-a" "$CP/store-b"
 cp_project "$CP/main" && cp_git -C "$CP/main" worktree add -q -b cp-1 "$CP/wt"

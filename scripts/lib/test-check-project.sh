@@ -2,6 +2,7 @@
 # Promise: HIMMEL_CHECK_PROJECT changes an answer only for a file that lies in a copy under the account's own home.
 # Usage: bash scripts/lib/test-check-project.sh
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 . "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
@@ -166,9 +167,11 @@ if [ -n "$USER_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" 
 
     eq "place 2 seam guard from a copy refuses the changed seam" 96 "$(gate "$C" "$V")"
     eq "the copy refuses another project" 2 "$(gate "$C" HIMMEL_CHECK_PROJECT="$W/tree")"
+    eq "the copy refuses itself as the project" 2 "$(gate "$C" HIMMEL_CHECK_PROJECT="$C")"
+    eq "the copy refuses another copy of its project" 2 "$(gate "$C" HIMMEL_CHECK_PROJECT="$BARE")"
     run "$V" bash -c ". \"\$1/scripts/lib/chokepoint-seam-guard.sh\" && _csg_gate \"\$2\" 20 scripts/probe.sh" _ "$C" "$PROC"
     eq "the same copy allows the unchanged seam" 0 "$?"
-    g init -q "$W/other"
+    g init -q "$W/other" || exit 1
     # shellcheck disable=SC2016 # expanded by the child shell
     eq "a worktree's copy asks the working folder's repository first" "$P|$W/from-project-env" "$(cd "$W/tree" && run HIMMEL_CHECK_PROJECT="$W/tree" bash -c '. "$1/scripts/lib/load-dotenv.sh" && r=$(_load_dotenv_root) && load_dotenv HANDOVER_DIR && printf "%s|%s" "$r" "${HANDOVER_DIR-}"' _ "$CT" 2>/dev/null)"
     # shellcheck disable=SC2016 # expanded by the child shell
