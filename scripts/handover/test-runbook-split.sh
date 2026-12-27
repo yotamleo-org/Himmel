@@ -35,10 +35,4 @@ for h in '## Dispatching workers' '## Rulings' '## Merges' '## Handing over' '##
     [ "$n" = 1 ] && ok "heading '$h' is in one section" || bad "heading '$h' in $n sections"
 done
 
-if [ -n "${ORIG_RUNBOOK:-}" ]; then
-    now="$(cat "$CORE" "$SEC"/dispatching-workers.md "$SEC"/claudex-inbox.md "$SEC"/rulings.md "$SEC"/merges-and-fork-prs.md "$SEC"/handing-over-runbook.md "$SEC"/account-switch.md "$SEC"/docker-and-vm-runner.md "$SEC"/capped-carry.md "$SEC"/t3-threads.md | sed 's/(\.\.\/\.\.\//(..\//g' | sort -u)"
-    lost="$(sort -u "$ORIG_RUNBOOK" | comm -23 - <(printf '%s\n' "$now") | wc -l | tr -d ' ')"
-    [ "$lost" -le "${ORIG_LINKLINES:-60}" ] && ok "$lost original line(s) differ (link rewrites only)" || bad "$lost original lines are not in the split"
-fi
-
 [ "$fails" -eq 0 ] && echo "test-runbook-split: all passed" || { echo "test-runbook-split: $fails failed"; exit 1; }

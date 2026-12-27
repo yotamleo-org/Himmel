@@ -77,6 +77,7 @@ set_driver() {
     mkdir -p "$d"
     { printf '# evidence: fixture claim\n# not-shown: nothing else\n'; [ -n "${SIZE_LINE:-}" ] && printf '%s\n' "$SIZE_LINE"; printf '%s\n' "$1"; } > "$d/$n.sh"
     printf 'v%s\n' "$RANDOM" > "$FIX/app.txt"
+    printf 'head\n' > "$FIX/head-marker.txt"
     fg add -A && fg commit -q -m "drv $RANDOM"
     HEAD_SHA="$(fg rev-parse HEAD)"
     mkpr OPEN false ""
@@ -87,8 +88,9 @@ mkpr() {
     printf '{"state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":%s}\n' "$1" "$2" "$BASE_SHA" "$HEAD_SHA" "$merge" > "$GHF/pr.json"
     rm -f "$GHF/calls.jsonl"
 }
-BOTH='if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+BOTH='if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
+if grep -q 'EVIDENCE_SIDE\|side_env' "$REC_SRC"; then bad "(no-side-on-any-platform) record.sh still names the side variable"; else pass "(no-side-on-any-platform) no platform branch of record.sh names the side variable"; fi
 
 outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
 rec() {
@@ -368,8 +370,15 @@ if [ "$sb_ok" -eq 1 ]; then
     set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
 '"$BOTH"
     outd a; rec after --no-media
-    want="ENVNAMES: COLUMNS EVIDENCE_REPO EVIDENCE_SIDE HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
-    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+    want="ENVNAMES: COLUMNS EVIDENCE_REPO HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
+    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) (guest-env-has-no-side) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) (guest-env-has-no-side) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    set_driver '# mutate: app.txt:1
+n="$(grep -c "^# mutate:" "$0")"; echo "MUTATE-LINES: $n"
+echo "LINE3: [$(sed -n 3p "$0")]"
+'"$BOTH"
+    outd gm; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'MUTATE-LINES: 0' "$OUTD/transcript.txt" && grep -qx 'LINE3: \[#\]' "$OUTD/transcript.txt"; then pass "(guest-driver-has-no-mutate-line) the guest copy blanks the mutate line and keeps its line number"; else bad "(guest-driver-has-no-mutate-line) rc=$RC $(grep -e MUTATE -e LINE3 "$OUTD/transcript.txt" 2>/dev/null | tr '\n' '|')"; fi
 
     printf 'canary-tmp-secret\n' > "$SUITE/canary-tmp"
     printf 'canary-home-secret\n' > "$HOME/canary-home"
@@ -450,7 +459,7 @@ echo "EVIDENCE-CLAIM holds"'
 if [ "$EVIDENCE_SIDE" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old app"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd r3; rec before --no-media
-    refused "R3 a check skipped by EVIDENCE_SIDE runs on Before and fails" 'claim-mismatch side=before exit=1'
+    refused "R3 a check that names the side is refused before it runs" 'side-read scripts/evidence/drivers/test/1.sh:4'
     for cls in fix feature ""; do
         if [ -n "$cls" ]; then set_driver "# verify: $cls
 $HOLDS"; else set_driver "$HOLDS"; fi
@@ -546,7 +555,7 @@ mk_try "$SUITE/g5"; ln -s "$SUITE/g5" "$SUITE/g5-link"; TRY_DIR="$SUITE/g5-link"
 
 fh_dir; mkpr OPEN false ""
 set_driver 'echo "benign line"
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 mkpr OPEN false ""
 
@@ -844,16 +853,15 @@ want="$(printf 'verify\tfix\tx\nmutate\ta.sh::x')"
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 class fix followed by a tab and text prints as before"; else bad "R8 fix with a tab (rc=$RC; got: $OUT)"; fi
 if [ "$(uname -s)" = Linux ]; then
     build_fixture
-    for row in "refactor|after" "fix|before"; do
-        cls="${row%%|*}" want="${row#*|}"
+    for cls in refactor fix; do
         set_driver "# verify: $cls
 p=''; for x in $(pieces "$SUITE/r9.side"); do p=\"\$p\$x\"; done
-printf '%s\n' \"\$EVIDENCE_SIDE\" > \"\$p\"
+env | grep -o '^EVIDENCE_[A-Z_]*' > \"\$p\"
 echo \"EVIDENCE-CLAIM holds\""
         rm -f "$SUITE/r9.side"
         outd r9; rec before --no-sandbox --no-media
         got="$(cat "$SUITE/r9.side" 2>/dev/null)"
-        if [ "$got" = "$want" ]; then pass "R9 --no-sandbox: class $cls sees EVIDENCE_SIDE=$want"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
+        if [ "$got" = EVIDENCE_REPO ]; then pass "R9 --no-sandbox: class $cls has no side variable"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
     done
 fi
 printf '# tools: bun\n# verify: holds\necho hi\n' > "$hdr"
@@ -1069,7 +1077,7 @@ fi
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     seed
     set_driver '. ./lib.sh
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd lv1; vrec before fails; rb=$RC; rbo="$ROUT"
     outd lv1a; vrec after holds

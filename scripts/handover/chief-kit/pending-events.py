@@ -178,6 +178,7 @@ def candidates(fleet, inbox, last):
                 acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
     handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
+    handled_dirty = False
     observed_path = Path(inbox + '.wait.ready-docs')
     observed = json.loads(observed_path.read_text()) if observed_path.exists() else {}
     current = {}
@@ -259,6 +260,12 @@ def candidates(fleet, inbox, last):
                 continue
             cursor = 0
         if worker.get('t3_kind') == 'ask':
+            if cleanup and matches[-1][0] == floor:
+                n, marker = cleanup[-1]
+                item = f'{label} {marker} {summary["sums"][str(n)]}'
+                if item not in handled:
+                    handled.add(item)
+                    handled_dirty = True
             if ready_events:
                 current[label] = dict(ready=ready_events)
                 cursors[label] = ready_events[-1][0]
@@ -278,6 +285,8 @@ def candidates(fleet, inbox, last):
             record.pop('cursor', None)
     write_if_changed(observed_path, json.dumps(current))
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
+    if handled_dirty:
+        write_if_changed(handled_path, ''.join(f'{item}\n' for item in sorted(handled)))
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
     for label, marker, n in events[pivot:] + events[:pivot]:
         output = Path(inbox + '.wait.le-' + label)

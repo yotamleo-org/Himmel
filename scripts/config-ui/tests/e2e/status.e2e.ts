@@ -76,7 +76,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -142,6 +142,31 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(listed(page, "PROJ-2")).toContainText("Waiting for review");
   await expect(listed(page, "PROJ-2")).toContainText("PR #12");
   expect(await page.locator('.w21-sh[data-stage="todo"] i').evaluate((e) => (e as HTMLElement).style.width)).toBe("43%");
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Dropped work shows every piece of the audit in one state, counts that add up, a search and filters", async ({ page }) => {
+  await open(page, "pieces");
+  const block = page.locator('[data-block="pieces"]'), rows = block.locator("li"), chip = (name: string) => block.getByRole("button", { name, exact: true });
+  await expect(block.locator("h2")).toHaveText("Dropped work 8");
+  const counts = ["Nobody on it · 3", "Being worked on · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1", "Let go · 1"];
+  for (const name of ["All · 8", ...counts]) await expect(chip(name)).toBeVisible();
+  expect(counts.reduce((n, c) => n + Number(c.split("· ")[1]), 0)).toBe(8);
+  await expect(rows).toHaveCount(8);
+  await chip("Nobody on it · 3").click();
+  await expect(rows.locator("b")).toHaveText(["Show a year at once", "Print address labels", "Export to a phone"]);
+  await expect(rows.filter({ hasText: "Print address labels" })).toContainText("nobody on it");
+  await chip("Has an owner and waits · 1").click();
+  await expect(rows).toContainText("Waits for: the palette");
+  await chip("Let go · 1").click();
+  await expect(rows).toContainText("the phone does it by itself");
+  await chip("All · 8").click();
+  await block.getByRole("searchbox", { name: "Find a piece of work" }).pressSequentially("event");
+  await expect(rows.locator("b")).toHaveText(["Search the events", "Repeat an event each week", "Read an event file"]);
+  await expect(block).toContainText("3 pieces match.");
+  await expect(block.getByRole("searchbox", { name: "Find a piece of work" })).toBeFocused();
+  await block.getByRole("combobox", { name: "Worth" }).selectOption("2");
+  await expect(rows.locator("b")).toHaveText(["Read an event file"]);
   expect(problems).toEqual([]);
 });
 
@@ -214,6 +239,34 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
   expect(problems).toEqual([]);
 });
 
+if (!OWN) test("Live counts and lists every GitHub pull request once, including drafts and changes without a live ticket", async ({ page }) => {
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => {
+    scratchDir = dir;
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  const prs = ["[PROJ-2]", "[PROJ-2] [PROJ-3]", "[PROJ-1]", "[PROJ-20]", "[PROJ-999]", "no ticket"].map((title, i) => ({ number: 31 + i, title, isDraft: i === 1 }));
+  writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
+  await page.goto(`${h.url}&page=status`);
+  await view(page, "live");
+  const toggle = page.getByRole("button", { name: "6 open pull requests in this repository" }), box = page.getByRole("region", { name: "Open pull requests" });
+  await expect(page.locator(".w21-pr-age")).toContainText(/GitHub .*read .* ago/);
+  await expect(page.locator(".w21-live .w21-gb").first()).toHaveText("Tickets by stage");
+  await toggle.click();
+  await expect(box.locator("h2")).toHaveText(["This version · 3", "Other versions or no version · 1", "No known ticket · 2"]);
+  await expect(box.locator("li")).toHaveCount(prs.length);
+  await expect(box.locator("li").nth(1)).toContainText("Draft");
+  await expect(box.locator("li").nth(2)).toContainText("PROJ-1");
+  await expect(box.locator('a[href*="/pull/"]')).toHaveText(prs.map((p) => `PR #${p.number}`));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await box.evaluate((e) => e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `live-prs-${width}.png`) });
+  }
+  await toggle.click();
+  await expect(box).toHaveCount(0);
+});
+
 test("failing checks, conflicts and open needs are shown as they are, and a CI that nobody knows is no zero", async ({ page }) => {
   problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -241,7 +294,8 @@ test("failing checks, conflicts and open needs are shown as they are, and a CI t
   writeFileSync(join(scratchDir, "gh-stub"), "#!/bin/sh\nexit 4\n");
   await ready();
   for (const [id, n] of [["checks/failing", "–"], ["review/conflict", "–"], ["review/open", "0"], ["checks/running", "1"], ["checks/unknown", "1"]]) await expect(cell(id)).toHaveText(n);
-  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 of them");
+  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 linked pull request");
+  await expect(page.locator(".w21-sub")).toContainText("Open pull request count unavailable");
   await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are not there: gh is not logged in to GitHub.");
 });
 
