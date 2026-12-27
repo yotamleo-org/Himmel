@@ -876,7 +876,8 @@ instabox_scan_tree() (
         -c core.symlinks=false read-tree --reset -u "$head" || return 1
     [ -z "$SEND_TREE" ] || GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
-    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+    [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
+    cd "$SCRATCH/tree" && gitleaks dir--redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
 )
 
 instabox_fenced_change() {
@@ -903,9 +904,10 @@ payload_is_head() {
 }
 
 instabox_payload() {
-    local base
+    local base objects
     payload_is_head && ! instabox_fenced_change "$base" || return 1
-    gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --log-opts="$base..$head" . >/dev/null 2>&1 || return 1
+    objects=$(git rev-parse --path-format=absolute --git-path objects) || return 1
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" >/dev/null 2>&1 || return 1
     gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$SCRATCH/payload" >/dev/null 2>&1
 }
 

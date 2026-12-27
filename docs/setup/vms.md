@@ -176,9 +176,11 @@ directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
 An unpublished head can go if the shared policy clears the change and the
-entire commit tree passes gitleaks. From a clean worktree its committed tree
-is sent; an upload check's pack must also match the head and base. A published
-worktree head is fetched by the machine itself. Internal changes and changes
+entire commit tree passes gitleaks. The scan does not use the branch's
+`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+clean worktree its committed tree is sent; an upload check's pack must also
+match the head and base. A published worktree head is fetched by the machine
+itself. Internal changes and changes
 that the runner flags as guard code stay off InstaBox. The snapshot must meet
 the upload check's package pins. A failed transfer, uncertain start or failed
 command never switches services.
