@@ -108,6 +108,7 @@ for spec in lean-skills@himmel pstack@himmel qmd@himmel handover@himmel find-doc
   grep -qxF "$spec" "$STUB_INSTALLS" && fail "starter: $spec is not installed" || pass "starter: $spec is not installed"
 done
 
+grep -q 'Installed but disabled' "$work/install.log" && fail "starter: a plugin it left out is called installed" || pass "starter: no left-out plugin is called installed"
 grep -q 'More plugins exist and are not installed' "$work/install.log" && pass "starter: the summary says more plugins exist" || fail "starter: the summary says more plugins exist"
 
 mkdir -p "$HOME/.claude/plugins/cache/himmel-ops" || die "mkdir plugin cache"

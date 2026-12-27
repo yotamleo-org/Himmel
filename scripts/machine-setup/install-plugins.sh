@@ -688,7 +688,7 @@ ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
 ')
 if [[ -n "$ONDEMAND_SUMMARY" && "$PLUGIN_SET" == starter ]]; then
   echo "──── More plugins exist and are not installed ────"
-  echo "$ONDEMAND_SUMMARY"
+  jq -r '(.onDemandPlugins // {}) | keys[] | "  " + .' <<< "$EXPANDED"
   echo "  Add one from your project: claude plugin install <spec> --scope project"
 elif [[ -n "$ONDEMAND_SUMMARY" ]]; then
   echo "──── On-demand tier (installed, disabled by default) ────"
