@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # mutate: scripts/config-ui/public/status-notes.js::if (!saved) words.push(make("p", "", UNSAVED));
-# tools: bun, jq
+# tools: bun jq
 # evidence: the bell panel, drawn by its own module under Bun (https://bun.com), says when the browser cannot keep that an item was seen; a path with a space in a folder name is shown as (file) whole; and the ask drift check stops at a ledger line without a text id
 # not-shown: the look in a real browser and the redraw after midnight, which the config-ui status tests read (https://bun.sh)
 set -u
