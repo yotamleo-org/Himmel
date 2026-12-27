@@ -2,7 +2,6 @@
 # evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line in front is refused unless it names the one that steps back, a parked line leaves the front, and the order of an earlier time can be read back
 # not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and a dispatcher that takes its order from the lines, which does not exist yet
 # verify: feature
-# tools: node
 # mutate: scripts/state/lines.mjs::data.rank = '1';
 set -u
 umask 077
