@@ -109,18 +109,58 @@ command -v realpath || printf -- '%s\n' 'realpath unavailable'
 command -v flock || printf -v message '%s\n' 'flock unavailable'
 command -v realpath || echo -n "$(realpath "$1")"
 command -v flock || { echo -en "flock unavailable"; flock -x 9; }
+echo "ERR: \"quoted\" flock not on PATH"
+printf '%s\n' "ERR: \"quoted\" flock unavailable"
+echo "ERR: \\"; flock -x 9
+echo flock unavailable
+echo "$(date)" "flock unavailable"
+printf '# prim-ok: example'; flock -x 9
+printf '# prim-ok: example'
+flock -x 9
+printf "# prim-ok: \"example\""; flock -x 9
+echo "$(realpath "$1")" "flock unavailable"
+flock -x 9 # swallow-ok: advisory # prim-ok: descriptor owned here
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: atomic rename after python block
+case "$x" in a) echo "flock unavailable" ;; esac
+if echo "flock unavailable"; then :; fi
+while printf '%s\n' "flock unavailable"; do break; done
+until echo "flock unavailable"; do break; done
+msg="$(echo "flock unavailable")"
+echo $'couldn\'t open lock'; flock -x 9
+echo "$(case "$mode" in shared) flock -s 9 ;; esac)"
+echo "$(printf '%s' "text # prim-ok: example")"; flock -x 9
+echo ${prefix} 'realpath unavailable'
+echo ${x:-$(realpath "$1")}
+echo ${json#{}; realpath "$file"
+result=`printf '%s %s' \`realpath "$1"\` "$2"`
+echo '\''held'\''; flock -x 9
+echo foo"; flock -x 9
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest"
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: it's atomic
+true
+>&2 echo "flock unavailable"
 PRIMEOF
     out="$(bash "$LINT" "$fixture" 2>&1)"
-    for line in 4 9 11 13 14 18 25 30; do
+    for line in 4 9 11 13 14 18 25 30 33 36 38 39 50 51 52 57 58; do
         assert_contains "probe filter keeps raw flock on line $line" "[prim-lock] line $line:" "$out"
     done
-    for line in 5 19 22 29; do
+    for line in 5 19 22 29 40 54 55 56; do
         assert_contains "probe filter keeps realpath on line $line" "[prim-canon] line $line:" "$out"
     done
-    for line in 3 6 7 15 17 20 23 24 26 28; do
+    assert_contains "probe filter keeps unexempted mv on closing line of quoted block" "[prim-atomic] line 61:" "$out"
+    for line in 3 6 7 15 17 20 23 24 26 28 31 32 34 35 40 41 45 46 47 48 49 66; do
         assert_not_contains "probe filter ignores probes, messages and reasoned exemptions on line $line" "[prim-lock] line $line:" "$out"
     done
-    for line in 8 21 23 24 25 27; do
+    for line in 44 64; do
+        assert_not_contains "probe filter honors prim-ok on closing line of quoted block on line $line" "[prim-atomic] line $line:" "$out"
+    done
+    for line in 8 21 23 24 25 27 53; do
         assert_not_contains "probe filter ignores realpath probes and messages on line $line" "[prim-canon] line $line:" "$out"
     done
 }

@@ -391,6 +391,175 @@ out="$(cd "$N3160_WT" && env -u HANDOVER_DIR -u HIMMEL_CONSOLE_DOC \
 if [ "$rc" -eq 0 ]; then ok "non-chief name with a populated registry still exits 0"; else bad "expected rc 0, got $rc"; fi
 if [ -z "$out" ]; then ok "non-chief session stays silent even when the registry holds a matching doc"; else bad "expected total silence - got: $out"; fi
 
+echo "== T3 threads: the state file on record =="
+T3="$TMP/t3"
+T3_HOME="$T3/home"
+RECORDS="$T3_HOME/.himmel/state/thread-docs"
+T3_CWD="$T3/cwd"
+T3_DOCS="$T3/handover"
+mkdir -p "$RECORDS" "$T3_CWD" "$T3_DOCS"
+CHILD="thread:delegated-task:command%3Amcp%3Aab-1%3Adelegate-task%3Ae16c-t19"
+python3 -I - "$T3/state.sqlite" "$CHILD" <<'PY' || exit 1
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT, "
+            "archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT)")
+
+
+def thread(tid, active, profile, archived=None, deleted=None):
+    body = {"modelSelection": {"instanceId": profile}} if profile else {}
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?)", (tid, active, archived, deleted, json.dumps(body)))
+
+
+def session(pid, tid, sid):
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
+                (pid, tid, json.dumps({"nativeThreadRef": {"nativeId": sid}})))
+
+
+for sid, tid, profile in (("s-chief", "mcp:chief-1", "claudeAgent_claude_chief"), ("s-terminal", "mcp:chief-2", "claudeAgent_chief"),
+                          ("s-child", sys.argv[2], "claudeAgent_claude_chief"), ("s-worker", "mcp:worker-1", "claudeAgent_worker-impl"),
+                          ("s-relay", "mcp:relay-1", "claudeAgent_claude_chief_relay"), ("s-hooks", "mcp:hooks-1", "claudeAgent_maintainer-hooks"),
+                          ("s-plain", "mcp:plain-1", None), ("s-form", "mcp:form-1", "claudeAgent_claude_chief"),
+                          ("s-badid", "../escape", "claudeAgent_claude_chief")):
+    thread(tid, "pt-" + sid, profile)
+    session("pt-" + sid, tid, sid)
+session("pt-old-chief", "mcp:chief-1", "s-before-restart")
+thread("mcp:gone-1", "pt-gone", "claudeAgent_claude_chief", archived="2026-12-24")
+session("pt-gone", "mcp:gone-1", "s-archived")
+thread("mcp:gone-2", "pt-gone2", "claudeAgent_claude_chief", deleted="2026-12-24")
+session("pt-gone2", "mcp:gone-2", "s-deleted")
+for sid, other, active in (("s-two-open", "mcp:other-1", "pt-other-1"), ("s-inactive", "mcp:other-2", "pt-newer"),
+                           ("s-one-archived", "mcp:other-3", "pt-other-3")):
+    own = "mcp:own-" + sid
+    thread(own, "pt-own-" + sid, "claudeAgent_claude_chief")
+    session("pt-own-" + sid, own, sid)
+    n = other[-1]
+    thread(other, active, "claudeAgent_claude_chief", archived="2026-12-24" if sid == "s-one-archived" else None)
+    session("pt-other-" + n, other, sid)
+thread("mcp:own-s-empty", "pt-own-empty", "claudeAgent_claude_chief")
+session("pt-own-empty", "mcp:own-s-empty", "s-empty")
+session("pt-nobody", "", "s-empty")
+con.commit()
+PY
+printf 'not a database, only text\n' > "$T3/broken.sqlite"
+printf 'claude\0--output-format\0stream-json\0' > "$T3/cmdline"
+printf '777 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20\n' > "$T3/stat"
+STATE_DOC="$T3/my state.md"
+printf '# Relaunch\n\nnotes\n\n## Live state\n\nworkers: N1\nqueue: N2\n\n## Goal\n' > "$STATE_DOC"
+PLAIN_DOC="$T3/plain.md"
+printf '# Relaunch\n\nno such section\n' > "$PLAIN_DOC"
+
+T3_CMDLINE="$T3/cmdline" T3_DB="$T3/state.sqlite" T3_ENTRY=t3-code T3_INPUT_SID="" T3_AGENT=null T3_REG_PID=777
+reinject() {
+    jq -nc --arg t "$2" --arg s "$1" --arg e "$T3_ENTRY" --argjson p "$T3_REG_PID" \
+        '{pid:$p,sessionId:$s,procStart:"4242",entrypoint:$e,name:$t}' > "$T3/registry.json"
+    jq -nc --arg s "${T3_INPUT_SID:-$1}" --argjson a "$T3_AGENT" \
+        '{hook_event_name:"SessionStart",source:"compact",session_id:$s,agent_id:$a}' > "$T3/input.json"
+    (cd "$T3_CWD" && env -u HIMMEL_CONSOLE_DOC -u CLAUDE_CONFIG_DIR -u T3CODE_HOME HOME="$T3_HOME" HANDOVER_DIR="$T3_DOCS" \
+        HANDOVER_REGISTRY="$T3/no-registry.json" CLAUDE_PID=777 SESSION_NAME_CMDLINE_FILE="$T3_CMDLINE" \
+        SESSION_NAME_REGISTRY_FILE="$T3/registry.json" SESSION_NAME_PROC_STAT_FILE="$T3/stat" \
+        CHIEF_REINJECT_T3_DB="$T3_DB" bash "$HOOK" < "$T3/input.json" 2>&1)
+}
+record() { printf '%s\n' "$2" > "$RECORDS/$1"; }
+is() { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1 - got: $3"; fi; }
+has() { case "$3" in *$'\n'*) bad "$1 - more than one line: $3" ;; *"$2"*) ok "$1" ;; *) bad "$1 - got: $3" ;; esac; }
+UNNAMED="No state file can be named for this thread"
+NO_RECORD="has no state file on record"
+TITLE="Epoch 16 chief priorities"
+
+out="$(reinject s-chief "$TITLE")"
+has "chief profile, no record: says so" "$NO_RECORD" "$out"
+has "chief profile, no record: gives the command with the thread's own id" "thread-doc.sh set --thread mcp:chief-1 --doc" "$out"
+has "the other chief profile, no record: says so" "$NO_RECORD" "$(reinject s-terminal x)"
+for s in s-worker s-relay s-hooks s-plain; do is "$s without a record: silent" "" "$(reinject "$s" "some title")"; done
+
+record mcp:CHIEF-1 "$STATE_DOC"
+has "a record whose name differs only in upper and lower case: not this thread's" "$NO_RECORD" "$(reinject s-chief "$TITLE")"
+rm -f "$RECORDS/mcp:CHIEF-1"
+
+record mcp:chief-1 "$STATE_DOC"
+is "chief with a record: path, first line and length of the Live state" \
+    "You have just compacted. Your state file is $STATE_DOC. Read it whole before any other action; its Live state starts at line 5 and has 5 lines." \
+    "$(reinject s-chief "$TITLE")"
+record "$CHILD" "$PLAIN_DOC"
+is "delegated thread with a record: its own path, no section named" \
+    "You have just compacted. Your state file is $PLAIN_DOC. Read it whole before any other action." \
+    "$(reinject s-child "E16 T19 Sub-Chief: T3 Code parity")"
+record mcp:worker-1 "$PLAIN_DOC"
+has "worker with a record: its own path" "Your state file is $PLAIN_DOC." "$(reinject s-worker "T6 desk")"
+record mcp:worker-1 "$T3/no-such.md"
+has "a record whose file is gone: says so with the path" "$T3/no-such.md, but it is gone" "$(reinject s-worker "T6 desk")"
+rm -f "$RECORDS/mcp:worker-1"
+
+for s in s-two-open s-one-archived s-inactive s-empty; do
+    record "mcp:own-$s" "$STATE_DOC"
+    has "$s: no path" "$UNNAMED" "$(reinject "$s" "$TITLE")"
+done
+for t in mcp:gone-1 mcp:gone-2; do record "$t" "$STATE_DOC"; done
+for s in s-archived s-deleted s-before-restart s-nobody s-badid; do has "$s: no path" "$UNNAMED" "$(reinject "$s" "$TITLE")"; done
+T3_AGENT='"helper-1"'
+has "a helper in the thread: no path" "$UNNAMED" "$(reinject s-chief "$TITLE")"
+T3_AGENT=null
+
+for form in 'printf ""' 'printf "/a\n/b\n"' 'printf "notes/state.md\n"' 'printf "/a\033[31m\n"' 'printf "/a\377\n"'; do
+    bash -c "$form" > "$RECORDS/mcp:form-1"
+    has "record made by $form: not shown" "$UNNAMED" "$(reinject s-form "$TITLE")"
+done
+rm -f "$RECORDS/mcp:form-1"; ln -s "$STATE_DOC" "$RECORDS/mcp:form-1"
+has "a record that is a link: not followed" "$UNNAMED" "$(reinject s-form "$TITLE")"
+rm -f "$RECORDS/mcp:form-1"; mkdir "$RECORDS/mcp:form-1"
+has "a record that is a folder" "$UNNAMED" "$(reinject s-form "$TITLE")"
+rmdir "$RECORDS/mcp:form-1"
+
+for db in "$T3/no-such.sqlite" "$T3/broken.sqlite"; do
+    T3_DB="$db"
+    has "${db##*/}: no path" "$UNNAMED" "$(reinject s-chief "$TITLE")"
+done
+T3_DB="$T3/state.sqlite"
+
+mk_chief_doc "$T3_DOCS/demo-chief.md"
+printf 'claude\0-n\0demo-chief\0' > "$T3/cmdline-n"
+T3_CMDLINE="$T3/cmdline-n"
+by_name="$(reinject s-chief demo-chief)"
+case "$by_name" in '## Live state'*COMPACTED*) ok "-n in the argv: the document of that name, whatever the registry file says" ;; *) bad "-n in the argv - got: $by_name" ;; esac
+is "-n in the argv, a session T3 does not know: the same" "$by_name" "$(reinject s-nobody demo-chief)"
+printf 'claude\0-n\0lost-chief\0' > "$T3/cmdline-n"
+lost="$(reinject s-chief lost-chief)"
+case "$lost" in *'NOT re-injected'*) ok "a fitting name without a document: the warning" ;; *) bad "a fitting name without a document - got: $lost" ;; esac
+T3_CMDLINE="$T3/cmdline"
+is "title demo-chief, no record: its document" "$by_name" "$(reinject s-plain demo-chief)"
+is "title lost-chief, no record, no document: the warning stays" "$lost" "$(reinject s-plain lost-chief)"
+printf 'relative.md\n' > "$RECORDS/mcp:form-1"
+is "title demo-chief, malformed record: its document" "$by_name" "$(reinject s-form demo-chief)"
+is "title demo-chief, no match: its document" "$by_name" "$(reinject s-nobody demo-chief)"
+T3_DB="$T3/broken.sqlite"
+is "title demo-chief, unreadable database: its document" "$by_name" "$(reinject s-plain demo-chief)"
+T3_DB="$T3/state.sqlite"
+has "title demo-chief with a record: the record wins" "Your state file is $STATE_DOC." "$(reinject s-chief demo-chief)"
+
+T3_INPUT_SID="s-other"; is "another session id in the input: as before" "" "$(reinject s-chief "$TITLE")"; T3_INPUT_SID=""
+T3_ENTRY=cli; is "another entrypoint: as before" "" "$(reinject s-chief "$TITLE")"; T3_ENTRY=t3-code
+T3_REG_PID=778; is "the registry file of another process: as before" "" "$(reinject s-chief "$TITLE")"; T3_REG_PID=777
+
+is "a worker without a record: silent" "" "$(reinject s-worker "T6 desk")"
+python3 -I - "$T3/state.sqlite" <<'PY' || exit 1
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("UPDATE orchestration_v2_projection_threads SET payload_json = ? WHERE thread_id = 'mcp:worker-1'",
+            (json.dumps({"modelSelection": {"instanceId": "claudeAgent_claude_chief"}}),))
+con.commit()
+PY
+has "the same thread, moved to a chief profile: says so" "$NO_RECORD" "$(reinject s-worker "T6 desk")"
+
+mkfifo "$T3/open-input"
+exec 8<>"$T3/open-input"
+began=$SECONDS
+sc_env env HIMMEL_CONSOLE_DOC="$DOC1" bash "$HOOK" <&8 >/dev/null 2>&1 & waiting=$!
+while kill -0 "$waiting" 2>/dev/null && [ $((SECONDS - began)) -lt 30 ]; do sleep 0.1; done
+if kill "$waiting" 2>/dev/null; then bad "a terminal session waits for its input"; else ok "a terminal session does not wait for its input"; fi
+exec 8>&-
+
 echo
 printf '%d ok, %d FAILED\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

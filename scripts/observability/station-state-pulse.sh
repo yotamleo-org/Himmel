@@ -336,7 +336,10 @@ step_chief_load() {
     local repo="$1" bucket="$2" cl
     cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
     [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
-    if [ -z "$bucket" ]; then step_no_doc chief_load; return 0; fi
+    if [ -z "$bucket" ]; then
+        bucket="$STATE_DIR/chief-load"
+        mkdir -p "$bucket" || { step_done chief_load 1 "cannot create $bucket"; return 0; }
+    fi
     step_run chief_load 120 "${cl[@]}" --bucket "$bucket" --live-checkpoint
 }
 
