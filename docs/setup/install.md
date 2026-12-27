@@ -33,7 +33,7 @@ cd <your-project>
 
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
-your `PATH`; without it, it warns and installs no plugins. `gh` is optional for the install but used by the PR and
+your `PATH`; without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
@@ -84,8 +84,8 @@ Three words name three different choices, and the installer asks for them
 separately: the **preset** is the shipped install-profile file that supplies
 answers (`--scope` loads one, `--from-profile <file>` loads another); the
 **installation scope** is where the harness is wired (your project); the
-**plugin profile** is which marketplace plugins are on (an install starts
-`lean`; `/profile full` turns the rest on later). Detail
+**plugin profile** is which marketplace plugins are on (a starter install adds
+only a few; add another with `claude plugin install <name>@<marketplace> --scope project`). Detail
 and the exact values are in
 [What `profile` means](#what-profile-means-three-unrelated-things).
 
@@ -392,12 +392,12 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   too, turn on the `himmel-guard` plugin (next bullet): its
   `block-destructive-commands.sh` is off by default. Both fail *closed* around
   irreversible harm, and they cost nothing when nothing dangerous is happening.
-- **The `himmel-guard` plugin is optional.** It is installed but disabled; it
+- **The `himmel-guard` plugin is optional.** A starter install leaves it out; it
   carries five safety guards for projects outside himmel. To turn it on for one
   project, answer `yes` to the wizard's `himmel-guard` question (project scope
   only, default `no`) or pass `--with-guard-plugin` to `adopt.sh --scope project`;
-  either writes to `settings.local.json` in that project's `.claude/`. You can also run
-  `/profile enable himmel-guard@himmel`; the
+  either installs it and switches it on in `settings.local.json` in that project's
+  `.claude/`. The
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
   `himmel-ops` for the busy-loop or web-token guard outside himmel, enable

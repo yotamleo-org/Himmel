@@ -83,12 +83,12 @@ with its command.
 
 ## This project, or every project?
 
-The second question is the scope.
+A new install is for one project: it lives in that repo's own `.claude/`
+folder, and the installer asks no scope question. Install again in each other
+project you want it in.
 
-- **`project`, the default.** The install lives in this repo's own
-  `.claude/` folder. Install again in each other project you want it in.
-- **`user`.** The install lives in `~/.claude/` and applies once, to every
-  project you open.
+A computer that already has himmel for every project (`user` scope, in
+`~/.claude/`) keeps it, and is still asked for the scope.
 
 ## Where every answer lives
 
@@ -159,8 +159,10 @@ himmelctl profile lean
 himmelctl profile enable humanizer@himmel
 ```
 
-`lean`: only the everyday plugins are on. The rest stay installed but off, so
-sessions start small. `full`: all of them are on, so more is ready and every
+A starter install adds only a few plugins; add another with
+`claude plugin install <name>@<marketplace> --scope project`. On a computer with more
+installed, `lean` keeps only the everyday plugins on, so
+sessions start small. `full`: all installed ones are on, so more is ready and every
 session starts bigger. `enable` turns on just one; `himmelctl profile list`
 shows each plugin and whether it is on. The plugin set applies to your whole
 user, not one project.

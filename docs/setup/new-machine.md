@@ -182,33 +182,35 @@ curl -fsSL https://bun.sh/install | bash
 # 3. The claude CLI, if you do not already have it.
 curl -fsSL https://claude.ai/install.sh | bash
 
-# 4. Clone, then run the installer FROM INSIDE the clone. `himmelctl` is not
-#    on PATH yet — the launcher is written to ~/.local/bin BY the install —
-#    so the first invocation is necessarily clone-relative.
+# 4. Clone himmel, add the contributor gates, then install into your own
+#    project. `himmelctl` is not on PATH yet: the install writes the launcher
+#    to ~/.local/bin, so the first run names the file in the clone.
 mkdir -p ~/Documents/github && cd ~/Documents/github
 git clone https://github.com/yotamleo-org/Himmel.git himmel
 cd himmel
 # contributor gates
 bash scripts/setup.sh
+# your own project: change this path
+cd ~/path/to/your-project
 # the plan
-node scripts/himmelctl/bin.js install --scope user --dry-run
+node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
 # the real thing
-node scripts/himmelctl/bin.js install --scope user
+node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 **The install trusts the workspace it just configured**:
 without this, the `permissions.allow`/`permissions.additionalDirectories`
-entries it just wired into `.claude/settings.json` are silently ignored until
-a human runs `claude` interactively here once. If the trust write itself
-fails (an unwritable `~/.claude.json`, say), the install summary's `still
-manual` section names it. Run `claude` interactively in the clone once and
-accept the trust dialog, or set `projects["<abs clone path>"].hasTrustDialogAccepted:
+entries it just wired into your project's `.claude/settings.json` are silently
+ignored until a human runs `claude` interactively there once. If the trust write
+itself fails (an unwritable `~/.claude.json`, say), the install summary's `still
+manual` section names it. Run `claude` interactively in the project once and
+accept the trust dialog, or set `projects["<abs project path>"].hasTrustDialogAccepted:
 true` in `~/.claude.json` yourself; the summary's remedy prints the exact key
 to use.
 
 **Two things to know on this path.**
 
-1. **Inside the himmel clone, install at user scope.** The clone's
+1. **Do not install from inside the himmel clone.** The clone's
    `.claude/settings.json` is the source the installer generates from, so a
    project-scope install there is refused, dry run included:
 
@@ -216,13 +218,13 @@ to use.
    himmelctl: --scope project is not valid inside the himmel checkout (<path>)
    ```
 
-   The refusal prints the two commands to run instead: `bash scripts/setup.sh`
-   (the contributor gates), then `node scripts/himmelctl/bin.js install --scope
-   user`. Answering `user` at the wizard's scope question works the same way.
+   The refusal names the command to run in your own project. A computer that
+   already has himmel for every project keeps it: there,
+   `install --scope user` inside the clone works as before.
 
 2. **A headless / SSH-only box needs `--scope` or `--from-profile`.** With no
    TTY and neither flag, the install refuses (`non-interactive install requires
-   --from-profile <path>`). `install --scope user` runs the shipped adopter
+   --from-profile <path>`). `install --scope project` runs the shipped adopter
    preset without asking anything; `--from-profile <file>` replays a saved
    profile. Either way the install records your answers in
    `~/.claude/himmel/install-profile.json`, so `himmelctl status` and `ensure`
@@ -362,7 +364,7 @@ git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
 ```
 
-**Step 4. Clone himmel and run the installer** from inside the clone. Keep the clone outside
+**Step 4. Clone himmel and install it into your project.** Keep the clone outside
 `~/Documents`, `~/Desktop` and `~/Downloads`, so scheduled runs can read it.
 
 ```bash
@@ -370,13 +372,13 @@ mkdir -p ~/github && cd ~/github
 git clone https://github.com/yotamleo-org/Himmel.git himmel
 cd himmel
 bash scripts/setup.sh
-node scripts/himmelctl/bin.js install --scope user --dry-run
-node scripts/himmelctl/bin.js install --scope user
+cd ~/path/to/your-project
+node ~/github/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
+node ~/github/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
-`setup.sh` installs the contributor checks. The dry run prints the plan. The last command installs.
-`setup.sh` and the install take about two minutes each. Together they download about 3 GB for qmd
-search: a ~1 GB clone of the qmd source and about 2.1 GB of search models.
+Change `~/path/to/your-project` to your own project. `setup.sh` installs the
+contributor checks. The dry run prints the plan. The last command installs.
 
 **Step 5. Check the result.**
 

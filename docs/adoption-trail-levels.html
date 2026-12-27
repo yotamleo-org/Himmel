@@ -312,7 +312,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
           <div class="tablist"><label for="os-linux">Linux</label><label for="os-mac">macOS</label></div>
           <div class="tabpanel tp-linux">
             <div class="io cmd"><span class="lab">Run · Debian or Ubuntu, needs sudo</span><pre><code><span class="p">$ </span>sudo apt-get update
-<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3
+<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash</code></pre></div>
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
@@ -339,7 +339,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
       <li class="step"><div>
         <h3>Make a spare project</h3>
         <p>One empty commit on <code>main</code>. No remote is needed: without one, himmel cuts worktrees from your local <code>main</code>.</p>
-        <p>On a Mac that has never used git, set your name first: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>.</p>
+        <p>If you have never used git on this computer, set your name first: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>.</p>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>mkdir ~/himmel-trial
 <span class="p">$ </span>cd ~/himmel-trial
 <span class="p">$ </span>git init -b main

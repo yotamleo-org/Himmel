@@ -68,14 +68,17 @@ either verb.
 This state is about **your own** repo. Inside a himmel checkout, `--scope
 project` is refused: that repo's `.claude/settings.json` is the source the
 installer generates from, not a target. Use `bash scripts/setup.sh` (the
-contributor gates) and then `install --scope user`; a contributor record
-probes the checkout's project-scope items from user scope.
+contributor gates), then install into your own project. A computer that already
+has himmel for every project can still use `install --scope user` there; a
+contributor record probes the checkout's project-scope items from user scope.
 
 ## State 2 — a station set up by hand from the setup guide
 
 Same missing record, different scope: the machine has the environment
-variables and the tools, but no repo carries the wiring, so you want the
-harness for every project on this machine.
+variables and the tools, but no repo carries the wiring, and the machine keeps
+himmel for every project. `--scope user` is accepted only where `~/.claude/`
+already carries himmel (for example `HIMMEL_REPO`); elsewhere, install into each
+project with `--scope project`.
 
 ```bash
 node scripts/himmelctl/bin.js install --scope user

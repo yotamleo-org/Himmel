@@ -186,9 +186,10 @@ adding himmel to a real repo. Uninstall removes everything cleanly.
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
 (`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the local UI
-(the installer warns if `claude` is missing and never checks sign-in). On a Mac,
+(the installer stops if `claude` is missing, unless Codex is there, and never checks sign-in). On a Mac,
 do [step 1 of Getting started](docs/getting-started.md#1-install-the-tools) first, which adds
-Homebrew's tools and puts `claude` on your `PATH`, and set your git name and email as
+Homebrew's tools and puts `claude` on your `PATH`. If you have never used git on this
+computer, set your name and email as
 [step 3](docs/getting-started.md#3-make-a-spare-project-and-name-the-folder-you-are-in) shows.
 
 ```bash

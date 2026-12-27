@@ -38,8 +38,8 @@ the download.
 ### 1. Install the tools
 
 You need git, node with npm, jq, python3 and Claude Code. The installer
-checks for them. It stops with install hints if git, jq or python3 is missing. If Claude Code
-is missing, it warns and installs no plugins.
+checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
+and installs nothing, if Claude Code is missing and Codex is not there.
 
 On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
@@ -99,7 +99,7 @@ opening a browser. For himmel's own OpenRouter launcher, see
 
 ### 3. Make a spare project and name the folder you are in
 
-On a Mac that has never run git, set your name and email first. You do this once per user account.
+If you have never used git on this computer, set your name and email first. You do this once per user account.
 Without them, the commit below stops with `Author identity unknown` or uses a made-up
 `user@host.local` address.
 
@@ -146,8 +146,7 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. Without `bun` installed, the second also prints
-`WARN: 'bun' not found — qmd search will be skipped`. That is fine for this trial. No Node on the
+still clean. No Node on the
 machine? Install it with the commands in step 1.
 
 ### 6. Install
@@ -172,18 +171,10 @@ of the uninstaller in `~/.himmel/`.
 [What changes on your machine](setup/footprint.md) lists every path and what
 uninstall does with it.
 
-If `bun` is installed, the starter install also sets up qmd, the local search
-tool. That is the longest part of this step and downloads about 3 GB: a
-~1 GB clone of the qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of
-search models in `~/.cache/qmd`. It is not limited to this project: the
-download and a `himmel` search collection in `~/.config/qmd` live in your home
-folder, and the qmd search server on port 8181 serves every project on the
-machine. The server
-keeps running after the install finishes, and the qmd plugin starts it again
-at each Claude Code session. Without `bun` the install skips all of it.
-[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
-lists each path and how to remove it, and `himmelctl status` shows `qmd-binary`,
-`qmd-himmel-collection` and `qmd-daemon` for this project.
+A starter install does not set up qmd search. Add it later, from your project,
+with `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd`.
+It needs `bun` and downloads about 3 GB into your home folder
+([paths](setup/footprint.md#only-with-qmd-search)).
 
 You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
 `.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
@@ -271,7 +262,9 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 You should see: it removes the files the install recorded (git shows them
 as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
+bridge state stay unless you add `--purge-state`. If you committed the install, commit the
+removal too, on a branch as in step 8. To keep the committed himmel files instead, run
+`git restore .`, which also throws away your other uncommitted edits. The worktree from step 9 keeps its
 own copy of the install. To remove it, run `git worktree remove --force
 .claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
 
