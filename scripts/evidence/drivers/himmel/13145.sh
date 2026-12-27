@@ -5,15 +5,12 @@
 # not-shown: macOS, and the launcher that calls these (slice 3) (https://docs.claude.com/en/api/rate-limits)
 set -u
 
-lib=scripts/lib
-CREDIT="$lib"/api-credit-state.mjs
-PINS="api-affinity.mjs"
-API=HIMMEL_API
+CREDIT=scripts/lib/api-credit-state.mjs
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13145.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export "${API}_CREDIT_CONFIG"="$w/config.json" "${API}_CREDIT_SNAPSHOT"="$w/snapshot.json"
-clock() { export "${API}_AFFINITY_NOW"="$1"; }
+export HIMMEL_API_CREDIT_CONFIG="$w/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/snapshot.json"
+clock() { export HIMMEL_API_AFFINITY_NOW="$1"; }
 clock 1797990000
 bad=""
 
@@ -34,7 +31,7 @@ pick() {
     node "$CREDIT" pick --usd 0.01 "$@" 2>&1 \
         | node -e 'let s="";process.stdin.on("data",(c)=>{s+=c}).on("end",()=>{const r=JSON.parse(s);console.log([r.account,r.affinity,r.reason].filter(Boolean).join(" "))})'
 }
-pin() { node "$lib/$PINS" "$@" --kind judge --model claude-opus-5-6 2>/dev/null; }
+pin() { node scripts/lib/api-affinity.mjs "$@" --kind judge --model claude-opus-5-6 2>/dev/null; }
 
 echo "1. a first pin, with no store and no lock"
 pin set --account A --ttl 3600

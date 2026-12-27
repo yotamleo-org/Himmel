@@ -5,15 +5,9 @@
 # not-shown: macOS, and the race of a refresh with a pin write (rows S1 lock A to D of the suite); see https://github.com/yotamleo-org/Himmel/tree/main/scripts/lib
 set -u
 
-lib=scripts/lib
-WRITER="grant-snapshot.mjs"
-API=HIMMEL_API
-CREDIT="$lib"/api-credit-state.mjs
-PIN="$lib"/api-affinity.mjs
-
 w="$(mktemp -d "${TMPDIR:?}/ev-13419.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export "${API}_CREDIT_CONFIG"="$w/config.json" "${API}_CREDIT_SNAPSHOT"="$w/snapshot.json" "${API}_ACCOUNT"=A
+export HIMMEL_API_CREDIT_CONFIG="$w/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/snapshot.json" HIMMEL_API_ACCOUNT=A
 bad=""
 
 now="$(date +%s)"
@@ -26,19 +20,19 @@ check() {
     echo "   $1: got [$2], want [$3]"
     [ "$2" = "$3" ] || bad="$bad $1"
 }
-refresh() { env "${API}_LOCK_WAIT_MS=$1" node "scripts/api-lane/$WRITER" A 1.50 2>/dev/null; }
+refresh() { HIMMEL_API_LOCK_WAIT_MS="$1" node scripts/api-lane/grant-snapshot.mjs A 1.50 2>/dev/null; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([r.verdict,r.reason].filter(Boolean).join(" "))'; }
 left() { node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).accounts.A.remaining_usd)' "$w/snapshot.json"; }
-pin() { node "$PIN" set --kind code --model "$model" --account A --ttl 300 2>&1; }
+pin() { node scripts/lib/api-affinity.mjs set --kind code --model "$model" --account A --ttl 300 2>&1; }
 there() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 
-model="$(node -p "require('./$lib/supported-models.cjs').list({ current: true }).ids[0]")"
+model="$(node -p "require('./scripts/lib/supported-models.cjs').list({ current: true }).ids[0]")"
 
 echo "1. another writer holds the snapshot's lock; a refresh waits up to 3 s"
 mkdir "$w/snapshot.json.lock" # prim-ok: the driver plays the other writer that holds this lock
 refresh 3000 > "$w/busy.json" &
 sleep 1
-check status-meanwhile "$(env "${API}_LOCK_WAIT_MS=200" node "$CREDIT" status 2>/dev/null | field)" PROCEED
+check status-meanwhile "$(HIMMEL_API_LOCK_WAIT_MS=200 node scripts/lib/api-credit-state.mjs status 2>/dev/null | field)" PROCEED
 wait
 check busy-answer "$(field < "$w/busy.json")" "BANK-UNKNOWN snapshot-locked-or-unwritable"
 check old-snapshot "$(left)" 2.00
