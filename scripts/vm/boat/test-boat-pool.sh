@@ -2110,6 +2110,7 @@ POLICY
     check "Boat forbidden: InstaBox takes the run" said "provider=instabox"
 
     places boat
+    : >"$F/second"
     fake '.nextStartDollars = 1'
     (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
     rc=$?
