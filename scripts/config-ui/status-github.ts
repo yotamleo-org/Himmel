@@ -4,10 +4,10 @@ import { execFile } from "node:child_process";
 type Env = Record<string, string | undefined>;
 type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
 /** ci "none" = GitHub was read and the pull request has no checks. */
-export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean };
+export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 
-const FIELDS = "number,headRefName,title,author,mergeable,statusCheckRollup";
+const FIELDS = "number,headRefName,title,isDraft,author,mergeable,statusCheckRollup";
 const LIMIT = 200, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
 const RED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE"]), GREEN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
@@ -24,21 +24,34 @@ export function ciOf(checks: Check[]): GhPr["ci"] {
   return words.some((w) => RED.has(w)) ? "red" : words.every((w) => GREEN.has(w)) ? "green" : "running";
 }
 
-export function parsePrs(text: string): Map<number, GhPr> {
-  const rows = JSON.parse(text) as { number: number; headRefName?: string; title?: string; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null }[];
-  return new Map(rows.map((p) => [p.number, {
-    ci: ciOf(p.statusCheckRollup ?? []), conflict: p.mergeable === "CONFLICTING", branch: p.headRefName ?? "", title: p.title ?? "", bot: !!p.author?.is_bot,
+function pageOf(text: string) {
+  const rows = JSON.parse(text) as { number: number; headRefName?: string; title?: string; isDraft?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null }[];
+  if (rows.some((p) => !Number.isSafeInteger(p.number) || p.number < 1)) throw new Error("Missing pull request number");
+  const prs = new Map<number, GhPr>(rows.map((p) => [p.number, {
+    ci: ciOf(p.statusCheckRollup ?? []), conflict: p.mergeable === "CONFLICTING", branch: p.headRefName ?? "", title: p.title ?? "", bot: !!p.author?.is_bot, draft: !!p.isDraft,
   }]));
+  return { prs, length: rows.length };
+}
+
+export function parsePrs(text: string): Map<number, GhPr> {
+  return pageOf(text).prs;
 }
 
 export function readGithub(env: Env, slug: string | null): Promise<GhRead> {
   if (!slug) return Promise.resolve({ absent: "this checkout has no GitHub repository" });
   return new Promise((done, fail) => {
-    execFile(env.GH_CMD || "gh", ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(LIMIT), "--json", FIELDS], { env: env as NodeJS.ProcessEnv, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const deadline = Date.now() + TIMEOUT_MS;
+    const read = (limit: number) => execFile(env.GH_CMD || "gh", ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", FIELDS], { env: env as NodeJS.ProcessEnv, timeout: Math.max(1, deadline - Date.now()), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err?.code as unknown === "ENOENT") return done({ absent: "the gh program is not on this machine" });
       if (err?.code as unknown === NOT_LOGGED_IN) return done({ absent: "gh is not logged in to GitHub" });
       if (err) return fail(new Error(err.killed ? "GitHub did not answer in time" : String(stderr).trim().split("\n").pop() || "gh pr list failed"));
-      try { done({ prs: parsePrs(stdout) }); } catch { fail(new Error("gh pr list printed no JSON")); }
+      try {
+        const { prs, length } = pageOf(stdout);
+        if (length < limit) done({ prs });
+        else if (Date.now() >= deadline) fail(new Error("GitHub did not answer in time"));
+        else read(limit * 2);
+      } catch { fail(new Error("gh pr list printed no JSON")); }
     });
+    read(LIMIT);
   });
 }
