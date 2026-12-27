@@ -180,7 +180,7 @@
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
 #      proves, a JS suite manifest (`js-suite-manifest-*`) whose producing job
 #      concluded success in that run; a nonzero `ran` line in any JS manifest is red.
-#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust, core and model lists name no changed file, its `ran 0` line; with any impacted suite an
+#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust and core lists name no changed file, its `ran 0` line; a suite that a model covering a changed file replays needs its `ran 0` line, a local pass or a ruled skip; with any impacted suite an
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
@@ -3963,9 +3963,41 @@ s17_github_fits() {
     mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
         { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
 }
+s17_model_run() {
+    local d="$1" models key gaps
+    if ! models=$(set -o pipefail; cut -f 1 "$d/replayed" | sort -u | paste -sd , -); then
+        s17_fail "cannot list the models that cover ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$models" ] || return 0
+    if ! key=$(pr_mb_git rev-parse --verify --quiet refs/remotes/origin/main:scripts/qa/model-registry.json 2> "$d/gh.err") || [ -z "${common_dir:-}" ] ||
+        ! gaps=$(tests_github_replay_gaps "$common_dir/qa-replay/$SHA.json" "$key" "$s17_mr_mb" "$SHA" "$models"); then
+        s17_fail "cannot read the result of the model run of $models for ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$gaps" ] || return 0
+    s17_fail "the model run of ${SHA:0:7} has no result that counts: $(awk -F '\t' '{ printf "%s%s: %s%s", (NR > 1 ? "; " : ""), $1, ($2 == "confirmed" ? "CONFIRMED, " : ""), $3 }' <<< "$gaps")"
+    if grep -q $'\tconfirmed\t' <<< "$gaps"; then echo "       note: a CONFIRMED model is a defect: fix the code"; fi
+    if grep -q $'\tmissing\t' <<< "$gaps"; then
+        echo "       note: run pr-check-prepublish.sh check --tests github again on the branch, with PREPUBLISH_LEFT_OUT on boat"
+        echo "       note: a ruled skip does not stand in for a model that did not run; only Yotam can make an exception"
+    fi
+    return 1
+}
+s17_replayed() {
+    local d="$1" mb row
+    : > "$d/replayed"
+    row=$(pr_mb_git ls-tree --full-tree refs/remotes/origin/main -- scripts/qa/model-registry.json 2> "$d/gh.err") || return 1
+    [ -n "$row" ] || return 0
+    # shellcheck source=../../lib/tests-github.sh
+    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
+    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
+    s17_mr_mb=$mb
+    tests_github_replayed refs/remotes/origin/main "$mb" "$SHA" > "$d/replayed" 2> "$d/gh.err"
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
+    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes s17_mr_mb=""
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -4016,6 +4048,11 @@ s17_body() {
         return 0
     fi
     n_imp=$(wc -l < "$d/imp" | tr -d ' ')
+    if ! s17_replayed "$d"; then
+        s17_fail "cannot read which suites main's model registry replays for ${SHA:0:7}"
+        return 0
+    fi
+    s17_model_run "$d" || return 0
     if [ "$n_imp" -eq 0 ]; then
         echo "[PASS] 19. suite evidence: 0 impacted, nothing to prove"
         return 0
@@ -4059,6 +4096,10 @@ s17_body() {
             printf '%s\n' "$s" >> "$d/need"
         fi
     done < "$d/imp"
+    if ! (set -o pipefail; awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"); then
+        s17_fail "cannot list the suites a CI skip does not clear for ${SHA:0:7}"
+        return 0
+    fi
 
     if [ -s "$d/need" ]; then
         cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '
@@ -4149,7 +4190,7 @@ s17_body() {
                 why="CI ran it and it failed"
             elif grep -Fxq -- "$s" "$d/ran0"; then
                 n_ci=$((n_ci + 1)); continue
-            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/touched"; then
+            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/must"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             elif grep -Fxq -- "$s" "$d/jsred"; then
                 why="CI ran it and it failed"
@@ -4159,6 +4200,8 @@ s17_body() {
                 why="CI job $job did not succeed"
             elif grep -Fxq -- "$s" "$d/touched"; then
                 why="the PR changed it and run $run_id has no ran-0 row for it"
+            elif grep -Fxq -- "$s" "$d/must"; then
+                why="the model $(awk -F '\t' -v s="$s" '$2 == s && $3 == "source" { print $1 }' "$d/replayed" | paste -sd , -) replays it for a changed source and run $run_id has no ran-0 row for it"
             elif grep -Fxq -- "$s" "$d/jsskip"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             else
@@ -4175,7 +4218,7 @@ s17_body() {
     if [ "$bad" -gt 0 ]; then
         s17_fail "$bad suite(s) proven nowhere: ${reasons#, }"
         [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
-        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
+        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run, but one a model replays for a changed source needs a pass from a test machine or a ruled skip; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
         if [ "$have_row" -eq 0 ]; then
             echo "       no impacted row at ${SHA:0:7} on ${branch:-?}: the chief runs pr-check step 3.6 (impacted-suites.sh --check --record) for this head from a worktree of the branch, so the row lands in the shared ledger"
         fi
