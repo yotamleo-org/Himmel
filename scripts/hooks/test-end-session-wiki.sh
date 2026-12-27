@@ -1140,6 +1140,41 @@ else
     fail "Codex or Antigravity parser lost the final turn"
 fi
 
+check_mode() {
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" sb project actual
+    sb="$(make_sandbox)"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other"
+    project="$(cd "$sb/proj" && pwd -P)"
+    case "$list" in
+        chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
+        mixed) list="$(jq -cn --arg p "$project" '{opt_in:[$p,42]}')" ;;
+        alias)
+            mv "$sb/proj" "$sb/real"
+            ln -s "$sb/real" "$sb/proj"
+            list="$(jq -cn --arg p "$(cd "$sb/real" && pwd -P)" '{opt_in:[$p]}')" ;;
+    esac
+    if [ "$list" != "-" ]; then printf '%s\n' "$list" > "$sb/home/.claude/luna-vaults.json"; fi
+    if [ "$config" = vault ]; then config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"; fi
+    if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
+    (
+        if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
+        run_hook "$sb" >/dev/null
+    )
+    actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
+    if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
+    rm -rf "$sb"
+}
+check_mode "unset captures by default" - - - vault
+check_mode "0 disables even a chosen project" 0 chosen '{"enabled":true}' ""
+check_mode "false disables even a chosen project" false chosen - ""
+check_mode "opt-in rejects a missing registry" opt-in - - ""
+check_mode "opt-in rejects a checkout choosing itself" opt-in '{"opt_in":["/elsewhere"]}' '{"enabled":true}' ""
+check_mode "opt-in rejects broken JSON" opt-in '{' - ""
+check_mode "opt-in rejects malformed entries even with a match" opt-in mixed - ""
+check_mode "opt-in respects a chosen project's veto" opt-in chosen '{"enabled":false}' ""
+check_mode "opt-in captures in the configured vault" opt-in chosen vault other
+check_mode "OPT-IN uses the physical project path" OPT-IN alias - vault
+
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
     exit 0

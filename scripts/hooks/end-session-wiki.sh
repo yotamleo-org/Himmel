@@ -10,7 +10,7 @@
 # Luna vault folder on disk.
 #
 # Operational controls (#27): see docs/luna/end-session-wiki.md
-#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently.
+#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently. opt-in uses the user registry.
 #   - Repo config:  $CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json
 #                   { enabled, dry_run, min_duration_seconds }
 #   - Dry-run:      renders note to log file instead of the vault.
@@ -183,6 +183,20 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
         log_msg "skipped: env opt-out (CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI)"
         HOOK_OK=1
         exit 0
+    fi
+    if [ "$env_lower" = "opt-in" ]; then
+        if ! (
+            CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
+            jq -es --arg project "$PWD" '
+                length == 1 and (.[0].opt_in |
+                    type == "array" and all(.[]; type == "string" and startswith("/"))
+                    and index($project) != null)
+            ' "$HOME/.claude/luna-vaults.json"
+        ) >/dev/null 2>&1; then
+            log_msg "skipped: opt-in mode, project not selected"
+            HOOK_OK=1
+            exit 0
+        fi
     fi
 fi
 

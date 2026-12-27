@@ -12,7 +12,7 @@ Once the hook is wired and enabled, captures each eligible Claude Code session (
   3. **`LUNA_VAULT_PATH`:** an env var, your global default for every repo.
   4. **default** → `~/Documents/luna` (only if it's a real vault; otherwise the hook skips, so no phantom vault).
 
-The registry (`~/.claude/luna-vaults.json`) is **optional**: you only need it for a vault that doesn't live at `~/Documents/<name>`. Full detail + examples: [Choosing the target vault](#choosing-the-target-vault).
+The registry (`~/.claude/luna-vaults.json`) is **optional**: use it for [chosen projects](#capture-only-chosen-projects) or a vault outside `~/Documents/<name>`. Full detail + examples: [Choosing the target vault](#choosing-the-target-vault).
 
 Your first capture in a vault is an *orphan* (no inbound links) until you build the index, so run `scripts/sessions-reindex.sh` once afterward (see [Connecting notes into the graph](#connecting-notes-into-the-graph)).
 
@@ -133,7 +133,15 @@ The log lives outside any repo (per-machine, keyed by project; see [Logs](#logs)
 
 ## How to opt out
 
-There are two equivalent controls; pick whichever matches your scope.
+`CLAUDE_END_SESSION_WIKI` has three modes:
+
+| Value | Capture |
+|-------|---------|
+| unset (default) | every session in every repo, unless that repo's config sets `"enabled": false` |
+| `0` or `false` | nothing, in any repo |
+| `opt-in` | only projects you list in `~/.claude/luna-vaults.json`, subject to the same repo opt-out |
+
+Pick whichever control matches your scope.
 
 **Env var (per-shell or per-session):**
 
@@ -142,9 +150,22 @@ There are two equivalent controls; pick whichever matches your scope.
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-Accepted off-values (case-insensitive): `0`, `false`. Anything else (including unset) leaves the hook enabled.
+Mode names are case-insensitive.
 
-**Repo config (persistent, per-repo):**
+### Capture only chosen projects
+
+Set `CLAUDE_END_SESSION_WIKI=opt-in` in your shell profile or the `env` block of your user settings. Start a new session. Run `pwd -P` at each project root and add the resulting absolute paths to the top-level `opt_in` array in `~/.claude/luna-vaults.json`. Keep your existing vault mappings.
+
+```json
+{
+  "vaults": { "notes": "/home/me/Notes" },
+  "opt_in": ["/home/me/code/garden", "/home/me/code/atlas"]
+}
+```
+
+Only exact physical paths match. Remove a path to stop capturing that project. A missing, empty or malformed list captures nothing. A repo can still disable capture with `"enabled": false`. Setting it to `true` cannot add the repo to your list. Vault selection stays the same. `/end-session-wiki-setup` shows the path and leaves the list for you to edit.
+
+### Repo config (persistent, per-repo)
 
 Edit `.claude/end-session-wiki.json`:
 
@@ -201,7 +222,7 @@ Your vault almost certainly does not live where the operator's does, and you may
 { "vault": "salus" }
 ```
 
-`~/.claude/luna-vaults.json`: per-machine name→path map, needed only for vaults that don't live at `~/Documents/<name>`:
+`~/.claude/luna-vaults.json`: per-machine registry. The `vaults` map resolves names outside `~/Documents/<name>`.
 
 ```json
 { "vaults": { "salus": "~/Documents/salus" } }
@@ -260,4 +281,4 @@ One-shot disable for a single Claude run, no config edit needed:
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-The env var takes precedence over the config file. It is useful for throwaway exploration sessions or when you want to verify the hook's no-op path without editing repo state.
+The env var takes precedence over the config file: `0` wins over a repo's `"enabled": true`. It is useful for throwaway exploration sessions or when you want to verify the hook's no-op path without editing repo state.
