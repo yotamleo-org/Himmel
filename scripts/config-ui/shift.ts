@@ -443,7 +443,7 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   const { waiting: boardWaiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
   const waiting = o.needs?.asks.map((a) => ({
     kind: "step", ticket: a.key, title: a.title || a.text, detail: [a.text, ...a.also].join(" · "),
-    action: a.part === undefined ? a.todo : a.todo.replaceAll("\u2424", " ").replaceAll("`", "").replace(/\.$/, ""),
+    action: a.part === undefined ? a.todo : a.todo.replaceAll("\u2424", " ").replace(/`\.$/, "`").replaceAll("`", ""),
     since: null, pr: null, chief: "",
   })) ?? boardWaiting;
   const source = o.needs?.owed;

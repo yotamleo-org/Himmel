@@ -48,7 +48,7 @@ check "asks still open after one copy was closed" 1 "$(asks "$due" 'and (.closed
 owe close --id "$due" --key ACME-2
 check "open asks after the source row is closed" 0 "$(asks "$due" 'and (.closed | not)')"
 
-export CP_STATE_DIR="$W" BRIDGE_ROOT="$W/bridge" TELEGRAM_ACCESS_PATH="$W/access.json" HIMMEL_CONFIG_DIR="$W/home"
+export CP_STATE_DIR="$W" BRIDGE_ROOT="$W/bridge" TELEGRAM_ACCESS_PATH="$W/access.json" HIMMEL_CONFIG_DIR="$W/home" HIMMEL_JIRA_MIRROR="$W/home"
 printf '{"allowFrom":["555"]}\n' >"$TELEGRAM_ACCESS_PATH"
 printf '{"v":1,"chiefs":{"chief":{"state":"active","threadId":"11111111-1111-4111-8111-111111111111"}}}\n' >"$W/chief-target.json"
 for n in 3 4; do

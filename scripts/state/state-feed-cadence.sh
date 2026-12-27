@@ -117,6 +117,7 @@ cmd_run() {
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    work="${work%/}"
     timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then

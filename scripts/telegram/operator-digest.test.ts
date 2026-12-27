@@ -26,7 +26,7 @@ function fixture() {
   writeFileSync(access, JSON.stringify({ allowFrom: ["555"] }));
   const run = (bucket = d) => {
     const result = Bun.spawnSync([process.execPath, "--no-env-file", join(import.meta.dir, "operator-digest.ts"), bucket], {
-      env: { HOME: home, HIMMEL_TMP_ROOT: d, HIMMEL_STATE_DB_DIR: join(d, "db"),
+      env: { HOME: home, HIMMEL_TMP_ROOT: d, HIMMEL_STATE_DB_DIR: join(d, "db"), JIRA_PROJECT_KEY: "ACME",
         PATH: process.env.PATH, BRIDGE_ROOT: d, CP_STATE_DIR: d, TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: d, HIMMEL_JIRA_MIRROR: home },
     });
     if (result.exitCode) throw new Error(result.stderr.toString());
@@ -110,6 +110,36 @@ test("replacing a delivered step does not send its new wording", async () => {
   f.step("o2", "Pick a day");
   f.add({ op: "close", ref: "o1", superseded_by: "o2" });
   f.run();
+  f.run();
+  await f.flush();
+  expect(f.seen).toEqual([[555, "Needs you\n1. Choose a date"]]);
+});
+
+test("the digest keeps a time offset and drops the project ticket", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "ACME-1 Set the time zone to UTC-5");
+  f.run();
+  await f.flush();
+  expect(f.seen).toEqual([[555, "Needs you\n1. Set the time zone to UTC-5"]]);
+});
+
+test("a ticket alone does not send an empty notification", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "ACME-1");
+  f.run();
+  await f.flush();
+  expect(f.seen).toEqual([]);
+});
+
+test("a ticket alone does not hide or misnumber later steps", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "ACME-1");
+  f.step("o2", "Choose a date");
+  f.run();
+  await f.flush();
   f.run();
   await f.flush();
   expect(f.seen).toEqual([[555, "Needs you\n1. Choose a date"]]);

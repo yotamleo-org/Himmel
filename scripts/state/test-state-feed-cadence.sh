@@ -95,6 +95,8 @@ check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.s
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
 check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+STATE_FEED_WORK_DIR="$TMP/bucket/specs/status/" bash "$CAD" run --repo "$TMP" >"$TMP/slash.out" 2>&1
+check "a trailing slash still sends the bucket to the digest" 'grep -Fxq "digest $TMP/bucket" "$TMP/slash.out"'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'
 

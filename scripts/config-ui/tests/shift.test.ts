@@ -812,6 +812,11 @@ test("Waiting shows imported actions in plain words and warns only about missing
   expect(renderShift(page(["github"]), {})).toContain("Run calendar --month then confirm");
   expect(page(["github"]).owedUnread).toBeNull();
   expect(page(["github", "questions"]).owedUnread).toContain("questions");
+  for (const command of ["`git add .`.", "git add .", "`git add .`"]) {
+    ask.todo = command;
+    expect(page([]).waiting[0].action).toBe("git add .");
+    expect(renderShift(page([]), {})).toContain("git add .</span>");
+  }
 });
 
 const cpRegistry = (entries: Record<string, Record<string, unknown>>) => {

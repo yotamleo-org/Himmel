@@ -20,11 +20,16 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Batch = { sources: string[]; text: string; chat: number; thread: string };
 type State = { delivered: string[]; pending?: Batch };
 
+function digestLine(step: string): string {
+  const project = process.env.JIRA_PROJECT_KEY || "HIMMEL";
+  return redact(step).replace(/\b([A-Z][A-Z0-9]*)-\d+\b/g, (key, prefix) => prefix === project ? "" : key)
+    .replace(/\s+/g, " ").trim();
+}
+
 function message(steps: string[]): string {
   const lines = ["Needs you"];
-  for (const [i, step] of steps.entries()) {
-    const line = redact(step).replace(/\s+/g, " ").replace(/\b[A-Z][A-Z0-9]*-\d+\b/g, "").trim();
-    if (!line || lines.join("\n").length + line.length > 2900) {
+  for (const [i, line] of steps.entries()) {
+    if (lines.join("\n").length + line.length > 2900) {
       lines.push(`See Needs you on Status for ${steps.length - i} more.`);
       break;
     }
@@ -73,7 +78,8 @@ export async function operatorDigest(bucket: string) {
     const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
       const delivered = new Set(state.delivered);
-      const fresh = asks.filter((a) => !delivered.has(a.id) && !a.was.some((id) => delivered.has(id)));
+      const fresh = asks.filter((a) => !delivered.has(a.id) && !a.was.some((id) => delivered.has(id)))
+        .map((a) => ({ id: a.id, todo: digestLine(a.todo) })).filter((a) => a.todo);
       if (!fresh.length) return;
       const chat = operatorChatId(await loadAccess());
       if (!chat) throw new Error("No operator destination");
