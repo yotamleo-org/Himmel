@@ -10,8 +10,13 @@ HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 [ -x "$HOP" ] || chmod +x "$HOP"
 
 unset HOP_PROFILE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/bin"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
+export PATH="$TMP/bin:$PATH"
 SLUG="dpz$$"
 mkdir -p "$TMP/handovers/$SLUG"
 
@@ -167,7 +172,8 @@ foreign="$TMP/foreign-repo"
 mkdir -p "$foreign/nested"
 ( cd "$foreign" && git init -q )
 
-out=$(cd "$foreign/nested" && env -u HANDOVER_DIR -u USER_SLUG bash "$own/scripts/handover/hop.sh" --message "dotenv-root" --print --dry-run 2>&1)
+mkdir "$TMP/t18-home"
+out=$(cd "$foreign/nested" && env -u HANDOVER_DIR -u USER_SLUG -u HIMMEL_CONFIG_DIR HOME="$TMP/t18-home" bash "$own/scripts/handover/hop.sh" --message "dotenv-root" --print --dry-run 2>&1)
 rc=$?
 assert_rc "T18 own-checkout .env resolves rc=0" 0 "$rc"
 assert_contains "T18 snapshot under own-checkout's HANDOVER_DIR, not the foreign CWD repo" "$own/state-fixture/ownslug/context-hop-" "$out"
