@@ -58,10 +58,10 @@ const driftCell = (l) =>
 const pinCell = (l) =>
   l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinUnknown > 0 ? `<td class="n unk">unknown</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
 const ruleRow = (l) =>
-  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
-  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
+  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td><td class="n">${esc(tok(l.launches))}</td>` +
+  `<td class="n">${pct(l.share == null ? null : l.share * 100)}</td><td class="n">${pct(l.haikuShare == null ? null : l.haikuShare * 100)}${l.flag ? ` <b class="mk over" title="more than 20% of its Haiku calls had a prompt over 100,000 tokens">over 20%</b>` : ""}</td>` +
+  `<td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
 const stepRow = (s) => `<tr><td>${esc(s.authority)}</td><td class="n">${esc(tok(s.steps))}</td><td class="n">${esc(tok(s.chiefs))}</td></tr>`;
-
 function renderRouteTables(r) {
   if (!r || r.state !== "ok") return "";
   const lines = r.lines || [];
@@ -70,7 +70,7 @@ function renderRouteTables(r) {
   if (!lines.length && !steps.length) return noRoute;
   const rules = lines.length
     ? `<h3>Asked against effective · ${esc(r.day)}</h3><div class="tw"><table class="tbl" aria-label="Asked against effective, by rule"><thead><tr><th>Rule</th>` +
-      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
+      `<th class="n">launches</th><th class="n">over 100k</th><th class="n">Haiku over 100k</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
     : "";
   const stepTable = steps.length
     ? `<h3>Steps by authority</h3><div class="tw"><table class="tbl" aria-label="Steps by authority"><thead><tr><th>Authority</th><th class="n">steps</th><th class="n">chiefs</th></tr></thead>` +
@@ -109,6 +109,27 @@ function renderFable(fable) {
   return `<section class="card"><h2>Fable by login</h2>${current}${weeks}<p class="sub basis">${esc(fable.basis)}</p></section>`;
 }
 
+const dollars = (v) => `$${String(v).replace(/(\.\d\d)\d*$/, "$1")}`;
+const creditRow = (r) => r.state !== "ok"
+  ? `<tr data-credit="${esc(r.account)}" data-state="${esc(r.state)}"><td>${esc(r.account)}</td><td colspan="5" class="mute">` +
+    (r.state === "expired" ? `expired ${esc(r.expires_on)}` : `unknown (${esc(r.reason || "no grant reading")})`) + `</td></tr>`
+  : `<tr data-credit="${esc(r.account)}" data-state="${r.alert ? "alert" : "ok"}"><td>${esc(r.account)}</td><td>` +
+    (r.alert ? '<span class="pill warn">spend before it lapses</span>' : '<span class="pill ok">on track</span>') +
+    (r.reading_age_days === undefined ? "" : ` <span class="pill">reading ${esc(r.reading_age_days)}d old</span>`) +
+    `</td><td class="n">${esc(dollars(r.remaining_usd))}</td>` +
+    `<td>${esc(r.expires_on)} (${esc(r.days_left)}d)</td><td class="n">${esc(dollars(r.burn_usd_per_day))}/d</td>` +
+    `<td class="n">${esc(dollars(r.projected_unused_usd))}</td></tr>`;
+
+function renderCredit(credit) {
+  if (!credit) return "";
+  if (credit.verdict !== "PROCEED")
+    return `<section class="card" data-credit-card><h2>API credit</h2><p class="sub">unknown (${esc(credit.reason)})</p></section>`;
+  if (!credit.accounts.length) return "";
+  return `<section class="card" data-credit-card><h2>API credit</h2><div class="tw"><table class="tbl" aria-label="API credit by account">` +
+    `<thead><tr><th>Account</th><th>state</th><th class="n">left</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th></tr></thead>` +
+    `<tbody>${credit.accounts.map(creditRow).join("")}</tbody></table></div></section>`;
+}
+
 export function renderCost(model, view = {}) {
   const unranked = model?.route?.unranked;
   const miss = model?.route?.haikuMiss;
@@ -127,7 +148,7 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+  return renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
 }
 
 function gapNote(model) {

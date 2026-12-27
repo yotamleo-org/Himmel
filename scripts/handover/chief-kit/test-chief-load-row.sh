@@ -8,7 +8,9 @@ trap 'rm -rf "$tmp"' EXIT
 KP=HIMMEL
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
-unset CLAUDE_CODE_SESSION_ID
+unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR T3_CTX_DB T3_CTX_CACHE XDG_STATE_HOME
+export HOME="$tmp/home" CP_STATE_DIR="$tmp/cp"
+mkdir -p "$HOME" "$CP_STATE_DIR"
 
 sid=11266bbb-0000-4000-8000-000000000002
 cfg="$tmp/cfg"; mkdir -p "$cfg/projects/p"
@@ -587,6 +589,54 @@ for bad in "--workers 3" "--close" "--thread sc-a --gen 1 --gen-start $gs --role
 done
 rc=0; bash "$W" --bucket "$TB" --shift S-1 --next-shift S-2 --workers-end 1 --rulings 0 --spans-unknown 0 --thread sc-a >/dev/null 2>&1 || rc=$?
 check "--thread outside --live-checkpoint is a usage error" "$rc" "2"
+
+RDB="$tmp/t3role/statev2.sqlite"; mkdir -p "$tmp/t3role"
+python3 -I - "$RDB" <<'PYT3'
+import datetime, json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL);
+""")
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+rows = [("r-chief", "Epoch 16 chief priorities", None, "claudeAgent"),
+        ("r-sub", "E16 T1 Sub-Chief: ship line", "r-chief", "claudeAgent"),
+        ("r-build", "E16 T1 builder: lane-test-chief-wait-stream", "r-sub", "claudeAgent_worker-impl"),
+        ("r-reg", "Epoch 17 line", None, "claudeAgent"),
+        ("r-inst", "Epoch 18 line", None, "claudeAgent_chief"),
+        ("r-plain", "tidy the notes", None, "claudeAgent"),
+        ("r-help", "read one file", "r-plain", "claudeAgent")]
+for tid, title, parent, instance in rows:
+    payload = {"providerInstanceId": instance, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}}
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL,?)", (tid, "p", title, now, now, json.dumps(payload)))
+db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('r-bad','p','a broken payload',?,?,NULL,NULL,'{')", (now, now))
+db.execute("UPDATE orchestration_v2_projection_threads SET payload_json='{' WHERE thread_id='r-reg'")
+db.commit()
+PYT3
+printf '{"v":1,"chiefs":{"e17":{"state":"active","threadId":"r-reg"}}}\n' > "$CP_STATE_DIR/chief-target.json"
+RB="$tmp/bucket-role"; mkdir -p "$RB"; RC="$tmp/cfg-role"; mkdir -p "$RC/projects"
+liver() { CLAUDE_CONFIG_DIR="$RC" bash "$W" --bucket "$RB" --live-checkpoint --t3-db "$RDB"; }
+rc=0; rout1="$(liver 2>/dev/null)" || rc=$?
+check "the role checkpoint exits 0 beside a thread with a broken payload" "$rc" "0"
+listed="$(jq -r '[.sessions[].id] | sort | join(" ")' "$RB/chief-load-live.json")"
+check "the live list holds the chief, the sub-chief, the registered chief and the chief-instance thread, never a builder or an ordinary delegating thread" "$listed" "r-chief r-inst r-reg r-sub"
+check "the checkpoint says why an active session has no record row yet" "$(printf '%s\n' "$rout1" | grep -c 'record row once it leaves the active list')" "1"
+python3 -I - "$RDB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z'")
+db.commit()
+PYT3
+rc=0; liver >/dev/null 2>&1 || rc=$?
+check "the checkpoint that writes the rows exits 0" "$rc" "0"
+rrows() { jq -r --arg p "t3:$1@" 'select(.shift | startswith($p)) | .shift' "$RB/chief-load.jsonl" 2>/dev/null | wc -l | tr -d ' '; }
+check "a chief titled 'Epoch 16 chief priorities' gets a row" "$(rrows r-chief)" "1"
+check "a sub-chief titled 'E16 T1 Sub-Chief: ship line' gets a row" "$(rrows r-sub)" "1"
+check "a registered chief with a broken payload gets a row" "$(rrows r-reg)" "1"
+check "a builder whose title contains test-chief-wait-stream gets no row" "$(rrows r-build)" "0"
+rm -f "$CP_STATE_DIR/chief-target.json"
 
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"

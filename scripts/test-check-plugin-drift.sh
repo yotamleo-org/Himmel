@@ -1825,6 +1825,10 @@ DRIFT_HARNESS_DIR="$HP/br[1]" DRIFT_HARNESS_INSTALLED="$HP/old.json" bash "$SCRI
 if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers: DRIFT'; then ok "harness plugins: a descriptor directory with brackets in its name is read"; else bad "harness plugins: bracketed directory skipped (rc=$hp_rc)"; fi
 DRIFT_HARNESS_INSTALLED="$HP/absent.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
 if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers'; then ok "harness plugins: the shipped descriptors are read by default"; else bad "harness plugins: shipped descriptors not read (rc=$hp_rc)"; fi
+printf '{"claude":{"ui-ux-pro-max":"2.13.0"},"codex":{"diagram-design":"d493a68c0000"}}\n' >"$HP/shipped.json"
+DRIFT_HARNESS_INSTALLED="$HP/shipped.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
+if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'claude/ui-ux-pro-max: DRIFT'; then ok "harness plugins: a shipped pin reports the audit's ui-ux-pro-max drift"; else bad "harness plugins: ui-ux-pro-max 2.13.0 not reported (rc=$hp_rc)"; fi
+if grepq "$(cat "$HP/out.txt")" 'codex/diagram-design: CURRENT'; then ok "harness plugins: codex diagram-design is compared and CURRENT"; else bad "harness plugins: codex diagram-design not compared"; fi
 rm -rf "$HP"
 
 echo ""
