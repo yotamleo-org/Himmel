@@ -13,11 +13,12 @@ w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" T3CODE_HOME="$w/t3" HIMMEL_PROFILE_SETTINGS_DIR="$w/lp" HIMMEL_GUARD_REFUSALS_LOG="$w/refusals.jsonl"
 unset T3_THREAD_TOOLS_OK
-mkdir -p "$HOME" "$T3CODE_HOME/userdata" "$w/lp/t3" || fail "fixture folders"
+u="$T3CODE_HOME/userdata"
+mkdir -p "$HOME" "$u" "$w/lp/t3" || fail "fixture folders"
 printf '{}\n' > "$w/lp/t3/worker.json"
 sum="$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$w/lp/t3/worker.json"; else shasum -a 256 "$w/lp/t3/worker.json"; fi | cut -c1-64)"
-jq -cn --arg s "$T3CODE_HOME/userdata/settings.json" --arg h "$sum" '{v: 1, settings_file: $s, files: {"worker.json": $h}}' > "$w/lp/t3/approved.json"
-jq -cn --arg a "--settings $w/lp/t3/worker.json" '{providerInstances: {claudeAgent_worker: {driver: "claudeAgent", enabled: true, config: {launchArgs: $a}}}}' > "$T3CODE_HOME/userdata/settings.json"
+jq -cn --arg s "$u/settings.json" --arg h "$sum" '{v: 1, settings_file: $s, files: {"worker.json": $h}}' > "$w/lp/t3/approved.json"
+jq -cn --arg a "--settings $w/lp/t3/worker.json" '{providerInstances: {claudeAgent_worker: {driver: "claudeAgent", enabled: true, config: {launchArgs: $a}}}}' > "$u/settings.json"
 call='{"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"claudeAgent_worker"}}}'
 
 out="$(printf '%s' "$call" | bash "$guard" 2>&1)"; rc=$?
