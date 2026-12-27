@@ -1,4 +1,4 @@
-// The lines of the order of work: rows of type line, written only through `himmel-state row line`.
+// Cutover appends line events directly. Later moves use `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
 import { showOrder, switchOrder } from './chief-order.mjs';
 import { StateDbError } from './db.mjs';

@@ -17,17 +17,17 @@ export type DbFacts = {
   rows: DbRow[];
 };
 
-function visibleRows(db: Db, root?: string): DbRow[] {
+function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): DbRow[] {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
   const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
-  const order = root && pilotLines(db, root);
+  const order = root && pilotLines(db, root, onFile);
   if (!order) return rows;
   const visible = rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:"));
   for (const [i, line] of order.entries()) {
-    const { id, place, owner, ...body } = line;
+    const { id = "file-" + line.place + "-" + line.rank, place, owner, ...body } = line;
     const changed = body.sentence_at ?? "";
-    const tickets = String(body.tickets ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g)?.join(",") ?? "";
+    const tickets = String(body.tickets ?? "").split(/[,\s]+/).filter((key) => /^[A-Z][A-Z0-9]+-\d+$/.test(key)).join(",");
     visible.push({ id, type: "line", state: place, owner, changed, body: { ...body, tickets } });
     if (place !== "front" && place !== "behind") continue;
     const waits = /^waits\b/i.test(body.runs ?? "");
@@ -37,7 +37,7 @@ function visibleRows(db: Db, root?: string): DbRow[] {
   return visible;
 }
 
-export function factsOf(db: Db, root?: string): DbFacts {
+export function factsOf(db: Db, root?: string, onFile?: (file: string) => void): DbFacts {
   const all = (sql: string) => db.prepare(sql).all();
   db.exec("BEGIN");
   try {
@@ -50,7 +50,7 @@ export function factsOf(db: Db, root?: string): DbFacts {
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
-      rows: visibleRows(db, root),
+      rows: visibleRows(db, root, onFile),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };
   } finally {
@@ -58,8 +58,8 @@ export function factsOf(db: Db, root?: string): DbFacts {
   }
 }
 
-export function readDbFacts(env: Env): DbFacts {
+export function readDbFacts(env: Env, onFile?: (file: string) => void): DbFacts {
   const { root, dbPath } = resolveRoot({ env });
   const db = openReader(dbPath) as Db;
-  try { return factsOf(db, root); } finally { db.close(); }
+  try { return factsOf(db, root, onFile); } finally { db.close(); }
 }

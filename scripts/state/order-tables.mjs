@@ -60,7 +60,9 @@ export function parseOrder(text, owner) {
     const copy = [...doc];
     for (const [place, { start, end }] of [...blocks].reverse()) {
       const replacement = printTable(next, place);
-      if (place === 'behind') for (const p of places.slice(2)) {
+      for (const p of places.slice(2)) {
+        const after = p === 'dropped' && blocks.has('parked') ? 'parked' : 'behind';
+        if (place !== after) continue;
         if (!blocks.has(p) && next.some((l) => l.place === p)) replacement.push('', '### ' + headings[places.indexOf(p)], ...printTable(next, p));
       }
       copy.splice(start, end - start, ...replacement);

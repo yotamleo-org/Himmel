@@ -79,7 +79,13 @@ function cutover(R, db, file, actor, owner) {
     events += append(tx, actor, { id: 'o-' + next(tx), type: 'chieforder', state: 'database', data: { binding: hash(JSON.stringify(saved)) } });
     leakCheck(R, events);
     compare(lines, current(db));
-    if (!fs.existsSync(local)) fs.writeFileSync(local, JSON.stringify(info), { flag: 'wx', mode: 0o600, flush: true });
+    if (!fs.existsSync(local)) {
+      const tmp = local + '.' + randomUUID();
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(info), { flag: 'wx', mode: 0o600, flush: true });
+        fs.renameSync(tmp, local);
+      } finally { fs.rmSync(tmp, { force: true }); }
+    }
     syncDirectory(R.root);
     setMode(file, mode & ~0o222);
     if (read(file) !== text) fail('file changed during import');
@@ -100,7 +106,10 @@ function rollback(R, db, file, actor) {
   D.transact(db, (tx) => {
     const row = source(db);
     if (!row || binding(R.root, row).file !== file) fail('not the imported order');
-    if (row.state === 'database') change(tx, R, actor, row, 'exporting');
+    if (row.state === 'database') {
+      if (fs.statSync(file).mode & 0o222) fail('expected a frozen order');
+      change(tx, R, actor, row, 'exporting');
+    }
   }, { rows: true });
   D.transact(db, (tx) => {
     const row = source(db), { digest, mode } = binding(R.root, row);
@@ -117,8 +126,18 @@ function rollback(R, db, file, actor) {
       fs.writeFileSync(tmp, parseOrder(text, 'chief').render(lines), { flag: 'wx', mode: mode & ~0o222, flush: true });
       try {
         compare(lines, parseOrder(read(tmp)).lines);
-        if (read(file) !== text) fail('file changed during export');
-        fs.renameSync(tmp, file);
+        const old = tmp + '.original';
+        fs.renameSync(file, old);
+        try {
+          if (read(old) !== text || (fs.statSync(old).mode & 0o222)) fail('file changed during export');
+          fs.linkSync(tmp, file);
+        } catch (e) {
+          try { fs.linkSync(old, file); }
+          catch { fail('check concurrent changes and the displaced file at ' + old); }
+          fs.unlinkSync(old);
+          throw e;
+        }
+        fs.unlinkSync(old);
         syncDirectory(path.dirname(file));
       } finally { fs.rmSync(tmp, { force: true }); }
     }
@@ -136,7 +155,7 @@ export function switchOrder(verb, dir, { by, owner }) {
   } finally { db.close(); }
 }
 
-export function pilotLines(db, root) {
+export function pilotLines(db, root, onFile) {
   const row = source(db);
   if (!row) {
     if (fs.existsSync(pointer(root))) fail('unfinished cutover or missing source');
@@ -145,6 +164,7 @@ export function pilotLines(db, root) {
   if (row.state === 'file') {
     const { file } = binding(root, row);
     D.checkSourceDir(path.dirname(file));
+    onFile?.(file);
     return parseOrder(read(file)).lines;
   }
   const lines = current(db);

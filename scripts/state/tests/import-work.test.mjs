@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
-import { BREAK, needRows, orderRows } from '../import-work.mjs';
+import { apply, BREAK, needRows, orderRows } from '../import-work.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
@@ -128,6 +128,69 @@ test('two competing chiefs import the order only once, including equal titles', 
     { env: s.env, stdio: 'ignore' }), 'exit').then(([code]) => code);
   assert.deepEqual((await Promise.all([take('a'), take('b')])).sort(), [0, 4]);
   assert.deepEqual(s.rows('line').map((r) => r.body.tickets), ['PROJ-1', 'PROJ-2', undefined]);
+});
+
+test('a new dropped table follows existing parked lines on rollback', () => {
+  const s = pilot(TABLES + '\n### Parked lines\n| What | Owner |\n|---|---|\n| Later | team |\n');
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(s.order('shift', '--drop', s.rows('line')[0].id, '--by', 'chief', '--why', 'done').status, 0);
+  const result = s.change('rollback');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).map(l => l.place), ['behind', 'behind', 'parked', 'dropped']);
+});
+
+test('a writable original refuses rollback without freezing the database', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.chmodSync(s.file, 0o600);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+});
+
+test('a save at the export rename survives and keeps the writer fenced', () => {
+  const s = pilot(), inject = path.join(s.lists, 'save.cjs');
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      if (from === file || to === file) {
+        fs.writeFileSync(file + '.save', 'editor save');
+        rename(file + '.save', file);
+      }
+      rename(from, to);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('rollback').status, 0);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'editor save');
+  assert.equal(s.rows('chieforder')[0].state, 'exporting');
+});
+
+test('a failed pointer write leaves cutover retryable', () => {
+  const s = pilot(), inject = path.join(s.lists, 'short.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), write = fs.writeFileSync;
+    fs.writeFileSync = (p, data, opts) => {
+      if (String(p).includes('chief-order.json')) { write(p, '{', opts); throw Error('short write'); }
+      write(p, data, opts);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.match(s.change('cutover').stderr, /short write/);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(s.change('cutover').status, 0);
+});
+
+test('a pending pointer fences a feed that already read the old order', () => {
+  const s = pilot(), root = s.env.HIMMEL_STATE_DB_DIR;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  const db = D.openWriter(path.join(root, 'himmel-state.db'));
+  try {
+    apply({ root }, db, [{ type: 'work', state: 'open', data: { src: 'order:old', text: 'old' } }], () => {});
+  } finally { db.close(); }
+  assert.deepEqual(s.rows('work'), []);
 });
 
 test('the export keeps parked lines, dropped lines, state changes and branch names', () => {

@@ -21,6 +21,8 @@ test("13085: the lines of the database are the order of work, front, behind and 
     { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
     { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
   ] });
+  rows.splice(0, rows.length, line("gone", "dropped", 1));
+  expect(buildStatus(facts, null, NOW).model.order).toBeNull();
 });
 
 test("without a list in the database there is no work to show, not an empty list", () => {

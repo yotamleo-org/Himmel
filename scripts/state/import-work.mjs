@@ -205,7 +205,8 @@ export function apply(R, db, list, scan = L.leakCheck, orderVersion) {
   const refused = [];
   const put = (part) => D.transact(db, (tx) => {
     const version = tx.get("SELECT event_id FROM rows WHERE type='chieforder'")?.event_id;
-    const ids = part.flatMap((c) => version !== orderVersion && (c.data.src === 'list:order' || c.data.src.startsWith('order:')) ? [] : write(tx, c));
+    const stale = version !== orderVersion || (version === undefined && R && fs.existsSync(path.join(R.root, 'chief-order.json')));
+    const ids = part.flatMap((c) => stale && (c.data.src === 'list:order' || c.data.src.startsWith('order:')) ? [] : write(tx, c));
     if (!ids.length) return;
     scan(R, ids.map((id) => L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)).join(''));
   }, { rows: true });

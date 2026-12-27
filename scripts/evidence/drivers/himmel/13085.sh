@@ -23,7 +23,9 @@ order() { node scripts/state/lines.mjs "$@"; }
 front() { order shift --front "$1" --by chief --why asked --owner lead "${@:2}"; }
 
 for what in a b c d e; do front "$what" >/dev/null || fail "line $what was not taken"; done
-if front f >/dev/null 2>&1; then fail "a sixth line went in front with nobody stepping back"; fi
+rc=0
+reason="$(front f 2>&1)" || rc=$?
+[[ "$rc" == 4 && "$reason" == *"5 lines are in front, name the one that steps back:"* ]] || fail "expected the five-line capacity refusal, got $rc: $reason"
 last="$(order at 2100-01-01 | sed -n 's/^  [0-9]*\. \(l-[0-9]*\) a$/\1/p')"
 [ -n "$last" ] || fail "the first line is not to be found"
 front f --back "$last" >/dev/null || fail "line f was not taken"

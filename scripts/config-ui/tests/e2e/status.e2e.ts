@@ -600,7 +600,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const feed = () => run("import-work.mjs", scratchDir);
   const lines = (...args: string[]) => JSON.parse(run("lines.mjs", ...args));
   const file = join(scratchDir, "order.md");
-  const original = "### In front\n| What | Owner |\n|---|---|\n| Read the log | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Print the month | PROJ-3, private/notes.md |\n| Read the notes | |\n";
+  const original = "### In front\n| What | Owner |\n|---|---|\n| Read the log | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Print the month | PROJ-3, private/PROJ-9.md |\n| Read the notes | |\n";
   writeFileSync(join(scratchDir, "work-import.json"), JSON.stringify({ order: "order.md", needs: "needs.md" }));
   writeFileSync(file, original);
   const before = statSync(file).mtimeMs;
@@ -616,7 +616,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
     await page.reload();
     await expect(box.locator("li b")).toHaveText([first, "Read the log", "Read the notes"]);
     await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
-    await expect(box).not.toContainText("private/notes.md");
+    await expect(box).not.toContainText("private/PROJ-9.md");
     return box.innerText();
   };
   const initial = await check("Print the month");
@@ -631,8 +631,16 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   expect(lines("rollback", scratchDir, "--by", "chief-two")).toEqual(order);
   expect(await check("Print the month")).toBe(initial);
   writeFileSync(file, readFileSync(file, "utf8").replace("Print the month", "Print the week"));
-  feed();
   await check("Print the week");
+  writeFileSync(file, "### In front\n| What | Owner |\n|---|---|\n| New A | desk |\n### Behind\n| What | Owner |\n|---|---|\n| New B | desk |\n");
+  const response = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === "/api/status" && !url.searchParams.has("part") && r.status() === 200;
+  });
+  await page.reload();
+  const { work } = await (await response).json();
+  expect(work.faster.map((r: { id: string }) => r.id)).toEqual(["file-front-1", "file-behind-1"]);
+  await expect(box.locator("li b")).toHaveText(["New A", "New B"]);
   expect(problems).toEqual([]);
 });
 
