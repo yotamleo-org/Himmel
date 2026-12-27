@@ -1584,6 +1584,7 @@ scripts/eval/lane-quality/test-disjoint-graders.sh	15
 scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
+scripts/evidence/test-proofs-join.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11

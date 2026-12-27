@@ -1,0 +1,81 @@
+name: proofs-nightly
+
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: proofs-nightly
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: rerun (${{ matrix.shard }}/8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    container:
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run this part of the proof drivers
+        env:
+          SHARD: ${{ matrix.shard }}/8
+        run: bash scripts/evidence/rerun-drivers.sh --shard "$SHARD" --report-only --report "proofs-${{ matrix.shard }}.tsv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proofs-part-${{ matrix.shard }}
+          path: proofs-${{ matrix.shard }}.tsv
+
+  list:
+    needs: rerun
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proofs-part-*
+          merge-multiple: true
+          path: parts
+      - name: Write the one list
+        run: |
+          rc=0
+          bash scripts/evidence/proofs-join.sh scripts/evidence/drivers/himmel proofs parts/*.tsv || rc=$?
+          {
+            echo "## Proofs of merged work that do not hold: $(wc -l < proofs-failing.tsv) of $(wc -l < proofs-all.tsv) run"
+            [ "$rc" -eq 0 ] || echo "**This list is incomplete.**"
+            echo '```'
+            cat proofs-failing.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: proofs-list
+          path: |
+            proofs-all.tsv
+            proofs-failing.tsv
+          retention-days: 90
