@@ -24,6 +24,7 @@ import re
 import stat
 import sys
 import tempfile
+from contextlib import ExitStack
 
 home = Path(os.environ["HOME"])
 source = home / ".himmel/station.json"
@@ -47,7 +48,7 @@ def render():
     need(len(data) <= 65536, "station.json exceeds 64 KiB")
     obj = json.loads(data.decode("utf-8"))
     need(isinstance(obj, dict) and set(obj) == {"version", "facts"})
-    need(type(obj["version"]) is int and obj["version"] == 1)
+    need(not isinstance(obj["version"], bool) and obj["version"] == 1)
     need(isinstance(obj["facts"], list) and obj["facts"])
     lines = ["Facts about this computer, for work in Himmel and the vault only."]
     seen = set()
@@ -113,34 +114,40 @@ def read(path):
     if not path.exists():
         return None
     need(path.is_file(), f"{path} is not a regular file")
+    need(path.stat().st_nlink == 1, f"{path} has hard links")
     return path.read_bytes()
 
 
 def unchanged(path, old):
-    need(read(path) == old, f"{path} changed since it was read")
     backup(path)
+    need(read(path) == old, f"{path} changed since it was read")
 
 
-def swap(path, old, new):
+def stage(stack, path, old, new):
     path.parent.mkdir(mode=0o700, exist_ok=True)
     unchanged(path, old)
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        staged = Path(folder) / "new"
-        if new is not None:
-            staged.write_bytes(new)
-            staged.chmod(stat.S_IMODE(path.stat().st_mode) if old is not None else 0o600)
-        if old is not None:
-            saved = Path(folder) / "old"
-            saved.write_bytes(old)
-            saved.chmod(0o600)
-            saved.replace(backup(path))
-        unchanged(path, old)
-        if new is None:
-            path.unlink()
-        elif old is None:
-            os.link(staged, path)
-        else:
-            staged.replace(path)
+    folder = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=path.parent)))
+    if new is not None:
+        staged = folder / "new"
+        staged.write_bytes(new)
+        staged.chmod(stat.S_IMODE(path.stat().st_mode) if old is not None else 0o600)
+    if old is not None:
+        saved = folder / "old"
+        saved.write_bytes(old)
+        saved.chmod(0o600)
+    return folder
+
+
+def swap(folder, path, old, new):
+    if old is not None:
+        (folder / "old").replace(backup(path))
+    unchanged(path, old)
+    if new is None:
+        path.unlink()
+    elif old is None:
+        os.link(folder / "new", path)
+    else:
+        (folder / "new").replace(path)
     if old is not None:
         print(f"Backup: {backup(path)}")
 
@@ -212,10 +219,15 @@ def main(mode, *args):
         print("Write these blocks? Type yes: ", end="", flush=True)
         need(os.fdopen(3, "rb").readline() == b"yes\n", "installation cancelled")
         need(render() == (header, body), "station.json changed since it was read")
-    for path, old in originals.items():
-        unchanged(path, old)
-    for path, old, new in changes:
-        swap(path, old, new)
+    if mode == "--uninstall" and args[1] == "1":
+        print(f"DRY: would remove station facts from {paths[0]}")
+        return
+    with ExitStack() as stack:
+        folders = [stage(stack, *change) for change in changes]
+        for path, old in originals.items():
+            unchanged(path, old)
+        for folder, change in zip(folders, changes):
+            swap(folder, *change)
 
 
 try:

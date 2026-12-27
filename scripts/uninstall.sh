@@ -2499,9 +2499,7 @@ EOF
       fi
     else
       if [ -f "$_p" ] && grep -qF 'HIMMEL:station-facts' "$_p"; then
-        if [ "$_dry" -eq 1 ]; then
-          echo "DRY: would remove station facts from $_p"
-        elif ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p"; then
+        if ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p" "$_dry"; then
           fail_step "[6/8] could not remove station facts from $_p"
           continue
         fi

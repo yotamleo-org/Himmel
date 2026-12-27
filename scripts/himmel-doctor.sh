@@ -6000,10 +6000,11 @@ EOF
 
 check_c123_harness_sources() {
     _c123_rules
-    local facts
+    local facts remedy_facts="Review the station facts and run bash scripts/station-facts.sh --install"
     if [ -f "$REPO_ROOT/scripts/lib/station-facts-block.sh" ]; then
-        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) || true
-        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "Review the station facts and run bash scripts/station-facts.sh --install"
+        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) ||
+            remedy_facts="Repair the reported file first. Compare any edited block with its last known good copy."
+        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "$remedy_facts"
     fi
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy

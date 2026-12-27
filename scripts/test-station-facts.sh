@@ -37,8 +37,9 @@ def run(*args, ok=True):
 def install(answer=b"yes", reason=None, edit=None):
     master, slave = pty.openpty()
     out = b""
-    with subprocess.Popen(cli + ["--install"], stdin=slave, stdout=slave, stderr=slave) as cmd:
-        os.close(slave)
+    cmd = subprocess.Popen(cli + ["--install"], stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    try:
         while True:
             assert select.select([master], [], [], 10)[0], out
             try:
@@ -53,10 +54,14 @@ def install(answer=b"yes", reason=None, edit=None):
                     edit()
                 os.write(master, answer + b"\n")
                 answer = None
-        os.close(master)
         assert (cmd.wait(timeout=10) == 0) == (reason is None), out
         if reason:
             assert reason in out, out
+    finally:
+        os.close(master)
+        if cmd.poll() is None:
+            cmd.kill()
+            cmd.wait()
     return out.replace(b"\r\n", b"\n")
 
 
@@ -70,6 +75,8 @@ def doctor(expected):
     notes = [line for line in p.stdout.splitlines() if b"Station facts:" in line]
     assert (len(notes) == 1 and expected in notes[0]) if expected else not notes, p.stdout
     assert b"C123-harness-sources" in p.stdout, p.stdout
+    if expected == b"changed":
+        assert b"Repair" in p.stdout and str(target).encode() in notes[0], p.stdout
 
 
 def facts(*texts):
@@ -82,6 +89,7 @@ def remove():
 
 
 doctor(b"missing")
+source.write_bytes(fixture.replace(b'"version": 1', b'"version": 1.0'))
 assert b"terminal" in run(*cli, "--install", ok=False)
 install(b"no", b"cancelled")
 assert snapshot() == [None] * 3
@@ -180,9 +188,20 @@ target.symlink_to(third)
 install(reason=b"symlink")
 assert third.read_bytes() == b"untouched"
 target.unlink()
+os.link(third, target)
+install(reason=b"hard links")
+assert target.samefile(third)
+target.unlink()
 target.parent.rmdir()
 target.parent.symlink_to(home)
 install(reason=b"symlink")
+target.parent.unlink()
+target.parent.write_bytes(b"folder unavailable")
+facts("Cannot stage")
+before = snapshot()
+install(reason=b"unreadable")
+assert snapshot() == before
+source.write_bytes(fixture)
 target.parent.unlink()
 target.parent.mkdir()
 target.write_bytes(b"mine")
@@ -216,8 +235,10 @@ for path in paths:
 install()
 PY
 
-    export HIMMEL_UPDATE_VERBOSE=1 HIMMEL_UPDATE_NO_SUDO=1 HERMES_HOME="$TMP/absent"
-    export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude" npm_config_fetch_retries=0
+    # shellcheck source=lib/hermetic-path.sh
+    . "$here/lib/hermetic-path.sh" || exit 1
+    build_hermetic_bin "$TMP/bin" git jq node sh awk cat chmod cp cut date dirname env find grep head id \
+        ln ls mkdir mkfifo mktemp mv readlink rm rmdir sed sort tail tee tr uname wc xargs || exit 1
     printf '#!/bin/sh\necho "2.1.357 (Claude Code)"\n' > "$TMP/claude"
     chmod +x "$TMP/claude"
     git init -q "$TMP/update" || exit 1
@@ -235,9 +256,13 @@ STUB
     git remote add origin "$TMP/upstream.git" || exit 1
     git fetch -q origin || exit 1
     git branch -q -u "origin/$(git branch --show-current)" || exit 1
-    bash scripts/himmel-update.sh --check > "$TMP/check.log" 2>&1 || { tail "$TMP/check.log"; exit 1; }
+    update_fixture() {
+        env -i HOME="$HOME" PATH="$TMP/bin" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude" \
+            bash scripts/himmel-update.sh --no-sudo --verbose --skip clis,codex,tools "$@"
+    }
+    update_fixture --check > "$TMP/check.log" 2>&1 || { tail "$TMP/check.log"; exit 1; }
     test ! -f "$HOME/calls" || exit 1
-    bash scripts/himmel-update.sh > "$TMP/update.log" 2>&1 || { tail "$TMP/update.log"; exit 1; }
+    update_fixture > "$TMP/update.log" 2>&1 || { tail "$TMP/update.log"; exit 1; }
     test "$(cat "$HOME/calls")" = "--update" || exit 1
     echo "PASS only the ordinary update checks station facts"
 ) || exit 1
@@ -258,6 +283,12 @@ uninstall_fixture() {
 uninstall_fixture --dry-run > "$TMP/preview" || exit 1
 grep -q 'would remove station facts' "$TMP/preview" || exit 1
 grep -q 'HIMMEL:station-facts' "$SUITE_HOME/.codex/AGENTS.md" || exit 1
+cp "$SUITE_HOME/.codex/AGENTS.md" "$TMP/intact" || exit 1
+sed 's/scratch:/edited:/' "$TMP/intact" > "$SUITE_HOME/.codex/AGENTS.md" || exit 1
+uninstall_fixture --dry-run > "$TMP/damaged" 2>&1
+grep -q 'checksum' "$TMP/damaged" || exit 1
+if grep -Fq "would remove station facts from $SUITE_HOME/.codex/AGENTS.md" "$TMP/damaged"; then exit 1; fi
+cp "$TMP/intact" "$SUITE_HOME/.codex/AGENTS.md" || exit 1
 uninstall_fixture > "$TMP/removed" || { tail "$TMP/removed"; exit 1; }
 printf 'keep me' > "$TMP/expected"
 for file in .codex/AGENTS.md .gemini/GEMINI.md .claude/CLAUDE.md; do
