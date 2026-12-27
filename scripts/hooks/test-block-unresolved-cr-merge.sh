@@ -1547,7 +1547,8 @@ fs.writeFileSync(integrity.integrityRecordPath("hk8"), JSON.stringify({ pins }))
 process.env.CLAUDE_PROJECT_DIR = copy;
 const verdict = () => { const v = integrity.verifyProjectHookIntegrity(path.join(copy, hook), "hk8"); return v.ok ? "ok" : "refused " + v.relPath; };
 const before = verdict();
-fs.appendFileSync(path.join(copy, "scripts/lib/interaction-call.sh"), "planted=1\n");
+const planted = path.join(copy, "scripts/lib/interaction-call.sh");
+fs.writeFileSync(planted, fs.readFileSync(planted, "utf8") + "planted=1\n");
 console.log(before + ", then " + verdict());
 ' "$SCRIPT_DIR/../.." "$TMP/hk8-copy" 2>&1)
 if [ "$hk8_out" = "ok, then refused scripts/lib/interaction-call.sh" ]; then
