@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-new-install-project-scope.sh: a new computer installs per project; a user-scope computer behaves as before.
+# Promise: a new computer gets user-scope wiring, or an existing user-scope computer changes.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -11,7 +12,7 @@ detect="$repo_root/scripts/lib/user-scope-install.sh"
 fail() { echo "FAIL: $1" >&2; exit 1; }
 node_bin=$(command -v node) || fail "node required"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/new-install-scope.XXXXXX") || exit 1
+work=$(mktemp -d -t new-install-scope.XXXXXX) || exit 1
 trap 'command rm -rf -- "$work"' EXIT
 
 run_detect() { HOME="$1" HIMMELCTL_CACHE_DIR="$1/.claude/himmel" CLAUDE_CONFIG_DIR="$1/.claude" bash "$detect"; }
