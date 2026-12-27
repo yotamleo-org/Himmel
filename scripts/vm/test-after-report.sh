@@ -283,6 +283,7 @@ cat >"$FAKE_SSH" <<'SSHEOF'
 # sends (there are exactly nine) and answers from test-controlled env/files.
 # Never touches a network or a real guest filesystem.
 cmd="${*: -1}"
+[ -z "${FAKE_SSH_ARGV_LOG:-}" ] || printf '%s ' "${@:1:$#-1}" >>"$FAKE_SSH_ARGV_LOG"
 # logs every command string this fake ever receives, when
 # asked, so a test can assert something about the WHOLE sequence (e.g. "no
 # call ever carried a credentialed URL") rather than just one call's rc.
@@ -456,11 +457,12 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3u" \
         HIMMEL_VM_AR_SOURCE_VM=lab_src himmel_github_token_vm=faketoken123 \
         GH_CMD="$FAKE_GH" HIMMEL_VM_AR_RAM_MB=64 \
+        FAKE_SSH_ARGV_LOG="$WORK/t3u-ssh-argv.log" PR_POLL_STATE_DIR="$WORK/t3u-poll" \
         bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
     want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
-    if [ -n "$want_user" ] && grep -q "/home/$want_user/" "$FAKE_SSH_CALLS_LOG"; then
+    if [ -n "$want_user" ] && grep -qF " $want_user@127.0.0.1 " "$WORK/t3u-ssh-argv.log"; then
         pass "T3u a vm.pool source without a vms.json row logs in as the ubuntu_new user"
     else
         fail_case "T3u guest user of an unlisted source"

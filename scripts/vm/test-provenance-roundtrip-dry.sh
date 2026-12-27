@@ -28,7 +28,9 @@ EOF
 
 cat >"$FAKEBIN/fakepy" <<'EOF'
 #!/usr/bin/env bash
-code="$2"; shift 3
+code="$2"
+case "$code" in *'json.load(open(sys.argv[1]))'*) exec python3 -I -c "$code" "${@:3}" ;; esac
+shift 3
 verb=$(printf '%s\n' "$code" | grep -o 'vbox\.[a-z_]*' | tail -n1)
 printf 'PY %s %s\n' "$verb" "$*" >> "$FAKE_LOG"
 case "$verb" in
@@ -42,6 +44,7 @@ cat >"$FAKEBIN/ssh" <<'EOF'
 #!/usr/bin/env bash
 for last in "$@"; do :; done
 printf 'SSH %s\n' "$last" >> "$FAKE_LOG"
+printf '%s ' "${@:1:$#-1}" >>"$FAKE_LOG.argv"
 if [ -n "${FAKE_FAIL_MATCH:-}" ] && [[ "$last" == *"$FAKE_FAIL_MATCH"* ]]; then exit 7; fi
 case "$last" in
   'command -v rsync'*) exit 1 ;;
@@ -634,7 +637,7 @@ fi
 
 RT_GUEST_USER='' HIMMEL_VM_AR_SOURCE_VM=lab_src run_rt "$BOTH" f73a62f1 --expect-red
 want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
-if [ "$RC" -eq 0 ] && [ -n "$want_user" ] && grep -q "/home/$want_user/" "$LOG"; then
+if [ "$RC" -eq 0 ] && [ -n "$want_user" ] && grep -qF " $want_user@127.0.0.1 " "$LOG.argv"; then
     pass "D20 a vm.pool source without a vms.json row logs in as the ubuntu_new user"
 else
     fail_case "D20 guest user of an unlisted source"; dump
