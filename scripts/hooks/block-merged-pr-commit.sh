@@ -180,9 +180,9 @@ case "$git_common_dir" in
     *) primary=$(dirname "$commit_dir/$git_common_dir") ;;
 esac
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/branch-shipped.sh
 # shellcheck disable=SC1091
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! . "$SCRIPT_DIR/../lib/branch-shipped.sh" 2>/dev/null; then
     exit 0
 fi

@@ -6,7 +6,7 @@ wired_by_project() {
     local tool text settings="$CLAUDE_PROJECT_DIR/.claude/settings.json"
     [ -f "$settings" ] && [ -r "$settings" ] || return 1
     text=$(<"$settings")
-    case "$text" in *"$1"*) ;; *) return 1 ;; esac
+    case "$text" in *"$1"*|*'\u'*) ;; *) return 1 ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
     jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
