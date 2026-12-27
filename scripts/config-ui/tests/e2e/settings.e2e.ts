@@ -329,11 +329,17 @@ test("the phase cost heading and table describe Claude usage", async ({ page }) 
   await expect(page.getByRole("heading", { name: /Claude cost by phase, at list prices/ })).toBeVisible();
 });
 
-test("Hook wiring names the agent that records the runs", async ({ page }) => {
+test("Hook wiring names whose hook runs are measured", async ({ page }) => {
   h = await boot();
+  const logs = join(h.home, ".t3", "worktrees", "himmel", "fixture", ".claude", "logs");
+  mkdirSync(logs, { recursive: true });
+  const run = { ts: new Date().toISOString(), v: 1, origin: "production", event: "PreToolUse", session: "s", callId: "c", tool: "Read", invocation: "0123456789ab",
+    exit: 0, elapsed: 40, members: [{ member: "block-read-secrets.sh", occurrence: 1, outcome: "allow", elapsed: 5 }], harness: "codex" };
+  writeFileSync(join(logs, "hook-runs.jsonl"), JSON.stringify(run) + "\n");
   await page.goto(`${h.url}&page=toolhealth`);
   await page.evaluate(() => { location.hash = "#/toolhealth/hooks"; });
   const hooks = page.locator("#th-hooks");
+  await expect(hooks).toContainText("Measured hook runs cover every agent whose hook runs are logged in this checkout, its worktrees and the T3 Code worktrees.", SETUP_WAIT);
   await show(page, hooks, "hook-wiring");
   await expect(hooks).toContainText("Which Claude Code hook is wired where");
 });

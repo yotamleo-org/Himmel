@@ -1114,7 +1114,7 @@ test("the tool drill-in shows time to result for a single, a batched and a missi
   expect(ttr(html, "ttr-batched")).toBe("490 ms (1 batched call, kept out of the headline)");
   expect(ttr(html, "ttr-missing")).toBe("1");
   expect(ttr(html, "ttr-hook")).toBe("40 ms median over 3 runs of the hook chain");
-  expect(html).toContain("Hook chain time covers Claude Code sessions in this checkout, its worktrees and the T3 Code worktrees, and ignores the filters.");
+  expect(html).toContain("Hook chain time covers every agent whose hook runs are logged in this checkout, its worktrees and the T3 Code worktrees, and ignores the filters.");
   const none = await page(data, { tool: "Grep" });
   expect(ttr(none, "ttr-p50")).toBe("—");
   expect(ttr(none, "ttr-p95")).toBe("—");
@@ -1247,7 +1247,7 @@ test("a count that only the run log can show reads unknown when the run log is m
 });
 
 test("measured hook runs name the covered sessions and say they ignore the filters", async () => {
-  const note = "Measured hook runs cover Claude Code sessions in this checkout, its worktrees and the T3 Code worktrees; Codex and Antigravity runs are not logged. Measured runs ignore the filters";
+  const note = "Measured hook runs cover every agent whose hook runs are logged in this checkout, its worktrees and the T3 Code worktrees. Measured runs ignore the filters";
   const inventory = { ...INVENTORY, hooks: [...INVENTORY.hooks, { kind: "hook", source: "project", name: "block-read-secrets.sh", wired: [["PreToolUse", "Read"]], runs_twice: false }] };
   const data = roll([bEval(1, [bTool("Read", 3)])], [], { chain: chainT() });
   expect(await page(data, { kind: "hook" }, { inventory })).toContain(note);
