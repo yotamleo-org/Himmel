@@ -1,7 +1,7 @@
 vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildEditFields } from './edit.js';
@@ -17,13 +17,18 @@ vi.mock('../client.js', async (importOriginal) => {
 
 
 const SNAPSHOT_GET = /fields=description,labels,parent,issuetype/;
-const isSnapshot = (c: unknown[]) => c[0] === 'GET' && SNAPSHOT_GET.test(String(c[1]));
+const isSnapshot = (c: unknown[]) => c[0] === 'GET' && (SNAPSHOT_GET.test(String(c[1])) || String(c[1]).endsWith('fields=issuetype,priority,labels,status'));
+const PLACEMENT_GET = /fields=issuetype,priority,labels,status$/;
+const PLACEMENT = { fields: { issuetype: { name: 'Task' }, priority: { name: 'Medium' }, labels: ['standalone'], status: { name: 'To Do' } } };
 type Impl = (method: string, path: string, body?: never) => unknown;
 const mockImpl = (f: Impl) =>
-  (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string, body?: never) =>
-    SNAPSHOT_GET.test(String(path)) && method === 'GET'
-      ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } }
-      : f(method, path, body));
+  (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string, body?: never) => {
+    if (method === 'GET' && SNAPSHOT_GET.test(String(path))) {
+      return { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } };
+    }
+    if (method === 'GET' && PLACEMENT_GET.test(String(path))) return PLACEMENT;
+    return f(method, path, body);
+  });
 it.each([{ labels: 'backlog' }, { addLabels: 'other,backlog' }])('refuses to write legacy backlog labels with %o', (options) => {
   expect(() => buildEditFields(options)).toThrow(/Backlog is a status.*Backlog --destination/);
 });
@@ -1039,6 +1044,7 @@ describe('edit keeps the ticket standard', () => {
       if (method === 'GET' && String(path).includes('fields=description,labels,parent,issuetype')) {
         return { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } };
       }
+      if (method === 'GET' && PLACEMENT_GET.test(String(path))) return PLACEMENT;
       if (method === 'GET') throw new Error('HTTP 503');
       return {};
     });
@@ -1240,5 +1246,116 @@ describe('12509: edit files its arrival request once the read-back shows the tar
     vi.stubEnv('HIMMEL_VERSION_WRITER', 'merge-stamp');
     await edit('--fix-version', 'v1.0.0');
     expect(requests()[0]).toMatchObject({ evidence: expect.objectContaining({ mechanism: 'merge-stamp' }) });
+  });
+});
+
+describe('edit and the operator decision on a backlog Bug', () => {
+  let root: string;
+  type Ticket = { type: string; priority: string; labels: string[]; status: string; fixVersions: Array<{ name: string }> };
+  type Put = { fields?: { priority?: { name: string }; labels?: string[] };update?: { labels?: Array<{ add?: string }>; fixVersions?: unknown[] } };
+  let ticket: Ticket;
+  const mockRequest = vi.mocked(request);
+  const cli = async (register: (p: Command) => void, argv: string[]) => {
+    const p = new Command();
+    p.exitOverride();
+    register(p);
+    await p.parseAsync(['node', 'jira', ...argv]);
+  };
+  const edit = async (...a: string[]) => cli((await import('./edit.js')).registerEdit, ['edit', 'ACME-1', ...a]);
+  const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
+  const REFUSED = /High or security Bug enters the backlog only by an operator decision: pass --decision/;
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'edit-backlog-'));
+    ticket = { type: 'Bug', priority: 'Medium', labels: ['standalone'], status: 'Backlog', fixVersions: [] };
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    vi.stubEnv('HOME', join(root, 'home'));
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('CLAUDECODE', '');
+    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    writeFileSync(join(root, 'verbatim.txt'), 'R1 = v1.1.3\n');
+    await cli((await import('./release.js')).registerRelease, ['release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"leave it for later"\n');
+    mockRequest.mockReset();
+    mockRequest.mockImplementation((async (method: string, path: string, body?: Put) => {
+      if (path.startsWith('/project/')) return [{ name: 'v1.1.3', released: false, archived: false }];
+      if (path === '/issue/ACME-900?fields=labels') return { fields: { labels: ['residual-depth-1'] } };
+      if (method === 'PUT') {
+        if (body?.fields?.priority) ticket.priority = body.fields.priority.name;
+        const removed = (body?.update?.labels ?? []).map((o) => (o as { remove?: string }).remove);
+        ticket.labels = [...(body?.fields?.labels ?? ticket.labels), ...(body?.update?.labels ?? []).flatMap((o) => (o.add ? [o.add] : []))]
+          .filter((l) => !removed.includes(l));
+        if (body?.update?.fixVersions) ticket.fixVersions = [];
+        return {};
+      }
+      return { fields: {
+        issuetype: { name: ticket.type }, priority: { name: ticket.priority }, labels: ticket.labels,
+        status: { name: ticket.status }, fixVersions: ticket.fixVersions, versions: [{ name: 'v1.1.3' }],
+        summary: 'new title', description: null,
+      } };
+    }) as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['raising a Medium Bug to High', {}, ['--priority', 'High']],
+    ['raising a High Bug to Highest', { priority: 'High' }, ['--priority', 'Highest']],
+    ['adding the security label', {}, ['--add-labels', 'security']],
+    ['replacing the labels with security among them', {}, ['--labels', 'standalone,security']],
+    ['raising a Bug still parked by the legacy label', { status: 'To Do', labels: ['standalone', 'backlog'] }, ['--priority', 'High']],
+  ])('refuses %s, before the PUT', async (_name, over, argv) => {
+    Object.assign(ticket, over);
+    await expect(edit(...argv)).rejects.toThrow(REFUSED);
+    expect(puts()).toEqual([]);
+  });
+
+  it.each(['To Do', 'Backlog'])('refuses dropping the last version of a High Bug in %s, before the PUT', async (status) => {
+    Object.assign(ticket, { priority: 'High', status, fixVersions: [{ name: 'v1.1.3' }] });
+    await expect(edit('--residual-of', 'ACME-900')).rejects.toThrow(REFUSED);
+    expect(puts()).toEqual([]);
+  });
+
+  it('refuses a decision with no words', async () => {
+    await expect(edit('--priority', 'High', '--decision', '9')).rejects.toThrow(/--decision needs --words/);
+    expect(puts()).toEqual([]);
+  });
+
+  it('refuses words the decision file does not hold', async () => {
+    await expect(edit('--priority', 'High', '--decision', '9', '--words', 'ship it now')).rejects.toThrow(/--words for decision 9/);
+    expect(puts()).toEqual([]);
+  });
+
+  it('verifies the words against this project\'s release while another project has one too', async () => {
+    vi.stubEnv('JIRA_PROJECT_KEY', 'OTHER');
+    await cli((await import('./release.js')).registerRelease, ['release', 'operator', 'declare', 'R2', '--versions', 'v9.0.0', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    await edit('--priority', 'High', '--decision', '9', '--words', 'leave it for later');
+    expect(puts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['raising priority with --decision and --words', {}, ['--priority', 'High', '--decision', '9', '--words', 'leave it for later']],
+    ['a Medium Bug', {}, ['--priority', 'Low']],
+    ['raising a Bug while taking off the legacy label', { status: 'To Do', labels: ['standalone', 'backlog'] }, ['--priority', 'High', '--remove-labels', 'backlog']],
+    ['another label on a Medium Bug', {}, ['--add-labels', 'console']],
+    ['the title of a High Bug already in the backlog', { priority: 'High' }, ['--title', 'new title']],
+    ['another label on a High Bug already in the backlog', { priority: 'High' }, ['--add-labels', 'console']],
+    ['raising a Bug that is not in the backlog', { status: 'To Do' }, ['--priority', 'High']],
+    ['raising a Task in the backlog', { type: 'Task' }, ['--priority', 'High']],
+    ['dropping the version of a High Bug in progress', { priority: 'High', status: 'In Progress', fixVersions: [{ name: 'v1.1.3' }] }, ['--residual-of', 'ACME-900']],
+    ['dropping the version of a Medium Bug', { status: 'To Do', fixVersions: [{ name: 'v1.1.3' }] }, ['--residual-of', 'ACME-900']],
+  ])('still allows %s', async (_name, over, argv) => {
+    Object.assign(ticket, over);
+    await edit(...argv);
+    expect(puts()).toHaveLength(1);
   });
 });

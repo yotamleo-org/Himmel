@@ -4,6 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
+import { assertBacklogDecision } from './create.js';
 import { closeTargetGuard, findTransition, isUnfulfilled, TransitionNotFound, transitionIssue, unfulfilledStatus } from './transition.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
@@ -53,6 +54,8 @@ export interface JiraIssueDetailed {
     summary: string;
     issuetype: { name: string };
     description?: AdfDoc | null;
+    priority?: { name: string } | null;
+    labels?: string[];
   };
 }
 
@@ -215,7 +218,7 @@ export function registerMove(program: Command): void {
           stepLabel = 'GET source issue';
           const src = await request<JiraIssueDetailed>(
             'GET',
-            `/issue/${srcKey}?fields=summary,issuetype,description`,
+            `/issue/${srcKey}?fields=summary,issuetype,description,priority,labels`,
           );
           const srcType = options.type ?? src.fields.issuetype.name;
           const targetSummary = src.fields.summary;
@@ -237,6 +240,10 @@ export function registerMove(program: Command): void {
           };
           stepLabel = 'CHECK target create';
           try {
+            if (options.backlog) {
+              assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
+                priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
+            }
             await runCreate(target, { check: true });
           } catch (e) {
             console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
