@@ -869,6 +869,7 @@ stop_call() {
 }
 SESSION_ID="" CALL_START="" SID_ARGS=() SIGNALLED=0 COST_SOURCE=none LEDGER_SETTLE="" SETTLED="" RESULT_LOST=0
 TR_USD="" OVER="" TR_UNPRICED=0 TR_SERVER=0 TR_MALFORMED=0 TR_UNREADABLE=0 RES_SUBTYPE="-" RES_COST="" REJECTED="" REPORTED_USD="" OUTCOME="" RC=0 SOURCE="" U_IN="" U_CREATE="" U_READ=""
+positive_usd() { case "${1:-}" in *[1-9]*) return 0 ;; esac; return 1; }
 usd_to_micro() {
   local part=""
   case "$2" in *.*) part="${2#*.}" ;; esac
@@ -914,8 +915,8 @@ EOF
 settle_failure() {
   price_transcript
   local verified=""
-  if [ -n "$COST" ]; then verified=1 REPORTED_USD="$COST" COST_SOURCE=reported
-  elif [ -n "$RES_COST" ]; then REPORTED_USD="$RES_COST" COST_SOURCE=reported
+  if positive_usd "$COST"; then verified=1 REPORTED_USD="$COST" COST_SOURCE=reported
+  elif positive_usd "$RES_COST"; then REPORTED_USD="$RES_COST" COST_SOURCE=reported
   fi
   case "$JOB_ID" in proof:*) LEDGER_SETTLE=base; COST="${COST:-0.000000}"; settle_dead "$COST"; return ;; esac
   if [ -n "$verified" ]; then :

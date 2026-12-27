@@ -989,12 +989,12 @@ test('C22: a helper that a signal ends is asked again, and the cost is booked on
   }
 });
 
-test('a failed call reporting zero keeps that value even with a priced transcript', () => {
+test('a failed call reporting zero books the price from its transcript', () => {
   const f = fixture();
   const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: budgetStop(0), STUB_RC: '1' });
   assert.equal(r.status, 1, r.stderr);
-  assert.deepEqual(settledRow(f), ['reported', '0.000000', '0.000000', null]);
-  assert.equal(lastRow(f).reported_usd, '0.000000');
+  assert.deepEqual(settledRow(f), ['transcript', '0.370000', '0.370000', null]);
+  assert.equal(lastRow(f).reported_usd, null);
   assert.equal(lastRow(f).transcript_usd, '0.370000');
 });
 

@@ -1215,6 +1215,18 @@ test('session pricing retains a priced call beside null and keeps tool counts ac
   });
 });
 
+test('session discovery keeps the price when another project cannot be inspected', () => {
+  withSessionRoot({ 'p/a.jsonl': [mkRec({ id: 'm1', usage: FIXTURE_USAGE })] }, (root) => {
+    mkdirSync(join(root, 'other'));
+    symlinkSync('a.jsonl', join(root, 'other', 'a.jsonl'));
+    const r = runCli('transcripts', root, '--session', 'a', '--format', 'json');
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([out.calls, out.unreadable_lines], [1, 1]);
+    assert.ok(Number(out.usd) > 0);
+  });
+});
+
 test('session discovery distinguishes an invalid projects directory from an absent one', () => {
   withSessionRoot({ 'p/a.jsonl': [] }, (root) => {
     assert.throws(() => priceTranscripts(join(root, 'p', 'a.jsonl'), rows, { session: ['a'] }), { code: 'ENOTDIR' });

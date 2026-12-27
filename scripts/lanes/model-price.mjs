@@ -174,17 +174,19 @@ function* linesWithOffsets(file) {
 
 const SESSION_ID = /^[A-Za-z0-9._-]+$/;
 const statOrNull = (p) => { try { return statSync(p); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
-function* sessionFiles(dir, ids) {
+function* sessionFiles(dir, ids, onUnreadable) {
   let slugs;
   try { slugs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); }
   catch (e) { if (e.code === 'ENOENT') return; throw e; }
   for (const slug of slugs) {
-    for (const id of ids) {
-      const main = join(slug, `${id}.jsonl`);
-      if (statOrNull(main)?.isFile()) yield main;
-      const sub = join(slug, id);
-      if (statOrNull(sub)?.isDirectory()) yield* jsonlFiles(sub);
-    }
+    try {
+      for (const id of ids) {
+        const main = join(slug, `${id}.jsonl`);
+        if (statOrNull(main)?.isFile()) yield main;
+        const sub = join(slug, id);
+        if (statOrNull(sub)?.isDirectory()) yield* jsonlFiles(sub);
+      }
+    } catch { onUnreadable(); }
   }
 }
 
@@ -234,7 +236,7 @@ export function priceTranscripts(dir, rows, { since, priceAs, session } = {}) {
     }
   };
   let fileNo = 0;
-  for (const file of session ? new Set(sessionFiles(dir, session)) : jsonlFiles(dir)) {
+  for (const file of session ? new Set(sessionFiles(dir, session, () => { unreadable += 1; })) : jsonlFiles(dir)) {
     fileNo += 1;
     const cur = shared ?? fresh();
     const { calls, firstTs, refused, tools } = cur;

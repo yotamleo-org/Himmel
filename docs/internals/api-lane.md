@@ -41,8 +41,8 @@ it stops is a failed call and takes the path below.
 
 **What a call that did not end well costs.** Each call gets a `--session-id`. When it fails, times out or is
 stopped, the launcher prices that session's own transcript (`model-price.mjs transcripts <dir> --session <id>
---format json`) and settles at that price, never above the reservation. A cost the call itself reported comes
-first. The launch row says how: `stop_reason` (`ok`, `budget`, `exhausted`, `key_invalid`, `timeout`, `signal`,
+--format json`) and settles at that price, never above the reservation. A cost above zero that the call itself
+reported comes first. The launch row says how: `stop_reason` (`ok`, `budget`, `exhausted`, `key_invalid`, `timeout`, `signal`,
 `error`, `no-cost`), `cost_source` (`reported`, `transcript`, `partial` for a transcript of which something could
 not be priced or read, `unpriced` when nothing in it could be, `unread` when stop signals kept the launcher from
 reading the call's own result, `none`, `pricer-error`), `session_id`,
