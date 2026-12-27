@@ -9,7 +9,8 @@ export type MergedPr = { number: number; day: string; title: string };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 /** promise 0 = outside the promises */
 export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
-  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[]; proof?: { target: string; model: boolean | null } };
+  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[]; proof?: { target: string; model: boolean | null };
+  dropped?: true };
 export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
 /** part=closed: { tag, tickets: Closed[] } */
 export type Closed = Base & { jira: string };
@@ -27,7 +28,7 @@ export type NotReady = { id: string; key: string | null; text: string; reason: s
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
-export type Piece = { id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
+export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
 /** lists: each source of the rows and when it was last written. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
