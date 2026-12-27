@@ -872,6 +872,7 @@ echo queued
         rows = [dict(op='add', id=ident, ts='2026-11-17T00:00:00Z', epoch=1, chief='chief',
                      kind='ruling', text=ident, actor='operator', action='notify')
                 for ident in ('bad', 'good')]
+        rows.append(dict(rows[0], id='digest', text='digest', event='operator-digest'))
         ledger = self.root / 'owed.jsonl'
         ledger.write_text(''.join(json.dumps(row) + '\n' for row in rows))
         self.env['CHIEF_WAIT_OWED_SEND'] = self.script('send', r'''echo "$*" >> "$TEST_ROOT/sends"
