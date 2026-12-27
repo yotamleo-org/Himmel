@@ -97,6 +97,15 @@ test("12586: a registry root outside every scope brings its descendants, found t
   expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [520, "thr-b"], [521, "thr-b"]].sort((a, b) => (a[0] as number) - (b[0] as number)));
 });
 
+test("13327: a session named only at the end of a long provider log finds its thread at the first look", async () => {
+  const h = host((w) => {
+    const [name, line] = Object.entries(w.logs)[0], late = "sess-late-1";
+    w.procs.find((p) => p.pid === 400)!.argv = ["claude", `--session-id=${late}`];
+    w.logs[name] = `${"x".repeat(1023)}\n`.repeat(9 * 1024) + line.replace("sess-chief-1", late);
+  });
+  expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual(BASE_OWNED);
+});
+
 test("12586: a pid reused since the registry wrote it is not owned, and a registry file whose owner died is skipped", async () => {
   const h = host();
   const owned = async () => (await ownedPids(deps(h), live(h.w))).map((o) => o.pid);

@@ -417,6 +417,102 @@ if cp "$MEDIA/idat-key.png" "$W/after/screenshot.png" && resync "$W"; then run_g
 work n7
 if cp "$MEDIA/idat-split.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; finding "(n) a key split by a line break into two 14-character runs in IDAT gives provider-key" provider-key after/screenshot.png; else bad "(n) IDAT split key PNG fixture setup failed"; fi
 
+GLS="$SUITE/gl-shim"
+mkdir -p "$GLS"
+cat > "$GLS/gitleaks" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GL_LOG"
+rep="" src="" prev=""
+for a in "$@"; do
+    case "$prev" in -r) rep="$a" ;; --source) src="$a" ;; esac
+    prev="$a"
+done
+if [ "$GL_MODE" = keep ]; then
+    "$REAL_GL" "$@" > "$GL_KEEP/out" 2> "$GL_KEEP/err"; rc=$?
+    cp "$rep" "$GL_KEEP/report"
+    cat "$GL_KEEP/out"; cat "$GL_KEEP/err" >&2
+    exit "$rc"
+fi
+[ -d "$src" ] || exec "$REAL_GL" "$@"
+n="$(find "$src" -type f ! -name '*.png' -exec cat {} + | wc -c)"
+entry="[{\"RuleID\":\"made-up\",\"File\":\"$src/b/driver.sh\"}]"
+rc=0 body='[]'
+case "$GL_MODE" in
+    exit3) rc=3 ;;
+    empty1) rc=1 ;;
+    unlisted) rc=1 body="[{\"RuleID\":\"made-up\",\"File\":\"$src/b/nope.txt\"}]" ;;
+    norule) rc=1 body="[{\"File\":\"$src/b/driver.sh\"}]" ;;
+    entry0) body="$entry" ;;
+    cut) body="${entry%\}]}" ;;
+    noreport) body="" ;;
+    short) n=$((n - 1)) ;;
+    noline) n="" ;;
+esac
+[ -z "$body" ] || printf '%s\n' "$body" > "$rep"
+[ -z "$n" ] || printf 'INF scanned ~%s bytes (made up) in 1ms\n' "$n" >&2
+exit "$rc"
+SH
+chmod +x "$GLS/gitleaks"
+REAL_GL="$(command -v gitleaks)"
+GL_KEEP="$SUITE/gl-keep"
+shim_gate() {
+    mkdir -p "$GL_KEEP"; rm -f "$GL_KEEP"/*; : > "$SUITE/gl.log"
+    OUT="$(PATH="$GLS:$PATH" REAL_GL="$REAL_GL" GL_MODE="$1" GL_LOG="$SUITE/gl.log" GL_KEEP="$GL_KEEP" bash "$GATE" "$2" 2>&1)"; RC=$?
+}
+gl_lines() { grep '^EVIDENCE-GATE FINDING gitleaks:' <<< "$OUT"; }
+gl_only() {
+    if [ "$RC" -eq 1 ] && [ "$(gl_lines)" = "EVIDENCE-GATE FINDING gitleaks:shopify-access-token $2" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -6 | tr '\n' '|'))"; fi
+}
+gl_none() {
+    if [ "$RC" -eq 1 ] && [ -z "$(gl_lines)" ] && grep -q "^EVIDENCE-GATE FINDING $2 $3" <<< "$OUT"; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -6 | tr '\n' '|'))"; fi
+}
+gl_refused() {
+    if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED $2" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -6 | tr '\n' '|'))"; fi
+}
+
+shim_gate keep "$CLEAN"
+if [ "$RC" -eq 0 ] && [ "$(grep -c . "$SUITE/gl.log")" -eq 1 ]; then pass "(x) a bundle of several files starts the scanner once"; else bad "(x) scanner starts (rc=$RC, starts=$(grep -c . "$SUITE/gl.log"))"; fi
+
+work x1; printf '# %s\n' "$SHP" >> "$W/driver.sh"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a driver file is found in that file" driver.sh
+work x2; sed "s/the fixture path/$SHP/" "$CLEAN/manifest.json" > "$W/manifest.json"; run_gate "$W"; gl_only "(x) a secret in a manifest file is found in that file" manifest.json
+work x3; printf '%s\n' "$SHP" >> "$W/EVIDENCE.md"; run_gate "$W"; gl_only "(x) a secret in an EVIDENCE.md file is found in that file" EVIDENCE.md
+FINAL_SHP="$SUITE/final-shp.md"
+{ cat "$CLEAN/EVIDENCE.md"; printf '%s\n' "$SHP"; } > "$FINAL_SHP"
+work x4; cp "$FINAL_SHP" "$W/EVIDENCE.final.md"; run_gate "$W" --final-body "$FINAL_OK"; gl_only "(x) a secret in a bundle final body file is found in that file" EVIDENCE.final.md
+work x5; cp "$W/EVIDENCE.md" "$W/EVIDENCE.final.md"; run_gate "$W" --final-body "$FINAL_SHP"; gl_only "(x) a secret in a --final-body file is found in that file" EVIDENCE.final.md
+work x6; printf '%s\n' "$SHP" >> "$W/before/transcript.txt"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a transcript file is found in that file" before/transcript.txt
+work x7; printf '%s\n' "$SHP" >> "$W/after/final.txt"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a final text file is found in that file" after/final.txt
+work x8; printf '%s\n' "$SHP" >> "$W/before/frames/00002.txt"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a frame file is found in that file" before/frames/00002.txt
+work x9; ffmpeg -hide_banner -loglevel error -i "$MEDIA/rec.mp4" -c copy -metadata "title=$SHP" -y "$W/after/recording.mp4"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a video's ffprobe text file is found in that file" after/recording.mp4
+work x10; { for _ in $(seq 1 9000); do printf 'step one done\n'; done; printf '%s\n' "$SHP"; } > "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; gl_only "(x) a secret in a text over 100 kB file is found in that file" after/transcript.txt
+
+node -e '
+const fs = require("node:fs"), z = require("node:zlib");
+const b = fs.readFileSync(process.argv[1]);
+const pay = Buffer.from(process.argv[3], "latin1");
+const head = Buffer.alloc(8); head.writeUInt32BE(pay.length, 0); head.write("PLTE", 4, "latin1");
+const crc = Buffer.alloc(4); crc.writeUInt32BE(z.crc32(Buffer.concat([Buffer.from("PLTE"), pay])) >>> 0, 0);
+fs.writeFileSync(process.argv[2], Buffer.concat([b.subarray(0, 33), head, pay, crc, b.subarray(33)]));
+' "$MEDIA/shot.png" "$MEDIA/shp.png" "$SHP"
+work x11
+if grep -qaF -e "$SHP" "$MEDIA/shp.png" && cp "$MEDIA/shp.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; gl_none "(x) a secret in a picture gives no gitleaks finding, as before" high-entropy after/screenshot.png; else bad "(x) picture fixture setup failed"; fi
+work x12; printf '%s\n' "$SHP" > "$W/extra.txt"; run_gate "$W"; gl_none "(x) a stray file with a secret gives stray-file only" stray-file extra.txt
+work x13; printf 'a\0b\n%s\n' "$SHP" >> "$W/before/frames/00001.txt"; resync "$W"; run_gate "$W"; gl_none "(x) a frame with a NUL byte and a secret gives no scanner finding" nul-byte before/frames/00001.txt
+
+shim_gate exit3 "$CLEAN"; gl_refused "(y) a scanner exit of 3 refuses" "tool-missing gitleaks"
+shim_gate empty1 "$CLEAN"; gl_refused "(y) exit 1 with an empty report refuses" scanner-error
+shim_gate unlisted "$CLEAN"; gl_refused "(y) exit 1 with an entry for an unlisted path refuses" scanner-error
+shim_gate norule "$CLEAN"; gl_refused "(y) exit 1 with an entry without a rule refuses" scanner-error
+shim_gate entry0 "$CLEAN"; gl_refused "(y) exit 0 with an entry refuses" scanner-error
+shim_gate cut "$CLEAN"; gl_refused "(y) a report cut off in the middle refuses" scanner-error
+shim_gate noreport "$CLEAN"; gl_refused "(y) no report refuses" scanner-error
+
+work z; printf '%s\n' "$SHP" >> "$W/before/transcript.txt"; resync "$W"
+shim_gate short "$W"; gl_only "(z) a byte number one too small scans file by file and finds the secret" before/transcript.txt
+shim_gate noline "$W"; gl_only "(z) no byte line scans file by file and finds the secret" before/transcript.txt
+shim_gate keep "$W"
+if [ "$RC" -eq 1 ] && [ -s "$GL_KEEP/report" ] && grep -q shopify-access-token "$GL_KEEP/report" && ! grep -qF -e "$SHP" "$GL_KEEP/out" "$GL_KEEP/err" "$GL_KEEP/report" && ! grep -qF -e "$SHP" <<< "$OUT" && grep -q -- '--redact' "$SUITE/gl.log" && ! grep -q -- '--log-level' "$SUITE/gl.log"; then pass "(z) the matched text never leaves the scanner"; else bad "(z) matched text or scanner arguments (rc=$RC)"; fi
+
 SHIM="$SUITE/shim"
 mkdir -p "$SHIM"
 cat > "$SHIM/node" <<'SH'
