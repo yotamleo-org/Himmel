@@ -1,0 +1,6 @@
+{
+  "plain": {},
+  "release": {"repos": {"work": "release/stable"}},
+  "heads": {"repos": {"work": "heads/prod"}},
+  "linked": {"links": {"house/himmel_tmp/n1lnk/away": "/var"}}
+}
