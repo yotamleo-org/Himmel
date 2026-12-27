@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # evidence: on a scratch state database two made-up audits are copied in; after one is taken out of work-import.json and a key out of the other, the importer closes those rows with a reason and the model of the Status page, run by Bun (https://bun.com/docs/runtime), no longer holds them; while a named audit cannot be read, or the settings hold no list of audits, no row of an audit is closed
 # tools: bun
 # mutate: scripts/state/import-work.mjs::read.push('piece:'
