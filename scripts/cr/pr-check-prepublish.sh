@@ -926,6 +926,8 @@ check_github() {
     fi
 }
 check() {
+    check_from=$SECONDS
+    start_phase setup
     local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
     local docs_status=0 evidence_status=skip suite_count=0
     while [ $# -gt 0 ]; do
@@ -955,7 +957,7 @@ check() {
     SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
     locked=1
     record_path
-    checking=1 check_from=$SECONDS
+    checking=1
     start_phase fetch
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"

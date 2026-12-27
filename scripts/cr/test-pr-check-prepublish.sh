@@ -437,7 +437,8 @@ ox_case_offbox_pass_takes_no_slot() {
     OX_LIST="ok ok2"
     ox_hold
     ox_check 0
-    grep -E '^TIMES [0-9]+s (shell-suites|total)$' "$C/out" || ox_fail "missing phase times"
+    grep -E '^TIMES [0-9]+s shell-suites$' "$C/out" || ox_fail "missing shell suite time"
+    grep -E '^TIMES [0-9]+s total$' "$C/out" || ox_fail "missing total time"
     ox_station
     ox_receipts ok=0 ok2=0
     [ "$(grep '^\[OFFBOX\]' "$C/out")" = "$(printf '[OFFBOX] scripts/t/test-%s.sh\n' ok ok2)" ] || ox_fail "the [OFFBOX] lines"
@@ -1322,7 +1323,7 @@ grep -Eq '^TIMES +[0-9]+s total$' <<< "$out" || fail "failed check lost its timi
 has 'SKIP coderabbit github-app'
 has 'SKIP evidence evidence: not required'
 check 0
-for phase in fetch impact-list shell-suites review certificate total; do
+for phase in setup fetch impact-list shell-suites review certificate total; do
     grep -Eq "^TIMES +[0-9]+s $phase$" <<< "$out" || fail "missing time for $phase: $out"
 done
 grep -qx 'final=1' "$LOG" || fail "the shell batch was not marked as the final check"
