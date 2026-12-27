@@ -1,4 +1,4 @@
-# {{LETTER}} — CHIEF — successor to {{PREDECESSOR}} (fill signal {{FILL_PERCENT}} %)
+# {{LETTER}} — CHIEF — successor to {{PREDECESSOR}}
 
 > **{{LETTER}} PREFACE.** This is the chief's contract; the
 > predecessor's learnings in **{{PREDECESSOR_HANDOFF}}** win where they
@@ -142,7 +142,7 @@ never contains `>`; write `→` or `to` (`MERGED #n → <sha>`).
 
 ## Results (newest at the bottom)
 <!-- needed-to-act
-1 | doc-pattern | ^# [A-Z]+ — CHIEF — successor to .+ \(fill signal [0-9]+ %\)$
+1 | doc-pattern | ^# [A-Z]+ — CHIEF — successor to .+$
 2 | doc-pattern | Handover root: \*\*`.+`\*\*; bucket \*\*`.+`\*\* \(at
 3 | doc-fixed | 400 turns / 120 M cache-read
 4 | doc-pattern | learnings in \*\*.+-DIGEST\.md\*\* and the full HANDOFF \*\*.+-HANDOFF\.md\*\*

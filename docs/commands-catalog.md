@@ -158,7 +158,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /context-hop | Hop to a fresh session, keeping state. | Mid-session jump to a fresh claude session when context window is approaching the soft budget. Sibling of /handover-arm-resume. |
+| /context-hop | Hop to a fresh session, keeping state. | Mid-session jump to a fresh claude session, run by the operator. Sibling of /handover-arm-resume. |
 | /retitle | Suggest a /rename name. Use when the session name no longer fits the work. | Infer a himmel-canonical session name (TICKET-ID + meaningful name) from the current branch and print a ready-to-paste built-in /rename line. |
 | /afk-shift | AFK shift over Jira tickets. |  |
 | /clip-relevance-weekly | "Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing." | The runbook the weekly agent follows (`scripts/luna/clip-relevance-cadence.sh` fires it headless once scheduled, [cadences.md](cadences.md)); also runnable by hand. Reads the week's evidence clips and himmel's failure and review records through `clip-relevance-collect.py`, searches the repo and Jira for each candidate, writes one note to the state repo. Files no ticket. |

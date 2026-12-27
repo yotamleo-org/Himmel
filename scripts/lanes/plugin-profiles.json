@@ -525,7 +525,7 @@
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for eval workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: eval runs an 850000 ceiling plus compaction on Sonnet. Same plugins, drops and MCP servers as worker-impl; see its _comment.",
+      "_comment": "worker-impl for eval workers. Same plugins, drops and MCP servers as worker-impl; see its _comment.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,

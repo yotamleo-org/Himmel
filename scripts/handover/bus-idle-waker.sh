@@ -13,8 +13,8 @@
 # read-mail sentence: the waker never compacts a session. Mail content never
 # supplies any terminal text.
 # One wake per streak, again every --rewake seconds while mail stays unread, at most
-# --max-wakes (default 5) per unread set: a worker that cannot read its mail (over
-# the context fill line, finished) would otherwise be re-woken every --rewake seconds
+# --max-wakes (default 5) per unread set: a worker that cannot read its mail (held
+# by the restore gate, finished) would otherwise be re-woken every --rewake seconds
 # for hours at full context cost. At the cap the waker stops typing,
 # keeps polling, and says so once on stderr and in <state dir>/<name> as `capped`
 # (the chief tick reads it). A set ends when the unread count changes or falls to 0, or, once capped, when
