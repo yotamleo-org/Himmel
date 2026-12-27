@@ -46,8 +46,8 @@ Known limit: a Markdown setext underline of exactly seven `=` reads as a conflic
 
 `GIT_INDEX_FILE` is preserved (and the working directory left alone when it is set), so
 `git commit <file>` and `git commit -a` scan the right index. `commit-msg` takes the message
-file as its first argument. `pre-push` buffers raw stdin once and replays it, and under the
-pre-commit framework (`PRE_COMMIT=1`) rebuilds the ref line from `PRE_COMMIT_REMOTE_BRANCH`,
+file as its first argument. `pre-push` checks each ref from standard input. Under the
+pre-commit framework (`PRE_COMMIT=1`) it also builds a ref line from `PRE_COMMIT_REMOTE_BRANCH`,
 `PRE_COMMIT_FROM_REF` and `PRE_COMMIT_TO_REF`.
 
 `HIMMEL_PACK_PATH_EXTRA` replaces the default PATH augmentation list (colon-separated; empty disables it). The suite uses it to hide gitleaks.

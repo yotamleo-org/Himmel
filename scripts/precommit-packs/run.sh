@@ -173,7 +173,7 @@ is_protected() {
 }
 
 core_pre_push() {
-  local reffile="$1" lsha rref rsha branch kind
+  local lsha rref rsha branch kind
   while read -r _ lsha rref rsha; do
     [ -n "$rref" ] || continue
     branch="${rref#refs/heads/}"
@@ -192,7 +192,7 @@ core_pre_push() {
       *) kind="deletion" ;;
     esac
     fail "refusing $kind to protected branch '$branch' (protected: $PROTECTED). Push a topic branch and open a pull request."
-  done < "$reffile"
+  done
 }
 
 hygiene_pre_commit() {
@@ -269,13 +269,10 @@ case "$STAGE" in
     ;;
   pre-push)
     if has_pack core; then
-      reffile="$(mktemp -t "himmel-packpush.XXXXXX")" || exit 1
-      trap 'rm -f "$reffile"' EXIT
-      if [ ! -t 0 ]; then cat > "$reffile" || { say "failed to capture the pushed ref list"; exit 1; }; fi
-      if [ ! -s "$reffile" ] && [ "${PRE_COMMIT:-}" = 1 ] && [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
-        printf '%s %s %s %s\n' "$PRE_COMMIT_REMOTE_BRANCH" "${PRE_COMMIT_TO_REF:-HEAD}" "$PRE_COMMIT_REMOTE_BRANCH" "${PRE_COMMIT_FROM_REF:-0000000000000000000000000000000000000000}" > "$reffile"
+      if [ ! -t 0 ]; then core_pre_push; fi
+      if [ "${PRE_COMMIT:-}" = 1 ] && [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
+        core_pre_push <<< "$PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_TO_REF:-HEAD} $PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_FROM_REF:-0000000000000000000000000000000000000000}"
       fi
-      core_pre_push "$reffile"
     fi
     ;;
 esac
