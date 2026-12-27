@@ -932,6 +932,10 @@ for kind in core graphql; do
     check "AC14 $kind: main has nothing left: a scan does not ask a read token of its account" "|75" "$(glog)|$HRC"
     has "AC14a $kind: the line names main" "QUOTA-PAUSE github $kind token=main" "$(cat "$W/err")"
 
+    forget; $rows main:0:600 read:4500:600
+    ACC_READ=none GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root" $shape
+    check "AC14c $kind: main has nothing left: a scan does not ask a read token of unknown account" "|75" "$(glog)|$HRC"
+
     forget
     hrun "$W/root" $shape
     $rows main:4000:600 read:0:600
@@ -951,6 +955,10 @@ done
 forget; qrows main:100:600 read:4500:600
 ACC_READ=1 hrun "$W/root" run view 5
 check "AC14b with main under the REST floor no read asks a token of its account" "|75" "$(glog)|$HRC"
+
+forget; qrows read:0:600
+( . "$REPO/scripts/lib/gh-quota.sh"; ghq_account_put read aaaa 1; rm -f "$W/quota/.lock"; mkdir "$W/quota/.lock"; ghq_account_put read bbbb 2; rmdir "$W/quota/.lock" )
+check "AC22 a new token whose old numbers cannot be dropped is not recorded yet" "aaaa" "$(cut -f2 "$W/quota/accounts.tsv")"
 
 forget
 : > "$GHLOG"

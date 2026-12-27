@@ -557,7 +557,7 @@ in `.env` or the launching shell):
 | `GH_BUDGET_JITTER_MAX` | (existing) | random seconds added to a budget wait so callers do not wake in lock-step |
 | `GH_READ_TIMEOUT` | `120` | seconds one read through `scripts/lib/gh-read.sh` may take before it exits 124; `0` = no bound. A timed-out read is not retried on the main token |
 | `GH_READ_REFUSED_FILE` | (unset) | a read that finally fails on a rate limit or a timeout appends `<main\|read> <graphql\|core> rate-limit\|stall` here, so a caller can tell a refusal from a real answer |
-| `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token (scans); a bad, missing or 404 read token still falls back |
+| `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token or on a read token of its account (scans); a bad, missing or 404 read token still falls back |
 | `GH_READ_OFF` | (unset) | `1` = every read fails at once with exit 124 and a stall row; writes are untouched |
 | `HIMMEL_QUOTA_DIR` | `$HOME/.himmel/state/quota` | where `scripts/lib/gh-quota.sh` keeps `quota.tsv` (one row per token and bucket), `accounts.tsv` (whose account a token is) and `blocked/` markers. `quiet-run.sh suite` points it at a scratch dir unless you set it |
 | `GHQ_SCAN_FLOOR` | `500` | a scan pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's. It is also the floor the GraphQL budget wait of a gate (check-ci, clear-review-marker) and chief-wait's quota-back test use |

@@ -150,7 +150,7 @@ ghq_account_put() {
     f="$(_ghq_dir)/accounts.tsv"
     [ -n "$2" ] || return 0
     mkdir -p "${f%/*}" 2>/dev/null || return 0
-    if ghq_slot_replaced "$1" "$2"; then with_lock "${f%/*}/.lock" _ghq_drop_rows "${f%/*}/quota.tsv" "$1" >/dev/null 2>&1; fi
+    if ghq_slot_replaced "$1" "$2"; then with_lock "${f%/*}/.lock" _ghq_drop_rows "${f%/*}/quota.tsv" "$1" >/dev/null 2>&1 || return 0; fi
     {
         [ ! -f "$f" ] || awk -F'\t' -v n="$1" -v p="$2" 'NF == 4 && !($1 == n && (n != "main" || $2 == p))' "$f" | tail -n 9
         printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(date +%s)"

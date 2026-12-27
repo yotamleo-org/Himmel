@@ -378,7 +378,7 @@ gh_read() {
                     _GHR_NOTED=1
                     [ "${GH_READ_QUIET:-}" = 1 ] || echo "gh-read: the account of a read token is unknown; counting it as the main token's" >&2
                 fi
-                [ "$class" != main ] || own="$own $name"
+                case "$class" in main|unknown|unknown-new) own="$own $name" ;; esac
                 if [ "$class" != other ]; then later="$later $name"; continue; fi
             else
                 case "$own " in *" $name "*)

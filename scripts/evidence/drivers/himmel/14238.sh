@@ -12,7 +12,7 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-14238.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/q" "$w/bin" "$w/cfg" || fail "no scratch directory"
-unset GH_TOKEN GITHUB_TOKEN
+unset GH_TOKEN GITHUB_TOKEN GH_READ_OFF
 export HIMMEL_SECRETS_KEYRING=off
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
