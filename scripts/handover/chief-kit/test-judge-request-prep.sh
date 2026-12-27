@@ -20,6 +20,20 @@ export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
 unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
+PREP_REAL_GIT="$(command -v git)"
+export PREP_REAL_GIT
+cat > "$WORK/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${3:-}" = cat-file ]; then
+    case "${5:-}" in *:scripts/cr/real-use.py) exit 1 ;; esac
+fi
+if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
+    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
+fi
+exec "$PREP_REAL_GIT" "$@"
+SH
+chmod +x "$WORK/bin/git"
+
 H1="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>/dev/null || git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 H2=2222222222222222222222222222222222222222
 KP=HIMMEL
@@ -55,7 +69,7 @@ printf '{"headRefOid":"%s","title":"feat(x): [%s-9002] a moved head"}\n' "$H2" "
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
 printf '{"headRefOid":"%s","title":"feat(x): [%s-9004] no request"}\n' "$H1" "$KP" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
-himmel_head="$H1"
+himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
 printf '{"headRefOid":"%s","title":"fix(x): ['"${KP}"'-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
@@ -100,16 +114,6 @@ brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
-PREP_REAL_GIT="$(command -v git)"
-export PREP_REAL_GIT
-cat > "$WORK/bin/git" <<'SH'
-#!/usr/bin/env bash
-if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
-    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
-fi
-exec "$PREP_REAL_GIT" "$@"
-SH
-chmod +x "$WORK/bin/git"
 judge_route() {
     sed -n 's/^agent-input: //p' "$WORK/stdout" | jq -r '[.model,.effort] | @tsv'
     sed -n '/^class: /p' "$WORK/stdout"
