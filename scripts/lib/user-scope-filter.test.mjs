@@ -134,3 +134,28 @@ test('group P is hidden in a hook command, and ordinary text stays readable', ()
   for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
   assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
 });
+
+const WORDS_14243 = ['Bearer', 'Basic', 'bearer', 'BASIC'];
+const MADE_14243 = 'zq9K'.repeat(4);
+const readable = (rows) => rows.flatMap(([text, value], i) => (filter.redact(text).includes(value.slice(-6)) ? [i] : [])).join(' ');
+
+test('group R is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = [
+    ...['tokens', 'API_TOKENS', 'secrets', 'api-keys'].flatMap((name) => ['{"' + name + '": ["' + MADE_14243 + '", "two"]}', name + " = ['abc', '" + MADE_14243 + "']", '"' + name + '": [ ' + MADE_14243 + ' ] end'].map((text) => [text, MADE_14243])),
+    ...['token', 'api_key', 'password', 'secret-key'].flatMap((name) => [name + ' => ' + MADE_14243 + ' end', name + ' => "' + MADE_14243 + '" end', name + '=>' + MADE_14243].map((text) => [text, MADE_14243])),
+  ];
+  assert.equal(readable(rows), '');
+  for (const plain of ['"required_secrets": ["read", "write"]', 'run the check => done', 'list = ["' + MADE_14243.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
+});
+
+test('group S is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = ['TOKEN=n_basic 7basic ', 'AUTH_TOKEN=n_Bearer n_basic ', 'scheme=n_basic 7Bearer '].map((lead) => [lead + MADE_14243 + ' end', MADE_14243]);
+  assert.equal(readable(rows), '');
+  for (const plain of ['the basic bearer relationship', 'basic basic authentication of the page']) assert.equal(filter.redact(plain), plain);
+});
+
+test('group V is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = WORDS_14243.flatMap((word) => ['"', "'"].flatMap((q) => ['use ' + word + ' ' + q + MADE_14243 + q + ' now', 'scheme=n_' + word + ' ' + q + MADE_14243 + q + ' end'].map((text) => [text, MADE_14243])));
+  assert.equal(readable(rows), '');
+  for (const plain of ['the bearer "token" header', "basic 'configuration' of it"]) assert.equal(filter.redact(plain), plain);
+});
