@@ -1540,6 +1540,34 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
         echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
     fi
 done
+m10k_home="$m10k_dir/h/.himmel"
+mkdir -p "$m10k_home/state/jira-mirror/HIMMEL" "$m10k_home/secrets" "$m10k_home/cr-floor-key" "$m10k_home/peer-bridge" "$m10k_dir/h2/.himmel/state" "$m10k_dir/h3/.Himmel/Secrets" || exit 1
+m10k_i=0
+while [ "$m10k_i" -lt 500 ]; do
+    : > "$m10k_home/state/jira-mirror/HIMMEL/HIMMEL-$m10k_i.md" || exit 1
+    m10k_i=$((m10k_i + 1))
+done
+for m10k_f in "$m10k_home/secrets/note.txt" "$m10k_home/cr-floor-key/note.txt" "$m10k_home/peer-bridge/note.txt" \
+    "$m10k_dir/h2/.himmel/cr-floor-key" "$m10k_dir/h2/.himmel/peer-bridge" "$m10k_dir/h2/.himmel/state/api-credit" \
+    "$m10k_dir/h3/.Himmel/Secrets/note.txt"; do
+    : > "$m10k_f" || exit 1
+done
+ln -s "$m10k_home/secrets" "$m10k_dir/into-secrets" || exit 1
+read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "grep -l version $m10k_home/state/jira-mirror/HIMMEL/*.md")"
+assert_rc "9580 reader over the mirror below the himmel folder allows" 0 "$m10k_rc"
+if [ "${m10k_path:-0}" -ge 500 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
+    echo "PASS 9580 the mirror below the himmel folder costs no basename check per matched name"
+else
+    echo "FAIL 9580 per-name work below the himmel folder (basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} floor 500)"; FAILED=$((FAILED + 1))
+fi
+for m10k_cmd in "cat $m10k_home/secrets/*" "cat $m10k_home/cr-floor-key/*" "cat $m10k_home/peer-bridge/*" \
+    "cat $m10k_dir/h2/.himmel/cr-floor-ke*" "cat $m10k_dir/h2/.himmel/peer-bridg*" "cat $m10k_dir/h2/.himmel/state/api-credi*" \
+    "cat $m10k_dir/h3/.Himmel/Secrets/*" "cat $m10k_dir/into-secrets/*" "cat $m10k_home//secrets/*" \
+    "cat $m10k_home/state/../secrets/*"; do
+    assert_rc "9580 still denies ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
+done
+: > "$m10k_home/state/jira-mirror/HIMMEL/credentials.json" || exit 1
+assert_rc "9580 a secret name inside the mirror still denies" 2 "$(run_case "$(j_bash "cat $m10k_home/state/jira-mirror/HIMMEL/*")")"
 : > "$m10k_dir/HIMMEL/credentials.json" || exit 1
 for m10k_cmd in "cat $m10k_dir/HIMMEL/*" "grep -h sector $m10k_dir/HIMMEL/*"; do
     m10k_err=$(printf '%s' "$(j_bash "$m10k_cmd")" | bash "$HOOK" 2>&1 >/dev/null)
