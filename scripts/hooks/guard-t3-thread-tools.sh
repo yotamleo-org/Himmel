@@ -591,6 +591,7 @@ check_record() {
         return
     fi
     want=$RESULT_OUT
+    case "$file" in "$profile_dir"/t3/*) ;; *) file_why="the file is not in the profile folder"; return ;; esac
     if ! [[ "$want" =~ ^[0-9a-f]{64}$ ]]; then file_why="the record holds no sum for this file"
     elif [ -L "$file" ]; then file_why="the file is a link"
     elif [ ! -f "$file" ] || [ ! -r "$file" ] || ! got=$(sha256_64 <"$file") || [ -z "$got" ]; then file_why="the file cannot be read"
