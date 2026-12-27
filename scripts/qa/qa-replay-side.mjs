@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from '
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, blobOf, cleanEnv, diffPaths, git, runBounded } from './qa-lib.mjs';
+import { REPO, blobOf, cleanEnv, diffPaths, fail, git, runBounded } from './qa-lib.mjs';
 import { SELF as PROXY, serveProxy } from './qa-install-proxy.mjs';
 
 const SLOT = '. "$1" || exit 70; shift; trap suite_sem_release EXIT; suite_sem_acquire suite "qa replay" || exit 75; "$@"';
@@ -59,7 +59,8 @@ export function checkoutSide(repo, commit, dir) {
 
 const isPlainDir = (top, rel) => realpathSync(join(top, rel)) === join(realpathSync(top), rel);
 
-export function replayer({ repo, base, head, work, settings, upstream, until = Infinity }) {
+export function replayer({ repo, base, head, work, settings, upstream, until = Infinity, requireBox = false }) {
+  const mustBox = (box) => (box === null && requireBox ? fail('the box of a suite cannot be made: nothing of the change was started') : box);
   const left = () => Math.min(settings.timeout_s, Math.floor((until - Date.now()) / 1000));
   const noTime = { outcome: 'error', infra: 'replay-timeout', lines: ['the time budget ran out'], log: null };
   const breach = new RegExp(settings.breach);
@@ -94,7 +95,8 @@ export function replayer({ repo, base, head, work, settings, upstream, until = I
     const log = join(work, `npm-${side}-${installs.size}.log`);
     if (!isPlainDir(top, step.cwd ?? '')) return { ok: false, log: null };
     rmSync(join(dir, '.npmrc'), { recursive: true, force: true });
-    const box = sandbox({ writable: [run], readable: [process.execPath, PROXY] });
+    rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
+    const box = mustBox(sandbox({ writable: [run], readable: [process.execPath, PROXY] }));
     const npm = ['npm', 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund'];
     const proxy = box === null ? null : await serveProxy(run, upstream);
     let r;
@@ -128,7 +130,7 @@ export function replayer({ repo, base, head, work, settings, upstream, until = I
       if (existsSync(got.modules)) cpSync(got.modules, join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     }
     if (left() <= 0) return noTime;
-    const box = sandbox({ writable: [run], readable: [objects], own: env });
+    const box = mustBox(sandbox({ writable: [run], readable: [objects], own: env }));
     const cmd = ['bash', '-c', SLOT, 'qa-replay', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), ...step.cmd];
     const r = await runBounded(cmd, { cwd, env, timeoutS: left(), log });
     return { ...classifyReplay(r, breach, run), exit: r.exit, wallS: r.wallS, log, boxed: boxed && box !== null };

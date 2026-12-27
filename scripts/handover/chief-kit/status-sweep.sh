@@ -26,9 +26,9 @@
 #
 # A sweep stops at TICKET_STATUS_SWEEP_BUDGET seconds (default 60) and saves the
 # first unserved key in <state>/sweep/cursor; the next sweep resumes there, and a
-# fully served sweep clears it. Output ends `wake=1` only when the set of
-# (result, stage, class) failures is new since the last sweep, so a caller waking
-# on it is not woken twice for one standing problem.
+# fully served sweep clears it. The last line lists up to five failed=KEY/event/stage
+# entries and ,+N for the rest. A new sweep failure signature or any fresh failure
+# from another caller sets wake=1. Snapshots leave other callers' events unread.
 #
 # Env: TICKET_STATUS_STATE_DIR, TICKET_STATUS_SWEEP_BUDGET, TICKET_STATUS_SWEEP_GRACE
 # (hard cap = budget + grace, default 60), JIRA_PROJECT_KEY (default HIMMEL); the
@@ -181,6 +181,32 @@ off_ladder_record_stale() {
 
 fails=""
 add_fail() { fails="$fails$1:$2:$3"$'\n'; }
+failed="" failed_count=0 other_misses=0 events_seen=""
+add_failed_key() {
+    failed_count=$((failed_count + 1))
+    if [ "$failed_count" -le 5 ]; then failed="${failed:+$failed,}$1/$2/$3"; fi
+}
+
+report_other_misses() {
+    local seen count=0 rows key event stage
+    [ ! -f "$LOG" ] || count=$(wc -l < "$LOG") || return 1
+    count=$((count + 0))
+    seen=$count
+    [ ! -f "$SDIR/events-seen" ] || read -r seen < "$SDIR/events-seen"
+    [[ "$seen" =~ ^[0-9]+$ ]] && [ "$seen" -le "$count" ] || seen=0
+    if [ "$seen" -lt "$count" ]; then
+        rows=$(sed -n "$((seen + 1)),${count}p" "$LOG" | jq -Rr '
+            fromjson? | select(.event != "sweep" and (.result == "miss" or .result == "deferred"))
+            | [.key, .event, .stage] | @tsv') || return 1
+        while IFS=$'\t' read -r key event stage; do
+            [ -n "$key" ] || continue
+            add_failed_key "$key" "$event" "$stage"
+            other_misses=1
+        done <<< "$rows"
+    fi
+    events_seen=$count
+}
+[ -n "$SNAP_OUT" ] || report_other_misses || echo "WARN status-sweep: could not report status events from $LOG" >&2
 
 finish() {
     local set sig prev wake=0
@@ -193,7 +219,12 @@ finish() {
         printf '%s\n' "$sig" > "$SDIR/wake-sig"
         wake=1
     fi
-    echo "status-sweep: $1 sig=${set:+$sig} wake=$wake"
+    if [ "$other_misses" = 1 ]; then wake=1; fi
+    if [ "$failed_count" -gt 5 ]; then failed="$failed,+$((failed_count - 5))"; fi
+    echo "status-sweep: $1${failed:+ failed=$failed} sig=${set:+$sig} wake=$wake" || exit 1
+    if [ -n "$events_seen" ]; then
+        printf '%s\n' "$events_seen" > "$SDIR/events-seen" || echo "WARN status-sweep: could not save events-seen" >&2
+    fi
     exit 0
 }
 
@@ -274,10 +305,22 @@ logged=""
 
 seed=$(printf '%s\n%s\n' "$pr_keys" "$rec_live" | grep -E "^${JIRA_PROJECT_KEY:-HIMMEL}-[0-9]+\$" | sort -u)
 jql="project = ${JIRA_PROJECT_KEY:-HIMMEL} AND status in (\"In Progress\",\"In Review\",\"IN CI\")"
-[ -z "$seed" ] || jql="key in ($(printf '%s' "$seed" | tr '\n' ',' | sed 's/,$//')) OR ($jql)"
-ts_jira list --jql "$jql" --limit 300 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }' > "$snap/jira.tsv"
-[ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || unknown jira
-[ "$(wc -l < "$snap/jira.tsv")" -lt 300 ] || unknown jira-limit
+jira_rows() {
+    ts_jira list --jql "$1" --limit 300 </dev/null 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }' > "$snap/jira.part"
+    [ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || unknown jira
+    [ "$(wc -l < "$snap/jira.part")" -lt 300 ] || unknown jira-limit
+    cat "$snap/jira.part" >> "$snap/jira.all" || unknown jira
+}
+: > "$snap/jira.all"
+batches=$(printf '%s\n' "$seed" | xargs -n 100) || unknown jira
+first=1
+while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    if [ "$first" = 1 ]; then jira_rows "key in ($batch) OR ($jql)"; else jira_rows "key in ($batch)"; fi
+    first=0
+done <<< "${batches// /,}"
+[ "$first" = 0 ] || jira_rows "$jql"
+awk -F'\t' '!($1 in row) { order[++n] = $1 } { row[$1] = $0 } END { for (i = 1; i <= n; i++) print row[order[i]] }' "$snap/jira.all" > "$snap/jira.tsv" || unknown jira
 [ -z "$SNAP_OUT" ] || SNAP_OK=1
 
 ladder=$(awk -F'\t' '$3 == "In Progress" || $3 == "In Review" || $3 == "IN CI" { print $1 }' "$snap/jira.tsv" | sort -u)
@@ -288,6 +331,24 @@ cursor=$(cat "$SDIR/cursor" 2>/dev/null) # swallow-ok: no cursor file means star
 [ -z "$cursor" ] || keys=$(printf '%s\n' "$keys" | awk -v c="$cursor" '$0 >= c')
 
 total=0 served=0 moved=0 miss=0 funnel=0 next=""
+run_funnel() {
+    local before=0 outcome=""
+    funnel=$((funnel + 1))
+    [ ! -e "$LOG" ] || before=$(wc -l < "$LOG")
+    bash "$HERE/worker-jira-status.sh" "$1" --event sweep --repo "$REPO" >/dev/null 2>&1
+    [ ! -e "$LOG" ] || outcome=$(tail -n "+$((before + 1))" "$LOG" | jq -rs --arg k "$1" \
+        '[.[] | select(.key == $k and .event == "sweep")] | ((map(select(.result == "miss" or .result == "deferred")) | first) // last) | select(. != null) | [.result, (.stage // "")] | @tsv' 2>/dev/null)
+    [ -n "$outcome" ] || outcome=$'miss\tno-row'
+    case "${outcome%%$'\t'*}" in
+        moved) moved=$((moved + 1)) ;;
+        miss|deferred)
+            miss=$((miss + 1))
+            add_failed_key "$1" sweep "${outcome#*$'\t'}"
+            if [ "$outcome" = $'miss\tcomment' ]; then echo "status-sweep: $1 worker comment not written" >&2
+            else echo "status-sweep: $1 status not synced (${outcome//$'\t'/ })" >&2; fi
+            add_fail "${outcome%%$'\t'*}" "${outcome#*$'\t'}" "$2" ;;
+    esac
+}
 while IFS= read -r key; do
     [ -n "$key" ] || continue
     if [ "$served" -gt 0 ] && [ $((SECONDS - T0)) -ge "$BUDGET" ]; then next=$key; break; fi
@@ -297,11 +358,11 @@ while IFS= read -r key; do
     if [ "$TS_DERIVED" = no-write ]; then
         if [ "$TS_RESULT" = miss ]; then
             miss=$((miss + 1))
+            add_failed_key "$key" sweep "${TS_STAGE:-}"
             add_fail miss "${TS_STAGE:-}" "$TS_WORKER_STATE"
         elif [ "$TS_RULE" = D0 ] && off_ladder_record_stale "$key"; then
             TS_SNAPSHOT_DIR="" TS_EVENT=""
-            funnel=$((funnel + 1))
-            bash "$HERE/worker-jira-status.sh" "$key" --event sweep --repo "$REPO" >/dev/null 2>&1
+            run_funnel "$key" "$TS_WORKER_STATE"
             continue
         fi
         TS_SNAPSHOT_DIR="" TS_EVENT=""
@@ -313,19 +374,7 @@ while IFS= read -r key; do
     TS_SNAPSHOT_DIR="" TS_EVENT=""
     if [ "$derived" = "$jstatus" ] && [ "$rec_view" = "$want" ]; then continue; fi
     case "$TS_RULE" in D5|D5c|D6) ! outside_repo "$key" || continue ;; esac
-    funnel=$((funnel + 1))
-    before=0
-    [ ! -e "$LOG" ] || before=$(wc -l < "$LOG")
-    bash "$HERE/worker-jira-status.sh" "$key" --event sweep --repo "$REPO" >/dev/null 2>&1
-    outcome=""
-    [ ! -e "$LOG" ] || outcome=$(tail -n "+$((before + 1))" "$LOG" | jq -rs --arg k "$key" \
-        '[.[] | select(.key == $k and .event != "phase-label")] | ((map(select(.result == "miss" or .result == "deferred")) | first) // last) | select(. != null) | [.result, (.stage // "")] | @tsv' 2>/dev/null)
-    case "${outcome%%$'\t'*}" in
-        moved) moved=$((moved + 1)) ;;
-        miss|deferred)
-            miss=$((miss + 1))
-            add_fail "${outcome%%$'\t'*}" "${outcome#*$'\t'}" "$class_now" ;;
-    esac
+    run_funnel "$key" "$class_now"
 done <<<"$keys"
 total=$(printf '%s\n' "$keys" | grep -c .)
 

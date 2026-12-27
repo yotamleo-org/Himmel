@@ -287,6 +287,32 @@ t="$(mk_transcript marker-with-bg "$(row_bash "$APPEND \"READY 4702 head GREEN\"
 run_guard "$(payload "$t")"
 expect_allow "marker plus a running background task -> allow (unchanged)"
 
+RECEIPT='append-results: appended to /handover/doc.md'
+two_receipts="$RECEIPT"$'\n'"$RECEIPT"
+for named in \
+    'echo "bash /repo/scripts/handover/chief-kit/append-results.sh /handover/doc.md READY"' \
+    "grep -F 'append-results.sh /handover/doc.md READY' /handover/log"; do
+    t="$(mk_transcript "named-${named%% *}" "$R_EDIT" "$(row_bash "$named" "$RECEIPT")")"
+    run_guard "$(payload "$t")"
+    expect_block "${named%% *} that only names append-results.sh with READY is not a report -> block"
+done
+t="$(mk_transcript to-mischief "$R_EDIT" "$(row_send 'FINDING for a helper' mischief)")"
+run_guard "$(payload "$t")"
+expect_block "real idle: a recipient only ending in the letters of chief is not a chief -> block"
+t="$(mk_transcript marker-mid-bullet "$R_EDIT" "$(row_bash "$APPEND \"LIVE: READY after the run\"")")"
+run_guard "$(payload "$t")"
+expect_block "a marker in the middle of a bullet is not a report -> block"
+both="$APPEND \"LIVE: resumed\"; $APPEND \"READY 4702 head GREEN\"; true"
+t="$(mk_transcript note-landed-report-lost "$R_EDIT" "$(row_bash "$both" "$RECEIPT")")"
+run_guard "$(payload "$t")"
+expect_block "a note and a report in one command with one receipt -> block"
+t="$(mk_transcript note-and-report-landed "$R_EDIT" "$(row_bash "$both" "$two_receipts")")"
+run_guard "$(payload "$t")"
+expect_allow "a note and a report in one command with two receipts -> allow"
+t="$(mk_transcript after-cd "$R_EDIT" "$(row_bash "cd /repo && LANG=C $APPEND \"READY 4702 head GREEN\"")")"
+run_guard "$(payload "$t")"
+expect_allow "a report after cd and an assignment is still a report -> allow"
+
 CHIEF_SESSION="test-session-acme-7505"
 for chief_doc in "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25A-roadmap-chief.md" "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25B-roadmap-chief.md"; do
     printf 'fixture chief doc\n' > "$chief_doc"

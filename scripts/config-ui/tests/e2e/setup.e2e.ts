@@ -251,6 +251,21 @@ test("J8. a handover-root change shows its dry-run first and only confirm runs i
   expect(h.argv().at(-1)).toBe("himmelctl config set handover.root /srv/state/handovers");
 });
 
+test("J8. a folded block opened just before the page is drawn again stays open", async ({ page }) => {
+  await open(page, undefined, "scope");
+  const field = page.locator('input[data-path="luna-vault"]');
+  await field.waitFor({ state: "attached" });
+  await page.locator('select[data-vm="mode"]').waitFor({ state: "attached" });
+  const kept = await page.evaluate(() => {
+    const summary = document.querySelector<HTMLElement>('details[data-cat="folders"] > summary')!;
+    summary.click();
+    document.querySelector('select[data-vm="mode"]')!.dispatchEvent(new Event("change", { bubbles: true }));
+    return summary.isConnected;
+  });
+  expect(kept, "the block was drawn again").toBe(false);
+  await expect(field).toBeVisible();
+});
+
 test("J8. a refused path shows the reason and runs nothing", async ({ page }) => {
   await open(page, undefined, "scope");
   await page.locator('details[data-cat="folders"] > summary').click();
