@@ -235,7 +235,6 @@ names_guarded_file() {
 
 glob_is_phase() {
     local p="$1" got=1
-    case "$p" in *[!*?]*) ;; *) return 1 ;; esac
     case "$p" in *'*'*|*'?'*|*'['*|*'{'*) ;; *) return 1 ;; esac
     case "$p" in *'{'*,*'}'*) p="${p//\{/@(}"; p="${p//,/|}"; p="${p//\}/)}" ;; esac
     shopt -s extglob
@@ -245,7 +244,7 @@ glob_is_phase() {
     return "$got"
 }
 names_phase() {
-    local rest="$1" re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/'
+    local rest="$1" re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/[^[:space:]]'
     case "$rest" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
     while [[ "$rest" =~ $re ]]; do
         glob_is_phase "${BASH_REMATCH[1]}" && return 0
@@ -907,7 +906,7 @@ phase_home_made_up() {
 
 check_phase_program() {
     # shellcheck disable=SC2016
-    local t seg w made seen verb opt nl=$'\n' sub='$(' tick='`'
+    local t seg w made seen verb opt prev was nl=$'\n' sub='$(' tick='`'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
     t="${t//"$sub"/$nl}"
@@ -915,11 +914,12 @@ check_phase_program() {
     t="${t//[;&|()]/$nl}"
     set -f
     while IFS= read -r seg; do
-        made="" seen=0 verb="" opt=0
+        made="" seen=0 verb="" opt=0 prev=""
         for w in $seg; do
             if [ "$seen" = 1 ]; then verb="$w"; break; fi
+            was="$prev" prev="$w"
             case "$w" in
-                HOME=*) made="${w#HOME=}"; continue ;;
+                HOME=*) case "$was" in ''|-|--|-i|--ignore-environment|[!-]*) made="${w#HOME=}" ;; esac; continue ;;
                 *=*|[0-9]*|-*c|-|--|+) opt=0; continue ;;
                 +*/*) ;;
                 -*|+*) opt=1; continue ;;
@@ -1112,7 +1112,7 @@ if config_dir_mutation; then
 fi
 [ -z "$RAW_REASON" ] || exit 0
 
-if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" && ! names_phase "$cmd" && ! names_phase "$lc"; then
+if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" && ! names_phase "$cmd" && ! names_phase "$lc" && ! names_phase "$cfg_text"; then
     names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
 fi
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
@@ -1128,7 +1128,7 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
 fi
 
-if names_phase "$lc"; then REMEDY="$PHASE_SAYS"; fi
+if names_phase "$lc" || names_phase "$cfg_text"; then REMEDY="$PHASE_SAYS"; fi
 LC_ALL=C
 export LC_ALL
 case "$cmd" in
