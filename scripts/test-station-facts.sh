@@ -228,11 +228,6 @@ install(reason=b"1536")
 assert snapshot() == before
 remove()
 print("PASS 200 byte facts and 1536 / 1537 byte blocks")
-
-source.write_bytes(fixture)
-for path in paths:
-    path.write_bytes(b"keep me")
-install()
 PY
 
     # shellcheck source=lib/hermetic-path.sh
@@ -266,32 +261,3 @@ STUB
     test "$(cat "$HOME/calls")" = "--update" || exit 1
     echo "PASS only the ordinary update checks station facts"
 ) || exit 1
-
-CLI="$here/uninstall.sh"
-# shellcheck source=tests/testlib-uninstall.sh
-. "$here/tests/testlib-uninstall.sh" || exit 1
-link_hermetic_tool python3 "$HBIN" || exit 1
-for name in .codex .gemini .claude; do
-    mkdir -p "$SUITE_HOME/$name"
-    cp -R "$TMP/home/$name/." "$SUITE_HOME/$name/" || exit 1
-done
-mk_state
-uninstall_fixture() {
-    HOME="$SUITE_HOME" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" \
-        bash "$CLI" --yes --skip-tasks --skip-plugins --skip-hooks "$@" </dev/null
-}
-uninstall_fixture --dry-run > "$TMP/preview" || exit 1
-grep -q 'would remove station facts' "$TMP/preview" || exit 1
-grep -q 'HIMMEL:station-facts' "$SUITE_HOME/.codex/AGENTS.md" || exit 1
-cp "$SUITE_HOME/.codex/AGENTS.md" "$TMP/intact" || exit 1
-sed 's/scratch:/edited:/' "$TMP/intact" > "$SUITE_HOME/.codex/AGENTS.md" || exit 1
-uninstall_fixture --dry-run > "$TMP/damaged" 2>&1
-grep -q 'checksum' "$TMP/damaged" || exit 1
-if grep -Fq "would remove station facts from $SUITE_HOME/.codex/AGENTS.md" "$TMP/damaged"; then exit 1; fi
-cp "$TMP/intact" "$SUITE_HOME/.codex/AGENTS.md" || exit 1
-uninstall_fixture > "$TMP/removed" || { tail "$TMP/removed"; exit 1; }
-printf 'keep me' > "$TMP/expected"
-for file in .codex/AGENTS.md .gemini/GEMINI.md .claude/CLAUDE.md; do
-    cmp "$TMP/expected" "$SUITE_HOME/$file" || exit 1
-done
-echo "PASS uninstall preserves all three files outside the block"

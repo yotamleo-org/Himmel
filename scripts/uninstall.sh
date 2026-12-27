@@ -2500,8 +2500,9 @@ EOF
     else
       if [ -f "$_p" ] && grep -qF 'HIMMEL:station-facts' "$_p"; then
         if ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p" "$_dry"; then
-          fail_step "[6/8] could not remove station facts from $_p"
-          continue
+          _kept_lbl="  kept"; [ "$_dry" -eq 1 ] && _kept_lbl="DRY: would keep"
+          echo "$_kept_lbl station facts in $_p" >&2
+          echo "    To remove the block, delete the lines by hand from <!-- BEGIN HIMMEL:station-facts ... --> through <!-- END HIMMEL:station-facts -->." >&2
         fi
       fi
       _block_unit=""
