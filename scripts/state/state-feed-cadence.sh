@@ -138,8 +138,28 @@ plan_args() {
     [ -z "$mirror" ] || PLAN_ARGS+=(--watch "$mirror")
 }
 
+check_worktree_growth() {
+    local repo="$1" report="$2" count alarm last file="$STATE_DIR/wt-count"
+    count=$(git -C "$repo" worktree list --porcelain -z | grep -zc '^worktree ') || return 1
+    count=$((count - 1))
+    alarm=$(bash "$ROOT/scripts/lib/worktree-ceiling.sh" alarm) || return 1
+    last="$count"
+    if [ -f "$file" ]; then
+        IFS= read -r last <"$file" || return 1
+        case "$last" in ''|*[!0-9]*) return 1 ;; esac
+    fi
+    printf '%s\n' "$count" >"$file.$$" && mv -f "$file.$$" "$file" || return 1
+    if [ "$count" -gt "$alarm" ] && [ "$count" -gt "$last" ] &&
+        ! grep -Eq '^clean-garden: prune summary — ([1-9][0-9]* pruned|0 pruned, [1-9][0-9]* partial)' <<<"$report"; then
+        echo "ERR state-feed: worktrees grew from $last to $count with no removal (alarm $alarm)"
+        alert_fail state-chores-pile "worktree count grew without a removal" "$last to $count linked worktrees, above the alarm of $alarm" run-hourly
+        return 2
+    fi
+    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-pile
+}
+
 cmd_run_hourly() {
-    local repo="" rc=0 prs ttl=1800
+    local repo="" rc=0 prs ttl=1800 report pile=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }; repo="$2"; shift 2 ;;
@@ -157,7 +177,16 @@ cmd_run_hourly() {
         fi
     fi
     if [ -s "$prs" ]; then
-        (cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null) || { echo "ERR state-feed: worktree prune failed"; rc=1; }
+        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null); then
+            printf '%s\n' "$report"
+            check_worktree_growth "$repo" "$report" || case "$?" in
+                2) pile=1 ;;
+                *) echo "ERR state-feed: could not check worktree growth"; rc=1 ;;
+            esac
+        else
+            printf '%s\n' "$report"
+            echo "ERR state-feed: worktree prune failed"; rc=1
+        fi
     fi
 
     if plan_args "$repo"; then
@@ -172,6 +201,7 @@ cmd_run_hourly() {
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores
+    return "$pile"
 }
 
 cmd_run_checks() {

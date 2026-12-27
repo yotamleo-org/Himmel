@@ -445,6 +445,12 @@ not lift it. The config UI shows both values and the live count read-only beside
 the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
 numbers.
 
+The hourly job uses the same alarm setting but counts every registered
+worktree except the main checkout. After the first successful prune, it
+alerts if the count has grown since the previous successful run, exceeds
+the alarm, and no worktree was removed. A removed checkout counts even
+when Git kept the branch.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane

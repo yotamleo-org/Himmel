@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: After the repository's setup script has run, a new worktree gets a record of who made it, the list shows that owner, and a worktree is still made when the record script is gone.
 # verify: fix
-# not-shown: the trees T3 Code makes on a real station, a Mac, a station's own repository, and the setup script's install of pre-commit (stood in); the hook is installed in a made-up repository only, by plain git worktree add (https://git-scm.com/docs/git-worktree)
-# mutate: scripts/lib/worktree-owner.sh::ln "$tmp"
+# not-shown: live T3 and macOS, package installs and unrelated integrations. The made-up repository runs full setup with stand-ins, then plain git worktree add (https://git-scm.com/docs/git-worktree).
+# mutate: scripts/setup.sh::install-worktree-owner-hook.sh
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -17,21 +17,26 @@ main="$w/main"
 mkdir -p "$HOME" "$main/scripts/hooks" "$main/scripts/lib/shims" || fail "no scratch folders"
 
 echo "1. a made-up main checkout, set up by the repository's own setup script (the install of pre-commit is stood in: it needs the network);"
-cp "$repo/scripts/setup-hooks.sh" "$main/scripts/" || fail "the setup script cannot be copied"
+cp "$repo/scripts/setup.sh" "$repo/scripts/setup-hooks.sh" "$main/scripts/" || fail "the setup script cannot be copied"
 cp "$repo/scripts/lib/git-clean.sh" "$main/scripts/lib/" || fail "the git helper cannot be copied"
 cp "$repo/scripts/lib/shims/timeout" "$main/scripts/lib/shims/" || fail "the stand-in time limit cannot be copied"
 for part in scripts/hooks/install-worktree-owner-hook.sh scripts/lib/worktree-owner.sh; do
     if [ -f "$repo/$part" ]; then cp "$repo/$part" "$main/$part" || fail "$part cannot be copied"; fi
 done
-mkdir -p "$w/bin" || fail "no folder for the stand-in"
-printf '#!/bin/sh\nexit 0\n' > "$w/bin/python3" || fail "the stand-in cannot be written"
-chmod +x "$w/bin/python3" || fail "the stand-in cannot run"
+mkdir -p "$w/bin" "$main/scripts/setup" "$main/scripts/jira" || fail "no folder for the stand-ins"
+for tool in pre-commit npm node bun jq gh python3; do
+    printf '#!/bin/sh\nexit 0\n' > "$w/bin/$tool" || fail "cannot write $tool"
+    chmod +x "$w/bin/$tool" || fail "cannot run $tool"
+done
+printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' > "$main/scripts/lib/qmd-bin.sh"
+: > "$main/scripts/lib/graphify-bin.sh"
+: > "$main/scripts/setup/check-jira-key.sh"
 git init -q -b main "$main" || fail "git cannot make the made-up repository"
 git -C "$main" config user.email ev
 git -C "$main" config user.name made-up
 git -C "$main" add -A || fail "the made-up repository takes no files"
 git -C "$main" commit -q -m init || fail "the made-up repository has no first commit"
-(cd "$main" && PATH="$w/bin:$PATH" bash scripts/setup-hooks.sh) > "$w/setup.out" 2>&1 || fail "the setup script stopped"
+(cd "$main" && PATH="$w/bin:$PATH" bash scripts/setup.sh </dev/null) > "$w/setup.out" 2>&1 || fail "the setup script stopped"
 echo "   setup has run;"
 
 echo "2. an agent makes a worktree on a new branch;"
@@ -44,6 +49,8 @@ grep -Fxq 'session claude made-up-session' "$record" || fail "the record lacks t
 grep -Fxq 'branch fix/made-up-work' "$record" || fail "the record lacks the branch"
 [ ! -e "$main/.git/worktrees/tree-one/locked" ] || fail "the hook locked the worktree"
 echo "   its record names the thread, the session and the branch;"
+(cd "$main" && PATH="$w/bin:$PATH" bash scripts/setup-hooks.sh) > "$w/hooks.out" 2>&1 || fail "hook-only setup stopped"
+grep -Fq 'worktree owner hook is in place' "$w/hooks.out" || fail "hook-only setup did not recognize the installed hook"
 
 echo "3. the list;"
 listing="$(bash "$main/scripts/lib/worktree-owner.sh" list "$main" 2> "$w/list.err")" || fail "the list failed"

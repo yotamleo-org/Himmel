@@ -28,6 +28,14 @@ How to read the columns:
 Paths are the defaults. Each row of the manifest also names the setting that
 moves it, for tests and non-default installs.
 
+## Setting up a Himmel checkout
+
+Running `scripts/setup.sh` or `scripts/setup-hooks.sh` in Himmel also installs
+`.git/hooks/post-checkout` when that name is free. It records the creator of
+each new linked checkout in `.git/worktrees/<id>/himmel-owner` locally. An
+existing hook stays in place. These files belong to the development checkout
+and are outside the starter uninstall manifest.
+
 ## Every starter install
 
 | What | Path | Where | Owner | Uninstall | Row |
