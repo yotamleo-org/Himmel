@@ -8,7 +8,7 @@ set -u
 probe="$(mktemp "${TMPDIR:?}/ev-13030.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
 trap 'rm -f "$probe"' EXIT
 
-cat >"$probe" <<'JS'
+cat >"$probe" <<'JS' || exit 2
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 

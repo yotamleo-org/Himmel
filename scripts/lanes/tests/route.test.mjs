@@ -201,6 +201,7 @@ for (const value of [undefined, '', '0', 'false', 'true', 'yes', ' 1 ', '1']) {
   test(`dormant lanes require an exact opt-in (value: ${JSON.stringify(value)})`, () => {
     const env = { OPENROUTER_API_KEY: 'x' };
     const dormant = REGISTRY.lanes.filter(l => l.dormant);
+    assert.ok(dormant.some(l => l.id === 'openrouter-claude'));
     if (value !== undefined) for (const l of dormant) env[l.dormant.optInEnv] = value;
     const ctx = { env, pathHas: () => true, installed: { hermes: true } };
     const s = collect({ kind: 'thinker' }, { deps: deps({ ctx }) });
