@@ -1,16 +1,17 @@
 // The Status page: its frame, its reads and its state. app.js makes one and drives it.
-import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, list, liveSteps, make, many, pageHead, pctDone, progress, sourceLine, stageOf, unfloat, versionName, versionPick } from "./status.js";
+import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { nowView, writtenLine } from "./status-now.js";
+import { droppedBlock } from "./status-dropped.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -93,11 +94,43 @@ export function statusPage(page) {
     const levels = ui.view === "breakdown" || has(ui.t) ? trailOf(m, ui).map(([name, patch]) => [name, () => go({ ...patch, t: "", sub: "" })]) : [];
     return [home, ...levels];
   }
+  function prAge(m) {
+    const source = m.sources.github, time = Date.parse(at.github ?? source.at ?? "");
+    const old = source.stale || source.state !== "ok" || failed;
+    const when = Number.isFinite(time) ? `read ${span(Date.now() - time)} ago` : "read time unknown";
+    const label = source.state === "error" ? "GitHub unavailable · last good" : "GitHub ·";
+    return make("span", old ? "w21-pr-age w21-warn" : "w21-pr-age", `${label} ${when}${old ? " · may be out of date" : ""}`);
+  }
+  function prCount(m) {
+    if (m.sources.github.state === "reading") return [];
+    if (!m.openPullRequests) return [make("span", "w21-warn", "Open pull request count unavailable")];
+    const toggle = btn("w21-lnk", `${many(m.openPullRequests.length, "open pull request")} in this repository`, () => go({ showPrs: !ui.showPrs }));
+    toggle.setAttribute("aria-expanded", String(!!ui.showPrs));
+    return [toggle, prAge(m)];
+  }
+  function prList(m) {
+    const box = make("section", "w21-order"), rows = m.openPullRequests;
+    box.setAttribute("aria-label", "Open pull requests");
+    if (!rows.length) box.append(make("p", "", "No open pull requests in this repository."));
+    for (const [scope, label] of [["here", m.version ? "This version" : "With a ticket"], ["elsewhere", "Other versions or no version"], ["unlinked", "No known ticket"]]) {
+      const group = rows.filter((p) => p.scope === scope);
+      if (!group.length) continue;
+      const items = make("ul");
+      for (const p of group) {
+        const row = make("li");
+        row.append(prLink(m, p), p.draft ? " · Draft" : "", " · ", stepLabel(m, p.step));
+        if (p.ticket) row.append(" · ", jiraLink(m, p.ticket));
+        items.append(row);
+      }
+      box.append(make("h2", "", `${label} · ${fmt(group.length)}`), items);
+    }
+    return box;
+  }
   function countLine(m) {
-    const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
+    const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
+      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
@@ -142,9 +175,14 @@ export function statusPage(page) {
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
-    if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView({ ...m, owed: needsOf().owed }, seen, go)];
+    if (ui.view === "now") {
+      const now = nowView({ ...m, owed: needsOf().owed }, seen, go);
+      if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
+      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+    }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
+    const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = () => ({
     asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
@@ -187,6 +225,7 @@ export function statusPage(page) {
   function redrawAges() {
     if (shownModel?.work && ui.view === "now" && !has(ui.t)) return draw();
     if (shownModel && ui.view === "needs" && !has(ui.t)) return host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now()));
+    host?.querySelector(".w21-pr-age")?.replaceWith(prAge(shownModel));
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
     else draw();
@@ -205,7 +244,7 @@ export function statusPage(page) {
     }
     const before = addressOf(ui), after = addressOf(next), newVersion = changed.includes("v");
     ui = next;
-    if (after !== before) history[changed.every((k) => k === "q") ? "replaceState" : "pushState"](null, "", after);
+    if (after !== before) history[changed.every((k) => k === "q" || k === "dq") ? "replaceState" : "pushState"](null, "", after);
     if (newVersion) {
       answer = closed = null;
       failed = unknown = "";
