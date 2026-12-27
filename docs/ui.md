@@ -273,6 +273,17 @@ written, and says so plainly when that is long ago. An answer whose list is miss
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
 rows the page opens on Breakdown.
 
+Where an audit of unshipped work was read, **Now** ends with **Dropped work**: every piece of the audit that was worth
+something, each in one state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go.
+A piece gets its state only from the rows whose `piece` field names it as `<audit folder>#<first column>` (several are
+joined by ` + `). A piece without such a row has nobody on it, and a name beside it changes nothing. It is **on main**
+when its row is `done` and names a pull request or commit in `where`, `next`, `changed` or `waits`; **let go** when its
+row is `letgo` and gives a reason; **part on main** when its row has `"main": "part"`. Of several rows an open one wins
+over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The counts add up to
+all pieces, and the list has a search and filters. Each audit is named with the date its folder name starts with and how
+long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
+has somebody.
+
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
