@@ -546,9 +546,10 @@ if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$0" = "$RS_QL" ]; then
 fi
 HOLD_ACQUIRE
 rs_held_acquire() {
-  local mark="$RS/slow-mark-$1" pid
+  local mark="$RS/slow-mark" pid
+  rm -f "$mark" "$mark.finished"
   RS_SIGNAL_AFTER="$mark" rs_launch BASH_ENV="$RS/hold-acquire.sh" SLOW_MARK="$mark" \
-    ACQUIRE_HOLD="$RS/acquire-hold" IGNORE_TERM="$2" WORKER_SESSION_READINESS_REAP_SECS=1
+    ACQUIRE_HOLD="$RS/acquire-hold" IGNORE_TERM="$1" WORKER_SESSION_READINESS_REAP_SECS=1
   rs_stop="acquire never started"
   if read -r pid < "$mark"; then
     if kill -0 "$pid" 2>/dev/null; then rs_stop="acquire still running"
@@ -557,12 +558,12 @@ rs_held_acquire() {
     fi
   fi
 }
-rs_held_acquire bound 0
+rs_held_acquire 0
 check "17s an acquire that outlives the cleanup bound: the wrapper still ends with 143" "$RS_RC" "143"
 check "17s an acquire that outlives the cleanup bound: the cleanup did not wait for the whole stretch" "$rs_stop" "bounded"
 contains "17s an acquire that outlives the cleanup bound: the stop and token release are said" "$(cat "$RS_D/out")" "did not finish within 1s and was stopped; a lease it had already created, or was still publishing, is released by its token next"
 check "17s an acquire that outlives the cleanup bound: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
-rs_held_acquire deaf 1
+rs_held_acquire 1
 check "17s an acquire that ignores TERM: the wrapper still ends with 143, without waiting for the whole stretch" "$RS_RC:$rs_stop" "143:bounded"
 check "17s an acquire that ignores TERM: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
 
