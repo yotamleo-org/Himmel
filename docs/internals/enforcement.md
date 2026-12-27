@@ -3732,9 +3732,10 @@ denied under `maintainer-thread`, for the chief too; `unknown`, an answer that d
 fit, an error from ssh and no answer within 3 seconds are denied under
 `thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
 name comes from `~/.himmel/config.json`, one entry per computer:
-`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH name is a
-host alias of letters, digits, `.`, `_` and `-` that logs in with a key and without a question; its
-host key must be known. Without an entry the call is denied and no connection is made.
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
+must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
+digits, `.`, `_` or `-`. SSH must know the host key and log in with a key without prompting.
+Without an entry the call is denied and no connection is made.
 The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
 `t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
 `link_pull_request`; settling and archiving a thread there pass as they do here. Where

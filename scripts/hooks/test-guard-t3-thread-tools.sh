@@ -1845,7 +1845,7 @@ there_settings claudeAgent_worker-impl
 run "linked R25: the same thread, whose profile got the maintainer role there, is refused" 2 "$THREAD_SAYS" "$(send_to R-worker)"
 there_settings
 
-now_ms() { python3 -I -c 'import time; print(int(time.time() * 1000))'; }
+now_ms() { python3 -I -c 'import time; print(int(time.monotonic() * 1000))'; }
 gone() { case "$(ps -o stat= -p "$1" 2>/dev/null)" in '' | Z*) return 0 ;; *) return 1 ;; esac; }
 mode hang
 for try in 1 2 3; do
