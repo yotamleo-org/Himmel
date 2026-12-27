@@ -14,19 +14,20 @@ check_rows() {
         map(select(.event == "merge")) as $rows |
         ($rows | length == 3) and
         ($rows[0] | .stage == "pre-merge" and (has("remaining_text") | not)) and
-        ($rows[1].stage == "pre-jira") and ($rows[2].result != "pending") and
+        ($rows[1].stage == "pre-jira" and $rows[1].result == "pending") and
+        ($rows[2].result == (if $contract == "yes" then "moved" else "noop" end)) and
         ($rows[1:] | all(.repo == "acme/widget" and .contract == $contract and
             (if $contract == "yes" then has("remaining_text") | not else .remaining_text == $text end)))' \
         "$LAST_TMP/ts/status-events.jsonl" >/dev/null; then pass
     else fail "$3 (rows: $(cat "$LAST_TMP/ts/status-events.jsonl"))"; fi
 }
 
-tail_text=$(python3 -I -c 'print("é" * 490)')
+tail_text=$(python3 -I -c 'print("é" * 490)') || exit 2
 STUB_PR_BODY=$'Remaining: check\t  "x"\xe2\x80\xa8'"${tail_text}end" run_mog 0 "partial merge"
 check_rows "check \"x\" $tail_text" no "clean and cap both rows at 500 characters"
 STUB_PR_BODY=$'## Ticket coverage\n- check the import: deferred -> ACME-374' run_mog 0 "deferred on this ticket"
 check_rows "check the import: deferred -> ACME-374" no "keep deferred-only text"
-due=$(python3 -I -c 'import datetime as d; print(d.datetime.now(d.timezone.utc).date() + d.timedelta(days=2))')
+due=$(python3 -I -c 'import datetime as d; print(d.datetime.now(d.timezone.utc).date() + d.timedelta(days=2))') || exit 2
 owed="live proof: owed -> operator by $due"
 STUB_PR_BODY=$'## Ticket coverage\n- '"$owed" run_mog 0 "owed work"
 check_rows "$owed" no "keep the text after the owed owner and due date"
