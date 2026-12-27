@@ -262,5 +262,15 @@ else
     echo "  skip: T8 needs perl to reset an inherited SIGINT"
 fi
 
+echo "[test-timeout-bin] T9 no GNU timeout or gtimeout: the resolver itself bounds a sleeper"
+printf '#!/bin/sh\nexit 1\n' > "$d7/timeout"; chmod +x "$d7/timeout"
+got="$(resolve "$d7")"
+eq "T9 resolves the bundled watchdog without a warning" "$got" "$SCRIPT_DIR/shims/timeout|"
+rc=0; t0=$SECONDS
+# shellcheck disable=SC2016 # the child shell resolves the watchdog
+PATH="$d7" "$BASH_BIN" -c '. "$1"; "$_TIMEOUT_BIN" -k 1 1 sleep 10' _ "$LIBF" 2>/dev/null || rc=$?
+eq "T9 the bound terminates a sleeper" "$rc" "124"
+if [ $((SECONDS - t0)) -lt 5 ]; then ok "T9 the bound fired in time"; else bad "T9 the sleeper outlived its bound"; fi
+
 echo "[test-timeout-bin] $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
