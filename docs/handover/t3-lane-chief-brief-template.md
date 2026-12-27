@@ -28,6 +28,8 @@ and from the deterministic tools, not from your own reasoning. So:
   `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
   worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`); on the native lane
   `claudeAgent_worker-impl` lacks the `lean-skills` planning skills Minerva calls.
+- Before you brief a worker, critic or judge, read the guide of its model family: the table in
+  `{{HIMMEL_DIR}}/docs/internals/prompting-by-family.md`.
 - Every worker brief also says: "When this brief authorizes implementation and the plan is clear, proceed
   through the agreed checks; state reversible assumptions, continue independent work if blocked, and pause only
   at a required authorization (including a fresh GO), a material ambiguity or the stated stop." and "Follow the
