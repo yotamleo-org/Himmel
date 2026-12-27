@@ -21,11 +21,12 @@ done
 echo "Running price-hooks with python3 available and no Node"
 out=$(PATH="$work/bin" HOME="$work" FNM_DIR="$work/fnm" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$work/nvm" \
   bash scripts/lib/graphify-bin.sh price-hooks "$work" 2>&1) || fail "price-hooks returned an error"
-printf '%s\n' "$out"
+echo "price-hooks returned 0"
 for file in .claude/settings.json .codex/hooks.json; do
   cmp -s "$work/original" "$work/$file" || fail "$file changed"
   echo "$file unchanged"
 done
 [[ "$out" == *WARNING*'node not found'* ]] || fail "missing Node warning"
 [[ "$out" == *'bash scripts/lib/graphify-bin.sh price-hooks'* ]] || fail "missing retry command"
+echo "The warning names missing Node and gives the price-hooks retry command"
 echo "EVIDENCE-CLAIM holds"
