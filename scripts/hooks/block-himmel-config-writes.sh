@@ -67,8 +67,8 @@
 # the operator's Telegram approve reply and the allowlist is operator-edited, so a
 # worker that writes either file could approve its own review.
 #
-# When the hook cannot parse a payload, it checks the raw text against all
-# the guard rules. Unrelated calls still pass.
+# When the hook cannot parse a payload, it checks the raw text against its own
+# text rules. Unrelated calls still pass.
 #
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
