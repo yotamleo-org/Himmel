@@ -11,7 +11,7 @@ Install [Claude Code](https://claude.com/claude-code) first. The wizard checks t
 ```bash
 git clone https://github.com/yotamleo-org/Himmel himmel   # env-literal-ok: canonical
 node himmel/scripts/himmelctl/bin.js install --scope project
-# node-less machine? run bash himmel/scripts/himmelctl/bootstrap.sh in place of the install line above: it installs Node and starts the wizard; without a terminal, run the install line afterwards
+# no node? run bash himmel/scripts/himmelctl/bootstrap.sh instead: it installs Node and starts the wizard; without a terminal, run the install line afterwards
 ```
 
 Four terms:
