@@ -418,7 +418,8 @@ esac
 copies="$common/offbox-copies"
 [ ! -L "$copies" ] && (umask 077 && mkdir -p "$copies") &&
     atomic_write "$copies/copy-$head-${tmp##*/}" <"$tmp/to-send" || refuse "cannot save the list of files to send"
-find "$copies" -maxdepth 1 -type f -name 'copy-*-prim.??????' -mtime +14 -delete || refuse "cannot retire old copy lists"
+find "$copies/." ! -name . -type d -prune -o -type f -name 'copy-*-prim.??????' -mtime +14 -exec rm -f {} + ||
+    refuse "cannot retire old copy lists"
 
 commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
     GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
