@@ -2031,6 +2031,7 @@ test("Bitbucket and scratch", () => {
 import { accessSync } from "node:fs";
 test("Jira", () => accessSync("scripts/jira/built.log"));'
     printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
+    left_out_on
     ask boat
     check "js-setup: both builds and the isolated reporter" ran_at boat
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
