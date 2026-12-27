@@ -88,7 +88,7 @@ EOF
 # shellcheck disable=SC2034  # VM_POOL_* are read by the sourcing scripts
 vm_pool_load() {
     local cfg="${HIMMEL_VM_MODE_CONFIG:-${HOME:-}/.himmel/config.json}" line out
-    VM_POOL_SOURCE=ubuntu_new VM_POOL_SNAPSHOT=suite-ready-v4 VM_POOL_PREFIX=himmel-ar- VM_POOL_MAX=2
+    VM_POOL_SOURCE=ubuntu_new VM_POOL_SNAPSHOT=suite-ready-v4 VM_POOL_PREFIX=himmel-ar- VM_POOL_MAX=2 VM_POOL_MAX_SET=""
     VM_POOL_ERROR="" VM_POOL_NOTE=""
     if [ -e "$cfg" ] || [ -L "$cfg" ]; then
         if ! command -v python3 >/dev/null 2>&1; then
@@ -130,7 +130,7 @@ print("\n".join(out))
                     source=*)   VM_POOL_SOURCE="${line#source=}" ;;
                     snapshot=*) VM_POOL_SNAPSHOT="${line#snapshot=}" ;;
                     prefix=*)   VM_POOL_PREFIX="${line#prefix=}" ;;
-                    max=*)      VM_POOL_MAX="${line#max=}" ;;
+                    max=*)      VM_POOL_MAX="${line#max=}" VM_POOL_MAX_SET=1 ;;
                     note=*)     VM_POOL_NOTE="${line#note=}" VM_POOL_ERROR=1 ;;
                 esac
             done <<EOF
@@ -141,6 +141,11 @@ EOF
     VM_POOL_SOURCE="${HIMMEL_VM_AR_SOURCE_VM:-$VM_POOL_SOURCE}"
     VM_POOL_SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-$VM_POOL_SNAPSHOT}"
     VM_POOL_MAX="${HIMMEL_VM_AR_MAX:-$VM_POOL_MAX}"
+    case "$VM_POOL_SOURCE" in "$VM_POOL_PREFIX"[1-9]*)
+        case "${VM_POOL_SOURCE#"$VM_POOL_PREFIX"}" in *[!0-9]*) ;;
+            *) VM_POOL_ERROR=1 VM_POOL_NOTE="vm.pool.source $VM_POOL_SOURCE is also a clone name" ;;
+        esac ;;
+    esac
     return 0
 }
 

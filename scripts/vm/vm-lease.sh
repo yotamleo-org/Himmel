@@ -135,7 +135,7 @@ scope_of() {
                 esac ;;
             esac ;;
     esac
-    case "$1" in himmel-*) echo show ;; *) echo out ;; esac
+    case "$1" in himmel-* | "$VM_POOL_PREFIX"[1-9]*) echo show ;; *) echo out ;; esac
 }
 
 info_field() {

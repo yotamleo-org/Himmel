@@ -19,7 +19,9 @@ t2_pool_init() {
     pool_require || return 2
     T2_POOL="${VM_POOL_PREFIX}1 ${VM_POOL_PREFIX}3"
     [ -z "${HIMMEL_VM_AR_MAX:-}" ] || return 0
-    if [ "${VM_POOL_MAX:-0}" -ge 3 ] 2>/dev/null; then export HIMMEL_VM_AR_MAX="$VM_POOL_MAX"; else export HIMMEL_VM_AR_MAX=3; fi
+    if [ "${VM_POOL_MAX:-0}" -ge 3 ] 2>/dev/null; then export HIMMEL_VM_AR_MAX="$VM_POOL_MAX"
+    elif [ -n "$VM_POOL_MAX_SET" ]; then export HIMMEL_VM_AR_MAX="$VM_POOL_MAX"; T2_POOL="${VM_POOL_PREFIX}1"
+    else export HIMMEL_VM_AR_MAX=3; fi
 }
 
 GFD="" JOB_USER="" SYSTEM=0 HELD=0

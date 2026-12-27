@@ -333,6 +333,9 @@ for entry in '{"os":"ubuntu","ssh_port":2240}' '{"ssh_port":2240}' '{"os":" ","s
 done
 rm -f "$H/.himmel/config.json"
 check "T20h an invalid vm.registry entry is ignored, a valid one registers" " save show show show show show show" "$got"
+printf '{"vm":{"pool":{"prefix":"lab-","max":2}}}' >"$H/.himmel/config.json"
+check "T20i a clone above max of another prefix is still seen" "show" "$(lease scope lab-3 2>/dev/null)"
+rm -f "$H/.himmel/config.json"
 
 new_case; vm_up himmel-x 90
 python3 -I -c '

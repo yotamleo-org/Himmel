@@ -49,6 +49,10 @@ for bad in '{"vm":{"pool":{"max":0}}}' '{"vm":{"pool":{"max":"3"}}}' '{"vm":{"po
     case "$out" in *" 1") pass "P4 error flagged: $bad" ;; *) fail "P4 not flagged: $bad -> $out" ;; esac
 done
 
+cfg '{"vm":{"pool":{"source":"lab-1","prefix":"lab-"}}}'
+out="$(pool)"
+eq "P4b a source that is also a clone name is refused" "${out##* }" 1
+
 echo "== vm_slot_acquire reads the pool"
 LD="$T/locks"; mkdir -p "$LD"
 hold_pids=()
