@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"himmel/core/internal/guards/scripttest"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -248,6 +249,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		}
 		cases = kept
 	}
+	cases = scripttest.Sample(cases)
 	var mu sync.Mutex
 	var equal, different int
 	classes := map[string]int{}

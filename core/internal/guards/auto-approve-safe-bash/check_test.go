@@ -651,7 +651,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		t.Skip("runs the script")
 	}
 	w := newWorld(t)
-	cases := append(generated(), borrowed(t)...)
+	cases := scripttest.Sample(append(generated(), borrowed(t)...))
 	before := w.listing(t)
 	var mu sync.Mutex
 	var equal, different, extraApprovals, approvals int

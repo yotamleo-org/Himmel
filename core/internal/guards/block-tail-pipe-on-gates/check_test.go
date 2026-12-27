@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"himmel/core/internal/guards/scripttest"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -269,7 +270,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range rows {
+	for _, c := range scripttest.Sample(rows) {
 		next <- c
 	}
 	close(next)

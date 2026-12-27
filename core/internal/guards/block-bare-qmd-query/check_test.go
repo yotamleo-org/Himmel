@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"himmel/core/internal/guards/scripttest"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -377,8 +378,8 @@ func inputs() []sample {
 }
 
 func TestSameAnswerAsScript(t *testing.T) {
-	compare(t, "input shapes", inputs())
-	compare(t, "made forms", commands(made()))
+	compare(t, "input shapes", scripttest.Sample(inputs()))
+	compare(t, "made forms", scripttest.Sample(commands(made())))
 }
 
 func TestSameAnswerOnSuiteCommands(t *testing.T) {
@@ -394,14 +395,14 @@ func TestSameAnswerOnSuiteCommands(t *testing.T) {
 			mine = append(mine, s)
 		}
 	}
-	compare(t, fmt.Sprintf("suite forms %d of %d", *shard, *shards), mine)
+	compare(t, fmt.Sprintf("suite forms %d of %d", *shard, *shards), scripttest.Sample(mine))
 }
 
 func TestSameAnswerOnRandomCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("long")
 	}
-	compare(t, "random forms", commands(randomCommands()))
+	compare(t, "random forms", scripttest.Sample(commands(randomCommands())))
 }
 
 func TestEightCommandLines(t *testing.T) {

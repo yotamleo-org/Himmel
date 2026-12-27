@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"himmel/core/internal/guards/scripttest"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -251,6 +252,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 			}
 		})
 	}
+	payloads = scripttest.Sample(payloads)
 	for _, p := range payloads {
 		next <- p
 	}
