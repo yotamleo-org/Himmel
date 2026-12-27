@@ -280,9 +280,34 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
     return { ok: false, actions: [], detail: `'launchctl' not found on PATH — not a macOS host; ${LAUNCHD_LABEL} was NOT installed` };
   }
 
+  const stage = `${plistPath}.install`;
+  try {
+    fs.mkdirSync(path.dirname(plistPath), { recursive: true });
+    fs.mkdirSync(stage, { mode: 0o700 });
+  } catch (e) {
+    return { ok: false, actions: [], detail: `Cannot stage a replacement in ${stage}. Check for another installer or an interrupted install: ${e.message}` };
+  }
+  const backup = path.join(stage, 'previous');
+  const tmp = path.join(stage, 'candidate');
+  let result;
+  try {
+    result = loadAgent({ plistPath, rendered, tmp, backup, domain, actions });
+    return result;
+  } finally {
+    try {
+      if (result?.ok || fs.existsSync(tmp)) fs.rmSync(backup, { force: true });
+      fs.rmSync(tmp, { force: true });
+      fs.rmdirSync(stage);
+    } catch (e) {
+      if (result) result.detail += ` Check ${stage} before retrying: ${e.message}`;
+    }
+  }
+}
+
+function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
   let existing = null;
-  try { existing = fs.readFileSync(plistPath, 'utf8'); } catch (_e) { existing = null; }
-  const unchanged = existing === rendered;
+  try { existing = fs.readFileSync(plistPath); } catch (_e) { existing = null; }
+  const unchanged = existing?.equals(Buffer.from(rendered));
   const loaded = launchAgentLoaded();
   if (loaded === true && existing === null) {
     return { ok: false, actions: [], detail: `Cannot read ${plistPath} for rollback. The running job was left alone.` };
@@ -290,44 +315,35 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
   if (unchanged && loaded === true) {
     return { ok: true, actions: [], detail: `${LAUNCHD_LABEL} already installed at ${plistPath} and loaded` };
   }
-  const tmp = `${plistPath}.tmp-${process.pid}`;
-  const dropTmp = () => {
-    try {
-      fs.rmSync(tmp, { force: true });
-      return '';
-    } catch (e) {
-      return ` (the temporary file ${tmp} stays: ${e.message})`;
-    }
-  };
   if (!unchanged) {
     try {
-      fs.mkdirSync(path.dirname(plistPath), { recursive: true });
       fs.writeFileSync(tmp, rendered, 'utf8');
       const lint = lintPlist(tmp);
       if (!lint.ok) {
-        return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}${dropTmp()}` };
+        return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}` };
       }
+      if (loaded === true) fs.linkSync(plistPath, backup);
     } catch (e) {
-      return { ok: false, actions: [], detail: `failed to write ${plistPath}: ${e.message}${dropTmp()}` };
+      return { ok: false, actions: [], detail: `failed to stage ${plistPath}: ${e.message}` };
     }
   }
   let bootedOut = false;
   if (!unchanged && loaded === true) {
     const out = spawnSync('launchctl', ['bootout', `${domain}/${LAUNCHD_LABEL}`], { encoding: 'utf8' });
     if (out.status !== 0) {
-      return { ok: false, actions: [], detail: `launchctl bootout of the running ${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — the plist at ${plistPath} was NOT changed. Remediation: launchctl bootout ${domain}/${LAUNCHD_LABEL}, then re-run.${dropTmp()}` };
+      return { ok: false, actions: [], detail: `launchctl bootout of the running ${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — the plist at ${plistPath} was NOT changed. Remediation: launchctl bootout ${domain}/${LAUNCHD_LABEL}, then re-run.` };
     }
     bootedOut = true;
   }
-  const restoreOld = () => {
-    const down = 'the old job could not be restarted, so the bridge is NOT running';
+  const restoreOld = (replaced) => {
+    const down = 'the old job could not be reloaded';
     try {
-      if (fs.readFileSync(plistPath, 'utf8') !== existing) fs.writeFileSync(plistPath, existing, 'utf8');
+      if (replaced) fs.renameSync(backup, plistPath);
     } catch (e) {
-      return `${down} (${e.message})`;
+      return `${down}, original saved at ${backup} (${e.message})`;
     }
     const again = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
-    return again.status === 0 ? 'the old job is running again' : down;
+    return again.status === 0 ? 'the old job was reloaded' : down;
   };
   if (!unchanged) {
     try {
@@ -335,8 +351,8 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
     } catch (e) {
       const detail = `failed to write ${plistPath}: ${e.message}`;
       return bootedOut
-        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — ${restoreOld()}. Remediation: fix the error and re-run.${dropTmp()}`)
-        : { ok: false, actions: [], detail: `${detail}${dropTmp()}` };
+        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — ${restoreOld(false)}. Remediation: fix the error and re-run.`)
+        : { ok: false, actions: [], detail };
     }
   }
   const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
@@ -344,7 +360,7 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
     if (bootedOut) {
       return partialFail(
         [`launchctl bootout ${domain}/${LAUNCHD_LABEL}`],
-        `the new plist did not load into ${domain} (rc=${boot.status}): ${(boot.stderr || '').trim()} — ${restoreOld()}. Remediation: fix the error and re-run.`,
+        `the new plist did not load into ${domain} (rc=${boot.status}): ${(boot.stderr || '').trim()} — ${restoreOld(true)}. Remediation: fix the error and re-run.`,
       );
     }
     return partialFail(
@@ -352,7 +368,7 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
       `plist IS written at ${plistPath}, but launchctl bootstrap ${domain} failed (rc=${boot.status}): ${(boot.stderr || '').trim()} — the bridge is NOT loaded. Remediation: fix the error and re-run, or: launchctl bootstrap ${domain} ${plistPath}`, // t13b-ok: remediation message text only, starts nothing
     );
   }
-  return { ok: true, actions, detail: `${LAUNCHD_LABEL} installed at ${plistPath}, loaded and started (RunAtLoad)` };
+  return { ok: true, actions, detail: `${LAUNCHD_LABEL} installed at ${plistPath} and loaded (RunAtLoad)` };
 }
 
 function uninstallLaunchAgent({ dryRun } = {}) {

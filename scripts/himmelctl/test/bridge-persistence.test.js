@@ -169,12 +169,32 @@ test('installLaunchAgent_a_new_job_that_does_not_start_puts_the_old_one_back', (
   const s = sandbox();
   const plist = path.join(s.agents, `${LABEL}.plist`);
   install(s, REPO_A, false);
+  fs.writeFileSync(plist, Buffer.from([0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xff, 0x80]));
+  fs.chmodSync(plist, 0o600);
+  const original = fs.statSync(plist);
   const before = sha(plist);
   const failed = replaceWith(s, { STUB_BOOTSTRAP_FAIL: 'standin-new' });
   assert.equal(failed.ok, false);
-  assert.match(failed.detail, /old job is running again/);
+  assert.match(failed.detail, /old job was reloaded/);
   assert.equal(fs.existsSync(s.loaded), true, 'the old job is loaded again');
   assert.equal(sha(plist), before, 'the old plist is back on disk');
+  assert.equal(fs.statSync(plist).ino, original.ino);
+  assert.equal(fs.statSync(plist).mode, original.mode);
+});
+
+test('installLaunchAgent_leaves_another_replacement_alone', () => {
+  const s = sandbox();
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  install(s, REPO_A, false);
+  const before = sha(plist);
+  fs.mkdirSync(`${plist}.install`);
+  fs.unlinkSync(s.loaded);
+  const failed = replaceWith(s, {});
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /another installer/);
+  assert.equal(sha(plist), before);
+  assert.equal(fs.existsSync(s.loaded), false);
+  assert.ok(fs.existsSync(`${plist}.install`));
 });
 
 const failingFs = (s, body) => runNode(s, `
@@ -190,7 +210,7 @@ fs.renameSync = () => { throw new Error('locked'); };
 const write = fs.writeFileSync;
 fs.writeFileSync = (f, ...a) => { if (String(f).endsWith('.plist')) throw new Error('locked'); return write(f, ...a); };`);
   assert.equal(r.ok, false);
-  assert.match(r.detail, /old job is running again/);
+  assert.match(r.detail, /old job was reloaded/);
   assert.equal(fs.existsSync(s.loaded), true);
 });
 
@@ -201,7 +221,7 @@ test('installLaunchAgent_a_temp_file_that_cannot_be_removed_does_not_stop_the_re
 fs.renameSync = () => { throw new Error('denied'); };
 fs.rmSync = () => { throw new Error('denied'); };`);
   assert.equal(r.ok, false);
-  assert.match(r.detail, /old job is running again/);
+  assert.match(r.detail, /old job was reloaded/);
   assert.equal(fs.existsSync(s.loaded), true);
 });
 
