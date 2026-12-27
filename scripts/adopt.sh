@@ -241,6 +241,8 @@ PORTABLE_FILES=(
   scripts/lib/usage-cache-identity.sh
   scripts/lib/fleet-reservation-key.sh
   scripts/lib/handover-path.sh
+  scripts/lib/himmel-tmp.sh
+  scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
