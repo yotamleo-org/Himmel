@@ -870,6 +870,7 @@ scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in th
 scripts/lanes/test-keep-floor-xfail.sh	pr	guard
 scripts/lanes/test-keep-floor.sh	pr	guard
 scripts/lanes/test-lane-canary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/lanes/test-lane-guide-parity.sh	pr	static-gate
 scripts/lanes/test-launch-site-guard.sh	pr	guard
 scripts/lanes/test-launch-site-profiles.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-worker-cost-report.sh	local	behaviour suite, 0 catches in the 400-PR audit window

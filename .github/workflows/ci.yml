@@ -593,9 +593,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hooks/check-agents-md-fresh.sh
       - id: doc-invariants__lanes
-        name: Lane inventory stays out of CLAUDE.md prose
+        name: Lane inventory stays out of CLAUDE.md prose, and the lane guide matches the lane list
         if: ${{ !cancelled() }}
-        run: bash scripts/hooks/check-lanes-inventory.sh
+        run: |
+          bash scripts/hooks/check-lanes-inventory.sh
+          node scripts/lanes/lane-guide-parity.mjs
       # Reached only when the job was not cancelled or timed out; every group
       # output requires it, so a job that stopped early passes no group.
       - id: finished

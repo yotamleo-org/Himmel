@@ -924,6 +924,7 @@ scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
 scripts/lanes/test-lane-canary.sh	15
+scripts/lanes/test-lane-guide-parity.sh	7
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
 scripts/lanes/test-worker-pr-open.sh	64
