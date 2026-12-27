@@ -58,7 +58,7 @@
 #
 # GIT VERSION: every `--path-format=absolute` call below (there are three:
 # the per-worktree loop, and the single-worktree fallback) needs git >=
-# 2.31 -- but this repo's declared minimum is git 2.30
+# 2.31, this repo's declared minimum
 # (docs/setup/new-machine.md, scripts/install/deps.json). CodeRabbit (PR
 # #2195) caught the SAME exposure in himmel-doctor.sh's C32; a first pass
 # at fixing both here concluded that an unsupported `--path-format` simply

@@ -356,7 +356,11 @@ fails the check when:
 - a suite was left unrun.
 
 The main cron sweep (`ci.yml` has no push-to-main trigger),
-a `workflow_dispatch` and the nightly schedule keep the full sweep. When a main
+a `workflow_dispatch` and the nightly schedule keep the full sweep.
+`scripts/ci/daily-suites.sh` also runs the slow suites of
+`scripts/ci/full-run-leaves-out.txt` once a day on `main` off GitHub and reports
+a red, a missing result and a missed day. `SUITE_LEAVE_OUT_LIST` makes the
+runner skip the suites of such a list; no workflow sets it yet. When a main
 sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
