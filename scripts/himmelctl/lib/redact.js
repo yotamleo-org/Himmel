@@ -72,7 +72,8 @@ const kept = (lead, value) => (PLAIN_END.test(lead) && !KEYLIKE.test(value)) || 
 const TAILED_OPENS = new RegExp(`${TAILED}\\\\*["']`, 'g');
 const TAILED_SCHEME = new RegExp(`(${TAILED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
 const TAILED_BARE = new RegExp(`(${TAILED})(?!(?<!--[\\w-]{0,80}=)${WORD})(${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*)`, 'g');
-const LIST_OPENS = new RegExp(`(${HELD}(?:-[A-Za-z0-9_]{1,64}){0,8}\\\\*["']?\\s*(?:=>|[=:])\\s*\\[)([^\\[\\]]{0,2000})`, 'g');
+const LIST_ITEMS = /(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+)/.source;
+const LIST_OPENS = new RegExp(`(${HELD}(?:-[A-Za-z0-9_]{1,64}){0,8}\\\\*["']?\\s*(?:=>|[=:])\\s*\\[)((?:\\s*${LIST_ITEMS}\\s*,){0,200}\\s*(?:${LIST_ITEMS})?\\s*)(?=\\])`, 'g');
 const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
 const ONE_WORD = /^[A-Za-z][a-z]{0,10}$/;
 const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
