@@ -304,6 +304,26 @@ chief_verified() {
     t3m_caller_is_chief "$(chief_nearest_ok)" "$caller_sid" "$guard_dir/../.."
 }
 
+linked_gate() {
+    local env shown said why head="a thread whose instance cannot be told" rule=thread-instance-unknown
+    env=$(jq -r '.tool_input.environmentId | strings | select(test("\\A[!-~]*\\z"))' <<<"$input" 2>/dev/null) || env="" # swallow-ok: an undecodable id has no entry
+    shown=$(jq -ac '.tool_input.environmentId' <<<"$input" 2>/dev/null | cut -c1-200) # swallow-ok: only shown in the refusal
+    if [ "$t3_tool" != t3_thread_send ]; then said=local
+    elif ! chief_verified; then said=not-chief
+    else said=$(t3m_ask_linked "$env" "$@"); fi
+    case "$said" in
+        worker) return 0 ;;
+        not-chief) head="a thread on another computer" rule=linked-chief-only why="only the registered chief may write to a thread there" ;;
+        maintainer) head="a thread on a maintainer instance" rule=maintainer-thread why="the thread runs on a maintainer instance there" ;;
+        unknown) why="that computer does not know the thread or its profile" ;;
+        unreadable) why="its answer cannot be read" ;;
+        no-entry) why="\$HOME/.himmel/config.json has no usable entry for it under .t3.linked_computers" ;;
+        local) why="$t3_tool is judged on this computer only" ;;
+        *) why="it cannot be reached: no answer in time, or ssh ended with an error" ;;
+    esac
+    refuse "$tool naming $head (rule $rule)" "environmentId $shown names another computer, and $why. To give that computer work, start a new task there: delegate_task with its id as target.environmentId." "$rule"
+}
+
 thread_exempt=0 inherit_tool=0 self_tool=0 sched_raw=""
 case "$t3_tool" in
     t3_thread_read | t3_thread_wait | t3_thread_list | t3_thread_search | t3_worktree_status | t3_worktree_list | task_status | list_thread_pull_requests | list_thread_issues | t3_thread_interrupt | task_cancel) thread_exempt=1 ;;
@@ -317,12 +337,15 @@ case "$t3_tool" in
     schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
     run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
 esac
-thread_ids=""
+thread_ids="" own_env="" linked_ids=()
 if [ "$thread_exempt" = 0 ]; then
-    thread_ids=$(jq -r '
-        def walk_pairs: if type == "object" then to_entries[] | {key, value}, (.value | walk_pairs) elif type == "array" then .[] | walk_pairs else empty end;
-        [.tool_input // {} | walk_pairs][] | select(.key | ascii_downcase | gsub("_"; "") | IN("threadid", "targetthreadid")) | select(.value != null)
-        | (if (.value | type) == "string" then "s\t" else "n\t" end) + (.value | tojson)' <<<"$input" 2>/dev/null) \
+    [ "$lib_ok" = 0 ] || own_env=$(t3m_own_environment)
+    thread_ids=$(jq -r --arg own "$own_env" --arg t "$t3_tool" '
+        def walk_pairs($top): if type == "object" then to_entries[] | {key, value, top: $top}, (.value | walk_pairs(false)) elif type == "array" then .[] | walk_pairs(false) else empty end;
+        (.tool_input | if type == "object" then .environmentId else null end) as $env
+        | ($env != null and ($env == "" or $env != $own) and ($t | IN("t3_thread_send", "t3_queue", "t3_pending_request", "t3_thread_update", "t3_thread_organize", "t3_thread_transfer", "t3_thread_configure", "link_pull_request"))) as $linked
+        | [.tool_input // {} | walk_pairs(true)][] | select(.key | ascii_downcase | gsub("_"; "") | IN("threadid", "targetthreadid")) | select(.value != null)
+        | (if $linked and .top then "linked\t" elif (.value | type) == "string" then "s\t" else "n\t" end) + (.value | tojson)' <<<"$input" 2>/dev/null) \
         || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
 fi
 needs_lib=0
@@ -395,6 +418,11 @@ if [ "$needs_lib" = 1 ]; then
     if [ -n "$thread_ids" ]; then
         while IFS=$'\t' read -r tkind tval; do
             [ -n "$tkind" ] || continue
+            if [ "$tkind" = linked ]; then
+                tid=$(jq -rn --argjson v "$tval" '$v | strings | select(test("\\A[!-~]*\\z"))' 2>/dev/null) || tid="" # swallow-ok: an undecodable id is malformed
+                linked_ids+=("$tid")
+                continue
+            fi
             verdict=uncertain tinst="" found=""
             if [ "$tkind" = s ]; then
                 tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
@@ -426,6 +454,10 @@ if [ "$needs_lib" = 1 ]; then
                     fi ;;
             esac
         done <<<"$thread_ids"
+        if [ "${#linked_ids[@]}" != 0 ]; then
+            t3m_any_maintainer; vr=$?
+            [ "$vr" = 1 ] || linked_gate "${linked_ids[@]}"
+        fi
     fi
 
     if [ -n "$sched_raw" ]; then

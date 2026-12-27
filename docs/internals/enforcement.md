@@ -3651,7 +3651,7 @@ and narrowing parts), messages to old threads, chief titles,
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
-  schedules are not judged.
+  schedules are not judged. Threads on a linked computer are not judged by these rules.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3717,6 +3717,31 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or the hook's `session_id` joins to a maintainer thread) a launch, delegate
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Threads on a linked computer.** When the registered chief calls `t3_thread_send` with
+another computer in `environmentId` and a maintainer instance exists here, the guard
+asks that computer about the call's own `threadId` and `targetThreadId`, over SSH and at
+every call. Any other caller is denied under `linked-chief-only` without a connection;
+the other thread tools are denied. It sends `t3-maintainer-lib.sh` with the thread id on
+standard input; the other side looks the thread up in its own T3 database and settings
+and answers with one line: its environment id, the thread id and `worker`, `maintainer`
+or `unknown`. Himmel need not be installed there; `/bin/bash` must exist, and `python3`
+and `jq` in `/usr/bin`, `/bin` or `/usr/local/bin`. Only `worker` passes. The operator
+vouches for a computer by listing it: its answer is taken as given. `maintainer` is
+denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
+fit, an error from ssh and no answer within 3 seconds are denied under
+`thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+name comes from `~/.himmel/config.json`, one entry per computer:
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH name is a
+host alias of letters, digits, `.`, `_` and `-` that logs in with a key and without a question; its
+host key must be known. Without an entry the call is denied and no connection is made.
+The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
+`t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
+`link_pull_request`; settling and archiving a thread there pass as they do here. Where
+no maintainer instance exists, nothing is asked and every caller passes. This computer's
+own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A thread
+id inside another object, such as `delegatedFrom`, and a schedule are judged by this
+computer's own state.
 
 **Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
