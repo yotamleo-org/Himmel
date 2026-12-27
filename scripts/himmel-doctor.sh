@@ -414,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4588,12 +4606,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4606,6 +4625,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue
@@ -5352,6 +5373,36 @@ check_c105_memory_truth() {
             emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, or a line the correction ledger records as wrong$unchecked" \
                 "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
         *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
+    esac
+}
+
+check_c150_proofs_night() {
+    local id=C150-proofs-night gh_bin="${HIMMEL_DOCTOR_GH:-gh}" age hours fork to=""
+    if [ ! -f "$REPO_ROOT/.github/workflows/proofs-nightly.yml" ]; then
+        emit INFO "$id" "check not run: this checkout has no proofs-nightly workflow"
+        return 0
+    fi
+    command -v timeout >/dev/null 2>&1 && to="timeout 20"
+    if ! age="$(cd "$REPO_ROOT" && $to "$gh_bin" run list --workflow proofs-nightly.yml --branch main --status success --limit 1 --json updatedAt --jq '.[0].updatedAt // empty | (now - fromdate) | floor' 2>/dev/null)"; then
+        emit INFO "$id" "not checked: gh could not list the proofs-nightly runs" "gh auth status"
+        return 0
+    fi
+    case "$age" in
+        ''|*[!0-9]*)
+            if ! fork="$(cd "$REPO_ROOT" && $to "$gh_bin" repo view --json isFork --jq .isFork 2>/dev/null)"; then
+                emit INFO "$id" "could not determine whether this repository is a fork"
+            elif [ "$fork" = true ]; then
+                emit INFO "$id" "the nightly run of the old proofs has not run in this fork"
+            else
+                emit WARN "$id" "the nightly run of the old proofs has never succeeded on main" "gh workflow run proofs-nightly.yml, then read its list"
+            fi ;;
+        *)
+            hours=$((10#$age / 3600))
+            if [ "$age" -gt 108000 ]; then
+                emit WARN "$id" "the nightly run of the old proofs last succeeded $hours hours ago" "gh run list --workflow proofs-nightly.yml; then: gh workflow run proofs-nightly.yml"
+            else
+                emit OK "$id" "the nightly run of the old proofs succeeded $hours hours ago"
+            fi ;;
     esac
 }
 
@@ -6284,6 +6335,7 @@ run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
+run_check C150 check_c150_proofs_night
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
