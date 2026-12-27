@@ -258,6 +258,14 @@ test('CE7 a database that answers again gets the event from the second try, with
   assert.equal(s.events('config.drift').length, 0);
 });
 
+test('CE31 a station that never enabled the database reads absent on a node without node:sqlite, and accept succeeds', () => {
+  const s = written({ enable: false });
+  const old = { NODE_OPTIONS: '--no-experimental-sqlite' };
+  const watched = ok(s.caWith(old, 'watch'));
+  assert.doesNotMatch(watched.stdout + watched.stderr, /state database/);
+  assert.match(ok(s.caWith(old, 'accept')).stdout, /^result=accepted$/m);
+});
+
 test('CE29 a write, a drift record and an accept leave the lease of a running ingest alone', () => {
   const s = written();
   const held = '{"run":"running-ingest"}';
