@@ -640,6 +640,7 @@ not under an unprotected path below is protected.
 | `bridge.envPath` | yes | `scripts/himmelctl/lib/luna-config.js` | Env file the Telegram bridge reads. |
 | `bridge.whisper` | yes | `scripts/telegram/transcribe.ts` | Whisper program and model the Telegram poller runs. |
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
+| `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |

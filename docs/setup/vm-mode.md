@@ -80,3 +80,27 @@ The doctor probe only opens a TCP connection to the configured port. It never
 starts, stops or provisions a VM. `scripts/test-luna-upgrade-skill-vm.py` drives
 a local VirtualBox VM, so it stays local-only: it SKIPs under `remote`, naming
 that gap, until it gains a remote route.
+
+## Test places
+
+`vm.places` says where your tests may run, in the order to try. Without the key every
+program does what its own setting says. `[]` rents nothing and sends nothing. Only you
+change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
+
+```json
+[{ "kind": "local-vm" },
+ { "kind": "ssh", "ssh": "user@host", "port": 22 },
+ { "kind": "boat", "never": ["unpublished"] }]
+```
+
+| Field | Kinds | Meaning |
+| --- | --- | --- |
+| `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
+| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers |
+| `never` | all | work that may not go there: `unpublished`, `internal` |
+| `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
+| `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |
+
+A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the
+list. A list that does not read, or a settings file that others can write, is refused as
+a whole.
