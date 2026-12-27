@@ -166,7 +166,7 @@ else
   gs_out=$( (cd "$VC" && LUNA_VAULT_AUTOSYNC=1 bash "$VC/scripts/vault-autosync.sh") 2>&1 )
   assert_ok "C2d github-sync enabled: exit 0" "$?"
   assert_eq "C2e github-sync enabled: says why, and no more" \
-    "[vault-autosync] Another sync tool commits to this vault. Automatic commits are off." "$gs_out"
+    "[vault-autosync] Another sync tool is enabled for this vault. Automatic commits are off." "$gs_out"
   if [ -f "$TMP/c2-plugins.bak" ]; then cp "$TMP/c2-plugins.bak" "$VC/.obsidian/community-plugins.json"
   else rm "$VC/.obsidian/community-plugins.json"; fi
   assert_eq "C2c no remote no-op: working tree still dirty (nothing staged/discarded)" "yes" \

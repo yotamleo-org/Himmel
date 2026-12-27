@@ -286,7 +286,7 @@ _reason_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-reason"
 _push_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-push-stall"
 
 if [ -f "$REPO_ROOT/.obsidian/community-plugins.json" ] && grep -q '"github-sync"' "$REPO_ROOT/.obsidian/community-plugins.json"; then
-  log "Another sync tool commits to this vault. Automatic commits are off."
+  log "Another sync tool is enabled for this vault. Automatic commits are off."
   exit 0
 fi
 

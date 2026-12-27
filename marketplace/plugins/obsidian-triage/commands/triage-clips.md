@@ -141,7 +141,6 @@ After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vaul
 
 - **For OFM syntax** (wikilinks, callouts, properties): prefer the `obsidian:obsidian-markdown` skill if installed. If the user has only the conservative subset installed (no `obsidian:` plugin), use this fallback: `[[link-target]]` for wikilinks, `> [!note]\n> body` for callouts, YAML frontmatter for properties. Do NOT invent syntax beyond this subset — if uncertain, write plain markdown and log `triage-clips: <clip> — used plain markdown for OFM construct (install kepano/obsidian-skills for full OFM support)`.
 
-
 - This command is autonomous by design. Do NOT ask the user for confirmation between phases or per clip — the design contract is "runs end-to-end and reports."
 
 - All writes preserve the original clip body. Never overwrite the source URL, the clipped content, or fields the user has manually edited (the Phase 7 stale-read guard enforces this).

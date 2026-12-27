@@ -79,10 +79,9 @@ node "$SCRIPT" --vault "$GUARDVAULT" --weird >/dev/null 2>&1; assert "unknown ar
 
 echo "Test 3: vault validation"
 NOVAULT="$tmpdir/novault"; mkdir -p "$NOVAULT"
-node "$SCRIPT" --vault "$NOVAULT" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x >/dev/null 2>&1
-assert "vault without .obsidian exits 2" 2 "$?"
 out="$(node "$SCRIPT" --vault "$NOVAULT" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x 2>&1)"
-case "$out" in *"not a Luna vault (no .obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
+assert "vault without .obsidian exits 2" 2 "$?"
+case "$out" in *"missing vault marker (.obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 
 NOTARGET="$tmpdir/novtarget"; mkdir -p "$NOTARGET/.obsidian"
 node "$SCRIPT" --vault "$NOTARGET" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x >/dev/null 2>&1

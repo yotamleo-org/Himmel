@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.161] — 2026-12-27
+
+### Changed
+- Automatic commits stay off when another sync tool is enabled. The message now describes the setting that triggered the check.
+
 ## [0.4.160] — 2026-12-27
 
 ### Removed

@@ -36,7 +36,7 @@
  * Exit codes:
  *   0 — the run finished, whatever the feeds did (also: no feed list)
  *   1 — bad usage
- *   2 — env unusable (vault missing / not a Luna vault, unreadable seen
+ *   2 — env unusable (vault missing / missing .obsidian/ marker, unreadable seen
  *       file, a clip or seen-line write failed)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, statSync } from "node:fs";
@@ -102,7 +102,7 @@ function resolveVault(arg) {
     die(2, `vault path not found: ${candidate} (pass --vault or set OBSIDIAN_VAULT_PATH)`);
   }
   if (!existsSync(join(candidate, ".obsidian"))) {
-    die(2, `not a Luna vault (no .obsidian/): ${candidate}`);
+    die(2, `missing vault marker (.obsidian/): ${candidate}`);
   }
   return resolve(candidate);
 }

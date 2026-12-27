@@ -9,9 +9,9 @@ tmpl="$root/templates/luna-second-brain"
 failed=""
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected '$2', got '$3'"; failed="${failed:+$failed, }$1"; fi; }
 
-marker="$(cd "$tmpl/.obsidian" && find . -type f | sort)"
+marker="$(cd "$tmpl/.obsidian" && find . -type f | sort)" || exit 2
 check "template ships only the vault marker under .obsidian" "yes" "$([ "$marker" = ./app.json ] && echo yes || echo no)"
-optional="$(cd "$tmpl" && find . -path './optional/plugins/github-sync/*' -print)"
+optional="$(cd "$tmpl" && find . -path './optional/plugins/github-sync/*' -print)" || exit 2
 check "the optional plugin is absent" "" "$optional"
 work="$(mktemp -d "${TMPDIR:?}/ev13315.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
@@ -27,17 +27,19 @@ for stamp in unstamped stamped; do
             done
             [ "$app" = noapp ] || echo mine > "$v/.obsidian/app.json"
             [ "$stamp" = unstamped ] || printf '{"template":"luna-second-brain","version":"0.1.0"}\n' > "$v/.vault-template.json"
-            before="$(state "$v")"
+            before="$(state "$v")" || exit 2
             extra=""
             [ "$mode" = yes ] || extra=--take-all
             upgrade "$v" --yes ${extra:+"$extra"}; rc=$?
             check "$stamp $app $mode upgrade succeeds" "0" "$rc"
-            check "$stamp $app $mode upgrade leaves .obsidian alone" "same" "$([ "$(state "$v")" = "$before" ] && echo same || echo changed)"
+            after="$(state "$v")" || exit 2
+            check "$stamp $app $mode upgrade leaves .obsidian alone" "same" "$([ "$after" = "$before" ] && echo same || echo changed)"
         done
     done
 done
-mkdir "$work/empty"
+mkdir "$work/empty" || exit 2
 upgrade "$work/empty" --yes
+check "upgrade into an empty folder succeeds" "0" "$?"
 check "upgrade into an empty folder writes the vault marker" "yes" "$([ -f "$work/empty/.obsidian/app.json" ] && echo yes || echo no)"
 if [ -z "$failed" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails: $failed"
