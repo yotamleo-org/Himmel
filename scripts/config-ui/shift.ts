@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { findDoc, readBoardFile } from "./agui/board";
 import { acquireLock } from "./lock";
 import type { Owed, OwedItem } from "./board";
+import type { StatusModel } from "./status-types";
 import type { T3Tree } from "./agui-web/src/fleet-model";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
@@ -416,7 +417,7 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
   return { waiting, running };
 }
 
-export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; t3?: T3Tree | null; t3At?: number }): View {
+export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; needs?: Pick<StatusModel, "asks" | "owed">; t3?: T3Tree | null; t3At?: number }): View {
   const o = { ...o0, merged: o0.merged ?? [] };
   const opts = o.opts ?? DEFAULTS;
   const empty: View = { state: "none", shift: null, chiefs: [], buckets: [], mergedUnread: o0.merged === null, boardMissing: [], boardError: [], waiting: [], running: [], shipped: [], carried: [], gap: [], pager: { prev: null, next: null }, last: null };
@@ -442,10 +443,17 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   if (!open) return { ...empty, state: "idle", last, pager: pager(null) };
   const off = open.offsetMin;
   const c = chiefsOf(o.snap.spans, o.merged, open.opened, null, o.now, off);
-  const { waiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
+  const { waiting: boardWaiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
+  const waiting = o.needs?.asks.map((a) => ({
+    kind: "step", ticket: a.key, title: a.title || a.text, detail: [a.text, ...a.also].join(" · "),
+    action: a.part === undefined ? a.todo : a.todo.replaceAll("\u2424", " ").replace(/`\.$/, "`").replaceAll("`", ""),
+    since: null, pr: null, chief: "",
+  })) ?? boardWaiting;
+  const source = o.needs?.owed;
   return {
     ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null, t3At: o.t3 ? o.t3At : undefined,
-    owedUnread: !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
+    owedUnread: source ? source.reason ?? (source.outsideMissing || source.reading?.includes("questions") ? "Some questions are still unavailable" : null)
+      : !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
     shipped: shipped(open.opened, null, c.chiefs),
     shift: { id: iso(open.opened, off), name: nameOf(open.opened, off, opts), opened: iso(open.opened, off), closed: null, why: null, zone: zoneOf(off), nextCut: iso(nextCut(open.opened, off, opts), off), minutes: Math.round((o.now - open.opened) / MIN) },
   };

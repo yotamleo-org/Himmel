@@ -111,7 +111,7 @@ start() {
 stop_waiter() {
     kill "$1" 2>/dev/null
     local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
     kill -KILL "$1" 2>/dev/null
     wait "$1" 2>/dev/null
 }
