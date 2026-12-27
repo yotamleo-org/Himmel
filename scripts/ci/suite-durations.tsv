@@ -639,6 +639,7 @@ scripts/handover/test-resume.sh	2
 scripts/handover/test-retask-doc-bus.sh	0
 scripts/handover/test-ruling-bullet-docs.sh	1
 scripts/handover/test-set-handover-dir.sh	2
+scripts/handover/test-ship-jira-transition-docs.sh	0
 scripts/handover/test-succession-docs.sh	2
 scripts/handover/test-suite-coverage.sh	4
 scripts/handover/test-template-operator-gated-clause.sh	0
