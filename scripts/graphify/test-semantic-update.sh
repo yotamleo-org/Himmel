@@ -21,7 +21,7 @@ REPO="$WS/repo"
 mkdir -p "$REPO/scripts/graphify" "$REPO/scripts/lib" "$REPO/scripts/api-lane" "$WS/bin" "$WS/tmp" "$WS/glm"
 git init -q "$REPO"
 mkdir "$WS/tmp/arm-resume-cache.foreign"
-for f in semantic-update.sh semantic-merge.py harden-graph.py harden-allowlist.json semantic-batch-shim.mjs semantic-batch.mjs; do
+for f in semantic-update.sh semantic-merge.py harden-graph.py harden-allowlist.json semantic-batch-shim.mjs semantic-batch.mjs semantic-t3-shim.mjs; do
   cp "$HERE/$f" "$REPO/scripts/graphify/$f" 2>/dev/null || true
 done
 ln -s "$REAL_REPO/scripts/guardrails" "$REPO/scripts/guardrails"
@@ -183,7 +183,7 @@ chmod +x "$WS/bin/graphify"
 SCRIPT="$REPO/scripts/graphify/semantic-update.sh"
 export GRAPHIFY_LEDGER="$WS/ledger.jsonl" CLAUDE_GLM_CONFIG_DIR="$WS/glm" TMPDIR="$WS/tmp"
 export GRAPHIFY_SEMANTIC_LOCK_WAIT=0
-unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY
+unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY GRAPHIFY_CLAUDE_CLI_TRANSPORT
 
 new_corpus() {
   local c="$1"
@@ -201,6 +201,67 @@ run() { PATH="$WS/bin:$PATH" bash "$SCRIPT" --backend claude-cli "$@" 2>&1; }
 ids() { python3 -c 'import json,sys;print(" ".join(sorted(n["id"] for n in json.load(open(sys.argv[1]))["nodes"])))' "$1/graphify-out/graph.json"; }
 scratch() { find "$WS/tmp" -maxdepth 1 -name 'graphify-semantic-*'; }
 lastrun() { tail -1 "$1/graphify-out/semantic-runs.jsonl" | python3 -c "import json,sys;print(json.load(sys.stdin)['$2'])"; }
+
+test_t3_transport() (
+  export WS GRAPHIFY_STUB_CALL_CLAUDE=1 GRAPHIFY_STUB_DROP_FAILED=1
+  export CLAUDE_CODE_EFFORT_LEVEL=medium GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3
+  mkdir -p "$REPO/scripts/lanes" "$WS/transport"
+  cp "$REAL_REPO/scripts/lanes/routing-table.json" "$REPO/scripts/lanes/"
+  cat > "$WS/transport/claude" <<'EOF'
+#!/usr/bin/env bash
+echo direct >> "$WS/direct"
+echo '{}'
+EOF
+  cat > "$WS/transport/t3" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$WS/threads"
+cat > "$WS/prompt"
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --output-schema ]; then cp "$2" "$WS/schema"; break; fi
+  shift
+done
+echo "${T3_ANSWER}"
+exit "${T3_RC:-0}"
+EOF
+  chmod +x "$WS/transport/claude" "$WS/transport/t3"
+  export T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[{"id":"a"}],"edges":[]}}'
+  attempt() {
+    : > "$WS/threads"; : > "$WS/claude.out"; : > "$WS/direct"
+    new_corpus "$REPO/$1"
+    PATH="$WS/transport:$PATH" run --name graph --corpus-root "$REPO/$1" --corpus-class "${2:-himmel-code}" --max-files 1 > "$WS/transport.log"
+  }
+  GRAPHIFY_CLAUDE_CLI_TRANSPORT='' attempt direct
+  [ -s "$WS/direct" ] && [ ! -s "$WS/threads" ] || fail "default skipped direct Claude"
+  attempt success && [ "$(wc -l < "$WS/threads")" -eq 1 ] && [ ! -s "$WS/direct" ] &&
+    [ "$(lastrun "$REPO/success" backend)" = claude-t3 ] && grep -q 'T3 thread fixture' "$WS/transport.log" &&
+    grep -q '^thread start .*--provider claudeAgent_auditor .*--model claude-sonnet-.*--option effort=medium .*--wait --json .* -$' "$WS/threads" &&
+    ! grep -q 'extract a.md' "$WS/threads" && grep -q 'extract a.md' "$WS/prompt" &&
+    grep -q -- '--json-schema' "$WS/claude-help.out" && [ -s "$WS/schema" ] &&
+    jq -e '.structured_output.nodes[0].id=="a" and .structured_output.edges==[] and .is_error==false' "$WS/claude.out" >/dev/null &&
+    pass "T3 thread returned one structured graph on stdin prompt" || fail "T3 dispatch: $(cat "$WS/transport.log" "$WS/threads" "$WS/claude.out")"
+  echo BANK-UNKNOWN > "$WS/bank"
+  attempt unknown; rc=$?
+  [ "$rc" = 3 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 ran without PROCEED"
+  echo PROCEED > "$WS/bank"
+  attempt private luna-personal; rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted a private corpus"
+  git init -q "$REPO/unrelated"
+  attempt unrelated; rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted an unrelated repository"
+  for reason in waiting malformed stopped; do
+    case "$reason" in
+      waiting) T3_ANSWER='{"status":"waiting","threadId":"fixture","output":{"nodes":[],"edges":[]}}' attempt "$reason" ;;
+      malformed) T3_ANSWER='{"status":"completed","threadId":"fixture","output":{"nodes":[]}}' attempt "$reason" ;;
+      stopped) T3_RC=1 attempt "$reason" ;;
+    esac
+    rc=$?
+    [ "$rc" != 0 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] && [ ! -e "$REPO/$reason/graphify-out/semantic-manifest.json" ] ||
+      fail "T3 $reason was accepted, retried directly or stamped (rc=$rc)"
+  done
+  [ "$FAILS" = 0 ]
+)
+test_t3_transport || fail "T3 transport"
+if [ "${1:-}" = --t3 ]; then [ "$FAILS" = 0 ]; exit $?; fi
 
 echo "T1: salus root refuses before any copy (exit 2, no scratch, no graphify, no bank)"
 C1="$WS/c1"; new_corpus "$C1"; touch "$C1/.salus"; : > "$WS/calls.log"

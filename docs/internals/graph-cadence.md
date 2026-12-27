@@ -197,6 +197,17 @@ dedicated worktree and classifies its exit code. The backend is
 otherwise; with `GRAPHIFY_API_BATCH=0` a failed chunk call follows the [API lane's fallback rule](api-lane.md), while the default batch mode submits through the Message Batches API and has no alert or fallback) or `ollama` (opt-in, local, needs a GPU); `api` and `cli` are
 aliases, resolved by `scripts/lib/llm-backend.sh`. Any other value refuses (rc 1) before any work.
 
+For the Himmel code graph, set `GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3` in the
+environment of the `claude-cli` pass to open a **Graphify extraction** thread
+per uncached chunk. The default is `direct`. Register the primary checkout
+in T3 and use the `claudeAgent_auditor` profile on the same Claude subscription
+as the usage check. T3 keeps the prompt in the thread. Check usage there
+because the `claude-t3` graph log has no token counts from the provider.
+
+The pass skips unless the usage check says `PROCEED`. Stop an extraction
+in T3. Interrupting Graphify alone can leave a thread running. A failed
+thread stops the merge for the whole pass (exit 2) without a direct retry.
+
 | rc | meaning | cadence result |
 |---|---|---|
 | 0 | ok, no change since the last pass (no-op), or on `claude-api` a batch submitted or still pending (graph untouched) | green; clears the `graph-semantic-<slug>` alert |
