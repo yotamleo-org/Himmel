@@ -78,7 +78,7 @@ decides (see Step 6).
 them all:
 
 ```bash
-git status --porcelain --ignored
+git status --porcelain --ignored -uall
 ```
 
 Show your human partner every `!!` line. Each one counts alongside the listing
@@ -201,7 +201,7 @@ Run the block below only when both Step 2 checks, re-run against
 `"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
 `find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
 print nothing (`git worktree remove` deletes `.superpowers/` without
-refusing), and `git -C "$WORKTREE_PATH" status --porcelain --ignored`
+refusing), and `git -C "$WORKTREE_PATH" status --porcelain --ignored -uall`
 succeeded and every `!!` line of it has been shown to your
 human partner and released:
 
