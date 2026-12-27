@@ -6,12 +6,14 @@ instabox_cli() {
 }
 
 instabox_room() {
-    local org="$1" config="$2"
-    INSTA_CLI_SECS=60 instabox_cli workspace get "$org" --json </dev/null |
-        jq -se 'length == 1 and .[0].limits.spendCapUSD == 0' >/dev/null ||
-        { log "instabox refused: cannot confirm a zero spending cap"; return 1; }
-    INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null |
-        jq -se --argjson c "$config" '
+    local org="$1" config="$2" usage
+    usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
+    jq -se '
+        def money: type == "number" and . >= 0;
+        length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
+            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD > 2)' <<<"$usage" >/dev/null 2>&1 ||
+        { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
+    jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
                 and (.machines | count) and (.limits.maxMachines | count)
@@ -19,7 +21,7 @@ instabox_room() {
                 and (.cost.starts | .enforced == true and .extraStarts == "fail" and .nextStartUSD == 0
                     and ([.windows[].window] | sort) == ["day","hour","minute"]
                     and all(.windows[]; (.used | count) and (.included | count) and .used < .included
-                        and (.window != "day" or .used < $c.startsPerDay))))' >/dev/null ||
+                        and (.window != "day" or .used < $c.startsPerDay))))' <<<"$usage" >/dev/null ||
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
 }
 

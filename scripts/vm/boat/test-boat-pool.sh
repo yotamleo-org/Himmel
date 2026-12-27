@@ -1875,9 +1875,9 @@ POLICY
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:true, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
-    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
+    echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
     check "paid next start: second service runs" rc_is 0
     check "second service: one result" printed ok-suite
@@ -1903,13 +1903,17 @@ POLICY
         check "no room: reason" said "instabox refused"
         check "no room: the caller can wait" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: active-cap"
     done
-    cp "$F/free" "$F/usage"
-    for why in '{"limits":{"spendCapUSD":1}}' '{}'; do
-        echo "$why" >"$F/workspace"
+    for why in '.cost.costUSD = 8' '.cost.costUSD = 50' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
+        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)'; do
+        jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "a missing or nonzero spending cap" said "zero spending cap"
+        check "no prepaid money: $why" rc_is 125
+        check "no prepaid money: reason" said "no prepaid money left"
     done
-    echo '{"limits":{"spendCapUSD":0}}' >"$F/workspace"
+    jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
+    run -- true
+    check "money above the reserve: runs" said "provider=instabox"
+    cp "$F/free" "$F/usage"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
     run -- true
     check "barred ticket" said "barred"
