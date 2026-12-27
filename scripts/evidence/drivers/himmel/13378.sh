@@ -7,8 +7,8 @@ set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 setup() { echo "setup: $1"; exit 2; }
-skill_dir=.agents/skills/pr-check
-page="$skill_dir/SKILL.md"
+set -- .agents/skills/pr-check/*.md
+page=$1
 script=scripts/cr/pr-check-context.sh
 [ -f "$page" ] && [ -f "$script" ] || setup "the page or the script is absent"
 w="$(mktemp -d "${TMPDIR:?}/ev-13378.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
