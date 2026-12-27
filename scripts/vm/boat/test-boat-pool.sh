@@ -2226,6 +2226,14 @@ POLICY
     check "InstaBox first and full: Boat takes it" said "provider=boat machine=bx_fake"
     cp "$F/free" "$F/usage"
     : >"$F/second"
+    : >"$CASE/payload/models.tar"
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "a Boat-only file in the payload: refused with its reason" said "instabox refused: the payload holds files that stay on Boat"
+    check "a Boat-only file in the payload: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+    check "a Boat-only file in the payload: Boat takes it" said "provider=boat machine=bx_fake"
+    rm "$CASE/payload/models.tar"
+    : >"$F/second"
     : >"$F/calls.log"
 
     places boat

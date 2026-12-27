@@ -934,6 +934,7 @@ instabox_eligible() {
     else
         [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] ||
             { log "instabox refused: payload does not name HEAD"; return 1; }
+        [ ! -e "$SCRATCH/payload/models.tar" ] || { log "instabox refused: the payload holds files that stay on Boat"; return 1; }
     fi
     texts=$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
         barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
