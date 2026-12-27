@@ -121,7 +121,7 @@ case "$CRD_T" in ''|*[!0-9]*) CRD_T=60 ;; esac
 _TIMEOUT_BIN=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN reads without the bound, as go.sh does
+. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN reads without the bound, as the GO script does
 CRD_TOK=main
 if [ -z "${GH_CMD:-}" ] && [ -f "$HERE/../../lib/gh-read.sh" ]; then
     # shellcheck source=scripts/lib/gh-read.sh
