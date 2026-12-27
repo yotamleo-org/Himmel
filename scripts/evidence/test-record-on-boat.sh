@@ -42,7 +42,7 @@ printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA
 SF_SHA="$(printf 'b%.0s' $(seq 64))"
 mkdir -p "$FIX/.github/ci-image"
 printf 'ARG SHFMT_VERSION=6.6.6\nARG SHFMT_SHA256=%s\n' "$SF_SHA" > "$FIX/.github/ci-image/Dockerfile"
-cat> "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
+cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 #!/usr/bin/env bash
 [ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
 exit 125
