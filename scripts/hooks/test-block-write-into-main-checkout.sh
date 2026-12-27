@@ -1135,18 +1135,23 @@ for c in 'tar --extrac -f /outside/x.tar' 'tar --ge -f /outside/x.tar' 'cpio --e
     'cpio -id -- -t < /outside/x.cpio' 'unzip -l --l /outside/x.zip' \
     'unzip -Ocp936 /outside/x.zip' 'unzip -Icp936 /outside/x.zip' \
     'ionice -c3 unzip /outside/x.zip' 'taskset -c 0 cpio -id' 'chrt 1 unzip /outside/x.zip' \
-    'find . | cpio -pd sub' "bash <<< 'cpio -id'"; do
+    'find . | cpio -pd sub' "bash <<< 'cpio -id'" \
+    'tar -xf /outside/x.tar --to-command=cat' 'tar -xf /outside/x.tar --to-com cat' \
+    'tar -xf /outside/x.tar -- m -C /outside' 'tar -xf /outside/x.tar -- --direc=/outside' \
+    'tar -xf /outside/x.tar -- --one-top-level=/outside/o' \
+    'tar -xf /outside/x.tar --one-top-level=/outside/o --one-top-level' 'tar --exclude -- -xf /outside/x.tar' \
+    'cpio -id -- -D /outside' 'cpio -id -- -o' 'cpio -id -- -p /outside' 'cpio --ex' 'unzip -l --v /outside/x.zip'; do
     _n14369=$((_n14369+1))
     check_both "14369 d$_n14369 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
     check_both "14369 s$_n14369 $c from a folder outside any repo allows" allow "$(_j11798 "$c" "$FIX")"
 done
 for c in "find . | cpio -pdm $FIX/primary/sub" "cpio -o -O $FIX/primary/x.cpio" "cpio -oF $FIX/primary/x.cpio" \
     "cpio -o --file=$FIX/primary/x.cpio" "tar -xf /outside/x.tar --direc=$FIX/primary" \
-    "tar -xf /outside/x.tar --one-top-level=$FIX/primary/sub"; do
+    "tar -xf /outside/x.tar --one-top-level=$FIX/primary/sub" \
+    "find . | cpio -pd $FIX/primary/sub --owner root" "find . | cpio -pd $FIX/primary/sub --format newc"; do
     check_both "14369 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
 done
-for c in 'tar -xf /outside/x.tar --to-command=cat' 'tar -xf /outside/x.tar --to-com cat' \
-    'tar -xf /outside/x.tar --to-stdo' "tar -xf /outside/x.tar --one-top-level=$FIX/scratch11888/o" \
+for c in 'tar -xf /outside/x.tar --to-stdo' "tar -xf /outside/x.tar --one-top-level=$FIX/scratch11888/o" \
     'tar -tf /outside/x.tar -- -x' 'unzip --l -l /outside/x.zip' 'unzip -OCP936 -l /outside/x.zip' \
     'cpio -o -O /outside/x.cpio' "find . | cpio -pdm $FIX/wt/sub" "cpio -it -F $FIX/primary/x.cpio"; do
     check_both "14369 ctl $c from the primary allows" allow "$(_j11798 "$c" "$FIX/primary")"

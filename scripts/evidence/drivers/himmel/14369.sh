@@ -33,7 +33,8 @@ want() {
 }
 
 for c in 'tar --extrac -f /outside/x.tar' 'cpio --extrac' 'tar -xf /outside/x.tar -- --to-stdout' \
-    'unzip -l --l /outside/x.zip' 'unzip -Ocp936 /outside/x.zip' "bash <<< 'cpio -id'"; do
+    'unzip -l --l /outside/x.zip' 'unzip -Ocp936 /outside/x.zip' "bash <<< 'cpio -id'" \
+    'tar -xf /outside/x.tar --to-command=cat' 'tar --exclude -- -xf /outside/x.tar' 'cpio -id -- -o'; do
     want 2 "$w/primary" "$c"
     want 0 "$w/wt" "$c"
 done

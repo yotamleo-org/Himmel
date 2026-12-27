@@ -2100,7 +2100,7 @@ _bwimc_long_opt() {
 }
 
 _bwimc_read_opts() {
-    local prog="$1" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 inert neg ro="" live=0
+    local prog="$1" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 neg ro=""
     _bwimc_x=0; _bwimc_out=0; _bwimc_pass=0; _bwimc_dirs=(); _bwimc_files=(); _bwimc_top=""; _bwimc_dest=""; _bwimc_opnds=0; _bwimc_last=""
     while [ "$i" -lt "$n" ]; do
         t="${_bwimc_toks[$i]}"
@@ -2108,11 +2108,14 @@ _bwimc_read_opts() {
             i=$(_bwimc_skip_redirect_at "$i")
             continue
         fi
-        inert=$((end | hold)); hold=0
-        if [ "$end" = 0 ] && [ "$t" = "--" ] && [ "$prog" != unzip ]; then
+        if [ "$((end | hold))" = 1 ]; then
+            hold=0
+            [ "$end" = 0 ] || _bwimc_last="$t"
+            i=$((i+1)); continue
+        fi
+        if [ "$t" = "--" ] && [ "$prog" != unzip ]; then
             end=1; i=$((i+1)); continue
         fi
-        if [ "$end" = 1 ]; then _bwimc_opnds=$((_bwimc_opnds+1)); _bwimc_last="$t"; fi
         case "$prog:$t" in
             unzip:--*|unzip:-?*)
                 k=1; neg=0
@@ -2121,36 +2124,35 @@ _bwimc_read_opts() {
                     case "$c" in
                         -) neg=1; continue ;;
                         [lvtpczZh])
-                            if [ "$neg" = 1 ]; then ro="${ro//"$c"/}"; elif [ "$inert" = 0 ]; then ro="$ro$c"; fi ;;
+                            if [ "$neg" = 1 ]; then ro=""; else ro="$ro$c"; fi ;;
                         d|P|I|O)
                             rest="${t:$k}"
                             if [ -z "$rest" ]; then i=$((i+1)); rest="${_bwimc_toks[$i]:-}"; fi
                             [ "$c" != d ] || _bwimc_dest="$rest"
                             break ;;
                     esac
-                    neg=0
                 done ;;
             *:--?*)
                 name="${t#--}"; has=0; val=""
                 case "$name" in *=*) has=1; val="${name#*=}"; name="${name%%=*}" ;; esac
                 case "$prog" in
-                    tar) _bwimc_long_opt "$name" extract:3:x get:2:x to-stdout:4:ro to-command:4:roval \
+                    tar) _bwimc_long_opt "$name" extract:3:x get:2:x to-stdout:4:ro to-command:4:val \
                             directory:3:dir one-top-level:5:top file:4:file files-from:5:val exclude:7:val \
                             exclude-from:9:val transform:9:val xform:5:val label:5:val owner:5:val group:5:val \
                             mode:4:val mtime:5:val newer:5:val newer-mtime:11:val after-date:10:val suffix:6:val \
                             starting-file:13:val use-compress-program:20:val format:6:val strip-components:16:val ;;
-                    cpio) _bwimc_long_opt "$name" extract:3:x pass-through:3:pass create:2:out list:3:ro \
+                    cpio) _bwimc_long_opt "$name" extract:1:x pass-through:3:pass create:1:out list:3:ro \
                             to-stdout:2:ro only-verify-crc:2:ro directory:2:dir file:2:file pattern-file:4:val \
-                            format:3:val ;;
+                            format:3:val owner:2:val block-size:1:val io-size:2:val message:2:val \
+                            rsh-command:2:val warning:1:val ;;
                 esac
                 case "$_BWIMC_LONG" in
-                    x) _bwimc_x=1; [ "$inert" = 1 ] || live=1 ;;
+                    x) _bwimc_x=1 ;;
                     pass) _bwimc_pass=1 ;;
                     out) _bwimc_out=1 ;;
-                    ro) [ "$inert" = 1 ] || ro=1 ;;
-                    roval) [ "$inert" = 1 ] || ro=1; [ "$has" = 1 ] || hold=1 ;;
+                    ro) ro=1 ;;
                     val) [ "$has" = 1 ] || hold=1 ;;
-                    top) [ "$has" = 0 ] || _bwimc_top="$val" ;;
+                    top) _bwimc_top="$val" ;;
                     dir|file)
                         if [ "$has" = 0 ]; then i=$((i+1)); val="${_bwimc_toks[$i]:-}"; fi
                         if [ -n "$val" ]; then
@@ -2164,11 +2166,11 @@ _bwimc_read_opts() {
                 while [ "$k" -lt "${#t}" ]; do
                     c="${t:$k:1}"; k=$((k+1))
                     case "$prog:$c" in
-                        tar:x|cpio:i) _bwimc_x=1; [ "$inert" = 1 ] || live=1 ;;
-                        tar:O|cpio:t) [ "$inert" = 1 ] || ro=1 ;;
+                        tar:x|cpio:i) _bwimc_x=1 ;;
+                        tar:O|cpio:t) ro=1 ;;
                         cpio:o) _bwimc_out=1 ;;
                         cpio:p) _bwimc_pass=1 ;;
-                        tar:[fCbLNTXFHIKVg]|cpio:[DFIOEHCMR])
+                        tar:[fCbLNTXFHIKVg]|cpio:[DFIOEHCMRW])
                             rest="${t:$k}"
                             if [ -z "$rest" ]; then i=$((i+1)); rest="${_bwimc_toks[$i]:-}"; fi
                             case "$prog:$c" in
@@ -2179,7 +2181,7 @@ _bwimc_read_opts() {
                     esac
                 done ;;
             *)
-                if [ "$end" = 0 ]; then _bwimc_opnds=$((_bwimc_opnds+1)); _bwimc_last="$t"; fi
+                _bwimc_opnds=$((_bwimc_opnds+1)); _bwimc_last="$t"
                 if [ "$prog" = tar ] && [ "$i" = 1 ]; then
                     case "$t" in
                         *[!a-zA-Z]*) : ;;
@@ -2188,7 +2190,7 @@ _bwimc_read_opts() {
                             while [ "$k" -lt "${#t}" ]; do
                                 c="${t:$k:1}"; k=$((k+1))
                                 case "$c" in
-                                    x) _bwimc_x=1; live=1 ;;
+                                    x) _bwimc_x=1 ;;
                                     O) ro=1 ;;
                                     [fCbLNTXFHIKVg])
                                         i=$((i+1))
@@ -2201,7 +2203,7 @@ _bwimc_read_opts() {
         i=$((i+1))
     done
     _bwimc_so=0
-    if [ -n "$ro" ] || { [ "$_bwimc_x" = 1 ] && [ "$live" = 0 ]; }; then _bwimc_so=1; fi
+    [ -z "$ro" ] || _bwimc_so=1
 }
 
 _bwimc_plain_word() {
