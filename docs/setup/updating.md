@@ -103,12 +103,15 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 
 ## Update
 
-1. Run one of these; they are the same engine:
+1. Run one of these; they are the same engine. Inside Claude Code:
+
+   ```
+   /himmel-ops:himmel-update
+   ```
+
+   From a shell:
 
    ```bash
-   # inside Claude Code
-   /himmel-ops:himmel-update
-   # from a shell
    bash ~/himmel/scripts/himmel-update.sh
    # or himmelctl update / himmel update
    node ~/himmel/scripts/himmelctl/bin.js update
@@ -288,7 +291,7 @@ confirm:
 bash scripts/uninstall.sh --dry-run
 # remove code wiring, keep operator state
 HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes
-# also remove operator state + the provenance ledger too
+# also remove operator state + the provenance ledger
 HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state
 # the same, keeping the ledger backup copies
 HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state --keep-backups

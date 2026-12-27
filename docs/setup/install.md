@@ -276,7 +276,7 @@ what uninstall does with it: [What changes on your machine](footprint.md). If th
 computer already has himmel installed for every project, see
 [An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
-Scope is fixed for a new install; pick one value from each of the other three axes. Nothing here is a package
+This guide uses project scope; pick one value from each of the other three axes. Nothing here is a package
 deal, and every guard has an off switch (see
 [configuration.md](../configuration.md) for the full map).
 

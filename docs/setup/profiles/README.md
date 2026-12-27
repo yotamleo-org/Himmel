@@ -135,8 +135,9 @@ plan. The second run finished with exit code 0 and changed these:
   it gained the luna, Telegram bridge and scheduled-job answers.
 - The notes vault was created at `~/Documents/luna` from the luna template. A
   `luna` search collection was added.
-- In the project, no file was added or removed. `.claude/settings.json` gained
-  `LUNA_VAULT_PATH`, which points at the new vault.
+- In the project, no file was added or removed. The committed `.claude/settings.json`
+  gains no vault path: `LUNA_VAULT_PATH` is kept in `himmel.conf` and copied into
+  `.claude/settings.local.json`.
 - The second install asked more than the first: the vault path, where VM
   checks run, a longer list of scheduled jobs, two health-data questions and
   the Telegram bridge. With the defaults accepted, every scheduled job and

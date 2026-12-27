@@ -163,7 +163,7 @@ The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and 
 #    package has no npm, and the install preflight hard-fails without it.
 sudo apt-get update
 sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks at
-# arm-resumes scheduler backend
+# the scheduler backend for arm-resume
 sudo systemctl enable --now atd
 
 # 0b. npm 11+. Ubuntu's apt npm is 9.2.0, whose bundled registry key EXPIRED
@@ -881,7 +881,7 @@ one of the shipped, placeholder-free adopter profiles:
 
 ```bash
 cd <your-project>
-node ~/himmel/scripts/himmelctl/bin.js install --scope project
+node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 This is shorthand for `--from-profile
@@ -1349,7 +1349,7 @@ qmd embed
 
 # Verify
 qmd collection list
-# collections + doc counts index registered
+# lists collections and doc counts, so the index is registered
 qmd status
 ```
 
@@ -1649,8 +1649,9 @@ back.
 ```
 
 After restoring plugins, verify skills load:
+This obsidian-triage command should exit 0, with either "no Clippings/" or a preview of each clip:
+
 ```
-# from obsidian-triage should exit 0 with no Clippings/ or per-clip preview
 /triage-clips --dry-run
 ```
 

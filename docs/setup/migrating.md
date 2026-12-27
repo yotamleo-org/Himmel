@@ -203,17 +203,10 @@ changes neither leaves the caches alone, so converging a machine that is
 already on this clone costs a live session nothing. The hud rebuilds whatever
 it dropped on the next render.
 
-## Where to go next
-
-- [install.md](install.md) — the full install guide and the adaptation
-  checklist for a repo that is not himmel.
-- [updating.md](updating.md) — routine updates, release channels, offboarding.
-- [configuration.md](../configuration.md) — every knob and every gate's off
-  switch, once you are converged.
-
 ## An existing machine-wide install
 
-A new install is project scope. A computer that already has himmel installed for
+For a new install, use project scope (contributors to himmel itself: see
+[new-machine.md](new-machine.md)). A computer that already has himmel installed for
 every project keeps it, and update and repair go on as before. This section is
 for such a computer.
 
@@ -233,7 +226,7 @@ and changes nothing.
 
 ### Optional user working principles
 
-`bash scripts/adopt.sh --profile core --scope user --with-user-rules` adds the
+`bash ~/himmel/scripts/adopt.sh --profile core --scope user --with-user-rules` adds the
 block of [the shared template](user-scope-claude-md-template.md) to your user rule
 files.
 
@@ -251,3 +244,11 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 `inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into `.claude/settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
 
 `bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
+
+## Where to go next
+
+- [install.md](install.md) — the full install guide and the adaptation
+  checklist for a repo that is not himmel.
+- [updating.md](updating.md) — routine updates, release channels, offboarding.
+- [configuration.md](../configuration.md) — every knob and every gate's off
+  switch, once you are converged.

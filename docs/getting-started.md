@@ -348,7 +348,8 @@ merged worktrees:
 bash scripts/clean.sh
 ```
 
-In a himmel checkout the last two are also spelled `/pr-check` and `/clean`. On an item you
+In a himmel checkout, `/himmel-ops:pr-check` is also spelled `/pr-check`, and
+`scripts/clean.sh` is also `/clean`. On an item you
 already track, `/handover` saves notes on what you did and where you left off, so the next
 session (or a teammate) resumes with full context; see below.
 
