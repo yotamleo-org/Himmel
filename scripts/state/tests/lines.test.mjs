@@ -32,16 +32,15 @@ function sandbox() {
 }
 const front = (s) => s.rows('list').filter((r) => r.state === 'front').sort((a, b) => a.body.rank - b.body.rank).map((r) => r.body.what);
 
-test('a shift puts its line first, and a sixth line in front needs the one that steps back', () => {
+test('a sixth line can move to the front with or without a step back', () => {
   const s = sandbox();
   for (const what of ['a', 'b', 'c', 'd', 'e']) s.add(what);
   assert.deepEqual(front(s), ['e', 'd', 'c', 'b', 'a']);
-  const refused = s.lines('shift', '--front', 'f', '--by', 't', '--why', 'asked', '--owner', 'lead');
-  assert.notEqual(refused.status, 0);
-  assert.equal(front(s).length, 5);
+  s.add('f');
+  assert.deepEqual(front(s), ['f', 'e', 'd', 'c', 'b', 'a']);
   const last = s.rows('list').find((r) => r.body.what === 'a').id;
-  const printed = s.ok('shift', '--front', 'f', '--by', 't', '--why', 'asked', '--owner', 'lead', '--back', last);
-  assert.deepEqual(front(s), ['f', 'e', 'd', 'c', 'b']);
+  const printed = s.ok('shift', '--front', 'g', '--by', 't', '--why', 'asked', '--owner', 'lead', '--back', last);
+  assert.deepEqual(front(s), ['g', 'f', 'e', 'd', 'c', 'b']);
   assert.match(printed, /behind:\n {2}1\. l-[0-9]+ a/);
   const write = s.rows('log').at(-1);
   assert.equal(write.why, 'asked');
@@ -64,9 +63,9 @@ test('the earlier order can be read back after a line is parked, and a state sen
   assert.deepEqual(then, ['a', 'b']);
 });
 
-test('import keeps source order, parked buckets and the front limit', () => {
+test('import keeps all unheld buckets in front in source order', () => {
   const buckets = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((title) => ({ title, waves: [], hold: title === 'b' }));
-  assert.deepEqual(toImport(buckets).map((l) => l.place), ['front', 'parked', 'front', 'front', 'front', 'front', 'behind']);
+  assert.deepEqual(toImport(buckets).map((l) => l.place), ['front', 'parked', 'front', 'front', 'front', 'front', 'front']);
 });
 
 const importArgs = ['import-lines', '--by', 'chief-t', '--owner', 'lead'];

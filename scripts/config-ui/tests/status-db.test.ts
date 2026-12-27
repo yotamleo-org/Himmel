@@ -1,8 +1,9 @@
 // Promise: the Status page reads the state database read-only, in one snapshot, and only at a path the state store allows.
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
 // @ts-ignore the fixture is plain ESM
@@ -23,6 +24,28 @@ test("a populated database gives its tickets, open pull requests, holds", () => 
     { repo: "o/n", number: 14, ticket: null, branch: "stray-branch-no-ticket", author: "human", head: "", draft: false },
   ]);
   expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z" }]);
+});
+
+test("a broken file after rollback hides only the order until the file is repaired", () => {
+  const base = join(userInfo().homedir, "himmel_tmp");
+  mkdirSync(base, { recursive: true, mode: 0o700 });
+  const dir = mkdtempSync(join(base, "order-"));
+  dirs.push(dir);
+  const { env } = seedStatusDb(dir), file = join(dir, "order.md");
+  writeFileSync(join(dir, "work-import.json"), JSON.stringify({ order: "order.md" }));
+  writeFileSync(file, "### In front\n| What |\n|---|\n| Print |\n### Behind\n| What |\n|---|\n| Bind |\n");
+  for (const verb of ["cutover", "rollback"]) execFileSync("node", [join(import.meta.dir, "../../state/lines.mjs"), verb, dir, "--by", "chief", "--owner", "desk"], { env: { PATH: process.env.PATH, ...env } });
+  const text = readFileSync(file, "utf8");
+  const before = readDbFacts(env);
+  expect(before.rows.filter((r) => r.type === "line")).toHaveLength(2);
+  writeFileSync(file, text.replace("| 1 | Print", "| 3 | Print"));
+  const broken = readDbFacts(env);
+  expect(broken.rows).toEqual([]);
+  expect(broken.tickets).toEqual(before.tickets);
+  expect(broken.prs).toEqual(before.prs);
+  expect(broken.holds).toEqual(before.holds);
+  writeFileSync(file, text);
+  expect(readDbFacts(env).rows).toEqual(before.rows);
 });
 
 test("the open work rows come with their owner, and a database without the rows table has none", () => {

@@ -21,7 +21,13 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Db
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
   const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
-  const order = root && pilotLines(db, root, onFile);
+  let order, readingFile = false;
+  try {
+    order = root && pilotLines(db, root, (file: string) => { readingFile = true; onFile?.(file); });
+  } catch (e) {
+    if (!readingFile) throw e;
+    order = [];
+  }
   if (!order) return rows;
   const visible = rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:"));
   for (const [i, line] of order.entries()) {

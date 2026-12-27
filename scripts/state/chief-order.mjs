@@ -105,9 +105,11 @@ function change(tx, R, actor, row, state) {
 function rollback(R, db, file, actor) {
   D.transact(db, (tx) => {
     const row = source(db);
-    if (!row || binding(R.root, row).file !== file) fail('not the imported order');
+    const saved = row && binding(R.root, row);
+    if (saved?.file !== file) fail('not the imported order');
     if (row.state === 'database') {
       if (fs.statSync(file).mode & 0o222) fail('expected a frozen order');
+      if (hash(read(file)) !== saved.digest) fail('the frozen order changed');
       change(tx, R, actor, row, 'exporting');
     }
   }, { rows: true });

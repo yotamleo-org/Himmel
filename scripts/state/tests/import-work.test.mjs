@@ -82,6 +82,57 @@ function pilot(text = TABLES) {
   return { ...s, file, change };
 }
 
+test('two front tables and a continuously numbered backlog survive a move and export', () => {
+  const block = (start, count) => [
+    '| # | What | Tickets | Jira, 27.12. | On main | State: next step | Runs / waits for | Owner |',
+    '|---|---|---|---|---|---|---|---|',
+    ...Array.from({ length: count }, (_, i) => {
+      const n = start + i;
+      return `| ${n} | Card ${n} | PROJ-${n} | Open | No | Print ${n} | waits for paper | team ${n} |`;
+    }),
+  ].join('\n');
+  const text = `## In front: morning
+
+Print these cards first.
+
+${block(1, 19)}
+
+## In front: afternoon
+
+${block(20, 12)}
+
+## Behind: tomorrow
+
+${block(32, 21)}
+
+### Parked (old notes)
+Keep this sentence.
+`;
+  const s = pilot(text);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  const rows = JSON.parse(take.stdout);
+  assert.equal(rows.length, 52);
+  assert.equal(rows[30].rank, 31);
+  assert.equal(rows[31].rank, 1);
+  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready');
+  assert.equal(move.status, 0, move.stderr);
+  const moved = JSON.parse(s.order('show').stdout);
+  assert.equal(moved[31].rank, 32);
+  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready' });
+  assert.equal(fs.readFileSync(s.file, 'utf8'), text);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), moved);
+  const out = fs.readFileSync(s.file, 'utf8');
+  assert.ok(out.includes('Print these cards first.') && out.includes('Keep this sentence.'));
+  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 |'));
+  assert.match(out, /## In front: afternoon\n\n[^#]*#.*\n.*\n\| 20 \| Card 19 /);
+  assert.ok(out.includes('| 33 | Card 33 |'));
+  fs.writeFileSync(s.file, out.replace('| 33 | Card 33 |', '| 34 | Card 33 |'));
+  assert.match(s.order('show').stderr, /rank differs/);
+});
+
 test('only the ranked order changes hands and the second chief gets every line back in the file', () => {
   const s = pilot();
   assert.equal(s.run().status, 0);
@@ -145,6 +196,17 @@ test('a writable original refuses rollback without freezing the database', () =>
   fs.chmodSync(s.file, 0o600);
   assert.notEqual(s.change('rollback').status, 0);
   assert.equal(s.rows('chieforder')[0].state, 'database');
+});
+
+test('a replaced read-only original refuses rollback and still permits moves', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(s.file + '.save', TABLES + '\n', { mode: 0o400 });
+  fs.renameSync(s.file + '.save', s.file);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+  assert.equal(s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES + '\n');
 });
 
 test('a save at the export rename survives and keeps the writer fenced', () => {

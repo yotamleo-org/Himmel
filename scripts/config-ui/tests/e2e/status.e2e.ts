@@ -626,11 +626,19 @@ test("the next chief sees the same ranked work after two feeds and a return to t
     expect(await check("Print the month")).toBe(initial);
   }
   expect(lines("show")).toEqual(order);
+  if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-ranked.png") });
   expect(readFileSync(file, "utf8")).toBe(original);
   expect(statSync(file).mtimeMs).toBe(before);
   expect(lines("rollback", scratchDir, "--by", "chief-two")).toEqual(order);
   expect(await check("Print the month")).toBe(initial);
-  writeFileSync(file, readFileSync(file, "utf8").replace("Print the month", "Print the week"));
+  const exported = readFileSync(file, "utf8");
+  writeFileSync(file, exported.replace("| 1 | Print the month", "| 9 | Print the month"));
+  await page.reload();
+  await expect(box).toContainText("The record of this order could not be read.");
+  await expect(stage(page, "todo")).toHaveText("3");
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-unread.png") });
+  writeFileSync(file, exported.replace("Print the month", "Print the week"));
   await check("Print the week");
   writeFileSync(file, "### In front\n| What | Owner |\n|---|---|\n| New A | desk |\n### Behind\n| What | Owner |\n|---|---|\n| New B | desk |\n");
   const response = page.waitForResponse((r) => {

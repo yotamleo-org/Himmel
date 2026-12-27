@@ -649,9 +649,8 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
 }
 
 const PLACES = ['front', 'behind', 'parked', 'dropped'];
-const FRONT_MAX = 5;
 const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'why', 'reverses'];
-const SHOWN = ['what', 'rank', 'tickets', 'sentence', 'sentence_at', 'branch', 'runs', 'since'];
+const SHOWN = ['what', 'rank', 'tickets', 'jira', 'main', 'sentence', 'sentence_at', 'branch', 'runs', 'since'];
 
 export function writeLine(db, { actor, role, id, back, data: input = {} }, { check } = {}) {
   if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
@@ -676,14 +675,11 @@ export function writeLine(db, { actor, role, id, back, data: input = {} }, { che
     const order = Object.fromEntries(PLACES.map((p) => [p, [...lines].filter(([, l]) => l.place === p).sort((a, b) => a[1].rank - b[1].rank).map(([k]) => k)]));
     const at = old ? order[old.place].indexOf(target) : -1;
     if (old) order[old.place].splice(at, 1);
-    const front = order.front.map((k) => `${k} ${lines.get(k).what}`).join('; ');
     if (back !== undefined) {
+      const front = order.front.map((k) => `${k} ${lines.get(k).what}`).join('; ');
       if (!order.front.includes(back)) throw new StateDbError('row-conflict', `${back} is not another line in front: ${front}`);
       order.front.splice(order.front.indexOf(back), 1);
       order.behind.unshift(back);
-    }
-    if (to === 'front' && old?.place !== 'front' && order.front.length >= FRONT_MAX) {
-      throw new StateDbError('row-conflict', `${FRONT_MAX} lines are in front, name the one that steps back: ${front}`);
     }
     let index = order[to].length;
     if (rank !== undefined) index = Math.min(Number(rank) - 1, index);

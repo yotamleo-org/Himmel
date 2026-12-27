@@ -201,7 +201,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const unavailable = existsSync(pilot) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line"));
     if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
     const lined = unavailable || d?.rows.some((r) => r.type === "line");
-    const ordered: Got<Facts["order"]> = lined ? { value: null } : await readOrder(), order = ordered.value;
+    const ordered: Got<Facts["order"]> = unavailable ? { value: { title: "The order of work", rows: [], unread: true } }
+      : lined ? { value: null } : await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
     await turn();

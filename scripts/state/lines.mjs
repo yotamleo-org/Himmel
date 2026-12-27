@@ -75,8 +75,7 @@ function shift({ opts, words }) {
 }
 
 export function toImport(buckets) {
-  let front = 0;
-  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : front++ < 5 ? 'front' : 'behind' }));
+  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : 'front' }));
 }
 
 function importLines({ opts }) {

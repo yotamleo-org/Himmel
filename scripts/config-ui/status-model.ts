@@ -231,7 +231,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);
   const order: Order | undefined = placed.length ? { title: "The order of work", rows: placed.map(withState) }
-    : !lines.length && f.jira && f.order ? { ...f.order, rows: f.order.rows.map(withState) } : undefined;
+    : !lines.length && f.order && (f.jira || f.order.unread) ? { ...f.order, rows: f.order.rows.map(withState) } : undefined;
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {
       const i = issues.get(key)!, own = { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [] }, holds = holdsOf.get(key) ?? [];

@@ -249,19 +249,20 @@ const line = (data, extra = {}) => ({ actor: 'chief-t', role: 'chief', data: { w
 const linesOf = (s) => JSON.parse(s.ok('row', 'list', '{"type":"line"}'));
 const inFront = (s) => linesOf(s).filter((r) => r.state === 'front').sort((a, b) => a.body.rank - b.body.rank).map((r) => r.id);
 
-test('L1 a sixth line in front needs the one that steps back, which moves to the top of behind', () => {
+test('L1 a sixth line can go in front and only an explicit step back sends another behind', () => {
   const s = sandbox();
   const behind = s.rowOk('line', line({ what: 'waiting', place: 'behind', owner: 'lead' })).id;
   const ids = [1, 2, 3, 4, 5].map((i) => s.rowOk('line', line({ what: `thing ${i}`, place: 'front', owner: 'lead' })).id);
   const before = s.events();
   const sixth = line({ what: 'new thing', place: 'front', owner: 'lead', rank: '1' });
-  const refused = s.row('line', sixth);
+  const refused = s.row('line', { ...sixth, back: behind });
   assert.equal(refused.status, 4, refused.stderr);
   for (const id of ids) assert.ok(refused.stderr.includes(id), refused.stderr);
-  assert.equal(s.row('line', { ...sixth, back: behind }).status, 4);
   assert.equal(s.events(), before);
-  const added = s.rowOk('line', { ...sixth, back: ids[2] });
-  assert.deepEqual(inFront(s), [added.id, ids[0], ids[1], ids[3], ids[4]]);
+  const added = s.rowOk('line', sixth);
+  assert.deepEqual(inFront(s), [added.id, ...ids]);
+  const next = s.rowOk('line', { ...sixth, back: ids[2] });
+  assert.deepEqual(inFront(s), [next.id, added.id, ids[0], ids[1], ids[3], ids[4]]);
   const at = (id) => { const r = linesOf(s).find((x) => x.id === id); return [r.state, r.body.rank, r.owner, r.body.owner]; };
   assert.deepEqual(at(ids[2]), ['behind', 1, 'lead', undefined]);
   assert.deepEqual(at(behind), ['behind', 2, 'lead', undefined]);
