@@ -173,7 +173,7 @@ bash_case "14266 a log piped into a search -> allow" allow "cat $HOME/.himmel/lo
 bash_case "14266 a search for a label below state -> allow" allow "cd $HOME/.himmel/state/jira-mirror && grep -rn 'phase:' ."
 bash_case "14266 the phase folder, call 9 -> block" block "cd ~/.himmel && rm -rf \$(ls | grep phase)"
 bash_case "14266 the phase folder, call 10 -> block" block "cd ~/.himmel && echo \\' && rm -rf phase && echo \\'"
-bash_case "14266 the phase folder, call 11 -> block" block "cd ~/.himmel && echo 'a"$'\n'"' && rm -rf phase && echo 'b'"
+bash_case "14266 the phase folder, call 11 -> block" block "cd ~/.himmel && echo 'a"$'\n'"cat ' && rm -rf phase && echo 'b'"
 
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
