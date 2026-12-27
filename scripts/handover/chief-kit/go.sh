@@ -43,8 +43,8 @@
 # the GO: a failed record only warns on stderr.
 #
 # --fix-main-red: writes a FIX-GO instead of a GO - the chief's
-# way to let the PR that fixes a red main past merge-on-green.sh's main-red gate
-# (exit 22) without a forged `Fixes-main-red:` commit line. It is a separate
+# way to have merge-on-green.sh audit a PR as the fix of a red main (via=fix-go)
+# without a forged `Fixes-main-red:` commit line. It is a separate
 # file, .locks/go/fix-main-red.<pr>.<head>.<run>, signed over the repo, PR,
 # head AND red run id under its own domain tag (go-gate.sh's go_fixred_gate), so
 # it cannot be edited after signing and is useless once main's current red run
