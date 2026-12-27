@@ -1645,11 +1645,12 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-vm.sh (no
 cg_change scripts/cg.test.ts
 out="$(cg_check "$cg_base..HEAD" scripts/cg.test.ts)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/cg.test.ts (CI has no runner for it'; then pass "WB a touched TypeScript suite with no runner at GitHub is refused"; else fail "WB no runner: rc=$rc out=$out"; fi
-for f in scripts/trustlisted/a.sh scripts/model/covered.sh; do
-    cg_change "$f" scripts/test-cg-plain.sh
-    out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
-    if [ "$rc" -eq 2 ] && grepq "$out" -F "$f"; then pass "WB the option with a listed file is refused ($f)"; else fail "WB listed file $f: rc=$rc out=$out"; fi
-done
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F scripts/trustlisted/a.sh; then pass "WB the option with a listed file is refused"; else fail "WB listed file: rc=$rc out=$out"; fi
+cg_change scripts/model/covered.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 0 ]; then pass "WB the option with a file a registered model covers leaves the changed suite to GitHub"; else fail "WB covered file: rc=$rc out=$out"; fi
 cg_change scripts/trustlisted/a.sh
 printf '# changed\n' >> "$CG/scripts/test-cg-plain.sh"
 git -C "$CG" commit -q -a -m "fix: change the suite"
