@@ -54,7 +54,7 @@ gate
 [ "$rc" = 0 ] || fail "a branch without any record did not pass check 22 (exit $rc)"
 case "$out" in *Claude*) fail "without any record check 22 names Claude: $out" ;; esac
 case "$out" in *"names who built branch $branch"*) ;; *) fail "check 22 does not say that nothing names the builder: $out" ;; esac
-echo "nothing recorded: $out"
+echo "nothing recorded: $out, so none is owed"
 
 fresh
 launched codex-t3
