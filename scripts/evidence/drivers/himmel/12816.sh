@@ -2,7 +2,7 @@
 # evidence: A signed judge GO on a test-only fix commit lets the reviewed head's fixed finding pass, and without that GO the same finding still blocks.
 # billed-exempt: Check 25 evidence driver runs the marker gate on a local fixture with a stubbed judge-go and no live API spend
 # not-shown: A real signed judge verdict, the clean-merge-forward carry, a marker clear or a merge, and the other ledger gates.
-# mutate: scripts/cr/clear-review-marker.sh::jg_fixed_ok=1
+# mutate: scripts/cr/clear-review-marker.sh::[ "$_jg_rc" -eq 0 ] || judge_go_refused::+6
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
