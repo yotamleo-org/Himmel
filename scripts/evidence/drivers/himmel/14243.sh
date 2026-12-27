@@ -36,17 +36,18 @@ const at = (f) => path.join(process.cwd(), f);
     'row 8': ['{"' + first + '": 73918264}', '918264'],
   };
   const plain = ['secret-scan: clean', 'token-count: 12345', '{"input_tokens": 73918264, "model": 7}', 'the bearer "token" header'];
+  const commands = ['run the check => done', 'the bearer "token" header', 'the standardbearer communications team'];
   const page = await import(pathToFileURL(at('scripts/handover/chief-kit/redact.mjs')));
   const redactors = [
-    ['report redactor', require(at('scripts/himmelctl/lib/redact.js')).redact, Object.keys(rows)],
-    ['page redactor', page.redact, ['row 4', 'row 6', 'row 7']],
-    ['hook command filter', require(at('scripts/lib/user-scope-filter.cjs')).redact, ['row 2', 'row 3', 'row 4', 'row 7']],
+    ['report redactor', require(at('scripts/himmelctl/lib/redact.js')).redact, Object.keys(rows), plain],
+    ['page redactor', page.redact, ['row 4', 'row 6', 'row 7'], plain],
+    ['hook command filter', require(at('scripts/lib/user-scope-filter.cjs')).redact, ['row 2', 'row 3', 'row 4', 'row 7'], commands],
   ];
   let bad = 0;
   const say = (who, what, good, yes, no) => { console.log(who + ', ' + what + ': ' + (good ? yes : no)); if (!good) bad++; };
-  for (const [who, redact, own] of redactors) {
+  for (const [who, redact, own, ordinary] of redactors) {
     for (const name of own) say(who, name, !redact(rows[name][0]).includes(rows[name][1]), 'hidden', 'readable');
-    say(who, 'ordinary text', plain.every((text) => redact(text) === text), 'readable', 'changed');
+    say(who, 'ordinary text', ordinary.every((text) => redact(text) === text), 'readable', 'changed');
   }
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.log('driver error: ' + e.code); process.exit(1); });
