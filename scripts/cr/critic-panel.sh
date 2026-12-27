@@ -1460,7 +1460,8 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                   const pairOnly = new Set();
                   try {
                     const P = require(e.FM_PAIR), b = P.baseRegistry(e.FM_ANCHOR);
-                    for (const r of (Array.isArray(b.standby) ? b.standby : [])) {
+                    if (b.standby !== undefined && !Array.isArray(b.standby)) throw new Error("standby must be an array");
+                    for (const r of (b.standby || [])) {
                       if (r && typeof r.slug === "string" && !P.roles(r, b).includes("standby")) pairOnly.add(r.slug);
                     }
                   } catch (err) {

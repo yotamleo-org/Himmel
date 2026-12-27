@@ -35,7 +35,7 @@ ledger="$r/.git/cr-critic-scores.jsonl"
 (cd "$r" && CR_LEDGER="$ledger" bash "$w/tree/scripts/cr/ledger-append.sh" lineage --branch feat/x --kind-of model --family anthropic --model claude-opus-5-5 --source t3:fixture --actor launcher) >/dev/null 2>&1 || { echo "setup: no author entry"; exit 2; }
 panel() {
     : > "$w/calls"
-    git -C "$r" diff HEAD~1 HEAD > "$w/diff"
+    git -C "$r" diff HEAD~1 HEAD > "$w/diff" || { echo "setup: no fixture diff"; exit 2; }
     (cd "$r" && CALLS="$w/calls" HIMMEL_REPO="$w/anchor" CRITIC_PANEL_TIERS=paid CR_TRIVIALITY_OVERRIDE=full \
         CRITIC_FIRST_PASS="$w/reviewer.sh" CRITICS_BASE_JSON="$w/registry.json" CRITICS_LOCAL_JSON="$w/none.json" \
         bash "$w/tree/scripts/cr/critic-panel.sh" < "$w/diff") > "$w/out" 2> "$w/err"
