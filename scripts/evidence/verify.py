@@ -1186,6 +1186,16 @@ echo ui-judged
 '''
 
 BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
+DELETED_STYLESHEET = 'templates/luna-second-brain/optional/plugins/github-sync/styles.css'
+DELETED_STYLESHEET_WHY = ('decision 2826: no picture for the deletion of this one stylesheet, this once; '
+                          'in general the answer is no, so nobody quotes this for another file')
+
+
+def asks_for_a_picture(v, path, deleted):
+    if path == DELETED_STYLESHEET and path in deleted:
+        sys.stderr.write('verify.py: %s: %s\n' % (path, DELETED_STYLESHEET_WHY))
+        return False
+    return v.class_match('ui', path) and not v.class_match('non-ui', path) and not BACKEND_UI_MODULE.search(path)
 
 
 def run_cmd(args):
@@ -1208,7 +1218,7 @@ def run_cmd(args):
         mbtree = git('rev-parse', '--verify', '-q', args.base + '^{tree}')
         if not mbtree:
             return finish(args, [dict(key=k, verdict='unread', reasons=['merge-base'], receipt='-', category='tool', sides={}) for k in keys])
-        ui_path = any(v.class_match('ui', p) and not v.class_match('non-ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all)
+        ui_path = any(asks_for_a_picture(v, p, v.paths['runtime_deleted']) for p in runtime_all)
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
                    ui_path=ui_path)

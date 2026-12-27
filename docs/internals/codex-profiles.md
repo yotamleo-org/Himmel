@@ -95,8 +95,8 @@ a pinned repository, as `cook` does (`Leonxlnx/cook` at the reviewed sha in `mar
 leaves out the checkout's `.git`.
 
 `gpt-prompting` covers developer-versus-user instructions, plan before edit, a result-first report with its proof
-and a seven-point UI check (layout, hierarchy, spacing, contrast, responsive states, motion, fidelity)
-with a screenshot before "done".
+and, in `references/`, the per-model notes and a seven-point UI check (layout, hierarchy, spacing,
+contrast, responsive states, motion, fidelity) with a screenshot before "done".
 
 A pinned skill checkout (for example `gemini-frontend-design`, the Remotion skills) comes from the
 Antigravity cache. Run `bash scripts/t3/antigravity-profiles.sh --apply --profile <fromAgy>` first if
