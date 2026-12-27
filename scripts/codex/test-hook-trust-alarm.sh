@@ -109,6 +109,9 @@ mkdir -p "$CH/plugins/cache/himmel/himmel-ops/1.0.0/hooks"
 echo '{}' > "$CH/plugins/cache/himmel/himmel-ops/1.0.0/hooks/hooks.json"
 run >/dev/null
 starts "a new himmel plugin hook file starts codex again" 1
+mv "$CH/plugins/cache/himmel/himmel-ops/1.0.0" "$CH/plugins/cache/himmel/himmel-ops/1.0.1"
+run >/dev/null
+starts "the same plugin hook file in a new version folder starts codex again" 1
 printf '[projects."%s"]\ntrust_level = "trusted"\n' "$PRIMARY" >> "$CH/config.toml"
 run >/dev/null
 starts "a changed trust of this checkout starts codex again" 1

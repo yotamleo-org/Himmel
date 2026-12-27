@@ -23,8 +23,8 @@ STORE="$STATE_DIR/himmel-codex-hook-trust.${place%% *}"
 
 fingerprint() {
     {
-        printf '%s\n' "$codex_home" "$root"
-        cat "$root/.codex/hooks.json" "$root/.codex/config.toml" "$codex_home"/plugins/cache/himmel/*/*/hooks/hooks.json
+        printf '%s\n' "$codex_home" "$root" "$codex_home"/plugins/cache/himmel/*/*/hooks/hooks.json
+        cat"$root/.codex/hooks.json" "$root/.codex/config.toml" "$codex_home"/plugins/cache/himmel/*/*/hooks/hooks.json
         ROOT="$root" awk '
             /^[ \t]*\[/ {
                 own = index($0, "\"" ENVIRON["ROOT"] "\"") || index($0, "\047" ENVIRON["ROOT"] "\047")
