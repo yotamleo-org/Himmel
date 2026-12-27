@@ -5,6 +5,8 @@
 set -uo pipefail
 
 die() { echo "pr-finish: $2" >&2; exit "$1"; }
+# shellcheck source=scripts/cr/suite-list-dir.sh
+. "$(dirname "${BASH_SOURCE[0]}")/suite-list-dir.sh" || die 2 "cannot load suite-list-dir.sh"
 
 prepublish=0 pr_given=0 pr_arg="" head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
 while [ $# -gt 0 ]; do
@@ -107,9 +109,13 @@ echo "pr-finish: blocking_verdicts=$blocking_verdicts orphans=$orphans"
 [ "$blocking_verdicts" -eq 0 ] || blockers=$((blockers + 1))
 
 imp_rc=0
-bash "$cr/impacted-suites.sh" --check "origin/$base..$head" --from-file "$suites" --record --branch "$branch" --head "$head" || imp_rc=$?
+list_cr=$(suite_list_dir "$himmel_repo" "$himmel_dir" "origin/$base" "$head")
+bash "$list_cr/impacted-suites.sh" --check "origin/$base..$head" --from-file "$suites" --record --branch "$branch" --head "$head" || imp_rc=$?
 echo "pr-finish: impacted_rc=$imp_rc"
-[ "$imp_rc" -eq 0 ] || blockers=$((blockers + 1))
+if [ "$imp_rc" -ne 0 ]; then
+    blockers=$((blockers + 1))
+    echo "pr-finish: the suite list came from $list_cr/impacted-suites.sh; when it calls a fast-local record missing, stale or invalid, run: bash \"$list_cr/impacted-suites.sh\" --fast-local origin/$base..$head" >&2
+fi
 
 threads_rc=2
 pr_rc=0 pr_num=""

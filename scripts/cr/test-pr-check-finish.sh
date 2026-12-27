@@ -308,4 +308,92 @@ new_repo
 run_finish
 assert_has "non-prepublish still looks the PR up" "$CALLS" "gh pr list"
 
+cat > "$TMP/list-twin.sh" <<'LIST'
+#!/usr/bin/env bash
+case "$0" in */anchor/scripts/cr/*) n=impacted-suites ;; *) n=branch-list ;; esac
+echo "$n $*" >> "$LOG"
+exit "${STUB_RC_impacted_suites:-0}"
+LIST
+mkdir -p "$ANCHOR/scripts/lib"
+cp "$TMP/list-twin.sh" "$ANCHOR/scripts/cr/impacted-suites.sh"
+echo a > "$ANCHOR/scripts/lib/review-default-base.sh"
+stub_tree() {
+    local n
+    mkdir -p "$TMP/work/scripts/cr" "$TMP/work/scripts/lib" "$TMP/work/scripts/ci"
+    for n in write-verdicts ledger-append orphan-check clear-review-marker review-round; do
+        cp "$ANCHOR/stub.sh" "$TMP/work/scripts/cr/$n.sh"
+    done
+    cp "$ANCHOR/stub.sh" "$TMP/work/scripts/check-ci.sh"
+    cp "$TMP/list-twin.sh" "$TMP/work/scripts/cr/impacted-suites.sh"
+    echo a > "$TMP/work/scripts/lib/review-default-base.sh"
+    echo a > "$TMP/work/scripts/ci/tree-invariant-suites.txt"
+    git -C "$TMP/work" add scripts
+    git -C "$TMP/work" commit -q -m old-main
+    git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+}
+main_edit() {
+    echo "# newer" >> "$TMP/work/$1"
+    git -C "$TMP/work" commit -q -m newer-main "$1"
+    git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+}
+list_edit() {
+    echo "# edit" >> "$TMP/work/$1"
+    git -C "$TMP/work" add "$1"
+    git -C "$TMP/work" commit -q -m edit
+    git -C "$TMP/work" push -q origin feat/x
+    HEAD_SHA=$(git -C "$TMP/work" rev-parse HEAD)
+    : > "$LOG"
+}
+
+for f in scripts/cr/orphan-check.sh scripts/ci/tree-invariant-suites.txt; do
+    new_repo; stub_tree; list_edit "$f"
+    STUB_HIMMEL_DIR="$TMP/work" run_finish
+    assert_eq "L1 the branch changes $f: exit 0" 0 "$RC"
+    assert_has "L1 the branch changes $f: main's copy checks and records" "$CALLS" "impacted-suites --check origin/main..$HEAD_SHA --from-file $TMP/in/suites --record"
+    assert_lacks "L1 the branch changes $f: the branch's copy stays out" "$CALLS" "branch-list"
+done
+
+for f in scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh; do
+    new_repo; stub_tree; list_edit "$f"
+    STUB_HIMMEL_DIR="$TMP/work" run_finish
+    assert_has "L2 the branch changes $f: its own copy checks, as before" "$CALLS" "branch-list --check"
+    assert_lacks "L2 the branch changes $f: main's copy stays out" "$CALLS" "impacted-suites --check"
+done
+
+new_repo; stub_tree; list_edit scripts/cr/orphan-check.sh
+STUB_HIMMEL_DIR="$TMP/work" STUB_RC_impacted_suites=1 run_finish
+assert_eq "L3 main's copy refuses: exit 21" 21 "$RC"
+assert_has "L3 the refusal names the copy and the command" "$(cat "$TMP/err")" "run: bash \"$ANCHOR/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$HEAD_SHA"
+assert_lacks "L3 main's copy refuses: marker held" "$CALLS" "clear-review-marker"
+
+for f in scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh; do
+new_repo; stub_tree; main_edit "$f"; list_edit scripts/cr/orphan-check.sh
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L7 the checkout's $f is behind: the branch's copy checks" "$CALLS" "branch-list --check"
+assert_lacks "L7 the checkout's $f is behind: the checkout's copy stays out" "$CALLS" "impacted-suites --check"
+done
+
+new_repo; stub_tree; list_edit scripts/cr/orphan-check.sh
+mv "$ANCHOR/scripts/lib/review-default-base.sh" "$TMP/held-default-base"
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L8 the checkout lacks a list file: the branch's copy checks" "$CALLS" "branch-list --check"
+assert_lacks "L8 the checkout lacks a list file: its copy stays out" "$CALLS" "impacted-suites --check"
+mv "$TMP/held-default-base" "$ANCHOR/scripts/lib/review-default-base.sh"
+
+new_repo; stub_tree; main_edit scripts/ci/tree-invariant-suites.txt; list_edit scripts/cr/orphan-check.sh
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L9 main changed only tree-invariant-suites.txt since the checkout: its copy checks" "$CALLS" "impacted-suites --check"
+
+new_repo; stub_tree; list_edit scripts/cr/impacted-suites.sh
+rule() { (cd "$TMP/work" && . "$DIR/suite-list-dir.sh" && suite_list_dir "$ANCHOR" "$TMP/work" origin/main "$HEAD_SHA"); }
+assert_eq "L6 literal pathspecs in the caller's environment: the edited list is still seen" "$TMP/work/scripts/cr" "$(GIT_LITERAL_PATHSPECS=1 rule)"
+git -C "$TMP/work" replace "$HEAD_SHA" "$HEAD_SHA^"
+assert_eq "L6 a replace ref on the head: the edited list is still seen" "$TMP/work/scripts/cr" "$(rule)"
+
+listed=$(sed -n '/^lister_files() {/,/^}/p' "$DIR/impacted-suites.sh" | sed -n "s/^ *printf '%s\\\\n' //p" | tr ' ' '\n' | sed 's#^\.\./#scripts/#; t
+s#^#scripts/cr/#' | grep -Fvx scripts/ci/tree-invariant-suites.txt | sort)
+ruled=$(sed -n "s/^ *':(top)\\([^']*\\)'$/\\1/p" "$DIR/suite-list-dir.sh" | sort)
+assert_eq "L5 the rule watches the files of the lister id, without tree-invariant-suites.txt, whose branch rows main's copy reads" "$listed" "$ruled"
+assert_eq "L5 two files" 2 "$(printf '%s\n' "$ruled" | grep -c .)"
+
 exit $((FAILED > 0 ? 1 : 0))
