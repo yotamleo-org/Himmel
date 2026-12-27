@@ -2746,7 +2746,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         local key mb
         key=$(git rev-parse origin/main:scripts/qa/model-registry.json) && mb=$(git merge-base origin/main HEAD) && mkdir -p .git/qa-replay &&
             jq -n --arg key "$key" --arg base "$mb" --arg head "$head" --arg verdict "$1" --arg id "${2:-m}" \
-                '{v:1, $key, $base, $head, $verdict, models:[{$id, $verdict, reason:"fixture", bundle:"bundle.json", infra:null}]}' > ".git/qa-replay/$head.json"
+                '{v:1, $key, $base, $head, $verdict, models:[{$id, $verdict, reason:"fixture", bundle:"bundle.json", infra:null, started:true}]}' > ".git/qa-replay/$head.json"
     }
     : > "$HOME/stub/boat.calls" && lp_replay CONFIRMED && lp_owed 1
     wb_row "Boat asks Boat again over a kept CONFIRMED replay"
@@ -2754,8 +2754,8 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "Boat: a kept CONFIRMED with no newer result is still refused at the merge"
     : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED other && lp_owed 1
     wb_row "Boat does not take a replay for another model"
-    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED && lp_boat --tests boat && wb_certified && [[ "$out" == *"PASS model-replay"* ]] &&
-        [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ]
+    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED && lp_boat --tests boat && wb_certified && [[ "$out" == *'[REUSED] model replay'*"PASS model-replay"* ]] &&
+        grep -Fxq 'ran here model-replay m' "$wcert" && [ ! -s "$HOME/stub/boat.calls" ]
     wb_row "Boat reuses a complete clear replay at exactly this head"
     lp_change boat-trial && lp_boat --trial boat && [ "$rc" = 9 ] && [ ! -e "$wcert" ] && lp_sent "$near" &&
         grep -Fxq 'TRIAL boat' .git/cr-prepublish-trial/topic
