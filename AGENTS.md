@@ -3,8 +3,7 @@
 Follow the user's task or assigned brief within its scope. Before editing, follow local instructions
 on the path to the target, then this file over global defaults. A directory's `AGENTS.md` may point to its manual.
 Where only `CLAUDE.md` exists, use it for that subtree. For vault work, use the
-active vault's instructions. Consult integration guides when the task uses or
-maintains that integration.
+active vault's instructions.
 
 <!-- shared-rules:start -->
 ## Changes and shipping
@@ -83,3 +82,4 @@ Gate denial: the stuck-playbook skill. Full rules:
   loaded rules. [prose]
 - If no eligible route is available, report the gap. State reversible
   implementation assumptions and proceed; report the result, checks and blockers. [prose]
+- GPT, or briefing GPT/Gemini: `docs/internals/prompting-by-family.md`. [prose]

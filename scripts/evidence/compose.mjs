@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +13,7 @@ const HEX32 = /^[0-9a-f]{32}$/;
 const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
+const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const FRAME = /^[0-9]{5}\.txt$/;
 const SIZE = /^([1-9][0-9]*)x([1-9][0-9]*)$/;
 const DEFAULT_PIN = 'refs/remotes/origin/main';
@@ -24,6 +25,7 @@ const TOOLCHAIN_SET = [
 ];
 const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk'];
 const DARWIN_ONLY_SET = ['scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
+const TOOL_PINS = 'scripts/vm/ci-runner/check25-tools.sh';
 const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
@@ -148,7 +150,18 @@ function mutateLine(driver) {
     return '';
 }
 
-function boatCommand(r) {
+function toolPins(root, main) {
+    let text;
+    try { text = git(root, ['show', `${main}:${TOOL_PINS}`]); } catch { refuse('tool-pin-unreadable'); }
+    const pin = (key, form) => {
+        const found = [...text.matchAll(new RegExp(`^${key}=(.*)$`, 'gm'))];
+        if (found.length !== 1 || !form.test(found[0][1])) refuse(`tool-pin-unreadable ${key}`);
+        return found[0][1];
+    };
+    return { node: pin('NODE_VERSION', VERSION), nodeSha: pin('NODE_SHA256', HEX64), bun: pin('BUN_VERSION', VERSION), bunSha: pin('BUN_SHA256', HEX64) };
+}
+
+function boatCommand(r, pins) {
     const pin = r.pin ? ` --pin-ref ${r.main}` : '';
     const side = (name, ref) => `run ${name} --mode pr --side ${name} --ref ${ref} --pr ${r.pr} --slug ${r.slug} --pr-data ../in/pr.json --boat-number ${r.number}${pin}`;
     return [
@@ -156,12 +169,25 @@ function boatCommand(r) {
         `cd himmel-rec/repo || exit 1`,
         `[ "$(git rev-parse HEAD)" = ${r.main} ] && [ "$(git rev-parse refs/remotes/origin/main)" = ${r.main} ] || exit 1`,
         `[ "$(sha256sum < ../in/pr.json | cut -c1-64)" = ${r.dataSha} ] || exit 1`,
+        `t=$(cd ../tool && pwd) || exit 1`,
+        `no() { echo "EVIDENCE-REFUSED $*" >&2; exit 2; }`,
+        `get() {`,
+        `curl -fsSL -o "$t/$1" "$2" || no tool-download $1`,
+        `[ "$(sha256sum < "$t/$1" | cut -c1-64)" = $3 ] || no tool-checksum $1`,
+        `python3 -I -m $4 -e "$t/$1" "$t/x" >&2 && install -Dm755 "$t/x/$5/$1" "$t/bin/$1" || no tool-unpack $1`,
+        `}`,
+        `PATH=$t/bin:$PATH`,
+        `get node https://nodejs.org/dist/v${pins.node}/node-v${pins.node}-linux-x64.tar.xz ${pins.nodeSha} tarfile node-v${pins.node}-linux-x64/bin`,
+        `[ "$(node --version)" = v${pins.node} ] || no tool-version node`,
+        `sudo install -m755 "$t/bin/node" /usr/local/bin/node || no tool-install node`,
+        `get bun https://github.com/oven-sh/bun/releases/download/bun-v${pins.bun}/bun-linux-x64.zip ${pins.bunSha} zipfile bun-linux-x64`,
+        `[ "$(bun --version)" = ${pins.bun} ] || no tool-version bun`,
         `run() { n=$1; shift; bash scripts/evidence/record.sh --ticket ${r.ticket} --driver-ref ${r.head} --out ../out/$n "$@" >&2 </dev/null; rc=$?; echo "$n $rc $(sha256sum < ../out/$n/side.json | cut -c1-64)"; [ $rc = 0 ] || exit 1; }`,
         side('before', r.base),
         side('after', r.head),
         `git show ${r.head}:${driverPath(r.ticket)} > ../driver.sh || exit 1`,
         `h=$(bash scripts/evidence/record.sh --print-header ../driver.sh) || exit 1`,
-        `m=$(printf '%s\\n' "$h" | sed -n 's/^mutate\\t//p')`,
+        `m=$(printf '%s\\n' "$h" | sed -n 's/^mutate\\t//p' | head -n 1)`,
         `[ -z "$m" ] || run mutant --mode verify --side mutant --ref ${r.head} --base ${r.base} --mutate "$m" --expect fails${pin}`,
     ].join('\n');
 }
@@ -197,9 +223,14 @@ function boatProof(file, command, sidecars) {
     return { sandbox: box, command: entry.commandId, started_at: entry.startedAt, finished_at: entry.finishedAt };
 }
 
+function boatScript(opt) {
+    const r = boatArgs(opt);
+    return boatCommand(r, toolPins(git(HERE, ['rev-parse', '--show-toplevel']), r.main));
+}
+
 function printBoatCommand(argv) {
     const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin', '--script'] });
-    const script = boatCommand(boatArgs(opt));
+    const script = boatScript(opt);
     process.stdout.write(opt['--script'] ? script : boatStored(script));
     return 0;
 }
@@ -208,7 +239,7 @@ function boatCheck(argv) {
     const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--boat-record', '--dir'], bool: ['--pin'] });
     if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
     const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
-    boatProof(opt['--boat-record'], boatStored(boatCommand(boatArgs(opt))), names.map((n) => [n, join(opt['--dir'], n)]));
+    boatProof(opt['--boat-record'], boatStored(boatScript(opt)), names.map((n) => [n, join(opt['--dir'], n)]));
     for (const name of names) {
         const dir = join(opt['--dir'], name);
         const s = readJson(join(dir, 'side.json'));
@@ -345,6 +376,29 @@ function hostFor(slug) {
     return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
 }
 
+function driverClass(root, driver) {
+    const dir = mkdtempSync(join(tmpdir(), 'compose-header-'));
+    try {
+        const p = join(dir, 'driver.sh');
+        writeFileSync(p, driver);
+        const r = spawnSync('bash', [join(root, 'scripts', 'evidence', 'record.sh'), '--print-header', p], { encoding: 'utf8' });
+        if (r.status !== 0) {
+            const word = /^EVIDENCE-REFUSED (.+)$/m.exec(r.stderr ?? '');
+            refuse(word ? word[1] : 'header-invalid');
+        }
+        return (r.stdout ?? '').split('\n').find((l) => l.startsWith('verify\t'))?.slice('verify\t'.length) ?? '';
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+function sidesOk(root, driver, before, after) {
+    const refactor = driverClass(root, driver) === 'refactor';
+    const beforeOk = refactor ? before.exit === 0 && before.claim === 'holds' : before.exit === 1 && before.claim.startsWith('fails: ');
+    if (!beforeOk || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
+    if (refactor && before.files['transcript.txt'] !== after.files['transcript.txt']) refuse('transcript-mismatch');
+}
+
 function evidenceBody(m, claim, size, digest) {
     const [cols, rows] = size.split('x');
     const cl = (s) => s.replaceAll('|', '\\|');
@@ -353,13 +407,16 @@ function evidenceBody(m, claim, size, digest) {
     const b12 = m.base.slice(0, 12);
     const h12 = m.head.slice(0, 12);
     const a = (n) => `{{asset:${n}}}`;
+    const same = before.claim === 'holds';
+    const outcome = same ? `The driver held on both commits with the same output (exit ${after.exit}).`
+        : `Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`;
     return [
         '## Evidence', '',
-        `${c}. One driver ran on both commits ${RENTED[m.recorded_on] ?? ''}in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        `${c}. One driver ran on both commits ${RENTED[m.recorded_on] ?? ''}in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). ${outcome}`, '',
         'Before (left) and After (right), side by side:', '', a('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
-        `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
+        `| ![Before: ${c} ${same ? 'holds' : 'does not hold'}](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
         `| [Before recording (MP4)](${a('before-recording.mp4')}) · [Transcript](${a('before-transcript.txt')}) | [After recording (MP4)](${a('after-recording.mp4')}) · [Transcript](${a('after-transcript.txt')}) |`,
         `| exit ${before.exit}: ${cl(before.claim)} | exit ${after.exit}: ${cl(after.claim)} |`, '',
         m.mutant ? `With one line of the change taken out (\`${m.mutant.mutate}\`), the claim fails.` : 'No planted fault was tried.', '',
@@ -394,7 +451,6 @@ function build(argv) {
     const before = readSide(realBefore, 'before');
     const after = readSide(realAfter, 'after');
     if (before.not_shown.length === 0 || after.not_shown.length === 0 || !sameSet(before.not_shown, after.not_shown)) refuse('not-shown');
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     if (before.driver_path !== after.driver_path) refuse('driver-mismatch');
     if (before.driver_blob !== after.driver_blob) refuse('driver-mismatch');
     if (before.ref !== base || after.ref !== head) refuse('ref-mismatch');
@@ -416,6 +472,7 @@ function build(argv) {
     let driver;
     try { driver = execFileSync('git', ['-C', root, 'show', `${head}:${before.driver_path}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 }); } catch { refuse(`driver-missing ${before.driver_path}`); }
     if (blobId(driver) !== before.driver_blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, driver, before, after);
     const claimLine = driver.toString('utf8').split('\n').map((l) => /^# evidence:\s*(.*)$/.exec(l)).find(Boolean);
     if (!claimLine || !claimLine[1].trim()) refuse('driver-header');
 
@@ -432,8 +489,10 @@ function build(argv) {
     if (before.recorded_on === 'boat') {
         if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
         const main = before.toolchain === 'test' ? pinCommit : before.toolchain.slice('main@'.length);
-        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
-        boat = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+        const pins = toolPins(root, main);
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }, pins));
+        const ran = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+        boat = { ...ran, tools: { node: pins.node, bun: pins.bun } };
     } else if (opt['--boat-record']) {
         refuse('boat-unproven');
     }
@@ -508,7 +567,8 @@ function manifestShape(m) {
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
-        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '') : m.boat === undefined)
+        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '')
+            && ['node', 'bun'].every((k) => typeof m.boat.tools?.[k] === 'string' && VERSION.test(m.boat.tools[k])) : m.boat === undefined)
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
@@ -519,7 +579,7 @@ function verify(argv) {
     const testMode = opt['--test-mode'] === true;
     const pinRef = opt['--pin-ref'] || '';
     if (pinRef && !testMode) usage('--pin-ref needs --test-mode');
-    pinCheck(testMode ? pinRef : '');
+    const { root } = pinCheck(testMode ? pinRef : '');
     let bundle;
     try { bundle = realpathSync(pos[0]); } catch { usage('bundle is not a directory'); }
     if (!lstatSync(bundle).isDirectory()) usage('bundle is not a directory');
@@ -536,7 +596,6 @@ function verify(argv) {
     if (!manifestShape(m)) refuse('manifest-shape');
 
     const { before, after } = m.sides;
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     for (const s of [before, after]) if (s.stable.byte_identical !== true || s.stable.captures !== 2 || s.stable.gap_ms !== 500) refuse('unstable-still');
     if (before.ref !== m.base || after.ref !== m.head) refuse('ref-mismatch');
     if (m.driver.blob !== before.driver_blob || m.driver.blob !== after.driver_blob) refuse('hash-mismatch manifest.json');
@@ -568,6 +627,7 @@ function verify(argv) {
     if ((ba === null ? null : sha256(ba)) !== (m.assets['before-after.mp4'] ?? null)) refuse('hash-mismatch before-after.mp4');
     const drv = fileSha('driver.sh');
     if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, drv, before, after);
 
     const want = sha256(mraw);
     for (const name of ['EVIDENCE.md', 'EVIDENCE.final.md']) {

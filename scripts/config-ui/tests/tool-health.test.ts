@@ -221,6 +221,25 @@ test("a very old since keeps the trend to a year and the window honest", () => {
   expect(data.window_days).toBeGreaterThan(20000);
 });
 
+function copiedPair(cls: string, failure: string, errors: number) {
+  const row = { agent: { id: "main" }, day: "2026-10-07", tool: "Read", calls: 10, failures: 1, errors, denials: 0, classes: { [cls]: 1 } };
+  return rollupToolHealth(["s0", "s1"].map((run_id) => ({ eval: "leg-trajectory", run_id, status: "ok", ts: "2026-10-07T08:00:00Z", lane: "native", config: { digest_v: 3 }, meta: { leg: "N1", tool_health: [row] } })),
+    ["s0", "s1"].map((session) => ({ session, class: cls, failure, count: 1, agent: { id: "main" }, tool_call_ids: ["toolu_1"] })), new URLSearchParams("days=7"), Date.parse("2026-10-07T23:59:00Z"));
+}
+
+test("a rate that counts a left-out copy says so beside the count", async () => {
+  const { renderToolHealth } = await import("../public/tool-health.js");
+  const data = copiedPair("error/Read", "error", 1);
+  const html = renderToolHealth({ data }, "t");
+  expect(html).toContain("1 (+1 copied) of 20 calls");
+  expect(html).toContain("Read · 1 (+1 copied) of 20 calls");
+  expect(renderToolHealth({ data }, "t", { tool: "Read" })).toContain("1 (+1 copied)");
+});
+
+test("a blocked report two sessions hold is not taken off the failures twice", () => {
+  expect(copiedPair("blocked/-", "blocked", 0).tools[0]).toMatchObject({ failures: 0, copied: 0, rate: 0, blocked: 2 });
+});
+
 test("the trend heading names the since window, not the days switch", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
   const html = renderToolHealth({ data: read(seed(), new URLSearchParams({ since: "2026-09-27T00:00:00Z" })) }, "t", { tool: "Bash" });

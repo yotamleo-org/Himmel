@@ -56,6 +56,10 @@ check_c138_himmel_index_freshness() { luna_check_index_freshness; }
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-cgroup-checks.sh"
 check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
+# shellcheck source=lib/doctor-history-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
+check_c149_history_copy_schedule() { history_check_copy_schedule; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -410,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4567,12 +4589,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4585,6 +4608,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue
@@ -4726,6 +4751,29 @@ check_c130_component_freshness() {
     if [ "$checked" -gt 0 ] && [ "$w0" = "$n_warn" ]; then
         emit OK C130-freshness "$checked installed component(s) are not older than their sources"
     fi
+    c130_station_heal "$state"
+}
+
+c130_station_heal() {
+    local heal since="" behind="" rest t on="himmelctl config set station.heal on"
+    heal="$(bash "$SELF_DIR/observability/station-state-pulse.sh" heal-setting 2>/dev/null)" || heal="the setting could not be asked"
+    case "$heal" in
+        on) return 0 ;;
+        off) ;;
+        *) emit WARN C130-station-heal "the station is not healed: $heal (setting station.heal)" "$on"; return 0 ;;
+    esac
+    since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
+    case "$since" in
+        ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
+        *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+    esac
+    rest="$(cat "$1" 2>/dev/null)" || rest=""
+    case "$rest" in
+        BEHIND:*) rest="${rest#BEHIND:}"
+            for t in ${rest//,/ }; do case "$t" in *_stale) ;; *) behind="${behind:+$behind, }$t" ;; esac; done
+            ;;
+    esac
+    emit INFO C130-station-heal "Healing the station is switched off$since (setting station.heal)${behind:+; it stays behind on: $behind}; switch it on: $on"
 }
 
 check_c80_status_drift() {
@@ -6239,6 +6287,7 @@ run_check C144 check_c144_cgroup_thrash_and_semaphore
 run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
+run_check C149 check_c149_history_copy_schedule
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

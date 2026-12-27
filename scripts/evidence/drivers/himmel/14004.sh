@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: when a test leaves a .git entry of its own below the top folder of the checkout on the test machine, or the look for one fails, or a link stands in the checkout's place, git does not measure the checkout again and no test of the run passes; a repository that the test removes again changes nothing; all over stand-ins for the machine and its user.
+# evidence: the offbox judge counts a Node suite built under luna-mcp/dist and a coloured Vitest total and rejects the same file name from another package and a coloured failure.
 # verify: fix
-# mutate: scripts/cr/pr-check-offbox-keeper.sh::left=$(sudo -n test ! -L "$co" && sudo -n find "$co"
+# mutate: scripts/cr/pr-check-offbox.sh::sub("/tests/", "/dist/tests/", built)
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
+# not-shown: the offbox and prepublish suites cover machine selection, checkout checks and ruled skips (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
@@ -12,43 +13,32 @@ case_dir="$(mktemp -d "${HOME:?}/ev-14004.XXXXXX")" || fail setup-scratch # prim
 trap 'rm -rf "$case_dir"' EXIT
 
 cat >"$case_dir/case" <<'CASE'
-case_left_behind() {
-    real_places
-    no_boat
-    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
-    jobs_are ok
-    write "$T/test-ok.sh" 'git init -q left.log && rm -rf left.log'
-    ask google
-    check "left-behind: control: a repository that the test removes changes nothing" says ok pass 0
-    write "$T/test-ok.sh" 'git init -q left.log'
-    ask google
-    check "left-behind: a repository that the test leaves makes it red" test "$rc $(cut -f 2 "$OUT/verdicts")" = "0 red"
+case_js_verdicts() {
+    local T="marketplace/plugins/luna-mcp/tests"
+    jobs_are audit.test.ts
+    answer_here 'body() { echo "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js"; }'
+    check "js-verdicts: built suite passes" says audit.test.ts pass 0
+    answer_here 'body() { echo "OFFBOX-NODE ended /there/marketplace/plugins/other/dist/tests/audit.test.js"; }'
+    check "js-verdicts: other package refused" says audit.test.ts red 125 "stopped early"
+    T=scripts/t
+    jobs_are good-vitest.test.ts
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[32m39 passed\033[39m (39)\n"; }'
+    check "js-verdicts: coloured pass counts" says good-vitest.test.ts pass 0
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[31m1 failed\033[39m | 38 passed (39)\n"; }'
+    check "js-verdicts: coloured failure refused" says good-vitest.test.ts red 125 "exit 0, but a summary line counts a failure"
 }
 CASE
 awk -v here="$PWD/scripts/cr" -v extra="$case_dir/case" '
     /^HERE=/ {print "HERE=\"" here "\""; next}
-    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"left-behind ")}
+    /^STATION_CASES="/ {while ((getline line <extra) > 0) print line; sub(/"/, "\"js-verdicts ")}
     {print}' scripts/cr/test-pr-check-offbox.sh >"$case_dir/suite.sh" || fail setup-suite
 
-run() {
-    local rc
-    suite="$(HIMMEL_TMP_ROOT="$case_dir" bash "$1" "$2" 2>&1)"
-    rc=$?
-    echo "$2: exit $rc"
-    grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
-    [ "$rc" = 0 ] || fail "$2-exit-$rc"
-}
-shown() { grep -qxF "PASS $1" <<<"$suite" || fail "row-not-shown"; }
-
-run "$case_dir/suite.sh" left-behind
-shown "left-behind: control: a repository that the test removes changes nothing"
-shown "left-behind: a repository that the test leaves makes it red"
-run scripts/cr/test-pr-check-offbox.sh left-repository
-shown "left-repository: control: one that the test removes counts"
-shown "left-repository: control: the checkout was measured"
-for left in "a folder" "a file" "a look that fails" "a link for the checkout"; do
-    shown "left-repository: $left: the test is red"
-    shown "left-repository: $left: the checkout is not measured"
+export HIMMEL_TMP_ROOT="$case_dir"
+rc=0
+bash "$case_dir/suite.sh" js-verdicts >"$case_dir/log" 2>&1 || rc=$?
+grep -E '^(PASS|FAIL) js-verdicts:' "$case_dir/log" | sed -E '/^FAIL/s/ \(rc=.*//'
+[ "$rc" = 0 ] || fail "js-verdicts-exit-$rc"
+for row in "built suite passes" "other package refused" "coloured pass counts" "coloured failure refused"; do
+    grep -qxF "PASS js-verdicts: $row" "$case_dir/log" || fail row-not-shown
 done
-
 echo "EVIDENCE-CLAIM holds"
