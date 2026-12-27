@@ -780,6 +780,8 @@ go_covering_go() (
     local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
     qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    local protected_word
+    protected_word=$(go_protected_word "$4" "$7" "$6")
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -789,7 +791,7 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$protected_word" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
             if [ "$8" = real ]; then
                 rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
@@ -972,6 +974,14 @@ go_protected_word() {
     printf protected
 }
 
+go_effort_counts() {
+    case "$1" in
+        high|xhigh) return 0 ;;
+        medium) [ -z "$(go_protected_word "$2" "$3" "$4" "${5:-}")" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 go_check_verdict_route() {
     local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
@@ -1008,7 +1018,9 @@ go_check_verdict_route() {
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
-        return 0
+        ! go_effort_counts "$veffort" "${6:-}" "$2" "$3" "${8:-}" || return 0
+        printf 'judge route refused: review effort %s is below the effort this change requires.\n' "${veffort:-absent}"
+        return 2
     fi
     vargs=("$route" "$3" "$session")
     [ -z "$vbranch" ] || vargs+=(--branch "$vbranch")

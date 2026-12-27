@@ -4483,7 +4483,13 @@ c22_verdict() (
         c22_needs_route=1
         case "$m" in
             claude-?*)
-                if go_legacy_native_claude_declared "$c22_sess" "$m" "$hdr"; then c22_needs_route=0; fi ;;
+                if go_legacy_native_claude_declared "$c22_sess" "$m" "$hdr"; then
+                    c22_needs_route=0
+                    if ! go_effort_counts "$(sed -n 's/^effort: //p' <<< "$hdr" | head -n 1)" "$2" "$2" "$4"; then
+                        printf 'FAIL\tthe lane verdict for %s needs effort high or xhigh for this change\n' "$4"
+                        exit 0
+                    fi
+                fi ;;
             *)
                 printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model; no verified bank closure is available\n' "$4" "${m:-<none>}"
                 exit 0 ;;

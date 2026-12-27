@@ -337,13 +337,13 @@ out="$(check_trust j20 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "20. legacy native Claude verdict with route_id: none stays accepted" "$rc" 0
 
 legacy_route_check() {
-    local model="$1" mode="${2:-}"
+    local model="$1" mode="${2:-}" effort="${3-high}"
     (
         cd "$FX" || exit 2
         # shellcheck source=scripts/lib/go-gate.sh
         . "$GO_GATE"
         local snap
-        snap=$(printf "writer-session: 11111111-2222-3333-4444-555555555555\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 101\n%sroute_id: none\n\nreview\n" "$SHA_CODEX" "${model:+model: $model$'\n'}")
+        snap=$(printf "writer-session: 11111111-2222-3333-4444-555555555555\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 101\n%s%sroute_id: none\n\nreview\n" "$SHA_CODEX" "${model:+model: $model$'\n'}" "${effort:+effort: $effort$'\n'}")
         go_check_verdict_route "$snap" "$REPO" "$SHA_CODEX" j20 "$mode"
     )
 }
@@ -353,6 +353,13 @@ out="$(legacy_route_check unknown)"; rc=$?
 check "20b. unknown legacy declared model is refused" "$rc" 2
 out="$(legacy_route_check claude-opus-5-5 cross-family)"; rc=$?
 check "20c. legacy declared Claude verdict is not strict cross-family evidence" "$rc" 2
+out="$(legacy_route_check claude-opus-5-5)"; rc=$?
+check "20d. legacy declared Claude verdict at high is accepted (rc 0)" "$rc" 0
+out="$(legacy_route_check claude-opus-5-5 '' medium)"; rc=$?
+check "20e. legacy declared Claude verdict at medium on an unreadable change is refused (rc 2)" "$rc" 2
+has "20e. refusal names the effort" "$out" "below the effort"
+out="$(legacy_route_check claude-opus-5-5 '' '')"; rc=$?
+check "20f. legacy declared Claude verdict without an effort is refused (rc 2)" "$rc" 2
 
 j21_dir="$(bash "$JUDGE_DIR" 101 b)" || { bad "21. judge-dir setup failed"; exit 1; }
 printf 'non-claude unknown model at %s\n' "$SHA_CODEX" > "$j21_dir/ev.md" || exit 1
@@ -380,7 +387,22 @@ has "22c. refusal names not an Anthropic model" "$out" "not an Anthropic model"
 printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
 out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22d. native route still accepts native Claude Opus transcript (rc 0)" "$rc" 0
-rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j22-nat.log"
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort medium --trust-change true --branch feat/codex-work 2>&1)"; rc=$?
+check "22e. native medium on a trust route of a protected change is refused (rc 2)" "$rc" 2
+has "22e. refusal names the effort" "$out" "below the effort"
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --branch feat/codex-work 2>&1)"; rc=$?
+check "22f. native record without an effort is refused (rc 2)" "$rc" 2
+has "22f. refusal names the missing effort" "$out" "effort absent"
+R22N="$(mk_route "$SHA_CODEX" first non-trust)"
+bash "$LAUNCH_RECORD" j22-ord bare native judge "$NAT22_SID" opus "$R22N" medium || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22N" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort medium --branch feat/codex-work 2>&1)"; rc=$?
+check "22g. native medium on an ordinary route is accepted (rc 0)" "$rc" 0
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22N" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort medium --trust-change true --branch feat/codex-work 2>&1)"; rc=$?
+check "22h. native medium on a protected change is refused (rc 2)" "$rc" 2
+bash "$LAUNCH_RECORD" j22-tr bare native judge "$NAT22_SID" opus "$R22" medium || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort medium --branch feat/codex-work 2>&1)"; rc=$?
+check "22i. native medium on a trust route of an ordinary change is accepted (rc 0)" "$rc" 0
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j22-nat.log" "$HIMMELCTL_CACHE_DIR/launch-logs/j22-ord.log" "$HIMMELCTL_CACHE_DIR/launch-logs/j22-tr.log"
 
 VJR="$REPO/scripts/lib/verify-judge-route.mjs"
 DJ_J="1111111111111111111111111111111111111111"
