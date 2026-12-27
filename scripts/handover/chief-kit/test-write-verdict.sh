@@ -726,7 +726,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\neffort: high\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
