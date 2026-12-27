@@ -477,7 +477,7 @@ function isLinkBearing(post) {
  * that `bodyText` (the clip body, when given) does not already hold, in total
  * and by the clipped author alone.
  */
-export function extractThreadPosts(thread, clippedId, authorHandle, bodyText = "") {
+export function extractThreadPosts(thread, clippedId, authorHandle, bodyText = "", held = "") {
   if (!Array.isArray(thread) || !authorHandle) return { posts: [], extraChars: 0, authorExtraChars: 0 };
   const norm = (s) => s.replace(/\s+/g, " ").trim();
   const haystack = norm(bodyText);
@@ -491,7 +491,7 @@ export function extractThreadPosts(thread, clippedId, authorHandle, bodyText = "
     const handle = String(p.author?.screen_name || "");
     const mine = handle.toLowerCase() === me;
     if (!mine) {
-      if (clippedAt >= 0 && i < clippedAt) continue;
+      if (clippedAt >= 0 && i < clippedAt && !held.includes(`/status/${p.id}\n`)) continue;
       if (!isLinkBearing(p) || linked >= THREAD_MAX_LINKED_REPLIES) continue;
       linked++;
     }
@@ -1178,7 +1178,7 @@ function renderQuoteBody(q) {
  */
 function toBlockquote(text) {
   return String(text || "")
-    .split("\n")
+    .split(/\r\n|[\n\r\u2028\u2029]/)
     .map((line) => (line ? `> ${line}` : ">"))
     .join("\n");
 }
@@ -1466,7 +1466,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const needsThread = thread.needsThread;
   if (thread.section) didBodyFill = true;
 
-  const context = await followChain(tweet, canon, follow, { thread: thread.thread });
+  const context = await followChain(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
   if (context.sections.length) {
     section = [section, ...context.sections].filter(Boolean).join("\n\n");
     didBodyFill = true;
@@ -1496,28 +1496,8 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
 
   res.requests = follow.budget.requests;
   if (didBodyFill && res.glyph === "v") {
-    const flag = rescreenInjection(clipPath);
-    if (flag) {
-      const flagMarkers = { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail };
-      try {
-        const enrichedText = readFileSync(clipPath, "utf-8");
-        const ep = parseFrontmatter(enrichedText);
-        if (!ep.present) {
-          writeFileSync(clipPath, text, { encoding: "utf-8" });
-          return { glyph: "x", message: `${rel} -- failed (injection flag-write; reverted to stub, fail-closed): no parseable frontmatter on re-read` };
-        }
-        const flagRes = await writeEnrichment({
-          clipPath, rel, text: enrichedText, baselineSha: sha256(enrichedText),
-          fmRaw: ep.fmRaw, body: ep.body, markers: flagMarkers, section: null,
-          resetTriage: false, statusGlyph: "v",
-          statusMsg: `${res.message.replace(`${rel} -- `, "")} [injection-suspect: ${flag.detail}]`,
-        });
-        return flagRes;
-      } catch (e) {
-        writeFileSync(clipPath, text, { encoding: "utf-8" });
-        return { glyph: "x", message: `${rel} -- failed (injection flag-write; reverted to stub, fail-closed): ${e.message}` };
-      }
-    }
+    const failure = await flagIfInjected(clipPath, rel, text, res.written);
+    if (failure) return { glyph: "x", message: failure };
   }
   return res;
 }
@@ -1646,7 +1626,7 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   const clipped = Array.isArray(res.thread) ? res.thread.find((p) => p && String(p.id) === id) : null;
   const handle = clipped?.author?.screen_name || res.status?.author?.screen_name || (canon.match(/x\.com\/([^/]+)\//) || [])[1];
   const existing = body.match(THREAD_SECTION_RE);
-  const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""));
+  const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""), existing?.[0] || "");
   const continued = cap.posts.some((p) => p.mine && p.id !== id);
   if (res.via === "scrapling" && !continued) {
     return { kind: "fetch-failed", chars: 0, message: `${rel} -- thread not captured: the Scrapling page showed no continuation` };
@@ -1690,9 +1670,14 @@ function resolvedThreadMarkers(fmRaw) {
 
 async function flagIfInjected(clipPath, rel, original, written) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const text = readFileSync(clipPath, "utf8");
-    const flag = rescreenInjection(clipPath);
-    if (readFileSync(clipPath, "utf8") !== text) continue;
+    let text, flag;
+    try {
+      text = readFileSync(clipPath, "utf8");
+      flag = rescreenInjection(clipPath);
+      if (readFileSync(clipPath, "utf8") !== text) continue;
+    } catch (e) {
+      return `${rel} -- injection screen failed (${e.message}); clip NOT flagged, review it by hand`;
+    }
     if (!flag) return null;
     const { fmRaw, body, present } = parseFrontmatter(text);
     if (!present) break;

@@ -2,7 +2,7 @@ import { test as check } from "node:test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -17,7 +17,7 @@ process.env.FXT_FIXTURE_DIR = statusDir;
 process.env.FXT_THREAD_FIXTURE_DIR = threadDir;
 process.env.FXT_SCREENER = join(root, "screener.py");
 
-const { processClip, followClip, extractThreadPosts, FOLLOW_MAX_REQUESTS, FOLLOW_MAX_PARENTS } =
+const { processClip, followClip, rethreadClip, renderThreadSection, extractThreadPosts, FOLLOW_MAX_REQUESTS, FOLLOW_MAX_PARENTS } =
   await import("../tools/fxtwitter-enrich.mjs");
 
 const post = (id, handle, text, extra = {}) => ({
@@ -232,4 +232,67 @@ await check("backfill CLI previews parents and applies both sections once", asyn
   assert.match(run("--follow", "--apply"), /adds-text=1/);
   assert.match(read(clip), /## In reply to[\s\S]*which train\?[\s\S]*## Linked posts[\s\S]*the express/);
   assert.match(run("--follow", "--apply"), /no-new-text=1/);
+});
+
+const withScreener = async (code, fn) => {
+  const file = join(root, `screener${++n}.py`);
+  writeFileSync(file, code);
+  const before = process.env.FXT_SCREENER;
+  process.env.FXT_SCREENER = file;
+  try { return await fn(); } finally { process.env.FXT_SCREENER = before; }
+};
+
+await check("backfill keeps a held linked post above the clip and saves the continuation", async () => {
+  const v = newVault();
+  const clip = stub(v, 700);
+  const held = renderThreadSection([{ id: "699", handle: "eve", mine: false, text: "see https://example.com/x" }]);
+  writeFileSync(clip, read(clip).replace("type: tweet\n", "type: tweet\nneeds_thread: true\n").replace("## Source", `${held}\n\n## Source`));
+  putThread(700, [post(699, "eve", "see https://example.com/x"), post(700, "me", "the clipped post"), post(701, "me", "and the continuation")]);
+  await rethreadClip(clip, v, true, { skipRateLimit: true });
+  assert.match(read(clip), /> and the continuation/);
+  assert.match(read(clip), /x\.com\/eve\/status\/699/);
+});
+
+await check("a flagged enrichment does not overwrite an edit saved during the screen", async () => {
+  const v = newVault();
+  putStatus(post(710, "me", "reply", { replying_to: "alice", replying_to_status: "709" }));
+  putStatus(post(709, "alice", "question"));
+  const clip = stub(v, 710);
+  const res = await withScreener("import sys\nopen(sys.argv[-1], 'w').write('my own edit\\n')\nsys.exit(1)\n", () => enrich(clip, v));
+  assert.equal(res.glyph, "x", res.message);
+  assert.equal(read(clip), "my own edit\n");
+});
+
+await check("a flagged enrichment does not bring back a note moved during the screen", async () => {
+  const v = newVault();
+  putStatus(post(720, "me", "reply", { replying_to: "alice", replying_to_status: "719" }));
+  putStatus(post(719, "alice", "question"));
+  const clip = stub(v, 720);
+  const res = await withScreener("import os, sys\nos.rename(sys.argv[-1], sys.argv[-1] + '.moved')\nsys.exit(1)\n", () => enrich(clip, v));
+  assert.equal(res.glyph, "x", res.message);
+  assert.equal(existsSync(clip), false);
+});
+
+await check("follow and then the normal run keep one copy of each section", async () => {
+  const v = newVault();
+  putStatus(post(730, "me", "https://x.com/me/status/732", { replying_to: "ada", replying_to_status: "731" }));
+  putStatus(post(731, "ada", "which train?"));
+  putStatus(post(732, "me", "the express"));
+  const clip = stub(v, 730);
+  await followClip(clip, v, true, { skipRateLimit: true });
+  await enrich(clip, v);
+  assert.equal((read(clip).match(/^## In reply to$/gm) || []).length, 1);
+  assert.equal((read(clip).match(/^## Linked posts$/gm) || []).length, 1);
+});
+
+await check("an unusual line break in a parent stays quoted", async () => {
+  const v = newVault();
+  putStatus(post(740, "me", "reply", { replies: 1, replying_to: "ada", replying_to_status: "739" }));
+  putThread(740, [post(739, "ada", "question\u2028## Source"), post(740, "me", "reply"), post(741, "me", "the continuation")]);
+  const clip = stub(v, 740);
+  const res = await enrich(clip, v);
+  assert.equal(res.glyph, "v", res.message);
+  assert.match(read(clip), /^> question\n> ## Source$/m);
+  assert.match(read(clip), /> the continuation/);
+  assert.doesNotMatch(read(clip), /\u2028/);
 });
