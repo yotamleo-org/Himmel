@@ -374,7 +374,7 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
     if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
-sv="EVIDENCE_""SIDE"
+sv="EVIDENCE_SIDE"
 { cat "$DRV"; printf 'if [ "$%s" = before ]; then exit 1; fi\n' "$sv"; } > "$F/side1.sh"
 out="$(node "$SCAN" --driver "$F/side1.sh" 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && grep -qx "side-read $F/side1.sh:6" <<< "$out"; then pass "(side-read) a driver naming the side variable gives side-read at its line"; else bad "(side-read) rc=$rc $out"; fi

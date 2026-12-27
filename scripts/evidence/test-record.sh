@@ -90,7 +90,7 @@ mkpr() {
 }
 BOTH='if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
-if grep -q 'EVIDENCE_''SIDE\|side_env' "$REC_SRC"; then bad "(no-side-on-any-platform) record.sh still names the side variable"; else pass "(no-side-on-any-platform) no platform branch of record.sh names the side variable"; fi
+if grep -q 'EVIDENCE_SIDE\|side_env' "$REC_SRC"; then bad "(no-side-on-any-platform) record.sh still names the side variable"; else pass "(no-side-on-any-platform) no platform branch of record.sh names the side variable"; fi
 
 outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
 rec() {
@@ -371,12 +371,7 @@ if [ "$sb_ok" -eq 1 ]; then
 '"$BOTH"
     outd a; rec after --no-media
     want="ENVNAMES: COLUMNS EVIDENCE_REPO HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
-    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
-
-    set_driver 'v="EVIDENCE_""SIDE"; echo "SIDEVARS: $(env | grep -c "^${v}=")"
-'"$BOTH"
-    outd gs; rec after --no-media
-    if [ "$RC" -eq 0 ] && grep -qx 'SIDEVARS: 0' "$OUTD/transcript.txt"; then pass "(guest-env-has-no-side) the sandboxed guest has no side variable"; else bad "(guest-env-has-no-side) rc=$RC $(grep SIDEVARS "$OUTD/transcript.txt" 2>/dev/null)"; fi
+    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) (guest-env-has-no-side) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) (guest-env-has-no-side) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
 
     set_driver '# mutate: app.txt:1
 n="$(grep -c "^# mutate:" "$0")"; echo "MUTATE-LINES: $n"
@@ -861,13 +856,12 @@ if [ "$(uname -s)" = Linux ]; then
     for cls in refactor fix; do
         set_driver "# verify: $cls
 p=''; for x in $(pieces "$SUITE/r9.side"); do p=\"\$p\$x\"; done
-v=EVIDENCE_\"SIDE\"
-printf '%s\n' \"\${!v-unset}\" > \"\$p\"
+env | grep -o '^EVIDENCE_[A-Z_]*' > \"\$p\"
 echo \"EVIDENCE-CLAIM holds\""
         rm -f "$SUITE/r9.side"
         outd r9; rec before --no-sandbox --no-media
         got="$(cat "$SUITE/r9.side" 2>/dev/null)"
-        if [ "$got" = unset ]; then pass "R9 --no-sandbox: class $cls has no side variable"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
+        if [ "$got" = EVIDENCE_REPO ]; then pass "R9 --no-sandbox: class $cls has no side variable"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
     done
 fi
 printf '# tools: bun\n# verify: holds\necho hi\n' > "$hdr"
