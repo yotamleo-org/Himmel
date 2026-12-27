@@ -558,8 +558,10 @@ def agent_alias(s):
     model = model_of(s)
     if model in ('claude-opus-5-5', 'claude-sonnet-5-5'):
         family = model.split('-')[1]
-        die('The %s Agent alias targets %s 5.6. Launch a T3 judge thread to pin %s 5.5 and give the route exception reason.'
-            % (family, family.capitalize(), family.capitalize()))
+        die('The %s Agent alias targets %s 5.6 and no %s 5.5 judge is dispatched.'
+            % (family, family.capitalize(), family.capitalize())
+            + ' Set model to claude-%s-5-6.' % family
+            )
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)

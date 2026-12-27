@@ -1464,7 +1464,7 @@ fallback to the full set) and the profile is picked from the role:
 | `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
 
 `role-profile.sh` precedence: explicit `profile:` line, then chief doc, then a
-doc carrying a `RETASK token` (`worker-impl`), else `user`. Sites that deliberately
+doc carrying a `RETASK token` or `your RETASK nonce is` (`worker-impl`), else `user`. Sites that deliberately
 run with no profile (the probes, `claude-headless.sh`, the cadence runners)
 carry a `launch-profile-ok:` reason; `scripts/lanes/test-launch-site-profiles.sh`
 scans `scripts/` and fails on any other claude exec.
