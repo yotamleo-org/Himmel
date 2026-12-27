@@ -2134,7 +2134,7 @@ _bwimc_read_opts() {
                             break ;;
                     esac
                 done ;;
-            *:--?*)
+            tar:--?*|cpio:--?*)
                 name="${t#--}"; has=0; val=""
                 case "$name" in *=*) has=1; val="${name#*=}"; name="${name%%=*}" ;; esac
                 case "$prog" in
@@ -2176,8 +2176,8 @@ _bwimc_read_opts() {
                             else _bwimc_dirs+=("$val"); _bwimc_dest="$val"; fi
                         fi ;;
                 esac ;;
-            *:--*) : ;;
-            *:-?*)
+            tar:--*|cpio:--*) : ;;
+            tar:-?*|cpio:-?*)
                 k=1
                 while [ "$k" -lt "${#t}" ]; do
                     c="${t:$k:1}"; k=$((k+1))
