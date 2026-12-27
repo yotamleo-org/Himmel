@@ -46,3 +46,12 @@ test("a ticket of another version is not left out of its version", () => {
   const pieces = of("v0.9.2").model.work!.audit!.pieces;
   expect(ids(droppedCounts(pieces, "v0.9.2").here)).toEqual(["L3", "PROJ-3"]);
 });
+
+test("without a Jira copy a let-go ticket is closed too, and every piece is in view", () => {
+  const db = { ...facts.db!, tickets: ["PROJ-1", "PROJ-2"].map((key) => ({ key, state: "live", malformed: false })) };
+  const { model, closed } = buildStatus({ ...facts, jira: null, db }, null, Date.parse("2026-01-15T12:00:00Z"));
+  expect(model.tickets.map((t) => [t.key, t.dropped ?? false])).toEqual([["PROJ-1", true]]);
+  expect(closed.tickets.map((t) => [t.key, t.step, t.letGo])).toEqual([["PROJ-2", "done/dropped", "the phone does it"]]);
+  const pieces = model.work!.audit!.pieces, all = droppedCounts(pieces, null);
+  expect([all.here.length, all.none.length, all.elsewhere]).toEqual([droppedCounts(pieces).open.length, 0, 0]);
+});

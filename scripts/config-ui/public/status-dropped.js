@@ -79,15 +79,20 @@ export function droppedRows(model, ui, go) {
   const add = (id, title, pieces, lead) => {
     if (pieces.length) out.push(block({ id, title, count: pieces.length, lead, written: [], rows: pieces.map(rowOf), all: ui.all, go }));
   };
+  const note = (cls, text) => {
+    const wrap = make("div", "w21-block");
+    wrap.append(make("p", cls, text));
+    out.push(wrap);
+  };
   if (narrowed) {
     const n = loose([...here, ...none]).length;
-    if (n) out.push(make("p", "w21-hint", `${fmt(n)} ${n === 1 ? "piece" : "pieces"} of dropped work without a ticket ${n === 1 ? "is" : "are"} not shown with these filters.`));
+    if (n) note("w21-dropped-narrowed", `${fmt(n)} ${n === 1 ? "piece" : "pieces"} of dropped work without a ticket ${n === 1 ? "is" : "are"} not shown with these filters.`);
   } else {
     add("dropped-here", "Dropped work without a ticket", loose(here), "");
     add("dropped-none", "Dropped work: no version yet", loose(none), "");
     add("dropped-gone", "Let go", loose(gone), "Closed, not done.");
   }
-  if (elsewhere) out.push(make("p", "w21-hint w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`));
+  if (elsewhere) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
   if (!out.length) return out;
   const box = make("div", "w21-now");
   box.append(...out);

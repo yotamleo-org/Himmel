@@ -201,6 +201,9 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await expect(filter).toHaveAttribute("aria-pressed", "false");
   expect(page.url()).not.toContain("dropped=");
   expect(await page.locator(".w21-live [data-ticket]").count()).toBeGreaterThan(1);
+  await address(page, "view=breakdown&step=done/dropped");
+  await expect(listed(page, "PROJ-36")).toContainText("Let go: the phone does it by itself");
+  await expect(page.locator(".w21-dropped-narrowed")).toHaveText("5 pieces of dropped work without a ticket are not shown with these filters.");
   expect(problems).toEqual([]);
 });
 
