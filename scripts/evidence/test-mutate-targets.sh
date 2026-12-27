@@ -133,15 +133,19 @@ self_tests() {
         local t="$scratch/$1"
         mkdir -p "$t/scripts/evidence/drivers/x" "$t/scripts/ci" "$t/scripts/hooks" "$t/tools" || return 1
         printf '^scripts/hooks/\n^tools/\n' > "$t/scripts/ci/ci-trust-paths.txt"
+        if [ "$1" != legacy ]; then cp "$HERE/driver-class.py" "$t/scripts/evidence/" || return 1; fi
         printf '#!/usr/bin/env bash\n# mutate: %s::echo target\n' "$2" > "$t/scripts/evidence/drivers/x/1.sh"
         printf 'echo target\n' > "$t/$2"
         git -C "$t" init -q && git -C "$t" add -A &&
             git -C "$t" -c user.name=t -c user.email=t@invalid commit -qm base &&
             git -C "$t" update-ref refs/remotes/origin/main HEAD || return 1
-        printf 'echo moved\n' > "$t/$2"
+        printf 'echo moved\n' > "$t/$2" || return 1
         printf '%s' "$t"
     }
-    T=$(ranged plain src.sh)
+    T=$(ranged legacy src.sh) || exit 1
+    out=$(run_tree "$T"); rc=$?
+    check "a base without the classifier checks every driver" "$rc" 1
+    T=$(ranged plain src.sh) || exit 1
     out=$(run_tree "$T"); rc=$?
     check "an unchanged ordinary driver with a moved line waits for the nightly run" "$rc" 0
     T=$(ranged mixed src.sh)
@@ -238,11 +242,7 @@ classify_twice() {
     local base class="$scratch/base-class.py"
     base=$(git merge-base origin/main HEAD 2>/dev/null) || return 1
     git show "$base:scripts/ci/ci-trust-paths.txt" > "$scratch/base-list" || return 1
-    if git cat-file -e "$base:scripts/evidence/driver-class.py" 2>/dev/null; then
-        git show "$base:scripts/evidence/driver-class.py" > "$class" || return 1
-    else
-        class="$HERE/driver-class.py"
-    fi
+    git show "$base:scripts/evidence/driver-class.py" > "$class" 2>/dev/null || return 1
     python3 -I "$class" "$PWD" "$scratch/base-list" > "$scratch/base-classes" &&
         python3 -I "$HERE/driver-class.py" "$PWD" > "$scratch/classes" &&
         git diff --name-only --no-renames "$base" -- scripts/evidence/drivers > "$scratch/changed" &&

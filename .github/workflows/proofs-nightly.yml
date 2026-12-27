@@ -61,10 +61,14 @@ jobs:
           path: parts
       - name: Write the one list
         run: |
+          if ! compgen -G 'parts/*.tsv' >/dev/null; then
+            echo '## Incomplete proof report. No shard uploaded a result.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           rc=0
           bash scripts/evidence/proofs-join.sh scripts/evidence/drivers/himmel proofs parts/*.tsv || rc=$?
           {
-            echo "## Proofs of merged work that do not hold: $(wc -l < proofs-failing.tsv) of $(wc -l < proofs-all.tsv) run"
+            echo "## Proofs of merged work that do not hold: $(wc -l < proofs-failing.tsv) of $(wc -l < proofs-all.tsv) drivers checked"
             [ "$rc" -eq 0 ] || echo "**This list is incomplete.**"
             echo '```'
             cat proofs-failing.tsv

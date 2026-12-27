@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
         --timeout) [ $# -ge 2 ] || usage; tmo="$2"; shift 2 ;;
         --report) [ $# -ge 2 ] || usage; report="$2"; shift 2 ;;
         --report-only) report_only=1; shift ;;
-        --shard) [ $# -ge 2 ] || usage; shard="$2"; shift 2 ;;
+        --shard) [ -n "${2:-}" ] || usage; shard="$2"; shift 2 ;;
         *) usage ;;
     esac
 done

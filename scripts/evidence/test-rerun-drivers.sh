@@ -156,6 +156,8 @@ for i in 1 2; do
     check "shard $i has half the drivers" "$(awk 'END {print NR}' "$scratch/part$i")" 2
 done
 check "the two shards name every driver once" "$(cut -f1 "$scratch/part1" "$scratch/part2" | sort)" "$(printf '%s\n' "$scratch/txd"/*.sh | sort)"
+bash "$tx/scripts/evidence/rerun-drivers.sh" --dir "$scratch/txd" --shard "" --report-only >/dev/null 2>&1
+check "empty shard is refused" "$?" 2
 rm "$tx/scripts/evidence/mutate-resolve.awk"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\n# mutate: src.sh:2\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/txd/a.sh"
 out=$(bash "$tx/scripts/evidence/rerun-drivers.sh" --driver "$scratch/txd/a.sh" --report-only 2>&1); check "a missing resolver exits 2" "$?" 2

@@ -16,16 +16,17 @@ fixture() {
     local t="$w/$1"
     mkdir -p "$t/scripts/evidence/drivers/x" "$t/scripts/ci" "$t/scripts/hooks" || return 1
     printf '^scripts/hooks/\n' > "$t/scripts/ci/ci-trust-paths.txt"
+    cp scripts/evidence/driver-class.py "$t/scripts/evidence/" || return 1
     printf '#!/usr/bin/env bash\n# mutate: %s::echo target\n' "$2" > "$t/scripts/evidence/drivers/x/1.sh"
     printf 'echo target\n' > "$t/$2"
     git -C "$t" init -q && git -C "$t" add -A &&
         git -C "$t" -c user.name=t -c user.email=fixture commit -qm base &&
         git -C "$t" update-ref refs/remotes/origin/main HEAD || return 1
-    printf 'echo moved\n' > "$t/$2"
+    printf 'echo moved\n' > "$t/$2" || return 1
 }
 run() {
     local rc=0
-    MUTATE_TARGETS_ROOT="$w/$1" bash "$check" 2>&1 | sed "s|$w|.|g" || rc=$?
+    MUTATE_TARGETS_ROOT="$w/$1" bash "$check" 2>&1 | sed "s|$w|.|g" | tee "$w/check.log" || rc=$?
     echo "rc=$rc"
     return "$rc"
 }
@@ -52,10 +53,12 @@ run plain || fail "a moved line of an old ordinary driver still turns the check 
 echo "3. the same for a safety driver"
 fixture safe scripts/hooks/h.sh || exit 2
 ! run safe || fail "a moved line of a safety driver was let through"
+grep -Fq '1.sh -> scripts/hooks/h.sh::echo target (no-match)' "$w/check.log" || fail "missing safety diagnostic"
 
 echo "4. the same when the range changes the driver"
 fixture touched src.sh || exit 2
 printf ': edited\n' >> "$w/touched/scripts/evidence/drivers/x/1.sh"
 ! run touched || fail "a moved line of a changed driver was let through"
+grep -Fq '1.sh -> src.sh::echo target (no-match)' "$w/check.log" || fail "missing changed driver diagnostic"
 
 echo "EVIDENCE-CLAIM holds"

@@ -11,7 +11,7 @@ trap 'rm -rf "$scratch"' EXIT
 fail=0
 mkdir -p "$scratch/d"
 for n in 1 2 3; do : > "$scratch/d/$n.sh"; done
-row() { printf 'x/%s.sh\t%s\tdetail\n' "$1" "$2"; }
+row() { printf '%s/d/%s.sh\t%s\tdetail\n' "$scratch" "$1" "$2"; }
 { row 1 holds; row 2 broken; } > "$scratch/a"
 row 3 holds > "$scratch/b"
 row 2 broken > "$scratch/short"
@@ -25,7 +25,9 @@ check() {
 }
 
 check "a complete set passes" 0 "$scratch/a" "$scratch/b"
-if [ "$(cut -f1 "$scratch/out-failing.tsv")" = x/2.sh ]; then echo "ok   the failing list holds the broken driver only"; else echo "FAIL failing list"; fail=1; fi
+if [ "$(cut -f1 "$scratch/out-failing.tsv")" = "$scratch/d/2.sh" ]; then echo "ok   the failing list holds the broken driver only"; else echo "FAIL failing list"; fail=1; fi
+printf 'elsewhere/3.sh\tholds\tdetail\n' > "$scratch/other"
+check "a different driver with the same basename fails" 1 "$scratch/a" "$scratch/other"
 check "a missing part fails" 1 "$scratch/a"
 check "a short part fails" 1 "$scratch/short" "$scratch/b"
 check "a driver twice fails" 1 "$scratch/a" "$scratch/b" "$scratch/b"
@@ -38,7 +40,7 @@ case "$1" in
 esac
 STUB
 chmod +x "$scratch/gh"
-for row in 30:OK 31:WARN :WARN; do
+for row in 108000:OK 108001:WARN 111600:WARN :WARN; do
     out=$(AGE="${row%:*}" HIMMEL_DOCTOR_GH="$scratch/gh" bash scripts/himmel-doctor.sh --root "$repo" --only C150 2>&1)
     if grep -Eq "^${row#*:}.*C150-proofs-night" <<< "$out"; then echo "ok   nightly age $row"; else echo "FAIL nightly age $row: $out"; fail=1; fi
 done
