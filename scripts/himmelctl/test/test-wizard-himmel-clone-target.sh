@@ -85,6 +85,21 @@ grepq "$outB" 'not valid inside the himmel checkout' \
   && fail "case b: the refusal must NOT fire on an adopter repo that merely vendors himmel's portable core: $outB"
 echo "ok: case b — a himmel-VENDORING adopter repo is not caught by the refusal (the detector is identity, not content)"
 
+cloneN="$work/n-clone"; make_clone_fixture "$cloneN"
+homeN="$work/n-home"; mkdir -p "$homeN" "$cloneN/.claude"
+printf '{"source":true}\n' > "$cloneN/.claude/settings.json"
+set +e
+outN=$( cd "$cloneN" && HOME="$homeN" USERPROFILE="$(winpath "$homeN")" HIMMELCTL_CACHE_DIR="$(winpath "$homeN/himmelctl-cache")" \
+  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$homeN/himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 HIMMEL_USER_SCOPE_INSTALL=0 \
+  HIMMELCTL_REPO_ROOT="$(winpath "$cloneN")" "$node_bin" "$wizard" install --scope project </dev/null 2>&1 ); rcN=$?
+set -e
+[ "$rcN" -ne 0 ] || fail "new computer: a real --scope project install inside the clone must be refused: $outN"
+grepq "$outN" 'not valid inside the himmel checkout' || fail "new computer: wrong refusal: $outN"
+grepq "$outN" -F 'cd <your-project>' || fail "new computer: the remedy must lead into the user's own project: $outN"
+[ "$(cat "$cloneN/.claude/settings.json")" = '{"source":true}' ] || fail "new computer: the clone's settings source changed"
+[ ! -f "$homeN/himmelctl-cache/install-profile.json" ] || fail "new computer: a refused install wrote a cache"
+echo "ok: a real install inside the clone is refused on a new computer and leaves the source file untouched"
+
 cloneA2="$work/a2 clone with space"; make_clone_fixture "$cloneA2"
 homeA2="$work/a2-home"; mkdir -p "$homeA2"
 set +e

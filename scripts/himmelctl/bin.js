@@ -3628,12 +3628,14 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
-  if (existing && (answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
+  if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
     const setupCmd = displayCommand(deriveOverlayCommand());
     const binCmd = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
-    console.error(`  use: ${setupCmd}   (contributor gates), then: node ${binCmd} install --scope user`);
+    console.error(existing
+      ? `  use: ${setupCmd}   (contributor gates), then: node ${binCmd} install --scope user`
+      : `  go to your own project first: cd <your-project>, then: node ${binCmd} install --scope project`);
     return 1;
   }
 

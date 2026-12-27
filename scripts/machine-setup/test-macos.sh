@@ -46,7 +46,7 @@ t6="$(mktemp -d "$t/new.XXXXXX")" || exit 1
 out6="$(env -i HOME="$t6/home" PATH="$bin" HIMMEL_USER_SCOPE_INSTALL=0 HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t6/home/.claude" MACOS_ASSUME_YES=1 bash "$M" 2>&1 < /dev/null)"; rc6=$?
 if [ "$rc6" -eq 0 ]; then pass "new computer: macos.sh rc0"; else fail "new computer: rc=$rc6: $out6"; fi
 if grep -qE 'statusLine|auto-arm-on-cap' "$t6/home/.claude/settings.json" 2>/dev/null; then fail "new computer: user settings were wired"; else pass "new computer: no statusline and no hook in the user settings"; fi
-if grepq "$out6" -F "bootstrap.sh'" && ! grepq "$out6" -F -- '--default-scope user'; then pass "new computer: the wizard hand-off names no scope"; else fail "new computer: hand-off: $out6"; fi
+if grepq "$out6" -F "bootstrap.sh'" && grepq "$out6" -F 'cd <your-project>' && ! grepq "$out6" -F -- '--default-scope user'; then pass "new computer: the wizard hand-off names no scope"; else fail "new computer: hand-off: $out6"; fi
 
 s="$t/setup-scope"; mkdir -p "$s/scripts/lib"
 printf 'exit 1\n' > "$s/scripts/lib/user-scope-install.sh"

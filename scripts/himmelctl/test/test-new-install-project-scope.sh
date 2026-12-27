@@ -87,9 +87,9 @@ grep -q 'A new install is per project' <<<"$out" || fail "scope set user: no cle
 echo "ok: scope set user is refused on a new computer"
 
 rc=0; out=$(ctl_in "$work/new" "$repo_root" install --dry-run) || rc=$?
-[ "$rc" -eq 0 ] || fail "new computer, inside the himmel clone: want 0, got $rc: $out"
-grep -q 'scope=project' <<<"$out" || fail "himmel clone must plan a project install: $out"
-echo "ok: project scope works inside the himmel clone on a new computer"
+[ "$rc" -eq 1 ] || fail "new computer, inside the himmel clone: want 1, got $rc: $out"
+grep -q 'cd <your-project>' <<<"$out" || fail "the refusal must lead into the user's own project: $out"
+echo "ok: the himmel clone is not a project target on a new computer"
 
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"

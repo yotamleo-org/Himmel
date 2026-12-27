@@ -182,7 +182,11 @@ step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
   WIZARD_SCOPE=()
   [ "$USER_SCOPE" -eq 0 ] || WIZARD_SCOPE=(--default-scope user)
-  if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
+  if [ "$USER_SCOPE" -eq 0 ]; then
+    echo "  A new install is per project. Go to your own project and run:"
+    echo "  cd <your-project>"
+    printf '  HIMMELCTL_REPO_ROOT=%s bash %s\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+  elif [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
     echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
     printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s %s\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")" "${WIZARD_SCOPE[*]-}"
   else

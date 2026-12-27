@@ -287,8 +287,9 @@ if [ "$_user_scope" -eq 1 ]; then
     :
   fi
 else
-  echo "[9/9] Skipped: your user settings are left alone. To install himmel for this clone, run:"
-  echo "  node scripts/himmelctl/bin.js install --scope project"
+  echo "[9/9] Skipped: your user settings are left alone. To install himmel, go to your own project:"
+  echo "  cd <your-project>"
+  echo "  node \"$REPO_ROOT/scripts/himmelctl/bin.js\" install --scope project"
 fi
 echo ""
 

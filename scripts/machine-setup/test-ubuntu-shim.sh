@@ -131,6 +131,7 @@ echo "BOOTSTRAP:invoked $*"
 echo "BOOTSTRAP:pwd $PWD"
 exit 0
 INNER
+  [ "${STUB_NEW_COMPUTER:-0}" != 1 ] || printf 'exit 1\n' > "$target/scripts/lib/user-scope-install.sh"
   chmod +x "$target/scripts/hooks/check-hookspath.sh" "$target/scripts/lib/reconcile-rtk-hook.sh" "$target/scripts/himmelctl/bootstrap.sh"
 fi
 exit 0
@@ -197,6 +198,17 @@ bootstrap_line=$(grep -n '^BOOTSTRAP:invoked' "$log" | head -1 | cut -d: -f1)
   || fail "caseB: provisioning (line $provision_line) did not happen before the deprecation notice (line $notice_line)"
 [ "$notice_line" -lt "$bootstrap_line" ] \
   || fail "caseB: deprecation notice (line $notice_line) did not happen before the delegated bootstrap invocation (line $bootstrap_line)"
+
+new_home="$work/new-home"; mkdir -p "$new_home/.nvm"
+cp "$tmp_home/.nvm/nvm.sh" "$new_home/.nvm/nvm.sh"
+set +e
+STUB_NEW_COMPUTER=1 HOME="$new_home" PATH="$stub_bin:$PATH" bash "$target" >"$work/new.log" 2>&1
+new_rc=$?
+set -e
+[ "$new_rc" -eq 0 ] || { cat "$work/new.log" >&2; fail "new computer: ubuntu.sh exited $new_rc"; }
+grep -q '^BOOTSTRAP:invoked' "$work/new.log" && fail "new computer: ubuntu.sh must not run the wizard inside the himmel clone"
+grep -q 'cd <your-project>' "$work/new.log" || fail "new computer: ubuntu.sh must lead into the user's own project"
+echo "ok: a new computer is sent to its own project"
 
 expected_pwd="$tmp_home/github/himmel"
 bootstrap_pwd=$(grep '^BOOTSTRAP:pwd ' "$log" | head -1 | sed 's/^BOOTSTRAP:pwd //')
