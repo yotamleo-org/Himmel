@@ -72,7 +72,12 @@ TICKET_PATTERN="$(cfg HIMMEL_TICKET_PATTERN ticketPattern ticket.pattern '[A-Z][
 HYGIENE_MAX_KIB="$(cfg HIMMEL_HYGIENE_MAX_KIB hygieneMaxKiB hygiene.maxKiB 1024)"
 EXTENDED="$(cfg HIMMEL_SHELL_EXTENDED_ANALYSIS extendedAnalysis shell.extendedAnalysis true)"
 
-split_list() { IFS=$', \t\r\n' read -r -d '' -a list <<< "$1" || true; }
+split_list() {
+  local raw=() item
+  IFS=$', \t\r\n' read -r -d '' -a raw <<< "$1" || true
+  list=()
+  for item in ${raw[@]+"${raw[@]}"}; do [ -z "$item" ] || list+=("$item"); done
+}
 split_list "$PACKS"
 [ "${#list[@]}" -gt 0 ] || { say "no pack named in '$PACKS' (known: core, hygiene, shell, privacy)"; exit 1; }
 pack_names=("${list[@]}")
