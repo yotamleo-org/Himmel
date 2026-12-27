@@ -524,6 +524,25 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("the nightly audit line shows its count under Fleet health and nothing from the report", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => {
+    scratchDir = dir;
+    const nightly = join(dir, "home", ".himmel", "state", "station-checks", "nightly");
+    mkdirSync(nightly, { recursive: true });
+    writeFileSync(join(nightly, "dropped-work.json"), JSON.stringify({ state: "found", count: 2, complete: Math.floor(Date.now() / 1000), report: "private-name" }));
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  await page.goto(`${h.url}&page=status`);
+  await expect(status(page)).toHaveAttribute("data-ready", "true");
+  await openHealth(page);
+  const line = page.locator('[data-note="audit-dropped-work"]');
+  await expect(line).toContainText("Dropped work — 2 items need review");
+  await expect(line).not.toContainText("private-name");
+  expect(problems).toEqual([]);
+});
+
 test("13824: of one live and three dead notices Needs you shows the live one, and the list is not called incomplete", async ({ page }) => {
   await open(page, "jira");
   const row = (id: string, x: object) => JSON.stringify({ op: "add", id, ...READY, text: id, ...x }) + "\n";
