@@ -359,7 +359,7 @@ tick_bg_run() {
         fi
     fi
     [ "$rc" -ne 0 ] || [ -n "$lost" ] || return 0
-    printf '%s %s\n' "$rc" "$last" >"$base.failing.$" && mv -f "$base.failing.$" "$base.failed.$(date +%s).$(printf %07d "$")"
+    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s).$(printf %07d "$$")"
 }
 tick_bg_sh="$(declare -f tick_bg_run); tick_bg_run \"\$@\""
 tick_bg_warn() {
@@ -368,7 +368,7 @@ tick_bg_warn() {
     for f in "$2".failed.*; do [ ! -e "$f" ] || recs+=("$f"); done
     for ((i = ${#recs[@]} - 1; i >= 0; i--)); do
         f="${recs[i]}"
-        c="$2.claimed.$.${f##*.failed.}"
+        c="$2.claimed.$$.${f##*.failed.}"
         mv "$f" "$c" 2>/dev/null || continue
         if [ "$shown" -lt 3 ]; then
             line="$(<"$c")"  # read-sink-ok: a record this tick just claimed in its own state folder
