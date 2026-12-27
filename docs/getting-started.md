@@ -273,8 +273,8 @@ uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json`
 hook, ignore it. The project files are removed all the same.
 
 That is the whole install for the common case. **The full guide is
-[setup/install.md](setup/install.md)**: prerequisites, what each install
-profile lands, the Windows caveat, and the adaptation checklist for a
+[setup/install.md](setup/install.md)**: prerequisites, what each
+install profile lands, the Windows caveat, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
