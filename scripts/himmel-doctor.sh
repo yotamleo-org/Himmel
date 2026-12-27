@@ -3174,7 +3174,7 @@ EOF
         [ "$db" != ok ] || emit WARN C74-config-watch "the config watcher has never completed a pass, so a change made by hand leaves no event" \
             "start the Telegram bridge, which runs it every 60 s, or run it once: bash $ca watch"
     elif [ "$age" -gt 300 ]; then
-        emit WARN C74-config-watch "the last complete pass of the config watcher was $((age / 60)) minutes ago (limit 5), so a newer change left no event" \
+        [ "$db" != ok ] || emit WARN C74-config-watch "the last complete pass of the config watcher was $((age / 60)) minutes ago (limit 5), so a newer change left no event" \
             "check that the Telegram bridge runs; it runs the watcher every 60 s"
     else
         emit OK C74-config-watch "the config watcher ran $age s ago"

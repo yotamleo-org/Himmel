@@ -646,6 +646,7 @@ test('CE28 a watch without an enabled database cannot refresh its last completed
   ok(s.state('disable'));
   fs.writeFileSync(s.json, '{"version":1}');
   ok(s.ca('watch'));
+  assert.equal(line(s.doctor(), /C74-config-watch/), '');
   ok(s.state('enable'));
   assert.match(line(s.doctor(), /C74-config-watch/), /^WARN /);
 });

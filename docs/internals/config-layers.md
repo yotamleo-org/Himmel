@@ -229,8 +229,8 @@ config loud and recoverable:
   two passes never run at the same time. Three doctor rows read this:
   C74-config-missing fails while a watched file is gone, C74-config-drift warns
   until the operator accepts, and C74-config-watch warns when the watcher's last
-  complete pass is over 5 minutes old. A pass that cannot take its lock is skipped
-  and says so.
+  complete pass is over 5 minutes old and the database is in use. A pass that
+  cannot take its lock is skipped and says so.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
   The operator restores from Telegram with `/config restore <id> <code>`
   (`scripts/telegram/README.md`). The code is a TOTP from a separate seed,
