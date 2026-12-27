@@ -252,7 +252,8 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     if (scope === 'project' && target.profile === 'core' && severity !== 'green' && probe.actual !== 'starting') {
       const part = item.id === 'jira-cli-dist-build' ? ['--with-jira', 'Jira']
         : (item.id === 'qmd-binary' || item.id === 'qmd-daemon') ? ['--with-qmd', 'qmd search'] : null; // t13b-ok: compares manifest row ids, starts nothing
-      if (part && !(namedByUser || []).includes(item.id) && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
+      const triedQmd = part && part[0] === '--with-qmd' && fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork'));
+      if (part && !triedQmd && !(namedByUser || []).includes(item.id) && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
         severity = 'n/a';
         detail = `${probe.detail} — not chosen for this install (${part[1]} is off)`;
       }
