@@ -72,6 +72,20 @@ await check("a deleted parent leaves a marker and the clip does not fail", async
   assert.match(read(clip), /\*\*@bob\*\* https:\/\/x\.com\/bob\/status\/209\n\n_\(not available: fixture_err/);
 });
 
+await check("a passing fetch failure saves no marker, so a later follow fetches the parent", async () => {
+  const v = newVault();
+  putStatus(post(215, "me", "reply while the service is down", { replying_to: "bob", replying_to_status: "214" }));
+  writeFileSync(join(statusDir, "214.json"), JSON.stringify({ code: 503 }));
+  const clip = stub(v, 215);
+  await enrich(clip, v);
+  assert.doesNotMatch(read(clip), /## In reply to/);
+  putStatus(post(214, "bob", "back again"));
+  process.env.FXT_FIXTURE = join(statusDir, "215.json");
+  const later = await followClip(clip, v, true, { skipRateLimit: true });
+  assert.equal(later.kind, "adds-text", later.message);
+  assert.match(read(clip), /## In reply to[\s\S]*> back again/);
+});
+
 await check("a parent that is already a clip is a wikilink, not a copy", async () => {
   const v = newVault([["219", "Alice - the question"]]);
   putStatus(post(220, "me", "answer", { replying_to: "alice", replying_to_status: "219" }));

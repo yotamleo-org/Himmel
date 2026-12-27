@@ -650,6 +650,8 @@ function replyParentOf(t) {
   return { id, handle };
 }
 
+const TRANSIENT_FETCH_RE = /^(?:fetch_err|(?:http|api)_(?:408|429|5\d\d))/;
+
 async function collectParents(tweet, canon, st, thread) {
   const out = [];
   let { id: nextId, handle: nextHandle } = replyParentOf(tweet);
@@ -682,7 +684,11 @@ async function collectParents(tweet, canon, st, thread) {
     const r = await fetchOnePost(nextHandle, nextId, st);
     if (!r) break;
     st.visited.add(nextId);
-    if (!r.ok) { keep(st, out, { id: nextId, handle: nextHandle, error: r.error }); nextId = ""; break; }
+    if (!r.ok) {
+      if (TRANSIENT_FETCH_RE.test(r.error)) out.length = 0;
+      else keep(st, out, { id: nextId, handle: nextHandle, error: r.error });
+      nextId = ""; break;
+    }
     const t = r.tweet;
     const handle = String(t.author?.screen_name || nextHandle);
     const text = String(t.text || "").trim() || "_(no text)_";
@@ -710,6 +716,7 @@ async function collectAuthorLinks(tweet, thread, st) {
       if (clip) { if (!keep(st, out, { id, handle, clip })) return out; continue; }
       const r = await fetchOnePost(handle, id, st);
       if (!r) return out;
+      if (!r.ok && TRANSIENT_FETCH_RE.test(r.error)) return [];
       if (!r.ok) { if (!keep(st, out, { id, handle, error: r.error })) return out; continue; }
       if (String(r.tweet.author?.screen_name || "").toLowerCase() !== me) continue;
       const body = String(r.tweet.text || "").trim() || "_(no text)_";
@@ -797,7 +804,7 @@ async function followOne(clipPath, vault, apply, opts) {
     section, resetTriage: false, statusGlyph: "v", statusMsg: "follow added",
   });
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
-  const failure = await flagIfInjected(clipPath, rel, text);
+  const failure = await flagIfInjected(clipPath, rel, text, w.written);
   return failure ? { kind: "write-failed", chars: 0, message: failure } : out;
 }
 
@@ -1594,7 +1601,7 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
     writeFileSync(clipPath, text, { encoding: "utf-8" });
     return { glyph: "x", message: `${rel} -- failed (yaml parse; reverted): ${e.message}` };
   }
-  return { glyph: statusGlyph, message: `${rel} -- ${statusMsg}` };
+  return { glyph: statusGlyph, message: `${rel} -- ${statusMsg}`, written: Buffer.from(newText) };
 }
 
 /**
@@ -1665,7 +1672,7 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   });
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
   if (!adds) return out;
-  const failure = await flagIfInjected(clipPath, rel, text);
+  const failure = await flagIfInjected(clipPath, rel, text, w.written);
   if (failure) return { kind: "write-failed", chars: 0, message: failure };
   return out;
 }
@@ -1680,8 +1687,7 @@ function resolvedThreadMarkers(fmRaw) {
   return markers;
 }
 
-async function flagIfInjected(clipPath, rel, original) {
-  const written = readFileSync(clipPath);
+async function flagIfInjected(clipPath, rel, original, written) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const text = readFileSync(clipPath, "utf8");
     const flag = rescreenInjection(clipPath);
@@ -1753,7 +1759,7 @@ async function recoverOne(clipPath, vault, opts) {
     section: null, statusGlyph: "v", statusMsg: "recovered article links and embeds",
   });
   if (res.glyph !== "v") return res;
-  const failure = await flagIfInjected(clipPath, rel, text);
+  const failure = await flagIfInjected(clipPath, rel, text, res.written);
   if (failure) return { glyph: "x", message: failure };
   keepCrlf(clipPath, text);
   return res;
