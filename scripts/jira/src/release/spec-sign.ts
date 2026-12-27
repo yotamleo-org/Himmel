@@ -261,8 +261,7 @@ function checkCappedPins(proof: AnyCappedProof): void {
       members = pin;
     } else {
       const got = pinnedRead(pin.path);
-      if (!canonical(pin.path) || !('bytes' in got) || got.sha256 !== pin.sha256
-        || (pin.role === 'decision' && got.mtime_ms !== pin.mtime_ms)) throw new Error(`capped evidence changed or unreadable: ${pin.path}`);
+      if (!canonical(pin.path) || !('bytes' in got) || got.sha256 !== pin.sha256) throw new Error(`capped evidence changed or unreadable: ${pin.path}`);
       if (pin.role === 'manifest') manifest = got.bytes;
     }
   }

@@ -141,6 +141,7 @@ export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
+export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
 export CADENCE_ALERT_FILE="$TMP_ROOT/cadence-alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/cadence-alert-sent"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP_ROOT/send-failed-mark"

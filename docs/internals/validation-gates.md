@@ -389,9 +389,17 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
 One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
-path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt`, `core-paths.txt` or
-the model registry. There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
+path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt`.
+There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
 `skip` line or a tier does not.
+A change is covered by a registered model when main's registry names a changed path as a source of the model
+or as one of its own files under `scripts/`. It is merged only with a kept model run for this head, merge base
+and main's registry in which TLC ran every covering model and no answer is `CONFIRMED`
+([`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)): `the model run of <sha7> has no result that counts: ...`.
+A ruled skip of a suite does not stand in for it.
+A suite that a registered model replays, when the model covers a changed source, is
+proven by an exact `ran 0` line, a local PASS or a ruled SKIP. A CI `skip` line or a tier does not prove it:
+`<p> (the model <model> replays it for a changed source and run <id> has no ran-0 row for it)`.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
@@ -459,8 +467,8 @@ so the sub-step never fails item 19 for now; only a flip to enforce, a separate 
 turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
 (`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
 the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
-the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
-line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+`ADVICE: interaction with main (<why>) - no step before the merge; optional: <command>` ahead
+of the go.sh line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
 and cannot remove one.
 
 Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a

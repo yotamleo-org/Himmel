@@ -1742,3 +1742,87 @@ test('proof spend survives two rollovers and counts as seen when the anchor is g
   assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.300000');
   assert.equal(proofRun(f, 'proof-status', ['--version', 'v9.9.9', '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.000000');
 });
+
+function expiring() {
+  const f = fixture();
+  const DAY = 86400;
+  f.config.accounts.A.cap_usd = '200.00';
+  Object.assign(f.snapshot.accounts.A, { grant_usd: '200.00', remaining_usd: '80.00',
+    starts_at: f.now - 21 * DAY, expires_at: f.now + 9 * DAY });
+  Object.assign(f.snapshot.accounts.B, { grant_usd: '2.00', remaining_usd: '0' });
+  f.save();
+  const env = { ...f.env };
+  delete env.HIMMEL_API_ACCOUNT;
+  const expiry = (extra = []) => {
+    const r = spawnSync(process.execPath, [SUT, 'expiry', ...extra], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  return { ...f, json: () => JSON.parse(expiry()), text: () => expiry(['--text']).trim().split('\n') };
+}
+
+test('expiry: 9 days left with 40 percent unspent raises the alert; a fully spent account does not', () => {
+  const f = expiring();
+  const [a, b] = f.json().accounts;
+  assert.deepEqual([a.account, a.remaining_usd, a.days_left, a.alert], ['A', '80.000000', 9, true]);
+  assert.deepEqual([b.account, b.projected_unused_usd, b.alert], ['B', '0.000000', false]);
+  const [la, lb] = f.text();
+  assert.match(la, /^api-credit A: 80\.00 of 200\.00 usd left, expires \d{4}-\d{2}-\d{2} \(9d\), burn 5\.71\/d, projected unused 28\.\d\d BURN-BEFORE-EXPIRY$/);
+  assert.match(lb, /^api-credit B: 0\.00 of 2\.00 usd left, .*projected unused 0\.00$/);
+});
+
+test('expiry: local spend after the console reading lowers the remaining credit', () => {
+  const f = expiring();
+  f.call('reserve', ['--id', 'job-1', '--usd', '10']);
+  assert.equal(f.json().accounts[0].remaining_usd, '70.000000');
+});
+
+test('expiry: an old reading says its age', () => {
+  const f = expiring();
+  f.snapshot.accounts.A.observed_at = f.now - 3 * 86400;
+  f.save();
+  assert.match(f.text()[0], /BURN-BEFORE-EXPIRY \(reading 3d old\)$/);
+});
+
+test('expiry: an unreadable credit file says unknown, never nothing', () => {
+  for (const file of ['config', 'snapshot']) {
+    const f = expiring();
+    writeFileSync(f.paths[file], '{');
+    assert.deepEqual(f.text(), ['api-credit: unknown (unreadable-state)']);
+  }
+  const f = expiring();
+  delete f.snapshot.accounts.A;
+  f.snapshot.accounts.B.remaining_usd = 'lots';
+  f.save();
+  assert.deepEqual(f.text(), ['api-credit A: unknown (no grant reading)',
+    'api-credit B: unknown (unreadable grant reading: invalid-money)']);
+});
+
+test('expiry: a path that cannot be looked at is unknown, not a missing file', () => {
+  for (const key of ['HIMMEL_API_CREDIT_CONFIG', 'HIMMEL_API_CREDIT_SNAPSHOT', 'ledger_path']) {
+    const f = expiring();
+    const blocked = join(f.paths.config, 'below-a-file');
+    const env = { ...f.env };
+    delete env.HIMMEL_API_ACCOUNT;
+    if (key === 'ledger_path') { f.config.ledger_path = blocked; f.save(); } else env[key] = blocked;
+    const r = spawnSync(process.execPath, [SUT, 'expiry', '--text'], { env, encoding: 'utf8' });
+    assert.equal(r.stdout.trim(), 'api-credit: unknown (unreadable-state)', key);
+  }
+});
+
+test('expiry: a named credit config that is gone is unknown, not an empty setup', () => {
+  const f = expiring();
+  rmSync(f.paths.config);
+  assert.deepEqual(f.text(), ['api-credit: unknown (unreadable-state)']);
+});
+
+test('expiry: a null config and an impossible date are named, and hide nothing else', () => {
+  const f = expiring();
+  f.snapshot.accounts.A.expires_at *= 1000000;
+  f.save();
+  const [a, b] = f.text();
+  assert.equal(a, 'api-credit A: unknown (unreadable grant reading: invalid-timestamp)');
+  assert.match(b, /^api-credit B: 0\.00 /);
+  writeFileSync(f.paths.config, 'null');
+  assert.deepEqual(f.text(), ['api-credit: unknown (invalid-config)']);
+});
