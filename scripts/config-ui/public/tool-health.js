@@ -255,7 +255,7 @@ function hookRows(data, inv) {
     return { key: `hook:${h.source}:${h.name}`, kind: "hook", src: srcOf(h.source), source: h.source, hook: h, guard: hit ? cls : null, refused: hit ? hit.failures : null, runs: isNum(seen) ? seen : derivedRuns(h, data), runsMeasured: isNum(seen) };
   });
 }
-const RUNS_SCOPE = "Measured hook runs cover every session on this station and ignore the filters; derived runs and Refused follow them.";
+const RUNS_SCOPE = "Measured hook runs cover Claude Code sessions in this checkout, its worktrees and the T3 Code worktrees; Codex and Antigravity runs are not logged. Measured runs ignore the filters; derived runs and Refused follow them.";
 function measuredRuns(data, name) {
   const m = data && data.chain && data.chain.members && Object.hasOwn(data.chain.members, name) ? data.chain.members[name] : null;
   return m && isNum(m.runs) ? m.runs : null;
@@ -443,7 +443,7 @@ const REASON_ROWS = [
   ["other", "Other", "a reason code this page does not name"],
 ];
 const OUTCOME_WORDS = { deny: "Refused the call", skip: "Skipped the check" };
-const CHAIN_SCOPE = "Hook-chain logs cover every session on this station. The day window applies; the model, lane, role and profile filters do not apply to this box.";
+const CHAIN_SCOPE = "Hook-chain logs cover Claude Code sessions in this checkout, its worktrees and the T3 Code worktrees; Codex and Antigravity runs are not logged. The day window applies; the model, lane, role and profile filters do not apply to this box.";
 const utc = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? `${new Date(t).toISOString().slice(0, 19).replace("T", " ")} UTC` : "—"; };
 const chainKnown = (c) => !!c && c.infra_known === true;
 function chainNote(c) {
@@ -516,7 +516,7 @@ function timeBox(t, c) {
   const hook = c && c.hook_ms_by_tool && c.hook_ms_by_tool[t.tool];
   const batched = isNum(tm.batched_n) && tm.batched_n > 0 ? `${ms(tm.batched_p50_ms)} (${plural(tm.batched_n, "batched call")}, kept out of the headline)` : "—";
   const hookText = hook ? `${ms(hook.p50_ms)} median over ${plural(hook.n, "run")} of the hook chain` : "—";
-  const notes = [hook ? "Hook chain time covers every session on this station and ignores the filters." : "", isNum(tm.unknown_calls) && tm.unknown_calls > 0 ? `${plural(tm.unknown_calls, "call")} ${tm.unknown_calls === 1 ? "was" : "were"} recorded before time to result was kept.` : "",
+  const notes = [hook ? "Hook chain time covers Claude Code sessions in this checkout, its worktrees and the T3 Code worktrees, and ignores the filters." : "", isNum(tm.unknown_calls) && tm.unknown_calls > 0 ? `${plural(tm.unknown_calls, "call")} ${tm.unknown_calls === 1 ? "was" : "were"} recorded before time to result was kept.` : "",
     isNum(tm.missing) && tm.missing > 0 ? `${plural(tm.missing, "call")} had no result or no time recorded; they show as — and are not counted as 0.` : "",
     tm.capped ? "Some calls were not kept, so the percentiles use the first kept times." : ""].filter(Boolean);
   const stats = `<dl class="stats">${stat("ttr-p50", "Median (p50)", ms(tm.p50_ms))}${stat("ttr-p95", "p95", ms(tm.p95_ms))}${stat("ttr-n", "Calls timed", num(tm.n))}${stat("ttr-batched", "Batched calls", batched)}${stat("ttr-missing", "Calls with no time", num(tm.missing))}${stat("ttr-hook", "Hook chain time", hookText)}</dl>`;
@@ -715,9 +715,9 @@ function mapTab(data, inv, ui) {
 }
 function hooksTab(data, inv, ui) {
   const wait = invState(inv);
-  if (wait) return box("hooks", "Hook wiring", "Which hook is wired where, and which runs twice?", wait);
+  if (wait) return box("hooks", "Hook wiring", "Which Claude Code hook is wired where, and which runs twice?", wait);
   const rows = hookRows(data, inv).map((r) => [[r.hook.name, `<a data-tool="${esc(r.key)}" href="${esc(r.guard ? toolHealthHref(ui, { guard: r.guard }) : toolHealthHref(ui, { tab: "map" }))}">${esc(r.hook.name)}</a>`], st_(r.source), [String(r.hook.wired.map((w) => w.join(":"))), esc((r.hook.wired || []).map(([e, m]) => `${e} · ${m}`).join(", ") || "—")], sv((r.hook.wired || []).length), [r.hook.runs_twice ? 1 : 0, r.hook.runs_twice ? '<span class="tag warn">×2 runs twice</span>' : "no"], [isNum(r.runs) ? r.runs : -1, `${num(r.runs)} <span class="dim">${r.runsMeasured ? "measured" : "derived"}</span>`], sv(r.refused)]);
-  return box("hooks", "Hook wiring", `Which hook is wired where, and which runs twice? Runs are measured where the hook chain logged them, otherwise derived from matchers × matching calls.${hookRows(data, inv).some((r) => r.runsMeasured) ? ` ${RUNS_SCOPE}` : ""}`, sortable("hooks", ["Hook", "Source", "Wired on", "Wirings", "Runs twice", "Runs", "Refused"], rows, ui, [0, 2]), "First build");
+  return box("hooks", "Hook wiring", `Which Claude Code hook is wired where, and which runs twice? Runs are measured where the hook chain logged them, otherwise derived from matchers × matching calls.${hookRows(data, inv).some((r) => r.runsMeasured) ? ` ${RUNS_SCOPE}` : ""}`, sortable("hooks", ["Hook", "Source", "Wired on", "Wirings", "Runs twice", "Runs", "Refused"], rows, ui, [0, 2]), "First build");
 }
 
 const isoDay = (ts) => (typeof ts === "string" && /^\d{4}-\d{2}-\d{2}/.test(ts) ? ts.slice(0, 10) : "—");
