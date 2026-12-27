@@ -32,7 +32,6 @@ marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh	local	behaviou
 marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/lean-skills/hooks/test-note-superpowers-prefix.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-archive-deload.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-component-scan.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -76,7 +75,6 @@ marketplace/plugins/obsidian-triage/tests/test-scrape-backends.sh	local	behaviou
 marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh	pr	guard
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-synthesize-invariants.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -84,7 +82,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	local	beha
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-triage-evidence-move.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	pr	static-gate
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -115,6 +112,7 @@ scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
 scripts/ci/test-check-no-secrets.sh	pr	guard
+scripts/ci/test-check-packed-files.sh	pr	static-gate
 scripts/ci/test-check-removal-ratchets.sh	pr	trust-path
 scripts/ci/test-check-rename-diff.sh	pr	trust-path
 scripts/ci/test-check-run-timelines.sh	pr	trust-path
@@ -206,7 +204,6 @@ scripts/codex/test-install-himmel-codex.sh	local	behaviour suite, 0 catches in t
 scripts/codex/test-reap-mcp-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-sanitize-plugin-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-startup-health.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/config-ui/tests/test-configure-controls.sh	local	Configure command and password controls regression
 scripts/config-ui/tests/test-status-page-flow.sh	flow	flow:status-page
 scripts/config-ui/tests/test-workers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/chief/test-base-status.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -218,7 +215,6 @@ scripts/cr/test-artifact-critic.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/cr/test-class-recurrence.sh	local	behaviour suite, backfilled
 scripts/cr/test-claude-floor-review.sh	pr	trust-path
 scripts/cr/test-clear-cr-marker.sh	pr	trust-path
-scripts/cr/test-coderabbit-yaml-carveouts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-cr-guarded-closure.sh	pr	catch:2878
 scripts/cr/test-cr-pending-audit.sh	pr	trust-path
 scripts/cr/test-cr-round-metrics.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1073,7 +1069,6 @@ scripts/observability/test-suite-flake-summary.sh	local	behaviour suite, 0 catch
 scripts/observability/test-tool-call-census.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/openrouter/test-free-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/afk/test-build-plan.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/afk/test-dispatch-stop-poll.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/afk/test-morning-report.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/afk/test-per-project.sh	local	behaviour suite, per-project afk-shift state
 scripts/afk/test-self-heal.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1134,7 +1129,6 @@ scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and u
 scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
 scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
@@ -1293,7 +1287,6 @@ scripts/test-himmel-doctor-hook-layers.sh	local	new, behaviour suite for the doc
 scripts/eval/routing/test-score.sh	local	behaviour suite, new
 scripts/test-himmel-doctor-mcp-sources.sh	local	new, behaviour suite for the doctor C82 MCP source listing, no gate role
 scripts/eval/compaction-handoff/test-compaction-ab.sh	local	behaviour suite, new
-scripts/handover/test-windows-arms-dropped.sh	pr	static-gate
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role

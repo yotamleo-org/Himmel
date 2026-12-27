@@ -108,7 +108,7 @@ mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
 arm_dry_run() {
     (
         unset -v WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
-        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1
+        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-6 2>&1
     )
 }
 rc=0; arm_out="$(arm_dry_run)" || rc=$?
@@ -289,16 +289,42 @@ RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
 sed -i.bak "s/$CHEAD/$RHEAD/" "$WORK/cspec.json"
-rnone="none recorded on this machine for this head, base and registry: chief-lock, queue-lock-lifecycle, queue-lock-release"
+rnone="MODEL REPLAY: owed, no result is recorded for this head, base and registry"
 cb="$(cbrief "$WORK/ceilings.tsv" I)"
-has "replay: a covered change with no record says so" "$cb" "MODEL REPLAY: $rnone"
+has "replay: a covered change with no record says it is owed" "$cb" "$rnone
+chief-lock, newer than the model: "
+has "replay: the brief names each covering model and its newer files" "$cb" "
+queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
+queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
+has "replay: an owed run is said to be owed and to stop the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
+mkdir -p "$WORK/qa"
+printf 'console.log(JSON.stringify({ base: "x", rules: [{ rule: "model:m" }] }));\n' > "$WORK/qa/qa-select.mjs"
+rmatched() {
+    printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"a.sh","blob":"%s"}]}}]}\n' "$1" > "$WORK/qa/model-registry.json"
+    (cd "$CREPO" && python3 - "$SUT" "$WORK/qa" "$RHEAD" <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('brief', sys.argv[1])
+brief = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(brief)
+brief.QA_DIR = sys.argv[2]
+print(brief.replay_text(sys.argv[3]))
+PYEOF
+    )
+}
+rsame="$(rmatched "$(git -C "$CREPO" rev-parse "$RHEAD:a.sh")")"
+if [ "$rsame" = "$rnone
+m, newer than the model: nothing" ]; then pass "replay: control, a model matched to exactly this code has no newer file"; else fail "replay: matched model: $rsame"; fi
+rolder="$(rmatched "$(git -C "$CREPO" rev-parse "$RBASE:a.sh")")"
+if [ "$rolder" = "$rnone
+m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>"},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y"}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
-rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z"}'
+rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
 has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
 MODEL-ONLY queue-lock-lifecycle
@@ -306,6 +332,17 @@ INCONCLUSIVE queue-lock-release"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
+has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+has "replay: a kept answer that does not count says the run is owed and stops the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
+"
+lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
+has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
+has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED queue-lock-release, the change alters the model file: scripts/qa/models/m.tla"
+lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"
 rput "$CHEAD" "$RKEY" PREEXISTING "$rlast"
 has "replay: a record of another merge base is not shown" "$cb" "$rnone"
 rput "$RBASE" other PREEXISTING "$rlast"
@@ -428,9 +465,9 @@ dj fold
 mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate fopus55 'd["model"]="claude-opus-5-5"'
-djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
+djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "Set model to claude-opus-5-6"
 mutate fsonnet55 'd["model"]="claude-sonnet-5-5"'
-djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "targets Sonnet 5.6. Launch a T3 judge thread"
+djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "Set model to claude-sonnet-5-6"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
 mutate fsonnet 'd["model"]="claude-sonnet-5-6"'

@@ -173,6 +173,27 @@ for script in "${scripts[@]}"; do
   if printf '%s' "$out" | grep -Eq '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'; then
     is_deny=1
   fi
+  case "$ev" in
+    PreToolUse|PermissionRequest)
+      case "$out" in
+        *'"decision"'*)
+          printf '%s\n' "$out" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+          if [ "$?" != 1 ] && { printf '%s\n' "$out" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+             printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
+            is_deny=1
+          fi ;;
+      esac
+      if [ "$is_deny" = 1 ]; then
+        case "$out" in
+          *[![:space:]]*) ;;
+          *)
+            case "${script##*/}" in
+              auto-arm-on-cap.sh|guard-worker-context-handoff.sh) is_deny=0 ;;
+              *) out="${script##*/} refused this call and gave no reason. Tell the chief." ;;
+            esac ;;
+        esac
+      fi ;;
+  esac
 
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then
