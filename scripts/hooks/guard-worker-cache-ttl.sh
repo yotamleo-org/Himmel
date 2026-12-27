@@ -116,29 +116,33 @@ reported="$(jq -R -r '
     fromjson? // empty
     | .toolUseResult? as $res
     | .type as $type
+    # append-results.sh where a command starts, not where it is only named
+    | "(^|[;&|\\n(])\\s*([A-Za-z_]\\w*=\\S*\\s+)*((bash|sh)\\s+)?[^\\s;&|]*append-results\\.sh" as $call
     | .message.content? | arrays | .[] | objects
     | if $type == "assistant" and .type == "tool_use" then
           "U " + (.id // "-" | tostring) + " "
           + (if .name == "Bash" then
                  (.input.command // "" | strings
-                  | if test("append-results\\.sh\\s+\\S+\\s+[\"\\x27]?\\s*(READY|FINDING|BLOCKED)\\b") then "B" else "T" end)
-             elif .name == "SendMessage" and ((.input.to // "") | strings | test("(chief|console)$"; "i")) then
+                  | if test($call + "\\s+\\S+\\s+[\"\\x27]?\\s*(READY|FINDING|BLOCKED)\\b") then "B" + ([scan($call)] | length | tostring) else "T" end)
+             elif .name == "SendMessage" and ((.input.to // "") | strings | test("(^|-)(chief|console)$"; "i")) then
                  (.input.message // "" | strings
                   | if test("^\\s*(READY|FINDING|BLOCKED)\\b") then "S" else "T" end)
              else "T" end)
       elif $type == "user" and .type == "tool_result" then
-          "R " + (.tool_use_id // "-" | tostring) + " "
+          ([.content | strings, (arrays | .[] | objects | .text | strings)] | join("\n") | [scan("(^|\\n)append-results: appended to ")] | length) as $got
+          | "R " + (.tool_use_id // "-" | tostring) + " "
           + (if .is_error == true or ([$res | objects | .success] | any(. == false)) then "failed"
-             elif ([.content | strings, (arrays | .[] | objects | .text | strings)] | any(test("(^|\\n)append-results: appended to "))) then "appended"
-             else "ok" end)
+             elif $got > 0 then "appended"
+             else "ok" end) + " " + ($got | tostring)
       else empty end
 ' "$transcript" 2>/dev/null | awk '
     $1 == "U" { n++; id[n] = $2; kind[n] = $3 }
-    $1 == "R" { r[$2] = $3 }
+    $1 == "R" { r[$2] = $3; got[$2] = $4 }
     END {
         c = 0
         for (i = (n > 4 ? n - 3 : 1); i <= n; i++) {
-            if (kind[i] == "B" && r[id[i]] == "appended") c++
+            # one command with several bullets needs a receipt for each
+            if (kind[i] ~ /^B/ && r[id[i]] == "appended" && got[id[i]] + 0 >= substr(kind[i], 2) + 0) c++
             if (kind[i] == "S" && (r[id[i]] == "ok" || r[id[i]] == "appended")) c++
         }
         print c

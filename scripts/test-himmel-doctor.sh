@@ -3213,6 +3213,23 @@ if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a 
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
+mkdir -p "$t/home/.himmel/state"; printf 'BEHIND:plugins,usage_stale\n' > "$t/home/ss.state"
+printf '{"version":1,"station":{"heal":"off"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" -F 'INFO C130-station-heal: Healing the station is switched off (no pulse has skipped a heal since) (setting station.heal); it stays behind on: plugins; switch it on: himmelctl config set station.heal on'; then pass "C130 heal off with no skip yet -> INFO saying so"; else fail "C130 heal off -> $(printf '%s' "$out" | grep C130)"; fi
+echo 1766551200 > "$t/home/.himmel/state/station-heal-off-since"
+out="$(c130_run)"
+if grepq "$out" 'INFO C130-station-heal: Healing the station is switched off since [0-9][0-9] Dec [0-9][0-9]:[0-9][0-9] '; then pass "C130 heal off -> INFO with the time it began"; else fail "C130 heal since -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"maybe"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*not on or off'; then pass "C130 an invalid station.heal -> WARN"; else fail "C130 heal invalid -> $(printf '%s' "$out" | grep C130)"; fi
+printf 'not json\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*cannot be read'; then pass "C130 an unreadable config -> WARN"; else fail "C130 heal unreadable -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"on"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if ! grepq "$out" 'C130-station-heal'; then pass "C130 heal on -> no line"; else fail "C130 heal on -> $(printf '%s' "$out" | grep C130)"; fi
+rm -f "$t/home/.himmel/config.json" "$t/home/.himmel/state/station-heal-off-since"; printf 'ok\n' > "$t/home/ss.state"
 rm -rf "$t"
 
 echo "== C131: the state database ledger, on fixtures built by the real himmel-state =="
@@ -3276,7 +3293,7 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

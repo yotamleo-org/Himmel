@@ -5,7 +5,7 @@ import { esc } from "./render.js";
 
 const MARK = {
   counted: ["counted", "read from a ledger or the session's own usage"],
-  derived: ["derived", "a counted total split by phase with the last-tool rule"],
+  derived: ["derived", "a counted total split by phase with the last-tool rule, or T3 helper input split between new and cached like the turn's own input"],
   unpriced: ["no price yet", "a call's model has no price row; its dollars are not counted"],
   nocount: ["not countable yet", "no record splits it"],
   inphase: ["in the phase table", "T3's Claude sessions write transcripts the phase table already counts; tokens shown, dollars not added twice"],
@@ -48,7 +48,8 @@ function renderT3(t3) {
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;
   const more = t3.moreThreads ? `<p class="foot">${esc(tok(t3.moreThreads))} smaller threads are not listed.</p>` : "";
   return `<section class="card t3">${head}<span class="big">${usd(t3.usd)} ${mark(t3.mark)}</span></div>` +
-    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub basis">${esc(t3.basis)}</p>` +
+    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub">Full T3 total, with the Claude dollars the phase table already counts: ${usd(t3.full)} ${mark(t3.fullMark)}` +
+    `${t3.fullUnpriced > 0 ? ` · ${esc(tok(t3.fullUnpriced))} turn${t3.fullUnpriced === 1 ? " without a price row is" : "s without a price row are"} left out` : ""}</p><p class="sub basis">${esc(t3.basis)}</p>` +
     t3Table("By provider", "Provider", t3.providers) + t3Table("By vendor", "Vendor", t3.vendors || []) + t3Table("By model and plan", "Model · plan", t3.models) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
 }
 
@@ -108,13 +109,36 @@ function renderFable(fable) {
   return `<section class="card"><h2>Fable by login</h2>${current}${weeks}<p class="sub basis">${esc(fable.basis)}</p></section>`;
 }
 
+const dollars = (v) => `$${String(v).replace(/(\.\d\d)\d*$/, "$1")}`;
+const creditRow = (r) => r.state !== "ok"
+  ? `<tr data-credit="${esc(r.account)}" data-state="${esc(r.state)}"><td>${esc(r.account)}</td><td colspan="5" class="mute">` +
+    (r.state === "expired" ? `expired ${esc(r.expires_on)}` : `unknown (${esc(r.reason || "no grant reading")})`) + `</td></tr>`
+  : `<tr data-credit="${esc(r.account)}" data-state="${r.alert ? "alert" : "ok"}"><td>${esc(r.account)}</td><td>` +
+    (r.alert ? '<span class="pill warn">spend before it lapses</span>' : '<span class="pill ok">on track</span>') +
+    (r.reading_age_days === undefined ? "" : ` <span class="pill">reading ${esc(r.reading_age_days)}d old</span>`) +
+    `</td><td class="n">${esc(dollars(r.remaining_usd))}</td>` +
+    `<td>${esc(r.expires_on)} (${esc(r.days_left)}d)</td><td class="n">${esc(dollars(r.burn_usd_per_day))}/d</td>` +
+    `<td class="n">${esc(dollars(r.projected_unused_usd))}</td></tr>`;
+
+function renderCredit(credit) {
+  if (!credit) return "";
+  if (credit.verdict !== "PROCEED")
+    return `<section class="card" data-credit-card><h2>API credit</h2><p class="sub">unknown (${esc(credit.reason)})</p></section>`;
+  if (!credit.accounts.length) return "";
+  return `<section class="card" data-credit-card><h2>API credit</h2><div class="tw"><table class="tbl" aria-label="API credit by account">` +
+    `<thead><tr><th>Account</th><th>state</th><th class="n">left</th><th>expires</th><th class="n">burn</th><th class="n">projected unused</th></tr></thead>` +
+    `<tbody>${credit.accounts.map(creditRow).join("")}</tbody></table></div></section>`;
+}
+
 export function renderCost(model, view = {}) {
   const unranked = model?.route?.unranked;
   const miss = model?.route?.haikuMiss;
   const unrankedLine = unranked > 0 ? `<p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p>` : "";
-  const missLine = miss?.asks > 0
-    ? `<p class="sub">Haiku misses: ${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} stepped up to a higher class (${pct(miss.rate * 100)})</p>`
-    : "";
+  const missLine = (miss?.asks > 0
+    ? `<p class="sub">${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} sent again as the same kind of job to a stronger model in the same session (${pct(miss.rate * 100)}); a redo under another kind isn't seen</p>`
+    : "") + (miss?.noSession > 0
+    ? `<p class="sub">${esc(tok(miss.noSession))} ask${miss.noSession === 1 ? " without a session is" : "s without a session are"} not counted; a relay launch also has a counted one</p>`
+    : "");
   const t3Opus = model?.route?.t3Opus || [];
   const t3NoRoute = model?.route?.t3NoRoute || 0;
   const t3NoRouteLine = t3NoRoute > 0 ? `<p class="sub">${esc(tok(t3NoRoute))} T3 launch${t3NoRoute === 1 ? "" : "es"} with no route</p>` : "";
@@ -124,7 +148,7 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+  return renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
 }
 
 function gapNote(model) {

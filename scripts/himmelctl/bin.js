@@ -213,6 +213,13 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
+  switches [--json]       the on/off switches: state, since, reason, owner, where it
+                          lives and the way back. 'switches off <id> --reason
+                          <text>' and 'switches on <id> [--yes]' flip existing
+                          cron jobs and the code map pause markers only;
+                          everything else is listed with the operator's command.
+                          Exit: 0 done, 1 failed, 2 unknown id or bad usage,
+                          3 refused
   bypass on|off|restart|status [--bucket <dir>]
                           the bypass launch service (scripts/station-ops/bypass-launchd.sh)
                           as a service unit: 'on' installs, enables and starts it (a
@@ -5465,6 +5472,11 @@ function cmdConfigGet(pathParts) {
     console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
     return 0;
   }
+  if (pathParts.join('.') === 'status.operatorView') {
+    const v = readConfigVar(OPERATOR_VIEW_KEY).value.trim().toLowerCase();
+    console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
+    return 0;
+  }
   if (ns === 'hooks') {
     if (rest.length === 2 && rest[0] === 'plugin' && hookPluginNames().indexOf(rest[1]) === -1) {
       console.error(`himmelctl: config get: unknown plugin '${rest[1]}' (known: ${hookPluginNames().join(', ')})`);
@@ -5545,6 +5557,7 @@ function cmdConfigSetPath(name, value, args) {
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
+const OPERATOR_VIEW_KEY = 'HIMMEL_STATUS_OPERATOR_VIEW';
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
 function jiraLiveTest(candidate) {
@@ -5593,6 +5606,7 @@ function cmdConfigSet(pathParts, value, args) {
   }
   const [ns, ...rest] = pathParts;
   if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, [behaviourConfigLib.writeTarget(TEAM_MODE_KEY)]) ? 0 : 1;
+  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, [behaviourConfigLib.writeTarget(OPERATOR_VIEW_KEY)]) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5601,14 +5615,14 @@ function cmdConfigSet(pathParts, value, args) {
 }
 
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
-const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', initiative: 'HIMMEL_INITIATIVE' };
+const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'jira.testProject';
+    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
 }
 
 function configKeys(text) {
@@ -6199,6 +6213,9 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'switches') {
+    return require('./lib/switches.js').run(argv.slice(1), { root: primaryCheckoutRoot(repoRoot()) });
   }
   if (argv[0] === 'migrate-scopes') {
     return require('./lib/migrate-scopes.js').run(argv.slice(1), {
