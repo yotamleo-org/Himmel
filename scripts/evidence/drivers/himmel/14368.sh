@@ -12,7 +12,7 @@ work="$(mktemp -d "${TMPDIR:?}/gone-suite.XXXXXX")" || exit 2 # prim-ok: isolate
 trap 'rm -rf "$work"' EXIT
 repo="$work/repo"
 mkdir -p "$repo/scripts" || exit 2
-g() { git -C "$repo" -c user.name=t -c user.email=t-c commit.gpgsign=false "$@"; }
+g() { git -C "$repo" -c user.name=t -c user.email=t -c commit.gpgsign=false "$@"; }
 suite() { printf 'bash scripts/tool.sh %s\n' "${2:-}" >"$repo/scripts/test-$1.sh"; }
 
 g init -q || exit 2
