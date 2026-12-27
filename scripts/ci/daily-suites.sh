@@ -54,7 +54,6 @@ parse_options() {
         esac
         shift 2
     done
-    [ -f "$runner" ] || { echo "daily-suites: --runner names no file: $runner" >&2; exit 1; }
     [[ "$ticket" =~ ^[A-Z][A-Z0-9]*-[1-9][0-9]*$ ]] || usage
 }
 
@@ -64,9 +63,17 @@ no_run() {
     return 2
 }
 
+write_state() {
+    local text="$1"
+    [ -z "$text" ] || text+=$'\n'
+    printf '%s' "$text" | atomic_write "$STATE"
+}
+
 drop_old_greens() {
+    local kept
     [ -f "$STATE" ] || return 0
-    awk -F'\t' '$2 != "pass"' "$STATE" | atomic_write "$STATE"
+    kept="$(awk -F'\t' '$2 != "pass"' "$STATE")" || return 1
+    write_state "$kept"
 }
 
 cmd_run() {
@@ -79,9 +86,10 @@ cmd_run() {
 }
 
 run_locked() {
-    local root sha list rc prior merged suite verdict red=() missing=() reason=""
+    local root sha list rc prior merged kept suite verdict red=() missing=() reason=""
     local -a suites=()
     drop_old_greens || { no_run "the old results cannot be set aside"; return; }
+    [ -f "$runner" ] || { no_run "no runner at $runner"; return; }
     LOG="$(mktemp "$RUNNER_DIR/run-log.XXXXXX")" || { LOG="$RUNNER_DIR/cron.log"; no_run "no log can be written"; return; }
     root="$(repo_root)" || { no_run "the checkout cannot be found"; return; }
     git -C "$root" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main || { no_run "origin main cannot be fetched"; return; }
@@ -99,7 +107,7 @@ run_locked() {
         rc != 0 && rc != 1 { next }
         /^\[(PASS|FLAKE)\] / { split($0, w, " "); mark(w[2], "pass") }
         /^\[(FAIL|TIMEOUT)\] / { split($0, w, " "); mark(w[2], "red") }
-        /^ALREADY GREEN at / && match($0, /not started again: [^,]+/) { mark(substr($0, RSTART + 19, RLENGTH - 19), "pass") }
+        index($0, "ALREADY GREEN at " sha ",") == 1 && match($0, /not started again: [^,]+/) { mark(substr($0, RSTART + 19, RLENGTH - 19), "pass") }
         END {
             for (i = 1; i <= total; i++) {
                 s = order[i]
@@ -112,7 +120,7 @@ run_locked() {
     while IFS=$'\t' read -r suite verdict _ _ reason; do
         if [ "$reason" != new ]; then missing+=("$suite"); elif [ "$verdict" = red ]; then red+=("$suite"); fi
     done <<<"$merged"
-    awk -F'\t' -v OFS='\t' '$2 != "none" { print $1, $2, $3, $4 }' <<<"$merged" | atomic_write "$STATE" ||
+    { kept="$(awk -F'\t' -v OFS='\t' '$2 != "none" { print $1, $2, $3, $4 }' <<<"$merged")" && write_state "$kept"; } ||
         { no_run "the results cannot be written"; return; }
     reason=""
     [ "${#red[@]}" -eq 0 ] || reason="${#red[@]} red: $(short_names "${red[@]}")"
