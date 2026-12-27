@@ -96,6 +96,8 @@ case "$*" in
             '{state: $s, headRefOid: $h, baseRefName: $b, body: $body, title: $title}'; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*) jq -c '. + {title: "chore: keyless"}' "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;
     "pr view "*"--json headRefOid,state"*) cat "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;  # read-sink-ok: the stub reads its own fixture dir
+    "pr view "*"--json title,body"*)
+        jq -nc --arg t "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}" --arg b "$(printf '%b' "${READY_STUB_BODY-}")" '{title: $t, body: $b}'; exit 0 ;;
     "pr view "*"--json title"*)
         [ "${STUB_TITLE_NEEDS_R:-0}" = 1 ] && case "$*" in "pr view 77 -R o/r --json title"*) ;; *) echo "no git remotes found" >&2; exit 1 ;; esac
         printf '%s\n' "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}"; exit 0 ;;
@@ -1181,7 +1183,7 @@ ln -s "$REALTREE/marketplace" "$AGT/marketplace"
 for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nbash "%s" "$@"\nrc=$?\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexit "$rc"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
 fi
 if _part d; then
 gofresh

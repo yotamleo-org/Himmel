@@ -2820,10 +2820,11 @@ no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
 go_write_ct() {
-    local ct="$1" root="$2" head
+    local ct="$1" root="$2" head rem=""
     shift 2
+    [ "$ct" = yes ] || rem='Remaining: slice 2\n\n'
     for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY="## Ticket coverage\n- ask: done\n\n${rem}RED then GREEN: the new row failed before the change\n" HANDOVER_DIR="$root" \
         PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
 }
 ct_run() {

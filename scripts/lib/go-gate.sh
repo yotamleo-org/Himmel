@@ -1628,12 +1628,18 @@ go_stop_file() {
     return 1
 }
 
-go_pr_hold() (
-    nwo=$1 pr=$2 anchor=$3 doc=$4
+go_pr_hold() {
+    _go_pr_hold "$1" "$2" "$3" "${4-}"
+}
+
+_go_pr_hold() (
+    keyless=0
+    [ "${1:-}" != --keyless-ok ] || { keyless=1; shift; }
+    nwo=$1 pr=$2 anchor=$3 doc=${4-}
     held() { printf '%s\n' "$1"; exit 0; }
-    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || title=""
+    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || held "cannot read PR $pr's title from GitHub"
     keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-    [ -n "$keys" ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
+    [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
             out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
@@ -1650,6 +1656,7 @@ go_pr_hold() (
             esac
         done
     done
+    [ "$#" -ge 4 ] || exit 1
     [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
     [ -r "$doc" ] || held "cannot read the chief doc $doc"
     holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }

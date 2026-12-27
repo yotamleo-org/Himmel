@@ -2002,6 +2002,7 @@ case "$rc:$out" in "0:$SFH/.himmel/state cannot be searched") ;; *) fail "sf2: a
 PH="$ROOT/ph"; mkdir -p "$PH"
 cat > "$PH/gh" <<'EOF'
 #!/usr/bin/env bash
+[ -z "${PH_GH_FAIL:-}" ] || exit 1
 printf '%s\n' "${PH_TITLE-fix(x): ACME-1 thing}"
 EOF
 cat > "$PH/jira" <<'EOF'
@@ -2030,6 +2031,28 @@ PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
 PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
+PH_GH_FAIL=1 ph_held "a title GitHub did not give" "cannot read PR 7's title from GitHub"
+rc=0; out=$(PH_GH_FAIL=1 ph) || rc=$?
+case "$out" in *"ticket key"*) fail "ph1: a failed title read blames the key (out=$out)" ;; esac
+rc=0; out=$(GH="$PH/gh" JIRA_CMD="$PH/jira" go_pr_hold o/r 7 "$PH") || rc=$?
+case "$rc:$out" in "0:"*"is not a regular file"*) ;; *) fail "ph2: the ordinary hold check still requires a document (rc=$rc out=$out)" ;; esac
+ph3() { GH="$PH/gh" JIRA_CMD="$PH/jira" _go_pr_hold o/r 7 "$PH" "$@"; }
+rc=0; out=$(ph3) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph2: a call with no doc argument is not clear on the labels alone (rc=$rc out=$out)"
+rc=0; out=$(PH_LABELS=held ph3) || rc=$?
+case "$rc:$out" in "0:"*"carries the label held"*) ;; *) fail "ph2: a call with no doc argument skips the labels (rc=$rc out=$out)" ;; esac
+rc=0; out=$(ph3 "") || rc=$?
+case "$rc:$out" in "0:"*"is not a regular file"*) ;; *) fail "ph2: an empty doc argument reads as no doc (rc=$rc out=$out)" ;; esac
+phk() { GH="$PH/gh" JIRA_CMD="$PH/jira" _go_pr_hold --keyless-ok o/r 7 "$PH" "$PH/doc.md"; }
+# shellcheck disable=SC2254
+phk_is() { local rc=0 out; out=$(phk) || rc=$?; case "$rc:$out" in $2) ;; *) fail "ph3: $1 (rc=$rc out=$out)" ;; esac; }
+PH_TITLE='bump x' PH_JIRA_FAIL=1 phk_is "a keyless title is not clear with --keyless-ok" '1:'
+PH_LABELS=held phk_is "--keyless-ok skips the label of a keyed title" '0:*carries the label held*'
+PH_GH_FAIL=1 phk_is "--keyless-ok takes an unread title as keyless" "0:*cannot read PR 7's title from GitHub*"
+for t in 7 all; do
+    ph_doc "- merge-hold: $t"
+    PH_TITLE='bump x' phk_is "--keyless-ok skips merge-hold: $t" '0:*Live state holds*'
+done
 
 PC="$ROOT/pc"; mkdir -p "$PC/anchor" "$PC/bin"
 cat > "$PC/bin/gh" <<'STUB'
