@@ -2,15 +2,14 @@
 # test-worker-handoff-threshold-docs.sh — Pins the worker context
 # hand-off threshold where a worker and a chief read it.
 #
-# Every worker launch carries an autocompact ceiling (headed-arm-worker.sh refuses
-# one without it), so compaction is a backstop, not data loss. Measured over
-# 399 workers (2026-09-27..10-03): 349 compacted, 309 of those still
+# Compaction, at the provider's summary point, is a backstop, not data loss.
+# Measured over 399 workers: 349 compacted, 309 of those still
 # reached WRAPPED after their last compaction, and every observed compaction
 # fired between 157k and 176k of the 200k window. 75 % (150k) sits below all
 # of them. The old 60 % hand-off was the churn, not the safety. The worker preface
-# follows the hook's rule, a share of the --autocompact
-# ceiling, set to 75 % (150k), with the guard OFF by default
-# (on only by `headed-arm-worker.sh --context-guard compact|handoff`), with
+# follows the hook's rule, a share of the worker's guard ceiling, 75 % where no
+# profile sets its own, with the guard OFF by default (on by
+# `headed-arm-worker.sh --context-guard compact|handoff` or a profile), with
 # docs/internals/worker-context-guard.md the one reference.
 #
 # The judge preface keeps 60 %: a judge holds design-grade reasoning in
@@ -48,7 +47,7 @@ for f in "$PREFACE" "$BRIEF" "$CALIB" "$GUARD"; do
 done
 
 # shellcheck disable=SC2016
-has   "preface states the ceiling-derived threshold" "$PREFACE" '**Context past 75 % of your `--autocompact` ceiling'
+has   "preface states the ceiling-derived threshold" "$PREFACE" '**Context past 75 % of your guard ceiling'
 has   "preface says the guard is off by default" "$PREFACE" 'off by default'
 has   "preface links the guard reference" "$PREFACE" 'docs/internals/worker-context-guard.md'
 lacks "preface drops the 65 % rule"         "$PREFACE" '65 ?%'
@@ -56,7 +55,7 @@ lacks "preface no longer calls compact the default" "$PREFACE" 'compact` \(the d
 has   "preface describes the compact mode"   "$PREFACE" 'CHECKPOINT <full sha of HEAD> pushed'
 # shellcheck disable=SC2016
 has   "preface describes the handoff mode"   "$PREFACE" '**`handoff`:**'
-has   "preface names the autocompact backstop" "$PREFACE" 'autocompact'
+has   "guard doc names the compaction backstop" "$GUARD" 'is a backstop and not data loss'
 lacks "preface carries no 60 % hand-off"     "$PREFACE" '60 ?%'
 has   "brief template states the ceiling-derived threshold" "$BRIEF" '75 % of the worker'"'"'s'
 # shellcheck disable=SC2016
@@ -66,7 +65,7 @@ lacks "brief template drops the 65 % rule"  "$BRIEF"   '65 ?%'
 lacks "brief template drops the 75 % fill rule" "$BRIEF" '75 ?% fill'
 lacks "brief template carries no 60 % fill"  "$BRIEF"   '60 ?% fill'
 # shellcheck disable=SC2016
-has  "calibration states the 75 % ceiling rule" "$CALIB" 'Worker checkpoint or handover is at 75% of the worker'"'"'s `--autocompact` ceiling'
+has  "calibration states the 75 % ceiling rule" "$CALIB" 'Worker checkpoint or handover is at 75% of the guard'"'"'s ceiling'
 lacks "calibration drops the 75 % worker rule"  "$CALIB"   'Worker handover is at 75% context fill'
 has   "preface names close-wrapped-worker.sh as the session end" "$PREFACE" "the chief's \`close-wrapped-worker.sh\` ends the session"
 lacks "preface does not tell a worker to exit its own session" "$PREFACE" 'closable-window banner, and \*\*exit\*\*'
