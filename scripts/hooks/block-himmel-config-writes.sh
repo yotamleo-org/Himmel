@@ -297,8 +297,8 @@ phase_above_glob() {
 }
 phase_reads_only() {
     local t seg nl=$'\n'
-    case "$1" in *'`'*|*\$\(*|*\<\(*) return 1 ;; esac
-    t=$(printf '%s' "$1" | sed -E -e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g') || return 1
+    case "$1" in *'`'*|*\$\(*|*\<\(*|*\\*) return 1 ;; esac
+    t=$(printf '%s' "${1//$nl/;}" | sed -E-e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g') || return 1
     case "$t" in *'>'*|*--output*|*-delete*|*-exec*|*-ok*|*-fprint*|*-fls*) return 1 ;; esac
     t="${t//[;&|]/$nl}"
     set -f
