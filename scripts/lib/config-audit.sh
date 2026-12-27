@@ -775,7 +775,8 @@ async function lock(verb, target, pid, timeout) {
   try {
     lib.acquireDirLock(file, { waitMs: Number(timeout || 10) * 1000, crashAfterS: 30, holderPid: holder });
   } catch (e) {
-    if (e.code !== "DIRLOCK") throw e;
+    // No lock folder means nobody holds it: the folder above refused the new one.
+    if (e.code !== "DIRLOCK" || !fs.existsSync(file)) throw e;
     console.error(`config-audit: ${target} is locked by another writer`);
     process.exit(75);
   }

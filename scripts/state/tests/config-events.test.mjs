@@ -593,6 +593,18 @@ test('CE22 a watch that cannot make its lock sends nothing and is not a pass', (
   assert.equal(s.alerts().length, 1);
 });
 
+test('CE32 a watch whose locks folder refuses a new lock says so and is not a pass', () => {
+  const s = written();
+  ok(s.ca('watch'));
+  const locks = path.join(s.audit, 'locks');
+  fs.chmodSync(locks, 0o500);
+  const r = s.ca('watch');
+  fs.chmodSync(locks, 0o700);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /this pass is skipped, because its lock/);
+  assert.doesNotMatch(r.stderr, /another watch is still running/);
+});
+
 test('CE23 a loss alert that the sink refuses hides no other change', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
