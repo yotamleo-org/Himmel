@@ -17,6 +17,8 @@ SELF="$HERE/boat-pool.sh"
 . "$HERE/lib/boat-fence.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 2
+# shellcheck source=../../lib/review-default-base.sh
+. "$REPO_ROOT/scripts/lib/review-default-base.sh" || exit 2
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | status [--json] | reap [--watch [--interval S]] | drain
@@ -437,6 +439,44 @@ manifest() {
     done <"$out.z" >"$out"
 }
 
+HEAD_ID=none BASE=none
+commits() {
+    HEAD_ID="$(git -C "$1" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || HEAD_ID=none
+    BASE="$(ref="$(cd "$1" && cr_default_base_ref)" && git -C "$1" merge-base HEAD "$ref" 2>/dev/null)" || BASE=none
+}
+judge() {
+    local list="$3" name names="" where=worktree note=""
+    session_files "$@" >"$list.sessions" || { log "cannot check the files for recorded sessions; nothing is copied"; return 2; }
+    while IFS= read -r -d '' name; do names="$names, $(printf '%q' "$name")"; done <"$list.sessions"
+    [ -n "$names" ] || return 0
+    if [ -n "$PAYLOAD" ]; then where="payload folder"; elif [ "$BASE" = none ]; then note=" (origin/main is not known here, so committed test data was judged too)"; fi
+    log "refused copy: ${names#, }: recorded sessions don't belong in a copy, and a file that cannot be read counts as one; move it out of the $where, then start the copy again$note"
+    return 2
+}
+check_worktree() {
+    commits "$WT"
+    manifest "$WT" "$SCRATCH/check" || die 2 "cannot read the worktree files"
+    judge "$WT" "$BASE" "$SCRATCH/check" || exit 2
+}
+list_worktree() {
+    commits "$1"
+    manifest "$1" "$2"
+}
+keep_list() {
+    local id="$1" names="$2" part="$SCRATCH/copy.$1" f
+    now
+    (umask 077 && printf 'started %s\nhead %s\nbase %s\nsandbox %s\n\n' "$(jq -rn --argjson t "$NOW" '$t | todate')" "$HEAD_ID" "$BASE" "$id" >"$part") &&
+        python3 -I -c 'import sys
+names = sys.stdin.buffer.read().replace(b"\\", b"\\\\").replace(b"\n", b"\\n")
+sys.stdout.buffer.write(names.replace(b"\0", b"\n"))' <"$names" >>"$part" && mv "$part" "$POOL/copy-$NOW-$id-$RANDOM.txt" ||
+        { log "cannot write the list of the copied files; nothing is copied"; return 2; }
+    for f in "$POOL"/copy-*.txt; do
+        if [[ "$f" =~ /copy-([0-9]{1,12})-[A-Za-z0-9_-]+-[0-9]+\.txt$ ]] && [ -f "$f" ] && [ ! -L "$f" ] &&
+            [ $((NOW - 10#${BASH_REMATCH[1]})) -gt $((14 * 86400)) ]; then rm -f "$f"; fi
+    done
+    return 0
+}
+
 IFS= read -r -d '' TREE_PY <<'PY' || true
 import glob, hashlib, json, os, shutil, stat, sys, tempfile
 
@@ -615,6 +655,7 @@ send_files() {
     tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
     st=("${PIPESTATUS[@]}")
     if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    judge "$wt" "$BASE" "$list" "$list.stage" || return 2
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
@@ -629,7 +670,7 @@ sync_difference() {
     boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
-    send_files "$id" "$wt" "$w.need" || return 1
+    send_files "$id" "$wt" "$w.need" || return $?
     record_checkout "$id" || return 1
     want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
     answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
@@ -641,15 +682,18 @@ sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
     boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
-    send_files "$id" "$wt" "$w.all" || return 1
+    send_files "$id" "$wt" "$w.all" || return $?
     record_checkout "$id" || return 1
     log "synced $n changed, 0 removed to $id"
 }
 sync_tree() {
-    local id="$1" wt="$2" prev="$3"
-    manifest "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    local id="$1" wt="$2" prev="$3" rc
+    list_worktree "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    keep_list "$id" "$SCRATCH/sync.$id.paths" || return 2
     if [ -n "$prev" ]; then
-        sync_difference "$id" "$wt" && return 0
+        sync_difference "$id" "$wt"
+        rc=$?
+        case "$rc" in 0 | 2) return "$rc" ;; esac
         log "copying the whole checkout to $id"
     fi
     sync_whole "$id" "$wt"
@@ -665,8 +709,10 @@ stage_files() (
         { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
             { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
     done
+    printf '%s\0' "$@" >"$stage.list" || { echo "its file list cannot be written"; exit 1; }
 )
 send_payload() {
+    keep_list "$1" "$SCRATCH/payload.list" || return 2
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
     boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
@@ -750,6 +796,7 @@ stage_payload() {
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
     mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
     reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
+    judge "$SCRATCH/payload" none "$SCRATCH/payload.list" || exit 2
     DEST="$PAYLOAD_DEST"
     SPOILED=1
 }
@@ -779,7 +826,7 @@ cmd_run() {
     [ -n "$PAYLOAD" ] || worktree_root
     may_use
     setup
-    [ -z "$PAYLOAD" ] || stage_payload
+    if [ -n "$PAYLOAD" ]; then stage_payload; else check_worktree; fi
     tidy
     while :; do
         lease "$WT"
@@ -794,9 +841,9 @@ cmd_run() {
                 tidy
                 continue ;;
         esac
-        renew "$LEASE_ID"
+        renew "$LEASE_ID" && prepare "$LEASE_ID"
         rc=$?
-        if [ "$rc" = 0 ] && prepare "$LEASE_ID"; then break; fi
+        case "$rc" in 0) break ;; 2) exit 2 ;; esac
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
@@ -818,8 +865,10 @@ suite_command() {
     esac
 }
 fanout_worker() {
-    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc ready=1
-    renew "$id" && sync_tree "$id" "$WT" "$prev" || ready=0
+    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc=1 ready=1
+    if renew "$id"; then sync_tree "$id" "$WT" "$prev"; rc=$?; fi
+    [ "$rc" = 0 ] || ready=0
+    [ "$rc" != 2 ] || : >"$SCRATCH/refused"
     while IFS= read -r suite; do
         if [ $((i % got)) -eq "$k" ]; then
             rc=125
@@ -852,6 +901,7 @@ cmd_fanout() {
         n=$((n + 1))
     done <"$SUITES"
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
+    check_worktree
     tidy
     want="$n"
     [ "$want" -le "$MAX" ] || want="$MAX"
@@ -890,6 +940,7 @@ cmd_fanout() {
         esac
         i=$((i + 1))
     done <"$SCRATCH/suites"
+    [ ! -e "$SCRATCH/refused" ] || worst=2
     ensure_watcher
     exit "$worst"
 }
