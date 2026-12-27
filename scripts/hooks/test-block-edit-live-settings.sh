@@ -4362,6 +4362,73 @@ assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the s
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
 
+CP_SRC=$(cd "$(dirname "$HOOK")/../.." && pwd -P)
+CP=$SANDBOX/copyrows
+CP_MADE=""
+cp_git() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+cp_place() {
+    mkdir -p "$1/scripts/hooks" "$1/scripts/harnesses" &&
+        cp "$HOOK" "$1/scripts/hooks/" &&
+        cp -R "$CP_SRC/scripts/hooks/lib" "$1/scripts/hooks/" &&
+        cp -R "$CP_SRC/scripts/lib" "$1/scripts/"
+}
+cp_project() {
+    cp_place "$1" && echo '{}' > "$1/scripts/harnesses/registry.json"
+    cp_git init -q ${2:+--separate-git-dir "$2"} "$1" && cp_git -C "$1" add -A && cp_git -C "$1" commit -qm first
+}
+cp_rc() {
+    local tree=$1 project=$2 cwd=$3 tool=$4 field=$5 value=$6
+    jq -cn --arg c "$cwd" --arg t "$tool" --arg f "$field" --arg v "$value" '{tool_name: $t, cwd: $c, tool_input: {($f): $v}}' |
+        (cd "$cwd" && env -i HOME="$CP/home" PATH="$PATH" LANG=C.UTF-8 TMPDIR="$CP" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+            HIMMEL_CHECK_PROJECT="$project" bash "$tree/scripts/hooks/block-edit-live-settings.sh" >/dev/null 2>&1)
+    echo $?
+}
+cp_main_rows() {
+    local from=$1 tm=$2 tw=$3 m=$CP/main w=$CP/wt
+    assert_rc "CP $from main: Write the main harness folder" 2 "$(cp_rc "$tm" "$m" "$m" Write file_path "$m/scripts/harnesses/registry.json")"
+    assert_rc "CP $from main: redirect into it" 2 "$(cp_rc "$tm" "$m" "$m" Bash command "echo x > scripts/harnesses/registry.json")"
+    assert_rc "CP $from main: Write the main settings" 2 "$(cp_rc "$tm" "$m" "$m" Write file_path "$m/.claude/settings.json")"
+    assert_rc "CP $from main: redirect into settings" 2 "$(cp_rc "$tm" "$m" "$m" Bash command "echo x > .claude/settings.json")"
+    assert_rc "CP $from worktree: Write the main harness folder" 2 "$(cp_rc "$tw" "$w" "$w" Write file_path "$m/scripts/harnesses/registry.json")"
+    assert_rc "CP $from worktree: Write the main settings" 2 "$(cp_rc "$tw" "$w" "$w" Write file_path "$m/.claude/settings.json")"
+    assert_rc "CP $from worktree: Write its own harness file" 0 "$(cp_rc "$tw" "$w" "$w" Write file_path "$w/scripts/harnesses/registry.json")"
+    assert_rc "CP $from worktree: Write its own settings" 0 "$(cp_rc "$tw" "$w" "$w" Write file_path "$w/.claude/settings.json")"
+}
+cp_sep_rows() {
+    local from=$1 tree=$2 p=$3 label=$4
+    assert_rc "CP $from separate git folder $label: Write its harness file" 2 "$(cp_rc "$tree" "$p" "$p" Write file_path "$p/scripts/harnesses/registry.json")"
+    assert_rc "CP $from separate git folder $label: redirect into it" 2 "$(cp_rc "$tree" "$p" "$p" Bash command "echo x > scripts/harnesses/registry.json")"
+}
+mkdir -p "$CP/home" "$CP/store-a" "$CP/store-b"
+cp_project "$CP/main" && cp_git -C "$CP/main" worktree add -q -b cp-1 "$CP/wt"
+cp_project "$CP/sep" "$CP/store-a/.git"
+cp_project "$CP/sep2" "$CP/store-b/plain-name"
+cp_main_rows project "$CP/main" "$CP/wt"
+cp_sep_rows project "$CP/sep" "$CP/sep" "named .git"
+cp_sep_rows project "$CP/sep2" "$CP/sep2" "of another name"
+
+CP_HOME=""
+case "$(uname -s)" in Linux | Darwin) eval "CP_HOME=~$(/usr/bin/id -un)" ;; esac
+if [ -n "$CP_HOME" ] && { [ -d /opt/offbox-tools ] || [ "${GITHUB_ACTIONS:-}" = true ] || [ "$(/usr/bin/id -un)" = himmel-test ]; }; then
+    cp_copy() {
+        CP_COPY=$CP_HOME/.himmel/phase/copies/$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+        mkdir -p "$CP_HOME/.himmel/phase/copies" && mkdir "$CP_COPY" || exit 1
+        CP_MADE="$CP_MADE $CP_COPY"
+        cp_place "$CP_COPY" && printf 'gitdir: %s\n' "$1" > "$CP_COPY/.git"
+    }
+    cp_copy "$CP/main/.git"; CP_CM=$CP_COPY
+    cp_copy "$CP/main/.git/worktrees/wt"; CP_CW=$CP_COPY
+    cp_main_rows copy "$CP_CM" "$CP_CW"
+    cp_copy "$CP/store-a/.git"
+    cp_sep_rows copy "$CP_COPY" "$CP/sep" "named .git"
+    cp_copy "$CP/store-b/plain-name"
+    cp_sep_rows copy "$CP_COPY" "$CP/sep2" "of another name"
+    assert_rc "CP a copy without the variable ends with 2" 2 "$(cp_rc "$CP_CM" "" "$CP/main" Write file_path "$CP/main/README.md")"
+    for CP_COPY in $CP_MADE; do rm -rf "$CP_COPY"; done
+else
+    echo "SKIP the rows from a copy: this account's home is not a test machine's"
+fi
+
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true

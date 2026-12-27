@@ -574,6 +574,14 @@ _st_sed_script() {
     scripts="$scripts $1"
 }
 
+CHECK_PROJECT=""
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/check-project.sh" ]; then
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/../lib/check-project.sh"
+elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    echo "block-edit-live-settings.sh: check-project.sh is missing in this copy - refusing" >&2
+    exit 2
+fi
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-edit-live-settings.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-edit-live-settings: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
@@ -642,7 +650,7 @@ canon() {
 
 FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
 _hrn_live_dir() {
-    local root="$SCRIPT_DIR/../.." line=""
+    local root="${CHECK_PROJECT:-$SCRIPT_DIR/../..}" line=""
     _HRN="$root/scripts/harnesses"
     [ -f "$root/.git" ] || return 0
     IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
