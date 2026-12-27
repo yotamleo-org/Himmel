@@ -31,7 +31,7 @@ const DASHED_SCHEME = new RegExp(`(\\b[A-Za-z0-9_]*[Aa][Pp][Ii]-[Kk][Ee][Yy][A-Z
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, 'g');
 const HELD = '\\b[A-Za-z0-9_]{0,64}(?:[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww](?:[Oo][Rr])?[Dd]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Cc][Oo][Oo][Kk][Ii][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])[A-Za-z0-9_]{0,64}';
 const TAILED_SCHEME = new RegExp(`((?:${HELD}(?:-[A-Za-z0-9_]{1,64}){1,8}\\\\*["']?\\s*(?:=>|[=:])|${HELD}\\\\*["']?\\s*=>)\\s*\\\\*["']?[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+`, 'g');
-const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?![A-Za-z0-9._~+/-]*(?:bearer|basic))(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![A-Za-z0-9._~+/=:-]|[\x22\x27]?\s*[=:])/gi;
+const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?![A-Za-z0-9._~+/-]*(?:bearer|basic))(?![A-Za-z0-9._~+/-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth))(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![A-Za-z0-9._~+/=:-]|[\x22\x27]?\s*[=:])/gi;
 const SIGNED = /(\[(?:key|redacted)\]\s+\\*(["']))(?=[^"'\s\\]{16})[^0-9"'\s\\]*(?:[0-9]+[^0-9"'\s\\]+){3}[^"'\s\\]*(?=\\*\2\s*[:=])/g;
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 
