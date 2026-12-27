@@ -167,10 +167,14 @@ assert_eq "$rc" 0 "judge: the spec may name the packet ($out)"
 branch feat/old before scripts/test-old.sh
 start feat/old
 assert_eq "$rc" 0 "round: a branch cut before the rule goes on ($out)"
-assert_has "$out" "cut before" "round: and says why"
 git -C "$repo" merge -q --no-edit main
 judge feat/old 6
 assert_eq "$rc" 0 "judge: a branch cut before the rule goes on after merging main ($out)"
+branch feat/old-merged before scripts/test-old-merged.sh
+git -C "$repo" merge -q --no-edit main
+start feat/old-merged
+assert_eq "$rc" 0 "round: an older branch that merged main goes on ($out)"
+assert_has "$out" "cut before" "round: and says why"
 
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'
