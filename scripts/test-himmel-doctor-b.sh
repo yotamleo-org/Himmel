@@ -2718,6 +2718,98 @@ else
 fi
 rm -rf "$t"
 
+echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c151.XXXXXX)" || { echo "FATAL: C151 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
+printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
+c151_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c151_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c151_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C151 --no-color 2>&1; }
+out="$(c151_run old home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 an entry that takes a variable is a WARN naming the installer"
+else
+    fail "C151 old entry -> $out"
+fi
+out="$(c151_run new home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C151 control: the helper with a token file is OK, and the value is not printed"
+else
+    fail "C151 control -> $out"
+fi
+out="$(c151_run new empty)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
+    pass "C151 the helper with no token file is a WARN naming the step"
+else
+    fail "C151 no token -> $out"
+fi
+out="$(c151_run gone home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 a helper script that is not there is a WARN naming the installer"
+else
+    fail "C151 missing script -> $out"
+fi
+out="$(c151_run none home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 with no qmd entry there is nothing to warn about"
+else
+    fail "C151 no entry -> $out"
+fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c151_run comment home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin'; then
+    pass "C151 a table header with a comment is still the qmd entry"
+else
+    fail "C151 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C151 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C151 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own header table is not called unsigned"
+else
+    fail "C151 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C151 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 an empty sign-in header is a WARN"
+else
+    fail "C151 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers helper is not called unsigned"
+else
+    fail "C151 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C151 --no-color 2>&1)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 still checks with --root at a project that has no scripts"
+else
+    fail "C151 bare root -> $out"
+fi
+rm -rf "$t"
+
 echo "== C152: the hourly clean-up of the temp folder =="
 t="$(mktemp -d -t c152.XXXXXX)" || { echo "FATAL: C152 setup mktemp failed" >&2; exit 1; }
 mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
