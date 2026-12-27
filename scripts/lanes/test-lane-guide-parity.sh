@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a lane guide whose model, default, quota pool, status or row differs from the lane registry fails and names the lane, and an unreadable guide never passes.
+# Promise: catch the November fleet audit's conflicting model defaults, Gemini pools and OpenRouter status in the lane guide and name the affected lane.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-exit-parity.sh — Tests for scripts/lint/exit-parity.sh.
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
-# Promise: a script whose `Exit:` header and literal exits differ fails unless its baseline row exists, a new baseline row is refused, and a missing file or bad range never passes as clean.
+# Promise: catch an undocumented exit like the review marker's exit 96, reject new baseline rows and fail on missing inputs.
 
 # shellcheck disable=SC2015,SC2016  # A && ok || bad is a test idiom; fixtures hold literal $
 set -uo pipefail
