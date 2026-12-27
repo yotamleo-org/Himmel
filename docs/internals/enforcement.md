@@ -2930,6 +2930,27 @@ Claude Code does not set today; the hook is then deleted. Bypass:
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell). Spec:
 `scripts/hooks/test-block-subagent-release-operator.sh`.
 
+It also denies a subagent `chief-target.sh pass-on`: only the main session of the
+primary chief hands its registration on. The same plain reads stay allowed.
+A direct call of `chief-target.sh` whose command word is not typed out is denied too,
+because the hook cannot tell whether it is a `pass-on`.
+
+### `chief-target.sh pass-on` — the chief hands its registration on
+
+`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+puts the new chief's entry in as primary and takes the outgoing chief's own entry
+out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
+proven by its T3 thread, and not with a setting that would choose T3's record or
+the list the script reads. `register`, `retire` and `pass-on` must be typed out in
+full; a variable, a wildcard or a brace list in a direct call is answered with
+"cannot be parsed". The script itself refuses when the registered primary
+chief is not the one `--from` names, and checks that T3 shows the new thread
+as launched by the primary chief's thread, not delegated or forked, not settled,
+with a turn that is running, waiting or completed and a latest turn that did not
+fail; it reads that one thread's record (`thread-list.sh --record`), for at most
+90 seconds. Anything it cannot read is a refusal and nothing is written. A chief
+that ended without passing on needs the operator's `register`.
+
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 
 Fires on Bash and on `Edit|Write|MultiEdit|NotebookEdit` (Codex: Bash and the
@@ -5765,6 +5786,13 @@ removes it) rather than `/tmp`, so a machine that reboots inside the stale windo
 still reaches it. Among the SessionStart hooks the himmel-ops plugin's
 `hooks.json` adds, `inject-where-are-we.sh` injects the relevant slice of the where-are-we
 ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and warn-only.
+
+### `remarks-hook.sh` — what was typed to a chief and is not handled
+
+Default: ON, and silent in every session but a chief's. On startup, resume and
+compaction it runs `scripts/handover/chief-kit/remarks.py hook`, which keeps the
+typed messages in the private state repo and prints those nobody has handled
+with the open rows. It always ends 0.
 
 ### `qmd-staleness-notice.sh` — qmd index trust advisory
 

@@ -52,6 +52,7 @@ case "$op" in
         while [ $# -gt 0 ]; do case "$1" in --desc-file) f="$2"; shift 2 ;; --labels) lbl="$2"; shift 2 ;; --sector) sec="$2"; shift 2 ;; --title) ttl="$2"; shift 2 ;; *) shift ;; esac; done
         printf '%s\n' "$ttl" >>"$d/titles.log"
         [ -f "$d/create.err" ] && { cat "$d/create.err" >&2; exit 1; }
+        [ -f "$d/break-batch" ] && { b="$(cat "$d/break-batch")"; rm -f "$b" 2>/dev/null; mkdir -p "$b"; }
         for h in Impact What Why Plan DoD "Agent detail"; do
           grep -q "^## $h\$" "$f" || { echo "jira: refused: ticket body lacks the ticket shape: missing \"## $h\"" >&2; exit 1; }
         done
@@ -937,6 +938,51 @@ grep -v -e error/Other -e error/Still "$F31/l.jsonl" >"$F31/quiet.jsonl"; cp "$F
 cl >"$F31/dead" 2>&1
 check "negative control: with no other row in the window nothing is proposed" '! grep -q "^- ACME-" "$F31/dead" && grep -q "counter not shown working" "$F31/dead"'
 rm -f "$STUB/list.failure-loop"
+
+echo "an intake batch append that fails after filing is said, kept, and written once by the next run"
+F25="$TMP/f25"; mkdir -p "$F25"
+SAVE="$LED"; LED="$F25/l.jsonl"
+for c in denied/guard-owed-one denied/guard-owed-two; do row N1 "$c" 1; row N2 "$c" 1; done
+LED="$SAVE"
+owed() { python3 "$FR" route --ledger "$F25/l.jsonl" --state "$F25/s.json" --log "$F25/log" --inbox "$F25/inbox" --jira-bin "$STUB/jira" "$@"; }
+n25="$(calls create)"; nc25="$(calls comment)"; : >"$STUB/notify.log"
+: >"$F25/write-only"; chmod 200 "$F25/write-only"
+if [ ! -r "$F25/write-only" ]; then
+    before25="$(lines "$STUB/calls.log")"
+    owed --now "$NOW" --state "$F25/probe.json" --intake-batch "$F25/write-only" >"$F25/probe.out" 2>&1; probe25=$?
+    check "a write-only batch is refused before filing" '[ "$probe25" = 1 ] && grep -q "intake batch" "$F25/probe.out" && [ "$(lines "$STUB/calls.log")" = "$before25" ]'
+fi
+printf '%s' "$F25/batch.tsv" >"$STUB/break-batch"
+owed --now "$NOW" --intake-batch "$F25/batch.tsv" >"$F25/out" 2>&1; rc25=$?
+rm -f "$STUB/break-batch"
+k1="$(decs "$F25/log" | jq -r 'select(.class == "denied/guard-owed-one") | .ticket')"
+k2="$(decs "$F25/log" | jq -r 'select(.class == "denied/guard-owed-two") | .ticket')"
+check "the append really failed: the batch path is now a directory" '[ -d "$F25/batch.tsv" ]'
+check "the run exits non-zero and names each ticket and the failed batch write" '[ "$rc25" = 1 ] && grep -q "^failure-router: denied/guard-owed-one $k1 .*intake batch.*Is a directory" "$F25/out" && grep -q "^failure-router: denied/guard-owed-two $k2 .*intake batch.*Is a directory" "$F25/out" && ! grep -q "nothing here needs the operator" "$F25/out"'
+check "the other class was still filed and the chief line still went out for both" '[ "$(calls create)" = "$((n25 + 2))" ] && grep -q "^chief .*$k1 .*$k2 " "$STUB/notify.log"'
+owed --now 2026-10-08T12:00:00Z >"$F25/plain.out" 2>&1
+printf '%s\tdenied/guard-owed-one\t2026-10-06\n' "$k1" >"$F25/good.tsv"
+owed --now 2026-11-20T12:00:00Z --intake-batch "$F25/good.tsv" >"$F25/out2" 2>&1; rc25b=$?
+check "the next --intake-batch run writes each owed line once, even after the class left the window" '[ "$rc25b" = 0 ] && [ "$(lines "$F25/good.tsv")" = 2 ] && [ "$(grep -c "^$k1	denied/guard-owed-one	2026-10-06$" "$F25/good.tsv")" = 1 ] && [ "$(grep -c "^$k2	denied/guard-owed-two	2026-10-06$" "$F25/good.tsv")" = 1 ]'
+owed --now 2026-11-21T12:00:00Z --intake-batch "$F25/good.tsv" >/dev/null 2>&1; rc25c=$?
+check "a later run writes nothing more, and no ticket was filed or commented twice" '[ "$rc25c" = 0 ] && [ "$(lines "$F25/good.tsv")" = 2 ] && [ "$(calls create)" = "$((n25 + 2))" ] && [ "$(calls comment)" = "$nc25" ]'
+
+echo "a part-written intake batch line is taken back, so the retry leaves no fragment"
+F26="$TMP/f26"; mkdir -p "$F26"; : >"$F26/l.jsonl"
+printf '{"v":1,"classes":{"denied/guard-torn":{"ticket":"ACME-77","owed":"ACME-77\\tdenied/guard-torn\\t2026-10-06\\n"}}}\n' >"$F26/s.json"
+printf '%0999d\n' 0 >"$F26/batch.tsv"; cp "$F26/batch.tsv" "$F26/before.tsv"
+torn() { python3 "$FR" route --ledger "$F26/l.jsonl" --state "$F26/s.json" --log "$F26/log" --now "$NOW" --jira-bin "$STUB/jira" --intake-batch "$F26/batch.tsv"; }
+( ulimit -f 1; torn ) >"$F26/out" 2>&1; rc26=$?
+check "a write cut off by the file size limit exits 1, names the ticket and leaves the batch as it was" '[ "$rc26" = 1 ] && grep -q "^failure-router: denied/guard-torn ACME-77 .*intake batch" "$F26/out" && cmp -s "$F26/batch.tsv" "$F26/before.tsv"'
+printf 'ACME-77\tdenied/guard-' >>"$F26/batch.tsv"
+torn >/dev/null 2>&1
+check "the retry replaces a torn prefix with the whole line once" '[ "$(lines "$F26/batch.tsv")" = 2 ] && [ "$(tail -n 1 "$F26/batch.tsv")" = "ACME-77	denied/guard-torn	2026-10-06" ]'
+
+printf '{"v":1,"classes":{"denied/guard-torn":{"ticket":"ACME-77","owed":"ACME-77\\tdenied/guard-torn\\t2026-10-06\\n"}}}\n' >"$F26/s.json"
+printf 'ACME-88\tolder' >"$F26/batch.tsv"
+torn >/dev/null 2>&1; rc26b=$?
+printf 'ACME-88\tolder\nACME-77\tdenied/guard-torn\t2026-10-06\n' >"$F26/expected"
+check "an unrelated incomplete row is preserved separately and cannot block delivery" '[ "$rc26b" = 0 ] && cmp -s "$F26/expected" "$F26/batch.tsv"'
 
 echo
 echo "test-failure-router: $PASS passed, $FAIL failed"
