@@ -57,7 +57,7 @@ done
 rm -rf "$lang_dir"
 assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
 
-assert_rc "motivating: -v /etc:/host-etc:rw + install"2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
+assert_rc "motivating: -v /etc:/host-etc:rw + install" 2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
 assert_rc "-v /:/host (root, any mode)"        2 "$(run_case "$(j_bash 'docker run -v /:/host alpine cat /host/etc/shadow')")"
 assert_rc "-v /root:/r"                         2 "$(run_case "$(j_bash 'docker run -v /root:/r img sh')")"
 assert_rc "-v ~/.ssh:/k (tilde expand)"        2 "$(run_case "$(j_bash 'docker run -v ~/.ssh:/k img sh')")"
