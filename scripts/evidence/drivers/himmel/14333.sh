@@ -15,6 +15,10 @@ if ! out="$(bash scripts/audits/test-dropped-work.sh 2>&1)"; then
     printf '%s\n' "$out" | grep '^FAIL dropped-work line' | head -n 3
     fail "a case of the audit fails"
 fi
+if ! out="$(bash scripts/audits/test-own-limits.sh 2>&1)"; then
+    printf '%s\n' "$out" | grep '^FAIL own-limits line' | head -n 3
+    fail "a case of the daily run's other audit fails"
+fi
 echo "1. unowned rows, a pull request without a claim, a branch on no pull request and unsaved changes are counted"
 echo "2. the registered chief is told once; a warning nobody received is told later"
 echo "3. a failed read is incomplete and warns, and no settings file means not set up"
