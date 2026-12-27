@@ -26,7 +26,7 @@ const at = (h, m = 0) => `2026-12-01T${String(h).padStart(2, '0')}:${String(m).p
 const ev = (kind, subject, body, extra = {}) => ({ ts: at(10), kind, subject, actor: 't', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body, ...extra });
 const lifecycle = (db, ...events) => M.transact(db, (tx) => { for (const e of events) tx.append(e); }, { lifecycle: true });
 
-function fixture() {
+function fixture({ pending = false } = {}) {
   const root = path.join(SCRATCH, `r${++seq}`);
   fs.mkdirSync(root, { mode: 0o700 });
   const home = homeOf(seq);
@@ -38,7 +38,12 @@ function fixture() {
   const dbPath = path.join(root, 'himmel-state.db');
   const db = M.openWriter(dbPath, { create: true });
   process.env.HIMMEL_STATE_NOW = at(7);
-  M.migrate(db);
+  if (pending) {
+    const dir = path.join(root, 'v1');
+    fs.mkdirSync(dir);
+    fs.copyFileSync(path.join(M.SCHEMA_DIR, '001-v1.sql'), path.join(dir, '001-v1.sql'));
+    M.migrate(db, { dir });
+  } else M.migrate(db);
   delete process.env.HIMMEL_STATE_NOW;
   const scopes = [{ scope: 'status-log', class: 'd' }, { scope: 'workers', class: 'b' }, { scope: 'prs:o/n', class: 'a' }];
   lifecycle(db, ev('state.enable', 'state', { generation: 1, scopes }, { ts: at(8) }));
@@ -66,6 +71,107 @@ function fixture() {
 }
 
 const lines = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+
+test('recover through the saved head from either side of 002, with no inherited lease', () => {
+  const f = fixture({ pending: true });
+  const ok = (...args) => {
+    const r = f.cli(args);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    return r.stdout;
+  };
+  const dir = path.join(f.home, '.himmel', 'backups', 'state');
+  ok('migrate', 'pending');
+  const older = path.join(dir, fs.readdirSync(dir).find(n => n.startsWith('pre-migrate-')));
+  const who = { actor: 'chief-test', role: 'chief' };
+  const { id } = M.writeRow(f.db, 'open', { ...who, type: 'question', level: 1, data: { text: 'where?' } });
+  M.acquireLease(f.db, f.fence.run);
+  ok('export', f.ledger);
+  const saved = JSON.parse(ok('backup', 'verified', f.ledger));
+  assert.equal(saved.hash, f.db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get().hash);
+  assert.equal(fs.statSync(saved.file).mode & 0o777, 0o600);
+  M.writeRow(f.db, 'claim', { ...who, id });
+  M.write(f.db, [ev('hold.row', 's/n2', { slug: 's', name: 'n2', kind: 'row', ticket: 'PROJ-2', source: 'brief' })], { fence: f.fence });
+  assert.match(f.cli(['backup', 'verified', f.ledger]).stderr, /head/);
+  ok('export', f.ledger);
+  const read = db => ['rows', 'ticket_holds', 'holds', 'events'].map(t => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
+  const expected = read(f.db);
+  const head = expected.at(-1).at(-1);
+  assert.equal(expected[0][0].state, 'claimed');
+  assert.equal(expected[2].length, 2);
+  f.db.close();
+  fs.renameSync(f.dbPath, f.dbPath + '.saved');
+  for (const [file, applied] of [[older, ['002-rows.sql']], [saved.file, []]]) {
+    const result = JSON.parse(ok('restore', file, f.ledger, head.hash));
+    assert.deepEqual(result.applied, applied);
+    assert.equal(result.hash, head.hash);
+    const db = M.openWriter(f.dbPath);
+    assert.deepEqual(read(db), expected);
+    assert.equal(M.write(db, [ev('hold.gone', 's/n2', { slug: 's', name: 'n2' })], { fence: f.fence }).skipped, 'fenced');
+    assert.match(ok('rebuild', f.ledger), /zero differences/);
+    db.exec('BEGIN IMMEDIATE');
+    const reader = M.openReader(f.dbPath);
+    const other = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.argv[1]);
+      db.prepare('SELECT count(*) FROM rows').get();
+      try { db.exec('BEGIN IMMEDIATE'); } catch (e) { if (e.errcode !== 5) throw e; console.log('locked'); }
+      db.close();`, f.dbPath], { encoding: 'utf8' });
+    assert.equal(other.status, 0, other.stderr);
+    assert.equal(other.stdout.trim(), 'locked');
+    assert.ok(fs.existsSync(f.dbPath + '-wal'));
+    reader.close();
+    db.exec('ROLLBACK');
+    db.close();
+    fs.renameSync(f.dbPath, f.dbPath + '.from-' + applied.length);
+  }
+});
+
+test('restore rejects a shortened ledger, a changed copy and an occupied destination', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const b = f.cli(['backup', 'verified', f.ledger]);
+  assert.equal(b.status, 0, b.stderr);
+  const { file, hash } = JSON.parse(b.stdout);
+  const restore = () => f.cli(['restore', file, f.ledger, hash]);
+  f.db.close();
+  const original = fs.readFileSync(f.dbPath);
+  assert.match(restore().stderr, /already exists/);
+  const broken = new DatabaseSync(file);
+  broken.exec("UPDATE holds SET label='changed'");
+  broken.close();
+  const rejected = restore();
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /holds/);
+  assert.deepEqual(fs.readFileSync(f.dbPath), original);
+  fs.renameSync(f.dbPath, f.dbPath + '.failed');
+  assert.match(restore().stderr, /holds/);
+  const log = ledgerFile(f.ledger);
+  fs.writeFileSync(log, lines(log).slice(0, -1).join('\n') + '\n');
+  assert.match(restore().stderr, /head/);
+  assert.equal(fs.existsSync(f.dbPath), false);
+});
+
+test('restore requires a stopped feed and standalone files on both sides', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const saved = f.cli(['backup', 'verified', f.ledger]);
+  assert.equal(saved.status, 0, saved.stderr);
+  const { file, hash } = JSON.parse(saved.stdout);
+  f.db.close();
+  fs.renameSync(f.dbPath, f.dbPath + '.saved');
+  const restore = () => f.cli(['restore', file, f.ledger, hash]);
+  const fd = fs.openSync(path.join(f.root, 'ingest.lock'), 'w', 0o600);
+  try {
+    assert.equal(spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] }).status, 0);
+    assert.match(restore().stderr, /stop the feed/);
+  } finally { fs.closeSync(fd); }
+  fs.writeFileSync(file + '-wal', 'unsaved', { mode: 0o600 });
+  assert.match(restore().stderr, /standalone/);
+  fs.renameSync(file + '-wal', f.dbPath + '-wal');
+  assert.match(restore().stderr, /already exists/);
+  assert.equal(fs.readFileSync(f.dbPath + '-wal', 'utf8'), 'unsaved');
+  assert.equal(fs.existsSync(f.dbPath), false);
+});
 const ledgerFile = (dir) => path.join(dir, fs.readdirSync(dir).find((f) => /^events-.*\.jsonl$/.test(f)));
 const SECRET = ['gh', 'p_', 'R7kQ2mX9vB4nL8sT1wZ6cH3dF5gJ0yA2eU4i'].join('');
 
