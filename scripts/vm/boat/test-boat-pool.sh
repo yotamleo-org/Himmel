@@ -2327,6 +2327,34 @@ SH
     run --pool alone -- true
     check "a job's own 124 is its exit code" rc_is 124
     check "a job's own 124 keeps its output" printed ok-suite
+
+    printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; exit 0; fi' \
+        'case "${!#}" in .|*/scan.git) ;; *) exit 0 ;; esac' \
+        '[ "$1" = "$(cat "$HOME/finding" 2>/dev/null)" ] || exit 0' \
+        '[ -f "${!#}/.gitleaksignore" ]' >"$CASE/bin/gitleaks"
+    rm "$F/exit"
+    echo a.txt:planted:1 >"$WT/.gitleaksignore"
+    git -C "$WT" add .gitleaksignore && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm ignore || exit 1
+    : >"$F/received"
+    run --pool alone -- true
+    check "branch ignore file, no finding: sent" rc_is 0
+    check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    echo dir >"$CASE/home/finding"
+    run --pool alone -- true
+    check "branch ignore file, finding in the tree: refused" rc_is 125
+    check "branch ignore file, finding in the tree: reason" said "gitleaks hit"
+    echo git >"$CASE/home/finding"
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$head" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "branch ignore file, finding in the history: refused" rc_is 125
+    check "branch ignore file, finding in the history: reason" said "payload verification or gitleaks failed"
+    rm "$CASE/home/finding"
 }
 
 if [ -z "$groups" ]; then
