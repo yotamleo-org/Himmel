@@ -331,6 +331,8 @@ ox_setup() {
         cat "$root/scripts/ci/run-shell-tests.sh"
     } > "$ox/tree/scripts/ci/run-shell-tests.sh"
     printf 'scripts/t/test-daily.sh\tdaily\tfixture\n' > "$ox/tree/scripts/ci/suite-tiers.tsv"
+    mkdir -p "$ox/tree/scripts/qa"
+    echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/t/covered"}]},"replay":[{"cmd":["bash","scripts/t/test-ok.sh"]}]}]}' > "$ox/tree/scripts/qa/model-registry.json"
     for s in ok ok2 unlisted daily; do ox_suite "$s" 'exit 0'; done
     ox_suite red 'echo "expected 3 got 4"; exit 7'
     ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
@@ -352,7 +354,8 @@ OXLIST
         git clone -q --bare "$ox/tree" "$ox/public.git" && git clone -q "$ox/public.git" "$ox/template" &&
         git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
 
-    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib,jira/dist} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,qa,hooks/lib,jira/dist} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+        cp "$ox/tree/scripts/qa/model-registry.json" "$oxa/scripts/qa/" &&
         cp "$root/scripts/tests/core-spec-cli-stub.js" "$oxa/scripts/jira/dist/index.js" &&
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
@@ -603,7 +606,7 @@ ox_case_offbox_drivers_local() {
 }
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
-off-as-today certificate-v3 skips boat-not-measured trial
+off-as-today certificate-v3 skips boat-not-measured trial replay-owed
 evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
@@ -1234,6 +1237,85 @@ ox_case_boat_not_measured() {
     gx_plan ok quick
     gx_nothing "boat-google can't be used yet: Boat's time isn't measured"
     gx_asked 0 0
+}
+gx_replay() {
+    local got=no
+    ! grep -q '^replay ' "$C/log" || got=yes
+    [ "$got" = "$1" ] || ox_fail "the model replay was started: $got, wanted: $1"
+}
+gx_ordinary() {
+    local cert=$W/.git/cr-prepublish/topic
+    OX_ENV=(REPLAY=CLEAR-BOUNDED)
+    : > "$C/log"
+    ox_check 0
+    gx_replay yes
+    [ "$(sed -n 1p "$cert")" = 'v 2' ] || ox_fail "the certificate is not v 2"
+    if grep -q model-replay "$cert"; then ox_fail "the certificate names a replay"; fi
+    gx_verify ok
+    echo "ran $1" >> "$cert"
+    gx_verify invalid-format
+}
+ox_case_replay_owed() {
+    local line='owed model-replay m: the merge waits for the run on Boat'
+    gx boat-google
+    gx_boat_measured
+    ox_write scripts/t/covered text
+    gx_plan ok
+    OX_ENV=(REPLAY=CONFIRMED)
+    ox_check 0
+    gx_here
+    gx_replay no
+    ox_says 'SKIP model-replay owed: m'
+    gx_ran "$line" 'boat scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    local offbox=$oxa/scripts/cr/pr-check-offbox.sh
+    cp "$offbox" "$C/offbox.saved" && { printf 'case "$*" in left-out) echo boat; exit 0 ;; *replay-jobs*) echo "$*" >> %q; . %q; exit ;; esac\n' "$C/replay-asked" "$C/replay-answer" && cat "$C/offbox.saved"; } > "$offbox" &&
+        echo 'echo "OFFBOX none: stand-in" >&2; exit 1' > "$C/replay-answer" && gx_publish "$CASE_NAME" || ox_fail set-up
+    ox_check 0
+    gx_replay no
+    ox_says 'SKIP model-replay owed: m: stand-in'
+    [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
+    if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
+    gx_red && cp "$S/google.edit" "$S/boat.edit" || ox_fail set-up
+    ox_write scripts/t/again text
+    : > "$C/replay-asked"
+    ox_check 1
+    ox_says 'SKIP model-replay earlier-failure'
+    [ ! -s "$C/replay-asked" ] || ox_fail 'a red suite still got the model run a start'
+    gx_green && rm "$S/boat.edit" || ox_fail set-up
+    ox_write scripts/t/after text
+    cat > "$C/replay-answer" <<'GXREPLAY'
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
+mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log" && printf 'model-replay\tpass\t0\t1\t-\n' > "$to/verdicts" &&
+    jq -n --arg h "$head" --arg b "$base" --arg a "$(git -C "$HIMMEL_REPO" rev-parse HEAD)" '{v: 1, head: $h, base: $b, anchor: $a, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
+GXREPLAY
+    ox_check 0
+    gx_here
+    gx_replay no
+    grep -Fxq 'ran boat model-replay m' "$W/.git/cr-prepublish/topic" || ox_fail "the certificate does not name the answer of Boat: $(cat "$W/.git/cr-prepublish/topic")"
+    gx_verify ok
+    cat "$C/offbox.saved" > "$offbox" && gx_publish "$CASE_NAME" || ox_fail set-up
+    sed -i.kept '/ model-replay /d' "$W/.git/cr-prepublish/topic" && rm "$W/.git/cr-prepublish/topic.kept"
+    gx_verify "REFUSED model-replay: the certificate and main's model registry differ on what is owed"
+    ox_write scripts/t/one.pem x
+    ox_check 0
+    gx_here scripts/t/test-ok.sh
+    gx_replay no
+    gx_ran "$line" 'here scripts/t/test-ok.sh fenced path' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    gx_place none
+    ox_check 1
+    gx_replay yes
+    ox_says 'FAIL model-replay: m0: '
+    gx_ordinary "$line"
+    oxa=$ox/anchor
+    ox_new "$CASE_NAME-2" && ox_write scripts/t/covered text || ox_fail set-up
+    OX_LIST=ok OX_ENV=(REPLAY=CONFIRMED)
+    ox_check 1
+    gx_replay yes
+    ox_says '[OFFBOX] scripts/t/test-ok.sh'
+    ox_says 'FAIL model-replay: m0: '
+    gx_ordinary "$line"
 }
 gx_state() { (cd "$W/.git" && find cr-prepublish cr-prepublish-google fast-local cr-critic-scores.jsonl -type f -exec sha256sum {} + 2> /dev/null | sort -k 2); }
 gx_trial() {
@@ -1974,7 +2056,10 @@ fi
     echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
     echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
     echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
-    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]}}]}'
+    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"sha256":[{"path":"scripts/qa/models/m.tla","sha256":"0"}],"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
+    mkdir -p scripts/qa/models && echo old > scripts/qa/models/m.tla
+    owed='ran owed model-replay m: the merge waits for the run on Boat'
+    printf 'scripts/sample/test-mapped.sh\t^scripts/model/covered\\.sh$\n' > scripts/ci/tree-invariant-suites.txt
     echo "$registry" > scripts/qa/model-registry.json
     for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
     printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
@@ -2027,14 +2112,20 @@ fi
     wb_plain
     wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
 
-    if [ "$part" = a ]; then
-    wb_real() {
+    wb_anchor() {
         cp -R "$HIMMEL_REPO" "$wb/anchor" &&
             cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
-            mkdir -p "$wb/anchor/scripts/ci" && printf '\n' > "$wb/anchor/scripts/ci/tree-invariant-suites.txt" || return 1
-        wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
-        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --tests github 2>&1)
+            mkdir -p "$wb/anchor/scripts/ci" "$wb/anchor/scripts/qa" && cp scripts/ci/tree-invariant-suites.txt "$wb/anchor/scripts/ci/" &&
+            git show origin/main:scripts/qa/model-registry.json > "$wb/anchor/scripts/qa/model-registry.json"
+    }
+    wb_anchored() {
+        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" "$@" --title-file "$title" --body-file "$body" 2>&1)
         rc=$?
+    }
+    if [ "$part" = a ]; then
+    wb_real() {
+        wb_anchor && wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
+        wb_anchored check --tests github
         wb_certified && grep -Fxq 'ran github scripts/sample/test-mapped.sh' "$wcert" || return 1
         wb_only_shellcheck || return 1
         jq -se --arg h "$(git rev-parse HEAD)" 'map(select(.kind == "impacted" and .head == $h)) | length == 1 and .[0].unverdicted_n == 0' .git/cr-critic-scores.jsonl > /dev/null
@@ -2078,23 +2169,24 @@ fi
     wb_hand
     wb_row "WB a hand-written v 3 for a listed file is refused by verify"
 
-    wb_registered() { wb_touch scripts/model/covered.sh && wb_refused tests-github scripts/model/covered.sh; }
+    wb_owed() { wb_certified && grep -Fxq "$owed" "$wcert" && [[ "$out" == *'SKIP model-replay owed: m'* ]] && wb_only_shellcheck; }
+    wb_registered() { wb_touch scripts/model/covered.sh && wb_owed; }
     wb_registered
-    wb_row "WB a file the model registry syncs is refused and named"
+    wb_row "WB a file the model registry syncs is certified, the certificate says the replay is owed, and none is started"
     wb_registry_short() {
         wb_new && echo '{"models":[]}' > scripts/qa/model-registry.json && echo 'echo changed' >> scripts/model/covered.sh && commit short || return 1
         wb_check
-        wb_refused tests-github scripts/model/covered.sh
+        wb_owed
     }
     wb_registry_short
     wb_row "WB the branch shortens the registry: main's registry counts"
     wb_registry_rename() {
         wb_new && git mv scripts/model/covered.sh scripts/sample/moved.sh && commit rename || return 1
         wb_check
-        wb_refused tests-github scripts/model/covered.sh
+        wb_owed
     }
     wb_registry_rename
-    wb_row "WB a rename away from a registered file is refused"
+    wb_row "WB a rename away from a registered file: the replay is owed too"
     wb_registry_broken() {
         git checkout -q -f main && echo '{broken' > scripts/qa/model-registry.json && commit broken && git push -q origin main 2> /dev/null || return 1
         wb_touch scripts/sample/code
@@ -2245,18 +2337,120 @@ fi
     fi
 
     listed=scripts/trustlisted/a.sh far=scripts/sample/test-remote.sh near=scripts/sample/test-mapped.sh
+    if [ "$part" = b ]; then
+    mr_ok() {
+        commit covered && : > "$LOG" && wb_anchored check --tests github && wb_certified && grep -Fxq "$owed" "$wcert" && grep -Fxq "ran github $near" "$wcert" &&
+            [[ "$out" == *'SKIP model-replay owed: m'* ]] && wb_only_shellcheck && mr_verify && [ "$rc" = 0 ]
+    }
+    mr_verify() { wb_anchored verify --branch topic --tip "$(git rev-parse HEAD)"; }
+    mr_differs() { mr_verify; [ "$rc" != 0 ] && [[ "$out" == *'REFUSED model-replay: the certificate and main'* ]] && [[ "$out" != *invalid-format* ]]; }
+    wb_anchor && wb_new && echo 'echo changed' >> scripts/model/covered.sh && mr_ok
+    wb_row "MR1 a covered change: certified with the owed line and the suite its model replays, no replay started, and verify accepts it"
+    grep -Fxv "$owed" "$wcert" > "$wb/edited" && cp "$wb/edited" "$wcert" && mr_differs
+    wb_row "MR2 the owed line taken out of the certificate: verify refuses"
+    wb_new && echo 'echo changed' >> scripts/model/covered.sh && echo '{"models":[]}' > scripts/qa/model-registry.json && : > scripts/ci/tree-invariant-suites.txt && mr_ok
+    wb_row "MR3 the change also takes out the registry entry and the suite's row: main's count, and the replay is owed as before"
+    wb_new && echo work >> scripts/sample/code && commit plain && wb_anchored check --tests github && wb_certified && ! grep -q ' model-replay ' "$wcert" &&
+        [[ "$out" == *'SKIP model-replay no-registered-model'* ]] && mr_verify && [ "$rc" = 0 ]
+    wb_row "MR4 control: a change that no model covers has no such line"
+    echo "$owed" >> "$wcert" && mr_differs
+    wb_row "MR4 the owed line in the certificate of that change: verify refuses"
+    done_line='ran here model-replay m'
+    wb_new && echo work >> scripts/sample/code && commit plain && wb_anchored check --tests github && wb_certified && echo "$done_line" >> "$wcert" && mr_differs
+    wb_row "MR5 the done line in the certificate of a change no model covers: verify refuses"
+    mr_kept() {
+        local at
+        at=$(git rev-parse HEAD) && mkdir -p .git/qa-replay &&
+            jq -n --arg h "$at" --arg b "$(git merge-base origin/main HEAD)" --arg k "$(git rev-parse origin/main:scripts/qa/model-registry.json)" \
+                '{v: 1, head: $h, base: $b, key: $k, models: [{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > ".git/qa-replay/$at.json"
+    }
+    mr_done() {
+        wb_anchored check --tests github && wb_certified && grep -Fxq "$done_line" "$wcert" && ! grep -q '^ran owed model-replay ' "$wcert" &&
+            [[ "$out" == *'PASS model-replay'* ]] && wb_only_shellcheck && mr_verify && [ "$rc" = 0 ]
+    }
+    wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && : > "$LOG" && mr_kept && mr_done
+    wb_row "MR5 a covered change with a counted result: the done line, no replay started, and verify accepts it"
+    grep -Fxv "$done_line" "$wcert" > "$wb/edited" && cp "$wb/edited" "$wcert" && mr_differs
+    wb_row "MR5 the done line taken out: verify refuses"
+    cp "$wb/edited" "$wcert" && printf '%s\n%s\n' "$done_line" "$owed" >> "$wcert" && { mr_verify; [ "$rc" != 0 ]; }
+    wb_row "MR5 both lines: verify refuses"
+    cp "$wb/anchor/scripts/cr/pr-check-offbox.sh" "$wb/offbox.saved"
+    cat > "$wb/anchor/scripts/cr/pr-check-offbox.sh" <<'BOAT'
+case "$1" in left-out) echo "${MR_LEFT-boat}"; exit 0 ;; place) echo "${MR_PLACE:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+case "$*" in "run --mode all "*) ;; *) exit 3 ;; esac
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --order) order=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
+echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
+[ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
+mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
+cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
+grep -q '^replay' "$jobs" || exit 0
+reg=$HIMMEL_REPO/scripts/qa/model-registry.json
+[ -z "${MR_MOVED:-}" ] || { cp "$reg" "$reg.now" && echo '{"models":[]}' > "$reg"; } || exit 9
+used=$(cd "$HIMMEL_REPO" && { [ -e .git ] || git init -q .; } && git add -f scripts/qa/model-registry.json &&
+    git -c user.name=t -c user.email=t@localhost commit-tree -m used "$(git write-tree)") || exit 9
+[ -z "${MR_MOVED:-}" ] || mv "$reg.now" "$reg" || exit 9
+jq -n --arg h "$head" --arg b "$base" --arg a "$used" --arg v "${MR_SAID:-CLEAR-BOUNDED}" --arg i "${MR_INFRA:-}" \
+    '{v: 1, head: $h, base: $b, anchor: $a, models: [{id: "m", verdict: $v, reason: "made-up reason", infra: (if $i == "" then null else $i end), bundle: "b", started: ($i == ""), file: null}]}' > "$to/replay.json"
+BOAT
+    mr_covered() { wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && rm -rf .git/qa-replay && : > "$LOG"; }
+    mr_sent() { [ "$(grep -c '^sent ' "$LOG")" = "$1" ]; }
+    mr_owed() { wb_certified && grep -Fxq "$owed" "$wcert" && [[ "$out" == *"SKIP model-replay owed: m: $1"*'the merge waits for it'* ]] && [[ "$out" != *'PASS model-replay'* ]]; }
+    done_line='ran boat model-replay m'
+    mr_covered && mr_done && mr_sent 1 && grep -Fxq 'sent boat model-replay ' "$LOG" &&
+        jq -e '.models[0].id == "m" and (.tree_commit | length) == 40 and (.key | length) == 40' ".git/qa-replay/$(git rev-parse HEAD).json" > /dev/null
+    wb_row "R8 no open suite: one start with only the model run, the result is kept, the done line, and verify accepts it"
+    : > "$LOG" && mr_done && mr_sent 0
+    wb_row "R8 a second check of the same version: no start, the same line"
+    jq '.models[0].started = false' ".git/qa-replay/$(git rev-parse HEAD).json" > "$wb/edited" && cp "$wb/edited" ".git/qa-replay/$(git rev-parse HEAD).json" && : > "$LOG" && mr_done && mr_sent 1
+    wb_row "R8 a kept result that does not count: Boat is asked again"
+    mr_covered && echo '{"models":[]}' > "$wb/anchor/scripts/qa/model-registry.json" && wb_anchored check --tests github &&
+        mr_owed 'the kept result is for another model registry' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R8 the copy in use holds an older model registry: Boat's pass does not count, the line stays owed"
+    git show origin/main:scripts/qa/model-registry.json > "$wb/anchor/scripts/qa/model-registry.json"
+    mr_covered && MR_MOVED=1 wb_anchored check --tests github && mr_owed 'the kept result is for another model registry' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R8 the copy in use moved on during the run: the key is the registry of the commit Boat used, the line stays owed"
+    wb_new && echo new > scripts/qa/models/m.tla && commit model && rm -rf .git/qa-replay && : > "$LOG" && mr_done && mr_sent 1
+    wb_row "R3 R8 a change of only a model file under scripts/qa/models: Boat is asked and the certificate has the line"
+    mr_covered && MR_INFRA=java-absent wb_anchored check --tests github && mr_owed 'it did not run: java-absent' && ! grep -q '^ran boat model-replay ' "$wcert"
+    wb_row "R3 an answer of Boat that does not count: the owed line with the reason"
+    mr_covered && { MR_SAID=CONFIRMED wb_anchored check --tests github; [ "$rc" = 1 ]; } && [ ! -e "$wcert" ] && [[ "$out" == *'FAIL model-replay: m: made-up reason'* ]] &&
+        { MR_SAID=CONFIRMED wb_anchored check --tests github; [ "$rc" = 1 ]; } && mr_sent 2
+    wb_row "R8 CONFIRMED: exit 1, no certificate, the model is named, and the next check asks Boat again"
+    mr_covered && MR_LEFT=off wb_anchored check --tests github && mr_owed 'PREPUBLISH_LEFT_OUT is not on boat' && mr_sent 0
+    wb_row "R8 PREPUBLISH_LEFT_OUT off: the owed line and the reason, nothing is sent"
+    mr_covered && MR_RC=76 MR_WHY='no result from a test machine (boat: only busy)' wb_anchored check --tests github && mr_owed 'no result from a test machine (boat: only busy)'
+    wb_row "R8 Boat busy: the owed line and the reason"
+    mr_covered && MR_RC=75 MR_WHY='no result from a test machine (boat: no machine is left)' wb_anchored check --tests github && mr_owed 'no result from a test machine (boat: no machine is left)'
+    wb_row "R8 no answer: the owed line and the reason"
+    mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
+    wb_row "R8 a fenced path: the owed line and the reason"
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay "$wb/anchor/.git"
+    mr_real_sender() {
+        local client=$wb/anchor/scripts/cr/pr-check-offbox.sh text was='eval "home=~$user"' now='home=$HOME'
+        local account='$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' config='$HOME/.himmel/config.json'
+        text=$(cat "$client") && text=${text//"$was"/$now} && printf '%s\n' "${text//"$account"/$config}" > "$client" &&
+            mkdir -p "$wb/anchor/scripts/vm" "$HOME/.himmel" && cp -R "$root/scripts/vm/boat" "$wb/anchor/scripts/vm/" &&
+            echo '{"policy":{"PREPUBLISH_LEFT_OUT":"boat"}}' > "$HOME/.himmel/config.json"
+    }
+    mr_real_sender && mr_covered && wb_anchored check --tests github && mr_owed 'the commit of the himmel copy in use cannot be read'
+    wb_row "R8 the real sender takes the model run's start with PREPUBLISH_OFFBOX unset"
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf "$HOME/.himmel/config.json" "$wb/anchor/scripts/vm/boat" .git/qa-replay
+    fi
+
     pg=$wb/own/himmel
     mkdir -p "$pg/scripts/ci" "$wb/ssh"
     cp -R "$root/scripts/"{cr,guardrails,lib,lanes,handover,hooks,judge-dir.sh,chokepoints.json} "$pg/scripts/"
     cp -R "$HIMMEL_REPO/." "$pg/"
+    git show origin/main:scripts/qa/model-registry.json > "$pg/scripts/qa/model-registry.json"
     : > "$pg/scripts/ci/suite-reasons.tsv"
     cat > "$pg/scripts/cr/pr-check-offbox.sh" <<'PLACE'
-case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; run) ;; *) exit 3 ;; esac
-while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; esac; shift; done
+case "$1" in place) echo "${PG_PLACE-google}"; exit 0 ;; left-out) echo "${PG_LEFT:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 echo "sent $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${PG_RC:-}" ] || exit "$PG_RC"
 mkdir -p "$to/logs" && echo boat > "$to/place" && : > "$to/logs/batch.log"
 cut -f 2 "$jobs" | while read -r s; do printf '%s\t%b\n' "$s" "${PG_ANSWER:-pass\t0\t1\t-}"; done > "$to/verdicts"
+! grep -q '^replay' "$jobs" || jq -n --arg h "$head" --arg b "$base" --arg a "$(cd "$HIMMEL_REPO" && git add -f scripts/qa/model-registry.json && git -c user.name=t -c user.email=t@localhost commit-tree -m used "$(git write-tree)")" '{v: 1, head: $h, base: $b, anchor: $a, models:[{id: "m", verdict: "CLEAR-BOUNDED", reason: "", infra: null, bundle: "b", started: true, file: null}]}' > "$to/replay.json"
 PLACE
     printf '%s\n' '#!/usr/bin/env bash' 'set -- ${!#}' 'exec git "${1#git-}" "$WB_ORIGIN"' > "$wb/ssh/ssh"
     chmod +x "$wb/ssh/ssh"
@@ -2362,8 +2556,10 @@ PLACE
     pg_change pg12c && sy_yes pg12c "$head" topic - && export REVIEW=14 && pg_scan review
     wb_row "PG12 a yes and no review of this head: refused"
     unset REVIEW
-    pg_change pg13 scripts/model/covered.sh && sy_yes pg13 "$head" topic - && { wb_check; wb_refused tests-github 'is covered by the model replay'; }
-    wb_row "PG13 a yes and a file of the model replay: refused"
+    pg_change pg13 scripts/model/covered.sh && pg_no "no judge's signed GO names this version"
+    wb_row "PG13 control: a protected file and a file of the model replay without a yes: refused"
+    sy_yes pg13 "$head" topic - && pg_ok && grep -Fxq "$owed" "$wcert" && pg_verified
+    wb_row "PG13 the same with the yes: certified, and the replay is owed"
 
     export REMOTE=1 GH_LEAVES=$far
     pg_change pg14 && sy_yes pg14 "$head" topic - && pg_ok && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" &&
@@ -2484,6 +2680,9 @@ PLACE
     rs_change rm1 && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far " "$LOG" && grep -Fxq "ran boat $far" "$wcert" &&
         grep -Fxq "ran github $near" "$wcert" && pg_verified && wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ]
     wb_row "RM1 no protected file: only the suite GitHub leaves out goes to a test machine, once, and verify accepts it"
+    rs_change r74 scripts/model/covered.sh && PG_LEFT=boat PG_PLACE=boat wb_check && wb_certified && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "sent $far model-replay " "$LOG" &&
+        grep -Fxq 'ran boat model-replay m' "$wcert" && PG_LEFT=boat pg_verified
+    wb_row "R8 a covered change with a suite GitHub leaves out: one start with both jobs, the done line, and verify accepts it"
     for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here'; do
         rs_change "rm2 ${answer%%\\*}" && PG_ANSWER=$answer pg_left "no pass from a test machine"
         wb_row "RM2 no protected file, the suite comes back ${answer%%\\*}: refused and named"

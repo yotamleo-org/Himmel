@@ -76,6 +76,8 @@ The same run copies the work lists into the database's rows, which
 the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
 handover bucket has `specs/status/work-import.json`, which names the files:
 `{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
+An `audits` list adds the pieces of an audit, each a tab-separated file whose folder names the audit:
+`"audits": ["../audits/<audit folder>/all.tsv"]`. A later audit is one more entry.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
@@ -185,6 +187,7 @@ These have no wizard row; schedule them directly with the same three verbs.
 | `scripts/graphify/graph-choices-cadence.sh` | Daily fire of `graph-choices-pass.sh`, the graph pass over the repos and accounts you chose. Storing a choice spends nothing; this row is what fires the pass. `himmelctl install`'s graph question can schedule it for you | `arm [--time HH:MM] [--force] [--dry-run]` (default 04:40), `status`, `disarm`. One crontab entry tagged `HIMMEL-GraphChoices` |
 | `scripts/vm/vm-maintain-cadence.sh` | Weekly VM maintenance pass: keeps every test VM current, then the station. Linux only (VirtualBox and cron) | `arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Sunday 03:30), `status`, `disarm`; `run [--vms a,b]` is one pass by hand. One crontab entry tagged `HIMMEL-VmMaintain` |
 | `scripts/handover/chief-kit/ci-cadence.sh` | Daily station run of `scripts/ci/ledger-drift.sh`, reporting a failure through `cadence-alert.sh`. Its other verbs (`last`, `field`, `review`, `cause`) are the chief tick's reads of the scheduled CI workflows | `arm [--time HH:MM] [--force] [--dry-run]` (default 09:20), `status`, `disarm`. One crontab entry tagged `HIMMEL-LedgerDrift`. Linux only |
+| `scripts/ci/daily-suites.sh` | Runs the slow suites of `scripts/ci/full-run-leaves-out.txt` on main, once a day, through the off-box runner you name. Keeps the last result per suite in `~/.himmel/state/daily-suites.tsv`, without any green from before a run that gave no result, and reports a red, a suite without a result and a day without a run through `cadence-alert.sh` | `arm --runner <path> --ticket <key> [--time HH:MM]` (default 02:40, the missed-day check six hours later), `disarm`; `run` and `check` are one pass by hand. Two crontab entries tagged `HIMMEL-DailySuites` and `HIMMEL-DailySuitesCheck`. Linux only |
 
 ## Choosing
 
