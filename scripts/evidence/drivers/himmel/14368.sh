@@ -33,8 +33,7 @@ g checkout -q work && g update-ref refs/remotes/origin/main "$main" || exit 2
 list() { (cd "$repo" && env -i PATH="$PATH" HOME="$work" TMPDIR="$work" HIMMEL_IMPACTED_MEMO=0 bash "$lister" "$base..$head"); }
 
 out=$(list 2>"$work/err") || exit 2
-echo "List with the deletion on the default branch:"
-printf '%s\n' "$out"
+echo "Listed with the deletion on the default branch: ${out//$'\n'/ } ."
 cat "$work/err"
 grep -qxF scripts/test-edited.sh <<<"$out" || fail "the changed suite left the list"
 ! grep -qxF scripts/test-gone.sh <<<"$out" || fail "the deleted suite is still listed"
@@ -43,7 +42,6 @@ grep -qF 'left out scripts/test-gone.sh' "$work/err" || fail "the left-out suite
 tree=$(g rev-parse "$main^{tree}") || exit 2
 rm -f "$repo/.git/objects/${tree:0:2}/${tree:2}" || exit 2
 out=$(list 2>"$work/err") || fail "an unreadable default branch stopped the list"
-echo "List when the default branch cannot be read:"
-printf '%s\n' "$out"
+echo "Listed when the default branch cannot be read: ${out//$'\n'/ } ."
 grep -qxF scripts/test-gone.sh <<<"$out" || fail "the suite was left out without a readable default branch"
 echo "EVIDENCE-CLAIM holds"
