@@ -144,6 +144,13 @@ self_tests() {
     T=$(ranged plain src.sh)
     out=$(run_tree "$T"); rc=$?
     check "an unchanged ordinary driver with a moved line waits for the nightly run" "$rc" 0
+    T=$(ranged mixed src.sh)
+    printf '# verify: refactor\n# mutate: scripts/hooks/h.sh::echo safe\n' >> "$T/scripts/evidence/drivers/x/1.sh"
+    printf 'echo safe\n' > "$T/scripts/hooks/h.sh"
+    git -C "$T" add scripts && git -C "$T" -c user.name=t -c user.email=fixture commit -qm mixed || exit 1
+    git -C "$T" update-ref refs/remotes/origin/main HEAD || exit 1
+    out=$(run_tree "$T"); rc=$?
+    check "a safety target anywhere in a refactor keeps every target blocking" "$rc" 1
     T=$(ranged safe scripts/hooks/h.sh)
     out=$(run_tree "$T"); rc=$?
     check "an unchanged safety driver with a moved line fails" "$rc" 1
