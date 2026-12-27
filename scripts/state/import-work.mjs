@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // import-work.mjs <dir>: copies the work lists that <dir>/work-import.json names into rows of the state database, one way, again and again.
-// {"ledger": "<jsonl>", "needs": "<md>", "order": "<md>"}, each optional; no such file, nothing to do. A row somebody else has changed is left alone.
-// Row types: work, need (for the operator), list (a source and when it was written). Exit 1: a row was refused or a file could not be read.
+// {"ledger": "<jsonl>", "needs": "<md>", "order": "<md>", "audits": ["<audit folder>/<tsv>"]}, each optional; no such file, nothing to do. A row somebody else has changed is left alone.
+// Row types: work, need (for the operator), piece (of an audit), list (a source and when it was written). Exit 1: a row was refused or a file could not be read.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,30 @@ const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n
 const word = (s, n) => (/^[-–—]?$/.test(flat(s)) ? '' : cut(s, n));
 
 const ENDED = ['done', 'letgo'];
+const BETWEEN_PIECES = /\s\+\s(?=[^\s#]+#)/;
+const CHANGE = /\bpull\/(\d+)\b|\b(?:PR|pull request)\s*#?\s*(\d+)\b|(?<![\w#])#(\d{3,})\b/i;
+const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
+const NO_END = { pieces: [], main: '', end: '', proof: '', why: '' };
+
+/** The merged change or else the commit that a row names, "" where it names neither. */
+function proofOf(r) {
+  const said = [r.where, r.next, r.changed, r.waits].map(flat);
+  for (const [name, shape] of [['PR #', CHANGE], ['commit ', COMMIT]]) {
+    for (const text of said) {
+      const found = shape.exec(text)?.slice(1).find(Boolean);
+      if (found) return `${name}${found}`;
+    }
+  }
+  return '';
+}
+
+/** What a row says about pieces of an audit; a row that names none says nothing. */
+function pieceData(r) {
+  const named = flat(r.piece);
+  if (!named) return {};
+  const end = ENDED.includes(r.state) ? { end: r.state, proof: proofOf(r), why: cut(r.next || r.waits || r.changed, 220) } : {};
+  return { pieces: named.split(BETWEEN_PIECES), ...(flat(r.main) === 'part' ? { main: 'part' } : {}), ...end };
+}
 
 /** The rows of the list; lost counts the lines that give no row, bad those of them that cannot be read at all. */
 export function ledgerRows(text) {
@@ -24,8 +48,9 @@ export function ledgerRows(text) {
     try {
       const r = JSON.parse(line);
       if (!r.id) throw new Error('no id');
-      rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
-        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() } });
+      const piece = pieceData(r);
+      rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : piece.end ? 'done' : null,
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
     } catch { lost += 1; bad += 1; }
   }
@@ -94,6 +119,18 @@ export function orderRows(text) {
   return rows;
 }
 
+/** The pieces of one audit: the first two columns of each line, without the ones whose word lets them go. */
+export function auditRows(text, audit) {
+  const [head = [], ...lines] = text.split('\n').filter((l) => l.trim()).map((l) => l.split('\t').map(flat));
+  const at = (name) => head.findIndex((h) => name.test(h)), letgo = at(/^word$/i), worth = at(/^worth/i), rows = new Map();
+  for (const cells of lines) {
+    const [key, what] = cells;
+    if (!key || /^LET GO/.test(cells[letgo] ?? '')) continue;
+    rows.set(key, { src: `piece:${audit}#${key}`, type: 'piece', state: 'open', data: { audit, key, text: cut(what, 260), worth: cells[worth] ?? '' } });
+  }
+  return [...rows.values()];
+}
+
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
 export function wanted(dir) {
@@ -112,17 +149,33 @@ export function wanted(dir) {
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
+  for (const name of files.audits ?? []) {
+    try {
+      const file = path.resolve(dir, name), audit = path.basename(path.dirname(file)), at = fs.statSync(file).mtime.toISOString();
+      const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
+      if (!got.length) throw new Error('no piece was found in it');
+      rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
+    } catch (e) { failed.push(`${name}: ${e.message}`); }
+  }
   return { rows, read, failed, partial };
 }
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function changes(have, { rows, read }) {
   const mine = new Map(have.filter((r) => r.body.src).map((r) => [r.body.src, r])), out = [], want = new Set(rows.map((r) => r.src));
   for (const { src, type, state, data: given } of rows) {
     const cur = mine.get(src), data = { ...given, src };
     if (cur && cur.actor !== ACTOR) continue;
-    if (!cur) { if (state) out.push({ type, state, data }); }
-    else if (!state) { if (cur.state !== 'done') out.push({ cur, kind: 'row.close', state: 'done', data }); }
-    else if (cur.state !== state || Object.keys(data).some((k) => cur.body[k] !== data[k])) out.push({ cur, kind: 'row.set', state, data });
+    if (!cur) { if (state) out.push({ type, state, data }); continue; }
+    let ended = false;
+    for (const [k, none] of Object.entries(NO_END)) {
+      if (cur.body[k] !== undefined && data[k] === undefined && !same(cur.body[k], none)) { data[k] = none; ended = true; }
+    }
+    if (!state) {
+      if (cur.state !== 'done') out.push({ cur, kind: 'row.close', state: 'done', data });
+      else if (ended) out.push({ cur, kind: 'row.set', state: 'done', data });
+    } else if (cur.state !== state || Object.keys(data).some((k) => !same(cur.body[k], data[k]))) out.push({ cur, kind: 'row.set', state, data });
   }
   for (const [src, cur] of mine) {
     if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src } });
@@ -170,7 +223,7 @@ export function main(dir) {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
     const want = wanted(dir);
-    const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list') ORDER BY r.event_id").all()
+    const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
     const isCount = (r) => r.src === 'list:ledger';
     const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);

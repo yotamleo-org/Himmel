@@ -608,6 +608,10 @@ VM cost ledger by `vm-cost.sh --today` (a local file read, no network). The ? ma
 out a row whose cost could not be read. Absent when no ledger row is from today or the ledger cannot be
 read. Sits right after usage=; verbose prints it as `vm spend today:`. Not part of chief-wait's wake key.
 
+api-credit <account>: is one line per configured API account after the TICK line (verbose: after OpenRouter:),
+from `api-credit-state.mjs expiry --text` (local files only). BURN-BEFORE-EXPIRY marks projected unused credit
+over 10% of the grant; `unknown` marks a reading that failed. Not part of chief-wait's wake key.
+
 dev=<count>[,up=<n>][,unreg=<n>] counts deviations since the previous tick.
 dev-hot=<kind>:<model> flags five or more occurrences in seven days.
 
@@ -2348,7 +2352,7 @@ leg_cachettl() {
 
 leg_effort_mismatch() {
     local doc="$1" label="$2" launch asked live
-    launch="${doc%/*}/launch-$label.sh"
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
     [ -r "$launch" ] || return 1
     asked="$(sed -nE 's/^export (WORKER_SESSION|LEG)_EFFORT=(low|medium|high|xhigh|max)$/\2/p' "$launch" | tail -n 1)"  # pipefail-ok: tail reads sed to EOF
     live="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' "$doc" 2>/dev/null | tail -n 1 \
@@ -5050,6 +5054,11 @@ case "$or_live" in
         ;;
 esac
 
+api_credit_lines=''
+if [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
+    api_credit_lines="$(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --text 2>/dev/null)" || api_credit_lines='api-credit: unknown (summary-failed)'  # gnu-ok: Linux-only kit (timeout); swallow-ok: the failure is printed as unknown
+fi
+
 orphans_line="$(REPO="$REPO" bash "$HERE/orphan-loops.sh" 2>/dev/null | tail -n 1)" || orphans_line=""
 orphans="${orphans_line#orphans=}"
 [ -n "$orphans" ] || orphans='?'
@@ -5424,6 +5433,7 @@ if [ "$verbose" -eq 1 ]; then
     done <<< "$redmain_lines"
     printf 'plan-index: %s\n' "$plan_index_summary"
     printf 'OpenRouter: %s\n' "$openrouter"
+    [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     printf 'worker-session failures: %s\n' "$fails_summary"
     printf 'vm runner: %s\n' "$vmrun_summary"
     printf 'test VMs: %s\n' "${vms_summary:-none}"
@@ -5617,6 +5627,7 @@ else
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"

@@ -829,7 +829,7 @@ sig_case() {
     if gone_within_1s "$WPID"; then
         wait "$WPID"; rc=$?
         check "(sig $1) $2 ends the waiter within a second, rc $5" "$5" "$rc"
-        check "(sig $1) and its heartbeat says exit=$6" "yes" "$(grep -q "exit=$6" "$I.wait" && echo yes || echo no)"
+        check "(sig $1) and its heartbeat says exit=$6" "yes" "$(if grep -q "exit=$6" "$I.wait"; then echo yes; else tail -n 1 "$I.wait" 2>&1; fi)"
     else
         fail "(sig $1) $2 left the waiter running a second later"
         kill -KILL "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null

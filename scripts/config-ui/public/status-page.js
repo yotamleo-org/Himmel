@@ -5,12 +5,13 @@ import { ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { nowView, writtenLine } from "./status-now.js";
+import { droppedBlock } from "./status-dropped.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -142,7 +143,11 @@ export function statusPage(page) {
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
-    if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView({ ...m, owed: needsOf().owed }, seen, go)];
+    if (ui.view === "now") {
+      const now = nowView({ ...m, owed: needsOf().owed }, seen, go);
+      if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
+      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+    }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
@@ -205,7 +210,7 @@ export function statusPage(page) {
     }
     const before = addressOf(ui), after = addressOf(next), newVersion = changed.includes("v");
     ui = next;
-    if (after !== before) history[changed.every((k) => k === "q") ? "replaceState" : "pushState"](null, "", after);
+    if (after !== before) history[changed.every((k) => k === "q" || k === "dq") ? "replaceState" : "pushState"](null, "", after);
     if (newVersion) {
       answer = closed = null;
       failed = unknown = "";
