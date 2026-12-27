@@ -25,9 +25,9 @@ want() {
     rc=$?
     local shown=${cmd//$w/<scratch>}
     if [ "$rc" = "$want_rc" ]; then
-        echo "ok   rc=$rc  [${cwd##*/}] $shown"
+        echo "ok   rc=$rc  [${cwd##*/}] '$shown'"
     else
-        echo "BAD  rc=$rc (want $want_rc)  [${cwd##*/}] $shown"
+        echo "BAD  rc=$rc (want $want_rc)  [${cwd##*/}] '$shown'"
         bad=1
     fi
 }
