@@ -1645,11 +1645,12 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-vm.sh (no
 cg_change scripts/cg.test.ts
 out="$(cg_check "$cg_base..HEAD" scripts/cg.test.ts)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/cg.test.ts (CI has no runner for it'; then pass "WB a touched TypeScript suite with no runner at GitHub is refused"; else fail "WB no runner: rc=$rc out=$out"; fi
-for f in scripts/trustlisted/a.sh scripts/model/covered.sh; do
-    cg_change "$f" scripts/test-cg-plain.sh
-    out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
-    if [ "$rc" -eq 2 ] && grepq "$out" -F "$f"; then pass "WB the option with a listed file is refused ($f)"; else fail "WB listed file $f: rc=$rc out=$out"; fi
-done
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F scripts/trustlisted/a.sh; then pass "WB the option with a listed file is refused"; else fail "WB listed file: rc=$rc out=$out"; fi
+cg_change scripts/model/covered.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 0 ]; then pass "WB the option with a file a registered model covers leaves the changed suite to GitHub"; else fail "WB covered file: rc=$rc out=$out"; fi
 cg_change scripts/trustlisted/a.sh
 printf '# changed\n' >> "$CG/scripts/test-cg-plain.sh"
 git -C "$CG" commit -q -a -m "fix: change the suite"
@@ -4553,10 +4554,19 @@ for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_
 bt_git add -A
 bt_git commit -q -m odd
 bt_change
-bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
-for bt_odd in latin nul; do
-    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+bt_utf8=""
+for bt_l in C.UTF-8 en_US.UTF-8; do
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
+if [ -z "$bt_utf8" ]; then
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+else
+    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
+    pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
+    for bt_odd in latin nul; do
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+    done
+fi
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?

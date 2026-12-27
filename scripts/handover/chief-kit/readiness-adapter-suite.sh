@@ -24,7 +24,12 @@ mkdir -p "$HOME"
 rc=0
 report_dest="$tmp/node-readiness-adapter.jsonl"
 case "${1:-}" in --test-reporter-destination=?*) report_dest="${1#--test-reporter-destination=}" ;; esac
-env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" node --test --test-reporter="$HERE/../../ci/node-suite-reporter.mjs" --test-reporter-destination="$report_dest" --test-reporter=spec --test-reporter-destination=stdout "$HERE/readiness-tools.test.mjs" > "$tmp/envelope.out" 2>&1 || rc=$?
+extra=()
+if [ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" ]; then
+    extra=(--test-reporter="$HIMMEL_OFFBOX_NODE_REPORTER" --test-reporter-destination="$tmp/ended")
+fi
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" node --test --test-reporter="$HERE/../../ci/node-suite-reporter.mjs" --test-reporter-destination="$report_dest" --test-reporter=spec --test-reporter-destination=stdout ${extra[@]+"${extra[@]}"} "$HERE/readiness-tools.test.mjs" > "$tmp/envelope.out" 2>&1 || rc=$?
+if [ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" ]; then cat "$tmp/ended" || rc=1; fi
 env_pass="$(sed -n 's/^ℹ pass \([0-9]*\)$/\1/p' "$tmp/envelope.out" | tail -n 1)"
 env_fail="$(sed -n 's/^ℹ fail \([0-9]*\)$/\1/p' "$tmp/envelope.out" | tail -n 1)"
 env_skip="$(sed -n 's/^ℹ skipped \([0-9]*\)$/\1/p' "$tmp/envelope.out" | tail -n 1)"
