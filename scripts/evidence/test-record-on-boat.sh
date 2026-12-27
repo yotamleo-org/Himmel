@@ -245,7 +245,7 @@ imagesetup() {
     mkdir -p "$IMG/usr/local/go/bin" "$IMG/usr/local/bin" "$IMG/opt"
     fakego "$IMG/usr/local/go" 1.23.4
     : > "$IMG/usr/local/go/left-over"
-    (cd "$FIX" && sed -e "s/^base=[0-9a-f]* head=[0-9a-f]*/base=$BASE40 head=$GOHEAD/" -e "s#/usr/local/#$IMG/usr/local/#g" -e "s#/opt/offbox-go#$IMG/opt/offbox-go#g" "$SUITE/go.sh" \
+    (cd "$FIX" && sed -e "s/^base=[0-9a-f]* head=[0-9a-f]*/base=$BASE40 head=$GOHEAD/" -e "s#/usr/local#$IMG/usr/local#g" -e "s#/opt/offbox-go#$IMG/opt/offbox-go#g" "$SUITE/go.sh" \
         | PATH="${1:-}$IMG/usr/local/go/bin:$IMG/usr/local/bin:$SUITE/imgbin:$PATH" bash -e) >"$SUITE/go.log" 2>&1; GRC=$?
 }
 imagesetup
