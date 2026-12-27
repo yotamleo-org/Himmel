@@ -9,7 +9,7 @@ ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 ROOT="$PWD"
 KIT="$ROOT/scripts/handover/chief-kit"
-for tool in jq python3; do command -v "$tool" >/dev/null || { echo "setup: no $tool"; exit 2; }; done
+for tool in jq python3 node bun; do command -v "$tool" >/dev/null || { echo "setup: no $tool"; exit 2; }; done
 [ -f "$KIT/owed-events.py" ] || { echo "setup: no owed-events.py"; exit 2; }
 
 W="$(mktemp -d -t ev13212.XXXXXX)" || { echo "setup: no scratch"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -55,17 +55,26 @@ for n in 3 4; do
     step "ACME-$n" 'Choose a day' '{"actor":"operator","action":"next-step","next_action":"Choose a day","capability":"own-account","due":"2026-11-16"}' >/dev/null || exit 2
 done
 events "$NOW"
-digest=scripts/telegram/operator-digest.ts
-if [ -f "$digest" ]; then
-    for _ in 1 2 3; do
-        bun "$digest" "$W/bucket" || exit 2
-        bun -e 'import { flushOutboxes } from "./scripts/telegram/poller.ts";
-          await flushOutboxes(process.env.BRIDGE_ROOT, async (chat, text) => {
-            console.log(JSON.stringify([chat, text])); return 7;
-          });' >>"$W/seen" || exit 2
-    done
-fi
-check "one batch at the fake receiver" '[555,"Needs you\n1. Choose a day\n2. Choose a day"]' "$(cat "$W/seen" 2>/dev/null)"
+printf 'cat >/dev/null\n' >"$W/observe.sh"
+printf 'process.exit(0);\n' >"$W/noop.js"
+export STATE_FEED_WORK_DIR="$W/bucket/specs/status/" STATE_FEED_GH_READ=/bin/true STATE_FEED_OBSERVE="$W/observe.sh"
+export STATE_FEED_LINE_PASS=/dev/null STATE_FEED_HOLD_RELEASE=/dev/null CADENCE_ALERT_SEND_CMD=/bin/true
+export STATE_FEED_IMPORT_WORK="$W/noop.js" STATE_FEED_RESET_ALERT="$W/noop.js"
+unset STATE_FEED_DIGEST
+want='[555,"Needs you\n1. Choose a day\n2. Choose a day"]'
+for pass in 1 2 3; do
+    bash scripts/state/state-feed-cadence.sh run --repo "$ROOT" || { echo "setup: feed failed"; exit 2; }
+    seen=$(bun -e 'import { flushOutboxes } from "./scripts/telegram/poller.ts";
+      await flushOutboxes(process.env.BRIDGE_ROOT, async (chat, text) => {
+        console.log(JSON.stringify([chat, text])); return 7;
+      });') || exit 2
+    echo "fake receiver after feed pass $pass: ${seen:-no message}"
+    if [ "$seen" != "$want" ]; then
+        echo "EVIDENCE-CLAIM fails: expected one two-step digest on the first feed pass and silence on repeats"
+        exit 1
+    fi
+    want=""
+done
 
 if [ "$bad" = 0 ]; then
     echo "EVIDENCE-CLAIM holds"
