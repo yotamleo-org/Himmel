@@ -12,8 +12,8 @@
 # http_headers_helper in the qmd entry, is written here. Idempotent: it only adds
 # the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
-# the shared qmd daemon (token read by the helper, on Windows from $QMD_HTTP_TOKEN,
-# never in config), and the claude-obsidian-marketplace entry once no plugin uses it.
+# the shared qmd daemon (token read by the helper at connect, never in config), and
+# the claude-obsidian-marketplace entry once no plugin uses it.
 #
 #   install-himmel-codex.sh                 # register marketplace + enable default set
 #   install-himmel-codex.sh --all           # also enable luna-correlate
@@ -244,7 +244,6 @@ if [ "$HAVE_JQ" = "1" ]; then
 fi
 
 QMD_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"
-QMD_TOKEN_ENV="QMD_HTTP_TOKEN"
 QMD_PLUGIN="qmd@qmd"
 QMD_MARKET="qmd"
 if printf '%s\n' "$plugin_list" | awk -v s="$QMD_PLUGIN" '$1==s{f=1} END{exit f?0:1}'; then
@@ -265,7 +264,6 @@ if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$QMD_MARKET" '$1==n{
   fi
   changed=$((changed + 1))
 fi
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) QMD_BY_HELPER=0 ;; *) QMD_BY_HELPER=1 ;; esac
 QMD_HELPER="$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
 QMD_TOKEN_FILE="$(codex_qmd_token_file)"
 CODEX_CONFIG="$CODEX_ROOT/config.toml"
@@ -273,7 +271,7 @@ CODEX_CONFIG="$CODEX_ROOT/config.toml"
 qmd_have="$(codex_qmd_helper "$CODEX_CONFIG")"
 qmd_have_file=""
 case "$qmd_have" in *$'\n'*) qmd_have_file="${qmd_have#*$'\n'}" ;; esac
-if [ "$QMD_BY_HELPER" = 1 ] && [ -n "$qmd_have_file" ] && [ -z "${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-}}" ] \
+if [ -n "$qmd_have_file" ] && [ -z "${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-}}" ] \
   && [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ] && [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ]; then
   QMD_TOKEN_FILE="$qmd_have_file"
 fi
@@ -281,10 +279,6 @@ fi
 qmd_entry_is_set() {
   [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ] || return 1
   [ "$(codex_qmd_get "$CODEX_CONFIG" enabled)" != false ] || return 1
-  if [ "$QMD_BY_HELPER" = 0 ]; then
-    [ "$(codex_qmd_get "$CODEX_CONFIG" bearer_token_env_var)" = "$QMD_TOKEN_ENV" ]
-    return
-  fi
   ! codex_qmd_keys "$CODEX_CONFIG" | grep -x bearer_token_env_var >/dev/null || return 1
   [ "${qmd_have%%$'\n'*}" = "$QMD_HELPER" ] || return 1
   [ "${qmd_have_file:-$(codex_qmd_token_file_default)}" = "$QMD_TOKEN_FILE" ]
@@ -315,9 +309,9 @@ set_qmd_helper() {
   return 1
 }
 
-if [ "$QMD_BY_HELPER" = 1 ]; then qmd_how="sign-in read from the token file when Codex connects"; else qmd_how="bearer from \$$QMD_TOKEN_ENV"; fi
+qmd_how="sign-in read from the token file when Codex connects"
 qmd_other=0
-if [ "$QMD_BY_HELPER" = 1 ] && codex_qmd_parse "$CODEX_CONFIG" | awk -F'\t' '$2=="other"{f=1} END{exit !f}'; then
+if codex_qmd_parse "$CODEX_CONFIG" | awk -F'\t' '$2=="other"{f=1} END{exit !f}'; then
   qmd_other=1
   echo "WARN        : the qmd server in $CODEX_CONFIG is not written as a [mcp_servers.qmd] table; left as it is. Write it as that table and run this again."
 elif qmd_entry_is_set; then
@@ -326,32 +320,20 @@ else
   if [ "$DRY_RUN" = "1" ]; then
     echo "WOULD ADD   : mcp server qmd -> $QMD_URL ($qmd_how)"
   else
-    if [ "$QMD_BY_HELPER" = 1 ]; then
-      command="$(codex_qmd_helper_command "$QMD_HELPER" "$QMD_TOKEN_FILE")" \
-        || { echo "ERR: a quote, \$ or backslash in $QMD_HELPER or $QMD_TOKEN_FILE keeps it out of config.toml" >&2; exit 1; }
-      if [ "$(codex_qmd_get "$CODEX_CONFIG" url)" != "$QMD_URL" ]; then
-        if "$CODEX" mcp get qmd >/dev/null 2>&1; then "$CODEX" mcp remove qmd >/dev/null; fi
-        "$CODEX" mcp add qmd --url "$QMD_URL" >/dev/null
-      fi
-      set_qmd_helper "$command"
-    else
+    command="$(codex_qmd_helper_command "$QMD_HELPER" "$QMD_TOKEN_FILE")" \
+      || { echo "ERR: a quote, \$ or backslash in $QMD_HELPER or $QMD_TOKEN_FILE keeps it out of config.toml" >&2; exit 1; }
+    if [ "$(codex_qmd_get "$CODEX_CONFIG" url)" != "$QMD_URL" ]; then
       if "$CODEX" mcp get qmd >/dev/null 2>&1; then "$CODEX" mcp remove qmd >/dev/null; fi
-      "$CODEX" mcp add qmd --url "$QMD_URL" --bearer-token-env-var "$QMD_TOKEN_ENV" >/dev/null
+      "$CODEX" mcp add qmd --url "$QMD_URL" >/dev/null
     fi
+    set_qmd_helper "$command"
     echo "CHANGED     : mcp server qmd -> $QMD_URL ($qmd_how)"
   fi
   changed=$((changed + 1))
 fi
 
-if [ "$qmd_other" = 1 ]; then
-  :
-elif [ "$QMD_BY_HELPER" = 1 ]; then
-  if ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
-    echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start the server once: bash $(printf '%q' "$REPO_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")"
-  fi
-elif [ -z "${QMD_HTTP_TOKEN:-}" ]; then
-  echo "WARN        : $QMD_TOKEN_ENV is not set in this environment; Codex's qmd server needs it at launch or qmd answers 401."
-  echo "              Add to the environment that launches Codex: export $QMD_TOKEN_ENV=\"\$(cat $(printf '%q' "$QMD_TOKEN_FILE"))\""
+if [ "$qmd_other" = 0 ] && ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
+  echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start the server once: bash $(printf '%q' "$REPO_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")"
 fi
 
 OBS_MARKET="claude-obsidian-marketplace"

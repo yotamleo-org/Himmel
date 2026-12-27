@@ -423,14 +423,6 @@ mkdir -p "$TMP/codex-home"
 printf '[mcp_servers.qmd]\nurl = "%s"\nhttp_headers_helper = %s\n' "$QMD_URL" "'QMD_HTTP_AUTH_FILE=\"$TMP/M12gone/token\" bash \"$HELPER_SH\"'" > "$CFG"
 out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$H" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
 if grepq "$out" -F "no usable token in $TMP/M12gone/token"; then pass "M12 WARNs about the token file the entry really names"; else fail "M12 no WARN about the entry's token file: $out"; fi
-S="$TMP/M9"; mk_state "$S"
-printf 'himmel\n' > "$S/marketplaces.txt"
-mkdir -p "$TMP/win-bin"
-printf '#!/bin/sh\necho MINGW64_NT\n' > "$TMP/win-bin/uname"
-chmod +x "$TMP/win-bin/uname"
-out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME="/x/my cfg" PATH="$TMP/win-bin:$PATH" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
-# shellcheck disable=SC2016  # the literal $(cat ...) is the expected WARN text
-if grepq "$out" -F 'export QMD_HTTP_TOKEN="$(cat /x/my\ cfg/qmd/http-token)"'; then pass "M9 export line shell-quotes the token path"; else fail "M9 export line leaves the token path unquoted"; fi
 
 echo "== scenario N: the claude-obsidian-marketplace entry Codex can no longer update =="
 OBS="claude-obsidian-marketplace"

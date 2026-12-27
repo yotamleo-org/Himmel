@@ -6142,7 +6142,6 @@ check_c148_codex_hook_trust() {
 check_c150_codex_qmd_signin() {
     local id=C150-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
     fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) emit INFO "$id" "not checked on Windows"; return 0 ;; esac
     # shellcheck source=scripts/lib/codex-qmd-signin.sh
     . "$SELF_DIR/lib/codex-qmd-signin.sh"
     keys="$(codex_qmd_keys "$cfg")"

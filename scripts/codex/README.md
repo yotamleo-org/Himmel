@@ -41,8 +41,7 @@ line endings). It is **idempotent** and **non-destructive**:
    its other settings, such as time limits and tool rules. The installer warns when there is no usable
    token file, and `himmel-doctor` reports it as C150. A computer set up before
    this takes the change from one more installer run, then a restart of Codex and
-   of whatever starts it (T3 Code). On Windows the entry still takes the token
-   from `QMD_HTTP_TOKEN`, which the environment that launches Codex must export.
+   of whatever starts it (T3 Code).
    A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no
    longer needs it for Codex: remove it with
    `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
