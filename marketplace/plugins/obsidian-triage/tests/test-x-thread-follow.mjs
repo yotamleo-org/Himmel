@@ -79,8 +79,10 @@ await check("a passing fetch failure saves no marker, so a later follow fetches 
   const clip = stub(v, 215);
   await enrich(clip, v);
   assert.doesNotMatch(read(clip), /## In reply to/);
-  putStatus(post(214, "bob", "back again"));
   process.env.FXT_FIXTURE = join(statusDir, "215.json");
+  const during = await followClip(clip, v, true, { skipRateLimit: true });
+  assert.equal(during.kind, "fetch-failed", during.message);
+  putStatus(post(214, "bob", "back again"));
   const later = await followClip(clip, v, true, { skipRateLimit: true });
   assert.equal(later.kind, "adds-text", later.message);
   assert.match(read(clip), /## In reply to[\s\S]*> back again/);
