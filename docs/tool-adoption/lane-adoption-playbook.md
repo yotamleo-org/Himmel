@@ -86,25 +86,19 @@ projection from one to the other:
   (`scripts/lanes/resolve.mjs`), which uses it for the `/lanes` `[ctx: N]`
   **display annotation only** — no dispatch guard reads it; the dispatch-side
   window preflight is configured separately — and it does not set any env var itself.
-- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (the Claude Code env var that actually
-  controls when the harness starts compacting) is set by the **launcher**
-  from its own env knob. The removed GLM lane
-  did the same with `GLM_CONTEXT_WINDOW` and a `--context big|small` preset
-  (`glm-5.2[1m]` + 1000000, or `glm-5.2` + 200000).
+- `CLAUDE_CODE_MAX_CONTEXT_TOKENS` states the backend's window to Claude Code
+  for a model slug it does not recognise. The **launcher** sets it. It states a
+  fact about the model; it is not a compaction size.
 
-Configure both for a new lane — the registry value and the launcher env
-knob — since neither derives the other; setting only one leaves the other
-silently stale.
+Configure both for a new lane — the registry value and the launcher's window
+statement — since neither derives the other.
 
-**GLM evidence:** without an explicit window, Claude Code assumes its ~200k
-default for an unrecognized model slug and compacts/rejects early — the
-documented "prompt too long" deaths. Setting
-`CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` for the `[1m]` GLM variant fixed it.
+Never set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or another compaction size: a
+session compacts at its provider's own point.
 
 **Action:** never let a new lane's model slug silently fall through to Claude
 Code's built-in default window. Look up (or benchmark) the backend's real
-ceiling, decide the cost-optimal operating point, and set the
-auto-compact-window knob explicitly — the same two-point pattern as above.
+window and state it.
 
 ---
 
@@ -295,7 +289,7 @@ Run in order; each row's "tailor" artifact is where the fix lands.
 | # | Axis | Profile (measure) | Tailor (config/code) |
 |---|------|--------------------|-----------------------|
 | 1 | Latency budget | Real wall-clock + payload size on representative work | `CRITIC_TIMEOUT_SECS` / per-row override in `scripts/cr/critic-panel.sh` |
-| 2 | Context window | Real backend ceiling vs cost-optimal operating point | `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `lanes.json` `context.windowTokens`, lane-specific `*_CONTEXT_WINDOW` env |
+| 2 | Context window | Real backend window, stated to the harness | `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `lanes.json` `context.windowTokens`, lane-specific `*_CONTEXT_WINDOW` env |
 | 3 | SOUL/persona | Capability tier the lane actually has | A per-lane senior SOUL cloned from `himmel-agent.SOUL.md`'s structure, provider line swapped |
 | 4 | Prompt family | Which family bucket the model name resolves to | `family_for_model()` in `scripts/cr/critic-first-pass.sh` |
 | 5 | Harness choice | Isolation/durability the task actually needs | Hermes one-shot vs full-session `cc-<lane>` launcher — see `docs/internals/worker-spawn-matrix.md` |

@@ -50,7 +50,6 @@ cat > "$CODEX_STUB" <<EOF
 echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
-printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
 printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
@@ -398,7 +397,6 @@ cat > "$CODEX_STUB" <<EOF
 echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
-printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
 printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
@@ -500,35 +498,17 @@ assert_rc 2 "trailing --reasoning-effort with no value refused" "trailing-reff r
 if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite trailing bare --reasoning-effort"; else pass "codex not invoked on trailing bare --reasoning-effort"; fi
 
 : > "$LOG"
-CODEX_CONTEXT_WINDOW=900000 run_dispatch --worktree "$WT" do-it
-assert_rc 0 "ambient CODEX_CONTEXT_WINDOW run exits 0" "ctx-ambient rc=$RC out=$OUT"
-if [ "$(cat "$TMP/codex.ctx")" = "unset" ]; then pass "unstated tier sets no window, an ambient 900000 is dropped"; else fail "ctx-ambient env: $(cat "$TMP/codex.ctx")"; fi
+run_dispatch --worktree "$WT" do-it
+assert_rc 0 "plain run exits 0" "ctx-plain rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-it") pass "unstated tier adds no window override" ;;
-  *) fail "ctx-ambient codex args: $(cat "$TMP/codex.args")" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-it") pass "a dispatch sets no context window" ;;
+  *) fail "ctx-plain codex args: $(cat "$TMP/codex.args")" ;;
 esac
-for pair in 272k:272000 353k:353000 900k:900000; do
-  : > "$LOG"
-  run_dispatch --worktree "$WT" --context-tier "${pair%%:*}" do-it
-  assert_rc 0 "--context-tier ${pair%%:*} exits 0" "ctx-${pair%%:*} rc=$RC out=$OUT"
-  if [ "$(cat "$TMP/codex.ctx")" = "${pair##*:}" ]; then pass "--context-tier ${pair%%:*} exports ${pair##*:}"; else fail "ctx env ${pair%%:*}: $(cat "$TMP/codex.ctx")"; fi
-  case "$(cat "$TMP/codex.args")" in
-    "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=${pair##*:} do-it") pass "--context-tier ${pair%%:*} becomes the trusted -c override, stripped from passthrough" ;;
-    *) fail "ctx codex args ${pair%%:*}: $(cat "$TMP/codex.args")" ;;
-  esac
-done
-: > "$LOG"
-run_dispatch --worktree "$WT" --context-tier=353k do-it
-if [ "$(cat "$TMP/codex.ctx")" = "353000" ]; then pass "--context-tier=353k equals form"; else fail "ctx-eq env: $(cat "$TMP/codex.ctx")"; fi
 if [ "$(cat "$TMP/codex.marker")" = "1" ]; then pass "the dispatcher sets its marker for the codex child"; else fail "dispatch marker: $(cat "$TMP/codex.marker")"; fi
 : > "$LOG"
-run_dispatch --worktree "$WT" --context-tier 1m do-it
-assert_rc 2 "--context-tier 1m refused" "ctx-bad rc=$RC out=$OUT"
-case "$OUT" in *'--context-tier must be one of 272k|353k|900k (got "1m")'*) pass "bad tier names the closed enum" ;; *) fail "ctx-bad out: $OUT" ;; esac
-if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite bad --context-tier"; else pass "codex not invoked on bad --context-tier"; fi
-: > "$LOG"
-run_dispatch --worktree "$WT" do-it --context-tier
-assert_rc 2 "trailing bare --context-tier refused" "ctx-trailing rc=$RC out=$OUT"
+run_dispatch --worktree "$WT" --context-tier 353k do-it
+assert_rc 2 "--context-tier is refused" "ctx-gone rc=$RC out=$OUT"
+if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --context-tier"; else pass "codex not invoked on --context-tier"; fi
 
 LANE_TIMEOUT="$(node -e '
 const l = require(process.argv[1]).lanes.find(x => x.id === "codex-exec");

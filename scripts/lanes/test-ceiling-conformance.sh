@@ -49,19 +49,19 @@ pgrep_x_stub() {
 mkdir -p "$W/hroot"
 run_primary() { HANDOVER_DIR="$W/hroot" CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$SUT"; }
 
-mkcmdline 101 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-111-legN61-2026-09-13 work
-mkcmdline 102 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-222-legN62-2026-09-13 work
+mkcmdline 101 claude --model claude-sonnet-5 --autocompact auto -n ACME-111-legN61-2026-09-13 work
+mkcmdline 102 claude --model claude-sonnet-5 --autocompact auto -n ACME-222-legN62-2026-09-13 work
 mkcmdline 103 claude --model claude-fable-5-1 --autocompact auto -n HIMMEL-nextleg-2026-09-13A-chief work
 pgrep_x_stub 101 102 103
 out_a="$(run_primary)"; rc_a=$?
 if [ "$rc_a" -eq 0 ]; then pass 'two pinned workers + one chief exits 0'; else fail "exits 0 (rc=$rc_a)"; fi
 contains 'two pinned workers + one chief -> ceiling=ok' "$out_a" 'ceiling=ok'
-contains 'per-session line for a pinned worker' "$out_a" 'ACME-111-legN61-2026-09-13 200000'
+contains 'per-session line for a pinned worker' "$out_a" 'ACME-111-legN61-2026-09-13 auto'
 contains 'per-session line for the chief' "$out_a" 'HIMMEL-nextleg-2026-09-13A-chief auto'
 
 mkcmdline 140 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-334-legN64-2026-09-13-worker work
 pgrep_x_stub 140
-contains 'an A/B control arm worker at 200000 is ok' "$(run_primary)" 'ceiling=ok'
+contains 'a worker pinned at 200000 is DRIFT' "$(run_primary)" 'ceiling=DRIFT:ACME-334-legN64-2026-09-13-worker'
 
 mkcmdline 104 claude --model claude-sonnet-5 --autocompact 850000 -n ACME-333-legN63-2026-09-13-worker work
 pgrep_x_stub 104
@@ -120,8 +120,8 @@ cat > "$W/bin/ps" <<'STUB'
 case "$*" in
   "-ww -o pid=,args= -p "*)
     printf '%s\n' \
-      '101 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-111-legN61-2026-09-13 work' \
-      '102 claude --model claude-sonnet-5 --autocompact 200000 -n ACME-222-legN62-2026-09-13 work' \
+      '101 claude --model claude-sonnet-5 --autocompact auto -n ACME-111-legN61-2026-09-13 work' \
+      '102 claude --model claude-sonnet-5 --autocompact auto -n ACME-222-legN62-2026-09-13 work' \
       '103 claude --model claude-fable-5-1 --autocompact auto -n HIMMEL-nextleg-2026-09-13A-chief work'
     ;;
   *) exit 1 ;;
@@ -130,7 +130,7 @@ STUB
 chmod +x "$W/bin/ps"
 out_i="$(CLAUDE_SESSIONS_PROC="$W/no-such-proc" PATH="$W/bin:$PATH" bash "$SUT")"
 contains 'the /proc-absent fallback still reports ceiling=ok' "$out_i" 'ceiling=ok'
-contains 'the /proc-absent fallback still prints a pinned worker line' "$out_i" 'ACME-111-legN61-2026-09-13 200000'
+contains 'the /proc-absent fallback still prints a pinned worker line' "$out_i" 'ACME-111-legN61-2026-09-13 auto'
 
 pgrep_x_stub 107 108
 sess_out="$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '
@@ -188,17 +188,10 @@ mkcmdline 130 claude --model claude-sonnet-5-5 --autocompact 400000 -n ACME-311-
 mkcmdline 131 claude --model claude-opus-5-5 --autocompact 400000 -n ACME-312-N12-2026-12-06-worker work
 pgrep_x_stub 130 131
 out_o1="$(run_primary)"
-contains 'Sonnet 5 and Opus 5 workers at 400000 are ok' "$out_o1" 'ceiling=ok'
+contains 'Sonnet 5 and Opus 5 workers at 400000 are DRIFT' "$out_o1" 'ceiling=DRIFT:ACME-311-N11-2026-12-06-worker,ACME-312-N12-2026-12-06-worker'
 pgrep_x_stub 120
 out_o2="$(run_primary)"
-contains 'a claude-sonnet-5 worker at 850000 is DRIFT while the defaults are on' "$out_o2" 'ceiling=DRIFT:ACME-301-N1-2026-10-30-worker'
-touch "$W/hroot/.context-defaults-off"
-out_o2off="$(run_primary)"
-contains 'a claude-sonnet-5 worker at 850000 stays DRIFT with the old off switch set' "$out_o2off" 'ceiling=DRIFT:ACME-301-N1-2026-10-30-worker'
-pgrep_x_stub 130
-out_o2off4="$(run_primary)"
-contains 'a worker at 400000 stays ok with the off switch set' "$out_o2off4" 'ceiling=ok'
-rm -f "$W/hroot/.context-defaults-off"
+contains 'a claude-sonnet-5 worker at 850000 is DRIFT' "$out_o2" 'ceiling=DRIFT:ACME-301-N1-2026-10-30-worker'
 pgrep_x_stub 121 122 123
 out_o3="$(run_primary)"
 contains 'an Opus worker at 450000 is DRIFT' "$out_o3" 'ACME-302-N2-2026-10-30-worker'
@@ -211,16 +204,9 @@ mkcmdline 126 claude --model claude-fable-5-1 --autocompact 850000 -n ACME-307-N
 mkcmdline 127 claude --model claude-opus-4-8 --autocompact 850000 -n ACME-308-N8-2026-11-07-worker work
 mkcmdline 128 claude --model claude-opus-5-5 --autocompact 700000 -n ACME-309-N9-2026-11-07-worker work
 mkcmdline 129 claude --model claude-opus-5-5 --autocompact 800000 -n ACME-310-N10-2026-11-08-worker work
-pgrep_x_stub 124
-out_o4="$(run_primary)"
-contains 'a claude-opus-5 worker at 850000 is DRIFT while the defaults are on' "$out_o4" 'ceiling=DRIFT:ACME-305-N5-2026-11-07-worker'
-touch "$W/hroot/.context-defaults-off"
-out_o4off="$(run_primary)"
-contains 'a claude-opus-5 worker at 850000 stays DRIFT with the old off switch set' "$out_o4off" 'ceiling=DRIFT:ACME-305-N5-2026-11-07-worker'
-pgrep_x_stub 125 126 127 128 129
+pgrep_x_stub 124 125 126 127 128 129
 out_o5="$(run_primary)"
-contains 'Sonnet at 800000, Fable and an older Opus at 850000, and Opus at 700000 or the old 800000, are DRIFT even with the off switch set' "$out_o5" 'ceiling=DRIFT:ACME-306-N6-2026-11-07-worker,ACME-307-N7-2026-11-07-worker,ACME-308-N8-2026-11-07-worker,ACME-309-N9-2026-11-07-worker,ACME-310-N10-2026-11-08-worker'
-rm -f "$W/hroot/.context-defaults-off"
+contains 'a worker carrying any size is DRIFT on every model' "$out_o5" 'ceiling=DRIFT:ACME-305-N5-2026-11-07-worker,ACME-306-N6-2026-11-07-worker,ACME-307-N7-2026-11-07-worker,ACME-308-N8-2026-11-07-worker,ACME-309-N9-2026-11-07-worker,ACME-310-N10-2026-11-08-worker'
 
 pgrep_x_stub 108 999
 out_p="$(run_primary)"; rc_p=$?

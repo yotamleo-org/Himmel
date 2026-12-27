@@ -51,18 +51,8 @@ chief_context_strip_1m_suffix() {
 }
 
 chief_context_autocompact() {
-    case "$1" in
-        1m) printf '%s' 'auto' ;;
-        standard) printf '%s' 'auto' ;;
-        *k)
-            _cc_n="${1%k}"
-            case "$_cc_n" in
-                ''|*[!0-9]*) return 1 ;;
-            esac
-            printf '%s000' "$_cc_n"
-            ;;
-        *) return 1 ;;
-    esac
+    chief_context_valid "$1" || return 1
+    printf '%s' 'auto'
 }
 
 # shellcheck disable=SC2034  # output-contract globals, read by sourcing callers (arm-resume.sh, headed-arm.sh, chief.sh)
@@ -125,9 +115,6 @@ chief_context_worker_env_unset_names() {
         HIMMEL_HOLD_LABEL \
         WRITE_HOLD_OK \
         HIMMEL_JIRA_LIVE_TEST \
-        HIMMEL_WORKER_SESSION_CONTEXT_MODE \
-        HIMMEL_WORKER_SESSION_AUTOCOMPACT \
-        HIMMEL_WORKER_SESSION_CONTEXT_SHARE \
         CLAUDE_CODE_EFFORT_LEVEL \
         WORKER_SESSION_EFFORT_FLAG \
         HIMMEL_ROUTE_EFFORT_FIELD \
@@ -158,7 +145,6 @@ chief_context_worker_env_unset_names() {
         HIMMEL_WORKER_CONTRACT_SHA256 \
         HIMMEL_WORKER_RESTORE_DIR \
         HIMMEL_WORKER_RESTORE_GATE \
-        HIMMEL_WORKER_COMPACT_DIR \
         HIMMEL_HOOK_INTEGRITY_BYPASS_OK \
         HIMMEL_MAINTAINER_ACTION \
         WORKER_SESSION_EFFORT \

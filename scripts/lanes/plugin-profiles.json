@@ -279,25 +279,7 @@
     "himmel-guard@himmel",
     "domain-modeling@himmel"
   ],
-  "_comment_contextBudget": "Calibration audit 2026-10-02: 813 merged PR bodies searched; 738 bodies contain numeric worker-burn (739 worker records, including two explicitly separate workers in #1113), none names its author's profile unambiguously. Every profile has n=0 attributable merged workers and retains contextBudget under the n<3 rule; user/design/design-* /lane-* /bare/chief-relay/console-judge/chief have no additional profile-specific observation here. worker-impl has one historical 70500 first-turn observation (#777); telegram has one 32541 observation (#680). These probes are not three measured workers. Sources/date range, aggregation and exclusions: docs/internals/lane-calibration.md, calibration audit. Operator stays null and resolves standard/200000 by default. No child autocompact inheritance measurement was made: UNMEASURED. 2026-10-25: the launcher now records session_id beside profile and lane, and scripts/eval/profile-openings.py joins that to each transcript's first request (14 days to 2026-10-25, native lane, single-profile launches). Set from the median at n of 3 or more: worker-impl n=1745, worker-bus n=7, console-judge n=13 (per-profile comments). Keep, with n: release-manager n=1 (median 45888); n=0 for user, design, design-motion, design-3d, design-imagegen, design-a11y, design-diagram, design-slides, design-reference, design-trial, code, code-ui, lane-impl, lane-review, lane-content, worker-vm, worker-e2e, telegram, bare, chief-relay and chief (none was launched through headed-arm-worker.sh in the window, or its launches carry no profile of their own). Re-run the reader once they have n of 3 or more.",
-  "_comment_contextDefaultsOff": "Signed spec O-v1.1.3-1451, decision 1692: the worker ceilings above moved from 850000 to 400000 and the guard shares from 87 (Opus) and 73 (Sonnet) to 70. While <HANDOVER_DIR>/.context-defaults-off exists, or the handover root does not resolve, the launcher resolves these pre-design values instead (decisions 751 and 844 for Opus, the 2026-10-30 ruling for Sonnet). It applies them only to a model field the profile itself carries.",
-  "contextDefaultsOff": {
-    "opusAutocompact": 850000,
-    "opusContextShare": 87,
-    "sonnetAutocompact": 850000,
-    "sonnetContextShare": 73
-  },
-  "t3RoleLimits": {
-    "chief": 450000,
-    "coordinator": 400000,
-    "design": 400000,
-    "claude_worker": 400000,
-    "claude_standard": 400000,
-    "codex_worker": 258400,
-    "antigravity_worker": 500000,
-    "grok_worker": 180000,
-    "default": 200000
-  },
+  "_comment_contextBudget": "Calibration audit 2026-10-02: 813 merged PR bodies searched; 738 bodies contain numeric worker-burn (739 worker records, including two explicitly separate workers in #1113), none names its author's profile unambiguously. Every profile has n=0 attributable merged workers and retains contextBudget under the n<3 rule; user/design/design-* /lane-* /bare/chief-relay/console-judge/chief have no additional profile-specific observation here. worker-impl has one historical 70500 first-turn observation (#777); telegram has one 32541 observation (#680). These probes are not three measured workers. Sources/date range, aggregation and exclusions: docs/internals/lane-calibration.md, calibration audit. Operator stays null and resolves standard by default. 2026-10-25: the launcher now records session_id beside profile and lane, and scripts/eval/profile-openings.py joins that to each transcript's first request (14 days to 2026-10-25, native lane, single-profile launches). Set from the median at n of 3 or more: worker-impl n=1745, worker-bus n=7, console-judge n=13 (per-profile comments). Keep, with n: release-manager n=1 (median 45888); n=0 for user, design, design-motion, design-3d, design-imagegen, design-a11y, design-diagram, design-slides, design-reference, design-trial, code, code-ui, lane-impl, lane-review, lane-content, worker-vm, worker-e2e, telegram, bare, chief-relay and chief (none was launched through headed-arm-worker.sh in the window, or its launches carry no profile of their own). Re-run the reader once they have n of 3 or more.",
   "profiles": {
     "operator": null,
     "user": {
@@ -312,7 +294,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design": {
@@ -335,9 +316,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. No existing profile-specific measurement; see docs/internals/lane-calibration.md."
     },
     "design-motion": {
@@ -355,9 +333,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-3d": {
@@ -370,9 +345,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-imagegen": {
@@ -388,9 +360,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-a11y": {
@@ -403,9 +372,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-diagram": {
@@ -420,9 +386,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-slides": {
@@ -435,9 +398,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-reference": {
@@ -456,9 +416,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "design-trial": {
@@ -471,9 +428,6 @@
       ],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "creative": {
@@ -508,10 +462,7 @@
         "frontend-slides@himmel"
       ],
       "contextBudget": 50000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "sonnetAutocompact": 400000
+      "contextMode": "standard"
     },
     "code": {
       "purpose": "Interactive coding kit add-on",
@@ -523,8 +474,7 @@
         "code-simplifier@claude-plugins-official"
       ],
       "contextBudget": 35000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "code-ui": {
       "purpose": "Playwright browser MCP add-on",
@@ -534,8 +484,7 @@
         "playwright@claude-plugins-official"
       ],
       "contextBudget": 45000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "lane-impl": {
       "purpose": "Dispatched lane implementation worker",
@@ -543,7 +492,6 @@
       "enable": [],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "worker-impl": {
@@ -557,17 +505,7 @@
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70,
-      "_comment_opus": "Operator decision 751 (2026-11-07): an Opus 5 worker on the native lane gets a ceiling and a compaction guard. The guard rounds to a whole percent of the 1M window. Two real runs at the earlier 800000 ceiling each compacted straight after one large read batch (749689 and 678169 by the CLI's own count), so the compaction point is not located; see docs/internals/worker-context-guard.md.",
-      "sonnetAutocompact": 400000,
-      "sonnetContextGuard": "compact",
-      "sonnetContextShare": 70,
-      "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=1745, median first-request size 54149, range 26377-66366, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3).",
-      "_comment_sonnet": "Operator ruling 2026-10-30 (option 1, Sonnet workers only): impl runs a ceiling plus a compaction guard. Fable keeps autocompact 200000 with no guard; Opus has its own ceiling and guard above (_comment_opus).",
-      "_comment_share": "(chief ruling 2026-11-02): sonnetContextShare sets where the context guard denies: the hook rounds share percent of the ceiling up to a whole percent of the 1M window. Signed spec O-v1.1.3-1451 sets the share to 70 of the 400000 ceiling, a deny at 280000 tokens, as a starting value that leaves room for a commit, push and CHECKPOINT before the compaction near 368000; the trial measures the real fire points. In compact mode a pushed CHECKPOINT bullet unlocks it and the session carries on to the ceiling."
+      "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=1745, median first-request size 54149, range 26377-66366, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3)."
     },
     "maintainer-hooks": {
       "purpose": "maintainer-hooks, operator only",
@@ -579,14 +517,7 @@
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70,
-      "sonnetAutocompact": 400000,
-      "sonnetContextGuard": "compact",
-      "sonnetContextShare": 70
+      "contextMode": "standard"
     },
     "worker-eval": {
       "purpose": "Evaluation & benchmark runs",
@@ -598,14 +529,7 @@
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70,
-      "sonnetAutocompact": 400000,
-      "sonnetContextGuard": "compact",
-      "sonnetContextShare": 70
+      "contextMode": "standard"
     },
     "worker-docs": {
       "purpose": "Minerva software specs, implementation plans & docs",
@@ -616,11 +540,7 @@
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70
+      "contextMode": "standard"
     },
     "worker-bus": {
       "purpose": "Himmel-bus integration builds",
@@ -633,10 +553,6 @@
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 53000,
       "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70,
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=7, median first-request size 52557, range 49808-63723, rounded up to 53000. Was 35000."
     },
     "worker-vm": {
@@ -650,11 +566,7 @@
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 35000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70
+      "contextMode": "standard"
     },
     "worker-e2e": {
       "purpose": "Headless browser & E2E verification builds",
@@ -670,11 +582,7 @@
         "himmel-bus"
       ],
       "contextBudget": 40000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70
+      "contextMode": "standard"
     },
     "worker-gcp": {
       "purpose": "GCP live microVM & cloud-worker verification builds",
@@ -686,14 +594,7 @@
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
-      "contextMode": "standard",
-      "autocompact": 200000,
-      "opusAutocompact": 400000,
-      "opusContextGuard": "compact",
-      "opusContextShare": 70,
-      "sonnetAutocompact": 400000,
-      "sonnetContextGuard": "compact",
-      "sonnetContextShare": 70
+      "contextMode": "standard"
     },
     "lane-review": {
       "purpose": "Code review & critic worker",
@@ -706,7 +607,6 @@
       ],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "auditor": {
@@ -725,7 +625,6 @@
       ],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "2026-12-08: new profile, n=0 attributable merged workers; contextBudget set to the lane-review figure and kept under n<3."
     },
     "lane-content": {
@@ -736,7 +635,6 @@
       ],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "telegram": {
@@ -749,7 +647,6 @@
       "mcpServers": ["qmd"],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "bare": {
@@ -757,7 +654,6 @@
       "enable": [],
       "contextBudget": 45000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "chief-relay": {
@@ -769,7 +665,6 @@
       "mcpServers": [],
       "contextBudget": 35000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "t3-relay": {
@@ -780,8 +675,7 @@
       "mcpServers": ["himmel-bus"],
       "denyTools": ["Agent", "Task"],
       "contextBudget": 45000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "console-judge": {
       "purpose": "Read-only PR judge & trust reviewer",
@@ -791,7 +685,6 @@
       "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=13, median first-request size 54431, range 54424-54436, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3)."
     },
     "release-manager": {
@@ -801,8 +694,7 @@
       "drop": ["lean-skills@himmel"],
       "mcpServers": ["qmd"],
       "contextBudget": 35000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "readiness": {
       "purpose": "Restricted readiness probe",
@@ -812,8 +704,7 @@
       "drop": ["lean-skills@himmel"],
       "mcpServers": [],
       "contextBudget": 35000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "chief": {
       "purpose": "Fleet workflow chief",
@@ -829,7 +720,6 @@
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 50000,
       "contextMode": "standard",
-      "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "signer": {
@@ -841,8 +731,7 @@
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback", "WebFetch", "WebSearch"],
       "disableWorkflows": true,
       "contextBudget": 45000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     }
   }
 }

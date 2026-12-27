@@ -16,8 +16,8 @@ wiring. It wakes once per down streak and clears only after recovery.
   answer.
 - It checks every finished PR itself before it lets it merge: CI green at that
   exact commit, no open review threads, the required commit trailers.
-- It hands itself over to a fresh chief before its context fills, so a shift
-  outlives any one session.
+- It hands itself over to a fresh chief when its turn or cache budget is spent,
+  so a shift outlives any one session.
 <!-- mem:7a7399f97076 -->
 - Tell the chief to end every milestone report with a "Blocked on you" list:
   one clickable PR URL or absolute path per line plus the one action wanted.

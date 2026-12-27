@@ -40,7 +40,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
     && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
     && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
-    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \

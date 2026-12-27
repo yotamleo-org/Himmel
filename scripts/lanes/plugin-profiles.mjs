@@ -133,27 +133,25 @@ export function loadRegistry(path = REGISTRY) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-const LOCAL_PROFILE_KEYS = new Set([
+const LOCAL_PROFILE_KEYS = new Set(['contextMode']);
+const REMOVED_LOCAL_KEYS = new Set([
   'autocompact', 'sonnetAutocompact', 'opusAutocompact', 'sonnetContextShare', 'opusContextShare',
-  'sonnetContextGuard', 'opusContextGuard', 'contextMode',
+  'sonnetContextGuard', 'opusContextGuard',
 ]);
 export function localOverridePath(env = process.env) {
   return join(env.HIMMEL_CONFIG_DIR || join(homedir(), '.himmel'), 'plugin-profiles.local.json');
 }
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-export function loadEffectiveRegistry(opts) {
-  return loadOverlay(opts).registry;
-}
-function loadOverlay({ path = REGISTRY, localPath = localOverridePath() } = {}) {
+export function loadEffectiveRegistry({ path = REGISTRY, localPath = localOverridePath() } = {}) {
   const registry = loadRegistry(path);
   const fail = (msg) => { throw new Error(`plugin-profiles: local override ${localPath}: ${msg}`); };
   if (constants.O_NOFOLLOW === undefined) {
-    if (lstatSync(localPath, { throwIfNoEntry: false }) === undefined) return { registry, local: null };
+    if (lstatSync(localPath, { throwIfNoEntry: false }) === undefined) return registry;
     fail('cannot be opened without following links on this platform; refusing it');
   }
   let fd;
   try { fd = openSync(localPath, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)); } catch (e) {
-    if (e?.code === 'ENOENT') return { registry, local: null };
+    if (e?.code === 'ENOENT') return registry;
     if (e?.code === 'ELOOP') fail('is a symlink; refusing it');
     throw new Error(`plugin-profiles: cannot open local override ${localPath}: ${e?.message ?? e}`);
   }
@@ -165,8 +163,10 @@ function loadOverlay({ path = REGISTRY, localPath = localOverridePath() } = {}) 
   let local;
   try { local = JSON.parse(text); } catch (e) { fail(`invalid JSON (${e?.message ?? e})`); }
   if (!isPlainObject(local)) fail('must be a JSON object');
+  const ignored = [];
   for (const key of Object.keys(local)) {
-    if (key !== 'profiles' && key !== 't3RoleLimits') fail(`key "${key}" is not allowed (only profiles and t3RoleLimits)`);
+    if (key === 't3RoleLimits') ignored.push(key);
+    else if (key !== 'profiles') fail(`key "${key}" is not allowed (only profiles)`);
   }
   const merged = structuredClone(registry);
   if (local.profiles !== undefined) {
@@ -175,37 +175,17 @@ function loadOverlay({ path = REGISTRY, localPath = localOverridePath() } = {}) 
       if (!Object.hasOwn(merged.profiles ?? {}, name) || !isPlainObject(merged.profiles[name])) fail(`profile "${name}" is not in the registry`);
       if (!isPlainObject(fields)) fail(`profile "${name}" must be an object`);
       for (const key of Object.keys(fields)) {
+        if (REMOVED_LOCAL_KEYS.has(key)) { ignored.push(`${name}.${key}`); continue; }
         if (!LOCAL_PROFILE_KEYS.has(key)) fail(`profile "${name}" key "${key}" is not a context-tuning field`);
-        if (key !== 'autocompact' && !Object.hasOwn(merged.profiles[name], key)) fail(`profile "${name}" does not carry "${key}" in the committed registry, so a local file cannot add it`);
+        if (!Object.hasOwn(merged.profiles[name], key)) fail(`profile "${name}" does not carry "${key}" in the committed registry, so a local file cannot add it`);
+        merged.profiles[name][key] = fields[key];
       }
-      Object.assign(merged.profiles[name], fields);
     }
   }
-  if (local.t3RoleLimits !== undefined) {
-    if (!isPlainObject(local.t3RoleLimits)) fail('t3RoleLimits must be an object');
-    for (const role of Object.keys(local.t3RoleLimits)) {
-      if (!Object.hasOwn(merged.t3RoleLimits ?? {}, role)) fail(`t3RoleLimits role "${role}" is not in the registry`);
-    }
-    Object.assign(merged.t3RoleLimits, local.t3RoleLimits);
-  }
-  const errors = validateRegistry(merged, { requireT3RoleLimits: true });
+  if (ignored.length) process.stderr.write(`plugin-profiles: warning: ${localPath}: ignored ${ignored.join(', ')}; himmel sets no compaction or context size\n`);
+  const errors = validateRegistry(merged);
   if (errors.length) fail(`out-of-bounds value:\n  - ${errors.join('\n  - ')}`);
-  return { registry: merged, local };
-}
-
-export function t3EffectiveLimits(opts) {
-  const { registry, local } = loadOverlay(opts);
-  const profiles = Object.fromEntries(Object.entries(registry.profiles).map(([name, spec]) => {
-    if (spec === null) return [name, null];
-    const set = local?.profiles?.[name] ?? {};
-    const localContextOverride = Object.hasOwn(set, 'autocompact') || Object.hasOwn(set, 'contextMode');
-    const autocompact = !Object.hasOwn(set, 'autocompact') && set.contextMode === '1m' ? 1000000 : spec.autocompact ?? 200000;
-    return [name, { contextMode: spec.contextMode ?? 'standard', autocompact, localContextOverride }];
-  }));
-  const warnings = Object.hasOwn(local?.t3RoleLimits ?? {}, 'design')
-    ? ['plugin-profiles: warning: t3RoleLimits.design in plugin-profiles.local.json is deprecated and unused; set profiles.<name>.autocompact or t3RoleLimits.{claude_standard,antigravity_worker,codex_worker} instead']
-    : [];
-  return { limits: { t3RoleLimits: registry.t3RoleLimits, profiles }, warnings };
+  return merged;
 }
 
 export function parseAddPlugins(csv) {
@@ -323,23 +303,6 @@ function validateToolTrim(errors, name, spec) {
   if (spec.disableWorkflows !== undefined && typeof spec.disableWorkflows !== 'boolean') errors.push(`profile "${name}" disableWorkflows must be a boolean`);
 }
 
-function validateModelContext(errors, name, spec) {
-  for (const [model, max] of [['sonnet', 850000], ['opus', 850000]]) {
-    const ceiling = spec[`${model}Autocompact`];
-    if (ceiling !== undefined && (!Number.isSafeInteger(ceiling) || ceiling < 200000 || ceiling > max)) {
-      errors.push(`profile "${name}" ${model}Autocompact must be an integer from 200000 to ${max}`);
-    }
-    const guard = spec[`${model}ContextGuard`];
-    if (guard !== undefined && !['compact', 'handoff'].includes(guard)) {
-      errors.push(`profile "${name}" ${model}ContextGuard must be compact or handoff`);
-    }
-    const share = spec[`${model}ContextShare`];
-    if (share !== undefined && (!Number.isSafeInteger(share) || share < 1 || share > 100)) {
-      errors.push(`profile "${name}" ${model}ContextShare must be an integer from 1 to 100`);
-    }
-  }
-}
-
 function validatePickerSpec(errors, name, spec) {
   if (spec.purpose !== undefined && !(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0 && spec.purpose.length <= 140 && !/[\x00-\x1f\x7f|]/.test(spec.purpose))) {
     errors.push(`profile "${name}" purpose must be a non-empty string of at most 140 characters with no control character or "|"`);
@@ -421,12 +384,6 @@ function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   if (spec.contextMode !== undefined && !['standard', '1m'].includes(spec.contextMode)) {
     errors.push(`profile "${name}" contextMode must be standard or 1m`);
   }
-  if (spec.autocompact !== undefined && (!Number.isSafeInteger(spec.autocompact)
-    || spec.autocompact < 200000 || spec.autocompact > 1000000
-    || (spec.contextMode !== '1m' && spec.autocompact !== 200000))) {
-    errors.push(`profile "${name}" autocompact must be an integer from 200000 to 1000000; only contextMode 1m may exceed 200000`);
-  }
-  validateModelContext(errors, name, spec);
   if (!Number.isInteger(spec.contextBudget) || spec.contextBudget <= 0) {
     errors.push(`profile "${name}" contextBudget must be a positive integer`);
   }
@@ -525,12 +482,8 @@ function validatePreviewBrowserTools(errors, tools) {
   }
 }
 
-export function validateRegistry(registry, { requireT3RoleLimits = false } = {}) {
+export function validateRegistry(registry) {
   const errors = [];
-  if (requireT3RoleLimits || registry?.t3RoleLimits !== undefined) {
-    validateT3RoleLimits(errors, registry?.t3RoleLimits);
-  }
-  validateContextDefaultsOff(errors, registry?.contextDefaultsOff);
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -559,35 +512,6 @@ export function validateRegistry(registry, { requireT3RoleLimits = false } = {})
   return errors;
 }
 
-function validateContextDefaultsOff(errors, off) {
-  if (off === undefined) return;
-  if (off === null || typeof off !== 'object' || Array.isArray(off)) {
-    errors.push('contextDefaultsOff must be an object');
-    return;
-  }
-  for (const key of ['opusAutocompact', 'sonnetAutocompact']) {
-    if (!Number.isSafeInteger(off[key]) || off[key] < 200000 || off[key] > 850000) errors.push(`contextDefaultsOff.${key} must be an integer from 200000 to 850000`);
-  }
-  for (const key of ['opusContextShare', 'sonnetContextShare']) {
-    if (!Number.isSafeInteger(off[key]) || off[key] < 1 || off[key] > 100) errors.push(`contextDefaultsOff.${key} must be an integer from 1 to 100`);
-  }
-}
-
-function validateT3RoleLimits(errors, limits) {
-  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
-    errors.push('t3RoleLimits must be an object');
-    return;
-  }
-  const roles = [
-    'chief', 'coordinator', 'design', 'claude_worker', 'claude_standard',
-    'codex_worker', 'antigravity_worker', 'grok_worker', 'default',
-  ];
-  for (const role of new Set([...roles, ...Object.keys(limits)])) {
-    if (!Number.isSafeInteger(limits[role]) || limits[role] <= 0) {
-      errors.push(`t3RoleLimits.${role} must be a positive integer`);
-    }
-  }
-}
 export function resolveProfile(registry, name, opts = {}) {
   name = String(name);
   if (String(name).includes(',')) return composeProfiles(registry, name, opts);
@@ -663,24 +587,7 @@ export function contextForProfile(registry, name) {
   if (errors.length) throw new Error(`plugin-profiles: registry invalid:\n  - ${errors.join('\n  - ')}`);
   resolveProfile(registry, name);
   const specs = name.split(',').map((member) => registry.profiles[member]);
-  const sonnetCeilings = specs.map((spec) => spec?.sonnetAutocompact).filter((v) => v !== undefined);
-  const sonnetGuards = specs.map((spec) => spec?.sonnetContextGuard).filter((v) => v !== undefined);
-  const sonnetShares = specs.map((spec) => spec?.sonnetContextShare).filter((v) => v !== undefined);
-  const opusCeilings = specs.map((spec) => spec?.opusAutocompact).filter((v) => v !== undefined);
-  const opusGuards = specs.map((spec) => spec?.opusContextGuard).filter((v) => v !== undefined);
-  const opusShares = specs.map((spec) => spec?.opusContextShare).filter((v) => v !== undefined);
-  const carriesCeiling = sonnetCeilings.length > 0 || opusCeilings.length > 0;
-  return {
-    contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard',
-    autocompact: Math.max(...specs.map((spec) => spec?.autocompact ?? 200000)),
-    ...(sonnetCeilings.length ? { sonnetAutocompact: Math.max(...sonnetCeilings) } : {}),
-    ...(sonnetGuards.length ? { sonnetContextGuard: sonnetGuards.includes('handoff') ? 'handoff' : 'compact' } : {}),
-    ...(sonnetShares.length ? { sonnetContextShare: Math.min(...sonnetShares) } : {}),
-    ...(opusCeilings.length ? { opusAutocompact: Math.max(...opusCeilings) } : {}),
-    ...(opusGuards.length ? { opusContextGuard: opusGuards.includes('handoff') ? 'handoff' : 'compact' } : {}),
-    ...(opusShares.length ? { opusContextShare: Math.min(...opusShares) } : {}),
-    ...(carriesCeiling && registry.contextDefaultsOff ? { defaultsOff: registry.contextDefaultsOff } : {}),
-  };
+  return { contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard' };
 }
 
 export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
@@ -927,27 +834,15 @@ if (isMain(import.meta.url)) {
       process.stdout.write(JSON.stringify(Object.fromEntries(map)) + '\n');
       process.exit(0);
     }
-    if (argv[0] === '--t3-effective-limits') {
-      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const { limits, warnings } = t3EffectiveLimits();
-      for (const w of warnings) process.stderr.write(w + '\n');
-      process.stdout.write(JSON.stringify(limits) + '\n');
-      process.exit(0);
-    }
-    if (argv[0] === '--t3-role-limits') {
-      if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      process.stdout.write(JSON.stringify(loadEffectiveRegistry().t3RoleLimits) + '\n');
-      process.exit(0);
-    }
     if (argv[0] === '--validate') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const errs = validateRegistry(loadEffectiveRegistry(), { requireT3RoleLimits: true });
+      const errs = validateRegistry(loadEffectiveRegistry());
       if (errs.length) die(1, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);
     }
     const name = argv[0];
-    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --t3-role-limits | --t3-effective-limits | --purposes');
+    if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate | --purposes');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);
       process.stdout.write(JSON.stringify(contextForProfile(loadEffectiveRegistry(), name)) + '\n');

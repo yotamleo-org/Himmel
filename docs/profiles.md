@@ -144,25 +144,23 @@ the ids that step 3 prints, for example `claudeAgent_design`. Without such a lis
 
 ## Change a profile
 
-You can change only where a worker stops to save its work, and what it does then: carry on after the history is
-shortened (compacting) or hand its work to a new session. Plugins, tool servers and the tools taken away can't be changed on your computer. Codex and Antigravity profiles can't be changed there at all.
+On your computer you can change only a profile's context mode, `standard` or `1m`. Plugins, tool servers and the
+tools taken away can't be changed. Codex and Antigravity profiles can't be changed there at all.
 
-Put the change into `~/.himmel/plugin-profiles.local.json`. This lowers the worker guard's limit for workers
-on Claude Opus 5.6 from 400,000 to 300,000 tokens. A worker saves its work at 70 percent of the limit. The number
-moves only that stop: it doesn't change where Claude shortens the history by itself.
+Himmel sets no size at which a session shortens its history (compacting) or stops: each model does that where its
+provider says. A size that an older version let you put into this file is ignored, with a warning.
+
+Put the change into `~/.himmel/plugin-profiles.local.json`:
 
 ```json
-{ "profiles": { "worker-impl": { "opusAutocompact": 300000 } } }
+{ "profiles": { "worker-impl": { "contextMode": "1m" } } }
 ```
 
 It counts for workers that a chief starts in a terminal. It doesn't change a session you start
 yourself with the command above.
 
-The same file can hold `t3RoleLimits`: the sizes at which a chief is told that a worker's thread in T3 Code
-has grown too long. The chief then usually moves the work to a new thread. Those limits exist for Codex and Antigravity threads too.
-
-Himmel refuses the file when it has a mistake: an unknown profile, another field, or a number out of
-range. Workers that a chief starts in a terminal then don't start until the file is right. Sessions that you
+Himmel refuses the file when it has a mistake: an unknown profile, another field, or another value.
+Workers that a chief starts in a terminal then don't start until the file is right. Sessions that you
 start with the command above or in T3 Code start all the same.
 
 Check it from the Himmel folder. A correct file gives `plugin-profiles: registry valid`; otherwise the

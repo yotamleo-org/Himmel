@@ -7,8 +7,8 @@
 > Handover root: **`{{HANDOVER_ROOT}}`**; bucket **`{{BUCKET}}`** (at
 > `{{STATE_DIR}}`); you ship from and always run in
 > **`{{REPO}}`**. The project this console is FOR is **`{{PROJECT}}`**: dispatch a
-> worker into it with `WORKER_SESSION_REPO=<path>`. Handover at **{{FILL_PERCENT}} % context fill, 90 k input
-> tokens per turn, or 400 turns / 120 M cache-read**, whichever first. Report at MILESTONES only.
+> worker into it with `WORKER_SESSION_REPO=<path>`. Handover at **400 turns / 120 M cache-read**, whichever
+> first; never for context fill. Report at MILESTONES only.
 
 ## ACTION ZERO — before anything else
 
@@ -103,7 +103,7 @@ Read in that batch: first dispatch `chief-sections/dispatch.md`, first READY `ch
 
 A WRAPPED the waiter did not finish: `chief-sections/wrapping.md`. Another monitor: `chief-sections/monitors.md`.
 
-At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
+At **`WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
 
 ## Rulings — the RETASK channel
 
@@ -145,7 +145,7 @@ never contains `>`; write `→` or `to` (`MERGED #n → <sha>`).
 <!-- needed-to-act
 1 | doc-pattern | ^# [A-Z]+ — CHIEF — successor to .+ \(fill signal [0-9]+ %\)$
 2 | doc-pattern | Handover root: \*\*`.+`\*\*; bucket \*\*`.+`\*\* \(at
-3 | doc-fixed | 90 k input
+3 | doc-fixed | 400 turns / 120 M cache-read
 4 | doc-pattern | learnings in \*\*.+-DIGEST\.md\*\* and the full HANDOFF \*\*.+-HANDOFF\.md\*\*
 5 | doc-fixed | `select:SendMessage`
 6 | doc-pattern | action-zero\.sh" --doc "<this document>" --root ".+" --prefix [A-Za-z0-9]+ --acquire

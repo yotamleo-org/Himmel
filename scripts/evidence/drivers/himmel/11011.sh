@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: an apply takes the compaction size himmel wrote (400000) out of T3 Claude instances, keeps any other number and adds none, and the Codex argument filter sets no window without a tier.
+# evidence: an apply takes the compaction size himmel wrote (400000) out of T3 Claude instances, keeps any other number and adds none, and the Codex argument filter takes no context window.
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::and .value == "400000") | not))
 # not-shown: a live thread or worker summarising at the provider's own point
@@ -42,7 +42,7 @@ got="$(win chief) $(win worker-impl) $(win worker-docs) $(win worker-eval)"
 echo "chief, worker, set by hand, new: $got"
 [ "$got" = "none none 200000 none" ] || fail "not the wanted sizes"
 
-codex="$(bash -c '. "$1" || exit 2; codex_filter_passthrough_args do-it >/dev/null || exit 2; echo "window=[$CAF_CONTEXT_WINDOW]"' _ "$tree/scripts/codex/codex-arg-filter.sh")" || fail "the Codex argument filter did not load or refused"
-echo "Codex without a tier: $codex"
-[ "$codex" = "window=[]" ] || fail "Codex still gets a window of himmel's"
+codex="$(bash -c '. "$1" || exit 2; codex_filter_passthrough_args --context-tier 353k do-it >/dev/null 2>&1; echo "rc=$?"' _ "$tree/scripts/codex/codex-arg-filter.sh")" || fail "the Codex argument filter did not load or refused"
+echo "Codex asked for a context window: $codex"
+[ "$codex" = "rc=1" ] || fail "Codex still takes a window of himmel's"
 echo "EVIDENCE-CLAIM holds"

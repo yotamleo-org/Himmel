@@ -488,7 +488,7 @@ expect_fail "maintainer profile is not printed as an allowlist id" grep -q '^cla
 MID=claudeAgent_maintainer-hooks
 PI_DIR="$HOME/.himmel/launch-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
-MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"; touch "$MH_OFF/.context-defaults-off"
+MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"
 mh_run() { env -u CLAUDECODE T3_PI_PROFILES=user HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$RGEN" "$@"; }
 narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'

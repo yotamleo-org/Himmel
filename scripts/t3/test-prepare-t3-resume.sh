@@ -82,9 +82,6 @@ sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET payload_jso
 check 'A2.2 unsupported Grok adapter' 13
 driver antigravity
 check 'A2.2 Antigravity needs items' 13
-touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
-check 'A2.2 shared opt-out' 10
-rm "$HANDOVER_DIR/.context-defaults-off" || exit 1
 cp "$doc" "$fixture/outside.md" || exit 1
 jq -n --arg doc "$fixture/outside.md" '{legs:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
 check 'A2.2 worker doc outside handover root' 11

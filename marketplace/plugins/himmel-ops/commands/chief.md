@@ -86,8 +86,8 @@ esac
   overwrites.
 - `/chief next` — from a running chief, write the successor stub (letter
   bumped, pointed at this chief and its HANDOFF) plus this chief's
-  `-HANDOFF.md` skeleton. Run it at 45 % context fill or after 90 k input
-  tokens in one turn.
+  `-HANDOFF.md` skeleton. Run it on the turn or cache-read budget
+  (`chief-budget.sh`), never for context fill.
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Supervisor
   sessions launch in 1m context mode by default; pass `--context standard` or set

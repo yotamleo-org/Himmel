@@ -43,7 +43,7 @@ ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")
 RESET = re.compile(r"[0-9][0-9TZ:.+-]*")
 TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
 FIELDS = ("ticket", "thread_id", "provider_thread_id", "driver", "instance_id",
-          "model", "role", "used_tokens", "limit", "threshold", "turns", "reread_tokens", "settled")
+          "model", "role", "used_tokens", "threshold", "turns", "reread_tokens", "settled")
 
 
 def redacted(text):
@@ -204,13 +204,8 @@ def print_failed(rows):
         print(*fields, sep="\t")
 
 
-def load_effective_limits(registry_path):
-    done = subprocess.run(["node", str(registry_path.with_suffix(".mjs")), "--t3-effective-limits"], capture_output=True, text=True)
-    if done.returncode != 0:
-        raise ValueError(done.stderr.strip() or f"plugin-profiles --t3-effective-limits exited {done.returncode}")
-    if done.stderr:
-        sys.stderr.write(done.stderr)
-    return json.loads(done.stdout)
+def load_registry(registry_path):
+    return json.loads(registry_path.read_text())
 
 
 def role_for(row, profiles, chief_titles, owned):
@@ -354,30 +349,12 @@ def render(rows, args, registry, owned):
         row.pop("application_turn_revision", None)
         role = role_for(row, registry["profiles"], chief_titles, owned)
         match = TICKET.search(row.pop("title"))
-        pspec = None
-        if row["driver"] == "claudeAgent" and role == "claude_standard":
-            pspec = registry["profiles"].get((row["instance_id"] or "").removeprefix("claudeAgent_"))
-        local = pspec["autocompact"] if isinstance(pspec, dict) and pspec.get("localContextOverride") is True else None
-        row.update(ticket=match[0] if match else None, role=role,
-                   limit=local if local is not None else registry["t3RoleLimits"][role], settled=bool(row["settled"]))
+        row.update(ticket=match[0] if match else None, role=role, settled=bool(row["settled"]))
         if args.json:
-            brole = budget_role_of(role, row["driver"])
-            row.update(budget_role=brole, budget_limit=local if local is not None else registry["t3RoleLimits"][brole],
+            row.update(budget_role=budget_role_of(role, row["driver"]),
                        instance=row.pop("x_instance"), context_known=bool(row.pop("x_known")),
                        compactions=row.pop("x_compactions"), executed_runs=row.pop("x_runs"))
-    if args.over_limit:
-        for row in rows:
-            pth = row["provider_thread_id"]
-            if (row["settled"] or row["role"] == "chief" or row["used_tokens"] <= row["limit"]
-                    or not row["ticket"] or not pth or not ID.fullmatch(pth)):
-                continue
-            model = f'{row["driver"]}/{row["model"]}'
-            if not re.fullmatch(r"[A-Za-z0-9:/._+@%-]+", model):
-                continue
-            fields = (row["ticket"], row["thread_id"], pth, model, row["role"],
-                      row["used_tokens"], row["limit"], row["reread_tokens"])
-            print(*fields, sep="\t")
-    elif args.counts:
+    if args.counts:
         print(json.dumps(count_live(rows)))
     elif args.json:
         print(json.dumps(rows))
@@ -1009,7 +986,7 @@ def new_mode(args):
     mode = primary[0] if primary else ("roster" if args.roster else None)
     if mode is None:
         return None
-    flags = [("doc", args.doc), ("over-limit", args.over_limit), ("failed", args.failed), ("counts", args.counts)]
+    flags = [("doc", args.doc), ("failed", args.failed), ("counts", args.counts)]
     flags += [(m, getattr(args, m)) for m in PRIMARY if m != mode]
     if mode not in ("coverage", "routing", "roster"):
         flags.append(("roster", args.roster))
@@ -1043,7 +1020,6 @@ def main():
     mode.add_argument("--counts", action="store_true")
     parser.add_argument("--doc", type=Path)
     parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--over-limit", action="store_true")
     parser.add_argument("--failed", action="store_true")
     parser.add_argument("--stats", action="store_true")
     parser.add_argument("--window", nargs=2, metavar=("FROM", "TO"))
@@ -1089,13 +1065,11 @@ def main():
     if mode:
         if not shutil.which(sqlite) or not db.is_file():
             return 3
-        registry = load_effective_limits(Path(sys.argv[1]))
+        registry = load_registry(Path(sys.argv[1]))
         return {"window": lambda: run_window(args, registry), "inventory": lambda: run_inventory(args),
                 "coverage": lambda: run_coverage(args), "routing": lambda: run_routing(args)}[mode]()
-    if args.failed and (not args.doc or args.over_limit or args.table or args.json or args.counts):
+    if args.failed and (not args.doc or args.table or args.json or args.counts):
         parser.error("--failed requires --doc and emits failure rows")
-    if args.over_limit and (not args.doc or args.table or args.json or args.counts):
-        parser.error("--over-limit requires --doc and emits wake rows")
     if args.counts and args.doc:
         parser.error("--counts covers the whole project and takes no --doc")
     if args.manifest and not args.doc:
@@ -1113,7 +1087,7 @@ def main():
         return 0
     if not shutil.which(sqlite) or not db.is_file():
         return 3
-    registry = load_effective_limits(Path(sys.argv[1]))
+    registry = load_registry(Path(sys.argv[1]))
     owned = fleet_ids(args.doc, args.manifest) if args.doc else set()
     scope = project_scope(project)
     if args.failed:

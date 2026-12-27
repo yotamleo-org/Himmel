@@ -2330,11 +2330,11 @@
       "from": "c.wait",
       "to": "c.next",
       "kind": "decision",
-      "condition": "context fill at CHIEF_FILL_PERCENT (45) or the handover-budget WAKE",
+      "condition": "the handover-budget WAKE: the turn or cache-read budget",
       "sources": [
         {
-          "file": "scripts/handover/chief/chief.sh",
-          "anchor": "fill_percent=\"${CHIEF_FILL_PERCENT:-45}\""
+          "file": "scripts/handover/chief-kit/chief-budget.sh",
+          "anchor": "TURN_BUDGET=\"$(num_env CHIEF_TURN_BUDGET 400)\""
         }
       ],
       "path": {
@@ -2342,7 +2342,7 @@
       },
       "move": {
         "lead": "when",
-        "say": "the chief's context is 45 % full: hand over"
+        "say": "the chief's turn or cache budget is spent: hand over"
       }
     },
     {
@@ -3592,7 +3592,7 @@
         "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
         "t3-failed": "a T3 thread run failed once inside a quiet failure window: the chief reads the named thread and resumes it, waits for the printed reset or reports the outage, operational triage",
         "t3-failed-batch": "two or more T3 thread runs failed inside one failure window and arrive as one wake with a repeat-suppression count: the chief reads the named threads once and acts on the outage as a whole, operational triage",
-        "t3-ctx": "an active fleet thread crossed its context limit or the bounded read failed: the chief checks the named thread or investigates the failed read, operational triage",
+        "t3-ctx": "an active fleet thread reached its third compaction or the bounded read failed: the chief hands the named thread over or investigates the failed read, operational triage",
         "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
         "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"
       }

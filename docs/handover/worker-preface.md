@@ -167,12 +167,9 @@ subtree clean** with
 `CLOSABLE:` line; on `WITHHELD:` TaskStop only what it lists as still running,
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
-**Context past 75 % of your guard ceiling, when the guard
-is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
-see `docs/internals/worker-context-guard.md`): **`compact`:** commit,
-push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
-`append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep
-`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`.
+**Session size.** Nothing of ours compacts, stops or restarts you for your
+context fill: your session compacts at your provider's own summary point. See
+`worker-sections/context-guard.md`.
 
 ## How your turns end
 
@@ -182,4 +179,4 @@ place to report": status goes to the chief or a Results bullet, beside your next
 tool call.
 
 Wanted stops: your channel's `READY` hold (below); a sent `BLOCKED`, or a sent
-`FINDING` every remaining step depends on; `WRAPPED`; the ≥ 75 % context hand-off.
+`FINDING` every remaining step depends on; `WRAPPED`.
