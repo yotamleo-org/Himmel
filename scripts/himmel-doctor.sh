@@ -129,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C150 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -6139,6 +6139,31 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
+check_c150_tmp_reap_cadence() {
+    local id=C150-tmp-reap script="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0 dead fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/tmp-reap-cadence.sh") arm"
+    [ -f "$script" ] || { emit OK C150-tmp-reap "scripts/luna/tmp-reap-cadence.sh not found (skipped)"; return; }
+    command -v "${TMP_REAP_CADENCE_CRONTAB:-crontab}" >/dev/null 2>&1 \
+        || { emit INFO C150-tmp-reap "no crontab program -- the hourly temp clean-up is not checked"; return; }
+    out="$(bash "$script" status 2>/dev/null)" || rc=$?
+    case "$rc:$out" in
+        "0:paused"*)
+            emit WARN C150-tmp-reap "the hourly clean-up of the temp folder is commented out in the crontab, so it does not run (himmel-update leaves it that way)" "${fix% arm} disarm && $fix" ;;
+        "0:not armed"*)
+            emit WARN C150-tmp-reap "the hourly clean-up of the temp folder is not in the crontab (if you disarmed it on purpose, the next full himmel-update arms it again)" "$fix" ;;
+        0:ARMED*)
+            dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
+            if [ -n "$dead" ]; then
+                emit WARN C150-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+            elif crontab -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+                emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
+            else
+                emit OK C150-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
+            fi ;;
+        *) emit INFO "$id" "not checked: tmp-reap-cadence.sh status could not read the crontab (exit $rc)" "bash scripts/luna/tmp-reap-cadence.sh status" ;;
+    esac
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6267,6 +6292,7 @@ run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
+run_check C150 check_c150_tmp_reap_cadence
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

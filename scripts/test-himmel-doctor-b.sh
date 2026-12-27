@@ -2687,5 +2687,45 @@ else
 fi
 rm -rf "$t"
 
+echo "== C150: the hourly clean-up of the temp folder =="
+t="$(mktemp -d -t c150.XXXXXX)" || { echo "FATAL: C150 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' '[ "$1" = -l ] || exit 9' '[ -z "${C150_DENY:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }' \
+    '[ -f "$C150_TAB" ] || { echo "crontab: no crontab for u" >&2; exit 1; }' 'cat "$C150_TAB"' > "$t/bin/crontab"
+chmod +x "$t/bin/crontab"
+ln -s "$REPO_ROOT/scripts/lib" "$t/bare/scripts/lib"
+c150_env() { env PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_TMP_ROOT="$t/tmp" CLAUDE_DIR="$t/claude" C150_TAB="$t/tab" "$@"; }
+c150_run() { c150_env bash "$DOC" --only C150 --no-color "$@" 2>&1; }
+row="$(c150_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run | sed -n 's/^DRY tmp-reap-cadence: would install the cron row: //p')"
+[ -n "$row" ] || fail "C150 setup: arm --dry-run printed no cron row"
+printf '%s\n' "$row" > "$t/tab"
+out="$(c150_run)"
+if grepq "$out" 'OK   C150-tmp-reap' && ! grepq "$out" 'WARN C150'; then pass "C150 the line is there -> OK"; else fail "C150 present -> $out"; fi
+printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c150.sh}" > "$t/tab"
+out="$(c150_run)"
+if grepq "$out" 'WARN C150-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c150.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C150 a line running a gone script -> WARN with the remedy"; else fail "C150 dead -> $out"; fi
+spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
+printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
+grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C150 setup: the row holds no path with a space"
+out="$(c150_run)"
+if grepq "$out" 'INFO C150-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C150'; then pass "C150 a path with a space -> not checked, never OK"; else fail "C150 spaced -> $out"; fi
+printf '#%s\n' "$row" > "$t/tab"
+out="$(c150_run)"
+if grepq "$out" 'WARN C150-tmp-reap' && grepq "$out" -F 'commented out' && grepq "$out" -F 'tmp-reap-cadence.sh disarm && bash' && ! grepq "$out" 'OK   C150'; then pass "C150 a commented-out line -> WARN, disarm then arm"; else fail "C150 commented -> $out"; fi
+printf '0 0 * * * true\n' > "$t/tab"
+out="$(c150_run)"
+if grepq "$out" 'WARN C150-tmp-reap' && grepq "$out" -F 'not in the crontab' && grepq "$out" -F 'tmp-reap-cadence.sh arm' && ! grepq "$out" 'OK   C150'; then pass "C150 no line -> WARN with the remedy"; else fail "C150 missing -> $out"; fi
+rm -f "$t/tab"
+out="$(c150_run)"
+if grepq "$out" 'WARN C150-tmp-reap' && grepq "$out" -F 'not in the crontab'; then pass "C150 no crontab at all -> WARN"; else fail "C150 empty -> $out"; fi
+out="$(C150_DENY=1 c150_run)"
+if grepq "$out" 'INFO C150-tmp-reap: not checked' && ! grepq "$out" -E '(OK  |WARN) C150'; then pass "C150 an unreadable crontab -> not checked, never OK"; else fail "C150 unreadable -> $out"; fi
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/no-such-crontab" c150_run)"
+if grepq "$out" 'INFO C150-tmp-reap: no crontab program' && ! grepq "$out" -E '(OK  |WARN) C150'; then pass "C150 no crontab program -> no warning"; else fail "C150 no program -> $out"; fi
+out="$(c150_run --root "$t/bare")"
+if grepq "$out" 'OK   C150-tmp-reap' && grepq "$out" -F 'not found (skipped)'; then pass "C150 the script is not in the checkout -> skipped"; else fail "C150 no script -> $out"; fi
+rm -rf "$t"
+
 rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
