@@ -252,10 +252,18 @@ if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
+    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE 'missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
 fi
 
-if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
+missing=()
+unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
+PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
+for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+mkdir -p "$WORK/swap-a" "$WORK/swap-b" && mv -T --exchange "$WORK/swap-a" "$WORK/swap-b" 2>/dev/null || missing+=("mv --exchange")
+if [ "${#missing[@]}" -gt 0 ]; then
+    why="$(printf '%s, ' "${missing[@]}")"
+    echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
@@ -271,7 +279,6 @@ check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")"
 echo "== driver cases =="
 JOBS="$(nproc)"
 [ "$JOBS" -le 8 ] || JOBS=8
-names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
 check "driver cases: the list is not empty" test -n "$names"
 for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
@@ -284,13 +291,16 @@ for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$
     ) &
 done
 wait
+ran=0
 for name in ${BOAT_CASES:-$names}; do
+    ran=$((ran + 1))
     rc="$(cat "$WORK/$name.rc" 2>/dev/null || echo 99)"
     grep -v '^ok ' "$WORK/$name.out"
     [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
     passed="$(grep -c '^ok ' "$WORK/$name.out")"
     check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
+echo "driver cases run: $ran"
 
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]
