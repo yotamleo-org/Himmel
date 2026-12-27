@@ -127,7 +127,6 @@ SHELL:scripts/lib/go-gate.sh
 # Shell: unsets 11 of 14 (misses GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_SHALLOW_FILE).
 SHELL:scripts/cr/pr-check-context.sh
 # Shell hook: unsets only four; editing scripts/hooks/*.sh in a worker trips the hook-integrity guard.
-SHELL:scripts/hooks/guard-worker-context-handoff.sh
 # Shell test stub: a heredoc fake-git fixture that falls through to /usr/bin/git; not a gate call.
 SHELL:scripts/hooks/capture-baseline.sh
 # Shell test libs: sourced by the write-fence suites; bare sourced-lib marker has no reason yet.
