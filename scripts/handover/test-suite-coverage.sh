@@ -53,6 +53,9 @@ out=$(bash "$SC" --runner "$tmp/runner.sh" scripts/slow/test-slow.sh 2>&1); rc=$
 expect "extended tier runs in PR CI with its cap" 'runs in PR CI \(extended tier, cap 1700s\)' "$out" 0
 mkdir -p "$tmp/tiers"; cp "$tmp/runner.sh" "$tmp/tiers/runner.sh"
 printf 'scripts/t/test-d.sh\tdaily\ttiming\nscripts/t/test-q.sh\tquarantine\tflaky\nscripts/t/test-l.sh\tlocal\tbehaviour\n' > "$tmp/tiers/suite-tiers.tsv"
+printf 'scripts/with spaces/test-q.sh\tquarantine\tflaky\n' >> "$tmp/tiers/suite-tiers.tsv"
+out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" 'scripts/with spaces/test-q.sh' 2>&1); rc=$?
+expect "spaces in a path preserve its quarantine tier" 'not in PR CI for certain \(tier quarantine' "$out" 0
 out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" scripts/t/test-d.sh 2>&1); rc=$?
 expect "tier daily is not in PR CI" 'test-d.sh: not in PR CI \(tier daily: runs in the timing-daily job' "$out" 0
 out=$(bash "$SC" --runner "$tmp/tiers/runner.sh" ./scripts/t/test-q.sh 2>&1); rc=$?

@@ -126,10 +126,10 @@ tsv_skip_reason() {
   return 1
 }
 
-tier_rows=""
+tier_rows=$'\n'
 if [ -r "$runner_dir/suite-tiers.tsv" ]; then
   while IFS=$'\t' read -r path tier _ || [ -n "$path" ]; do
-    case "$tier" in daily|quarantine) tier_rows="$tier_rows$path $tier"$'\n' ;; esac
+    case "$tier" in daily|quarantine) tier_rows="$tier_rows$path"$'\t'"$tier"$'\n' ;; esac
   done < "$runner_dir/suite-tiers.tsv"
 elif [ "$default_runner" -eq 1 ] || grep -qF 'suite-tiers.tsv' "$runner"; then
   echo "suite-coverage.sh: cannot read $runner_dir/suite-tiers.tsv, so what a pull request leaves out is unknown" >&2
@@ -183,11 +183,9 @@ for s in "${suites[@]}"; do
     case "$c" in ''|*[!0-9]*) echo "suite-coverage.sh: could not evaluate the runner's cap for $s" >&2; exit 2 ;; esac
     tier=""
     if entry_for "$tier_list" "$s"; then read -r _ tier _ <<< "$REPLY"; fi
-    pr_tier=""
-    if entry_for "$tier_rows" "$s"; then read -r _ pr_tier <<< "$REPLY"; fi
-    if [ "$pr_tier" = daily ]; then
+    if [[ "$tier_rows" == *$'\n'"$s"$'\tdaily\n'* ]]; then
       echo "$s: not in PR CI (tier daily: runs in the timing-daily job, cap ${c}s)"
-    elif [ "$pr_tier" = quarantine ]; then
+    elif [[ "$tier_rows" == *$'\n'"$s"$'\tquarantine\n'* ]]; then
       echo "$s: not in PR CI for certain (tier quarantine: a pull request runs it only when the runner's own selection reaches it, cap ${c}s)"
     elif [ "$tier" = extended ]; then
       echo "$s: runs in PR CI (extended tier, cap ${c}s)"
