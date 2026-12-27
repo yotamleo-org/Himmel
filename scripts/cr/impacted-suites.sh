@@ -2204,9 +2204,9 @@ fast_local_class() {
         esac
         why='filtering the candidate suites'
         git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
-        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
+        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
-        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/tiers" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
+        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
         LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
         LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |

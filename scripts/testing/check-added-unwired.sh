@@ -171,6 +171,9 @@ hook_allow=$(show scripts/testing/unwired-hooks-allowlist.txt | awk -F'|' '$1 !~
 
 runner="$tmp/run-shell-tests.sh"
 show scripts/ci/run-shell-tests.sh > "$runner"
+if exists scripts/ci/suite-tiers.tsv; then
+  show scripts/ci/suite-tiers.tsv > "$tmp/suite-tiers.tsv" || exit 2
+fi
 
 judge() {
   local p="$1" k="$2" b="${1##*/}" d plug sa

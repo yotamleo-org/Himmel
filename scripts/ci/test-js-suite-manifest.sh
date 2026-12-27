@@ -299,6 +299,15 @@ step_of() {
 }
 unquote() { sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
 nodecond="!(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false')"
+other=$(job_block other-js-suites)
+parts=$(sed -n 's/^        pkg: \[\(.*\)\]$/\1/p' <<< "$other" | tr ',' ' ')
+for pair in api:api bun:api judge:judge claude-hud:plugins statechart:plugins; do
+  part=${pair#*:}
+  step=$(step_of other-js-suites "--label other-js-suites/${pair%:*} --")
+  if [[ " $parts " == *" $part "* ]] && grep -qF "matrix.pkg == '$part'" <<< "$step"; then
+    ok "W1 other-js-suites: ${pair%:*} runs in the $part matrix entry"
+  else bad "W1 other-js-suites: ${pair%:*} needs the $part matrix entry and condition"; fi
+done
 for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites node-suites other-js-suites; do
   blk=$(job_block "$job")
   if grep -qF 'mkdir -p "$RUNNER_TEMP/js-suite-report"' <<< "$blk"; then ok "W1 $job: has the report-dir mkdir step"
@@ -604,8 +613,8 @@ else bad "W3: scripts/hooks/check-hook-lib-suites.sh matches no pattern of scrip
 
 unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
-    git -C "$ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
-    while IFS= read -r f; do
+    git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
+    while IFS= read -r -d '' f; do
         case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$T/js-tests"

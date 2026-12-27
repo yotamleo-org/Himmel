@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # suite-coverage.sh: read-only; says per suite whether a pull request's CI runs it, read from the runner's own tables.
 # Usage: suite-coverage.sh [--runner <run-shell-tests.sh>] [--root <repo-root>] <suite-path>...
-# Exit 0 = every suite classified, 2 = usage or unintelligible runner, 3 = a suite is unknown.
+# Exit 0 = every suite classified, 2 = usage, unreadable runner or missing required tier data, 3 = a suite is unknown.
 set -uo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 runner="$HERE/../ci/run-shell-tests.sh"
@@ -131,7 +131,7 @@ if [ -r "$runner_dir/suite-tiers.tsv" ]; then
   while IFS=$'\t' read -r path tier _ || [ -n "$path" ]; do
     case "$tier" in daily|quarantine) tier_rows="$tier_rows$path $tier"$'\n' ;; esac
   done < "$runner_dir/suite-tiers.tsv"
-elif [ "$default_runner" -eq 1 ]; then
+elif [ "$default_runner" -eq 1 ] || grep -qF 'suite-tiers.tsv' "$runner"; then
   echo "suite-coverage.sh: cannot read $runner_dir/suite-tiers.tsv, so what a pull request leaves out is unknown" >&2
   exit 2
 fi

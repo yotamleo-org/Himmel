@@ -644,10 +644,17 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
 for (const place of ['usual path', 'path below the scratch folder']) test(`a boxed suite has a private home at its ${place} and a short scratch folder, and a random name does not make its failure look new`, async (t) => {
   if (place !== 'usual path') {
     const usual = process.env.HOME;
-    t.after(() => { process.env.HOME = usual; });
+    t.after(() => {
+      if (usual === undefined) delete process.env.HOME;
+      else process.env.HOME = usual;
+    });
     process.env.HOME = join(side.SCRATCH, `home-${process.pid}`);
   }
-  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  if (sandbox({ writable: [], readable: [] }) === null) {
+    if (process.env.GITHUB_JOB === 'other-js-suites') assert.fail(`bubblewrap required for the private home at its ${place}`);
+    t.skip('bwrap does not run here');
+    return;
+  }
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const mark = `seen-${process.pid}`;

@@ -182,6 +182,9 @@ accepts "a true first alternative stays true after a false last one" 'cap 9000s'
 accepts "a comment mentioning printf is skipped" 'cap 1700s' "$H"$'\n'"      # was printf '9999' once"$'\n'"$B"$'\n'"$STAR"
 accepts "a trailing comment after ;; is read" 'cap 1700s' "$H"$'\n'"      printf '1700' ;;  # measured"$'\n'"$STAR"
 
+cp "$REAL" "$tmp/copied.sh" || exit 1
+out=$(bash "$SC" --runner "$tmp/copied.sh" scripts/handover/test-suite-coverage.sh 2>&1); rc=$?
+expect "a copied runner needs its own tier file" 'cannot read .*suite-tiers.tsv' "$out" 2
 out=$(bash "$SC" --runner "$REAL" scripts/test-install-symmetry-vm.sh 2>&1); rc=$?
 expect "real: install-symmetry-vm not run in CI" 'not run in CI' "$out" 0
 out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume.sh 2>&1); rc=$?
