@@ -8,8 +8,13 @@ const NOTED = { main: "On main with ", letgo: "Let go: " };
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 const TICKET_ONLY = ["step", "promise", "group", "type", "prio", "jira", "label", "area", "blocked", "owed"];
 
+function once(pieces) {
+  const seen = new Set(), unit = (p) => (!p.ticket ? p.id : p.state === "letgo" ? `${p.ticket} ${p.note}` : p.ticket);
+  return pieces.filter((p) => !seen.has(unit(p)) && seen.add(unit(p)));
+}
+
 export function droppedCounts(pieces, version) {
-  const seen = new Set(), units = pieces.filter((p) => !seen.has(p.ticket ?? p.id) && seen.add(p.ticket ?? p.id));
+  const units = once(pieces);
   const open = units.filter((p) => p.state !== "letgo"), here = version === undefined ? open : open.filter((p) => p.version === version);
   const none = version === undefined || version === "none" || version === null ? [] : open.filter((p) => !p.ticket && p.version === "none");
   const gone = units.filter((p) => p.state === "letgo" && (version === undefined || p.version === version || p.version === "none"));
@@ -24,7 +29,7 @@ function rowOf(p) {
   li.dataset.work = p.id;
   li.dataset.state = p.state;
   words.append(make("b", "", p.text), ...small(p.who && p.state !== "nobody" && `With ${p.who}`), ...small(p.state === "waits" && `Waits for: ${p.waits || "nothing is named"}`),
-    ...small(p.note && `${NOTED[p.state] ?? ""}${p.note}`), ...small(!ticket && p.key), ...more({ id: p.id, waits: p.state === "waits" ? "" : p.waits, next: p.next, key: ticket ? p.key : null }));
+    ...small(p.note && `${NOTED[p.state] ?? ""}${p.note}`), ...small(!ticket && p.key), ...more({ id: p.id, waits: p.state === "waits" ? "" : p.waits, next: p.next, key: p.ticket ?? (ticket ? p.key : null) }));
   side.append(make("span", "", STATES[p.state][1]), ...small(p.worth && `worth ${p.worth} of 5`));
   li.append(words, side);
   return li;
@@ -50,14 +55,14 @@ function dated(audit, now) {
 }
 
 export function droppedBlock(work, ui, go, now) {
-  const { missing } = work.audit, { units: pieces, open } = droppedCounts(work.audit.pieces), q = (ui.dq ?? "").trim().toLowerCase();
+  const { missing, pieces } = work.audit, { open } = droppedCounts(pieces), q = (ui.dq ?? "").trim().toLowerCase();
   const state = Object.hasOwn(STATES, ui.ds) ? ui.ds : "", audits = [...new Set(pieces.map((p) => p.audit))].sort();
   const da = audits.length > 1 && audits.includes(ui.da) ? ui.da : "";
-  const shown = pieces.filter((p) => (state ? p.state === state : p.state !== "letgo") && (!ui.dw || String(p.worth) === ui.dw) && (!da || p.audit === da) && (!q || matches(p, q)));
+  const shown = once(pieces.filter((p) => (state ? p.state === state : p.state !== "letgo") && (!ui.dw || String(p.worth) === ui.dw) && (!da || p.audit === da) && (!q || matches(p, q))));
   const chip = (id, label, n) => press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ ds: id })), state === id);
   const bar = make("div", "w21-filters");
   bar.append(
-    field("State", "", chip("", "All", open.length), ...Object.entries(STATES).map(([id, [label]]) => chip(id, label, pieces.filter((p) => p.state === id).length))),
+    field("State", "", chip("", "All", open.length), ...Object.entries(STATES).map(([id, [label]]) => chip(id, label, once(pieces.filter((p) => p.state === id)).length))),
     field("Find a piece of work", "w21-fld-find", searchOf(ui, go)),
     field("Worth", "w21-fld-sel w21-fld-sm", pick("Worth", [["", "Any"], ...["5", "4", "3", "2", "1"].map((w) => [w, `${w} of 5`])], ui.dw, (dw) => go({ dw }))),
     ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], da, (next) => go({ da: next })))] : []),
@@ -75,7 +80,7 @@ export function droppedRows(model, ui, go) {
   if (!audit) return [];
   const { here, none, gone, elsewhere } = droppedCounts(audit.pieces, model.version?.name ?? null);
   const q = (ui.q ?? "").trim().toLowerCase(), narrowed = TICKET_ONLY.some((k) => list(ui[k]).length);
-  const loose = (pieces) => pieces.filter((p) => !p.ticket && (!q || matches(p, q))), out = [];
+  const found = (pieces) => pieces.filter((p) => !q || matches(p, q)), loose = (pieces) => found(pieces).filter((p) => !p.ticket), out = [];
   const add = (id, title, pieces, lead) => {
     if (pieces.length) out.push(block({ id, title, count: pieces.length, lead, written: [], rows: pieces.map(rowOf), all: ui.all, go }));
   };
@@ -90,7 +95,7 @@ export function droppedRows(model, ui, go) {
   } else {
     add("dropped-here", "Dropped work without a ticket", loose(here), "");
     add("dropped-none", "Dropped work: no version yet", loose(none), "");
-    add("dropped-gone", "Let go", loose(gone), "Closed, not done.");
+    add("dropped-gone", "Let go", found(gone), "Closed, not done.");
   }
   if (elsewhere) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
   if (!out.length) return out;

@@ -301,7 +301,7 @@ export function ticketRow(ticket, opts, go) {
   const step = label ?? (model ? stepLabel(model, ticket.step) : ticket.step);
   row.dataset.ticket = ticket.key;
   row.dataset.step = ticket.step;
-  if (ticket.dropped) name.append(make("small", "w21-was", ticket.letGo ? `Let go: ${ticket.letGo}` : "dropped before"));
+  if (ticket.dropped) name.append(make("small", "w21-was", "dropped before"));
   if (!model) {
     row.append(make("span", "w21-key", ticket.key), name, make("span", `w21-stp${stop}`, step));
     return row;

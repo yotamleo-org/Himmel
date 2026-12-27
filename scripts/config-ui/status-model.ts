@@ -9,13 +9,13 @@ import { liveRows, operatorItems } from "./status-asks";
 import type { DbFacts } from "./status-db";
 import type { GhPr } from "./status-github";
 import { needsOf, workOf } from "./status-work";
-import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Piece, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
   blockedBy: string[]; type: string; priority: string; parent: string | null; created: string;
 };
-export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean; letGo?: boolean };
+export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean };
 export type OwedRow = { kind: string; actor?: string; action?: string };
 /** null = the source never gave anything. slug is the repository the worker records and git belong to. */
 export type Facts = {
@@ -70,7 +70,6 @@ const furthest = (prs: Pr[]) => prs.reduce((a, p) => (PR_ORDER.indexOf(p.step) >
 export function stepOf(issue: Issue, facts: StepFacts): StepId {
   const bucket = bucketOf(issue), runs = (kind: Session["kind"]) => facts.sessions.some((s) => s.kind === kind);
   const inDesign = issue.labels.includes("phase:design"), building = runs("build") && !inDesign;
-  if (facts.letGo) return "done/dropped";
   if (!isOpen(bucket)) return bucket === "wont" ? "done/dropped" : "done/merged";
   if (facts.prs.length) return furthest(facts.prs);
   if (building) return "agent/building";
@@ -176,17 +175,13 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
   const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now);
-  const piecesOf = new Map<string, Piece[]>();
-  for (const p of work?.audit?.pieces ?? []) if (p.ticket) push(piecesOf, p.ticket, p);
-  const letGo = new Set([...piecesOf].filter(([, l]) => l.every((p) => p.state === "letgo")).map(([k]) => k));
   const totals = new Map([...list.map((v) => v.n), NO_VERSION].map((n) => [n, { total: 0, done: 0 }]));
   const keysOf = new Map<string, string[]>(), openChildren = new Map<string, number>();
   for (const [key, i] of issues) {
     const v = versionFor(i), t = totals.get(v ?? ""), bucket = bucketOf(i);
-    if (isOpen(bucket) && !letGo.has(key) && i.parent) openChildren.set(i.parent, (openChildren.get(i.parent) ?? 0) + 1);
+    if (isOpen(bucket) && i.parent) openChildren.set(i.parent, (openChildren.get(i.parent) ?? 0) + 1);
     if (!v || !t) continue;
     push(keysOf, v, key);
-    if (letGo.has(key)) continue;
     if (bucket !== "wont") t.total++;
     if (bucket === "done") t.done++;
   }
@@ -202,6 +197,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const i = p.ticket ? issues.get(p.ticket) : undefined;
     p.version = !f.jira ? null : i ? versionFor(i) ?? i.fv.at(-1)! : p.version && totals.has(p.version) ? p.version : NO_VERSION;
   }
+  const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
   for (const p of prs) if (p.ticket) push(prsOf, p.ticket, p);
@@ -210,20 +206,20 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
 
   const base = (key: string, step: StepId, i?: Issue): Base => ({
     key, title: i?.title || key, type: i?.type ?? "", priority: i?.priority ?? "", area: i?.sector ?? "", labels: i?.labels ?? [], parent: i?.parent ?? null,
-    created: i?.created ?? "", changed: i?.upd ?? "", step, ...(piecesOf.has(key) ? { dropped: true as const } : {}), ...(letGo.has(key) ? { letGo: piecesOf.get(key)![0].note } : {}), promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
+    created: i?.created ?? "", changed: i?.upd ?? "", step, ...(marked.has(key) ? { dropped: true as const } : {}), promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
   });
   const tickets: Ticket[] = [], closed: Closed[] = [];
   const add = (b: Base, jira: string, rest: Pick<Ticket, "blockedBy" | "openSubtasks">, note?: string) => {
     if (b.step.startsWith("done/")) closed.push({ ...b, jira });
     else tickets.push({ ...b, jira, ...(note ? { note } : {}), blockedBy: rest.blockedBy, prs: prsOf.get(b.key) ?? [], sessions: sessions.get(b.key) ?? [], openSubtasks: rest.openSubtasks });
   };
-  const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && !letGo.has(key) && isOpen(bucketOf(i)); };
+  const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
   /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
   const orderState = (key: string): OrderState | "unknown" | null => {
     const i = issues.get(key);
     if (!i) return "unknown";
     const own = sessions.get(key) ?? [];
-    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key), letGo: letGo.has(key) });
+    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
     if (step === "done/dropped") return null;
     if (step === "done/merged") return "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
@@ -240,7 +236,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {
       const i = issues.get(key)!, own = { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [] }, holds = holdsOf.get(key) ?? [];
-      const openBlockers = i.blockedBy.filter(isOpenKey), step = stepOf(i, { ...own, openBlockers, held: holds.length > 0, letGo: letGo.has(key) });
+      const openBlockers = i.blockedBy.filter(isOpenKey), step = stepOf(i, { ...own, openBlockers, held: holds.length > 0 });
       const fromJira = !own.prs.length && step === JIRA_ACTIVE[bucketOf(i)] && !(step === "agent/building" && own.sessions.some((s) => s.kind === "build"));
       add(base(key, step, i), i.sn, { blockedBy: i.blockedBy, openSubtasks: openChildren.get(key) ?? 0 },
         fromJira ? JIRA_ONLY : step === "todo/waits" && holds.length ? holdNote(holds) : undefined);
@@ -248,7 +244,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   } else {
     for (const t of dbTickets.values()) {
       const holds = holdsOf.get(t.key) ?? [], openSubtasks = db!.openSubtasks.get(t.key) ?? 0;
-      const step = letGo.has(t.key) ? "done/dropped" : stepWithoutJira(t.state, prsOf.get(t.key) ?? [], holds.length > 0, openSubtasks, db!.partial.has(t.key));
+      const step = stepWithoutJira(t.state, prsOf.get(t.key) ?? [], holds.length > 0, openSubtasks, db!.partial.has(t.key));
       add(base(t.key, step), "", { blockedBy: [], openSubtasks }, step === "todo/waits" ? holdNote(holds) : step === "agent/building" ? STATE_NOTE[t.state] : undefined);
     }
   }
@@ -259,7 +255,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const i = issues.get(key);
     if (!i || shown.has(key)) return;
     const v = versionFor(i);
-    outside[key] = { ...(outside[key] ?? { title: i.title, type: i.type, version: i.fv.length ? v ?? i.fv.at(-1)! : null, jira: i.sn, done: !isOpenKey(key) }), ...extra };
+    outside[key] = { ...(outside[key] ?? { title: i.title, type: i.type, version: i.fv.length ? v ?? i.fv.at(-1)! : null, jira: i.sn, done: !isOpen(bucketOf(i)) }), ...extra };
   };
   for (const t of tickets) t.blockedBy.forEach((k) => mention(k));
   for (const t of all) if (t.parent) mention(t.parent);
@@ -267,7 +263,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   for (const [key, i] of issues) {
     if (shown.has(key)) continue;
     if (i.parent && shown.has(i.parent)) mention(key, { parent: i.parent });
-    const waits = isOpenKey(key) ? i.blockedBy.filter((k) => shown.has(k)) : [];
+    const waits = isOpen(bucketOf(i)) ? i.blockedBy.filter((k) => shown.has(k)) : [];
     if (waits.length) mention(key, { blockedBy: waits });
   }
 
@@ -283,7 +279,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
-  const isMerged = (key: string) => { const i = issues.get(key); return !letGo.has(key) && (f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key)); };
+  const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
   const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
   const found = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;

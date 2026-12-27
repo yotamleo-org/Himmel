@@ -10,7 +10,7 @@ export type Session = { threadId: string; title: string; kind: "chief" | "build"
 /** promise 0 = outside the promises */
 export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
   created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[];
-  dropped?: true; letGo?: string };
+  dropped?: true };
 export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
 /** part=closed: { tag, tickets: Closed[] } */
 export type Closed = Base & { jira: string };

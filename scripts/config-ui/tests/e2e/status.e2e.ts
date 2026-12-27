@@ -182,7 +182,7 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await expect(filter).toHaveAttribute("aria-pressed", "false");
   await expect(stage(page, "todo")).not.toHaveText("1");
   await expect(block("dropped-none").locator("h2")).toHaveText("Dropped work: no version yet 5");
-  await expect(block("dropped-gone")).toHaveCount(0);
+  await expect(block("dropped-gone").locator("li")).toContainText("Let go: the phone does it by itself");
   await expect(page.locator(".w21-dropped-else")).toHaveText("1 more piece of dropped work is in other versions.");
   await filter.click();
   await expect(filter).toHaveAttribute("aria-pressed", "true");
@@ -201,8 +201,8 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await expect(filter).toHaveAttribute("aria-pressed", "false");
   expect(page.url()).not.toContain("dropped=");
   expect(await page.locator(".w21-live [data-ticket]").count()).toBeGreaterThan(1);
-  await address(page, "view=breakdown&step=done/dropped");
-  await expect(listed(page, "PROJ-36")).toContainText("Let go: the phone does it by itself");
+  await address(page, "view=breakdown&step=todo/ready");
+  await expect(listed(page, "PROJ-36")).toBeVisible();
   await expect(page.locator(".w21-dropped-narrowed")).toHaveText("5 pieces of dropped work without a ticket are not shown with these filters.");
   expect(problems).toEqual([]);
 });
