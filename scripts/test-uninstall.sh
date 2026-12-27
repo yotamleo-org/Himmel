@@ -321,7 +321,10 @@ exit 0
 STUB_EOF
 chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
 mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
-arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+STUB_ARM="$TMP/stub-tmpreap-arm"
+mkdir -p "$STUB_ARM"
+if command -v getent >/dev/null 2>&1; then link_hermetic_tool getent "$STUB_ARM"; fi
+arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$STUB_ARM:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
     echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
@@ -1159,11 +1162,22 @@ else
     echo "FAIL fence run removed fixture state despite refusing"; FAILED=$((FAILED + 1))
 fi
 
+FENCE_OWN=("$FENCE_HOME/.claude.json" "$FENCE_HOME/.codex/config.toml")
+mkdir -p "$FENCE_HOME/.codex"
+printf '{"mcpServers": {"obsidian-vault":{"command":"uvx","args":["mcp-obsidian"]}}}' >"${FENCE_OWN[0]}"
+printf '[mcp_servers.obsidian-vault]\ncommand = "uvx"\nargs = ["mcp-obsidian"]\n' >"${FENCE_OWN[1]}"
+FENCE_OWN_BEFORE=$(cksum "${FENCE_OWN[@]}")
 out=$(mkdir -p "$FENCE_HOME/cwd" && cd "$FENCE_HOME/cwd" && HOME="$FENCE_HOME" HIMMEL_USER_SETTINGS="$FENCE_HOME/user-settings.json" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     TELEGRAM_CHANNEL_DIR="$FENCE_CHANNEL" BRIDGE_ROOT="$FENCE_BRIDGE" \
     HIMMELCTL_CACHE_DIR="$FENCE_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "HIMMEL_UNINSTALL_REAL_HOME=1 proceeds" 0 "$rc"
+assert_not_has "a wet run prints nothing about the user's own server" "obsidian" "$out"
+if [ "$(cksum "${FENCE_OWN[@]}")" = "$FENCE_OWN_BEFORE" ]; then
+    echo "PASS a wet run leaves the user's own server in ~/.claude.json and ~/.codex byte-identical"
+else
+    echo "FAIL a wet run changed the user's own server in ~/.claude.json or ~/.codex"; FAILED=$((FAILED + 1))
+fi
 if [ -e "$FENCE_CACHE" ]; then
     echo "FAIL cache survived despite HIMMEL_UNINSTALL_REAL_HOME=1"; FAILED=$((FAILED + 1))
 else
@@ -1525,6 +1539,10 @@ assert_has 'U4 first failure is hooks' 'Halted at: [5/8]' "$out"
 cmp -s "$HIMMEL_USER_SETTINGS" "$TMP/u-settings-before"; same=$?
 assert_rc 'U4 settings byte-identical' 0 "$same"
 assert_not_has 'U4 no marketplace removals' 'plugin marketplace remove' "$calls"
+u_run --keep-backups
+printed=$(grep -E '^ +HIMMEL_UNINSTALL_REAL_HOME=1 bash ' <<<"$out")
+assert_rc 'U4kb the halt prints both re-run commands' 2 "$(grep -c . <<<"$printed")"
+assert_rc 'U4kb both re-run commands keep --keep-backups' 2 "$(grep -c -- ' --keep-backups' <<<"$printed")"
 
 u_fixture u4b
 U_CHECKOUT="$U_REPO"

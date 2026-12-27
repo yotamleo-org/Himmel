@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runChild } from "./lock";
-import { readRoadmap } from "./roadmap";
+import { mirrorHead, readRoadmap } from "./roadmap";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -140,7 +140,7 @@ type RoundStatus = { cap: number; classes: string[]; keys: Record<string, RoundK
 const ROUTE = resolve(import.meta.dir, "../telegram/chief-route.ts"), ROUND_LEDGER = "round ledger", POOL_HOLDS = "pool holds";
 function roundStatusAll(bucket: string, env: Env): RoundStatus | undefined {
   try {
-    const s = JSON.parse(execFileSync(process.execPath, [ROUTE, "round-status", "--all", "--specs", join(bucket, "specs"), "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: childEnv(env), timeout: TIMEOUT_MS }));
+    const s = JSON.parse(execFileSync(process.execPath, [ROUTE, "round-status", "--all", "--specs", join(bucket, "specs"), "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: childEnv(env), timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }));
     return s && Number.isInteger(s.cap) && Array.isArray(s.classes) && s.classes.length && s.keys && typeof s.keys === "object" ? s : undefined;
   } catch { return undefined; }
 }
@@ -447,7 +447,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
       if (["done", "wont"].includes(t.b) || terminal.test(t.s.trim())) { terminalKeys.add(key); continue; }
       if (!["todo", "prog", "rev", "ci"].includes(t.b)) continue;
       let head = "";
-      try { head = readText(join(mirror, `${key}.md`)).split("\n---")[0]; } catch (e) {
+      try { head = mirrorHead(join(mirror, `${key}.md`), proj); } catch (e) {
         unknownKeys.add(key); unsure(`${key} status`, (e as Error).message);
       }
       const category = head.match(/^statusCategory: (.*)$/m)?.[1];

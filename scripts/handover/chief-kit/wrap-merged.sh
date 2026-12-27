@@ -194,7 +194,7 @@ worktree_prune() {
     done
     if [ "$rc" -eq 0 ]; then echo "worktree=pruned"; return 0; fi
     if [ ! -d "$wt" ]; then echo "worktree=gone"; return 0; fi
-    reason="$(printf '%s\n' "$out" | sed -n -e '/uncommitted\|in use\|is locked\|PR not merged\|not a prune candidate/{p;q;}')"
+    reason="$(printf '%s\n' "$out" | sed -n -e '/keep-rule: \|uncommitted\|in use\|is locked\|PR not merged\|not a prune candidate/{p;q;}')"
     [ -n "$reason" ] || reason="$(printf '%s\n' "$out" | tail -n 1)"
     echo "worktree=kept:${reason:-worktree.sh exited $rc} $wt"
     return 0

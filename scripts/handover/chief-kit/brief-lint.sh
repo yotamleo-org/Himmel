@@ -620,6 +620,7 @@ try {
     let optional = false;
     let failClosed = false;
     let entryTimeout = false;
+    let each = false;
     let i = 0;
     while (i < words.length && bare(words[i]).startsWith('--')) {
       const flag = bare(words[i]);
@@ -629,6 +630,10 @@ try {
         const seconds = /^--entry-timeout-s=([1-9][0-9]*)$/.exec(flag);
         if (!seconds || +seconds[1] < 61 || +seconds[1] > 600 || entryTimeout || bare(words[i - 1] || '') !== '--chain') bad(flag);
         entryTimeout = true;
+      } else if (flag === '--each' && entryTimeout && bare(words[i - 2] || '') === '--chain') {
+        each = true;
+        i += 1;
+        break;
       } else if (flag === '--optional') optional = true;
       else if (flag === '--himmel-scope') { }
       else if (flag === '--fail-closed-when') {
@@ -638,7 +643,13 @@ try {
       } else bad(flag);
       i += 1;
     }
-    const rest = words.slice(i);
+    const rest = [];
+    for (; i < words.length; i += 1) {
+      const flag = bare(words[i]);
+      if (!each || !flag.startsWith('--')) rest.push(words[i]);
+      else if (flag === '--fail-closed-when' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(bare(words[i + 1] || ''))) i += 1;
+      else if (flag !== '--himmel-scope' && flag !== '--optional' && !/^--window-s=[1-9][0-9]*$/.test(flag)) bad(flag);
+    }
     if (!rest.length) bad('(no member)');
     if (failClosed && !optional) bad('--fail-closed-when');
     if (chain && (optional || failClosed)) bad('--chain');

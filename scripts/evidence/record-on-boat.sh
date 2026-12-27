@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# record-on-boat.sh - records both sides of a pull request (not a closed one) on a rented Boat or InstaBox machine and keeps that service's own record of the command.
+#   record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>] [--place boat|instabox]
+# standalone-cli: operator — run by hand where gh works, to record a pull request's proof on a rented Boat or InstaBox machine
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+export LC_ALL=C BOAT_NO_UPDATE=1
+
+BOX=himmel-rec
+LIMIT=4096
+LIFE=1800
+INSTABOX_TEMPLATE=agent-browser
+
+refuse() { printf 'EVIDENCE-REFUSED %s\n' "$1" >&2; exit 2; }
+usage() { printf 'usage: record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>] [--place boat|instabox]\n' >&2; exit 2; }
+exec 3>&2
+say() { printf 'record-on-boat: %s\n' "$*" >&3; }
+
+ticket="" pr="" slug="" out="" pin_ref="" place=""
+while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] && [ -n "$2" ] || usage
+    case "$1" in
+        --ticket) ticket="$2" ;;
+        --pr) pr="$2" ;;
+        --slug) slug="$2" ;;
+        --out) out="$2" ;;
+        --pin-ref) pin_ref="$2" ;;
+        --place) place="$2" ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+[[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [[ $pr =~ ^[1-9][0-9]*$ ]] && [[ $slug =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && [ -n "$out" ] || usage
+[ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
+case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || refuse "toolchain-not-main scripts/evidence/record-on-boat.sh"
+if [ -z "$place" ]; then
+    place=boat
+    if [ -f "$ROOT/scripts/lib/vm-places.sh" ]; then
+        kinds="$(bash "$ROOT/scripts/lib/vm-places.sh" list </dev/null)"
+        case $? in
+            0) place="$(grep -m1 -xE 'boat|instabox' <<<"$kinds")" || refuse "no-place-set" ;;
+            3) ;;
+            *) refuse "places-unreadable" ;;
+        esac
+    fi
+fi
+case "$place" in boat) service=Boat banner=BOAT ;; instabox) service=InstaBox banner=INSTABOX ;; *) usage ;; esac
+for t in gh "$place" jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
+[ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
+mkdir -p "$out/stage" || refuse "scratch-unavailable"
+
+view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName)" || refuse "pr-metadata-unavailable"
+jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit, title}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
+base="$(jq -er '.baseRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
+head="$(jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
+[ "$(jq -r .isCrossRepository "$out/stage/pr.json")" = false ] || refuse "fork-pr"
+state="$(jq -er .state "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
+case "$state" in OPEN | MERGED) ;; CLOSED) refuse "pr-closed" ;; *) refuse "pr-metadata-unavailable" ;; esac
+
+default_pin=refs/remotes/origin/main
+pin="${pin_ref:-$default_pin}"
+main="$(git -C "$ROOT" rev-parse -q --verify "$pin^{commit}")" || refuse "toolchain-not-main $pin"
+upstream="$(git -C "$ROOT" rev-parse -q --verify "$default_pin^{commit}")" || refuse "toolchain-not-main $default_pin"
+
+listed="$(bash "$ROOT/scripts/vm/google/google-pool.sh" never-boat </dev/null)" && [[ "$listed" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || refuse "never-boat the-list-cannot-be-read"
+count="$(gh api "repos/$slug/pulls/$pr" | jq -er '.commits | numbers')" || refuse "pr-metadata-unavailable"
+commits="$(gh api --paginate "repos/$slug/pulls/$pr/commits?per_page=100" | jq -es 'add | arrays')" || refuse "pr-metadata-unavailable"
+texts="$(jq -er '.headRefName, .title' <<<"$view" && jq -r '.[].commit.message | split("\n")[0]' <<<"$commits")" || refuse "pr-metadata-unavailable"
+grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-ticket-cannot-be-told"
+jq -e --arg h "$head" --argjson n "$count" 'length == $n and any(.[]; .sha == $h)' <<<"$commits" >/dev/null || refuse "never-boat the-ticket-cannot-be-told"
+pinned="$(git -C "$ROOT" log --format=%s "$upstream..$main")" || refuse "never-boat the-ticket-cannot-be-told"
+numbers="$(printf '%s\n%s\n%s\n' "$texts" "$pinned" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
+listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"
+hits="$(grep -cxF -e "$listed" <<<"$numbers")"
+[ "$hits" = 0 ] || refuse "never-boat this-change-may-not-go-there"
+
+number="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" && [[ $number =~ ^[0-9a-f]{32}$ ]] || refuse "scratch-unavailable"
+data_sha="$(sha256sum <"$out/stage/pr.json" | cut -c1-64)"
+record=(--ticket "$ticket" --pr "$pr" --slug "$slug" --base "$base" --head "$head" --main "$main" --number "$number" --data-sha "$data_sha")
+[ -z "$pin_ref" ] || record+=(--pin)
+[ "$place" = boat ] || record+=(--place "$place")
+script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && command_text="$(node "$HERE/compose.mjs" boat-command "${record[@]}")" || refuse "command-unbuildable"
+size="$(printf '%s' "$command_text" | wc -c)"
+[ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
+
+if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null; then
+    common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" &&
+        git clone -q --bare --shared "$common" "$out/bundle.git" &&
+        git -C "$out/bundle.git" update-ref refs/himmel-record/pin "$main" &&
+        git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$upstream" ||
+        refuse "scratch-unavailable"
+    rm -rf "$out/bundle.git"
+fi
+
+pool="ev-${number:0:12}"
+if [ "$place" = boat ]; then
+    id="$(bash "$ROOT/scripts/vm/boat/boat-pool.sh" acquire --billed --no-watch --pool "$pool" --max-sandboxes 1 --max-starts-per-day 1 --idle-ttl-secs "$LIFE")" || refuse "no-sandbox-available"
+    delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
+else
+    instabox usage --json </dev/null | jq -se 'def money: type == "number" and . >= 0;
+        length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
+            and (.starts.extraMonthUSD | money)
+            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2
+            and (. as $m | .starts | .extraStarts as $e | .enforced == true
+                and ($e == "fail" and .nextStartUSD == 0
+                    or $e == "pay" and (.nextStartUSD | money)
+                        and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                        and ((has("extraDayCapUSD") | not)
+                            or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
+                                and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' >/dev/null || refuse "no-sandbox-available"
+    id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
+        say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
+        refuse "no-sandbox-available"
+    }
+    delete=(instabox rm "$id" --yes)
+fi
+[[ $id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "no-sandbox-available"
+ends="$(date -u -d "+$((LIFE + 300)) seconds" +%FT%TZ)" # gnu-ok: the station is Linux
+done_ok=0
+stays() {
+    [ "$done_ok" = 1 ] || say "the sandbox $id stays. Its life ends about $ends, and $service's record of the run ends with it. To delete it sooner: ${delete[*]}"
+}
+trap stays EXIT
+trap 'exit 130' HUP INT
+trap 'exit 143' TERM
+
+pins="$ROOT/scripts/vm/ci-runner/check25-tools.sh"
+gl_version="$(sed -n 's/^GITLEAKS_VERSION=//p' "$pins")" && [[ $gl_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+    gl_sha="$(sed -n 's/^GITLEAKS_SHA256=//p' "$pins")" && [[ $gl_sha =~ ^[0-9a-f]{64}$ ]] || refuse "scanner-pin-unreadable"
+packages=""
+[ "$place" = boat ] || packages="! mountpoint -q /proc/sys/kernel/random/boot_id || sudo umount /proc/sys/kernel/random/boot_id
+sudo apt-get -qq update >/dev/null
+sudo env DEBIAN_FRONTEND=noninteractive apt-get -qq -y install --no-install-recommends bubblewrap ffmpeg >/dev/null"
+setup="set -e
+$packages
+rm -rf $BOX/repo $BOX/out $BOX/tool
+mkdir -p $BOX/tool
+curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v$gl_version/gitleaks_${gl_version}_linux_x64.tar.gz
+echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
+tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
+sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
+git init -q $BOX/repo
+cd $BOX/repo
+git remote add origin https://github.com/$slug
+git fetch -q --no-tags origin $base $head $upstream
+if [ -f ../in/pin.bundle ]; then git fetch -q ../in/pin.bundle refs/himmel-record/pin; fi
+git checkout -q --detach $main
+git update-ref refs/remotes/origin/main $main
+mkdir -p ../out"
+if [ "$place" = boat ]; then
+    push() { boat push "$id" "$out/stage" --to "$BOX/in"; }
+    run_on() { boat exec "$id" --json --timeout 600 -- bash -c "$1"; }
+    info() { boat info "$id" --json; }
+    history() { boat history "$id" --mode sync,detached --limit 100 --json; }
+    id_key=commandId
+    output() { boat history "$id" "$1" --json; }
+    fetch() { boat scp -r "$id:$BOX/out" "$out/fetch"; }
+else
+    push() { instabox exec "$id" --stdin=false -- mkdir -p "$BOX" && instabox push "$id" "$out/stage" "$BOX/in" --all; }
+    run_on() { instabox exec "$id" --stdin=false --json --timeout 600 -- bash -c "$1"; }
+    info() { instabox get "$id" --json; }
+    history() { instabox history "$id" --limit 200 --json; }
+    id_key=id
+    output() { instabox output "$id" "$1" --json; }
+    fetch() { instabox pull "$id" "$BOX/out" "$out/fetch"; }
+fi
+push </dev/null >"$out/push.log" 2>&1 || refuse "sandbox-failed push"
+run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
+
+run_on "$script" </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
+reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
+[ -z "$reason" ] || refuse "$reason"
+
+info </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
+history </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
+command_id="$(jq -r --arg c "$command_text" --arg k "$id_key" '[.commands[] | select(.command == $c)][0][$k] // empty' "$out/history.json")" && [[ $command_id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "boat-unproven no-command-record"
+output "$command_id" </dev/null >"$out/output.json" || refuse "boat-unproven no-output"
+jq -n --slurpfile s "$out/info.json" --slurpfile h "$out/history.json" --slurpfile o "$out/output.json" '{sandbox: $s[0], history: $h[0], output: $o[0]}' >"$out/boat.json.unchecked" || refuse "boat-unproven no-output"
+
+fetch </dev/null >"$out/scp.log" 2>&1 || refuse "sandbox-failed fetch"
+for n in before after mutant; do
+    [ ! -d "$out/fetch/$n" ] || mv "$out/fetch/$n" "$out/$n" || refuse "scratch-unavailable"
+done
+node "$HERE/compose.mjs" boat-check "${record[@]}" --boat-record "$out/boat.json.unchecked" --dir "$out" || refuse "boat-unproven the-record-does-not-fit"
+mv "$out/boat.json.unchecked" "$out/boat.json" && mv "$out/stage/pr.json" "$out/pr.json" || refuse "scratch-unavailable"
+rm -rf "$out/fetch" "$out/stage"
+
+"${delete[@]}" </dev/null >&2 || { say "the record is kept, but the sandbox could not be deleted"; exit 1; }
+done_ok=1
+printf 'EVIDENCE-RECORDED-ON-%s base=%s head=%s out=%s\n' "$banner" "$base" "$head" "$out"

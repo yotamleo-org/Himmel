@@ -12,7 +12,7 @@ import { denyLinesByCall, memberOfGuardClass, readChainLogs, rollupChain } from 
 import { cacheReadWeight } from "../../lib/burn-weights.mjs";
 
 const { spawnSync } = Bun;
-const DIGEST_SCHEMA = 3;
+const DIGEST_SCHEMA = 4;
 const LANES = new Set(["native", "claudex", "openrouter", "cloud", "unknown"]);
 const laneEnv = process.env.WORKER_SESSION_LANE || "";
 const lane = LANES.has(laneEnv) ? laneEnv : "unknown";
@@ -187,9 +187,10 @@ type Row = {
   session: string; agent: Agent; class: string; failure: string; count: number;
   identical_retry: number | null; recovered: boolean | null;
   first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; final_red?: boolean; refusal_line?: string | null;
+  stopped?: boolean;
 };
 const allIds = new WeakMap<Row, string[]>();
-type Denial = { tool_call_id: string; recovered: boolean; identical: number };
+type Denial = { tool_call_id: string; recovered: boolean; identical: number; got_past: boolean };
 type LedgerRow = { ts: number; tag: string; tool: string; used: boolean };
 
 function usage(msg: string): never {
@@ -324,6 +325,14 @@ async function main() {
   const mapper = createJournalMapper({ threadId: session });
   const events: AguiEvent[] = [];
   const merged = await mergeJournalFiles(paths);
+  const forkedCalls = new Set<string>();
+  for (const l of merged.lines) {
+    if (!l.includes('"forkedFrom"')) continue;
+    let r: any;
+    try { r = JSON.parse(l); } catch { continue; }
+    if (r?.type !== "assistant" || typeof r.forkedFrom?.sessionId !== "string" || !r.forkedFrom.sessionId || r.forkedFrom.sessionId === session || !Array.isArray(r.message?.content)) continue;
+    for (const b of r.message.content) if (b?.type === "tool_use" && typeof b.id === "string") forkedCalls.add(b.id);
+  }
   for (const l of merged.lines) events.push(...mapper.pushLine(l));
   events.push(...mapper.flush());
 
@@ -485,6 +494,7 @@ async function main() {
   };
 
   for (const e of events) {
+    if ("toolCallId" in e && forkedCalls.has(e.toolCallId)) continue;
     switch (e.type) {
       case "RUN_STARTED": m.turns++; break;
       case "RUN_FINISHED": {
@@ -615,6 +625,7 @@ async function main() {
     if (ds.length === 0) continue;
     r.identical_retry = ds.reduce((n, d) => n + d.identical, 0);
     r.recovered = ds.every((d) => d.recovered);
+    r.stopped = ds.some((d) => !d.got_past);
   }
   let refusalOf: (id: string, member: string) => string | null = () => null;
   try { if (chain) refusalOf = denyLinesByCall(chain); } catch {}
@@ -637,7 +648,7 @@ async function main() {
 
   const divergence = [
     ...[...mapperDenied].filter((id) => !denials.has(id)).map((id) => ({ tool_call_id: id, only: "mapper" })),
-    ...[...denials.keys()].filter((id) => !mapperDenied.has(id)).map((id) => ({ tool_call_id: id, only: "trajectory" })),
+    ...[...denials.keys()].filter((id) => !forkedCalls.has(id) && !mapperDenied.has(id)).map((id) => ({ tool_call_id: id, only: "trajectory" })),
   ];
   const stats = { ...mapper.stats, files: paths.length, files_skipped: merged.skipped, subagent_cap_hit: capped,
     trajectory_failed: trajOut === null, lookups_failed: lookupsFailed, denial_divergence: divergence };

@@ -137,6 +137,12 @@ worktree: <reason>` line, no brief or launcher for it, and the other workers pro
 (GEN_BRIEFS_PARALLEL_CMD replaces the one call, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
 --no-worktree skips it, but refuses a worker whose worktree does not exist yet and prints the
 worktree.sh line to run; it never creates one).
+Before the first worktree the wave's room is read with `scripts/_new-worktree.sh --room` (not with --no-worktree; a worker whose
+worktree exists takes no room). A wave that does not fit under the ceiling gets one warning on stderr that says how many are
+free, and starts all the same; nothing is removed to make room, and the ceiling guard may still refuse a tree past it when that
+tree is made. With the worktree_ceiling guard off (the default) the room is not read. A guard state or a room that cannot be
+read is warned about and counts as off. GEN_BRIEFS_ROOM_CMD replaces the room call (tests); with
+GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_PARALLEL_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
 A worker with `worktree_mode: resume` (or `inherited.mode: resume` and no `worktree_mode`) is a branch that already exists, so its
 worktree comes back through `scripts/worktree.sh resume <branch>` (an adopter: `_new-worktree.sh <branch> --resume --no-install`;
 GEN_BRIEFS_WORKTREE_CMD is then called as `$CMD <branch> resume`). The call prints `RESUMED <path> <branch> <sha> <state>`; no brief
@@ -150,7 +156,8 @@ exports the worker's worktree as WORKER_SESSION_REPO.
 --bucket: a bare name (no slash, e.g. `himmel`) resolves to <handover-root>/<user>/<name>, like
 chief.sh --bucket; a path is made absolute. A bucket inside a git checkout that is not under
 the handover root is refused. Output files, in the bucket: the brief
-`<KEY>-<label>-<slug>-<date>.md`, the launcher `launch-<label>.sh`, and
+`<KEY>-<label>-<slug>-<date>.md`, the launcher `launch-<label>.sh` in the launch sub-folder
+(scripts/lib/handover-path.sh names it; a label that has a launcher there, at the top or in the archive is refused), and
 `<input>.out` (the input plus each worker's nonce and doc stem). With --manifest,
 each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
 the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
@@ -423,6 +430,15 @@ def station_key(key):
         sys.path.append(lib)
     from station_conf import station_value
     return station_value(key)
+
+
+def handover_path(*args):
+    """A path inside a bucket from handover-path.sh, the one place that names the sub-folders."""
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib', 'handover-path.sh')
+    r = subprocess.run(['bash', lib] + list(args), capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        die('handover-path.sh %s failed: %s' % (args[0], r.stderr.strip() or 'rc=%d' % r.returncode))
+    return r.stdout.rstrip('\n')
 
 
 def resolve_bucket(bucket, hroot, repo):
@@ -2783,6 +2799,60 @@ def lint_brief(doc, l, hroot):
             l['label'], r.returncode, ' '.join((r.stderr or r.stdout).split())))
 
 
+ROOM_RE = re.compile(r'ROOM live=(\d+) ceiling=(\d+)')
+
+
+def room_warn(text):
+    print('gen-briefs: warn: %s' % text, file=sys.stderr, flush=True)
+
+
+def last_line(text):
+    return (text.strip().splitlines() or ['no output'])[-1][:120]
+
+
+def read_room(ctx, room_cmd):
+    argv = [room_cmd] if room_cmd else ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', '--room']
+    try:
+        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
+        out, err, rc = r.stdout, r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    m = next((x for x in (ROOM_RE.fullmatch(s.strip()) for s in out.splitlines()) if x), None)
+    if rc != 0 or not m:
+        room_warn('cannot read the worktree room (rc=%d: %s); the wave starts unchecked' % (rc, last_line(err or out)))
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def ceiling_on(ctx):
+    try:
+        r = subprocess.run(['bash', ctx['kit'] + '/scripts/lib/worktree-ceiling.sh', 'enabled'], cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
+        out, err, rc = r.stdout.strip(), r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    if rc == 0 and out in ('enabled', 'disabled'):
+        return out == 'enabled'
+    room_warn('cannot read the worktree ceiling guard (rc=%d: %s); it counts as off' % (rc, last_line(err or out)))
+    return False
+
+
+def trees_to_make(workers):
+    return sum(1 for l in workers if l.get('kind') != 'rm' and not os.path.isdir(l['wt']))
+
+
+def check_room(ctx, workers):
+    if not ceiling_on(ctx):
+        return
+    room = read_room(ctx, os.environ.get('GEN_BRIEFS_ROOM_CMD'))
+    if not room:
+        return
+    live, ceiling = room
+    need = trees_to_make(workers)
+    if live + need > ceiling:
+        room_warn('wave needs %d worktrees, %d free under the ceiling %d; the wave starts, and the ceiling guard may refuse a tree past it' % (
+            need, max(0, ceiling - live), ceiling))
+
+
 def new_worktree_argv(ctx, branch):
     return ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', branch, '--no-install']
 
@@ -2902,6 +2972,27 @@ def render_launcher(l, ctx, doc):
     return '\n'.join(lines) + '\n'
 
 
+def write_launcher(bucket, path, body):
+    flags = os.O_RDONLY | os.O_DIRECTORY
+    fd = os.open(bucket, flags)
+    try:
+        for part in os.path.relpath(os.path.dirname(path), bucket).split(os.sep):
+            sub = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = sub
+        name = os.path.basename(path)
+        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755, dir_fd=fd)
+        try:
+            with os.fdopen(out, 'wb') as f:
+                f.write(body)
+                os.fchmod(out, 0o755)
+        except OSError:
+            os.unlink(name, dir_fd=fd)
+            raise
+    finally:
+        os.close(fd)
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--writer-keys':
         print(json.dumps(writer_keys_of_doc(sys.argv[2])))
@@ -2994,6 +3085,8 @@ def main():
                 die('series ledger %s already exists; pick a new series or remove it' % sp['ledger'])
     os.makedirs(a.bucket, exist_ok=True)
 
+    archive = handover_path('subdir', a.bucket, 'archive')
+    launchers = {}
     for l in workers:
         check_lane_reads(l, a.handover_root)
         if l.get('kind') == 'proof':
@@ -3037,8 +3130,20 @@ def main():
             live_test_gate(l)
         if os.path.exists(os.path.join(a.bucket, l['stem'] + '.md')):
             die('%s already exists in the bucket; refusing to overwrite a live worker doc' % (l['stem'] + '.md'))
-        if os.path.exists(os.path.join(a.bucket, 'launch-%s.sh' % l['label'])):
-            die('launch-%s.sh already exists in the bucket; refusing to overwrite a launcher' % l['label'])
+        launchers[l['label']] = handover_path('launcher', a.bucket, l['label'])
+        archived = os.path.join(glob.escape(archive), '*', glob.escape('launch-%s.sh' % l['label']))
+        found = [launchers[l['label']]] if os.path.lexists(launchers[l['label']]) else glob.glob(archived)
+        if found:
+            die('%s already exists; refusing to overwrite a launcher' % found[0])
+        folder = os.path.dirname(launchers[l['label']])
+        if os.path.realpath(folder) != os.path.join(os.path.realpath(a.bucket), os.path.relpath(folder, a.bucket)):
+            die('launcher folder %s is a symlink or lies outside the bucket; no brief written' % folder)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            die('launcher folder %s cannot be written (%s); no brief written' % (folder, e.strerror))
+        if not os.access(folder, os.W_OK | os.X_OK):
+            die('launcher folder %s cannot be written; no brief written' % folder)
         if a.no_worktree and not rm and not os.environ.get('GEN_BRIEFS_NO_WT_CHECK'):
             top = subprocess.run(['git', '-C', l['wt'], 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
             if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(l['wt']):
@@ -3060,6 +3165,8 @@ def main():
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
     batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
+    if not a.no_worktree and trees_to_make(workers) and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
+        check_room(ctx, workers)
     held = {}
     if batched:
         wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]
@@ -3099,15 +3206,15 @@ def main():
             f.write(render_rm_brief(l, ctx) if l.get('kind') == 'rm' else render_brief(l, ctx))
         if l.get('kind') != 'rm':
             lint_brief(doc, l, a.handover_root)
-        launcher = os.path.join(a.bucket, 'launch-%s.sh' % l['label'])
-        with open(launcher, 'w') as f:
-            f.write(render_launcher(l, ctx, doc))
-        os.chmod(launcher, 0o755)
+        launcher = launchers[l['label']]
+        body = render_launcher(l, ctx, doc).encode('utf-8')
+        try:
+            write_launcher(a.bucket, launcher, body)
+        except OSError as e:
+            die('launcher %s cannot be written (%s)' % (launcher, e.strerror))
         if a.manifest:
-            with open(launcher, 'rb') as f:
-                digest = hashlib.sha256(f.read()).hexdigest()
             with open(re.sub(r'\.json$', '', a.manifest) + '.launchers.sha256', 'a') as f:
-                f.write('%s  %s\n' % (digest, os.path.abspath(launcher)))
+                f.write('%s  %s\n' % (hashlib.sha256(body).hexdigest(), os.path.abspath(launcher)))
 
     if held:
         workers = [l for l in workers if l['label'] not in held]
@@ -3124,8 +3231,8 @@ def main():
             arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
         for l in workers:
-            print('launch with: bash %s/launch-%s.sh' % (a.bucket, l['label']))
-        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote('%s/launch-%s.sh' % (a.bucket, l['label'])) for l in workers)))
+            print('launch with: bash %s' % shlex.quote(launchers[l['label']]))
+        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote(launchers[l['label']]) for l in workers)))
 
 
 if __name__ == '__main__':

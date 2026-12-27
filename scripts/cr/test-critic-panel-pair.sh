@@ -252,6 +252,28 @@ IMP60='## Critical Issues (0 found)
 
 ## Suggestions (0 found)'
 
+cp "$HERE/critics.json" "$W/reg-shipped.json"
+shipped() {
+    local name="$1" shape="$2" author="$3"; shift 3
+    new_repo "$shape"; stamp "$author"
+    run "$name" shipped "$@"
+}
+pr() { qj '[(pair || {}).result, (pair || {}).reason || "", ((pair || {}).first || {}).slug || "", ((pair || {}).second || {}).slug || ""]'; }
+shipped s1 docs claude-opus-5-5
+check "QC6: a docs head keeps one reviewer and no pair row" "$(caplist s1)|$(qj 'pair === undefined')" "codex |true"
+shipped s2 scope claude-opus-5-5
+check "QC6: a guard head is reviewed by two families" "$(caplist s2)|$(pr)" 'codex gemini-api |["met","","codex","gemini-api"]'
+shipped s3 scope claude-opus-5-5 FM_BEHAV=codex=quota5
+check "QC7: codex out of quota: the record says degraded, never met" "$(pr)" '["degraded","members-failed","gemini-api",""]'
+has "QC7: the run names the missing family" "$(cat "$W/err-s3")" "codex unavailable"
+shipped s4 scope claude-opus-5-5 FM_BEHAV=codex=timeout
+check "QC7: a codex timeout certifies nothing" "$(qj '[pair.result, pair.reason]')" '["incomplete","unfinished"]'
+has "QC7: the timeout run says incomplete" "$(cat "$W/err-s4")" "k=2 pair incomplete"
+shipped s5 scope gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
+check "QC8: an openai author with Gemini out: claude-pair reviews alone, recorded degraded" "$(pr)|$rc" '["degraded","members-failed","claude-pair",""]|0'
+shipped s6 docs gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
+check "QC8: the same outage on a docs head still holds (exit 9)" "$rc|$(capcount s6 claude-pair)" "9|0"
+
 new_repo docs; stamp claude-opus-5-5
 run n1 both
 check "QN1: on a single head one member runs" "$(caplist n1)" "codex "
@@ -708,6 +730,28 @@ new_repo scope; stamp claude-opus-5-5
 run n29e both "PATH=$W/shafail:$W/bin:$PATH" -- --context-file "$W/ctx.txt"
 has "QN29: the digest failure names its own cause" "$(cat "$W/err-n29e")" "the review input digest could not be computed"
 check "QN29: a failed digest is an incomplete config-error row with no digests" "$(qj '[pair.result, pair.reason, pair.diff_sha256 === undefined, pair.context_sha256 === undefined]')" '["incomplete","config-error",true,true]'
+
+{ mkdir -p "$W/anchor" && cp -R "$T/." "$W/anchor/"; } || { echo "QN30: cannot copy anchor" >&2; exit 1; }
+new_repo docs; stamp claude-opus-5-5
+run n30a both HIMMEL_REPO="$W/anchor"
+check "QN30: with a readable base registry the panel picks as before" "$rc|$(caplist n30a)" "0|codex "
+printf 'critics_config_resolve() { return 1; }\n' >> "$W/anchor/scripts/lib/critics-config.sh"
+new_repo docs; stamp claude-opus-5-5
+run n30b both HIMMEL_REPO="$W/anchor"
+check "QN30: with an unreadable base registry no reviewer runs" "$rc|$(caplist n30b)" "9|"
+has "QN30: the stop names the registry" "$(cat "$W/err-n30b")" "reason=registry-unreadable"
+has "QN30: the stop says what is wrong" "$(cat "$W/err-n30b")" "the base registry cannot be resolved"
+reg badroles blast "$CODEX,$RABBIT" "$(gem_row yotamleo-org/himmel '"pair"')"
+new_repo docs; stamp claude-opus-5-5
+run n30c badroles
+check "QN30: with a malformed roles field no reviewer runs" "$rc|$(caplist n30c)" "9|"
+has "QN30: the stop names the malformed row" "$(cat "$W/err-n30c")" "roles of gemini-api must be a non-empty subset of standby, pair"
+printf '{"standby":{}}\n' > "$W/bad-standby.json"
+printf 'critics_config_resolve() { echo '\''{"files":{"base":"%s"}}'\''; }\n' "$W/bad-standby.json" >> "$W/anchor/scripts/lib/critics-config.sh"
+new_repo docs; stamp claude-opus-5-5
+run n30d both HIMMEL_REPO="$W/anchor"
+check "QN30: with a malformed standby list no reviewer runs" "$rc|$(caplist n30d)" "9|"
+has "QN30: the stop names the malformed list" "$(cat "$W/err-n30d")" "standby must be an array"
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all rows passed"
