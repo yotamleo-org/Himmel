@@ -459,11 +459,7 @@ jobs:
         timeout-minutes: 10
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if git diff --quiet "$BASE_SHA...HEAD" -- scripts/ .github/workflows/ci.yml; then echo "no change under scripts/ or in ci.yml"; exit 0; fi
-          cd scripts/jira
-          npm ci --ignore-scripts
-          npm test -- src/release/version-writes.test.ts
+        run: bash scripts/ci/version-writers-step.sh
       - id: doc-invariants__dev
         name: Enable the himmel-dev gates in this checkout
         if: ${{ !cancelled() }}
