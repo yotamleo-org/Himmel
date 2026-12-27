@@ -652,19 +652,49 @@ if [ "$CACHE_ON" -eq 1 ]; then _prune_cache_dir "${CHECK_CI_CACHE_DIR:-${HOME:-/
 . "$(cd "$(dirname "$0")" && pwd)/lib/non-gating-contexts.sh"
 
 _pr_rows_all() {
+    local raw
     if [ "$CACHE_ON" -eq 1 ]; then
         _cic_get_bounded "$1" || return 1
-        [ -z "$CIC_ROWS" ] || printf '%s\n' "$CIC_ROWS" | ngc_drop_rows
+        raw=$CIC_ROWS
+    else
+        raw=$(pr_checks --json bucket,name --jq '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null) || return 1
+    fi
+    [ -z "$raw" ] || printf '%s\n' "$raw" | ngc_drop_rows
+}
+
+_probe_rows() {
+    if [ "$CACHE_ON" -eq 1 ]; then
+        _cic_get_bounded "$DECIDE_TTL" || return 1
+        printf '%s\n' "$CIC_ROWS"
         return 0
     fi
-    pr_checks --json bucket,name --jq '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null
+    pr_checks --json bucket,name --jq '.[] | [.bucket, .name] | @tsv' 2>/dev/null
+}
+
+_filtered_read() {
+    local raw
+    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then return 0; fi
+    raw=$(_probe_rows) || return 2
+    [ -n "$raw" ] && [ "$(printf '%s\n' "$raw" | ngc_drop_rows)" != "$raw" ]
+}
+
+_held_verdict() {
+    local raw
+    raw=$(_probe_rows) || return 2
+    printf '%s\n' "$raw" | awk -F'\t' '$1 == "fail" { f = 1 } END { exit !f }' || return 2
+    printf '%s\n' "$raw" | ngc_drop_rows | awk -F'\t' -v x="$EXCEPT_CTX" '
+        !NF || (x != "" && $2 == x) { next }
+        { seen = 1 }
+        $1 == "pass" || $1 == "skipping" || $1 == "cancel" { next }
+        $1 == "fail" { red = 1; next }
+        tolower($2) != "coderabbit" { open = 1 }
+        END { exit red ? 3 : (open || !seen) ? 1 : 0 }'
 }
 
 _not_gating_report() {
-    local held
-    [ "$CACHE_ON" -eq 1 ] || return 0
-    _cic_get_bounded "$DECIDE_TTL" || return 0
-    held=$(printf '%s\n' "$CIC_ROWS" | ngc_workflow_rows)
+    local raw held
+    raw=$(_probe_rows) || return 0
+    held=$(printf '%s\n' "$raw" | ngc_workflow_rows)
     [ -n "$held" ] || return 0
     echo "check-ci: not gating (macos-cadence runs never hold a merge):" >&2
     printf '%s\n' "$held" | awk -F'\t' '{ print "check-ci:   " $2 " [" $1 "]" }' >&2
@@ -679,10 +709,13 @@ pr_rows() {
 
 _fail_count() {
     local rows
-    if [ "$CACHE_ON" -eq 0 ] && [ -z "$EXCEPT_CTX" ]; then
-        pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
-        return
-    fi
+    _filtered_read
+    case $? in
+        0) ;;
+        1) pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
+           return ;;
+        *) return 0 ;;
+    esac
     rows=$(pr_rows "$DECIDE_TTL") || return 0
     printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }'
 }
@@ -943,7 +976,7 @@ watch_decidable() {
 
 _watch_decidable_at() {
     local rows first n low
-    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
+    if _filtered_read; then
         rows=$(pr_rows "$1") || return 1
         [ -n "$rows" ] || return 1
         rows=$(printf '%s\n' "$rows" | awk -F'\t' '$1 != "pass" && $1 != "skipping" && $1 != "fail" && $1 != "cancel" { print $2 }')
@@ -967,7 +1000,7 @@ _watch_decidable_at() {
 }
 
 _pending_checks_report() {
-    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
+    if _filtered_read; then
         local rows
         rows=$(pr_rows "$CACHE_TTL") || return 0
         printf '%s\n' "$rows" | awk -F'\t' '
@@ -991,12 +1024,13 @@ _except_ctx_stands_alone() {
     watch_decidable && _except_ctx_not_green
 }
 
+HELD_RED=""
 watch_round() {
     local extend_ok="${1:-1}"
     local err_file err wpid stopped failed rc_file gh_pid_file gh_pid_recorded _gh_pid_wait
     local WATCH_CAP=0 LIB_CAP left_now
     local watch_ff=--fail-fast
-    [ -z "$EXCEPT_CTX" ] || watch_ff=""
+    [ -z "$EXCEPT_CTX$HELD_RED" ] || watch_ff=""
     if [ "$MAX_WAIT" -gt 0 ]; then
         left_now=$(_budget_left)
         if [ "$extend_ok" -eq 1 ]; then WATCH_CAP=$(((left_now + 1) / 2)); else WATCH_CAP=$left_now; fi
@@ -1084,7 +1118,15 @@ watch_round() {
             esac
             if [ "$failed" -eq 0 ]; then
                 if [ -n "$EXCEPT_CTX" ] && _except_ctx_stands_alone; then return 0; fi
-                echo "check-ci: watch exited rc=1 but no check is in the fail bucket — cannot evaluate the gate; re-run" >&2
+                if [ "$CACHE_ON" -eq 0 ]; then
+                    _held_verdict
+                    case $? in
+                        0) return 0 ;;
+                        1) if [ -n "$watch_ff" ]; then HELD_RED=1; watch_round "$extend_ok"; return $?; fi ;;
+                        3) red_exit "$rc" $((SECONDS - watch_start)) ;;
+                    esac
+                fi
+                echo "check-ci: watch exited rc=1 but no gating check reads as failed (one may still be open, none may have reported, or a read failed) — cannot evaluate the gate; re-run" >&2
                 exit 2
             fi
             red_exit "$rc" $((SECONDS - watch_start))

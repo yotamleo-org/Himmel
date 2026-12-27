@@ -1429,7 +1429,7 @@ assert_err_has "with no error output" "25 non-red watch message"
 
 run red-liar
 assert_rc 2 "26 red-liar rc 2"
-assert_err_has "no check is in the fail bucket" "26 structured-confirm message"
+assert_err_has "no gating check reads as failed" "26 structured-confirm message"
 
 run cr-absent
 assert_rc 0 "27 absent CodeRabbit status is advisory only, not a block"
