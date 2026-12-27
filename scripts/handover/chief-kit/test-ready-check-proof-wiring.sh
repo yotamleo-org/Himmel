@@ -300,12 +300,12 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
         : > "$PW_LOCK"
     }
     pw_lock
-    printf '#!/usr/bin/env bash\nrm -f %q\n' "$PW_LOCK" > "$tmp/fetchshim/sleep"
+    printf '#!/usr/bin/env bash\n[ ! /dev/stdout -ef /dev/null ] || exec %q "$@"\nrm -f %q\n' "$pw_real_sleep" "$PW_LOCK" > "$tmp/fetchshim/sleep"
     PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
     contains "13745 a lock released after the first try: the fetch is tried again and passes" "$out" "[PASS] 17b. modified-script wiring"
     notcontains "13745 a released lock leaves no fetch failure" "$out" "cannot fetch"
     pw_lock
-    printf "#!/usr/bin/env bash\ncase \"\$1\" in 1|2) echo \"\$1\" >> %q ;; *) exec %q \"\$@\" ;; esac\n" "$tmp/pauses.log" "$pw_real_sleep" > "$tmp/fetchshim/sleep"
+    printf "#!/usr/bin/env bash\n[ ! /dev/stdout -ef /dev/null ] || exec %q \"\$@\"\ncase \"\$1\" in 1|2) echo \"\$1\" >> %q ;; *) exec %q \"\$@\" ;; esac\n" "$pw_real_sleep" "$tmp/pauses.log" "$pw_real_sleep" > "$tmp/fetchshim/sleep"
     : > "$tmp/pauses.log"
     PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
     contains "13745 a lock held for good FAILs with git's own words" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch origin/main: error: cannot lock ref"

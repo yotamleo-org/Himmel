@@ -2,7 +2,7 @@
 # evidence: the ready check's fetch survives a lock that clears and an answer after 15 s, and a fetch that stays failed or never ends FAILs with the reason
 # verify: fix
 # mutate: scripts/handover/chief-kit/ready-check.sh::pr_fetch_why="${words:-git exit $rc}"
-# not-shown: the cause of the failures on PR 8154 (git's words were discarded) and a fetch over the network (https://git-scm.com/docs/git-fetch)
+# not-shown: the cause of the failures seen on a real pull request (git's words were discarded) and a fetch over the network (https://git-scm.com/docs/git-fetch)
 set -uo pipefail
 umask 077
 

@@ -2182,7 +2182,7 @@ pr_fetch_git() {
     case "$limit" in ''|0*|*[!0-9]*|???*) limit=25 ;; esac
     [ "$limit" -le 25 ] || limit=25
     pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
-    log=$(mktemp "${TMPDIR:-/tmp}/ready-check-fetch.XXXXXX" 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
+    log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
     while :; do
         pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
         [ "$pr_t" -gt 0 ] || break
