@@ -718,7 +718,11 @@ function checkLockPlaces(env, locks, ledger, snapshot) {
       return e.code === 'ENOENT' ? null : no(`${path} cannot be checked (${e.code})`);
     }
   };
-  const id = (path, read = statSync) => { const s = look(read, path); return s && `${s.dev}:${s.ino}${s.isSymbolicLink() ? ' link' : ''}`; };
+  const id = (path, read = statSync) => {
+    const s = look(read, path);
+    if (s && read === lstatSync && (!s.isFile() || s.nlink !== 1n)) no(`${path} is not a regular file with one link`);
+    return s && `${s.dev}:${s.ino}`;
+  };
   const facts = (path, read) => ({ path, id: id(path, read), folder: id(dirname(path)), name: basename(path).toUpperCase().toLowerCase() });
   const roster = configPathFor(env);
   const beside = (name) => join(dirname(roster), name);
@@ -727,7 +731,6 @@ function checkLockPlaces(env, locks, ledger, snapshot) {
   for (const lock of new Set(locks)) {
     for (const end of ['', '.pid', '.reclaim', '.reclaim.pid']) {
       const mine = facts(`${lock}${end}`, end.endsWith('.pid') ? lstatSync : statSync);
-      if (mine.id?.endsWith(' link')) no(`${mine.path} is a link, remove it`);
       const hit = files.find((f) => (f.name === mine.name && f.folder === mine.folder) || (mine.id && f.id === mine.id));
       if (hit) no(`the lock uses ${mine.path}, which is ${hit.path}, the configured ${hit.what}: change that setting`);
     }
@@ -742,10 +745,10 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
-    const ledgerPath = resolve(config.ledger_path);
-    const held = `${realPathOf(ledgerPath)}.lock`;
-    const path = snapshotPathFor(env);
-    const guard = `${realPathOf(path)}.lock`;
+    const ledgerPath = realPathOf(resolve(config.ledger_path));
+    const held = `${ledgerPath}.lock`;
+    const path = realPathOf(snapshotPathFor(env));
+    const guard = `${path}.lock`;
     checkLockPlaces(env, [guard, held], ledgerPath, path);
     const deadline = Date.now() + lockWaitMs(env);
     if (guard !== held) {
@@ -753,6 +756,9 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
       snapshotLock = guard;
     }
     takeLock(held, env, Math.max(0, deadline - Date.now())); lock = held;
+    if (realPathOf(snapshotPathFor(env)) !== path || realPathOf(resolve(config.ledger_path)) !== ledgerPath) {
+      refuse('lock-path-in-use', 'BANK-UNKNOWN', 'a credit path changed while waiting for the locks');
+    }
     const snapshot = existsSync(path) ? read(path) : { version: 1, accounts: {} };
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
     const prior = snapshot.accounts[account];

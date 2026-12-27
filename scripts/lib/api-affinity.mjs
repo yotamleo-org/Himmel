@@ -166,6 +166,7 @@ function main() {
   const raw = process.env.HIMMEL_API_AFFINITY_NOW;
   const now = /^[0-9]+$/.test(raw ?? '') ? Number(raw) : Math.floor(Date.now() / 1000);
   const verb = a.command === 'get' ? 'read' : 'written';
+  if (!Number.isSafeInteger(now + Number(a.ttl ?? 0))) { note(`no pin ${verb}: clock out of range`); return; }
   try {
     const current = supportedModels.list({ current: true });
     if (!current.ok || !current.ids.includes(a.model)) { note(`no pin ${verb}: ${a.model} is not a current model ID`); return; }

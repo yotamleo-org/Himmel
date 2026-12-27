@@ -51,7 +51,8 @@ pin set --account A --ttl 3600 --kept
 clock 1797993600
 check pin-inside-hold "$(pin get)" A
 clock 1797993601
-check pin-past-hold "$(pin get)" ""
+expired="$(pin get)" || bad="$bad pin-get-failed"
+check pin-past-hold "$expired" ""
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

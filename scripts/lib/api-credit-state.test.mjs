@@ -1302,6 +1302,28 @@ test('N12 a a refresh waits for the snapshot lock and then writes', async () => 
   noTemp(f.dir);
 });
 
+test('N12 a a redirected parent cannot move a waiting refresh to another snapshot', async () => {
+  const f = fixture();
+  const alias = join(f.dir, 'alias');
+  const other = join(f.dir, 'other');
+  mkdirSync(other);
+  symlinkSync(f.dir, alias);
+  const path = join(alias, basename(f.paths.snapshot));
+  const original = readFileSync(path);
+  const lock = lockOf(path);
+  mkdirSync(lock);
+  const child = refreshing(f, { env: { HIMMEL_API_CREDIT_SNAPSHOT: path, HIMMEL_API_LOCK_WAIT_MS: '10000' } });
+  assert.equal(await child.blockedOn(lock), true);
+  rmSync(alias);
+  symlinkSync(other, alias);
+  writeFileSync(path, original);
+  rmdirSync(lock);
+  assert.equal((await child.answer()).reason, 'lock-path-in-use');
+  assert.deepEqual(readFileSync(path), original);
+  assert.deepEqual(readFileSync(f.paths.snapshot), original);
+  assert.equal(existsSync(lock), false);
+});
+
 test('N12 b a refresh waiting for the snapshot lock leaves the ledger free', async () => {
   const f = fixture();
   writeFileSync(f.paths.snapshot, '{ not json');
@@ -1416,6 +1438,7 @@ const REFUSED = {
   'a second hard link of that name to the pin store': ({ at, snap }) => linkSync(at('affinity.json'), `${snap}.pid`),
   'a link of that name to a missing file': ({ at, snap }) => symlinkSync(at('missing'), `${snap}.pid`),
   'a link of that name to another file': ({ at, snap }) => { writeFileSync(at('other'), 'mine'); symlinkSync(at('other'), `${snap}.pid`); },
+  'a hard link of that name to another file': ({ at, snap }) => { writeFileSync(at('other'), 'mine'); linkSync(at('other'), `${snap}.pid`); },
   "an account list named like the ledger lock's pid file": ({ move, ledger }) => move('config', `${ledger}.pid`),
   "a snapshot named like the ledger lock's pid file": ({ move, ledger }) => move('snapshot', `${ledger}.pid`),
   "a link named like the ledger lock's pid file to the ledger": ({ f, ledger }) => symlinkSync(f.paths.state, `${ledger}.pid`),

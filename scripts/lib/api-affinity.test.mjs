@@ -112,6 +112,14 @@ test('S1 a pin is read until its end and dropped from then on', () => {
   }
 });
 
+test('S1 an out-of-range clock cannot expire other pins or write an invalid date', () => {
+  const f = fixture();
+  set(f, {}, T);
+  for (const now of [Number.MAX_SAFE_INTEGER, '9'.repeat(400)]) {
+    refused(f, setArgs({ kind: 'critic' }), /clock/, now);
+  }
+});
+
 test('S1 the one-hour hold ends a kept pin', () => {
   const f = fixture();
   set(f, { ttl: '3600' }, T);
