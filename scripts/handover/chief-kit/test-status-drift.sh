@@ -83,8 +83,10 @@ case "$1" in
     list)
         [ -e "$FX/list.sleep" ] && sleep "$(cat "$FX/list.sleep")"
         [ -e "$FX/list.fail" ] && { echo "boom" >&2; exit 1; }
+        [ -e "$FX/list.limit" ] && [ "$(printf '%s' "$*" | grep -oE 'HIMMEL-[0-9]+' | wc -l)" -gt 100 ] && { echo "HTTP 414" >&2; exit 1; }
         fv=$(printf '%s' "$*" | sed -n 's/.*fixVersion = "\([^"]*\)".*/\1/p')
         [ -z "$fv" ] || { [ -e "$FX/list.fv.fail" ] && { echo "boom" >&2; exit 1; }; cat "$FX/list.fv.$fv" 2>/dev/null; exit 0; }
+        case "$*" in *" OR ("*) ;; *) [ ! -e "$FX/list.later" ] || { cat "$FX/list.later"; exit 0; } ;; esac
         cat "$FX/list.tsv" 2>/dev/null
         exit 0 ;;
     versions)
@@ -295,6 +297,21 @@ jl "$K" "In Review"
 sweep
 check "2b: a record PR outside the swept repo is not moved back" "$(ntrans)" 0
 check "2b: and its PR stays open in the record" "$(rjq "$K" '.prs["7"].open')" true
+
+reset "In Progress"
+mkdir -p "$TICKET_STATUS_STATE_DIR/workers"
+for i in $(seq 1 250); do
+    printf '{"key":"%s","state":"live","prs":{}}\n' "$JIRA_PROJECT_KEY-$((7000 + i))" > "$TICKET_STATUS_STATE_DIR/workers/$JIRA_PROJECT_KEY-$((7000 + i)).json"
+done
+touch "$FX/list.limit"
+sweep
+check "2b: a sweep of many ticket keys is not unknown" "$(grep -c 'unknown (snapshot' "$tmp/sout")" 0
+check "2b: every ticket key is asked for, in batches" "$(grep '^list' "$STUB_LOG" | grep -oE "$JIRA_PROJECT_KEY-7[0-9]{3}" | sort -u | wc -l | tr -d ' ')" 250
+jl "$JIRA_PROJECT_KEY-7250" "In Progress"
+printf '%s\tTask\tDone\tsummary\n' "$JIRA_PROJECT_KEY-7250" > "$FX/list.later"
+rm -rf "$tmp/snap-dup"; sweep --snapshot-out "$tmp/snap-dup"
+check "2b: the later row of a ticket wins" "$(awk -F'\t' -v k="$JIRA_PROJECT_KEY-7250" '$1 == k { print $3 }' "$tmp/snap-dup/jira.tsv")" Done
+rm -f "$FX/list.later"
 
 reset "In Review"; owned "$K" LIVE '{"state":"live","lock_seen":true,"lock_gone_sweeps":0,"prs":{"7":{"head":"aaa111","ci":"pending","red_latch":false,"open":true}}}'
 jl "$K" "In Review"
@@ -721,7 +738,7 @@ contains "3b: a contract-less derive row under event merge does not hide the con
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
 # the merge-rows filter gh seam: pr view <n> --json ...
-case "$3" in 8601) echo "OPEN h1" ;; 8602) echo "MERGED h2" ;; *) exit 1 ;; esac
+case "$3" in 8601) echo "OPEN 0000000000000000000000000000000000000001" ;; 8602) echo "MERGED 0000000000000000000000000000000000000002" ;; *) exit 1 ;; esac
 EOF
 chmod +x "$tmp/mrgh"
 fi
@@ -730,14 +747,14 @@ prerow() {
     printf '{"ts":"2026-10-21T10:00:00Z","event":"merge","key":"%s","pr":"%s","head":"%s","contract":"yes","result":"pending","stage":"pre-merge"}\n' "$K" "$1" "$2" >> "$LOG"
 }
 if _part a; then
-reset "In Review"; prerow 8601 h1
+reset "In Review"; prerow 8601 0000000000000000000000000000000000000001
 MERGE_ROWS_GH="$tmp/mrgh" drift
 check "3b: a pre-merge row whose PR is still open is not a MERGE-MISMATCH" "$(dcount MERGE-MISMATCH)" 0
-reset "In Review"; prerow 8602 h2
+reset "In Review"; prerow 8602 0000000000000000000000000000000000000002
 MERGE_ROWS_GH="$tmp/mrgh" drift
 contains "3b: a pre-merge row whose PR GitHub reports MERGED is a MERGE-MISMATCH" "$(drows MERGE-MISMATCH)" "MERGE-MISMATCH $K"
-reset "In Review"; prerow 8602 h2
-printf '{"ts":"2026-10-21T10:00:01Z","event":"merge","key":"%s","pr":"8602","head":"h2","result":"not-merged","stage":"merge-failed"}\n' "$K" >> "$LOG"
+reset "In Review"; prerow 8602 0000000000000000000000000000000000000002
+printf '{"ts":"2026-10-21T10:00:01Z","event":"merge","key":"%s","pr":"8602","head":"0000000000000000000000000000000000000002","result":"not-merged","stage":"merge-failed"}\n' "$K" >> "$LOG"
 MERGE_ROWS_GH="$tmp/mrgh" drift
 check "3b: a not-merged row after the pre-merge row retires it" "$(dcount MERGE-MISMATCH)" 0
 
@@ -1054,7 +1071,7 @@ contains "9561 S1 3d: the park is stuck since the first D6n row" "$(drows UNOWNE
 d6fx; lrow 3600 wrapped moved D6n
 drift
 contains "9561 S1 3e (a synthetic guard of the at-or-after rule: no moved D6n row exists live): an anchor that carries the rule is the park start" "$(drows UNOWNED)" "since=$(iso_at 3600) "
-d6fx; lrow 90000 wrapped noop D6n; lrow 7200 merge pending - '{"pr":"8601","head":"h1","contract":"no","stage":"pre-merge"}'; lrow 60 sweep noop D6n
+d6fx; lrow 90000 wrapped noop D6n; lrow 7200 merge pending - '{"pr":"8601","head":"0000000000000000000000000000000000000001","contract":"no","stage":"pre-merge"}'; lrow 60 sweep noop D6n
 MERGE_ROWS_GH="$tmp/mrgh" drift
 check "9561 S1 3f: a pre-merge row whose PR is open is dropped and is no anchor" "$(dcount AWAITING)" 0
 contains "9561 S1 3f: the park is stuck since the first D6n row" "$(drows UNOWNED)" "awaiting the chief since=$(iso_at 90000)"

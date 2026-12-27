@@ -9,7 +9,7 @@ PREFLIGHT="${RT_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}"
 CASES="${RT_CASES:-$HERE/cases}"
 SOURCES=(--repo "${RT_REPO:-$REPO}" --inventory "${RT_INVENTORY:-$HERE/inventory.json}")
 model=""; out=""; split=all; only=""; seed=""; effort=""; max_usd=0.10; ceiling=5; tmo=180
-ledger=1; dry=0
+ledger=1; dry=0; billed=0
 
 die() { echo "run.sh: $1" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
         --timeout) tmo="$2"; shift 2 ;;
         --no-ledger) ledger=0; shift ;;
         --dry-run) dry=1; shift ;;
+        --billed) billed=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -93,8 +94,8 @@ for line in open(sys.argv[4], encoding="utf-8"):
     exit 0
 fi
 
-# billed-opt-in: HIMMEL_BILLED_OK
-[ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
+[ "$billed" = 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; pass --billed or set HIMMEL_BILLED_OK=1 (on-demand only)"
 [ -n "$out" ] || die "--out <dir> is required"
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"

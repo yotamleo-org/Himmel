@@ -6,43 +6,79 @@ Where only `CLAUDE.md` exists, use it for that subtree. For vault work, use the
 active vault's instructions. Consult integration guides when the task uses or
 maintains that integration.
 
-## Making changes
+<!-- shared-rules:start -->
+## Changes and shipping
 
-- Work in a worktree. Use a conventional commit and include the Jira ticket ID in
-  every commit and PR. Put `Platforms tested:` and `Security reviewed:` in the first
-  commit. Add a follow-up commit for corrections.
-- Find affected tests with `bash scripts/cr/impacted-suites.sh`. For shell
-  suites use `bash scripts/quiet-run.sh suite -- bash <suite>`. For JS and TS
-  suites use `bash scripts/cr/impacted-suites.sh --run <suite>`. Running local
-  tests and read-only checks needs no approval.
-- Land changes through an approved PR. Without a worker brief, obtain the
-  user's authorization before external writes such as pushes, PRs and Jira updates.
+Work in a worktree. Every conventional commit and PR carries the ticket ID and
+every commit a `Co-Authored-By:` model line. Put the `Platforms tested:` and
+`Security reviewed:` trailers in a commit of the branch, best the first. Correct in a follow-up commit.
+Small findings: fix or drop; ticket only user/safety risks.
 
-For Jira operations, use the primary checkout’s built CLI as described in
-`docs/internals/jira-plugin.md`. For content searches, use
-`scripts/lib/qmd-bounded.sh`. For code relationships, use the `explain` or `path`
-command in `scripts/graphify/worker-graph.sh`. Run extraction on scratch copies.
+Land changes via PR, never a direct push [enforced: no-push-to-main], after approval: the chief's signed GO or the operator's merge; a code owner for outside PRs.
 
-## Working from a brief
+T3's `pull_request_create/_review/_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`, (chief for a T3 worker, else the worker after GO); without a chief, the operator. [enforced: guard-t3-thread-tools]
 
-The chief, lane chief or sub-chief named in your brief directs the work. Act within the
-brief's Writes scope and your granted permissions. You can write the named
-state-repo specs, plans, audits and records, push your branch and open or update its PR
-after the `pr-check` skill passes. Chief workers and sessions with tracked file holds use `scripts/lanes/worker-pr-open.sh`
-to check for conflicts before opening a PR and record its files afterward. Other granted
-sessions use their lane's PR command. Use the handover skill to edit handover records.
+PR CI runs the affected suites. Before it run only the proof, changed and at-risk
+tests, and once at the final head the suites CI leaves out.
 
-Report `READY` in Results and hold for the chief's fresh `GO <pr> <head>`
-quoting your token. Follow your lane's merge procedure. If a hook names a
-permitted replacement, use it within scope. Otherwise stop on denial.
-Only the named chief or operator can rule on a departure from loaded rules.
-Escalate scope or project-rule changes, guard relaxations, hard floors and decisions reserved to the operator
-under standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
+With a brief, follow its named chief, lane chief or sub-chief and Writes scope.
+Push and open the scoped PR after pr-check when grants allow. Report `READY` and
+hold for the chief's merge or token-quoting fresh GO for that PR and head.
+Without a brief, ask before an external write no initiative injected into this session names.
+The operator decides rule and scope changes, guard relaxations, hard floors, spend,
+account and public-policy changes, reversals of their rulings and specs they marked.
 
-Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
-fresh retask nonce. Keep one writer per file. A revision requires a direct
-message quoting the nonce and cannot widen permissions. A narrowing or halt
-needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`).
-Open a T3 thread's first message with `ROUTE: <kind>` and launch it on the router's model and effort; a launch off
-that route needs a `REASON: <why>` line. Leaf helpers never delegate. If no eligible route is available, report the gap. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
-worktree, branch, dirty or committed state, attestations, outstanding review and next step.
+## Dispatching
+
+Delegate only independent, sizeable work, never verification of your own (reviewing
+another's diff is independent). Brief fully: a fresh child inherits no conversation.
+Every dispatch names an explicit model, and its effort where offered.
+A helper prompt and a T3 thread's first message open `ROUTE: <kind>`; `scripts/lanes/route.mjs`
+recommends model and effort. Any model may be summoned; off the recommendation takes
+a line `REASON: <why>` (in that prompt or first message), logged for review; no reason lifts a budget cap or egress block. (T3 launches) [enforced: guard-t3-route]
+Same-class Codex or Antigravity T3 threads at or above that effort need none (judges aside).
+As a top-tier parent, don't implement inline.
+Every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as
+a direct message quoting it (narrowing or halt needs none) and never widens
+permissions (`docs/internals/retask-channel.md`).
+One worktree per agent, one writer per worktree and state file; the merge settles
+shared files.
+
+## WORKFLOWS
+
+Handover records: the handover skill.
+
+- Operator docs go in the owning repo's `docs/`; vault notes stay in luna. [prose]
+- Public decision records → `docs/decisions/` (context, decision,
+  consequences); internal specs, plans and rejections → the state repo bucket
+  `specs/<type>/`, never himmel `docs/`. [enforced: docs-decision-records]
+
+On compaction keep the ticket, branch, worktree, dirty or committed
+state, trailers, review owed, open findings and remaining steps.
+
+Content lookup: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
+
+Jira: `node <primary-checkout>/scripts/jira/dist/index.js <op>` with
+`JIRA_PROJECT_KEY` set; ticket shape in `docs/internals/jira-plugin.md`.
+Gate denial: the stuck-playbook skill. Full rules:
+`docs/internals/claude-md-detail.md`.
+<!-- shared-rules:end -->
+
+## Codex and Antigravity
+
+- `bash scripts/cr/impacted-suites.sh` lists the affected suites. Run a shell suite
+  with `bash scripts/quiet-run.sh suite -- bash <suite>`, a JS or TS suite with
+  `bash scripts/cr/impacted-suites.sh --run <suite>`. Local tests and read-only
+  checks need no approval. [prose]
+- Check your own change before you report it. [prose]
+- For code relationships, run the `explain` or `path` command of
+  `scripts/graphify/worker-graph.sh` before the first grep or read. [prose]
+- With a brief you can write the named state-repo specs, plans, audits and
+  records. Sessions with tracked file holds also open or update their PR through
+  `scripts/lanes/worker-pr-open.sh`. [prose]
+- For pr-check follow `scripts/cr/README.md`. [prose]
+- If a hook names a permitted replacement, use it within scope. Otherwise stop
+  on denial. Only the named chief or operator can rule on a departure from
+  loaded rules. [prose]
+- If no eligible route is available, report the gap. State reversible
+  implementation assumptions and proceed; report the result, checks and blockers. [prose]

@@ -1,4 +1,4 @@
-import type { IssueSnap, OperatorRow } from './types.js';
+import { byTime, type IssueSnap, type OperatorRow } from './types.js';
 
 /**
  * Every spec-signer record of every declared release, oldest first, and the mirror a parent
@@ -36,7 +36,7 @@ export function signerOf(row: OperatorRow, key: string): 'chief' | 'operator' {
 const isLift = (r: OperatorRow) => r.signer === 'chief';
 const keyRecords = (key: string, s: SignerState) => s.records.filter((r) => r.keys?.includes(key));
 const stationRecords = (s: SignerState) => s.records.filter((r) => !r.keys?.length);
-const stationAt = (at: string, s: SignerState) => stationRecords(s).filter((r) => r.ts <= at).at(-1);
+const stationAt = (at: string, s: SignerState) => stationRecords(s).filter((r) => byTime(r.ts, at) <= 0).at(-1);
 
 function parentStep(key: string, s: SignerState): { parent: string | null } | { unreadable: string } {
   if (!s.records.some((r) => r.keys?.length)) return { parent: null };

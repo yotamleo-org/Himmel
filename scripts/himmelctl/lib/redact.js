@@ -14,13 +14,26 @@ const TOKEN_SHAPES = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\b/g,
   /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
 ];
+const LATE_SHAPES = [
+  /(?:\bgh[pousr]_|gh[pousr]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20}))[A-Za-z0-9]{20,}/g,
+  /(?:\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20}))[A-Za-z0-9_]{20,}/g,
+  /xox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /(?<![A-Z])AKIA[0-9A-Z]{16,}/g,
+  /(?<![A-Za-z])sk-[A-Za-z0-9_-]{16,}\b/g,
+  /(?<![A-Za-z])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\b/g,
+  /(?<![A-Za-z])(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+];
 const SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!‹)(["']?)[^\s"',;)]{4,}\3/gi;
 const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
 function isMcpToolName(run) {
   const m = MCP_TOOL.exec(run);
-  return !!m && m[1].length < 32 && m[2].length < 32;
+  return !!m && m[1].length < 32 && (m[2].length < 32 || (run.length <= 64 && isPlainToolSegment(m[1].replace(/-/g, '_')) && isPlainToolSegment(m[2])));
+}
+function isPlainToolSegment(tool) {
+  let ids = 0;
+  return tool.split('_').every((s) => /^[A-Za-z][a-z]{0,14}$/.test(s) || (SHORT_ID.test(s) && ++ids <= 2));
 }
 
 const WORD_SEGMENT =/^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
@@ -110,9 +123,11 @@ function redact(input, opts) {
     s = s.replace(new RegExp(v.length < SHORT_LITERAL ? `(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, 'g'), REDACTED);
   }
   for (const re of TOKEN_SHAPES) s = s.replace(re, REDACTED);
-  if (opts && opts.idKey) return s;
-  s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
-  s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
+  if (!(opts && opts.idKey)) {
+    s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
+    s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
+  }
+  for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
   return s;
 }
 

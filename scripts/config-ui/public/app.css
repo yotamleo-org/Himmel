@@ -386,6 +386,8 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .rp-tl .cseg{font-weight:600}
 @media (max-width:520px){.rp-tlr{grid-template-columns:minmax(0,1fr)}.rp-tlr>.rp-tll:empty{display:none}}
 .tw{overflow-x:auto;max-width:100%}
+[data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
+[data-credit-card] .tbl td:nth-child(2){white-space:normal}
 table.wide{min-width:760px}
 #reports fieldset{border:0;padding:0;margin:0 0 var(--s2)}#reports label{display:block;margin:var(--s1) 0}
 /* Tool health (v9 slice A): KPI tiles, the two daily charts, the tool map, drill-in stats; stacks at about 400px */

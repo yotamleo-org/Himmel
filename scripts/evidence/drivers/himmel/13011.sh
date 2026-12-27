@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier.
+# verify: feature
+# mutate: scripts/himmel/go-phase.mjs::const wrapped = wanted.has(
+# billed-exempt: local Go tests with the standard library only
+# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+[ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
+for tool in go node git; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
+done
+w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+bad=""
+
+run() {
+    local suite=$1 prefix=$2 row rc
+    shift 2
+    [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
+    TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
+    rc=$?
+    for row in "$@"; do
+        if grep -qxF "$prefix$row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi
+    done
+    echo "== $suite exit $rc"
+    [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
+}
+
+echo "== the generated table, and nothing outside the list"
+run scripts/himmel/test-go-phase.sh "ok   " \
+    "without the wrappers the table is today's byte for byte" \
+    "the listed entries are wrapped" \
+    "the wirer reads the wrapped table as today's" \
+    "each listed index holds today's entry, and nothing else changed" \
+    "a change outside the list is named"
+
+echo "== the chain before a shell command"
+chain=(
+    "the new command carries today's chain word for word, with its time limit"
+    "the index holds every check of the chain, in today's order"
+    "wrapper file missing: refused, with the file and the restoring command in one line"
+    "wrapper killed by a signal: refused"
+)
+if [ "$(uname -s)" = Linux ]; then
+    chain+=("no bash on the path: refused")
+else
+    echo "   left out: no bash on the path: refused (the suite runs it on Linux only)"
+fi
+if [ "$(id -u)" = 0 ]; then
+    echo "   left out: wrapper not readable: refused (root reads any file)"
+else
+    chain+=("wrapper not readable: refused")
+fi
+run scripts/himmel/test-go-chain.sh "ok   " "${chain[@]}"
+
+echo "== a fault runs today's command, a clean answer does not"
+run scripts/himmel/test-phase-entry.sh "ok - " \
+    "no program file: today's command ran once" \
+    "fault killed: today's command ran once" \
+    "fault hang: today's command ran once" \
+    "fault half: today's command ran once" \
+    "clean allow, no output: today's command did not run" \
+    "fault one_check_short: today's command ran once" \
+    "PreToolUse clean refusal: exit 2" \
+    "time over: the log says so"
+
+echo "== the program's on and off command"
+run scripts/himmel/test-phase-program.sh ""
+
+[ -z "$bad" ] || fail "$bad"
+
+echo "== the Go core"
+sandbox="$w/core-ev"
+mkdir "$sandbox" || fail "no sandbox"
+cp -R core scripts "$sandbox/" || fail "cannot copy core and scripts"
+git -C "$sandbox" init -q || fail "git init"
+git -C "$sandbox" add core scripts || fail "git add"
+
+gotests() {
+    local pkg=$1 out rc name
+    shift
+    out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
+        -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
+    rc=$?
+    [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "go test $pkg ended with $rc"; }
+    for name in "$@"; do
+        case "$out" in *"--- PASS: $name "*) ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
+    done
+    case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+    echo "passed: $# tests, ${pkg##*/}"
+}
+
+gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
+gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
+
+(cd "$sandbox/core/internal/dispatch" && node -e '
+const item = require("./schema/registry.json").properties.guards.items;
+const valid = (g) => item.required.every((k) => k in g) &&
+  Object.entries(item.properties).every(([k, p]) => !(k in g) || !p.enum || p.enum.includes(g[k]));
+const guard = { id: "a", tier: "hard", defaultMode: "enforce", allowedModes: ["enforce"] };
+if (JSON.stringify([...(item.properties.tier?.enum ?? [])].sort()) !== JSON.stringify(["hard", "workflow"])) throw new Error("the guard tiers are not hard and workflow");
+if (!valid(guard)) throw new Error("a complete guard is refused");
+if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
+') || fail "the registry schema does not hold the guard tiers"
+
+echo "EVIDENCE-CLAIM holds"
