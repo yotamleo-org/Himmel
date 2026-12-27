@@ -965,6 +965,12 @@ adopt_out="$(env -u HIMMEL_PROVENANCE_DIR -u CLAUDE_CONFIG_DIR HOME="$c65_t/home
 if grepq "$adopt_out" -F 'placed (native'; then pass "C65 no-installer adopt places native gates"; else fail "C65 no-installer adopt -> $adopt_out"; fi
 out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'WARN C65-git-hooks.*native.*pre-commit, commit-msg, pre-push' && grepq "$out" -F 'astral.sh/uv' && ! grepq "$out" -F 'FAIL C65' && ! grepq "$out" -F 'OK   C65-git-hooks'; then pass "C65 native gates -> WARN"; else fail "C65 native gates -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+if grepq "$out" -F 'so its lint hooks do not run' && ! grepq "$out" -F 'secret-scan'; then pass "C65 native gates with the pack -> the secret scan is not called missing"; else fail "C65 pack wording -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/r/.git/hooks/pre-commit" "$c65_t/pre-commit.new"
+sed '/^pack="/,/^fi$/d' "$c65_t/pre-commit.new" > "$c65_t/r/.git/hooks/pre-commit"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -F 'so its lint and secret-scan hooks do not run' && grepq "$out" -F 'adopt.sh --only-hooks'; then pass "C65 native gates without the pack -> says the secret scan does not run"; else fail "C65 pre-pack wording -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/pre-commit.new" "$c65_t/r/.git/hooks/pre-commit"
 
 echo "== C65: a stub carrying only the native marker is not a gate -> FAIL (RED) =="
 cp "$c65_t/r/.git/hooks/commit-msg" "$c65_t/commit-msg.bak"

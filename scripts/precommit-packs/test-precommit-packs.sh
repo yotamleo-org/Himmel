@@ -236,6 +236,13 @@ if [ "$have_gitleaks" -eq 1 ]; then
 fi
 ok "a space-separated pack list runs its checks and an empty one is refused"
 
+r="$(mkrepo spacedbranches)"
+out="$(push_stdin topic master | HIMMEL_PROTECTED_BRANCHES="main master" run_pack "$r" --stage pre-push --pack core)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: a space-separated protectedBranches protected nothing ($out)"
+out="$(push_stdin topic topic | HIMMEL_PROTECTED_BRANCHES=" , " run_pack "$r" --stage pre-push --pack core)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: a protectedBranches that names no branch was accepted"
+ok "protectedBranches takes commas or spaces and an empty list is refused"
+
 r="$(mkrepo merge)"
 HOME="$fakehome" git -C "$r" commit -q --allow-empty -m "chore: base"
 HOME="$fakehome" git -C "$r" checkout -q -b side
@@ -440,6 +447,20 @@ if [ "$have_gitleaks" = 1 ]; then
     fail "team: the clone's hooks did not block and redact a key: $lout"
   fi
   echo "ok: a clone with the committed hooks commits, and refuses a synthetic key"
+  passed=$((passed + 1))
+fi
+
+if [ "$have_gitleaks" = 1 ]; then
+  t="$work/pk-default"
+  printf 'ticket\n' > "$t/ticket.txt"
+  HOME="$pchome" git -C "$t" add ticket.txt
+  HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "native install: a message with no ticket id landed although the README says it is asked for"
+  lout="$(TICKET_ID_REQUIRED=0 HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "feat: add a thing" 2>&1)" \
+    || fail "native install: the README's switch did not turn the ticket question off: $lout"
+  grep -q 'TICKET_ID_REQUIRED=0' "$here/README.md" || fail "README does not name the switch for the ticket question"
+  ! grep -q 'himmel\.conf' "$here/README.md" || fail "README names a file a native hooks-only install does not read"
+  echo "ok: the README's switch for the ticket question works in a native install"
   passed=$((passed + 1))
 fi
 

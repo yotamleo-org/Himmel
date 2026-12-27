@@ -21,8 +21,8 @@ it with your hooks, so that other clones can run them.
 | `privacy` | pre-commit | python3 | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
 
 With native hooks, Himmel's `commit-msg` gate runs before the pack and asks for a ticket (`#N`,
-or a project key) by default, whatever `ticketRequired` says; `TICKET_ID_REQUIRED=0` in
-`~/.himmel/himmel.conf` or the environment turns that off.
+or a project key) by default, whatever `ticketRequired` says; the environment variable
+`TICKET_ID_REQUIRED=0` turns that off.
 
 No python3 anywhere in `core`. `gitleaks` missing is a refusal with an install line. The
 macOS GUI `PATH` is augmented with Homebrew, `/usr/local/bin`, `~/.local/bin` and the
@@ -31,7 +31,7 @@ directory in `gitleaks.path` (written by `adopt.sh` when gitleaks was found at i
 ## Configuration
 
 Order: `--pack` flag, environment, `.himmel/config.json`, `.himmel/packs.conf`, default.
-Pack names are separated by commas or spaces.
+Pack names and protected branches are separated by commas or spaces.
 
 | config.json key | packs.conf key | Environment | Default |
 |---|---|---|---|

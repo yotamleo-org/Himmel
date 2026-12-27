@@ -72,8 +72,13 @@ TICKET_PATTERN="$(cfg HIMMEL_TICKET_PATTERN ticketPattern ticket.pattern '[A-Z][
 HYGIENE_MAX_KIB="$(cfg HIMMEL_HYGIENE_MAX_KIB hygieneMaxKiB hygiene.maxKiB 1024)"
 EXTENDED="$(cfg HIMMEL_SHELL_EXTENDED_ANALYSIS extendedAnalysis shell.extendedAnalysis true)"
 
-IFS=$', \t\r\n' read -r -d '' -a pack_names <<< "$PACKS" || true
-[ "${#pack_names[@]}" -gt 0 ] || { say "no pack named in '$PACKS' (known: core, hygiene, shell, privacy)"; exit 1; }
+split_list() { IFS=$', \t\r\n' read -r -d '' -a list <<< "$1" || true; }
+split_list "$PACKS"
+[ "${#list[@]}" -gt 0 ] || { say "no pack named in '$PACKS' (known: core, hygiene, shell, privacy)"; exit 1; }
+pack_names=("${list[@]}")
+split_list "$PROTECTED"
+[ "${#list[@]}" -gt 0 ] || { say "no branch named in protectedBranches '$PROTECTED'"; exit 1; }
+protected_names=("${list[@]}")
 has_pack() { local name; for name in "${pack_names[@]}"; do [ "$name" != "$1" ] || return 0; done; return 1; }
 for name in "${pack_names[@]}"; do
   case "$name" in
@@ -172,20 +177,12 @@ core_commit_msg() {
 }
 
 is_protected() {
-  local b="$1" pat old_ifs="$IFS" noglob=0 hit=1
-  case "$-" in *f*) noglob=1 ;; esac
-  set -f
-  IFS=,
-  for pat in $PROTECTED; do
-    IFS="$old_ifs"
-    pat="$(printf '%s' "$pat" | tr -d ' ')"
+  local b="$1" pat
+  for pat in "${protected_names[@]}"; do
     # shellcheck disable=SC2254
-    case "$b" in $pat) [ -n "$pat" ] && { hit=0; break; } ;; esac
-    IFS=,
+    case "$b" in $pat) return 0 ;; esac
   done
-  IFS="$old_ifs"
-  [ "$noglob" -eq 1 ] || set +f
-  return "$hit"
+  return 1
 }
 
 core_pre_push() {
