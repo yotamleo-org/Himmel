@@ -4,6 +4,7 @@
 # mutate: scripts/cr/impacted-suites.sh::|| drop_base_deleted
 # not-shown: the merge check itself on a live pull request. It takes this list from the lister, either live or from the list the lister recorded.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 lister="$PWD/scripts/cr/impacted-suites.sh"

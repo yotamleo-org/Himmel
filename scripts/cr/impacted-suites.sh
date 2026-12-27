@@ -2072,13 +2072,14 @@ memo_write() {
     return 0
 }
 drop_base_deleted() {
-    local lib="$is_dir/../lib/review-default-base.sh" ref ref_mb s
+    local lib="$is_dir/../lib/review-default-base.sh" ref tip ref_mb s
     [ -r "$lib" ] || return 0
     # shellcheck source=scripts/lib/review-default-base.sh
     # shellcheck disable=SC1091
     . "$lib" || return 0
-    ref=$(cr_default_base_ref) && ref_mb=$(git merge-base "$ref" "$head_sha") && [ "$ref_mb" = "$mb" ] || return 0
-    if ! git diff -z --name-only --no-renames --diff-filter=D "$mb" "$ref" | LC_ALL=C tr '\0' '\n' > "$work/base.deleted"; then
+    ref=$(cr_default_base_ref) && tip=$(git rev-parse --verify --quiet "$ref^{commit}") &&
+        ref_mb=$(git merge-base "$tip" "$head_sha") && [ "$ref_mb" = "$mb" ] || return 0
+    if ! git diff -z --name-only --no-renames --diff-filter=D "$mb" "$tip" | LC_ALL=C tr '\0' '\n' > "$work/base.deleted"; then
         echo "impacted-suites: cannot read ${ref#refs/remotes/}, so no suite is left out as deleted there" >&2
         return 0
     fi

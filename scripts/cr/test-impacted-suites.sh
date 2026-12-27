@@ -2345,8 +2345,13 @@ if [ "$rc" -eq 0 ] && grepq "$out" -Fx scripts/test-gone.sh; then pass "GD4 a ra
 gd_git update-ref refs/remotes/origin/main "$gd_base"
 out="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )"
 gd_git update-ref refs/remotes/origin/main "$gd_main"
+gd_memo="$(ls -i "$GD/.git/impacted-memo" 2>/dev/null)"
 out2="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )"
-if [ "$out" = "$gd_all" ] && [ "$out2" = "$gd_less" ]; then pass "GD5 a memoised list follows the default branch"; else fail "GD5 before=[$out] after=[$out2]"; fi
+if [ "$out" = "$gd_all" ] && [ "$out2" = "$gd_less" ] && [ -n "$gd_memo" ] && [ "$(ls -i "$GD/.git/impacted-memo")" = "$gd_memo" ]; then
+    pass "GD5 a list read from the memo follows the default branch"
+else
+    fail "GD5 before=[$out] after=[$out2] memo=[$gd_memo]"
+fi
 printf 'SUITE %s = PASS\n' scripts/test-added.sh scripts/test-edited.sh scripts/test-kept.sh > "$GD/.git/verdicts"
 gd_is --check "$gd_base..$gd_head" --from-file "$GD/.git/verdicts" --record --branch work --head "$gd_head" >/dev/null; rc=$?
 gd_blob=$(jq -r 'select(.kind=="impacted") | .suites_blob // empty' "$GD/.git/cr-critic-scores.jsonl" | tail -n 1)
