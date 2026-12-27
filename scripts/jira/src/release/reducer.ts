@@ -71,6 +71,10 @@ export function effectOn(op: RulingRow['op'], v: string): 'in' | 'out' | null {
 
 const DELIVERED = new Set(['', 'done', 'fixed']);
 
+export const ALREADY = 'door:already:';
+
+export const recordsOnly = (r: Pick<RulingRow, 'ground'>): boolean => r.ground.startsWith(ALREADY);
+
 export function terminalOf(i: IssueSnap | undefined): KeyRecord['terminal'] {
   if (!i) return null;
   const s = `${i.status} ${i.resolution ?? ''}`;

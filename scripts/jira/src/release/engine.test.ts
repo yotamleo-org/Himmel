@@ -1926,6 +1926,7 @@ describe('nothing leaves a version (S2)', () => {
     vi.stubEnv('HIMMEL_CONSOLE', '1');
     request(ctx(), { verb: 'REVERSION', key: 'K-4', from_v: 'v2', to_v: 'v1', why: `finish ${r.id}: K-4 holds both v2 and v1`,
       evidence: { chief_placement: { reason: `repair of ${r.id}, interrupted between its add and its remove`, ts: '2026-10-21T10:00:00.000Z' } }, from: 'console' });
+    checked.live.set('K-4', { key: 'K-4', status: 'To Do', statusCategory: 'To Do', type: 'Task', priority: 'Medium', fixVersions: ['v1', 'v2'], resolution: null, sector: 'Planning & tracking', labels: [] });
     await rmRun(ctx(), doorJudge);
     expect(checked.fv.get('K-4')).toEqual(['v1']);
     expect(checked.refusals).toEqual([]);

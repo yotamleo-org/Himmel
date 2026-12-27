@@ -1,6 +1,6 @@
 import { appendChain, type Chain } from './ledger.js';
 import { type Admission, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
-import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
+import { recordsOnly, terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import { byTime, type EventRow, type IssueSnap, type Lease, type OperatorRow, type RequestRow, type RulingRow } from './types.js';
@@ -268,7 +268,7 @@ function unfinishedOf(rulings: Chain<RulingRow>, events: EventRow[], operator: O
     }
     const replay: UnfinishedRuling = { ...base, status: 'replay', owner: 'release-manager', next: `jira release rm-run ${ctx.release}`, observed: null };
     if (r.phase !== 'intent' || !snap || (lease && !lease.released && lease.epoch === r.epoch)) return replay;
-    if (landed(r.op, snap.fixVersions) || untouched(r.op, snap.fixVersions)) return replay;
+    if (recordsOnly(r) || landed(r.op, snap.fixVersions) || untouched(r.op, snap.fixVersions)) return replay;
     const refused = events.some((e) => e.kind === 'ruled' && e.ruling === r.id && e.readback === 'mismatch');
     const newer = newerElsewhere(operator, r);
     const both = holdsBoth(r, snap.fixVersions);

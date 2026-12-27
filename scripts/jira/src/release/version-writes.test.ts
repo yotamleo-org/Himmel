@@ -76,6 +76,7 @@ const READ_ONLY = [
   'scripts/evidence/drivers/' + 'himmel/12547.sh',
   'scripts/evidence/drivers/' + 'himmel/13085.sh',
   'scripts/evidence/drivers/' + 'himmel/13211.sh',
+  'scripts/evidence/drivers/' + 'himmel/13286.sh',
   'scripts/evidence/drivers/' + 'himmel/13910.sh',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
