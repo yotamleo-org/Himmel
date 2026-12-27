@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: check 22 of ready-check never says that Claude built a branch when nothing says so, owes the lane verdict for a T3 Codex launch line, and names a signed Google lineage beside a native launch line; the merge script asks for a signed GO when the pull request is Himmel's, or may be.
 # not-shown: a whole ready-check run on a real pull request, a live T3 Codex or Antigravity thread, macOS
+# verify: fix
 # mutate: scripts/cr/lane-classify.sh::claudex|codex|codex-t3|codex-t3-*)
 set -u
 
