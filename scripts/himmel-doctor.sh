@@ -6155,7 +6155,7 @@ check_c150_tmp_reap_cadence() {
             dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
             if [ -n "$dead" ]; then
                 emit WARN C150-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
-            elif crontab -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+            elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
                 emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
             else
                 emit OK C150-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
