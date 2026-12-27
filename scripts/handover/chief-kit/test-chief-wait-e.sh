@@ -244,7 +244,7 @@ timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.
 check "(hb3s) verdict OK with no fill measured (stale snapshot) leaves the streak marker" "present:124:" "$([ -e "$I.wait.budget" ] && echo present):$rc:$(cat "$WORK/hb1s.out")"
 quiet_samples() {
     local name=$1 file=$2 count=$3 end=$((SECONDS + 60)) ticks
-    ticks=$(wc -c < "$STUB/ticks")
+    ticks=$(wc -c < "$STUB/ticks") || { fail "($name) cannot read initial tick count"; return 1; }
     timeout -k 5 65 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/$name.out" 2>/dev/null &
     WPID=$!
     until [ "$(wc -c < "$STUB/ticks")" -ge "$((ticks + 3))" ] && [ -s "$file" ] && [ "$(wc -l < "$file")" -ge "$count" ]; do
