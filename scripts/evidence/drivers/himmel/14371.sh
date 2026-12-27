@@ -11,8 +11,8 @@ unset "${!GIT_@}"
 ticket=123
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
-[ -f scripts/vm/boat/fixtures/fake-pool-home.sh ] || fail no-second-service
-. scripts/vm/boat/fixtures/fake-pool-home.sh
+[ -f scripts/vm/boat/fixtures/pool-home.sh ] || fail no-second-service
+. scripts/vm/boat/fixtures/pool-home.sh
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14371.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
