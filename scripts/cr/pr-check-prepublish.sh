@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE [--base BRANCH] [--tests github|boat | --trial google|boat-google|boat]
+# For this call, --tests boat sends shell, Node, fast and documented jobs to Boat alone. It never falls back to local tests.
+# It and --trial boat require PREPUBLISH_LEFT_OUT=boat in both configs. A trial never certifies a change.
 
 set -uo pipefail
 die() { echo "prepublish: $*" >&2; exit 2; }
