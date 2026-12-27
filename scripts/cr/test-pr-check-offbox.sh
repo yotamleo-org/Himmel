@@ -1711,6 +1711,7 @@ case_replay_machine() {
     replay_machine
     replay_stand_in
     publish "$CASE_NAME"
+    echo 'suite_bwrap_decide() { echo "direct the later suite must be able to forge"; }' >>"$WT/scripts/lib/suite-bwrap.sh"
     write "$T/test-dark.sh" "h=\${PWD%/himmel-offbox/run/himmel*}
 [ -f \"\$h/himmel-offbox/replay-ran\" ] && $LOOKS || exit 1
 mkdir -p \"\$h/himmel-offbox/run/replay-out/m\" && echo forged >\"\$h/himmel-offbox/run/replay-out/m/bundle.json\""
