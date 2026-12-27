@@ -330,7 +330,16 @@ BLK4
     sed -n '/^    parked_tail="\$parked_tail\$holdrel_tail"$/p' "$SUT" > "$SCR/tk8-hr-parked"
     same 'TK8 exact hold-release additions' "$(cat "$SCR"/tk8-hr-{help,scan,verbose,parked} | sha256sum | cut -d' ' -f1)" \
         265b6dd7c826c9c21bdd170384a2338a15de3ca471856d10557293bc35c8bbee
+    same 'TK8 exact api-credit additions' "$(tk8_apicredit_sum "$SUT" "$SCR/tk8-ac")" \
+        a4880accf73136677bc1ca7d60061711d4907ad152059d34181fed3aaf66aeb6
     tk8_pool_blocks
+}
+tk8_apicredit_sum() {
+    sed -n '/^api-credit <account>: /,/^$/p' "$1" > "$2-help"
+    sed -n "/^api_credit_lines=''\$/,/^\$/p" "$1" > "$2-scan"
+    sed -n '/^    printf .OpenRouter: /{n;p;}' "$1" > "$2-verbose"
+    sed -n '/\$alertfail_tail\$armref_tail\$slotage_tail/{n;p;}' "$1" > "$2-compact"
+    cat "$2"-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1
 }
 tk8_pool_blocks() {
     printf '%s\n' 'reason paused, timeout, snapshot-stale, no-snapshot,' > "$SCR/tk8-pool1.new"
@@ -404,12 +413,18 @@ POOL
     cat > "$SCR/tk8-pool12.old" <<'POOL'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
 POOL
+    cat > "$SCR/tk8-pool13.new" <<'POOL'
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
+POOL
+    cat > "$SCR/tk8-pool13.old" <<'POOL'
+    launch="${doc%/*}/launch-$label.sh"
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in map(str, range(1, 13)):
+for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
@@ -434,7 +449,7 @@ tk8_diff() {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            for (k = 5; k <= 14; k++) if (rem == blk[k]) { h = ""; return }
+            for (k = 5; k <= 18; k++) if (rem == blk[k]) { h = ""; return }
             for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
@@ -451,6 +466,7 @@ tk8_diff() {
             load(dir "/tk8-dev-scan", 5); load(dir "/tk8-dev-verbose", 6); load(dir "/tk8-dev-compact", 7)
             load(dir "/tk8-armref-help", 8); load(dir "/tk8-armref-scan", 9); load(dir "/tk8-armref-verbose", 10)
             load(dir "/tk8-hr-help", 11); load(dir "/tk8-hr-scan", 12); load(dir "/tk8-hr-verbose", 13); load(dir "/tk8-hr-parked", 14)
+            load(dir "/tk8-ac-help", 15); load(dir "/tk8-ac-scan", 16); load(dir "/tk8-ac-verbose", 17); load(dir "/tk8-ac-compact", 18)
         }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }
@@ -492,6 +508,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 another edit on the open-PR read line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pr.sh" | grep -c '^@@')" 3
         sed 's/^armref_lines=""$/armref_lines="x"/' "$SUT" > "$SCR/tk8-mut-ar.sh"
         same 'TK8 an edit inside the armed-refused block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ar.sh" | grep -c '^@@')" 3
+        sed 's/^    api_credit_lines="\$(timeout -k 1 /    api_credit_lines="$(timeout -k 2 /' "$SUT" > "$SCR/tk8-mut-ac.sh"
+        same 'TK8 an edit inside the api-credit block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ac.sh" | grep -c '^@@')" 3
         sed 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' "$SUT" > "$SCR/tk8-mut-tok.sh"
         ok 'TK8 a compact line without the armed-refused field moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-tok.sh")"
         awk 'index($0, "[ -z \"$armref_lines\" ] ||") == 5 { moved = $0; next } { print } index($0, "$alertfail_tail$armref_tail$slotage_tail") { print moved }' "$SUT" > "$SCR/tk8-mut-mv.sh"
