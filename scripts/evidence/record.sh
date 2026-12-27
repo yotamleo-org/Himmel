@@ -19,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex>] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex> [--place boat|instabox]] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -27,13 +27,18 @@ print_header() {
         !/^#/ { past = 1 }
         match($0, /^# (verify|mutate|tools|capture):/) {
             key = substr($0, 3, RLENGTH - 3)
-            if (past || key in seen) { bad = key; exit }
+            if (past || (key in seen && key != "mutate")) { bad = key; exit }
+            if (key in seen) again = 1
             seen[key] = 1
             val = substr($0, RLENGTH + 1)
             gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
+            if (key == "verify") cls = val
+            if (key == "mutate" && val == "") { bad = key; exit }
             out = out key "\t" val "\n"
         }
         END {
+            if (bad == "" && again && cls != "refactor") bad = "mutate"
             if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
             printf "%s", out
         }' "$1"
@@ -60,7 +65,7 @@ DARWIN_TRACE=none
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref="" main_commit=""
 no_media=0 no_sandbox=0 gh_flag=0
 expect="" base="" mutate="" header_of="" probe_file=""
-pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0
+pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0 place=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -82,6 +87,7 @@ while [ $# -gt 0 ]; do
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
+        --place) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; place="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
@@ -122,6 +128,7 @@ if [ -z "$probe_file" ]; then
             [ "$mode" = pr ] && [ -z "$test_gh" ] && [ "$no_sandbox" -eq 0 ] || usage
         fi
         [ "$boat_flag" -eq 0 ] || { [ -n "$pr_data" ] && [[ $boat_number =~ ^[0-9a-f]{32}$ ]]; } || usage
+        [ -z "$place" ] || { [ "$boat_flag" -eq 1 ] && { [ "$place" = boat ] || [ "$place" = instabox ]; }; } || usage
         [ -z "$test_machine" ] || { [ -n "$pr_data" ] && [ -n "$pin_ref" ]; } || usage
         if [ -n "$test_gh" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
@@ -135,7 +142,7 @@ if [ -n "$pr_data" ]; then
     machine="${test_machine:-/sys/class/dmi/id/product_name}"
     if [ -n "$boat_number" ]; then
         [ "$plat" = linux ] && [ ! -e "$machine" ] || refuse "machine-not-rented"
-        recorded_on=boat
+        recorded_on="${place:-boat}"
     else
         product=""
         IFS= read -r product 2>/dev/null < "$machine" || true
@@ -347,7 +354,7 @@ process.stdin.on('data', (d) => { s += d; }).on('end', () => {
     try {
         const j = JSON.parse(s);
         const f = (v) => (typeof v === 'string' ? v : '');
-        process.stdout.write(`${[f(j.state), j.isCrossRepository === true ? 'true' : 'false', f(j.baseRefOid), f(j.headRefOid), f(j.mergeCommit && j.mergeCommit.oid)].join('\n')}\n`);
+        process.stdout.write(`${[f(j.state), j.isCrossRepository === true ? 'true' : 'false', f(j.baseRefOid), f(j.headRefOid), f(j.mergeCommit && j.mergeCommit.oid), f(j.title).split('\n')[0]].join('\n')}\n`);
     } catch { process.exit(1); }
 });
 JS
@@ -416,10 +423,10 @@ if [ "$no_sandbox" -eq 0 ] && [ "$mode" != verify ]; then
             [ -x "$g" ] && { GH_BIN="$g"; break; }
         done
         [ -n "$GH_BIN" ] || refuse "tool-missing gh"
-        pr_json="$("$GH_BIN" pr view "$pr" --repo "$slug" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit 2>/dev/null)" || refuse "pr-metadata-unavailable"
+        pr_json="$("$GH_BIN" pr view "$pr" --repo "$slug" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title 2>/dev/null)" || refuse "pr-metadata-unavailable"
     fi
     pr_fields="$(printf '%s' "$pr_json" | node "$run/scratch/pr-fields.mjs" 2>/dev/null)" || refuse "pr-metadata-unavailable"
-    { IFS= read -r pr_state; IFS= read -r pr_cross; IFS= read -r pr_base; IFS= read -r pr_head; IFS= read -r pr_merge; } <<<"$pr_fields"
+    { IFS= read -r pr_state; IFS= read -r pr_cross; IFS= read -r pr_base; IFS= read -r pr_head; IFS= read -r pr_merge; IFS= read -r pr_title; } <<<"$pr_fields"
     [ "$pr_cross" != true ] || refuse "fork-pr"
     if [ "$mode" = pr ]; then
         want_ref="$pr_head"
@@ -444,6 +451,15 @@ case "$sc_rc" in
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
+drv_class="$(printf '%s\n' "$header" | awk -F'\t' '$1 == "verify" { print $2 }')"
+if [ "$mode" = pr ] && [ "$drv_class" = refactor ]; then
+    title_type="${pr_title:-}"
+    title_type="${title_type#"${title_type%%[![:space:]]*}"}"
+    title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
+    case "$title_type" in fix|feat) refuse "title-mismatch" ;; esac
+fi
+sed 's/^# mutate:.*/#/' "$run/ev/driver.sh" > "$run/scratch/driver.blank" &&
+    mv "$run/scratch/driver.blank" "$run/ev/driver.sh" || refuse "scratch-unavailable"
 read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
@@ -461,6 +477,15 @@ size="${size:-160x45}"
 cols="${size%x*}" rows="${size#*x}"
 
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
+if [ "$drv_class" = refactor ]; then
+    part="$run/work"
+    IFS=/ read -r -a parts <<<"$driver_path"
+    for p in "${parts[@]}"; do
+        part="$part/$p"
+        [ ! -L "$part" ] || refuse "checkout-failed"
+    done
+    mkdir -p "$run/work/${driver_path%/*}" && rm -f "$run/work/$driver_path" && cp "$run/ev/driver.sh" "$run/work/$driver_path" || refuse "checkout-failed"
+fi
 
 apply_mutant() {
     local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
@@ -515,8 +540,6 @@ apply_mutant() {
     esac || refuse "mutate-invalid"
 }
 
-side_env="$side"
-[ "$side" != mutant ] || side_env=after
 guest_path=/usr/local/bin:/usr/bin:/bin
 if [ "$plat" = darwin ]; then
     guest_path=/opt/homebrew/bin:/usr/bin:/bin
@@ -531,7 +554,7 @@ if [ "$plat" = darwin ]; then
     fi
     inner="cd $(printf '%q' "$run/work") && exec $(printf '%q' "$GUEST_BASH") $(printf '%q' "$run/ev/driver.sh")"
     guest_env=("HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=en_US.UTF-8 TERM=xterm-256color
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side_env" "EVIDENCE_REPO=$run/work")
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work")
     if [ "$no_sandbox" -eq 0 ]; then
         rec_cmd=("$SANDBOX_EXEC" -f "$(darwin_profile)" -D "RUN=$run" /usr/bin/env -i "${guest_env[@]}" "$GUEST_BASH" -c "$inner")
     else
@@ -553,7 +576,7 @@ elif [ "$no_sandbox" -eq 0 ]; then
         --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
         --setenv TMPDIR /tmp
-        --setenv EVIDENCE_SIDE "$side_env" --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
+        --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"
     cmd_str="$(printf '%q ' "$BWRAP" "${bwrap_args[@]}")bash -c $(printf '%q' "$inner")"
@@ -562,9 +585,13 @@ else
     [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
     cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none
+fi
+
+if [ "$drv_class" = refactor ]; then
+    TZ=UTC0 find "$run/work" -exec touch -h -t 200001010000 {} + || refuse "checkout-failed"
 fi
 
 if [ "$mode" = verify ] && [ "$plat" = linux ]; then
@@ -661,7 +688,7 @@ if [ "$mode" = verify ]; then
     [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
 else
     want_claim=holds
-    { [ "$mode" = pr ] && [ "$side" = before ]; } && want_claim=fails
+    { [ "$mode" = pr ] && [ "$side" = before ] && [ "$drv_class" != refactor ]; } && want_claim=fails
     [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
 fi
 

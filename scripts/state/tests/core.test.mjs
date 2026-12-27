@@ -524,10 +524,10 @@ test('SC18 containment: default root components, modes and homes', () => {
   assert.throws(() => M.resolveRoot(), code2());
   assert.throws(() => M.openWriter(made.dbPath), code2());
   fs.chmodSync(made.dbPath, 0o600);
-  const realFstat = M.hooks.fstat;
-  M.hooks.fstat = (fd) => { const s = realFstat(fd); return { isFile: () => s.isFile(), isDirectory: () => s.isDirectory(), uid: 0, size: s.size, mode: s.mode, dev: s.dev, ino: s.ino, mtimeMs: s.mtimeMs }; };
+  const realLstat = M.hooks.lstat;
+  M.hooks.lstat = (p) => { const s = realLstat(p); if (p === made.dbPath) s.uid = 0; return s; };
   assert.throws(() => M.openWriter(made.dbPath), code2());
-  M.hooks.fstat = realFstat;
+  M.hooks.lstat = realLstat;
   M.openWriter(made.dbPath).close();
   for (const comp of ['.himmel', path.join('.himmel', 'state'), path.join('.himmel', 'state', 'db')]) {
     const h = mkfake(`h${++seq}`);

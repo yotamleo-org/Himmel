@@ -81,7 +81,7 @@ repos:
         # hours.
         #
         # Plan tooling (specs/plan/<KEY>/tools/) is the same class: ad-hoc
-        # launch/render scripts a roadmap console leaves behind; info-level
+        # launch/render scripts a roadmap chief leaves behind; info-level
         # findings there can stall every vault commit.
         #
         # The fifth stall of this class (an SC2013 info finding in a

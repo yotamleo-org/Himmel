@@ -39,6 +39,7 @@ export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
 export CLAUDE_BIN="$TMP/not-installed"
+export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -364,6 +365,40 @@ if jq -e 'has("description")' "$CACHE_C/hooks.json" >/dev/null 2>&1; then
 else
     assert_fail "update_codex check: MUTATED cache in read-only mode"
 fi
+
+echo "Test 6b: update_codex apply waits while a Codex session works, or when that cannot be told"
+
+CW="$TMP/codex-wait"
+mkdir -p "$CW/root/scripts/codex" "$CW/root/scripts/t3" "$CW/t3/userdata"
+printf '#!/usr/bin/env bash\necho ran >> %q\n' "$CW/installer.log" > "$CW/root/scripts/codex/install-himmel-codex.sh"
+printf '%s\n' '{"providerInstances":{"claudeAgent_one":{"driver":"claudeAgent"},"mine":{"driver":"codex"}}}' > "$CW/t3/userdata/settings.json"
+
+codex_wait_case() {
+    local name="$1" answer="$2" answer_rc="$3" want="$4" text="$5" got="runs" out rc=0
+    rm -f "$CW/installer.log"
+    printf '#!/usr/bin/env bash\necho %q\nexit %s\n' "$answer" "$answer_rc" > "$CW/root/scripts/t3/thread-list.sh"
+    out=$(
+        set -euo pipefail
+        # shellcheck disable=SC1090
+        HIMMEL_UPDATE_LIB=1 . "$SCRIPT"
+        ROOT="$CW/root"
+        CODEX_BIN="$CODEX_STUB" CODEX_HOME="$CODEX_HOME_C" T3CODE_HOME="$CW/t3" update_codex apply 2>&1
+    ) || rc=$?
+    [ -f "$CW/installer.log" ] || got="waits"
+    assert_eq "$name: rc 0" "0" "$rc"
+    assert_eq "$name: the installer" "$want" "$got"
+    [ -z "$text" ] || assert_contains "$name: says why" "$text" "$out"
+}
+
+codex_wait_case "no working session" '{"working":0,"unnamed":0,"instances":{}}' 0 runs "outside T3 is not seen"
+codex_wait_case "a working Claude session" '{"working":1,"unnamed":0,"instances":{"claudeAgent_one":1}}' 0 runs ""
+codex_wait_case "a working built-in Codex session" '{"working":1,"unnamed":0,"instances":{"codex":1}}' 0 waits "a session works: codex"
+codex_wait_case "a working Codex session by another name" '{"working":1,"unnamed":0,"instances":{"mine":1}}' 0 waits "a session works: mine"
+codex_wait_case "a working session of an unknown profile" '{"working":1,"unnamed":0,"instances":{"gone":1}}' 0 waits "a session works: gone"
+codex_wait_case "a working session with no profile" '{"working":1,"unnamed":1,"instances":{}}' 0 waits "names no profile"
+codex_wait_case "an answer that cannot be read" 'no database' 4 waits "cannot be told"
+codex_wait_case "an answer that is not the census" 'nonsense' 0 waits "cannot be told"
+codex_wait_case "a working session nobody can name" '{"working":1,"unnamed":0,"instances":{}}' 0 waits "cannot be told"
 
 echo "Test 7: dirty tree — .env HIMMEL_UPDATE_AUTOSTASH=1 flips refuse → autostash"
 make_repo_behind 1
