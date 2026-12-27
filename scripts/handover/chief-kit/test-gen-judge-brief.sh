@@ -465,9 +465,9 @@ dj fold
 mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate fopus55 'd["model"]="claude-opus-5-5"'
-djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
+djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "Set model to claude-opus-5-6"
 mutate fsonnet55 'd["model"]="claude-sonnet-5-5"'
-djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "targets Sonnet 5.6. Launch a T3 judge thread"
+djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "Set model to claude-sonnet-5-6"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
 mutate fsonnet 'd["model"]="claude-sonnet-5-6"'
