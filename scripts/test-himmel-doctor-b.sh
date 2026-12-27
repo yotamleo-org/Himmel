@@ -2687,95 +2687,95 @@ else
 fi
 rm -rf "$t"
 
-echo "== C149: the doctor says when Codex cannot sign in to the qmd server =="
-t="$(mktemp -d -t c149.XXXXXX)" || { echo "FATAL: C149 setup mktemp failed" >&2; exit 1; }
+echo "== C150: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c150.XXXXXX)" || { echo "FATAL: C150 setup mktemp failed" >&2; exit 1; }
 mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
 printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
-c149_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
-printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c149_url" > "$t/old/config.toml"
-printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
-printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
-c149_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C149 --no-color 2>&1; }
-out="$(c149_run old home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
-    pass "C149 an entry that takes a variable is a WARN naming the installer"
+c150_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c150_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c150_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c150_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c150_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C150 --no-color 2>&1; }
+out="$(c150_run old home)"
+if grepq "$out" 'WARN C150-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C150 an entry that takes a variable is a WARN naming the installer"
 else
-    fail "C149 old entry -> $out"
+    fail "C150 old entry -> $out"
 fi
-out="$(c149_run new home)"
-if grepq "$out" 'OK   C149-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
-    pass "C149 control: the helper with a token file is OK, and the value is not printed"
+out="$(c150_run new home)"
+if grepq "$out" 'OK   C150-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C150 control: the helper with a token file is OK, and the value is not printed"
 else
-    fail "C149 control -> $out"
+    fail "C150 control -> $out"
 fi
-out="$(c149_run new empty)"
-if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F 'ensure-qmd-daemon.sh'; then
-    pass "C149 the helper with no token file is a WARN naming the step"
+out="$(c150_run new empty)"
+if grepq "$out" 'WARN C150-codex-qmd-signin' && grepq "$out" -F 'ensure-qmd-daemon.sh'; then
+    pass "C150 the helper with no token file is a WARN naming the step"
 else
-    fail "C149 no token -> $out"
+    fail "C150 no token -> $out"
 fi
-out="$(c149_run gone home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
-    pass "C149 a helper script that is not there is a WARN naming the installer"
+out="$(c150_run gone home)"
+if grepq "$out" 'WARN C150-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C150 a helper script that is not there is a WARN naming the installer"
 else
-    fail "C149 missing script -> $out"
+    fail "C150 missing script -> $out"
 fi
-out="$(c149_run none home)"
-if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
-    pass "C149 with no qmd entry there is nothing to warn about"
+out="$(c150_run none home)"
+if grepq "$out" 'INFO C150-codex-qmd-signin' && ! grepq "$out" 'WARN C150'; then
+    pass "C150 with no qmd entry there is nothing to warn about"
 else
-    fail "C149 no entry -> $out"
+    fail "C150 no entry -> $out"
 fi
 mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
 sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
-out="$(c149_run comment home)"
-if grepq "$out" 'OK   C149-codex-qmd-signin'; then
-    pass "C149 a table header with a comment is still the qmd entry"
+out="$(c150_run comment home)"
+if grepq "$out" 'OK   C150-codex-qmd-signin'; then
+    pass "C150 a table header with a comment is still the qmd entry"
 else
-    fail "C149 commented header -> $out"
+    fail "C150 commented header -> $out"
 fi
 printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
-printf '%bhttp_headers_helper = %s\n' "$c149_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
-out="$(c149_run other home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
-    pass "C149 runs the script the entry names, so a broken one is a WARN"
+printf '%bhttp_headers_helper = %s\n' "$c150_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c150_run other home)"
+if grepq "$out" 'WARN C150-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C150 runs the script the entry names, so a broken one is a WARN"
 else
-    fail "C149 broken script elsewhere -> $out"
+    fail "C150 broken script elsewhere -> $out"
 fi
-printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c149_url" > "$t/static/config.toml"
-out="$(c149_run static home)"
-if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
-    pass "C149 an entry with its own header table is not called unsigned"
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c150_url" > "$t/static/config.toml"
+out="$(c150_run static home)"
+if grepq "$out" 'INFO C150-codex-qmd-signin' && ! grepq "$out" 'WARN C150'; then
+    pass "C150 an entry with its own header table is not called unsigned"
 else
-    fail "C149 header table -> $out"
+    fail "C150 header table -> $out"
 fi
-printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c149_url" > "$t/static/config.toml"
-out="$(c149_run static home)"
-if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
-    pass "C149 an entry with its own headers on one line is not called unsigned"
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c150_url" > "$t/static/config.toml"
+out="$(c150_run static home)"
+if grepq "$out" 'INFO C150-codex-qmd-signin' && ! grepq "$out" 'WARN C150'; then
+    pass "C150 an entry with its own headers on one line is not called unsigned"
 else
-    fail "C149 inline headers -> $out"
+    fail "C150 inline headers -> $out"
 fi
 printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
-out="$(c149_run other home)"
-if grepq "$out" 'WARN C149-codex-qmd-signin'; then
-    pass "C149 an empty sign-in header is a WARN"
+out="$(c150_run other home)"
+if grepq "$out" 'WARN C150-codex-qmd-signin'; then
+    pass "C150 an empty sign-in header is a WARN"
 else
-    fail "C149 empty header -> $out"
+    fail "C150 empty header -> $out"
 fi
-printf '%bhttp_headers_helper = "my-own-helper"\n' "$c149_url" > "$t/static/config.toml"
-out="$(c149_run static home)"
-if grepq "$out" 'INFO C149-codex-qmd-signin' && ! grepq "$out" 'WARN C149'; then
-    pass "C149 an entry with its own headers helper is not called unsigned"
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c150_url" > "$t/static/config.toml"
+out="$(c150_run static home)"
+if grepq "$out" 'INFO C150-codex-qmd-signin' && ! grepq "$out" 'WARN C150'; then
+    pass "C150 an entry with its own headers helper is not called unsigned"
 else
-    fail "C149 own helper -> $out"
+    fail "C150 own helper -> $out"
 fi
 mkdir -p "$t/bare"
-out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C149 --no-color 2>&1)"
-if grepq "$out" 'WARN C149-codex-qmd-signin'; then
-    pass "C149 still checks with --root at a project that has no scripts"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C150 --no-color 2>&1)"
+if grepq "$out" 'WARN C150-codex-qmd-signin'; then
+    pass "C150 still checks with --root at a project that has no scripts"
 else
-    fail "C149 bare root -> $out"
+    fail "C150 bare root -> $out"
 fi
 rm -rf "$t"
 

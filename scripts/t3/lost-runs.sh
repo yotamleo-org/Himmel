@@ -100,6 +100,10 @@ SQL = {
     "error": "SELECT json_extract(payload_json, '$.failure.class'), json_extract(payload_json, '$.failure.code'), "
              "json_extract(payload_json, '$.failure.message') "
              f"FROM {ITEMS} WHERE thread_id = ? AND type = 'error' AND run_id = ? ORDER BY ordinal DESC LIMIT 1",
+    "usage limit": "SELECT 1 "
+                   f"FROM {ITEMS} WHERE thread_id = ? AND type = 'error' AND run_id = ? AND status = 'failed' "
+                   "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.failure.class') = 'usage_limit' "
+                   "ELSE 0 END LIMIT 1",
     "children": f"SELECT 1 FROM {P}subagents INDEXED BY {P}subagents_thread_idx WHERE thread_id = ? AND origin = 'app_owned' "
                 "AND (status IN ('pending', 'running', 'waiting') OR completion_delivery_state IN ('pending', 'claimed')) LIMIT 1",
     "told": f"SELECT 1 FROM {P}subagents INDEXED BY {P}subagents_child_thread_idx WHERE child_thread_id = ? "
@@ -137,7 +141,7 @@ def is_closed(body):
 
 class T3:
     def __init__(self, path, project):
-        self.path, self.project, self.limited = path, project, None
+        self.path, self.project = path, project
         if not os.path.isfile(path):
             raise Unreadable("no T3 database at the configured place")
         self.db = sqlite3.connect("file:" + quote(os.path.abspath(path)) + "?mode=ro", uri=True, timeout=5.0, isolation_level=None)
@@ -148,7 +152,6 @@ class T3:
                     raise Unreadable(f"the query [{name}] would read a whole table")
 
     def __enter__(self):
-        self.limited = None
         self.db.execute("BEGIN")
         return self
 
@@ -218,14 +221,10 @@ class T3:
         return False
 
     def usage_limited(self, thread):
-        if self.limited is None:
-            done = subprocess.run(["bash", HERE + "/limit-stopped.sh", "--hours", "9999"], stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, env={**os.environ, "T3_CTX_DB": self.path})
-            if done.returncode != 0:
-                raise Unreadable("limit-stopped.sh could not read T3's state")
-            rows = [line.split("\t") for line in done.stdout.splitlines() if "\t" in line]
-            self.limited = {row[1] for row in rows if row[0] in ("direct", "parent", "later", "closed")}
-        return thread["id"] in self.limited
+        latest = thread["latest"]
+        if latest is None or latest["status"] != "failed":
+            return False
+        return bool(self.rows("usage limit", thread["id"], latest["id"]))
 
 
 def loss_note(thread):
@@ -432,7 +431,14 @@ def judge(t3, thread, memory, options, now):
         if verdict is None:
             verdict = "wait" if now - finding["seen"] < HOLD_SECONDS else "wake"
         shown = due if verdict in ("wait", "wake") else sorted(keys)
-        rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "since": finding["since"], "keys": due,
+        shown_tasks = [finding["tasks"][keys[key]] for key in shown]
+        if shown_tasks and all("gone" in task for task in shown_tasks):
+            since = stamp(min(task["gone"] for task in shown_tasks))
+        elif shown_tasks and all("first" in task for task in shown_tasks):
+            since = stamp(min(task["first"] for task in shown_tasks))
+        else:
+            since = finding["since"]
+        rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "since": since, "keys": due,
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
@@ -447,7 +453,8 @@ def judge(t3, thread, memory, options, now):
         else:
             verdict = cannot_hear(t3, chief, options.kept.get(chief, {})) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
         shown = due if verdict in ("wait", "wake") else sorted(keys)
-        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": wait["since"], "keys": due,
+        since = stamp(min(wait["tasks"][keys[key]]["first"] for key in shown))
+        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": since, "keys": due,
                      "noted": False, "to": chief, "parent": chief,
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
     return rows

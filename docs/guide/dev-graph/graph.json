@@ -1754,7 +1754,7 @@
       "from": "l.prcheck",
       "to": "l.pr",
       "kind": "decision",
-      "condition": "N == 0 blocking, threads_rc 0, impacted_rc 0; marker cleared via clear-cr-marker.sh",
+      "condition": "N == 0 blocking, threads_rc 0, impacted_rc 0; marker cleared via clear-review-marker.sh",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
@@ -2221,27 +2221,6 @@
       "move": {
         "lead": "stops if",
         "say": "a trust path without a trust-reviewed approval (phase 6, Check and approve)"
-      }
-    },
-    {
-      "id": "e.mog.mainred",
-      "from": "l.merge",
-      "to": "o.ruling",
-      "kind": "refusal",
-      "exit": 22,
-      "condition": "main's CI state cannot be read (an unreadable run list, a full window with no completed run, an unreadable re-run attempt); a red main only warns",
-      "sources": [
-        {
-          "file": "scripts/handover/merge-on-green.sh",
-          "anchor": "main-red gate: the newest COMPLETED, non-cancelled run"
-        }
-      ],
-      "path": {
-        "wide": "M1653,472 H1613 V291 H1038 V76 H1003"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "main's CI state is unknown: retry, or your decision (phase 3, Assign)"
       }
     },
     {
@@ -3472,8 +3451,7 @@
       "mapped": {
         "0": "e.mog.ok",
         "17": "e.mog.nogo",
-        "21": "e.mog.trust",
-        "22": "e.mog.mainred"
+        "21": "e.mog.trust"
       },
       "unmapped": {
         "2": "anchor handoff refusal: operational, not a workflow decision",
@@ -3589,7 +3567,7 @@
         "orphan-pr": "an open PR with no live worker record or queue: hold: the chief relaunches or names it, operational triage",
         "unwatched": "a live worker missing from the fleet manifest: watch housekeeping, not a workflow decision",
         "doctor": "a new doctor WARN/FAIL check id: the chief fixes, tickets or rules on it, operational triage",
-        "untracked": "a live worker session or open PR no fleet doc lists, or a live worker whose PR merged: the chief adopts, relaunches or closes it, operational triage",
+        "untracked": "a live worker or open PR no fleet doc lists, or a live worker whose PR merged: the chief adopts, relaunches or closes it, operational triage",
         "pool-stale": "a pool disposition whose blocker shipped: the chief re-rules the parked ticket, operational triage",
         "resume-stale": "a free RESUME row parked past its resume wait: the chief relaunches the parked ticket or names who owns it, operational triage",
         "focus": "FOCUS page refresh failure or stale dirty state: operational",
@@ -3899,7 +3877,7 @@
       "map": [
         {
           "step": "c.pick",
-          "tag": "waves, chains, stacked series"
+          "tag": "parallel waves, dependency chains, stacked series"
         },
         {
           "step": "c.brief"
