@@ -22,15 +22,15 @@
 # notes untouched for VAULT_STALL_MIN minutes committed locally, so a single-writer
 # vault with nothing else to commit it stops showing as dirty (doctor C3). Never
 #
-# DETECT: staged paths exist AND the newest commit is older than
-# VAULT_STALL_MIN minutes (default 25, two missed syncs). The refusal is
-# reproduced by running the vault's own pre-commit hook, fixers included, in a
-# scratch repo holding the vault's index and a checkout of only the STAGED
-# blobs (plus the hook's config and scripts/): what the sync's commit saw. The
-# no-stash hook reads the working tree, which may have moved on since the sync
-# staged it. The fixers rewrite only the scratch copy; a fixer refusal (a
-# writer that keeps emitting a file without its final newline) is named and
-# alerted, never remediated here.
+# DETECT: staged paths exist AND the newest commit is older than VAULT_STALL_MIN minutes (default 25,
+# two missed syncs) OR a staged path is stuck: a pass first saw it that long ago (record
+# <state dir>/staged-seen.<cksum of the vault>; a commit holding the path restarts it, an unstaged path
+# leaves it, the script's own repair commit restarts the wait; --dry-run never writes it; cut short = empty, a bad row is skipped; a check that fails alerts, never ok).
+# The refusal is reproduced by running the vault's own pre-commit hook, fixers included, in a scratch
+# repo holding the vault's index and only the STAGED blobs (plus the hook's config and scripts/): what
+# the sync's commit saw, as the no-stash hook reads a working tree that may have moved on since. The
+# fixers rewrite only the scratch copy; a fixer refusal is named and alerted, except one of
+# end-of-file-fixer under handovers/ (REMEDIATE below).
 #
 # CLASSIFY: failed hook ids come from pre-commit's `- hook id:` lines, files from
 # the `In <file> line <n>:` lines of shellcheck, check-json's `<file>: Failed…`
@@ -193,7 +193,8 @@ refusal_cause() {
 replay_hook() {
     local vault="$1" gitdir="$2" hooks scratch ref rc
     HOOK_OUT="" REPLAY_ERR="" REPLAY_DIR=""
-    hooks="$(git -C "$vault" rev-parse --path-format=absolute --git-path hooks)"
+    hooks="$(git -C "$vault" rev-parse --path-format=absolute --git-path hooks)" && [ -n "${hooks%/}" ] \
+        || { REPLAY_ERR="replay-failed (cannot find the hooks folder)"; return 1; }
     ref="$(git -C "$vault" symbolic-ref -q HEAD)" || ref=refs/heads/main
     scratch="$(tmpdir)" || { REPLAY_ERR="replay-failed (no scratch dir)"; return 1; }
     if ! { git init -q "$scratch" >/dev/null 2>&1 \
@@ -270,13 +271,21 @@ toml_regex() {
 
 FOCUS_STAGE_RE='(^|/)\.focus-stage\.[^/]+/'
 unstage_focus_stage() {
-    local vault="$1" dry="$2" n
-    n="$(git -C "$vault" diff --cached --name-only -z | grep -zcE "$FOCUS_STAGE_RE")"
-    [ "${n:-0}" -gt 0 ] || return 0
-    if [ "$dry" -eq 1 ]; then echo "vault-stall: would unstage $n focus-stage path(s)"; return 0; fi
-    git -C "$vault" diff --cached --name-only -z | grep -zE "$FOCUS_STAGE_RE" \
-        | git -C "$vault" reset -q --pathspec-from-file=- --pathspec-file-nul \
-        && echo "vault-stall: unstaged $n focus-stage path(s)"
+    local vault="$1" dry="$2" work n
+    work="$(tmpdir)" || return 1
+    git -C "$vault" diff --cached --name-only -z | grep -zE "$FOCUS_STAGE_RE" >"$work/paths"
+    local rcs=("${PIPESTATUS[@]}")
+    [ "${rcs[0]}" -eq 0 ] && [ "${rcs[1]}" -le 1 ] || { rm -rf "$work"; return 1; }
+    if [ -s "$work/paths" ]; then
+        n="$(tr -cd '\0' <"$work/paths" | wc -c | tr -d ' ')"
+        if [ "$dry" -eq 1 ]; then
+            echo "vault-stall: would unstage $n focus-stage path(s)"
+        else
+            git -C "$vault" reset -q --pathspec-from-file="$work/paths" --pathspec-file-nul \
+                && echo "vault-stall: unstaged $n focus-stage path(s)"
+        fi
+    fi
+    rm -rf "$work"
 }
 
 alert() {
@@ -427,6 +436,73 @@ commit_or_index_empty() {
 owned_file() {
     printf '%s/autocommit-owned.%s' "$STATE_DIR" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
 }
+head_unborn() {
+    (cd "$1" && ref="$(git symbolic-ref -q HEAD)" && path="$(git rev-parse --git-path "$ref")" && [ -n "$path" ] && [ ! -e "$path" ] \
+        && listed="$(git for-each-ref --format='%(refname)' "$ref")" && [ -z "$listed" ])
+}
+stuck_paths() {
+    local vault="$1" dry="$2" now="$3" thr="$4" file work end since summary rep=0 rc=0 born=1
+    STAGED=0 STUCK=0 STUCK_AGE=0
+    file="$(printf '%s' "$vault" | cksum | cut -d' ' -f1)" && [ -n "$file" ] || return 1
+    file="$STATE_DIR/staged-seen.$file"
+    work="$(tmpdir)" || return 1
+    git -C "$vault" diff --cached --no-renames --name-only -z | LC_ALL=C tr '\n\0' '\001\n' >"$work/staged" \
+        || { rm -rf "$work"; return 1; }
+    : >"$work/seen"; : >"$work/log"; : >"$work/new"
+    if [ -e "$file" ]; then
+        { [ -f "$file" ] && LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen"; } 2>/dev/null || { rm -rf "$work"; return 1; }
+        end="$(tail -c 1 "$work/seen" && echo x)" || { rm -rf "$work"; return 1; }
+        case "$end" in x | $'\n'x) ;; *) : >"$work/seen" ;; esac
+    fi
+    if ! git -C "$vault" rev-parse -q --verify "HEAD^{commit}" >/dev/null; then
+        head_unborn "$vault" || { rm -rf "$work"; return 1; }
+        born=0
+    fi
+    since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
+    if [ -n "$since" ] && [ "$born" -eq 1 ] && [ -s "$work/staged" ]; then
+        git -C "$vault" log --no-show-signature --format='%ct %H' >"$work/all" 2>/dev/null || { rm -rf "$work"; return 1; }
+        LC_ALL=C awk -v s="$since" '$1 + 0 >= s + 0 { print $2 }' "$work/all" >"$work/revs" || { rm -rf "$work"; return 1; }
+        if [ -s "$work/revs" ]; then
+            git -C "$vault" log --no-show-signature --no-walk --stdin --diff-merges=first-parent --no-renames --name-only -z \
+                --format='/%ct' <"$work/revs" 2>/dev/null | LC_ALL=C tr '\n\0' '\001\n' >"$work/log" || { rm -rf "$work"; return 1; }
+        fi
+    fi
+    if [ -f "$STATE_DIR/remediated.tsv" ]; then
+        rep="$(awk -F'\t' -v v="$vault" -v now="$now" '$3 == v && $1 + 0 <= now && $1 + 0 > m { m = $1 + 0 } END { printf "%d", m }' "$STATE_DIR/remediated.tsv" 2>/dev/null)" || { rm -rf "$work"; return 1; }
+    fi
+    summary="$(LC_ALL=C awk -v now="$now" -v thr="$thr" -v rep="$rep" -v out="$work/new" '
+        kind == "log" {
+            if (sub(/^\//, "")) { ct = $0 + 0; head = 1; next }
+            if (head) { sub(/^\001/, ""); head = 0 }
+            if (ct > held[$0]) held[$0] = ct
+            next
+        }
+        kind == "seen" {
+            i = index($0, " "); t = substr($0, 1, i - 1)
+            if (t ~ /^[0-9]+$/) first[substr($0, i + 1)] = t + 0
+            next
+        }
+        {
+            total++
+            t = now + 0
+            if (($0 in first) && first[$0] <= t && !(($0 in held) && held[$0] > first[$0])) t = first[$0]
+            printf "%d %s\n", t, $0 > out
+            if (now - (t < rep + 0 ? rep : t) >= thr * 60) { n++; if (now - t > oldest) oldest = now - t }
+        }
+        END { printf "%d %d %d", total, n, int(oldest / 60) }' kind=log "$work/log" kind=seen "$work/seen" kind=staged "$work/staged")" || { rm -rf "$work"; return 1; }
+    read -r STAGED STUCK STUCK_AGE <<<"$summary" || { rm -rf "$work"; return 1; }
+    if [ "$dry" -eq 0 ]; then
+        if [ ! -s "$work/new" ]; then
+            rm -f "$file" || rc=1
+        elif ! { (umask 077 && LC_ALL=C tr '\001\n' '\n\0' <"$work/new" >"$file.tmp") && mv -f "$file.tmp" "$file"; }; then
+            echo "vault-stall: cannot write $file"
+            rc=1
+        fi
+    fi
+    rm -rf "$work"
+    return "$rc"
+}
+
 staged_entries() {
     printf '%s\n' "$1"
     git -C "$1" diff --cached --raw --no-abbrev --no-renames -z | tr '\0' '\n' | paste -d' ' - - | LC_ALL=C sort
@@ -549,8 +625,15 @@ autocommit_vault() {
     rm -f "$paths" "$mtimes" "$changed"
 }
 
+newest_commit() {
+    local t
+    t="$(git -C "$1" log -1 --no-show-signature --format=%ct 2>/dev/null)" && [ -n "$t" ] \
+        || { head_unborn "$1" || return 1; t=0; }
+    printf '%s' "$t"
+}
+
 cmd_run() {
-    local vault dry=0 gitdir staged last now age thr out hook_rc v c
+    local vault dry=0 gitdir last now age thr out hook_rc v c
     vault="$(default_vault)"
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -578,33 +661,38 @@ cmd_run() {
     fi
     if [ -e "$gitdir/index.lock" ]; then echo "vault-stall: busy (index.lock held - the sync is mid-commit)"; return 0; fi
 
-    staged="$(git -C "$vault" diff --cached --name-only | wc -l | tr -d ' ')"
-    last="$(git -C "$vault" log -1 --format=%ct 2>/dev/null)"; last="${last:-0}"
-    now="$(date +%s)"; age=$(((now - last) / 60))
+    now="$(date +%s)" || { alert "stuck-check-failed (no clock)" "$dry"; return 0; }
     thr="${VAULT_STALL_MIN:-25}"; case "$thr" in '' | *[!0-9]*) thr=25 ;; esac
-    if [ "$dry" -eq 0 ]; then
-        retry_refused_commit "$vault" "$gitdir"
-        staged="$(git -C "$vault" diff --cached --name-only | wc -l | tr -d ' ')"
-        last="$(git -C "$vault" log -1 --format=%ct 2>/dev/null)"; last="${last:-0}"
-        age=$(((now - last) / 60))
-    fi
-    if [ "$staged" -eq 0 ] && autocommit_gates_open "$vault"; then
+    [ "$dry" -eq 1 ] || retry_refused_commit "$vault" "$gitdir"
+    local unchecked="stuck-check-failed (no scratch dir, or the index, history or record cannot be read or written)"
+    last="$(newest_commit "$vault")" || { alert "$unchecked" "$dry"; return 0; }
+    if git -C "$vault" diff --cached --quiet 2>/dev/null && autocommit_gates_open "$vault"; then
         autocommit_vault "$vault" "$gitdir" "$dry" "$((10#$thr))" "$now" "$last"
-        staged="$(git -C "$vault" diff --cached --name-only | wc -l | tr -d ' ')"
-        last="$(git -C "$vault" log -1 --format=%ct 2>/dev/null)"; last="${last:-0}"
-        age=$(((now - last) / 60))
+        last="$(newest_commit "$vault")" || { alert "$unchecked" "$dry"; return 0; }
     fi
-    if [ "$staged" -eq 0 ] || [ "$age" -lt "$((10#$thr))" ]; then
-        echo "vault-stall: ok ($staged staged, newest commit ${age}m old)"
+    age=$(((now - last) / 60))
+    stuck_paths "$vault" "$dry" "$now" "$((10#$thr))" || { alert "$unchecked" "$dry"; return 0; }
+    local quiet=0 counts
+    [ "$age" -ge "$((10#$thr))" ] || quiet=1
+    [ "$STUCK" -eq 0 ] || quiet=0
+    counts="$STAGED staged, newest commit ${age}m old, $STUCK stuck"
+    [ "$STUCK" -eq 0 ] || counts="$counts, oldest ${STUCK_AGE}m"
+    if [ "$STAGED" -eq 0 ] || [ "$quiet" -eq 1 ]; then
+        echo "vault-stall: ok ($counts)"
         [ "$dry" -eq 1 ] || bash "$ALERT" clear "$WORKER"
         return 0
     fi
-    echo "vault-stall: STALL ($staged staged, newest commit ${age}m old)"
-    unstage_focus_stage "$vault" "$dry"
+    echo "vault-stall: STALL ($counts)"
+    unstage_focus_stage "$vault" "$dry" || { alert "$unchecked" "$dry"; return 0; }
     if [ "$dry" -eq 0 ]; then
-        staged="$(git -C "$vault" diff --cached --name-only | wc -l | tr -d ' ')"
-        if [ "$staged" -eq 0 ]; then
+        stuck_paths "$vault" "$dry" "$now" "$((10#$thr))" || { alert "$unchecked" "$dry"; return 0; }
+        if [ "$STAGED" -eq 0 ]; then
             echo "vault-stall: ok (only focus-stage paths were staged)"
+            bash "$ALERT" clear "$WORKER"
+            return 0
+        fi
+        if [ "$STUCK" -eq 0 ] && [ "$age" -lt "$((10#$thr))" ]; then
+            echo "vault-stall: ok ($STAGED staged, newest commit ${age}m old, 0 stuck)"
             bash "$ALERT" clear "$WORKER"
             return 0
         fi
@@ -616,10 +704,11 @@ cmd_run() {
     out="$HOOK_OUT"; HOOK_OUT=""
     local hook_lines
     hook_lines="$(hook_log "$out")"
+    [ "$STUCK_AGE" -le "$age" ] || age="$STUCK_AGE"
     if [ "$hook_rc" -eq 0 ]; then
         out=""; rm -rf "$REPLAY_DIR"
         [ "$dry" -eq 1 ] || printf -- '--- hook output\n%s\n' "$hook_lines" >> "$STATE_DIR/last-run.log"
-        alert "stall-but-pre-commit-passes ($staged staged, ${age}m)" "$dry"
+        alert "stall-but-pre-commit-passes ($STAGED staged, ${age}m)" "$dry"
         return 0
     fi
     classify "$REPLAY_DIR" "$out"

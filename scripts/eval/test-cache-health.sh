@@ -146,6 +146,36 @@ cp "$CS/cache.json" "$W/cache.before"
 python3 -I "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 has "dry run uses the cache" "read 0 of 2 transcripts" "$W/run.out"
 cmp -s "$W/cache.before" "$CS/cache.json" && pass "dry run leaves the cache alone" || fail "dry run wrote the cache"
+cat > "$W/newdev.py" <<'PY'
+import os, runpy, sys, types
+_stat = os.stat
+def stat(*a, **k):
+    st = _stat(*a, **k)
+    d = {n: getattr(st, n) for n in dir(st) if n.startswith("st_")}
+    d["st_dev"] += 1
+    return types.SimpleNamespace(**d)
+os.stat = stat
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+python3 -I "$W/newdev.py" "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
+check "a new device number after a reboot exits 0" 0 $?
+has "a new device number after a reboot reads nothing" "read 0 of 2 transcripts" "$W/run.out"
+cat > "$W/vanish.py" <<'PY'
+import os, runpy, sys
+_scandir = os.scandir
+def scandir(path="."):
+    if str(path).endswith("/gone"):
+        raise FileNotFoundError(2, "No such file or directory", path)
+    return _scandir(path)
+os.scandir = scandir
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+mkdir "$C/gone" || fail "cannot create the folder that is to vanish"
+python3 -I "$W/vanish.py" "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
+check "a folder that vanishes during the walk is dropped" 0 $?
+rmdir "$C/gone"
 echo 'not json{' > "$CS/cache.json"
 crun; check "corrupt cache exits 0" 0 $?
 has "corrupt cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
@@ -261,6 +291,7 @@ check "dry run with a failing check still exits non-zero" 2 $?
 CACHE_HEALTH_ROOT="$W/no-such-root" bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cadf.out" 2>&1
 check "real run with a failing check exits 1" 1 $?
 has "real run raises the shared failure alert" "cache-health" "$W/alerts.log"
+has "the failure alert names the hourly job's log file" "/cache-health-cadence.log" "$W/alerts.log"
 rm -f "$W/alerts.log"
 bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cad2.out" 2>&1
 [ ! -e "$W/tg" ] && pass "second cadence run is silent" || fail "cadence repeated the alert"
