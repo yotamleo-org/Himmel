@@ -10,12 +10,15 @@ command -v shfmt >/dev/null 2>&1 || { echo "setup: shfmt is absent"; exit 2; }
 root=$PWD
 export HIMMEL_REPO=$root
 bad=""
+w=""
 check() {
-    local want="$1" guard="$2" dir="$3" cmd="$4" rc=0
+    local want="$1" guard="$2" dir="$3" cmd="$4" rc=0 shown
     jq -cn --arg c "$cmd" --arg d "$dir" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
         (cd "$dir" && env -u ENV_PREFIX_GUARD_OK -u RIPGREP_CONFIG_PATH bash "$root/scripts/hooks/$guard.sh") >/dev/null 2>&1 || rc=$?
-    echo "   exit $rc (want $want): ${cmd//$dir/<here>}"
-    [ "$rc" = "$want" ] || bad="$bad [$guard: ${cmd//$dir/<here>}]"
+    shown=${cmd//$dir/<here>}
+    shown=${shown//$w/<scratch>}
+    echo "   exit $rc (want $want): $shown"
+    [ "$rc" = "$want" ] || bad="$bad [$guard: $shown]"
 }
 
 echo "1. seam guard: a search with rg and a line range with sed read, and run nothing"
