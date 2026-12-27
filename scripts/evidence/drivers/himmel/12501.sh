@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/statusline/usage-cache-producer.sh::primaries_refreshed_at not advanced
 set -u
-# not-shown: a real claude login and the cron environment that skipped the cadences on 2026-12-07..09, both stood in for by a stub fetch command (https://man7.org/linux/man-pages/man5/crontab.5.html)
+# not-shown: a live login or cron service. The driver supplies a local usage command and runs the cadence directly (https://man7.org/linux/man-pages/man5/crontab.5.html)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
