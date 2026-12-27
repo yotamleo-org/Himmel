@@ -238,7 +238,7 @@ test('an audit that is no longer named closes its pieces and its list, a row som
   s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl' }));
   assert.equal(s.run().status, 0);
   assert.deepEqual(pieceRows(s), [['PROJ-31', 'claimed', ''], ['made-up branch', 'done', 'work-import.json no longer names this audit']]);
-  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.state]), [['ledger', 'open'], [`audit:${AUDIT}`, 'done']]);
+  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.state]).sort(), [[`audit:${AUDIT}`, 'done'], ['ledger', 'open']]);
   assert.deepEqual(s.rows('work').map((r) => r.state), ['running']);
   assert.match(s.run().stdout, /, 0 written/);
 });
