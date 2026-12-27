@@ -244,6 +244,13 @@ describe("cgroup warden", () => {
   };
   const scopes = (...units: string[]) => ({ homes: { aa: units } });
 
+  test("14316: an hour of five-second checks asks for a stable fleet sixty times", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
+    let asks = 0;
+    for (let ms = 0; ms < 3_600_000; ms += 5_000) asks = await at(ms);
+    expect(asks).toBe(60);
+  });
+
   test("the fleet answer is kept for a minute at most while every scope is known", async () => {
     const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
     expect([await at(0), await at(5_000), await at(55_000), await at(60_000), await at(65_000)]).toEqual([1, 1, 1, 2, 2]);

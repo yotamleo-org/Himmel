@@ -19,8 +19,8 @@ every request (about two minutes on the station, most of it the doctor).
   and never on a timer. The page asks again when you come back to Config or the
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
-  the newest one at once and refreshes it behind the scenes after 30 s. An
-  action drops it: the next feed waits for a report started after the action.
+  the newest one at once and refreshes it behind the scenes after 15 min.
+  An action or a saved setting drops it: the next feed waits for a report started after the action.
 
 ## Health page (`#/health`)
 
