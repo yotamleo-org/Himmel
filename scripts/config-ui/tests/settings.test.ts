@@ -8,7 +8,7 @@ import { buildTable, resolveAction } from "../actions";
 // @ts-ignore plain ES module, no types
 import { slugOf } from "../../../site/src/plugins/remark-docs.mjs";
 
-const GROUPS = ["Plugins", "Review by a second model", "Auto-ship steps", "Scheduled jobs", "Commit rules", "Session switches", "Your install answers"];
+const GROUPS = ["Plugins", "Models and tools for handed-out work", "Auto-ship steps", "Scheduled jobs", "Commit rules", "Session switches", "Your install answers"];
 const toggle = (id: string, action: string, target: string, health = "ok", state = "present") => ({
   id, source: "item", group: "core", title: id, health,
   declared: { where: "w", desired: "required", profile: "all" }, installed: { state, detail: `detail-${id}` },
@@ -75,7 +75,7 @@ test("the plugin set row offers lean and full through profile.set, the action th
 });
 
 test("the plugin set row shows every open preview, so clicking full while lean is open never leaves lean's confirm on screen alone", () => {
-  const plan = (target: string) => ({ stage: "plan", command: `himmelctl profile ${target}`, output: `would set ${target}`, effect: "next Claude launch", typed: "", consent: { kind: "typed", expect: target } });
+  const plan = (target: string) => ({ stage: "plan", command: `himmelctl profile ${target}`, output: `would set ${target}`, effect: "the next Claude Code session (Claude Code only)", typed: "", consent: { kind: "typed", expect: target } });
   const html = R.renderSettings(feed, { plans: { "settings|profile-set-lean": plan("lean"), "settings|profile-set-full": plan("full") } });
   expect(html).toContain("would set lean");
   expect(html).toContain("would set full");
@@ -267,4 +267,15 @@ test("the Secrets tile lists the required entry first, whatever order the server
   const secrets = setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, required: "required" } : s.name.startsWith("BITBUCKET") ? { ...s, required: "optional" } : s));
   const p = panel(cfg("secrets", { setup: { ...setupData, secrets: [...secrets.filter((s) => s.name !== "TELEGRAM_BOT_TOKEN"), secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN")!] } }));
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])[0]).toBe("TELEGRAM_BOT_TOKEN");
+});
+
+test("a plugin change says it is for Claude Code only, in the preview and in its row", () => {
+  for (const [action, target] of [["plugin.enable", "p@himmel"], ["plugin.disable", "p@himmel"], ["profile.set", "lean"]]) {
+    expect(resolveAction(table, action, target).effect, action).toBe("the next Claude Code session (Claude Code only)");
+    expect(R.settingsEffect(action), action).toBe("the next Claude Code session (Claude Code only)");
+  }
+});
+
+test("the preview of every action names the same moment as its row", () => {
+  for (const [action, spec] of table) expect(spec.effect, action).toBe(R.settingsEffect(action));
 });
