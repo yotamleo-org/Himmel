@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a final check reports seconds for its suite run and total and gives its batch final-check priority.
 # verify: fix
+# not-shown: scheduling under contention and the hosted check run (https://github.com/yotamleo-org/Himmel)
 # mutate: scripts/cr/pr-check-prepublish.sh::start_phase shell-suites
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
