@@ -1,3 +1,4 @@
+// Promise: operator lines reach the live chief once, in order, even after a bridge restart.
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const NEW = "22222222-2222-4222-8222-222222222222";
 const NEXT = "33333333-3333-4333-8333-333333333333";
 
 const dirs: string[] = [];
+const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
 const root = () => { const d = mkdtempSync(join(tmpdir(), "live-chief-")); dirs.push(d); return d; };
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
@@ -114,7 +116,7 @@ describe("who the live chief is", () => {
     expect(await live()).toBe(OLD);
   });
 
-  test("a send that reports retired is remembered, and a later line to that thread is copied without a warning", async () => {
+  test("a later line to a known retired thread goes only to its successor", async () => {
     const r = root();
     const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]);
     await refreshLiveChief(r, cli);
@@ -125,7 +127,7 @@ describe("who the live chief is", () => {
     warn = false;
     await route(r, cli, send, plain("second"));
     await route(r, cli, send, plain("to the old one", OLD));
-    expect(sent).toEqual([OLD, NEW, NEW, OLD, NEW]);
+    expect(sent).toEqual([OLD, NEW, NEW, NEW]);
   });
 
   test("a failed T3 answer never quotes what T3 said", async () => {
@@ -1319,7 +1321,6 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator });
     await chiefDeliveriesIdle();
   };
-  const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
   const older = { createdAt: "2026-11-01T00:00:00Z" };
 
   test("a lockdown set and lifted before the send starts stops the line", async () => {
