@@ -2692,7 +2692,9 @@ PLACE
         done
         swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
 if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + '/m', { recursive: true }); writeFileSync(out + '/m/M.tla', 'made-up model'); process.exit(0); }" &&
-            cp "$root/.gitleaks.toml" "$pg/" || return 1
+            cp "$root/.gitleaks.toml" "$pg/" &&
+            jq '.tlc={version:"1.8.0",sha256:("0"*64)}' "$pg/scripts/qa/model-registry.json" > "$WORK/registry" &&
+            cp "$WORK/registry" "$pg/scripts/qa/model-registry.json" || return 1
         build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
             cp "$root/scripts/vm/google/google-pool.sh" "$pg/scripts/vm/google/google-pool.sh.real" || return 1
         for pool in google/google boat/boat; do cp "$WORK/pool" "$pg/scripts/vm/$pool-pool.sh" && cp "$WORK/answer" "$pg/scripts/vm/$pool-pool.sh.answer" || return 1; done
