@@ -366,6 +366,16 @@ const argsOf = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
 const plain = (r) => (r ? { ...r } : undefined);
 const CACHE_WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)"?/i;
 
+const CONFIG_KINDS = new Map([
+  ['config.write', 'station config write made through config-audit'],
+  ['config.drift', 'station config change detected by the watcher'],
+  ['config.ack', 'operator accepted the live station config'],
+]);
+function registerConfigKind(db, kind) {
+  const doc = CONFIG_KINDS.get(kind);
+  if (doc) db.prepare("INSERT OR IGNORE INTO event_kinds(kind,since_schema,owner,doc) VALUES (?,1,'state',?)").run(kind, doc);
+}
+
 function makeTx(db, registry, narrow = null) {
   const ids = [];
   const life = { closed: false, poisoned: false };
@@ -414,7 +424,7 @@ function makeTx(db, registry, narrow = null) {
         } else if (event.kind !== 'pr.go_step') throw new StateDbError('bad-call', `${event.kind} is not written this way`);
       }
       const reducer = registry[event.kind];
-      if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
+      if (typeof reducer !== 'function' || (!CONFIG_KINDS.has(event.kind) && !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind))) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
       if (event.kind === 'ticket.proof_meta.set' || event.kind === 'pr.go_step') checkProofTicket(event.subject, 'bad-body');
       const body = validateBody(event.kind, event.body);
@@ -432,6 +442,7 @@ function makeTx(db, registry, narrow = null) {
       if (row.writer_head !== null && typeof row.writer_head !== 'string') throw new StateDbError('bad-body', 'event.writer_head must be a string');
       const prev = last ? last.hash : GENESIS;
       const hash = sha256(`${prev}\n${canonical(row)}`);
+      registerConfigKind(db, row.kind);
       db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(row.id, row.ts, row.kind, row.subject, row.actor, row.actor_role, row.trust, row.source, row.source_key, row.writer_head, row.pid, row.host,
           JSON.stringify(sortKeys(body)), prev, hash);
@@ -700,6 +711,7 @@ export function replayRows(ddb, { version, writerMin, rows }, { dir = SCHEMA_DIR
     };
     const ins = ddb.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     for (const r of rows) {
+      registerConfigKind(ddb, r.kind);
       ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
       const reducer = reducers[r.kind];
       if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);

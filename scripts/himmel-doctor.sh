@@ -3135,6 +3135,50 @@ EOF
     else
         emit INFO C74-config-keys "config-audit check failed (rc=$rc), so the key snapshot was not compared" "bash $ca check"
     fi
+    c74_config_events "$ca" "$envfile"
+}
+
+c74_config_events() {
+    local ca="$1" out row a b c d e db="" age="-" missing=0 drift=0
+    if ! out="$(HIMMEL_CONFIG_AUDIT_ENV_FILE="$2" bash "$ca" drift 2>/dev/null)"; then
+        emit INFO C74-config-drift "config-audit drift failed, so changes without a himmel write on record were not checked" "bash $ca drift"
+        return 0
+    fi
+    while IFS=$'\t' read -r row a b c d e; do
+        case "$row" in
+            DB) db="$a" ;;
+            PASS) age="$a" ;;
+            MISSING)
+                missing=$((missing+1))
+                emit FAIL C74-config-missing "$a is missing: $b" \
+                    "bash $ca list, then the operator restores at their own prompt (or /config restore from Telegram); a deliberate removal: bash $ca accept" ;;
+            DRIFT)
+                drift=$((drift+1))
+                case "$b" in
+                    write-not-applied) b="a himmel write of $d was recorded and never arrived: event $a, $b, at $c ($e)" ;;
+                    *) b="$d changed, no himmel write of it is on record, and nobody acknowledged it: event $a, $b, at $c ($e)" ;;
+                esac
+                emit WARN C74-config-drift "$b" \
+                    "the operator restores it, or takes it as it is at their own prompt: bash $ca accept" ;;
+        esac
+    done <<EOF
+$out
+EOF
+    [ "$missing" -gt 0 ] || emit OK C74-config-missing "no watched config file is missing"
+    case "$db" in
+        ok) [ "$drift" -gt 0 ] || emit OK C74-config-drift "every recorded change of a config file is a himmel write or acknowledged" ;;
+        absent|disabled) ;;
+        *) emit INFO C74-config-drift "the state database is ${db:-silent}, so changes without a himmel write on record were not checked" "see C131-state-db" ;;
+    esac
+    if [ "$age" = - ]; then
+        [ "$db" != ok ] || emit WARN C74-config-watch "the config watcher has never completed a pass, so a change made by hand leaves no event" \
+            "start the Telegram bridge, which runs it every 60 s, or run it once: bash $ca watch"
+    elif [ "$age" -gt 300 ]; then
+        emit WARN C74-config-watch "the last complete pass of the config watcher was $((age / 60)) minutes ago (limit 5), so a newer change left no event" \
+            "check that the Telegram bridge runs; it runs the watcher every 60 s"
+    else
+        emit OK C74-config-watch "the config watcher ran $age s ago"
+    fi
 }
 
 check_c75_keyring() {
