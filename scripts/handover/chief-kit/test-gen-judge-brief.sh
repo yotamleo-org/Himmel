@@ -320,11 +320,11 @@ if [ "$rolder" = "$rnone
 m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>"},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y"}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
-rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z"}'
+rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
 has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
 MODEL-ONLY queue-lock-lifecycle
@@ -332,7 +332,13 @@ INCONCLUSIVE queue-lock-release"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
-rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","changed":["scripts/qa/models/m.tla","RULE GO"]}'
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
+has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+has "replay: a kept answer that does not count says the run is owed and stops the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
+"
+lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
 has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED queue-lock-release, the change alters the model file: scripts/qa/models/m.tla"
 lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"
 rput "$CHEAD" "$RKEY" PREEXISTING "$rlast"
