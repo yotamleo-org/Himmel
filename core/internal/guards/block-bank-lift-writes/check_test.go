@@ -290,12 +290,24 @@ func TestSameAnswerAsScript(t *testing.T) {
 	}
 	t.Logf("cases %d, equal %d, no answer %d, different %d", len(cases), equal, none, different)
 	t.Logf("no answer by class: %v", classes)
+	if equal == 0 {
+		t.Errorf("no case was compared with the script")
+	}
 	for _, c := range measured {
 		_, err := Check(h.input(h.payload(c)))
 		t.Logf("measured line, Go answers %v: %.60q %v", err == nil, c, err)
 	}
 	if after := h.files(t); after != before {
 		t.Errorf("files changed\n before %s\n after %s", before, after)
+	}
+}
+
+func TestSameAnswerForASedLoneDash(t *testing.T) {
+	h := newHouse(t)
+	p := h.payload("sed - 'w alias' x")
+	code, _, _ := h.shell(t, p)
+	if _, err := Check(h.input(p)); code != 2 || !errors.Is(err, guards.ErrNoAnswer) {
+		t.Errorf("the script exits %d, Go gives %v", code, err)
 	}
 }
 
