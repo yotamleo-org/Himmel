@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: on a scratch state database two made-up audits are copied in; after one is taken out of work-import.json and a key out of the other, the importer closes those rows with a reason and the model of the Status page, run by Bun (https://bun.com/docs/runtime), no longer holds them; while a named audit cannot be read no row of an audit is closed
+# evidence: on a scratch state database two made-up audits are copied in; after one is taken out of work-import.json and a key out of the other, the importer closes those rows with a reason and the model of the Status page, run by Bun (https://bun.com/docs/runtime), no longer holds them; while a named audit cannot be read, or the settings hold no list of audits, no row of an audit is closed
 # tools: bun
-# mutate: scripts/state/import-work.mjs::if (whole) read.push
+# mutate: scripts/state/import-work.mjs::read.push('piece:'
 # not-shown: the live audits and the cadence that copies them; the section in a browser (the Playwright suite, https://playwright.dev, drives that); the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
 
@@ -51,11 +51,13 @@ names "\"$a/all.tsv\",\"$b/all.tsv\""
 step "both audits are named" 0 "new#N1 new#N2 old#K1 old#K2, missing 0"
 names "\"$a/all.tsv\",\"$b/all.tsv\",\"gone/all.tsv\""
 step "a named audit cannot be read" 1 "new#N1 new#N2 old#K1 old#K2, missing 0"
+printf '{}\n' >"$w/lists/work-import.json"
+step "the settings are empty" 1 "new#N1 new#N2 old#K1 old#K2, missing 0"
 names "\"$b/all.tsv\""
 audit N1 >"$w/lists/$b/all.tsv"
 step "the old audit is taken out and the new one loses a key" 0 "new#N1, missing 0"
 names ''
-step "no audit is named" 0 "no audit section"
+step "the list of audits is empty" 0 "no audit section"
 names "\"$a/all.tsv\""
 step "the old audit is named again" 0 "old#K1 old#K2, missing 0"
 echo "EVIDENCE-CLAIM holds"

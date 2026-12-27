@@ -158,8 +158,8 @@ export function wanted(dir) {
       rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
     } catch (e) { failed.push(`${name}: ${e.message}`); whole = false; }
   }
-  if (whole) read.push('piece:', 'list:audit:');
-  return { rows, read, failed, partial };
+  if (whole && files.audits) read.push('piece:', 'list:audit:');
+  return { rows, read, failed, partial, unlisted: !files.audits };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -243,7 +243,9 @@ export function main(dir) {
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
     for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
-    return refused.length || want.failed.length || want.partial.length ? 1 : 0;
+    const kept = want.unlisted && have.some((r) => r.actor === ACTOR && r.state !== 'done' && /^(piece:|list:audit:)/.test(r.body.src));
+    if (kept) console.error('import-work: work-import.json has no "audits" list, so no row of an audit is closed; "audits": [] closes them all');
+    return refused.length || want.failed.length || want.partial.length || kept ? 1 : 0;
   } finally { db.close(); }
 }
 
