@@ -249,7 +249,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
     }
-    if (scope === 'project' && target.profile === 'core' && severity !== 'green') {
+    if (scope === 'project' && target.profile === 'core' && severity !== 'green' && probe.actual !== 'starting') {
       const part = item.id === 'jira-cli-dist-build' ? ['--with-jira', 'Jira']
         : (item.id === 'qmd-binary' || item.id === 'qmd-daemon') ? ['--with-qmd', 'qmd search'] : null; // t13b-ok: compares manifest row ids, starts nothing
       if (part && !(namedByUser || []).includes(item.id) && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
