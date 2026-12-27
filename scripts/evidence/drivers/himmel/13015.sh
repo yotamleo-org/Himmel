@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The native hook runtime installs only from a matching SHA-256, publishes its active link last, runs through a launcher that fails a blocking event closed, and a primary checkout syncs only onto an origin/main revision unless the operator names an off-anchor one (https://github.com/yotamleo-org/Himmel).
-# verify: feature
-# mutate: scripts/himmel/station-record.sh::off-anchor revision refused
+# evidence: The updater refuses a bad locked hook runtime before moving HEAD and advances to the pinned commit when the digest matches.
+# verify: fix
+# mutate: scripts/himmel-update.sh::_sync_locked_runtime "$tip" "$autostash" || sync_rc=$?
 # not-shown: the callers still to move onto sync-primary.sh (the chief kit, break-glass, cloud setup, ubuntu and the Mac station installer), and a real himmel-core release download (https://github.com/yotamleo-org/Himmel)
 set -u
 
