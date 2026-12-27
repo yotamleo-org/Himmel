@@ -114,7 +114,7 @@ printf 'owed\toperator\t2026-11-22\tlater check\n' > "$PR_BODY_DIR/6015"
 } > "$STATE/status-events.jsonl"
 
 run() { NEXT_DISPATCH_BODY_CACHE="${CACHE_PATH:-off}" NEXT_DISPATCH_READER="${READER_OVERRIDE:-$WORK/reader.py}" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" \
-    bash "$SUT" --workers-dir "$STATE/workers" --workers-from "$WORK/fleet.json" 2>/dev/null; }
+    bash "$SUT" --classify --workers-dir "$STATE/workers" --workers-from "$WORK/fleet.json" 2>/dev/null; }
 row() { printf '%s\n' "$1" | grep -E "(^|	)$2(	|:|$)" || true; }
 
 out="$(run)"
@@ -361,7 +361,7 @@ test_cross_pr_mixed_plus_pure_proof_staging() {
         for pr in $first $second; do printf '{"ts":"t","event":"merge","key":"ACME-303","pr":"%s","contract":"no","result":"noop"}\n' "$pr" >> "$X/state/status-events.jsonl"; done
     }
     xrun() { PR_BODY_DIR="$X/body" NEXT_DISPATCH_BODY_CACHE="$1" NEXT_DISPATCH_READER="$REAL_READER" NEXT_DISPATCH_MIRROR="$X/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
-        NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$X/state/workers" --workers-from "$WORK/fleet.json" 2>/dev/null; }
+        NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --workers-dir "$X/state/workers" --workers-from "$WORK/fleet.json" 2>/dev/null; }
     for lines in "$sign
 $proof" "$proof
 $sign"; do
