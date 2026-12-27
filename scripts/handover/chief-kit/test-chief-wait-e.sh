@@ -242,9 +242,22 @@ check "(hb2) the re-arm inside the same streak stays quiet" "" "$(cat "$WORK/hb1
 printf 'budget turns=3 cache_read=0.1M verdict=OK\n' > "$STUB/budget.out"; printf '0\n' > "$STUB/budget.rc"
 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1s.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(hb3s) verdict OK with no fill measured (stale snapshot) leaves the streak marker" "present:124:" "$([ -e "$I.wait.budget" ] && echo present):$rc:$(cat "$WORK/hb1s.out")"
+quiet_samples() {
+    local name=$1 file=$2 count=$3 end=$((SECONDS + 60)) ticks
+    ticks=$(wc -c < "$STUB/ticks")
+    timeout -k 5 65 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/$name.out" 2>/dev/null &
+    WPID=$!
+    until [ "$(wc -c < "$STUB/ticks")" -ge "$((ticks + 3))" ] && [ -s "$file" ] && [ "$(wc -l < "$file")" -ge "$count" ]; do
+        if [ "$SECONDS" -ge "$end" ] || ! kill -0 "$WPID" 2>/dev/null; then fail "($name) missing observation or stalled samples"; break; fi
+        sleep 0.1
+    done
+    kill -ALRM "$WPID" 2>/dev/null
+    wait "$WPID"; rc=$?
+    check "($name) stayed quiet through two completed samples" "124" "$rc"
+}
 printf 'budget turns=3 cache_read=0.1M fill=10%% verdict=OK\n' > "$STUB/budget.out"
 rm -f "$STUB/budget.resolves"; : > "$STUB/budget.calls"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1c.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+quiet_samples hb1c "$STUB/budget.calls" 2
 check "(hb3) verdict OK with a measured fill clears the streak marker" "absent" "$([ -e "$I.wait.budget" ] && echo present || echo absent)"
 check "(hb3b) the transcript is resolved once per run, not per sample" "1:ok" "$(wc -l < "$STUB/budget.resolves" | tr -d ' '):$([ "$(wc -l < "$STUB/budget.calls")" -ge 2 ] && echo ok || echo few-samples)"
 printf '2\n' > "$STUB/budget.rc"; : > "$I.wait.budget"
@@ -344,7 +357,7 @@ check "(sw1b) the sweep runs under a budget below its 60 s bound" "sweep budget=
 check "(sw1c) the stamp was refreshed" "fresh" "$([ $(( $(date +%s) - $(cat "$I.wait.sweep") )) -lt 30 ] && echo fresh || echo old)"
 printf 'status-sweep: keys=3 served=3 moved=0 miss=0 funnel=0 sig= wake=0\n' > "$STUB/sweep.out"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw2)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+quiet_samples sw2 "$STUB/sweep.calls" 1
 check "(sw2) a sweep that moved nothing and has no new failure wakes nothing" "124:" "$rc:$(cat "$WORK/sw2.out")"
 check "(sw2b) and it ran once, not every sample" "1" "$(wc -l < "$STUB/sweep.calls" | tr -d ' ')"
 printf 'status-sweep: keys=3 served=3 moved=0 miss=1 funnel=1 sig=get:x wake=1\n' > "$STUB/sweep.out"
@@ -357,7 +370,7 @@ reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw4)"; date +%s > "$I.wait.s
 timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(sw4) a standing failure (wake=0) and a recent stamp: no sweep, no wake" "0:" "$(wc -l < "$STUB/sweep.calls" | tr -d ' '):$(cat "$WORK/sw4.out")"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw5)"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw5.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+quiet_samples sw5 "$I.wait.sweep" 1
 check "(sw5) with no stamp the first sweep waits one interval: not run, stamp created" "0:present" "$(wc -l < "$STUB/sweep.calls" | tr -d ' '):$([ -s "$I.wait.sweep" ] && echo present || echo absent)"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw6)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/sw6.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
