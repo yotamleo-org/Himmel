@@ -16,7 +16,8 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 KIT = pathlib.Path("scripts/handover/chief-kit")
-PARTS = (KIT / "remarks.py", *(pathlib.Path("scripts/lib") / name for name in (
+WIRED = pathlib.Path("scripts/hooks/remarks-hook.sh")
+PARTS = (KIT / "remarks.py", WIRED, *(pathlib.Path("scripts/lib") / name for name in (
     "git-clean.sh", "handover-layout.tsv", "handover-path.sh", "load-dotenv.sh", "redact.sh")))
 LONG = "please make the made-up lamp turn blue when the made-up kettle is warm, and tell me once it does that"
 
@@ -82,7 +83,7 @@ class Remarks(unittest.TestCase):
 
     def start(self, session, **env):
         return subprocess.run(
-            [sys.executable, str(self.tool), "hook"], input=json.dumps({"session_id": session}), capture_output=True,
+            ["bash", str(self.work / "main" / WIRED)], input=json.dumps({"session_id": session}), capture_output=True,
             text=True, timeout=60, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
 
     def silent_git(self):

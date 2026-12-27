@@ -5732,6 +5732,13 @@ still reaches it. Among the SessionStart hooks the himmel-ops plugin's
 `hooks.json` adds, `inject-where-are-we.sh` injects the relevant slice of the where-are-we
 ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and warn-only.
 
+### `remarks-hook.sh` — what was typed to a chief and is not handled
+
+Default: ON, and silent in every session but a chief's. On startup, resume and
+compaction it runs `scripts/handover/chief-kit/remarks.py hook`, which keeps the
+typed messages in the private state repo and prints those nobody has handled
+with the open rows. It always ends 0.
+
 ### `qmd-staleness-notice.sh` — qmd index trust advisory
 
 Default: ON, but **silent unless something is wrong**. Runs

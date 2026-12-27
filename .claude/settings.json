@@ -626,16 +626,6 @@
         ]
       },
       {
-        "matcher": "startup|resume|compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/handover/chief-kit/remarks.py\"; if [ -f \"$f\" ]; then python3 -I \"$f\" hook; fi; exit 0",
-            "timeout": 20
-          }
-        ]
-      },
-      {
         "matcher": "compact",
         "hooks": [
           {
@@ -669,6 +659,16 @@
             "type": "command",
             "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" session-start",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/remarks-hook.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/remarks-hook.sh\"; fi",
+            "timeout": 20
           }
         ]
       }
