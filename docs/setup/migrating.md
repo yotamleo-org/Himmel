@@ -13,6 +13,7 @@ The whole migration posture is one sentence: **converge in place with
 
 The commands below assume the himmel clone is at `~/himmel`; change that path if
 yours is elsewhere. Run them from your own project, not from the clone.
+The `git` commands of State 3 are the exception: run those in the himmel clone.
 
 ## Step 0 — which state are you in
 

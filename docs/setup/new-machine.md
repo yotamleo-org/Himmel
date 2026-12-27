@@ -79,7 +79,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
 | `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
-| `bun` | Run `brew install bun`. Without bun, the install skips qmd search and prints `'bun' not found — qmd search will be skipped`. |
+| `bun` | Run `brew install bun`. The install needs it for qmd search (`--with-qmd`); without bun that search is skipped and the install says so. |
 | PyYAML | `brief-lint` refuses every brief with `bypass=no-pyyaml` when the first `python3` on `PATH` cannot `import yaml`; macOS's own python and Homebrew's ship without it, and Homebrew's refuses a plain `pip install` (externally managed). Run `python3 -m pip install --user --break-system-packages pyyaml`, or install it into a venv whose `bin` leads your `PATH`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
 
@@ -873,7 +873,7 @@ question); `--lanes <csv|none>`,
 `--with-codex` and `--with-hermes` answer the lane question up front (all three
 are refused alongside `--from-profile`; a saved profile already carries its
 lane selection and stays the sole authority on a replay). To offboard later:
-`node scripts/himmelctl/bin.js uninstall`, a thin wrapper over
+`node ~/himmel/scripts/himmelctl/bin.js uninstall` (run from your own project), a thin wrapper over
 `scripts/uninstall.sh`; the preview, the real run, what is removed and what is
 kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 
@@ -882,8 +882,9 @@ kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 one of the shipped, placeholder-free adopter profiles:
 
 ```bash
-cd <your-project>
-node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 This is shorthand for `--from-profile
@@ -936,10 +937,12 @@ step) via the platform package manager (brew/apt) then hands off to
 `himmelctl install` (himmelctl's own preflight covers every other tool):
 
 ```bash
+# your own project: change this path
+cd ~/path/to/your-project
 # Linux/macOS: preview the plan
-bash scripts/himmelctl/bootstrap.sh --dry-run
+bash ~/himmel/scripts/himmelctl/bootstrap.sh --dry-run
 # then run for real
-bash scripts/himmelctl/bootstrap.sh
+bash ~/himmel/scripts/himmelctl/bootstrap.sh
 ```
 
 > **Deprecated setup shim: `scripts/machine-setup/ubuntu.sh`.** It still provisions the
@@ -952,10 +955,11 @@ What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see
 [docs/setup/install.md](./install.md)) always runs.
 Passing `--contribute` layers `scripts/setup.sh` on top of it afterward
-(pre-commit install, Jira CLI build, `.env` from `.env.example`, plugin
-install, and wiring the statusline + `env.HIMMEL_REPO` + the **UNIVERSAL
-hooks** into `~/.claude/settings.json`, user scope; see §4b), never instead
-of `adopt.sh`, and never asked as a question.
+(pre-commit install, Jira CLI build, `.env` from `.env.example`), never instead
+of `adopt.sh`, and never asked as a question. On a computer that already has
+himmel for every project it also installs the plugins and wires the statusline,
+`env.HIMMEL_REPO` and the **UNIVERSAL hooks** into `~/.claude/settings.json`
+(user scope; see §4b); on a new computer it leaves your user settings alone.
 
 > **Build artifacts are gitignored: build them after cloning.**
 > `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
@@ -963,20 +967,23 @@ of `adopt.sh`, and never asked as a question.
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
 > builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
 > ```bash
+> cd ~/himmel
 > cd scripts/jira && npm install && npm run build && cd ../..   # or: bun install && bun run build
 > node scripts/jira/dist/index.js list                          # verify
 > # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
-To **update** an existing checkout later, run `bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
+To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
 `git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check
 
 ```bash
-node scripts/himmelctl/bin.js status [--items a,b] [--json]
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js status [--items a,b] [--json]
 ```
 
 Diffs desired state (the manifest at `scripts/install/manifest.json`, crossed
@@ -1033,7 +1040,9 @@ regardless of cwd.
 ### `himmelctl ensure` — converge this target
 
 ```bash
-node scripts/himmelctl/bin.js ensure [--profile core|luna|all] [--items a,b] [--prune] [--yes] [--dry-run]
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js ensure [--profile core|luna|all] [--items a,b] [--prune] [--yes] [--dry-run]
 ```
 
 Three steps: a `status`-shaped pre-check read, driving whatever it reports red/degraded
@@ -1123,9 +1132,12 @@ The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
 work in) or the **project** scope only (a new install is project scope). himmel ships them project-level, so if
 you also wire them at the user scope they would fire twice inside himmel: a
 doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
-himmel-owned user-level block so exactly one layer is active:
+himmel-owned user-level block so exactly one layer is active. Your user settings
+are wired only on a computer that already has himmel for every project; on a new
+computer do not run the `global` mode:
 
 ```bash
+cd ~/himmel
 # global (default): protect all your repos; inside himmel the user-level copies
 # run through guardrail-skip-in-himmel.js (one cheap node spawn, no double bash).
 # add --yes to skip the prompt
@@ -1134,7 +1146,7 @@ bash scripts/setup-hooks.sh --guardrail-mode global
 bash scripts/setup-hooks.sh --guardrail-mode project
 ```
 
-A bare `bash scripts/setup-hooks.sh` installs the git hooks and only *prints* the
+A bare `bash scripts/setup-hooks.sh`, run from `~/himmel`, installs the git hooks and only *prints* the
 current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
@@ -1142,6 +1154,7 @@ After setup, fill in your `.env` values; see the per-variable walkthrough in
 re-run setup with `--fill-env` to be prompted with inline help for each field:
 
 ```bash
+cd ~/himmel
 # Fill in Jira token (or run setup with --fill-env for guided prompts)
 # set JIRA_API_TOKEN=
 vi .env
@@ -1316,12 +1329,15 @@ rather than a mutable branch. Never `bun add -g @tobilu/qmd`
 directly, which EPERM-wedges on this project's machines (zombie `qmd mcp`
 stdio processes hold locks) and bun blocks its postinstall script. `bun` itself is
 still required to build the clone (project rule: bun, never npm; see §1
-foundational table). `bash scripts/setup.sh` step `[4/9]` + `adopt.sh`'s
-`wire_qmd_core` already run this install, register the `himmel` collection,
-and best-effort `qmd pull`; this section is the **manual bootstrap** if you
-skipped those or want the luna vault indexed too.
+foundational table). The install runs this for you only with `--with-qmd`
+(`adopt.sh`'s `wire_qmd_core`: it installs qmd, registers the `himmel`
+collection and best-effort runs `qmd pull`). `bash scripts/setup.sh` step
+`[4/9]` only registers the collection when qmd is already installed. This
+section is the **manual bootstrap** if you skipped that or want the luna vault
+indexed too.
 
 ```bash
+cd ~/himmel
 # 1. Install the qmd CLI: clone the fork, build it with bun, then symlink it
 #    onto the bun-global @tobilu/qmd path —
 #    scripts/lib/qmd-bin.sh is the single chokepoint (also used by adopt.sh/
@@ -1334,7 +1350,7 @@ bash scripts/lib/qmd-bin.sh install
 qmd pull
 
 # 3. Register collections (idempotent; skip ones you don't have).
-qmd collection add /path/to/himmel          --name himmel
+qmd collection add ~/himmel                 --name himmel
 # your luna vault
 qmd collection add ~/Documents/luna         --name luna
 
