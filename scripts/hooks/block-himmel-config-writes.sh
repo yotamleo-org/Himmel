@@ -233,8 +233,24 @@ names_guarded_file() {
     return 1
 }
 
+glob_is_phase() {
+    local p="$1" got=1
+    case "$p" in *[!*?]*) ;; *) return 1 ;; esac
+    case "$p" in *'*'*|*'?'*|*'['*|*'{'*) ;; *) return 1 ;; esac
+    case "$p" in *'{'*,*'}'*) p="${p//\{/@(}"; p="${p//,/|}"; p="${p//\}/)}" ;; esac
+    shopt -s extglob
+    # shellcheck disable=SC2053 # The part is intentionally a glob.
+    [[ phase == $p ]] && got=0
+    shopt -u extglob
+    return "$got"
+}
 names_phase() {
-    case "$1" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
+    local rest="$1" re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/'
+    case "$rest" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
+    while [[ "$rest" =~ $re ]]; do
+        glob_is_phase "${BASH_REMATCH[1]}" && return 0
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
     return 1
 }
 deny_phase() {
@@ -911,7 +927,7 @@ check_phase_program() {
             fold_to "${w##*/}"
             case "$FOLDED" in
                 phase-program.sh) seen=1 ;;
-                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|elif|until|chrt|taskset|'!'|'{') ;;
+                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|bypass|run|then|else|do|if|while|elif|until|chrt|taskset|'!'|'{') ;;
                 *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || break ;;
             esac
             opt=0
@@ -936,7 +952,8 @@ himmel_config_dir() {
     case "${1%/*}" in
         .himmel|*/.himmel)
             # shellcheck disable=SC2053 # The final component is intentionally a glob.
-            [[ state == ${1##*/} ]] && return 0 ;;
+            [[ state == ${1##*/} ]] && return 0
+            glob_is_phase "${1##*/}" && return 0 ;;
     esac
     return 1
 }
