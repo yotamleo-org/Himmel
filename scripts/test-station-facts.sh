@@ -151,7 +151,7 @@ for value, reason in [
     (prior + prior, b"markers"), (prior.split(b"<!-- END")[0], b"markers"),
     (b"<!-- END HIMMEL:station-facts -->\n" + prior, b"markers"),
     (b"```\n" + prior + b"```\n", b"code fence"), (b"  ~~~~\n~~~\n", b"code fence"),
-    (b"mine\r\n", b"Windows"), (prior.replace(b"scratch:", b"edit:"), b"checksum")]:
+    (b"mine\r\n", b"carriage returns at line ends"), (prior.replace(b"scratch:", b"edit:"), b"checksum")]:
     target.write_bytes(value)
     before = snapshot()
     install(reason=reason)

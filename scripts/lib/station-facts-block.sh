@@ -72,7 +72,7 @@ def render():
 
 def scan(path, data, install):
     # Same fence rules as unwire-user-claude-md. Offsets refer to original bytes.
-    need(b"\r" not in data, f"{path} has Windows line endings")
+    need(b"\r" not in data, f"{path} has carriage returns at line ends")
     fence = None
     marks = []
     pos = 0
