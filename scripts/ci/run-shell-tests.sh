@@ -2256,7 +2256,7 @@ ${_key#"$impacted_repo_root"/}
     *"
 ${_key#"$tier_repo_root"/}
 "*)
-      _filter_reason="full run: left to the daily job (scripts/ci/daily-suites.sh)"
+      _filter_reason="full run: left to the daily job (scripts/ci/full-run-leaves-out.txt)"
       return 0
       ;;
   esac
