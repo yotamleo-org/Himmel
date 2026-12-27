@@ -75,7 +75,9 @@ jobs:
         run: bash scripts/himmel/test-core-version.sh
 
       - name: Installed hook without an entry index
-        run: bash scripts/evidence/drivers/himmel/13805.sh
+        run: |
+          bash scripts/himmel/test-runtime-install.sh | tee "$RUNNER_TEMP/installed.log"
+          grep -Fx 'ok - installed hook denies with the same reason' "$RUNNER_TEMP/installed.log"
 
       - name: Go and Node give the same config answers
         run: |
@@ -182,7 +184,8 @@ jobs:
             mkdir -p "$stage"
             cp "dist/himmel-$triple" "$stage/himmel"
             python3 scripts/himmel/runtime-release.py pack "$stage"
-            echo "$(sha256sum "$stage/manifest.json" | cut -d' ' -f1)  manifest-$triple" >> release/SHA256SUMS.bin
+            manifest=$(sha256sum "$stage/manifest.json")
+            echo "${manifest%% *}  manifest-$triple" >> release/SHA256SUMS.bin
             tar -C release -czf "$stage.tar.gz" "himmel-$VERSION-$triple"
             rm -r "$stage"
           done

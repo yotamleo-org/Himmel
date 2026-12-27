@@ -16,7 +16,11 @@ MANIFEST = "manifest.json"
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    hasher = hashlib.sha256()
+    with path.open("rb") as src:
+        for chunk in iter(lambda: src.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def write_json(path, data):
@@ -75,15 +79,18 @@ def pack(stage):
         (stage / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(path, stage / name)
     write_json(stage / INDEX, hook_index(json.loads((stage / REGISTRY).read_bytes())))
-    files = {str(f.relative_to(stage)): digest(f) for f in stage.rglob("*") if f.is_file()}
+    files = {str(f.relative_to(stage)): digest(f) for f in stage.rglob("*") if f.is_file() and f != stage / MANIFEST}
     check_layout(stage, files)
     write_json(stage / MANIFEST, {"files": files})
 
 
 def unpack(stage, archive, name, binary, manifest, home):
     files = {}
-    with tarfile.open(archive, "r:gz") as tgz:
-        for entry in tgz:
+    remaining = 256 << 20
+    with tarfile.open(archive, "r|gz") as tgz:
+        for count, entry in enumerate(tgz, 1):
+            if count > 16384:
+                raise ValueError("too many archive members")
             if entry.isdir():
                 continue
             prefix, sep, rel = entry.name.partition("/")
@@ -91,11 +98,17 @@ def unpack(stage, archive, name, binary, manifest, home):
             if (not entry.isreg() or prefix != name or not sep or path.is_absolute()
                     or str(path) != rel or ".." in path.parts or rel in files):
                 raise ValueError(f"unsafe or duplicate member: {entry.name}")
+            remaining -= entry.size
+            if (entry.size < 0 or remaining < 0
+                    or (rel != "himmel" and entry.size > 8 << 20)):
+                raise ValueError("runtime archive exceeds the payload limits")
             target = stage / path
             target.parent.mkdir(parents=True, exist_ok=True)
             with tgz.extractfile(entry) as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
-            target.chmod(0o755 if rel == "himmel" or entry.mode & 0o111 else 0o644)
+            executable = rel in ("himmel", "scripts/lib/test-run-guard") or path.suffix in {
+                ".sh", ".py", ".js", ".cjs", ".mjs"}
+            target.chmod(0o755 if executable else 0o644)
             files[rel] = digest(target)
     if files.pop(MANIFEST, None) != manifest or files.get("himmel") != binary:
         raise ValueError("release does not match the pointer")
@@ -105,32 +118,36 @@ def unpack(stage, archive, name, binary, manifest, home):
 
     aliases = {}
     projects = Path(home).parent / "projects"
-    for policy in projects.glob("*/policy.json"):
+    if projects.is_symlink():
+        raise ValueError("linked projects directory")
+    for policy in projects.glob("*/policy.json") if Path(home).name == "runtime" else ():
         project = policy.parent.name
         if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", project):
             continue
         external = policy.parent / "index.json"
-        if external.is_symlink() or not external.is_file() or digest(external) != files[INDEX]:
+        if (policy.is_symlink() or policy.parent.is_symlink() or external.is_symlink() or not external.is_file()
+                or digest(external) != files[INDEX]):
             raise ValueError(f"project {project} needs the release index")
         aliases[f"projects/{project}/index.json"] = files[INDEX]
     if aliases:
         write_json(stage / MANIFEST, {"files": {**files, **aliases}})
+    if (stage / MANIFEST).stat().st_size > 8 << 20:
+        raise ValueError("manifest exceeds the Go control file limit")
     key = digest(stage / MANIFEST)
     dest = Path(home) / "store" / key
     if dest.is_symlink():
         raise ValueError("linked store entry")
     if dest.exists():
         files[MANIFEST] = key
+        del files["himmel"]
         for rel, expected in files.items():
             path = dest / rel
-            if rel == "himmel" and path.is_symlink():
-                continue
             if path.resolve() != path or not stat.S_ISREG(path.lstat().st_mode) or digest(path) != expected:
                 raise ValueError(f"damaged stored file: {rel}")
-        if (dest / "himmel").is_symlink():
-            (stage / "himmel").replace(dest / "himmel")
-        elif not (dest / "himmel").stat().st_mode & 0o100:
-            raise ValueError("stored program is not executable")
+        program = dest / "himmel"
+        if (program.is_symlink() or not program.is_file() or digest(program) != binary
+                or not program.stat().st_mode & 0o100):
+            (stage / "himmel").replace(program)
     else:
         stage.rename(dest)
     print(key)

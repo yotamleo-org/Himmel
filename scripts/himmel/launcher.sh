@@ -50,14 +50,16 @@ triple=$(host_triple) || fault "unsupported platform"
 prov="$home/provenance/$key"
 { [ -f "$prov" ] && grep -qxF "triple=$triple" "$prov"; } || fault "no provenance for this runtime"
 manifest="$home/store/$key/manifest.json"
-{ [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ "$(sha256_of "$manifest")" = "$key" ]; } || fault "manifest digest mismatch"
 sha=$(sha256_of "$target")
-if command -v jq >/dev/null 2>&1; then
-    pinned=$(jq -er '.files.himmel' "$manifest") || fault "missing binary digest"
-else
-    pinned=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).files.himmel)' "$manifest") || fault "missing binary digest"
+if [ "$key" != "$sha" ] || grep -q '^manifest=' "$prov" || [ -e "$manifest" ] || [ -L "$manifest" ]; then
+    { [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ "$(sha256_of "$manifest")" = "$key" ]; } || fault "manifest digest mismatch"
+    if command -v jq >/dev/null 2>&1; then
+        pinned=$(jq -er '.files.himmel' "$manifest") || fault "missing binary digest"
+    else
+        pinned=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).files.himmel)' "$manifest") || fault "missing binary digest"
+    fi
+    [ "$sha" = "$pinned" ] || fault "runtime file does not match the manifest digest"
 fi
-[ "$sha" = "$pinned" ] || fault "runtime file does not match the manifest digest"
 { [ "${#sha}" -eq 64 ] && grep -qxF "sha256=$sha" "$prov"; } || fault "runtime file does not match its digest"
 
 work=$(mktemp -d "$home/.launch.XXXXXX") || fault "no scratch directory" # prim-ok: scratch must sit under the runtime home, on its filesystem

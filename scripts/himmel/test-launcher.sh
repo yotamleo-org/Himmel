@@ -130,6 +130,18 @@ ln -s "$tmp/elsewhere" "$home3/active"
 run ok PreToolUse hook pre
 check "active link that leaves the store: denied" "$rc" "42"
 
+home="$tmp/legacy"
+legacy=$(sha_of "$home2/store/$digest2/himmel")
+mkdir -p "$home/store/$legacy" "$home/provenance"
+cp "$home2/store/$digest2/himmel" "$home/store/$legacy/himmel"
+ln -s "$home/store/$legacy/himmel" "$home/active"
+printf 'sha256=%s\ntriple=%s\n' "$legacy" "$triple" > "$home/provenance/$legacy"
+run ok PreToolUse hook pre
+check "existing binary-only install still launches before the first upgrade" "$rc" "0"
+printf 'changed' >> "$home/store/$legacy/himmel"
+run ok PreToolUse hook pre
+check "existing binary-only install still verifies its digest" "$rc" "42"
+
 home="$tmp/never-made"
 run ok PreToolUse hook pre
 check "no runtime home at all: denied" "$rc" "42"

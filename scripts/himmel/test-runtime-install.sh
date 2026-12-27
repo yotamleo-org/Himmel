@@ -14,8 +14,103 @@ trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 root="$(cd "$HERE/../.." && pwd -P)"
+installed_hook() (
+    fail() { echo "FAIL - $1"; exit 1; }
+    cd "$root" || exit 1
+    work="$tmp/installed"
+    mkdir -p "$work" || exit 1
+    work=$(cd "$work" && pwd -P) || exit 1
+    unset GOOS GOARCH
+    export GOTOOLCHAIN=local
+    triple=$(go -C core env GOOS)-$(go -C core env GOARCH) || exit 1
+    name=himmel-v1-$triple
+    stage=$work/$name
+    mkdir -p "$stage" || exit 1
+    go -C core test -c -o "$stage/himmel" ./cmd/himmel || exit 1
+    unset HIMMEL_RUNTIME_HOME HIMMEL_RUNTIME_TRIPLE HIMMEL_CONFIG_DIR
+    base=$work/home/.himmel
+    proj=$work/project
+    guard=scripts/hooks/block-unbounded-tmp-walk.sh
+    python3 scripts/himmel/runtime-release.py pack "$stage" || fail "build release"
+    HOME="$work/home" git init -q "$proj" || exit 1
+    mkdir -p "$proj/.git/himmel" "$base/projects/demo" "$base/bin" || exit 1
+    printf 'demo\n' > "$proj/.git/himmel/project-id"
+    jq -nc --arg path "$proj" '{schema:1,id:"demo",scope:"project-local",activated:true,paths:[$path]}' > "$base/projects/demo/policy.json" || exit 1
+    cp "$stage/registry/guards.index.json" "$base/projects/demo/index.json" || exit 1
+    cp "$stage/scripts/himmel/launcher.sh" "$base/bin/himmel-hook" || exit 1
+    touch "$base/installed"
+    sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+    seal() {
+        printf 'locked=1\nversion=v1\nsha256.%s=%s\nmanifest.%s=%s\n' "$triple" "$(sha "$stage/himmel")" "$triple" "$(sha "$stage/manifest.json")" > "$work/pointer"
+    }
+    archive_release() {
+        tar -C "$work" -czf "$work/release.tar.gz" "$name" || fail "archive"
+    }
+    install_release() {
+        HOME="$work/home" bash "$root/scripts/himmel/install-runtime.sh" --pointer "$work/pointer" --archive "$work/release.tar.gz" --home "$1"
+    }
+    call() {
+        jq -nc --arg cwd "$proj" --arg cmd "$1" --arg sid "$2" '{session_id:$sid,cwd:$cwd,tool_name:"Bash",tool_input:{command:$cmd}}' > "$work/input"
+        (cd "$proj" && HOME="$work/home" CLAUDE_PROJECT_DIR="$proj" bash "$base/bin/himmel-hook" PreToolUse hook --harness claude --event PreToolUse < "$work/input") > "$work/out" 2>"$work/err"
+        rc=$?
+        cat "$work/err"
+    }
+    seal
+    archive_release
+    install_release "$base/runtime" || fail "fresh install"
+    active=$(readlink "$base/runtime/active") || fail "no active release"
+    call "pwd" one
+    [ "$rc" = 0 ] || fail "allow"
+    HOME="$work/home" bash "$guard" < "$work/input" || fail "today refused pwd"
+    echo 'ok - installed hook allows pwd'
+    call 'find ~/himmel_tmp' two
+    HOME="$work/home" bash "$guard" < "$work/input" 2>"$work/today"
+    today=$?
+    [ "$today" = 2 ] || fail "today allowed a walk"
+    [ "$rc" = 42 ] || fail "installed hook allowed a walk"
+    grep -qF 'block-unbounded-tmp-walk: refused' "$work/today" || fail "unexpected refusal"
+    jq -e --rawfile reason "$work/today" '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($reason | rtrimstr("\n")))' "$work/out" >/dev/null || fail "same refusal reason"
+    echo 'ok - installed hook denies with the same reason'
+    for path in manifest.json scripts registry; do
+        mv "$stage/$path" "$work/held" || exit 1
+        archive_release
+        if install_release "$work/empty" || [ -L "$work/empty/active" ]; then fail "published without $path"; fi
+        if install_release "$base/runtime" || [ "$(readlink "$base/runtime/active")" != "$active" ]; then fail "replaced active without $path"; fi
+        mv "$work/held" "$stage/$path" || exit 1
+    done
+    original=$(sha "$stage/registry/guards.index.json")
+    printf '\n' >> "$stage/registry/guards.index.json"
+    jq --arg hash "$(sha "$stage/registry/guards.index.json")" '.files["registry/guards.index.json"]=$hash' "$stage/manifest.json" > "$work/next" || exit 1
+    mv "$stage/manifest.json" "$work/old-manifest" || exit 1
+    mv "$work/next" "$stage/manifest.json" || exit 1
+    seal
+    archive_release
+    if install_release "$base/runtime"; then fail "bound a different project index"; fi
+    [ "$(sha "$base/projects/demo/index.json")" = "$original" ] || fail "rewrote project wiring"
+    cp "$base/projects/demo/index.json" "$stage/registry/guards.index.json" || exit 1
+    mv "$work/old-manifest" "$stage/manifest.json" || exit 1
+    seal
+    printf '\n' >> "$stage/$guard"
+    archive_release
+    if install_release "$base/runtime"; then fail "accepted different script bytes"; fi
+    call pwd three
+    [ "$rc" = 0 ] || fail "old runtime unusable"
+    echo 'ok - incomplete or damaged release leaves the old hook usable'
+    jq --arg guard "$guard" --arg digest "$(sha "$stage/$guard")" '.files[$guard]=$digest' "$stage/manifest.json" > "$work/manifest" || exit 1
+    mv "$work/manifest" "$stage/manifest.json" || exit 1
+    seal
+    archive_release
+    install_release "$base/runtime" || fail "same binary, new checks"
+    [ "$(readlink "$base/runtime/previous")" = "$active" ] || fail "lost previous release"
+    cmp "$stage/$guard" "$(dirname "$(readlink "$base/runtime/active")")/$guard" || fail "same binary overwrote its old checks"
+    printf '\n' >> "$(dirname "$(readlink "$base/runtime/active")")/$guard"
+    call pwd four
+    [ "$rc" = 42 ] || fail "changed check ran"
+    grep -qF "$guard" "$work/err" || fail "changed installed check"
+    echo 'ok - a changed installed check denies'
+)
 if GOTOOLCHAIN=local go -C "$root/core" list -m >/dev/null 2>&1; then
-    EVIDENCE_REPO="$root" bash "$root/scripts/evidence/drivers/himmel/13805.sh" || exit 1
+    installed_hook || exit 1
 else
     echo "SKIP: the installed hook proof needs the Go version in core/go.mod"
 fi
@@ -53,17 +148,7 @@ d2=$(mk_release "$rel" v1.1.0 two)
 key1=$(cat "$rel/v1.0.0.manifest")
 key2=$(cat "$rel/v1.1.0.manifest")
 
-bundle="$tmp/himmel-v4-$triple"
-mkdir -p "$bundle" || exit 1
-cp "$HERE/launcher.sh" "$bundle/himmel" || exit 1
-(cd "$root" && python3 scripts/himmel/runtime-release.py pack "$bundle") || exit 1
-tar -C "$tmp" -czf "$rel/himmel-v4-$triple.tar.gz" "himmel-v4-$triple" || exit 1
-mk_pointer "$tmp/full" v4 "$(sha_of "$bundle/himmel")" "$(sha_of "$bundle/manifest.json")"
-bash "$INSTALL" --pointer "$tmp/full" --archive-dir "$rel" --home "$tmp/full-home" || exit 1
-stored=$(dirname "$(readlink "$tmp/full-home/active")")
-cmp "$stored/scripts/hooks/lib/hook-jq.sh" "$root/scripts/hooks/lib/hook-jq.sh" || flunk "release lost a guard helper"
-jq -e 'any(.groups[]; .id == "claude:PreToolUse:0" and any(.members[]; .guard == "block-git-stash"))' "$stored/registry/guards.index.json" >/dev/null || flunk "release index lost a guard"
-mk_pointer "$tmp/wrong" v4 "$(sha_of "$bundle/himmel")" "$key1"
+mk_pointer "$tmp/wrong" v1.0.0 "$d1" "$key2"
 if bash "$INSTALL" --pointer "$tmp/wrong" --archive-dir "$rel" --home "$tmp/empty" || [ -L "$tmp/empty/active" ]; then
     flunk "accepted the wrong manifest for a matching binary"
 fi
@@ -111,6 +196,13 @@ mk_pointer "$tmp/p-odd" v2.0.0 "$d2"
 bash "$INSTALL" --pointer "$tmp/p-odd" --archive-dir "$rel" --home "$h1" >/dev/null 2>&1; rc=$?
 check "archive without the himmel member: refused" "$rc" "1"
 
+mkdir -p "$tmp/large/himmel-v1.0.0-$triple"
+dd if=/dev/zero of="$tmp/large/himmel-v1.0.0-$triple/manifest.json" bs=1048576 count=9 2>/dev/null || exit 1
+tar -C "$tmp/large" -czf "$tmp/large.tar.gz" "himmel-v1.0.0-$triple" || exit 1
+if bash "$INSTALL" --pointer "$tmp/p1" --archive "$tmp/large.tar.gz" --home "$tmp/empty" 2>"$tmp/error" ||
+    ! grep -q 'payload limits' "$tmp/error" || [ -L "$tmp/empty/active" ]; then
+    flunk "oversized control file was not stopped before extraction"
+fi
 h2="$tmp/h2"; n=0; pids=""
 while [ "$n" -lt 8 ]; do
     bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h2" >/dev/null 2>&1 &
@@ -204,6 +296,11 @@ check "a directory at active: previous is not rewritten" "$(readlink "$h3/previo
 
 h4="$tmp/h4"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1
+for fault in corrupt missing; do
+    if [ "$fault" = corrupt ]; then printf 'bad' > "$h4/store/$key1/himmel"; else rm "$h4/store/$key1/himmel"; fi
+    bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" || flunk "repair $fault binary"
+    check "$fault binary runs again" "$("$h4/active")" "runtime-one"
+done
 rm -f "$h4/store/$key1/himmel"; mkdir "$h4/store/$key1/himmel"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1; rc=$?
 check "a directory at the stored binary: refused" "$rc" "1"
