@@ -112,6 +112,7 @@ scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
 scripts/ci/test-check-no-secrets.sh	pr	guard
+scripts/ci/test-check-packed-files.sh	pr	static-gate
 scripts/ci/test-check-removal-ratchets.sh	pr	trust-path
 scripts/ci/test-check-rename-diff.sh	pr	trust-path
 scripts/ci/test-check-run-timelines.sh	pr	trust-path
@@ -1128,7 +1129,6 @@ scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and u
 scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
 scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
