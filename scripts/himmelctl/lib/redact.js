@@ -60,7 +60,7 @@ const WORD = '[A-Za-z][a-z]{0,10}[.,:;!?]?(?=[\\s"\'\\\\)\\]}]|$)';
 const SCHEME = '[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])';
 const DASHED_OPENS = new RegExp(`${DASHED}\\\\*["']`, 'g');
 const DASHED_SCHEME = new RegExp(`(${DASHED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
-const DASHED_BARE = new RegExp(`(${DASHED})(?!${WORD})${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*`, 'g');
+const DASHED_BARE = new RegExp(`(${DASHED})(?!(?<!--[\\w-]{0,80}=)${WORD})${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*`, 'g');
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
 
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;

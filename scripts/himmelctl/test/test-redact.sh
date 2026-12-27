@@ -221,6 +221,7 @@ JOBS.O = DASH.flatMap((name) => [
   ...[MADE, SMALL[1], SMALL[2], SMALL[4], MADE + ',' + SMALL[0]].flatMap((value) => ['set ' + name + ': ', 'run --' + name + '=', name + ' = ', '"' + name + '": ', "'" + name + "':"].map((lead) => [lead + value + ' and more', value])),
   ...[...PHRASES, ...SMALL].flatMap((value) => [...QUOTES.flatMap((q) => ['set ' + name + '=' + q + value + q + ' and more', '{' + q + name + q + ': ' + q + value + q + '}']), nested({ [name]: value }, 2), nested({ [name]: value }, 3)].map((text) => [text, value])),
   ...[MADE, SMALL[1]].map((value) => ['curl -H "' + name + ': ' + value + '" https://example.invalid', value]),
+  ['run --' + name + '=' + SMALL[0] + ' and more', SMALL[0]],
 ]);
 JOBS.O2 = DASH.flatMap((name) => SCHEMED.flatMap(([text, value]) => [name + ': ' + text, '{"' + name + '": "' + text + '"}'].map((whole) => [whole, value])));
 const DASH_PLAIN = [
