@@ -205,9 +205,6 @@ scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
-scripts/lib/provenance-identity.sh	pending	-	-
-scripts/lib/provenance.sh	pending	-	-
-scripts/lib/qmd-bin.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-

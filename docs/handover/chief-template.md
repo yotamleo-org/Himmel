@@ -11,7 +11,7 @@
 
 ## ACTION ZERO — before anything else
 
-Run these, in order, and write the result as the first bullet under
+Run these in order; write the result as the first bullet under
 `## Results`.
 
 1. **One batch, one turn** — all as parallel tool calls:
@@ -36,7 +36,7 @@ Run these, in order, and write the result as the first bullet under
 
    `/chief new` acquires it and writes the real token above: adopt it, copy it
    into your first bullet, never acquire again (`Work is owned elsewhere`).
-   `/chief next` never acquires one, so the block reads `none yet` and the lock is `free`: acquire your own and record that token. Check with
+   `/chief next` never acquires: the block reads `none yet`, the lock `free`; acquire your own, record its token. Check with
    `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" status "<this file>"`;
    `held` with `none yet` means another chief runs on this doc: find it, never
    take it over.
@@ -93,7 +93,7 @@ and, in the same batch, `Read` each `specs/decisions/chief-decisions-<date>.md`
 that `decisions:` names and, while a ruling line sits outside the `Rulings in force`
 index, each direction companion file that the line of
 `## Current direction` beginning `Full original text` names.
-If the hook warned that `## Live state` is missing, write it from step 2's lock
+If the hook warned `## Live state` is missing, write it from step 2's lock
 sweep first.
 
 ## On demand
