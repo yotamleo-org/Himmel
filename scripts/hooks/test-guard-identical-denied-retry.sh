@@ -172,6 +172,47 @@ n=$((n + 1)); tu "t$n" "$C" >>"$f"; res "t$n" true "Exit code 1
 $NV_MSG" >>"$f"
 run "$f" "$C"; expect_allow "an Exit code result carrying the sentence ran: resets, allowed"
 
+echo "== a hook refusal that judged nothing is not a denial =="
+AT='PreToolUse:Bash hook error: [if [ -f x.sh ]; then command -p sh run-node.sh x.js; fi]: '
+twice() { local f="$TMP/$1.jsonl"; : >"$f"; nv "$f" "$AT$2"; nv "$f" "$AT$2"; run "$f" "$C"; }
+i=0
+for line in \
+    'failed; blocking because onFailure is "block" Killed' \
+    'timed out; blocking because onFailure is "block"' \
+    'run-node.sh: the guard chain ended without a verdict (exit 1); the call was not run. Try it once more, then tell the chief' \
+    'run-node.sh: node was not found, so no guard ran and the call was not run.' \
+    'run-node.sh: stopped before the guards ran; the call was not run.' \
+    'run-hook-with-bash: the runner failed: it got SIGTERM; failing closed' \
+    'run-hook-with-bash: failed to start bash: spawnSync bash EAGAIN' \
+    'run-hook-with-bash: DENY a.sh (failed to start bash: spawnSync bash EAGAIN) — failing closed.' \
+    'run-hook-with-bash: DENY a.sh (its output could not be read: stdout: EIO) — failing closed.' \
+    'run-hook-with-bash: DENY a.sh (the question whether this is a himmel project failed) — failing closed.' \
+    'run-hook-with-bash: DENY a.sh (budget=15000ms elapsed=15001ms) — must-run guard did not evaluate this call; failing closed.' \
+    'run-hook-with-bash: DENY a.sh (entry deadline exhausted) — must-run guard was left no safe window before the entry deadline; failing closed.' \
+    'run-hook-with-bash: DENY a.sh (signal SIGKILL) — must-run guard crashed instead of deciding; failing closed.' \
+    'run-hook-with-bash: DENY a.sh (rc=137) — must-run guard crashed instead of deciding; failing closed.' \
+    'run-hook-with-bash: DENY a.sh (no answer within 15000 ms) — failing closed.' \
+    'run-hook-with-bash: DENY a.sh (9 ms left in this entry, its window is 15000 ms) — failing closed.' \
+    $'run-hook-with-bash: SKIP b.sh (budget=500ms elapsed=501ms) — guard did not evaluate this call.\nrun-hook-with-bash: DENY a.sh (exit 1) — failing closed.'
+do
+    i=$((i + 1))
+    twice "hv$i" "$line"; expect_allow "no answer twice, reissued unchanged: allowed (${line%%;*})"
+done
+
+f="$TMP/hvm.jsonl"; : >"$f"; dn "$f" "$DENY_MSG"; nv "$f" "${AT}timed out; blocking because onFailure is \"block\""; dn "$f" "$DENY_MSG"
+run "$f" "$C"; expect_deny "denial, no answer, denial: the no answer neither adds nor resets, DENIED"
+case "$OUT" in *"2 times"*) ok "denial, hook no answer, denial counts 2";; *) bad "denial, hook no answer, denial counts 2 - $OUT";; esac
+
+twice hq1 $'block-x.sh: DENIED - the command\nrun-node.sh: node was not found'
+expect_deny "a real refusal that quotes a no-answer line further down still counts: DENIED"
+f="$TMP/hq2.jsonl"; : >"$f"
+for k in 1 2; do dn "$f" 'PreToolUse:Bash hook error: [echo timed out; blocking because onFailure is "block"]: block-x.sh: DENIED'; done
+run "$f" "$C"; expect_deny "a real refusal whose command holds a no-answer sentence still counts: DENIED"
+twice hq3 'run-hook-with-bash: DENY guard-readiness-tools.sh (bad answer) — readiness guard left its allow/deny protocol; failing closed.'
+expect_deny "a readiness fault still counts: DENIED"
+twice hq4 'block-x.sh: DENIED - run-node.sh: node was not found'
+expect_deny "a no-answer sentence later on the first line still counts: DENIED"
+
 echo "== call identity: run_in_background / timeout / sandbox =="
 f="$TMP/t9.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 EXTRA='{"run_in_background":true}'; run "$f" "$C"; EXTRA='{}'
