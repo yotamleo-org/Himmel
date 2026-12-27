@@ -153,7 +153,8 @@ only lower the pool's own limits. The InstaBox entry takes these fields.
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
 
 `never` on the Boat entry is obeyed the same way: a run it forbids goes to
-InstaBox when that is listed and takes it, and is refused otherwise.
+InstaBox when that is listed and takes it, and is refused otherwise. With a
+`never` there, `acquire` is refused.
 
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
@@ -161,12 +162,13 @@ pool refuses unless the service reads automatic top-up as off. The upload check
 still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
-is left, with a small reserve kept back; a figure it cannot read refuses. With
-extra starts off it wants allowance plus credits above the cost so far, no
+is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+starts the service has not yet rated count as spent. With extra starts off it
+wants what is left of the allowance plus the credits above the reserve, no
 overage, a free next start and room in each included start window. With them on,
-the prepaid credit must cover the next start and the cost the allowance does
-not, a daily limit on extra starts must have room, and so must any maximum a
-start window names. It does not read the spending cap. It counts the whole
+the prepaid credit must cover the next start and what is not yet rated beyond
+the allowance, a daily limit on extra starts must have room, and so must any
+maximum a start window names. It does not read the spending cap. It counts the whole
 workspace. It never changes these settings.
 
 The branch or commit must name a ticket. The pool checks

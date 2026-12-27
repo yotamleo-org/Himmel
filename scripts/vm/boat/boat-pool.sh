@@ -777,7 +777,8 @@ on_exit() {
     local rc=$? id
     trap '' INT TERM
     trap - EXIT
-    if [ -n "${INSTA_ID:-}" ]; then instabox_stop; fi
+    INSTA_ID=${INSTA_ID:-${INSTA_PENDING:-}}
+    if [ -n "$INSTA_ID" ]; then instabox_stop; fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
@@ -815,6 +816,10 @@ cmd_acquire() {
     local ids
     read_places
     boat_listed
+    if [ "$PLACED" = 1 ]; then
+        [ "$(bash "$PLACES_READER" entry boat | jq -r '.never // [] | length')" = 0 ] ||
+            die 125 "acquire refused: vm.places limits what Boat takes, and acquire cannot see what will be sent"
+    fi
     may_use
     setup
     tidy
@@ -962,7 +967,7 @@ instabox_eligible() {
 }
 
 offer_instabox() {
-    local config org snapshot ticket
+    local config org snapshot ticket rc
     # shellcheck source=lib/provider-instabox.sh
     . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
     config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
@@ -978,8 +983,11 @@ offer_instabox() {
     machine="pool-$ticket-$machine"
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
+    INSTA_PENDING=$machine
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
-    case "$?" in
+    rc=$?
+    INSTA_PENDING=""
+    case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
         1) return 1 ;;
         *) die 125 "instabox start unclear for $machine; no retry" ;;
