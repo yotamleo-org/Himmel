@@ -1272,7 +1272,6 @@ ox_case_replay_owed() {
     gx_replay no
     ox_says 'SKIP model-replay owed: m: stand-in'
     [ "$(grep -c -- '--order boat ' "$C/replay-asked")" = 1 ] || ox_fail 'the model run did not get one start of its own on Boat'
-    grep -q '^run --mode all ' "$C/replay-asked" || ox_fail "the sender asks PREPUBLISH_OFFBOX of this start: $(cat "$C/replay-asked")"
     if grep -q model-replay "$S/sent/jobs"; then ox_fail "the check's own start carries the model run"; fi
     gx_red && cp "$S/google.edit" "$S/boat.edit" || ox_fail set-up
     ox_write scripts/t/again text
@@ -2354,6 +2353,7 @@ fi
     cp "$wb/anchor/scripts/cr/pr-check-offbox.sh" "$wb/offbox.saved"
     cat > "$wb/anchor/scripts/cr/pr-check-offbox.sh" <<'BOAT'
 case "$1" in left-out) echo "${MR_LEFT-boat}"; exit 0 ;; place) echo "${MR_PLACE:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
+case "$*" in "run --mode all "*) ;; *) exit 3 ;; esac
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --order) order=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
@@ -2401,6 +2401,16 @@ BOAT
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
     cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay "$wb/anchor/.git"
+    mr_real_sender() {
+        local client=$wb/anchor/scripts/cr/pr-check-offbox.sh text was='eval "home=~$user"' now='home=$HOME'
+        local account='$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' config='$HOME/.himmel/config.json'
+        text=$(cat "$client") && text=${text//"$was"/$now} && printf '%s\n' "${text//"$account"/$config}" > "$client" &&
+            mkdir -p "$wb/anchor/scripts/vm" "$HOME/.himmel" && cp -R "$root/scripts/vm/boat" "$wb/anchor/scripts/vm/" &&
+            echo '{"policy":{"PREPUBLISH_LEFT_OUT":"boat"}}' > "$HOME/.himmel/config.json"
+    }
+    mr_real_sender && mr_covered && wb_anchored check --tests github && mr_owed 'the commit of the himmel copy in use cannot be read'
+    wb_row "R8 the real sender takes the model run's start with PREPUBLISH_OFFBOX unset"
+    cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf "$HOME/.himmel/config.json" "$wb/anchor/scripts/vm/boat" .git/qa-replay
     fi
 
     pg=$wb/own/himmel
