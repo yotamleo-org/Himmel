@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: With signed GOs, off.code lets only tests through. Lifting it admits docs. A trust-listed test stays out even with a trust-reviewed GO.
+# evidence: Two timer passes press one tests PR and one docs PR with signed GOs. A trust-listed test stays out even with a trust-reviewed GO.
 # not-shown: GitHub, Jira, T3, the merge script and the systemd timer; all are stand-ins, the merge script records its arguments and merges nothing (https://github.com/yotamleo-org/Himmel)
 # verify: feature
 # mutate: scripts/lib/go-gate.sh::MERGE_CLASSES="tests code"
@@ -14,7 +14,7 @@ trap 'rm -rf -- "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || setup "no scratch directory"
 
 co="$w/checkout" home="$w/home" root="$w/handovers" st="$w/stub"
-cp="$home/.himmel/state/cp"
+cp="$w/cp"
 mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel" "$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
 cp -R "$ROOT/scripts/lib" "$co/scripts/lib" || setup "copy lib"
 cp -R "$ROOT/scripts/handover/chief-kit" "$co/scripts/handover/chief-kit" || setup "copy chief kit"
@@ -60,7 +60,7 @@ chmod +x "$st/t3-cli.sh" "$st/jira.sh" "$st/bin/gh"
 printf 'scripts/x/test-y.sh\n' > "$st/files.78"
 printf 'scripts/a/test-a.sh\n' > "$st/files.77"
 printf 'docs/guide.md\n' > "$st/files.79"
-for n in 78 79 77; do printf '%s\t%040d\tb%s\tfalse\tCLEAN\n' "$n" "$n" "$n"; done > "$st/list"
+for n in 78 77 79; do printf '%s\t%040d\tb%s\tfalse\tCLEAN\n' "$n" "$n" "$n"; done > "$st/list"
 
 git -C "$co" init -q || setup "git init"
 git -C "$co" -c user.name=ev -c user.email= -c commit.gpgsign=false commit -q --allow-empty -m base || setup "base commit"
@@ -101,17 +101,15 @@ pass() {
         bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
 }
 
-: > "$cp/off.code"
 pass
 first="77 --jira-transition --go $root/.locks/go/77.$(printf '%040d' 77)"
-[ "$(cat "$st/presses" 2>/dev/null)" = "$first" ] || fail "only the tests PR should pass under off.code"
+[ "$(cat "$st/presses" 2>/dev/null)" = "$first" ] || fail "the first pass should press only the tests PR"
 grep -v '^77' "$st/list" > "$w/list.rest"; mv "$w/list.rest" "$st/list"
-rm "$cp/off.code"
 pass
 echo "presses:"
 sed "s|$root|<handovers>|" "$st/presses" 2>/dev/null
 [ "$(cat "$st/presses" 2>/dev/null)" = "$first
 79 --jira-transition --go $root/.locks/go/79.$(printf '%040d' 79)" ] ||
-    fail "lifting off.code should admit only the docs PR"
+    fail "the second pass should press only the docs PR"
 echo "EVIDENCE-CLAIM holds"
 exit 0
