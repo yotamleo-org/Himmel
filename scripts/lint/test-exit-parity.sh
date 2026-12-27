@@ -49,6 +49,10 @@ exit 2
 exit "96"'
 drifts "a quoted literal status" "scripts/a.sh" "exit 96"
 
+script a '# Exit: 0 ok, 96 locked.
+exit "96"'
+clean "a quoted literal status the header lists"
+
 script a '# Exit: 0 ok, 2 usage, 3 locked.
 [ $# -eq 0 ] || exit 2'
 drifts "a listed code nothing returns" "scripts/a.sh" "lists exit code 3"
@@ -140,6 +144,10 @@ script a '# Exit: 0 ok, 2 usage.
 exit 5
 exit 2'
 git commit -qm base
+ln -s a.sh scripts/link.sh; git add scripts/link.sh
+run --staged
+[ "$rc" = 0 ] && ok "--staged passes over a new script link" || bad "staged link (rc=$rc: $out)"
+git rm -q -f scripts/link.sh
 run --baseline bl.tsv --write-baseline
 run --baseline bl.tsv
 [ "$rc" = 0 ] && ok "a baselined mismatch passes" || bad "baselined (rc=$rc: $out)"

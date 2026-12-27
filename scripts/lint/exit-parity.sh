@@ -106,7 +106,7 @@ case "$mode" in
     fi
     src="$tmp/index"
     mkdir "$src" || exit 2
-    git checkout-index --prefix="$src/" --stdin < "$tmp/files" || die "cannot read the index"
+    git -c core.symlinks=false checkout-index --prefix="$src/" --stdin < "$tmp/files" || die "cannot read the index"
     ;;
 esac
 
@@ -202,7 +202,7 @@ if [ -s "$tmp/files" ]; then
       return out
     }
     function scan(line,   t, s, n, m) {
-      s = line
+      s = line = unquoted(unquoted(line, "\""), SQ)
       if (match(s, /exit\(/)) {
         t = substr(s, RSTART + RLENGTH)
         while (match(t, /[0-9]+/)) { any[substr(t, RSTART, RLENGTH) + 0] = 1; t = substr(t, RSTART + RLENGTH) }
@@ -216,8 +216,7 @@ if [ -s "$tmp/files" ]; then
         if (t == heredoc[1]) { for (n = 1; n < nh; n++) heredoc[n] = heredoc[n + 1]; nh-- }
         return
       }
-      t = unquoted(unquoted(line, "\""), SQ)
-      s = code(t)
+      s = code(line)
       if (match(s, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_:-]*[ \t]*\(\)/)) {
         fn = substr(s, 1, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", fn); sub(/[ \t]*\(\)$/, "", fn)
       }
