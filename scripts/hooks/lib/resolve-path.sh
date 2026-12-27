@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# resolve-path.sh — sourced lib: a portable `readlink -m` for the hook guards.
-#
-#   hook_resolve_m <path>...   one resolved line per path (rc 0), or rc 1 when any
-#                              path cannot be resolved; lines printed before the
-#                              failing path are partial, so a caller discards them
-#
-# GNU `readlink -m` resolves every symlink and `..` and tolerates a missing tail.
-# BSD/macOS readlink has no -m: a guard that called it
-# bare read an empty answer as "resolves nowhere" and let a symlink or `..` alias
-# of a guarded path through. Where `readlink -m` works it is used as is, so the
-# GNU answer is unchanged; elsewhere a walk over plain `readlink` (no flags) gives
-# the same answer. A caller treats rc 1 as a deny: it never skips the check.
+# hook_resolve_m prints one resolved line per path. Discard partial output on failure.
+# Paths may have missing tails. A system without readlink -m needs the component walk.
 
 _hrp_walk() {
     local rest="$1" cur="/" comp cand tgt hops=0
@@ -51,17 +41,26 @@ _hrp_walk() {
     printf '%s\n' "$cur"
 }
 
-hook_resolve_m() {
-    local p
-    [ "$#" -gt 0 ] || return 1
-    if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then # swallow-ok: a readlink without -m reads empty, which selects the walk below
-        readlink -m -- "$@"
-        return
-    fi
-    for p in "$@"; do
-        [ -n "$p" ] || return 1
-    done
-    for p in "$@"; do
-        _hrp_walk "$p" || return 1
-    done
+_hrp_supports_m() {
+    local root
+    root="$(readlink -m -- / 2>/dev/null)" && [ "$root" = / ] # swallow-ok: a failed probe selects the component walk
 }
+
+if _hrp_supports_m; then
+    hook_resolve_m() {
+        [ "$#" -gt 0 ] || return 1
+        readlink -m -- "$@"
+    }
+else
+    hook_resolve_m() {
+        local p
+        [ "$#" -gt 0 ] || return 1
+        for p in "$@"; do
+            [ -n "$p" ] || return 1
+        done
+        for p in "$@"; do
+            _hrp_walk "$p" || return 1
+        done
+    }
+fi
+unset -f _hrp_supports_m

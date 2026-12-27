@@ -47,6 +47,27 @@ func operatorConfig(path string) (map[string]any, error) {
 	return m, nil
 }
 
+// Any link, unreadable file or value other than true switches nothing on.
+func optIns(dir string) map[string]bool {
+	if dir == "" {
+		return nil
+	}
+	raw, err := safefs.ReadFile(dir, "config.json")
+	if err != nil {
+		return nil
+	}
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	on := map[string]bool{}
+	switches, _ := member(member(doc, "policy"), "workflowGuards").(map[string]any)
+	for key, value := range switches {
+		on[key] = value == true
+	}
+	return on
+}
+
 func gitTimeout(deadline time.Time) time.Duration {
 	if deadline.IsZero() {
 		return gitBudget

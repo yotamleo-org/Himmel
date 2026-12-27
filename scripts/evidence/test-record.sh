@@ -432,6 +432,51 @@ $BOTH"
     outd i
     ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode proof --ticket TEST-1 --side after --ref "$M_SHA" --driver-ref "$M_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --test-gh "$GHF" --no-media 2>&1)"; RC=$?
     if [ "$RC" -eq 0 ] && grep -q '"mode": "proof"' "$OUTD/side.json"; then pass "(i) proof mode records the merge commit and stamps mode proof"; else bad "(i) rc=$RC out=$ROUT"; fi
+    build_fixture
+    GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' fg commit -q --allow-empty -m dated
+    BASE_SHA="$(fg rev-parse HEAD)"
+    BASE_TIME="$(fg log -1 --format=%ct "$BASE_SHA")"
+    HOLDS='echo "EVIDENCE-CLAIM holds"'
+    set_driver "# verify: refactor
+$HOLDS"
+    outd r1; rec before --no-media
+    ok_run "R1 refactor driver, Before holds, is recorded"
+    set_driver '# verify: refactor
+if [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old app"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+    outd r2; rec before --no-media
+    refused "R2 refactor driver, Before fails, is claim-mismatch" 'claim-mismatch side=before exit=1'
+    set_driver '# verify: refactor
+if [ "$EVIDENCE_SIDE" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old app"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+    outd r3; rec before --no-media
+    refused "R3 a check skipped by EVIDENCE_SIDE runs on Before and fails" 'claim-mismatch side=before exit=1'
+    for cls in fix feature ""; do
+        if [ -n "$cls" ]; then set_driver "# verify: $cls
+$HOLDS"; else set_driver "$HOLDS"; fi
+        outd r4; rec before --no-media
+        refused "R4 class '${cls:-none}': Before holds is refused with the same words" 'claim-mismatch side=before exit=0$'
+    done
+    set_driver '# verify: refactor
+if [ -f scripts/evidence/drivers/test/1.sh ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old app"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+    outd r5; rec before --no-media
+    refused "R5 a check skipped on a missing driver file runs on Before and fails" 'claim-mismatch side=before exit=1'
+    set_driver "# verify: refactor
+if [ \"\$(stat -c %Y app.txt)\" != $BASE_TIME ] && [ \"\$(cat app.txt)\" = v1 ]; then echo \"EVIDENCE-CLAIM fails: old app\"; exit 1; fi # gnu-ok: Linux-only row
+echo \"EVIDENCE-CLAIM holds\""
+    outd r6; rec before --no-media
+    refused "R6 a check skipped on the base commit's file time runs on Before and fails" 'claim-mismatch side=before exit=1'
+    set_driver "# verify: refactor
+$HOLDS"
+    for t in 'fix(x): a' 'feat: a'; do
+        printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"title":"%s"}\n' "$BASE_SHA" "$HEAD_SHA" "$t" > "$GHF/pr.json"
+        outd r7; rec before --no-media
+        refused "R7 refactor driver under the title '$t' is title-mismatch" title-mismatch
+    done
+    printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"title":"chore: a"}\n' "$BASE_SHA" "$HEAD_SHA" > "$GHF/pr.json"
+    outd r7; rec before --no-media
+    ok_run "R7 control: a chore title records"
 else
     skip "rows (a)-(g), (i), (l), (l2): no-sandbox-available"
 fi
@@ -720,6 +765,28 @@ outd v1c
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
 { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
 
+rec_main() {
+    outd "$1"
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media --main-commit "$2" 2>&1)"; RC=$?
+}
+MOVED_SHA="$(fg commit-tree "$HEAD_SHA^{tree}" -p "$HEAD_SHA" -m 'main moves')"
+STRAY_SHA="$(fg commit-tree "$HEAD_SHA^{tree}" -m 'not on main')"
+OLD_BLOB="$(printf 'another renderer\n' | git -C "$FIX" hash-object -w --stdin)"
+OLD_TREE="$(export GIT_INDEX_FILE="$SUITE/old.index"; fg read-tree "$HEAD_SHA" && fg update-index --cacheinfo "100644,$OLD_BLOB,scripts/evidence/render.mjs" && fg write-tree)"
+OLD_SHA="$(fg commit-tree "$OLD_TREE" -p "$HEAD_SHA" -m 'another recorder')"
+BACK_SHA="$(fg commit-tree "$HEAD_SHA^{tree}" -p "$OLD_SHA" -m 'recorder back')"
+fg update-ref refs/remotes/origin/main "$MOVED_SHA"
+rec_main v1m "$HEAD_SHA"
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD_SHA\"" "$OUTD/side.json" && grep -Eq '"platform": "(linux|darwin)"' "$OUTD/side.json"; then pass "(v1) --main-commit records the first half's commit after main moved"; else bad "(v1) main commit (rc=$RC; got: $ROUT)"; fi
+rec_main v1s "$STRAY_SHA"
+refused "(v1) --main-commit off main refuses toolchain-not-main" toolchain-not-main
+rec_main v1e ""
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q '^usage: record.sh'; then pass "(v1) an empty --main-commit is a usage error"; else bad "(v1) empty main commit (rc=$RC; got: $ROUT)"; fi
+fg update-ref refs/remotes/origin/main "$BACK_SHA"
+rec_main v1o "$OLD_SHA"
+refused "(v1) --main-commit with other recorder files refuses toolchain-not-main" toolchain-not-main
+fg update-ref -d refs/remotes/origin/main
+
 vrec() {
     local side="$1" expect="$2" r; shift 2
     r="$HEAD_SHA"; [ "$side" = before ] && r="$BASE_SHA"
@@ -758,6 +825,37 @@ if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; the
 printf '#!/usr/bin/env bash\necho hi\n# tools: bun\n' > "$hdr"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid tools" ]; then pass "(R-v10) a key after the header is header-invalid"; else bad "(R-v10) out of header (rc=$RC; got: $OUT)"; fi
+printf '# mutate: a.sh::x\n# verify: refactor\n# mutate: b.sh::y\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+want="$(printf 'mutate\ta.sh::x\nverify\trefactor\nmutate\tb.sh::y')"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 two mutate lines are accepted for class refactor"; else bad "R8 refactor (rc=$RC; got: $OUT)"; fi
+printf '# verify: fix\n# mutate: a.sh::x\n# mutate: b.sh::y\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; then pass "R8 two mutate lines stay header-invalid for class fix"; else bad "R8 fix (rc=$RC; got: $OUT)"; fi
+printf '# verify: refactor\n# mutate: a.sh::x\n# mutate:\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; then pass "R8 an empty mutate line is header-invalid"; else bad "R8 empty mutate (rc=$RC; got: $OUT)"; fi
+printf '# verify: refactor\tx\n# mutate: a.sh::x\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "R8 class refactor followed by a tab and text is header-invalid"; else bad "R8 refactor with a tab (rc=$RC; got: $OUT)"; fi
+printf '# verify: fix\tx\n# mutate: a.sh::x\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+want="$(printf 'verify\tfix\tx\nmutate\ta.sh::x')"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 class fix followed by a tab and text prints as before"; else bad "R8 fix with a tab (rc=$RC; got: $OUT)"; fi
+if [ "$(uname -s)" = Linux ]; then
+    build_fixture
+    for row in "refactor|after" "fix|before"; do
+        cls="${row%%|*}" want="${row#*|}"
+        set_driver "# verify: $cls
+p=''; for x in $(pieces "$SUITE/r9.side"); do p=\"\$p\$x\"; done
+printf '%s\n' \"\$EVIDENCE_SIDE\" > \"\$p\"
+echo \"EVIDENCE-CLAIM holds\""
+        rm -f "$SUITE/r9.side"
+        outd r9; rec before --no-sandbox --no-media
+        got="$(cat "$SUITE/r9.side" 2>/dev/null)"
+        if [ "$got" = "$want" ]; then pass "R9 --no-sandbox: class $cls sees EVIDENCE_SIDE=$want"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
+    done
+fi
 printf '# tools: bun\n# verify: holds\necho hi\n' > "$hdr"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'tools\tbun\nverify\tholds')" ]; then pass "(R-v10) a driver with no shebang has its header start on line 1"; else bad "(R-v10) no shebang (rc=$RC; got: $OUT)"; fi
@@ -896,6 +994,11 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
     mut m9 mod.cjs:2; vrefused "(R-v4) a .cjs line whose blanking breaks node --check is mutate-invalid" mutate-invalid
     mut m10 mod.cjs:3; mut_ok "(R-v13) a changed .cjs line is blanked, passes node --check and the mutant fails"
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
+    set_driver '# verify: refactor
+if [ -n "$(find mod.sh -newer scripts/evidence/drivers/test/1.sh)" ]; then echo "EVIDENCE-CLAIM fails: a younger file"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+    mut r10 mod.sh:2
+    if [ "$RC" -eq 1 ] && grep -q "EVIDENCE-REFUSED claim-mismatch side=mutant exit=0" <<<"$ROUT"; then pass "R10 a refactor driver cannot find the mutant by its file time"; else bad "R10 a refactor driver cannot find the mutant by its file time (rc=$RC; got: $ROUT)"; fi
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
     set_driver 'echo "EVIDENCE-CLAIM fails: x"; exit 1'
@@ -1166,7 +1269,7 @@ build_fixture
 set_driver "$BOTH"
 outd k; rec after --no-sandbox --no-media
 keys="$(node -e 'process.stdout.write(Object.keys(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))).join(" "))' "$OUTD/side.json" 2>/dev/null)"
-[ "$keys" = "schema mode side recorded_at ref driver_path driver_blob not_shown exit claim duration_ms size sandbox toolchain test stable text_hashes tools files" ] && pass "14011 without the option side.json has the same keys as before" || bad "14011 side.json keys (rc=$RC; got: $keys)"
+[ "$keys" = "schema mode side recorded_at ref driver_path driver_blob not_shown exit claim duration_ms size sandbox toolchain test stable text_hashes tools platform files" ] && pass "14011 without the option side.json has the same keys as before" || bad "14011 side.json keys (rc=$RC; got: $keys)"
 
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     build_fixture
