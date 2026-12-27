@@ -843,7 +843,7 @@ bcmd_insta() {
 insta_record() { local keep; keep="$(declare -f bcmd)"; bcmd() { bcmd_insta; }; mkinsta; eval "$keep"; }
 pair i1 "$ONINSTA" "$ONINSTA"; insta_record
 cb "${PIN[@]}" --boat-record "$BJ"
-if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OD/manifest.json" && grep -q '"agent-browser"' "$OD/manifest.json" && ! grep -q 'm_t1\|ex_t1' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented InstaBox machine, in ')" ]; then pass "14032 I1 a matching record: bundle and comment name InstaBox"; else bad "14032 I1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OD/manifest.json" && grep -q '"agent-browser"' "$OD/manifest.json" && ! grep -q 'm_t1\|ex_t1' "$OD/manifest.json" && grep -qF "\"sandbox_sha256\": \"$(printf %s m_t1 | sha256sum | cut -c1-64)\"" "$OD/manifest.json" && grep -qF "\"command_sha256\": \"$(printf %s ex_t1 | sha256sum | cut -c1-64)\"" "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented InstaBox machine, in ')" ]; then pass "14032 I1 a matching record: bundle and comment name InstaBox"; else bad "14032 I1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 vf "$OD" --test-mode --pin-ref HEAD
 vok "14032 I1 the InstaBox bundle verifies"
 fxj patch "$OD/manifest.json" 'delete j.instabox.template'; fxj resync "$OD"

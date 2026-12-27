@@ -12,7 +12,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
 const PLACES = ['boat', 'instabox'];
-const PUBLISHED = { boat: ['sandbox', 'command', 'started_at', 'finished_at'], instabox: ['started_at', 'finished_at'] };
+const PUBLISHED = { boat: ['sandbox', 'command', 'started_at', 'finished_at'], instabox: ['sandbox_sha256', 'command_sha256', 'started_at', 'finished_at'] };
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
@@ -222,7 +222,7 @@ function serviceRecord(r, command, place) {
         if (entry.truncated !== false || entry.timedOut !== false) unproven();
         if (![t?.id, t?.version].every((v) => typeof v === 'string' && v !== '')) unproven();
         if (o?.id !== id || o.command !== command || typeof o.stdout !== 'string' || Buffer.byteLength(o.stdout) !== entry.stdoutBytes) unproven();
-        return { ran: { started_at: startedAt, finished_at: finishedAt, template: { id: t.id, version: t.version } }, data: o.stdout };
+        return { ran: { sandbox_sha256: sha256(box), command_sha256: sha256(id), started_at: startedAt, finished_at: finishedAt, template: { id: t.id, version: t.version } }, data: o.stdout };
     }
     if (o?.commandId !== id || o.done !== true || typeof o.data !== 'string') unproven();
     if (o.offset !== 0 || o.size !== Buffer.byteLength(o.data) || o.nextOffset !== o.size) unproven();
