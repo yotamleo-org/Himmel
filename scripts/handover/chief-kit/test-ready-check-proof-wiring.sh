@@ -169,6 +169,43 @@ notcontains "17b the stand-in's flag is not named beside the real one" "$out" "a
 pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncat > gh <<EOF\ncase x in\n  --shadow-log) shift ;;\nesac\n'; pw_pr
 STUB_BODY="$COV" pw_run full
 contains "17b a here-document that never closes hides nothing" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+cat > gh <<EOF
+$(case x in
+  --shadow-log) echo y ;;
+esac)
+EOF
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag the script itself runs inside a here-document still counts" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+cat > gh <<'EOF-GH'
+case x in
+  --state) $(shift) ;;
+esac
+EOF-GH
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a quoted stand-in with a dashed end word is not the script's own" "$out" "[PASS] 17b. modified-script wiring"
+PW_REAL_AWK=$(command -v awk)
+export PW_REAL_AWK
+mkdir -p "$tmp/awkshim"
+cat > "$tmp/awkshim/awk" <<'SHIM'
+#!/usr/bin/env bash
+case "$1" in *"held[++n]"*) exit 2 ;; esac
+exec "$PW_REAL_AWK" "$@"
+SHIM
+chmod +x "$tmp/awkshim/awk"
+PATH="$tmp/awkshim:$PATH" STUB_BODY="$COV" pw_run full
+contains "17b a failing here-document filter FAILs, never PASSes" "$out" "scripts/cr/panel-first-pass.sh: cannot read its diff against the merge-base"
 
 pw_plain; pw_pr
 STUB_BODY="$COV" pw_run full
