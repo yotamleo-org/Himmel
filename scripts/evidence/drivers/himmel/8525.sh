@@ -28,6 +28,6 @@ jq -r '.[] | [(.stage // "result"), (.repo // "missing repository"), (.remaining
 if jq -e 'all(.repo == "acme/widget" and .remaining_text == "import the second list")' <<< "$rows" >/dev/null; then
     echo "EVIDENCE-CLAIM holds"
 else
-    echo "EVIDENCE-CLAIM fails"
+    echo "EVIDENCE-CLAIM fails: a post-merge row lacks the expected repository or remaining work"
     exit 1
 fi
