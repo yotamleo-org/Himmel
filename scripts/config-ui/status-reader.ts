@@ -194,8 +194,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
-    const d = await db.read(readDb);
-    const lined = d?.rows.some((r) => r.type === "line");
+    let d = await db.read(readDb);
+    const pilot = join(o.env.HIMMEL_STATE_DB_DIR || join(o.env.HOME || homedir(), ".himmel/state/db"), "chief-order.json");
+    const unavailable = existsSync(pilot) && db.src().state !== "ok";
+    if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.kind !== "improve") };
+    const lined = unavailable || d?.rows.some((r) => r.type === "line");
     const ordered: Got<Facts["order"]> = lined ? { value: null } : await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
@@ -221,7 +224,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
-    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
+    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), t3File, t3File && t3File + "-wal",
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
   }
   const build = (asked?: string) => {

@@ -133,10 +133,10 @@ export function auditRows(text, audit) {
 
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
-export function wanted(dir) {
+export function wanted(dir, skipOrder = false) {
   const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
-    if (!files[name]) continue;
+    if (!files[name] || (name === 'order' && skipOrder)) continue;
     try {
       const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
       if (!got.length && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
@@ -198,10 +198,12 @@ function write(tx, c) {
 }
 
 /** A part the secret scan refuses is tried again row by row, so that one bad row holds back only itself. */
-export function apply(R, db, list, scan = L.leakCheck) {
+export function apply(R, db, list, scan = L.leakCheck, orderVersion) {
   const refused = [];
   const put = (part) => D.transact(db, (tx) => {
-    const ids = part.flatMap((c) => write(tx, c));
+    const version = tx.get("SELECT event_id FROM rows WHERE type='chieforder'")?.event_id;
+    const ids = part.flatMap((c) => version !== orderVersion && (c.data.src === 'list:order' || c.data.src.startsWith('order:')) ? [] : write(tx, c));
+    if (!ids.length) return;
     scan(R, ids.map((id) => L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)).join(''));
   }, { rows: true });
   const attempt = (part, onSecret) => { try { put(part); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
@@ -222,11 +224,13 @@ export function main(dir) {
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
-    const want = wanted(dir);
+    const order = db.prepare("SELECT state,event_id FROM rows WHERE type='chieforder'").get();
+    const skipOrder = order ? order.state !== 'file' : fs.existsSync(path.join(R.root, 'chief-order.json'));
+    const want = wanted(dir, skipOrder);
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
     const isCount = (r) => r.src === 'list:ledger';
-    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
+    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list, L.leakCheck, order?.event_id);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
     const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
     refused.push(...apply(R, db, counts));

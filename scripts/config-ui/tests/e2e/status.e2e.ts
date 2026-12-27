@@ -5,7 +5,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
@@ -590,6 +590,48 @@ test("lines placed with the shift command stand in front, behind and parked", as
   await expect(box.locator("li b")).toHaveText(["Check the page", "Read the log", "Count the lines", "Keep old reports"]);
   await expect(box).toContainText("Waits for the reader.");
   await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
+  expect(problems).toEqual([]);
+});
+
+test("the next chief sees the same ranked work after two feeds and a return to the file", async ({ page }) => {
+  await open(page, "populated");
+  const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
+    { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const feed = () => run("import-work.mjs", scratchDir);
+  const lines = (...args: string[]) => JSON.parse(run("lines.mjs", ...args));
+  const file = join(scratchDir, "order.md");
+  const original = "### In front\n| What | Owner |\n|---|---|\n| Read the log | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Print the month | PROJ-3 |\n| Read the notes | |\n";
+  writeFileSync(join(scratchDir, "work-import.json"), JSON.stringify({ order: "order.md", needs: "needs.md" }));
+  writeFileSync(file, original);
+  const before = statSync(file).mtimeMs;
+  const needs = (n: number) => writeFileSync(join(scratchDir, "needs.md"), "# Now\n1. Read report " + n + "\n");
+  needs(0);
+  feed();
+  const [, moved] = lines("cutover", scratchDir, "--by", "chief-one", "--owner", "desk");
+  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "printer", "--why", "ready for print");
+  const order = lines("show");
+  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "printer", why: "ready for print" });
+  const box = page.locator(".w21-order");
+  const check = async (first: string) => {
+    await page.reload();
+    await expect(box.locator("li b")).toHaveText([first, "Read the log", "Read the notes"]);
+    await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
+    return box.innerText();
+  };
+  const initial = await check("Print the month");
+  for (const n of [1, 2]) {
+    needs(n);
+    expect(feed()).toMatch(/, [1-9]\d* written/);
+    expect(await check("Print the month")).toBe(initial);
+  }
+  expect(lines("show")).toEqual(order);
+  expect(readFileSync(file, "utf8")).toBe(original);
+  expect(statSync(file).mtimeMs).toBe(before);
+  expect(lines("rollback", scratchDir, "--by", "chief-two")).toEqual(order);
+  expect(await check("Print the month")).toBe(initial);
+  writeFileSync(file, readFileSync(file, "utf8").replace("Print the month", "Print the week"));
+  feed();
+  await check("Print the week");
   expect(problems).toEqual([]);
 });
 

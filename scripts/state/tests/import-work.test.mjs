@@ -53,9 +53,120 @@ function sandbox(files) {
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists };
+  const order = (...args) => node('lines.mjs', ...args);
+  return { put, run, cli, rows, events, lists, order, env };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
+
+const TABLES = `# Keep this introduction
+### In front
+| # | What | Tickets | State, 02:59 | Owner | In front since |
+|---|---|---|---|---|---|
+| 1 | Same | PROJ-1 | first | team | Monday |
+
+### Behind, in this order
+| What | Tickets | State | Runs or waits |
+|---|---|---|---|
+| Same | PROJ-2 | second | waits for review |
+| Read \\| write | | third | beside |
+
+### Parked (old notes)
+- Keep this sentence.
+`;
+function pilot(text = TABLES) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md', needs: 'needs.md' }), 'order.md': text, 'needs.md': NEEDS });
+  s.cli('enable');
+  const file = path.join(s.lists, 'order.md');
+  const change = (verb) => s.order(verb, s.lists, '--by', 'first', '--owner', 'desk');
+  return { ...s, file, change };
+}
+
+test('only the ranked order changes hands and the second chief gets every line back in the file', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  const before = fs.statSync(s.file);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  assert.deepEqual(JSON.parse(take.stdout).map((l) => [l.rank, l.why]), [1, 1, 2].map((rank) => [rank, 'imported from the chief order']));
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+  const [, second] = s.rows('line');
+  assert.equal(second.body.tickets, 'PROJ-2');
+  const shift = (role) => s.order('shift', '--front', second.id, '--owner', 'new desk', '--by', 'first', '--why', 'unblock release', '--role', role);
+  assert.notEqual(shift('worker').status, 0);
+  assert.equal(shift('chief').status, 0);
+  s.put('needs.md', NEEDS.replace('Swap the account', 'Try again'));
+  assert.equal(s.run().status, 0);
+  assert.match(s.run().stdout, /0 written/);
+  assert.ok(s.rows('need').some((r) => r.body.text === 'Try again'));
+  assert.equal(fs.statSync(s.file).mtimeMs, before.mtimeMs);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  const read = () => JSON.parse(s.order('show').stdout);
+  const moved = read();
+  assert.deepEqual(moved.map((l) => [l.what, l.place, l.rank, l.owner, l.why]), [
+    ['Same', 'front', 1, 'new desk', 'unblock release'], ['Same', 'front', 2, 'team', 'unblock release'],
+    ['Read | write', 'behind', 1, 'desk', 'unblock release'],
+  ]);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(read(), moved);
+  assert.equal(fs.statSync(s.file).mode, before.mode);
+  assert.notEqual(shift('chief').status, 0);
+  const exported = fs.readFileSync(s.file, 'utf8');
+  for (const word of ['Keep this introduction', 'Keep this sentence', 'waits for review', 'Monday']) assert.ok(exported.includes(word));
+  s.put('order.md', exported.replace('second', 'changed by hand'));
+  assert.equal(read()[0].sentence, 'changed by hand');
+  assert.equal(s.run().status, 0);
+  assert.ok(s.rows('work').some((r) => r.body.next === 'changed by hand'));
+  assert.match(s.cli('verify'), /chain ok/);
+});
+
+test('a crash at either boundary leaves moves fenced until the retry', () => {
+  const s = pilot();
+  const shift = () => s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next');
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.deepEqual(s.rows('line'), []);
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(shift().status, 0);
+  const moved = s.order('show').stdout;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'after-commit';
+  assert.equal(s.change('rollback').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('rollback').status, 0);
+  assert.deepEqual(JSON.parse(s.order('show').stdout), JSON.parse(moved));
+});
+
+test('the frozen file is never read by the feed and never used as outage recovery', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.renameSync(s.file, s.file + '.away');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('work').length, 0);
+  assert.ok(s.rows('need').length > 0);
+  fs.renameSync(s.file + '.away', s.file);
+  s.cli('disable');
+  assert.notEqual(s.order('show').status, 0);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+});
+
+test('the switch refuses a partial table, a changed projection or an existing line', () => {
+  for (const text of [TABLES.replace('| Same | PROJ-2', '| Same'), TABLES.replace('third', 'x'.repeat(1025))]) {
+    const s = pilot(text);
+    assert.notEqual(s.change('cutover').status, 0);
+    assert.deepEqual(s.rows('line'), []);
+    assert.ok(fs.statSync(s.file).mode & 0o200);
+  }
+  const s = pilot();
+  assert.equal(s.order('shift', '--front', 'Same', '--owner', 'lead', '--by', 'chief', '--why', 'manual').status, 0);
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(s.rows('line').length, 1);
+});
 
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
   const s = sandbox({});

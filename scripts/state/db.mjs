@@ -88,7 +88,7 @@ function checkFileChild(p) {
   if ((st.mode & 0o777) !== 0o600) throw contain(`${p} is not mode 0600`);
 }
 
-const FILE_CHILDREN = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'active', 'spool.lock', 'drain.lock', 'ingest.lock', 'ingest.err', 'ingest.err.1'];
+const FILE_CHILDREN = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'active', 'chief-order.json', 'spool.lock', 'drain.lock', 'ingest.lock', 'ingest.err', 'ingest.err.1'];
 const DIR_CHILDREN = ['spool', 'snap', 'test-release'];
 
 export function resolveRoot({ create = false, env = process.env } = {}) {
@@ -599,6 +599,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       return r;
     };
     if (op === 'open') {
+      if (type === 'chieforder') throw new StateDbError('bad-call', 'use lines.mjs cutover');
       if (type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
       if (!/^[a-z]+$/.test(type ?? '') || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
       const same = tx.get("SELECT id FROM rows WHERE type=? AND state IN ('open','claimed') AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?",
@@ -612,6 +613,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     const cur = tx.get('SELECT * FROM rows WHERE id=?', [id ?? null]);
     if (!cur) throw new StateDbError('row-conflict', `no row ${id}`);
     const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
+    if (cur.type === 'chieforder') throw new StateDbError('bad-call', 'use lines.mjs rollback');
     if (cur.type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
     if (prev !== undefined && prev !== cur.event_id) refuse(`${cur.state}; it changed after event ${prev}`);
     const old = JSON.parse(cur.body);
@@ -649,9 +651,9 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
 const PLACES = ['front', 'behind', 'parked', 'dropped'];
 const FRONT_MAX = 5;
 const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'why', 'reverses'];
-const SHOWN = ['what', 'rank', 'tickets', 'sentence', 'sentence_at', 'branch'];
+const SHOWN = ['what', 'rank', 'tickets', 'sentence', 'sentence_at', 'branch', 'runs', 'since'];
 
-export function writeLine(db, { actor, role, id, back, data = {} }, { check } = {}) {
+export function writeLine(db, { actor, role, id, back, data = {}, importing }, { check } = {}) {
   if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
   if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
   if (typeof check !== 'function') throw new StateDbError('bad-call', 'a row write needs its secret check');
@@ -667,6 +669,13 @@ export function writeLine(db, { actor, role, id, back, data = {} }, { check } = 
   let out;
   transact(db, (tx) => {
     if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    const source = tx.get("SELECT state FROM rows WHERE type='chieforder'");
+    const file = tx.get("SELECT file FROM pragma_database_list WHERE name='main'").file;
+    if (!source && file && fs.existsSync(path.join(path.dirname(file), 'chief-order.json'))) throw new StateDbError('row-conflict', 'unfinished cutover or missing order source');
+    if (source && (source.state !== 'database' || role !== 'chief' || importing)) throw new StateDbError('row-conflict', 'the order is frozen, file-owned or chief-only');
+    if (source && Object.values(data).some((v) => typeof v !== 'string' || !v || v.trim() !== v || /[\u0000-\u001f\u007f]/.test(v))) {
+      throw new StateDbError('bad-body', 'use single-line fields without outer whitespace');
+    }
     const lines = new Map(tx.all("SELECT * FROM rows WHERE type='line'").map((r) => [r.id, { ...JSON.parse(r.body), place: r.state, owner: r.owner, event_id: r.event_id }]));
     if (id !== undefined && !lines.has(id)) throw new StateDbError('row-conflict', `no line ${id}`);
     const write = tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n;

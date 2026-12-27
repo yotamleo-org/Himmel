@@ -2,6 +2,7 @@
 // The database is opened through scripts/state/db.mjs openReader (readOnly + query_only), and its path comes from
 // resolveRoot, so the containment rules of the state store apply here too. What the rows mean is decided in status-model.ts.
 import { openReader, resolveRoot } from "../state/db.mjs";
+import { pilotLines } from "../state/chief-order.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
@@ -16,7 +17,26 @@ export type DbFacts = {
   rows: DbRow[];
 };
 
-export function factsOf(db: Db): DbFacts {
+function visibleRows(db: Db, root?: string): DbRow[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+    .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
+  const order = root && pilotLines(db, root);
+  if (!order) return rows;
+  const visible = rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:"));
+  for (const [i, line] of order.entries()) {
+    const { id, place, owner, ...body } = line;
+    const changed = body.sentence_at ?? "";
+    visible.push({ id, type: "line", state: place, owner, changed, body });
+    if (place !== "front" && place !== "behind") continue;
+    const waits = /^waits\b/i.test(body.runs ?? "");
+    visible.push({ id, type: "work", state: waits ? "waiting" : "running", owner, changed,
+      body: { kind: "improve", place: i + 1, text: body.what, where: body.tickets, next: body.sentence, waits: waits ? body.runs : "" } });
+  }
+  return visible;
+}
+
+export function factsOf(db: Db, root?: string): DbFacts {
   const all = (sql: string) => db.prepare(sql).all();
   db.exec("BEGIN");
   try {
@@ -29,8 +49,7 @@ export function factsOf(db: Db): DbFacts {
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
-      rows: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length
-        ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
+      rows: visibleRows(db, root),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };
   } finally {
@@ -39,6 +58,7 @@ export function factsOf(db: Db): DbFacts {
 }
 
 export function readDbFacts(env: Env): DbFacts {
-  const db = openReader(resolveRoot({ env }).dbPath) as Db;
-  try { return factsOf(db); } finally { db.close(); }
+  const { root, dbPath } = resolveRoot({ env });
+  const db = openReader(dbPath) as Db;
+  try { return factsOf(db, root); } finally { db.close(); }
 }

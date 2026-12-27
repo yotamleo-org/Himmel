@@ -1,5 +1,7 @@
 // The lines of the order of work: rows of type line, written only through `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
+import { showOrder, switchOrder } from './chief-order.mjs';
+import { StateDbError } from './db.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -11,6 +13,7 @@ const USAGE = [
   'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>]',
   '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>]',
   '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
+  '       node scripts/state/lines.mjs show | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
 const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--role'];
@@ -85,11 +88,21 @@ function importLines({ opts }) {
   if (!buckets.length) throw new Stop('the fill order has no overlay to import', 1);
   const todo = toImport(buckets, new Set(rows('list').map((r) => r.body.what)));
   if (!todo) throw new Stop('there are lines already; import-lines runs once', 1);
-  for (const { tickets, ...line } of todo) write(opts, { data: { ...line, owner: opts.owner, why: 'imported from the fill order', ...(tickets ? { tickets } : {}) } });
+  for (const { tickets, ...line } of todo) write(opts, { importing: true, data: { ...line, owner: opts.owner, why: 'imported from the fill order', ...(tickets ? { tickets } : {}) } });
 }
 
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
+  if (verb === 'show' || verb === 'cutover' || verb === 'rollback') {
+    if (verb === 'show') {
+      if (rest.length) usage();
+    } else {
+      if (words.length !== 1 || !opts.by || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner)) usage();
+      switchOrder(verb, words[0], opts);
+    }
+    console.log(JSON.stringify(showOrder()));
+    return;
+  }
   if (verb === 'shift') shift(asked);
   else if (verb === 'state') {
     const [id, sentence] = words;
@@ -111,8 +124,8 @@ export function main(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { main(process.argv.slice(2)); } catch (e) {
-    if (!(e instanceof Stop)) throw e;
+    if (!(e instanceof Stop || e instanceof StateDbError)) throw e;
     console.error(e.message);
-    process.exit(e.code);
+    process.exit(e instanceof Stop ? e.code : e.exitCode);
   }
 }
