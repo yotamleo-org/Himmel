@@ -464,6 +464,27 @@ if [ "$have_gitleaks" = 1 ]; then
   passed=$((passed + 1))
 fi
 
+if [ "$have_gitleaks" = 1 ]; then
+  t="$work/pk-onlyhooks"; mkdir -p "$t"
+  HOME="$pchome" git -C "$t" init -q
+  HOME="$pchome" git -C "$t" config user.email t@example.invalid
+  HOME="$pchome" git -C "$t" config user.name T
+  HOME="$pchome" git -C "$t" config core.hooksPath "native hooks"
+  lout="$(PATH="$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" --only-hooks --target "$t" 2>&1)" \
+    || fail "only-hooks with core.hooksPath: adopt failed: $lout"
+  HOME="$pchome" git -C "$t" checkout -q -b feat/only
+  printf 'clean\n' > "$t/clean.txt"
+  HOME="$pchome" git -C "$t" add clean.txt
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "chore: add a clean file #1" 2>&1)" \
+    || fail "only-hooks with core.hooksPath: a good commit was refused: $lout"
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q --allow-empty -m "bad message" 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] || ! grep -qi 'conventional' <<< "$lout"; then
+    fail "only-hooks with core.hooksPath: the message gate did not refuse a bad message: $lout"
+  fi
+  echo "ok: --only-hooks with core.hooksPath commits, and refuses a bad message"
+  passed=$((passed + 1))
+fi
+
 dry_t="$work/pk-dry"; mkdir -p "$dry_t"
 HOME="$pchome" git -C "$dry_t" init -q
 PATH="$work/pk-bin-default:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" --profile core --scope project --target "$dry_t" --dry-run >/dev/null 2>&1 || fail "dry-run adopt failed"
