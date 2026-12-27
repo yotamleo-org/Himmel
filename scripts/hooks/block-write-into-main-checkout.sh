@@ -2078,10 +2078,11 @@ _bwimc_cd_guard() {
 }
 
 _bwimc_check_extract_cwd() {
+    local dest="${1:-.}"
     _bwimc_ecwd_sure="$_bwimc_sure_before_clause"
-    _bwimc_cd_guard .
+    _bwimc_cd_guard "$dest"
     _bwimc_ecwd_sure=0
-    _bwimc_check_target . "$_bwimc_ecwd"
+    _bwimc_check_target "$dest" "$_bwimc_ecwd"
 }
 
 _bwimc_plain_word() {
@@ -5917,7 +5918,7 @@ while IFS= read -r _bwimc_clause; do
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_x=0
         _bwimc_so=0
-        _bwimc_hasdir=0
+        _bwimc_dest=""
         _bwimc_i=1
         while [ "$_bwimc_i" -lt "${#_bwimc_toks[@]}" ]; do
             _bwimc_t="${_bwimc_toks[$_bwimc_i]}"
@@ -5928,7 +5929,10 @@ while IFS= read -r _bwimc_clause; do
             case "$_bwimc_t" in
                 --extract) _bwimc_x=1 ;;
                 --list|--to-stdout|--only-verify-crc) _bwimc_so=1 ;;
-                --directory|--directory=*) _bwimc_hasdir=1 ;;
+                --directory)
+                    _bwimc_i=$((_bwimc_i+1))
+                    _bwimc_dest="${_bwimc_toks[$_bwimc_i]:-}" ;;
+                --directory=*) _bwimc_dest="${_bwimc_t#--directory=}" ;;
                 --*) : ;;
                 -?*)
                     _bwimc_bk=1
@@ -5936,7 +5940,13 @@ while IFS= read -r _bwimc_clause; do
                         case "${_bwimc_t:$_bwimc_bk:1}" in
                             i) _bwimc_x=1 ;;
                             t) _bwimc_so=1 ;;
-                            D) _bwimc_hasdir=1; break ;;
+                            D)
+                                _bwimc_dest="${_bwimc_t:$((_bwimc_bk+1))}"
+                                if [ -z "$_bwimc_dest" ]; then
+                                    _bwimc_i=$((_bwimc_i+1))
+                                    _bwimc_dest="${_bwimc_toks[$_bwimc_i]:-}"
+                                fi
+                                break ;;
                             [FIOEHCMR])
                                 [ "$((_bwimc_bk+1))" -lt "${#_bwimc_t}" ] || _bwimc_i=$((_bwimc_i+1))
                                 break ;;
@@ -5946,15 +5956,15 @@ while IFS= read -r _bwimc_clause; do
             esac
             _bwimc_i=$((_bwimc_i+1))
         done
-        if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ] && [ "$_bwimc_hasdir" = 0 ]; then
-            _bwimc_check_extract_cwd
+        if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ]; then
+            _bwimc_check_extract_cwd "$_bwimc_dest"
         fi
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?unzip(\.exe)?[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_so=0
-        _bwimc_hasdir=0
+        _bwimc_dest=""
         _bwimc_zip=0
         _bwimc_i=1
         while [ "$_bwimc_i" -lt "${#_bwimc_toks[@]}" ]; do
@@ -5970,7 +5980,13 @@ while IFS= read -r _bwimc_clause; do
                     while [ "$_bwimc_bk" -lt "${#_bwimc_t}" ]; do
                         case "${_bwimc_t:$_bwimc_bk:1}" in
                             [lvtpczZh]) _bwimc_so=1 ;;
-                            d) _bwimc_hasdir=1; break ;;
+                            d)
+                                _bwimc_dest="${_bwimc_t:$((_bwimc_bk+1))}"
+                                if [ -z "$_bwimc_dest" ]; then
+                                    _bwimc_i=$((_bwimc_i+1))
+                                    _bwimc_dest="${_bwimc_toks[$_bwimc_i]:-}"
+                                fi
+                                break ;;
                             P)
                                 [ "$((_bwimc_bk+1))" -lt "${#_bwimc_t}" ] || _bwimc_i=$((_bwimc_i+1))
                                 break ;;
@@ -5981,8 +5997,8 @@ while IFS= read -r _bwimc_clause; do
             esac
             _bwimc_i=$((_bwimc_i+1))
         done
-        if [ "$_bwimc_zip" = 1 ] && [ "$_bwimc_so" = 0 ] && [ "$_bwimc_hasdir" = 0 ]; then
-            _bwimc_check_extract_cwd
+        if [ "$_bwimc_zip" = 1 ] && [ "$_bwimc_so" = 0 ]; then
+            _bwimc_check_extract_cwd "$_bwimc_dest"
         fi
 
     elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+'; then
