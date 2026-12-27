@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/pr-check-offbox.sh::sub("/tests/", "/dist/tests/", built)
 # not-shown: a run on a real test machine, with a second user; the trial run of the last check on a test machine uses this program (https://github.com/yotamleo-org/Himmel)
-# not-shown: machine selection, checkout checks and ruled skips run separately in 14004.prepublish.sh (https://github.com/yotamleo-org/Himmel)
+# not-shown: the offbox and prepublish suites cover machine selection, checkout checks and ruled skips (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
