@@ -6,16 +6,18 @@
 # not-shown: the secret scan, the upload rules and the limits, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
 set -u
 umask 022
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+unset "${!GIT_@}"
 
 ticket=123
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
+[ -f scripts/vm/boat/fixtures/fake-pool-home.sh ] || fail no-second-service
+. scripts/vm/boat/fixtures/fake-pool-home.sh
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14371.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 fake="$case_dir/fake" gates="$case_dir/evidence/gates" wt="$case_dir/wt" home="$case_dir/home"
-mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$gates" "$home/.himmel/state" "$case_dir/policy" "$wt" || fail setup-dirs
+mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$gates" "$case_dir/policy" "$wt" || fail setup-dirs
 cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$case_dir/bin/boat" || fail setup-cli
 if [ -f scripts/vm/boat/fixtures/fake-instabox.sh ]; then
     cp scripts/vm/boat/fixtures/fake-instabox.sh "$case_dir/bin/instabox" || fail setup-cli
@@ -30,7 +32,7 @@ chmod +x "$case_dir/bin/boat" "$case_dir/bin/instabox" "$case_dir/bin/gitleaks" 
 
 echo '{"account_id":"acct_1","plan":"trial"}' >"$case_dir/state/config.json"
 echo 1797768000 >"$case_dir/clock"
-echo 98765 >"$home/.himmel/state/never-boat"
+pool_barred "$home" 98765 || fail setup-barred
 for g in golive:go-live:both oc1:oc1:trial oc4:oc4:both oc5:oc5:both; do
     IFS=: read -r file kind plan <<<"$g"
     jq -cn --arg g "$kind" --arg p "$plan" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: "2026-12-19T09:00:00Z",
@@ -77,8 +79,8 @@ run "no setting, Boat's next start would be paid"
 [ "$rc" = 125 ] && [ ! -f "$fake/second" ] || fail second-service-used-without-the-setting
 
 jq -n --arg policy "$case_dir/policy" '{vm: {places: [{kind: "boat", atOnce: 12, startsPerDay: 60},
-    {kind: "instabox", atOnce: 3, startsPerDay: 7, org: "demo", snapshot: "clean", repository: "https://github.com/example/project", policyDir: $policy}]}}' \
-    >"$home/.himmel/config.json" || fail setup-places
+    {kind: "instabox", atOnce: 3, startsPerDay: 7, org: "demo", snapshot: "clean", repository: "https://github.com/example/project", policyDir: $policy}]}}' |
+    pool_settings "$home" || fail setup-places
 run "Boat then InstaBox, Boat's next start would be paid"
 [ "$rc" = 0 ] && [ "$where" = provider=instabox ] || fail no-run-on-the-second-service
 [ "$made" = 1 ] && [ "$removed" = 1 ] || fail machine-not-deleted

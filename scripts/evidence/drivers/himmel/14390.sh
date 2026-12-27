@@ -6,17 +6,19 @@
 # not-shown: the real gitleaks; the stand-in obeys an ignore file in the scanned folder, as gitleaks does (https://github.com/gitleaks/gitleaks)
 set -u
 umask 022
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+unset "${!GIT_@}"
 
 ticket=123
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
+[ -f scripts/vm/boat/fixtures/fake-pool-home.sh ] || fail no-second-service
+. scripts/vm/boat/fixtures/fake-pool-home.sh
 [ -f scripts/vm/boat/fixtures/fake-instabox.sh ] || fail no-second-service
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14390.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 fake="$case_dir/fake" wt="$case_dir/wt" home="$case_dir/home"
-mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$case_dir/evidence/gates" "$home/.himmel/state" "$case_dir/policy" "$wt" || fail setup-dirs
+mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$case_dir/evidence/gates" "$case_dir/policy" "$wt" || fail setup-dirs
 cp scripts/vm/boat/fixtures/fake-instabox.sh "$case_dir/bin/instabox" || fail setup-cli
 cat >"$case_dir/bin/gitleaks" <<'STUB' || fail setup-cli
 #!/usr/bin/env bash
@@ -28,7 +30,7 @@ chmod +x "$case_dir/bin/boat" "$case_dir/bin/instabox" "$case_dir/bin/gitleaks" 
 
 echo '{"account_id":"acct_1","plan":"trial"}' >"$case_dir/state/config.json"
 echo 1797768000 >"$case_dir/clock"
-echo 98765 >"$home/.himmel/state/never-boat"
+pool_barred "$home" 98765 || fail setup-barred
 cat >"$case_dir/policy/boat-fallback.sh" <<'POLICY'
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() { :; }
@@ -36,7 +38,7 @@ POLICY
 echo 98765 >"$case_dir/policy/stay-on-boat"
 places() {
     jq -n --arg policy "$case_dir/policy" --argjson extra "$1" '{vm: {places: [{kind: "instabox", atOnce: 3, startsPerDay: 7, org: "demo",
-        snapshot: "clean", repository: "https://github.com/example/project", policyDir: $policy} + $extra]}}' >"$home/.himmel/config.json" || fail setup-places
+        snapshot: "clean", repository: "https://github.com/example/project", policyDir: $policy} + $extra]}}' | pool_settings "$home" || fail setup-places
 }
 usage() {
     jq -cn '{org: {id: "demo"}, machines: 0, limits: {maxMachines: 4}, cost: {autoTopUp: false, allowanceUSD: 4, creditsUSD: 6, costUSD: 1,
