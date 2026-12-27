@@ -286,6 +286,58 @@ if command -v node >/dev/null 2>&1; then
     exit 1
   fi
   echo "drift controls clean"
+
+  # shellcheck source=../lib/flow-run-ledger.sh
+  . "$DIR/../lib/flow-run-ledger.sh"
+  flow_start=$(flow_run_row_start fixture first)
+  if ! (cd "$DIR" && FLOW_START="$flow_start" node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync, readdirSync, truncateSync } from 'node:fs';
+import { join } from 'node:path';
+import { makeTmpDir } from '../lib/test-tmpdir.mjs';
+import { appendSessionRun, SESSION_RUN_ROTATE_BYTES, SESSION_RUN_SCHEMA_VERSION } from './session-run-ledger.ts';
+import { appendFlowRun, FLOW_RUN_ROTATE_BYTES } from '../telegram/flow-run-ledger.ts';
+
+const { ledgers } = JSON.parse(readFileSync('ledgers.json', 'utf8'));
+const session = { v: SESSION_RUN_SCHEMA_VERSION, kind: 'session', ev: 'start', session_id: 'first', started_at: '2026-01-01T00:00:00Z' };
+for (const [id, append, bytes, row, key] of [
+  ['session-runs', appendSessionRun, SESSION_RUN_ROTATE_BYTES, session, 'session_id'],
+  ['flow-runs', appendFlowRun, FLOW_RUN_ROTATE_BYTES, JSON.parse(process.env.FLOW_START), 'run_id'],
+]) test(id + ' registry matches the writer across two rollovers', () => {
+  const entry = ledgers.find(l => l.id === id);
+  const dir = makeTmpDir(id + '-');
+  const path = join(dir, 'runs');
+  const read = file => JSON.parse(readFileSync(file, 'utf8').split('\n', 1)[0]);
+  append({ ...row, v: 1 }, path);
+  append(row, path);
+  const versions = readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line).v);
+  assert.deepEqual(versions, [1, row.v]);
+  for (const next of ['second', 'third']) {
+    const previous = read(path)[key];
+    truncateSync(path, bytes);
+    append({ ...row, [key]: next }, path);
+    assert.equal(read(path + '.1')[key], previous);
+    assert.equal(read(path)[key], next);
+  }
+  assert.deepEqual(readdirSync(dir).sort(), ['runs', 'runs.1']);
+  assert.deepEqual({
+    schema_version: entry.schema_version,
+    bound: entry.bound,
+    writer_rotation: entry.writer_rotation,
+    retention: entry.retention,
+  }, {
+    schema_version: versions[1],
+    bound: 'max_bytes:' + bytes,
+    writer_rotation: { threshold_bytes: bytes, backups: 1 },
+    retention: 'current file and one backup',
+  });
+});
+JS
+  ); then
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
 else
   echo "SKIP drift check (node not on PATH)"
 fi

@@ -197,10 +197,17 @@ test('collect: no-lane comes back only when every lane is down', () => {
   assert.equal(decide(FIXTURE, some, { kind: 'thinker' }).refusal, undefined);
 });
 
-test('a dormant lane is never up for an automatic choice', () => {
-  const s = collect({ kind: 'thinker' }, { deps: deps({ ctx: { env: { OPENROUTER_API_KEY: 'x' }, pathHas: () => false, installed: {} } }) });
-  assert.equal(s.lanes['openrouter-claude'].up, false);
-});
+for (const value of [undefined, '', '0', 'false', 'true', 'yes', ' 1 ', '1']) {
+  test(`dormant lanes require an exact opt-in (value: ${JSON.stringify(value)})`, () => {
+    const env = { OPENROUTER_API_KEY: 'x' };
+    const dormant = REGISTRY.lanes.filter(l => l.dormant);
+    if (value !== undefined) for (const l of dormant) env[l.dormant.optInEnv] = value;
+    const ctx = { env, pathHas: () => true, installed: { hermes: true } };
+    const s = collect({ kind: 'thinker' }, { deps: deps({ ctx }) });
+    for (const l of dormant) assert.equal(s.lanes[l.id].up, value === '1', l.id);
+    assert.equal(s.lanes.opus.up, true);
+  });
+}
 
 test('the router trust answer equals classifyTicket for the same planned files', () => {
   const trust = loadTrust();
