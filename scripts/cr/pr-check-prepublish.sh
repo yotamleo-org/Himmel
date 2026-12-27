@@ -39,7 +39,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
+way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -491,7 +491,62 @@ away_jobs() {
             printf 'fast\tfast-local\n' >> "$tmp/jobs" || return 1
         fi
     fi
-    [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs"
+    [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs" || return 1
+    replay_job
+}
+replay_job() {
+    local models gaps
+    [ "$tests_github" = 1 ] && [ "$order" = boat ] || return 0
+    models=$(replay_models) || return 1
+    [ -n "$models" ] || return 0
+    gaps=$(replay_gaps "$models") || return 1
+    [ -z "$gaps" ] || printf 'replay\tmodel-replay\n' >> "$tmp/jobs"
+}
+replay_take() {
+    local from=$1 dir=$common/qa-replay kept=$common/qa-replay/$tip.$$.$RANDOM key
+    key=$(jq -er '.anchor | strings | select(test("^[0-9a-f]{40}$"))' "$from/replay.json") &&
+        key=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet "$key:scripts/qa/model-registry.json") &&
+        [ ! -L "$dir" ] && mkdir -p "$dir" && mkdir "$kept" && { [ ! -d "$from/replay" ] || cp -R "$from/replay/." "$kept/"; } &&
+        jq --arg d "$kept" --arg k "$key" --arg h "$tip" '.tree_commit = .head | .head = $h | .key = $k | .out = $d | .models |= map(.bundle = "\($d)/\(.id)/bundle.json")' \
+            "$from/replay.json" > "$tmp/replay-kept.json" && atomic_write "$dir/$tip.json" < "$tmp/replay-kept.json"
+}
+replay_came() {
+    local from=$1 verdict=$2 why=$3 models gaps
+    replay_told=1
+    if ! models=$(replay_models); then
+        fail model-replay "the model registry of main cannot be read" "read the error above and rerun check"
+    elif [ "$verdict" != pass ] || ! replay_take "$from"; then
+        replay_owed_said "$models" "${why:-the answer of Boat cannot be kept}"
+    elif ! gaps=$(replay_gaps "$models"); then
+        replay_owed_said "$models" "the kept result cannot be read"
+    elif [ -z "$gaps" ] || grep -q $'\tconfirmed\t' <<< "$gaps"; then
+        replay_report "$common/qa-replay/$tip.json"
+    else
+        replay_owed_said "$models" "$(cut -f 3 <<< "$gaps" | awk 'NR == 1')"
+    fi
+}
+replay_ask() {
+    local models=$1 rc=0 verdict="" reason="" why
+    if [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ]; then
+        replay_owed_said "$models" "PREPUBLISH_LEFT_OUT is not on boat"
+        return
+    fi
+    if ! printf 'replay\tmodel-replay\n' > "$tmp/replay-jobs"; then
+        replay_owed_said "$models" "the job cannot be written"
+        return
+    fi
+    bash "$anchor/cr/pr-check-offbox.sh" run --mode all --base "$mb" --head "$tip" --order boat --jobs-file "$tmp/replay-jobs" --jobs 1 --js-jobs 1 --out "$tmp/replay-away" 2> "$tmp/replay-away.err" || rc=$?
+    cat "$tmp/replay-away.err" >&2
+    if [ "$rc" != 0 ]; then
+        why=$(sed -n 's/^OFFBOX none: //p' "$tmp/replay-away.err" | tail -n 1)
+        replay_owed_said "$models" "${why:-Boat gave no result, exit $rc}"
+        return
+    fi
+    if ! IFS=$'\t' read -r _ verdict _ _ reason < "$tmp/replay-away/verdicts"; then
+        replay_owed_said "$models" "the answer of Boat cannot be read"
+        return
+    fi
+    replay_came "$tmp/replay-away" "$verdict" "$reason"
 }
 away_red() {
     local suite=$1 reason=$2 log
@@ -548,6 +603,9 @@ away() {
     mkdir -p "${away_log%/*}" || return 1
     while IFS=$'\t' read -r suite verdict code _ reason; do
         case "$suite:$verdict" in
+            model-replay:*)
+                replay_came "$tmp/away" "$verdict" "$reason"
+                continue ;;
             fast-local:*)
                 fast_place=$place
                 if [ "$verdict" != pass ] || ! away_fast; then
@@ -621,7 +679,47 @@ ran_rows() {
     else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
     ran_last
 }
+replay_models() {
+    tests_github_replayed "$base" "$mb" "$tip" > "$tmp/replayed" || return 1
+    cut -f 1 "$tmp/replayed" | sort -u | paste -sd , -
+}
+replay_gaps() {
+    local key
+    key=$(git rev-parse --verify --quiet "$base:scripts/qa/model-registry.json") || return 1
+    tests_github_replay_gaps "$common/qa-replay/$tip.json" "$key" "$mb" "$tip" "$1"
+}
+replay_line() {
+    local models gaps place
+    models=$(replay_models) || return 1
+    [ -n "$models" ] || return 0
+    gaps=$(replay_gaps "$models") || return 1
+    if [ -z "$gaps" ]; then
+        place=$(jq -r 'if has("tree_commit") then "boat" else "here" end' "$common/qa-replay/$tip.json") || return 1
+        echo "ran $place model-replay $models"
+    else echo "ran owed model-replay $models: the merge waits for the run on Boat"; fi
+}
+replay_owed_said() {
+    skip model-replay "owed: $1: $2; the merge waits for it"
+    echo "run check again, with PREPUBLISH_LEFT_OUT on boat"
+}
+replay_step() {
+    local models gaps=""
+    [ "$replay_told" = 0 ] || return 0
+    if ! models=$(replay_models) || ! { [ -z "$models" ] || gaps=$(replay_gaps "$models"); }; then
+        fail model-replay "the model registry of main cannot be read" "read the error above and rerun check"
+    elif [ -z "$models" ]; then
+        skip model-replay no-registered-model
+    elif [ -z "$gaps" ]; then
+        echo "[REUSED] model replay for ${tip:0:12}"
+        replay_report "$common/qa-replay/$tip.json"
+    elif [ "$failed" != 0 ]; then
+        skip model-replay earlier-failure
+    else
+        replay_ask "$models"
+    fi
+}
 ran_last() {
+    if [ "$trial" = 0 ]; then replay_line || return 1; fi
     echo "ran here shellcheck it never leaves this computer"
     if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
 }
@@ -895,7 +993,7 @@ check_github() {
     suites_why="the suite row was not recorded" suites_fix="read the refusal above"
     scan_range
     [ "$failed" = 0 ] || finish
-    for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
+    for step in evidence documented-commands suites fast-local; do skip "$step" "left to github"; done
     if suites_github; then return; fi
     if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "$suites_why" "$suites_fix"
@@ -981,6 +1079,7 @@ check() {
         check_github
         ranges slow
         review
+        replay_step
         if [ "$failed" = 0 ]; then
             clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
             write_certificate
@@ -1016,11 +1115,13 @@ check() {
         fail suites "$suites_why" "$suites_fix"
     fi
     if [ "$trial" = 1 ]; then skip model-replay trial
+    elif [ -n "$way" ]; then :
     elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
     ranges slow
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
     install_recipe
+    if [ "$trial" = 0 ] && [ -n "$way" ]; then replay_step; fi
     if [ "$failed" = 0 ]; then
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
@@ -1053,7 +1154,7 @@ replay_run() {
     return "$rc"
 }
 model_replay() {
-    local dir=$common/qa-replay res=$tmp/replay.json rc=0 kept=$common/qa-replay/$tip.$$.$RANDOM key why verdict id reason bundle
+    local dir=$common/qa-replay res=$tmp/replay.json rc=0 kept=$common/qa-replay/$tip.$$.$RANDOM key why
     if ! key=$(git hash-object "$anchor/qa/model-registry.json"); then
         note model-replay "not a pass: the model registry of the primary checkout cannot be read"
         return
@@ -1080,6 +1181,10 @@ model_replay() {
         fi
         find "$dir" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} + 2> "$tmp/usable" || :
     fi
+    replay_report "$res"
+}
+replay_report() {
+    local res=$1 verdict id reason bundle
     while IFS=$'\x1f' read -r verdict id reason bundle; do
         case "$verdict" in
             CONFIRMED) fail model-replay "$id: $reason" "fix the code; evidence in $bundle" ;;
@@ -1151,7 +1256,7 @@ left_out_refused() {
     local dir=$tmp/main-ci top suite place words why rc=0
     local -a names=()
     if ! { mkdir "$dir" && git archive "$base" scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$dir" && [ -r "$dir/scripts/ci/suite-tiers.tsv" ] &&
-        top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands"' "$cert" > "$tmp/rows"; }; then
+        top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay"' "$cert" > "$tmp/rows"; }; then
         refuse "tests-github: main's suite coverage or suite tiers are unreadable"
         return
     fi
@@ -1182,7 +1287,7 @@ left_out_refused() {
     done < "$tmp/rows"
 }
 verify() {
-    local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0 models said
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1226,9 +1331,10 @@ verify() {
         NR>12 && v==3 && /^ran (google|boat|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
             ran[$3]=$2
             if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
-            if ($2=="owed" && $3!="evidence") bad=1
+            if ($2=="owed" && $3!="evidence" && $3!="model-replay") bad=1
+            if ($3=="model-replay" && $2!="owed" && $2!="boat" && $2!="here") bad=1
             if (github && $3=="documented-commands" && $2!="skip") bad=1
-            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $2!="github" && $2!="boat" && $2!="google" &&
+            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="google" &&
                 !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
             if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
             next
@@ -1237,12 +1343,23 @@ verify() {
         END {
             if (v==3 && (ran["shellcheck"]!="here" || ran["evidence"]!=(owed ? "owed" : "here") || !("documented-commands" in ran))) bad=1
             if (github && docs!="skip") bad=1
-            exit (bad || NR!=(v==3 ? 15+suites : 12))
+            exit (bad || NR!=(v==3 ? 15+suites+("model-replay" in ran) : 12))
         }
     ' "$cert"; then refuse invalid-format; fi
     if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
         ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
         refuse evidence-ci-unavailable
+    fi
+    if [ "$(sed -n '1p' "$cert")" = 'v 3' ]; then
+        if ! models=$(replay_models); then refuse "model-replay: the model registry of main cannot be read"
+        else
+            said=$(grep '^ran [^ ]* model-replay ' "$cert")
+            case "$said" in
+                "") [ -z "$models" ] || refuse "model-replay: the certificate and main's model registry differ on what is owed" ;;
+                "ran boat model-replay $models" | "ran here model-replay $models" | "ran owed model-replay $models: the merge waits for the run on Boat") ;;
+                *) refuse "model-replay: the certificate and main's model registry differ on what is owed" ;;
+            esac
+        fi
     fi
     [ "$by_github" = 0 ] || left_out_refused
     if [ -n "$title$body" ]; then
