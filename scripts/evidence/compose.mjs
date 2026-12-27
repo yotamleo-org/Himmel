@@ -12,6 +12,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
 const PLACES = ['boat', 'instabox'];
+const PUBLISHED = { boat: ['sandbox', 'command', 'started_at', 'finished_at'], instabox: ['started_at', 'finished_at'] };
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
@@ -215,18 +216,17 @@ function serviceRecord(r, command, place) {
     if (entry.status !== 'exited' || entry.exitCode !== 0 || entry.outputTruncated !== false) unproven();
     const [id, startedAt, finishedAt] = insta ? [entry.id, entry.startedAt, entry.endedAt] : [entry.commandId, entry.startedAt, entry.finishedAt];
     if (![id, startedAt, finishedAt].every((v) => typeof v === 'string' && v !== '')) unproven();
-    const ran = { sandbox: box, command: id, started_at: startedAt, finished_at: finishedAt };
     const o = r.output;
     if (insta) {
         const t = r.sandbox.template;
         if (entry.truncated !== false || entry.timedOut !== false) unproven();
-        if (![t?.id, t?.version, t?.digest].every((v) => typeof v === 'string' && v !== '')) unproven();
+        if (![t?.id, t?.version].every((v) => typeof v === 'string' && v !== '')) unproven();
         if (o?.id !== id || o.command !== command || typeof o.stdout !== 'string' || Buffer.byteLength(o.stdout) !== entry.stdoutBytes) unproven();
-        return { ran: { ...ran, template: { id: t.id, version: t.version, digest: t.digest } }, data: o.stdout };
+        return { ran: { started_at: startedAt, finished_at: finishedAt, template: { id: t.id, version: t.version } }, data: o.stdout };
     }
     if (o?.commandId !== id || o.done !== true || typeof o.data !== 'string') unproven();
     if (o.offset !== 0 || o.size !== Buffer.byteLength(o.data) || o.nextOffset !== o.size) unproven();
-    return { ran, data: o.data };
+    return { ran: { sandbox: box, command: id, started_at: startedAt, finished_at: finishedAt }, data: o.data };
 }
 
 function boatProof(file, command, place, sidecars) {
@@ -587,7 +587,7 @@ function manifestShape(m) {
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
-        && PLACES.every((p) => (m.recorded_on === p ? isObj(m[p]) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m[p][k] === 'string' && m[p][k] !== '')
+        && PLACES.every((p) => (m.recorded_on === p ? isObj(m[p]) && PUBLISHED[p].every((k) => typeof m[p][k] === 'string' && m[p][k] !== '')
             && ['node', 'bun'].every((k) => typeof m[p].tools?.[k] === 'string' && VERSION.test(m[p].tools[k])) : m[p] === undefined))
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
