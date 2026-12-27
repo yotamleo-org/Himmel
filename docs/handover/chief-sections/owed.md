@@ -63,6 +63,13 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `rewake` or `close --superseded-by`. A row with another action (`notify`, `validate-proof`, ...) is refused too. It takes no
   `--key`, `--kind` or `--identity`. Exit 1: the row is unknown or closed (the message names the successor); 2: refused;
   4: the ledger cannot be read, locked or written. After a refusal nothing is written.
+- **Work that waits is a row.** `bash <kit>/owe.sh add --bucket <dir> --chief <name> --kind step --text "<one line>" --metadata '{"ticket":"<KEY>","head":"<commit>","waits_for":"merged:<KEY>","taker":""}'`.
+  All four fields go together. `head` is a commit, or `{"path":"<absolute>","sha256":"<64 hex>"}` for a patch. `waits_for` is
+  `merged:<KEY>`, `ended:<thread id>` or `word:<who>`. `taker` is a thread id, never a role, and empty when nobody has the
+  work. After a merge, run `node scripts/state/merge-waits.mjs --bucket <dir> --pr <number> --title "<title>"`
+  to print each open row waiting for a ticket in the PR title. Add `--contract yes` when the first ticket is complete.
+  Omit `--bucket` to check the imported work list instead. The report lists any other events a row still needs.
+  Close the row when somebody takes the work up.
 - **An operator row is a prepared step.** The operator sees an item only when its row is ready:
 
   ```bash

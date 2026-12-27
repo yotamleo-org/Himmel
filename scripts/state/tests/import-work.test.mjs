@@ -53,9 +53,134 @@ function sandbox(files) {
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists };
+  return { put, run, cli, rows, events, lists, node };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
+
+const ticket = (n) => `HIMMEL-${n}`;
+const wait = (id, wakes, extra) => piece(id, { state: 'waiting', waits: 'another change', wakes, ...extra });
+const merged = (s, ...args) => s.node('merge-waits.mjs', '--pr', '42', ...args);
+function imported(rows) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': rows });
+  s.cli('enable');
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  return s;
+}
+
+test('one merge names each matching live row once and distinguishes remaining events from a partial ticket', () => {
+  const first = `main:${ticket(7)}`, second = `main:${ticket(8)}`;
+  const left = [`main:${ticket(70)}`, 'main:#420', 'row:L3', 'date:2099-12-01 09:00', 'thread:abc', 'run:tests', 'person:Pat, check it'].join(' + ');
+  const rows = [
+    wait('L1', `${first} + main:#42`, { owner: '', where: 'branch@1234' }),
+    wait('L2', `${second} + ${left}`, { state: 'open', next: 'publish' }),
+    wait('L3', first), wait('L4', first), wait('L5', left),
+    wait('L6', 'main:#42', { state: 'running' }),
+  ];
+  const s = imported(rows);
+  assert.equal(s.rows('work')[1].body.wakes, `${second} + ${left}`);
+  rows[2].state = 'done';
+  rows[3].state = 'letgo';
+  s.put('ledger.jsonl', rows);
+  assert.equal(s.run().status, 0);
+  const count = s.events();
+  const title = `feat: [${ticket(7)}] [${ticket(8)}] also mentions ${ticket(70)}`;
+  const call = (contract, text = title, repo = 'org/app') => merged(s, '--title', text, '--contract', contract, '--repo', repo, '--origin', 'org/app', '--base', 'main');
+  const r = call('yes');
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^ALL L1 .*Piece L1.*branch@1234.*owner: empty.*next: build it/);
+  assert.doesNotMatch(lines[0], /partial/);
+  assert.match(lines[1], /^PART L2 .*owner: builder-1.*next: publish.*partial/);
+  assert.ok(lines[1].endsWith(`left: ${left}`));
+  assert.match(lines[2], /^ALL L6 .*main:#42/);
+  assert.match(call('no').stdout, /^ALL L1 .*partial/m);
+  for (const quiet of [call('yes', `Revert "${title}"`), call('yes', title, 'other/app')]) {
+    assert.equal(quiet.status, 0, quiet.stderr);
+    assert.equal(quiet.stdout, '');
+  }
+  assert.equal(s.events(), count);
+});
+
+test('time gates use the merge minute, changed or removed wakes replace the old ones, and an empty result is explicit', () => {
+  const key = ticket(7), wake = `main:${key} after 2026-03-01 12:00`;
+  const s = imported([wait('L1', wake)]);
+  const at = (minute) => merged(s, '--at', `2026-03-01 ${minute}`, key);
+  assert.equal(at('11:59').stdout, 'waits: none\n');
+  assert.equal(at('12:00').stdout, 'waits: none\n');
+  assert.match(at('12:01').stdout, /^ALL L1 /);
+  s.put('ledger.jsonl', [wait('L1', 'main:#42')]);
+  assert.equal(s.run().status, 0);
+  assert.match(merged(s).stdout, /^ALL L1 /);
+  s.put('ledger.jsonl', [piece('L1')]);
+  assert.equal(s.run().status, 0);
+  assert.equal(at('12:01').stdout, 'waits: none\n');
+});
+
+test('unknown waits keep known matches visible and never produce a false all or none', () => {
+  const s = imported([wait('L1', 'main:#42 + mystery:later'), wait('L2', 'date:2026-02-31 13:15'),
+    wait('L3', undefined), wait('L4', 'main:#1 + '), wait('L5', 'run:' + 'x'.repeat(1030)), wait('L6', 'main:#42')]);
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  for (const id of ['L1', 'L2', 'L3', 'L4', 'L5']) assert.match(r.stderr, new RegExp(`unknown wait.*${id}`));
+  assert.match(r.stdout, /^PART L1 .*left: mystery:later/m);
+  assert.match(r.stdout, /^ALL L6 /m);
+  const bad = s.node('merge-waits.mjs', '--pr', '9');
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, '');
+  const absent = merged(sandbox({}));
+  assert.equal(absent.status, 1);
+  assert.match(absent.stderr, /cannot read.*database/);
+  assert.equal(absent.stdout, '');
+});
+
+test('a ticket key in small letters frees the row that waits for it', () => {
+  const s = imported([wait('L1', `main:${ticket(7)}`)]);
+  const small = ticket(7).toLowerCase();
+  assert.match(merged(s, '--title', `feat: [${small}] finish`, '--contract', 'yes').stdout, /^ALL L1 /);
+  assert.match(merged(s, '--contract', 'yes', small).stdout, /^ALL L1 /);
+});
+
+test('repository names are compared without regard to capitals', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  assert.match(merged(s, '--repo', 'Org/App', '--origin', 'org/app').stdout, /^ALL L1 /);
+});
+
+test('one repository name without the other, or an empty one, is a usage error', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  for (const args of [['--repo', 'org/app'], ['--origin', 'org/app'], ['--repo', '', '--origin', ''], ['--repo', 'org/app', '--origin', '']]) {
+    const r = merged(s, ...args);
+    assert.equal(r.status, 64, args.join(' '));
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('an empty base is not main', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  const r = merged(s, '--base', '');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+});
+
+test('a pull request number that can never match is an unknown wait', () => {
+  const s = imported([wait('L1', 'main:#0'), wait('L2', 'main:#042'), wait('L3', 'main:#42')]);
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  for (const id of ['L1', 'L2']) assert.match(r.stderr, new RegExp(`unknown wait.*${id}`));
+  assert.match(r.stdout, /^ALL L3 /m);
+});
+
+test('a wake that is not a text is unknown for its row and the report goes on', () => {
+  const s = imported([wait('L1', 'main:#42'), wait('L2', 'main:#42')]);
+  const db = D.openWriter(path.join(path.dirname(s.lists), 'state', 'himmel-state.db'));
+  db.prepare("UPDATE rows SET body=json_set(body,'$.wakes',7) WHERE json_extract(body,'$.src')='ledger:L1'").run();
+  db.close();
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /unknown wait on L1: invalid/);
+  assert.match(r.stdout, /^ALL L2 /m);
+});
 
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
   const s = sandbox({});
