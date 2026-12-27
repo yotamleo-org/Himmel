@@ -127,7 +127,7 @@ that exits with anything but 0 or 1 warns once, and the run goes on without one.
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
 
-This command never forces removal. If it refuses, leave the worktree in place
+This command never forces past a refusal. If it refuses, leave the worktree in place
 and check the reason with its owner.'
 
 usage_err() {
@@ -2577,6 +2577,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 if [ -n "$wt" ]; then
                     printf 'git -C %q status --short --ignored --untracked-files=all\n' "$wt"
                     printf '# Save any files you need. Run cleanup from the parent checkout. Stop on failure.\n'
+                    printf '# Refused because the branch was never pushed? Push it, then run cleanup again.\n'
                     printf '# bash scripts/clean.sh --only %q --only-allow-unmerged\n' "$wt"
                 else
                     printf 'git branch -D %q\n' "$branch"

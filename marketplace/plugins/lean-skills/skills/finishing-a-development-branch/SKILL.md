@@ -168,8 +168,8 @@ MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-tople
 cd "$MAIN_ROOT"
 ```
 
-Follow Step 6. If cleanup stops, keep the branch. If there was no linked
-worktree and the branch still exists, finish the confirmed discard with
+Follow Step 6. If cleanup stops, keep the branch. Once the worktree is gone,
+or if there was none, delete the branch
 
 ```bash
 git branch -D <feature-branch>
@@ -199,16 +199,19 @@ git -C "$WORKTREE_PATH" status --short --ignored --untracked-files=all
 ```
 
 If the listing fails, stop. Ask about any files worth keeping or of unknown
-value as described below. Once the files are accounted for, run this from
-the main repo root if it has Himmel's cleanup scripts.
+value as described below. Once the files are accounted for, run these from
+the main repo root if it has Himmel's cleanup scripts. The first command
+detaches the folder at main, so the confirmed commits stay on the branch and
+no longer stop the clean-up. If either command fails, keep the branch, stop
+and report why.
 
 ```bash
-bash scripts/clean.sh --only "$WORKTREE_PATH" --only-allow-unmerged
+git -C "$WORKTREE_PATH" switch --detach origin/main
+bash scripts/clean.sh --only "$WORKTREE_PATH"
 ```
 
-This also deletes the branch. With no merged PR, the branch must be
-pushed or have no commits beyond main. If the scripts are missing or
-cleanup refuses, keep the worktree and branch and report why you stopped.
+If the scripts are missing, ask your human partner whether to remove the
+folder without them, and do so, never forced, only on their yes.
 
 **If removal is refused** over modified or untracked files, or
 Step 2 listed files: the worktree holds files that exist nowhere else —
