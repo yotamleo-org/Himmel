@@ -234,6 +234,7 @@ rc=0
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 || rc=$?
 check "9591: a sweep with a missed move exits 0" "$rc" 0
 contains "9591: and names the missed key in one line" "$(cat "$tmp/out")" "status-sweep: $K status not synced (miss transition)"
+contains "9591: the waiter sees the sweep's own failure" "$(tail -n 1 "$tmp/out")" "failed=$K/sweep/transition"
 
 one_key_sweep() {
     printf '%s\n' "$K" > "$FX/list.key"
@@ -275,7 +276,7 @@ check "9591: and the moved ticket is not called unsynced" "$(grep -c 'status not
 reset "Done"; owned WRAPPED
 printf '{"key":"%s","event":"pr-open","result":"miss","stage":"transition"}\n' "$K" > "$LOG"
 one_key_sweep
-check "9591: the first sweep does not replay historical failures" "$(grep -c 'pr-open failed' "$tmp/out" || true)" 0
+check "9591: the first sweep does not replay historical failures" "$(grep -c 'pr-open' "$tmp/out" || true)" 0
 contains "9591: historical failures do not wake the chief" "$(cat "$tmp/out")" "wake=0"
 
 reset "To Do"; owned; touch "$FX/other.miss"
@@ -283,10 +284,19 @@ one_key_sweep
 contains "9591: another caller's miss leaves the sweep's move counted" "$(cat "$tmp/out")" "moved=1 miss=0"
 check "9591: and names nothing as unsynced" "$(grep -c 'status not synced' "$tmp/out" || true)" 0
 rm -f "$FX/other.miss"
-one_key_sweep
-contains "9591: the next sweep reports the other caller's failure" "$(cat "$tmp/out")" "$K pr-open failed (miss transition)"
-one_key_sweep
-check "9591: the other caller's failure is reported once" "$(grep -c 'pr-open failed' "$tmp/out" || true)" 0
+bash "$HERE/status-sweep.sh" --repo octo/repo --snapshot-out "$tmp/focus" >/dev/null 2>&1
+check "9591: the intervening focus sweep saved its snapshot" "$([ -f "$tmp/focus/jira.tsv" ] && echo yes)" yes
+waiter_line() { bash "$HERE/status-sweep.sh" --repo octo/repo 2>/dev/null | tail -n 1; }
+line=$(waiter_line)
+contains "9591: the waiter sees the other caller's failure after focus refresh" "$line" "failed=$K/pr-open/transition"
+contains "9591: the other caller's failure wakes the chief" "$line" "wake=1"
+printf '{"key":"ACME-9002","event":"pr-open","result":"miss","stage":"transition"}\n' >> "$LOG"
+line=$(waiter_line)
+contains "9591: the next ticket is reported without replaying the first" "$line" "failed=ACME-9002/pr-open/transition sig="
+contains "9591: the same failure on a second ticket wakes the chief again" "$line" "wake=1"
+line=$(waiter_line)
+check "9591: the other caller's failure is reported once" "$(grep -c 'pr-open' <<< "$line" || true)" 0
+contains "9591: no new failure leaves the waiter quiet" "$line" "wake=0"
 
 mkdir -p "$tmp/noflock"
 for cmd in awk bash cat cksum comm cp cut date dirname git grep head jq mkdir mktemp mv rm rmdir sed sleep sort stat tail tr wc; do

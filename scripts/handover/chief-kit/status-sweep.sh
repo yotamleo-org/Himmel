@@ -26,9 +26,9 @@
 #
 # A sweep stops at TICKET_STATUS_SWEEP_BUDGET seconds (default 60) and saves the
 # first unserved key in <state>/sweep/cursor; the next sweep resumes there, and a
-# fully served sweep clears it. Output ends `wake=1` only when the set of
-# (result, stage, class) failures is new since the last sweep, so a caller waking
-# on it is not woken twice for one standing problem.
+# fully served sweep clears it. The last line lists up to five failed=KEY/event/stage
+# entries and ,+N for the rest. A new sweep failure signature or any fresh failure
+# from another caller sets wake=1. Snapshots leave other callers' events unread.
 #
 # Env: TICKET_STATUS_STATE_DIR, TICKET_STATUS_SWEEP_BUDGET, TICKET_STATUS_SWEEP_GRACE
 # (hard cap = budget + grace, default 60), JIRA_PROJECT_KEY (default HIMMEL); the
@@ -181,9 +181,14 @@ off_ladder_record_stale() {
 
 fails=""
 add_fail() { fails="$fails$1:$2:$3"$'\n'; }
+failed="" failed_count=0 other_misses=0 events_seen=""
+add_failed_key() {
+    failed_count=$((failed_count + 1))
+    if [ "$failed_count" -le 5 ]; then failed="${failed:+$failed,}$1/$2/$3"; fi
+}
 
 report_other_misses() {
-    local seen count=0 rows key event result stage
+    local seen count=0 rows key event stage
     [ ! -f "$LOG" ] || count=$(wc -l < "$LOG") || return 1
     count=$((count + 0))
     seen=$count
@@ -192,16 +197,16 @@ report_other_misses() {
     if [ "$seen" -lt "$count" ]; then
         rows=$(sed -n "$((seen + 1)),${count}p" "$LOG" | jq -Rr '
             fromjson? | select(.event != "sweep" and (.result == "miss" or .result == "deferred"))
-            | [.key, .event, .result, .stage] | @tsv') || return 1
-        while IFS=$'\t' read -r key event result stage; do
+            | [.key, .event, .stage] | @tsv') || return 1
+        while IFS=$'\t' read -r key event stage; do
             [ -n "$key" ] || continue
-            echo "status-sweep: $key $event failed ($result $stage)" >&2
-            add_fail "$result" "$stage" "$event"
+            add_failed_key "$key" "$event" "$stage"
+            other_misses=1
         done <<< "$rows"
     fi
-    printf '%s\n' "$count" > "$SDIR/events-seen"
+    events_seen=$count
 }
-report_other_misses || echo "WARN status-sweep: could not report status events from $LOG" >&2
+[ -n "$SNAP_OUT" ] || report_other_misses || echo "WARN status-sweep: could not report status events from $LOG" >&2
 
 finish() {
     local set sig prev wake=0
@@ -214,7 +219,12 @@ finish() {
         printf '%s\n' "$sig" > "$SDIR/wake-sig"
         wake=1
     fi
-    echo "status-sweep: $1 sig=${set:+$sig} wake=$wake"
+    if [ "$other_misses" = 1 ]; then wake=1; fi
+    if [ "$failed_count" -gt 5 ]; then failed="$failed,+$((failed_count - 5))"; fi
+    echo "status-sweep: $1${failed:+ failed=$failed} sig=${set:+$sig} wake=$wake" || exit 1
+    if [ -n "$events_seen" ]; then
+        printf '%s\n' "$events_seen" > "$SDIR/events-seen" || echo "WARN status-sweep: could not save events-seen" >&2
+    fi
     exit 0
 }
 
@@ -333,6 +343,7 @@ run_funnel() {
         moved) moved=$((moved + 1)) ;;
         miss|deferred)
             miss=$((miss + 1))
+            add_failed_key "$1" sweep "${outcome#*$'\t'}"
             if [ "$outcome" = $'miss\tcomment' ]; then echo "status-sweep: $1 worker comment not written" >&2
             else echo "status-sweep: $1 status not synced (${outcome//$'\t'/ })" >&2; fi
             add_fail "${outcome%%$'\t'*}" "${outcome#*$'\t'}" "$2" ;;
@@ -347,6 +358,7 @@ while IFS= read -r key; do
     if [ "$TS_DERIVED" = no-write ]; then
         if [ "$TS_RESULT" = miss ]; then
             miss=$((miss + 1))
+            add_failed_key "$key" sweep "${TS_STAGE:-}"
             add_fail miss "${TS_STAGE:-}" "$TS_WORKER_STATE"
         elif [ "$TS_RULE" = D0 ] && off_ladder_record_stale "$key"; then
             TS_SNAPSHOT_DIR="" TS_EVENT=""
