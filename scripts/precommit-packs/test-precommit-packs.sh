@@ -14,6 +14,8 @@ passed=0
 ok() { passed=$((passed + 1)); echo "ok: $1"; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
+have_shellcheck=0
+command -v shellcheck >/dev/null 2>&1 && have_shellcheck=1
 gl_real="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin" command -v gitleaks || true)"
 have_gitleaks=0
 if [ -n "$gl_real" ] && [ -x "$gl_real" ]; then
@@ -467,5 +469,5 @@ passed=$((passed + 1))
 
 not_run=""
 [ "$have_gitleaks" -eq 1 ] || not_run=" secret scan (no gitleaks)"
-command -v shellcheck >/dev/null 2>&1 || not_run="$not_run shell pack (no shellcheck)"
+[ "$have_shellcheck" -eq 1 ] || not_run="$not_run shell pack (no shellcheck)"
 echo "PASS: precommit-packs suite ($passed scenarios)${not_run:+; NOT RUN:$not_run}"
