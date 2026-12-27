@@ -109,6 +109,23 @@ run_job run --runner "$runner" --ticket TEST-1
 row "a suite the runner did not start is reported" has "$ALERTS" "1 without a result (runner exit 0): test-two.sh"
 row "a suite proven green at this commit counts" verdict_is scripts/a/test-one.sh pass
 
+printf 'ALREADY GREEN at %040d, not started again: scripts/a/test-one.sh, run 1, log x, sha256 y\n' 0 >"$RUNNER_OUT"
+run_job run --runner "$runner" --ticket TEST-1
+row "a suite proven green at another commit does not count" no_green
+
+green_run
+run_job run --runner "$tmp/gone.sh" --ticket TEST-1
+row "the runner file is gone: exit 2" rc_is 2
+row "the runner file is gone: it is reported" has "$ALERTS" "fail daily-suites no run: no runner at $tmp/gone.sh"
+row "the runner file is gone: no old green is left" no_green
+
+printf '[FAIL] scripts/a/test-one.sh (rc=1, 1s) log x\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
+RUNNER_RC=1 run_job run --runner "$runner" --ticket TEST-1
+mkdir "$tmp/noawk" && printf '#!/bin/sh\nexit 2\n' >"$tmp/noawk/awk" && chmod +x "$tmp/noawk/awk" || exit 1
+PATH="$tmp/noawk:$PATH" run_job run --runner "$runner" --ticket TEST-1
+row "the old results cannot be read: exit 2" rc_is 2
+row "the old results cannot be read: a saved red stays" verdict_is scripts/a/test-one.sh red
+
 green_run
 cp "$RUNNER_OUT" "$cad/daily-suites.log" && chmod 400 "$cad/daily-suites.log"
 : >"$tmp/empty"
@@ -180,7 +197,7 @@ row "arm: nothing is scheduled then" lacks "$TABLE" "HIMMEL-DailySuites"
 listed_one=scripts/lint/test-check-go-hygiene.sh
 printf '%s\n' "$listed_one" >"$tmp/list"
 planned() {
-    env -u SUITE_TIER_MODE SUITE_LEAVE_OUT_LIST="$1" bash "$ROOT/scripts/ci/run-shell-tests.sh" --list "$ROOT/scripts/lint" >"$tmp/said" 2>&1
+    env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE SUITE_LEAVE_OUT_LIST="$1" bash "$ROOT/scripts/ci/run-shell-tests.sh" --list "$ROOT/scripts/lint" >"$tmp/said" 2>&1
     rc=$?
 }
 planned "$tmp/list"
