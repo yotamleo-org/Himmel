@@ -13,6 +13,7 @@ const HEX32 = /^[0-9a-f]{32}$/;
 const BOAT_VALS = ['--ticket', '--pr', '--slug', '--base', '--head', '--main', '--number', '--data-sha'];
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[0-9]+$/;
+const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const FRAME = /^[0-9]{5}\.txt$/;
 const SIZE = /^([1-9][0-9]*)x([1-9][0-9]*)$/;
 const DEFAULT_PIN = 'refs/remotes/origin/main';
@@ -24,6 +25,7 @@ const TOOLCHAIN_SET = [
 ];
 const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk'];
 const DARWIN_ONLY_SET = ['scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
+const TOOL_PINS = 'scripts/vm/ci-runner/check25-tools.sh';
 const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
@@ -148,7 +150,18 @@ function mutateLine(driver) {
     return '';
 }
 
-function boatCommand(r) {
+function toolPins(root, main) {
+    let text;
+    try { text = git(root, ['show', `${main}:${TOOL_PINS}`]); } catch { refuse('tool-pin-unreadable'); }
+    const pin = (key, form) => {
+        const found = [...text.matchAll(new RegExp(`^${key}=(.*)$`, 'gm'))];
+        if (found.length !== 1 || !form.test(found[0][1])) refuse(`tool-pin-unreadable ${key}`);
+        return found[0][1];
+    };
+    return { node: pin('NODE_VERSION', VERSION), nodeSha: pin('NODE_SHA256', HEX64), bun: pin('BUN_VERSION', VERSION), bunSha: pin('BUN_SHA256', HEX64) };
+}
+
+function boatCommand(r, pins) {
     const pin = r.pin ? ` --pin-ref ${r.main}` : '';
     const side = (name, ref) => `run ${name} --mode pr --side ${name} --ref ${ref} --pr ${r.pr} --slug ${r.slug} --pr-data ../in/pr.json --boat-number ${r.number}${pin}`;
     return [
@@ -156,6 +169,19 @@ function boatCommand(r) {
         `cd himmel-rec/repo || exit 1`,
         `[ "$(git rev-parse HEAD)" = ${r.main} ] && [ "$(git rev-parse refs/remotes/origin/main)" = ${r.main} ] || exit 1`,
         `[ "$(sha256sum < ../in/pr.json | cut -c1-64)" = ${r.dataSha} ] || exit 1`,
+        `t=$(cd ../tool && pwd) || exit 1`,
+        `no() { echo "EVIDENCE-REFUSED $*" >&2; exit 2; }`,
+        `get() {`,
+        `curl -fsSL -o "$t/$1" "$2" || no tool-download $1`,
+        `[ "$(sha256sum < "$t/$1" | cut -c1-64)" = $3 ] || no tool-checksum $1`,
+        `python3 -I -m $4 -e "$t/$1" "$t/x" >&2 && install -Dm755 "$t/x/$5/$1" "$t/bin/$1" || no tool-unpack $1`,
+        `}`,
+        `PATH=$t/bin:$PATH`,
+        `get node https://nodejs.org/dist/v${pins.node}/node-v${pins.node}-linux-x64.tar.xz ${pins.nodeSha} tarfile node-v${pins.node}-linux-x64/bin`,
+        `[ "$(node --version)" = v${pins.node} ] || no tool-version node`,
+        `sudo install -m755 "$t/bin/node" /usr/local/bin/node || no tool-install node`,
+        `get bun https://github.com/oven-sh/bun/releases/download/bun-v${pins.bun}/bun-linux-x64.zip ${pins.bunSha} zipfile bun-linux-x64`,
+        `[ "$(bun --version)" = ${pins.bun} ] || no tool-version bun`,
         `run() { n=$1; shift; bash scripts/evidence/record.sh --ticket ${r.ticket} --driver-ref ${r.head} --out ../out/$n "$@" >&2 </dev/null; rc=$?; echo "$n $rc $(sha256sum < ../out/$n/side.json | cut -c1-64)"; [ $rc = 0 ] || exit 1; }`,
         side('before', r.base),
         side('after', r.head),
@@ -197,9 +223,14 @@ function boatProof(file, command, sidecars) {
     return { sandbox: box, command: entry.commandId, started_at: entry.startedAt, finished_at: entry.finishedAt };
 }
 
+function boatScript(opt) {
+    const r = boatArgs(opt);
+    return boatCommand(r, toolPins(git(HERE, ['rev-parse', '--show-toplevel']), r.main));
+}
+
 function printBoatCommand(argv) {
     const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin', '--script'] });
-    const script = boatCommand(boatArgs(opt));
+    const script = boatScript(opt);
     process.stdout.write(opt['--script'] ? script : boatStored(script));
     return 0;
 }
@@ -208,7 +239,7 @@ function boatCheck(argv) {
     const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--boat-record', '--dir'], bool: ['--pin'] });
     if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
     const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
-    boatProof(opt['--boat-record'], boatStored(boatCommand(boatArgs(opt))), names.map((n) => [n, join(opt['--dir'], n)]));
+    boatProof(opt['--boat-record'], boatStored(boatScript(opt)), names.map((n) => [n, join(opt['--dir'], n)]));
     for (const name of names) {
         const dir = join(opt['--dir'], name);
         const s = readJson(join(dir, 'side.json'));
@@ -458,8 +489,10 @@ function build(argv) {
     if (before.recorded_on === 'boat') {
         if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
         const main = before.toolchain === 'test' ? pinCommit : before.toolchain.slice('main@'.length);
-        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
-        boat = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+        const pins = toolPins(root, main);
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }, pins));
+        const ran = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
+        boat = { ...ran, tools: { node: pins.node, bun: pins.bun } };
     } else if (opt['--boat-record']) {
         refuse('boat-unproven');
     }
@@ -534,7 +567,8 @@ function manifestShape(m) {
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
-        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '') : m.boat === undefined)
+        && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '')
+            && ['node', 'bun'].every((k) => typeof m.boat.tools?.[k] === 'string' && VERSION.test(m.boat.tools[k])) : m.boat === undefined)
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }

@@ -191,7 +191,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
-scripts/cleanup/test-reap-mcp-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-check-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-package-skills.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -491,6 +490,7 @@ scripts/handover/chief-kit/test-model-check-report.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-succession-tracker.sh	pr	trust-path
 scripts/handover/chief-kit/test-tick-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tick-busedge.sh	local	new since the audit, behaviour suite
+scripts/handover/chief-kit/test-tick-credit.sh	local	new, behaviour suite for the tick api credit lines
 scripts/handover/chief-kit/test-tick-deadwin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tick-fields.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (5 reds); was tier local
 scripts/handover/chief-kit/test-tick-fields-b.sh	daily	second part of test-tick-fields.sh, same timing suite and job
@@ -712,7 +712,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	pr	guard
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	pr	guard
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard

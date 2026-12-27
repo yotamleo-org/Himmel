@@ -282,7 +282,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	0
 scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
-scripts/cleanup/test-reap-mcp-orphans.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
 scripts/cloud/test-check-env.sh	0
 scripts/cloud/test-package-skills.sh	0
@@ -558,6 +557,7 @@ scripts/handover/chief-kit/test-status-drift.sh	85
 scripts/handover/chief-kit/test-model-check-report.sh	9
 scripts/handover/chief-kit/test-succession-tracker.sh	8
 scripts/handover/chief-kit/test-tick-b.sh	305
+scripts/handover/chief-kit/test-tick-credit.sh	10
 scripts/handover/chief-kit/test-tick-deadwin.sh	10
 scripts/handover/chief-kit/test-tick-fields.sh	285
 scripts/handover/chief-kit/test-tick-fields-b.sh	294
@@ -767,7 +767,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	18
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	192
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	279
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	145
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	160
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	88
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	196
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
@@ -1409,7 +1412,7 @@ scripts/handover/chief-kit/test-critic-policy.sh	11
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
-scripts/handover/chief-kit/test-silent-go-merge.sh	29
+scripts/handover/chief-kit/test-silent-go-merge.sh	213
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	105
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	178
 scripts/handover/chief-kit/test-tick-fields-late.sh	241

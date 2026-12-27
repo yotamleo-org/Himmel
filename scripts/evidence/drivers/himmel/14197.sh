@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/lib/tests-github.sh::elif said=$(tests_github_lacks "$header" "$lines"); then
 # not-shown: a left-out test that goes to a test machine, two judges at one version, a recorded failure, and lists that cannot be read, which test-pr-check-prepublish-b.sh covers (https://github.com/yotamleo-org/Himmel)
-# not-shown: the range checks, the secret and leak scanners, the evidence decision and the review, which are stand-ins that pass here (https://github.com/yotamleo-org/Himmel)
+# not-shown: the range checks, the secret and leak scanners, the signed-spec gate for core files, the evidence decision and the review, which are stand-ins that pass here (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -22,6 +22,7 @@ hop=scripts/handover/test-hop.sh
 sample=scripts/test-sample.sh
 mkdir -p "$home/scripts" "$HOME" "$case_dir/bin" || fail setup-folders
 cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs
+echo 'core_spec_default() { echo "SKIP stand-in"; }' >> "$home/scripts/lib/core-spec-gate.sh"
 cat >> "$home/scripts/lib/ticket-status.sh" <<'KEYS'
 ticket_keys_from_title() { echo sample > "$tmp/proofs"; }
 KEYS
