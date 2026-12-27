@@ -321,7 +321,7 @@ else
 fi
 
 : > "$KC_HOME/.claude-graphify/plugins/marketplaces/live-chunk-marker"
-printf '{"claudeAiOauth":{"accessToken":"kc-v2"}}\n' > "$KC_FIXTURE"
+printf '{"claudeAiOauth":{"accessToken":"kc-v2"}}\n' > "$KC_FIXTURE" || exit 2
 kc_mid_rc=0
 run_kc_seed > "$WS/kc-mid.log" 2>&1 || kc_mid_rc=$?
 kc_mid_seeded_after="$(stat -c %Y "$KC_HOME/.claude-graphify/.seeded" 2>/dev/null || stat -f %m "$KC_HOME/.claude-graphify/.seeded" 2>/dev/null)"
@@ -338,8 +338,9 @@ else
   fail "a Keychain rotation disturbed the running profile or missed the login (rc=$kc_mid_rc mode=$kc_mid_mode seeded $kc_noop_after -> $kc_mid_seeded_after)"
 fi
 
-: > "$KC_FIXTURE"
-if run_kc_seed > "$WS/kc-invalid.log" 2>&1 || [ ! -s "$KC_HOME/.claude-graphify/.credentials.json" ]; then
+mv "$KC_FIXTURE" "$WS/kc-expected" || exit 2
+: > "$KC_FIXTURE" || exit 2
+if run_kc_seed > "$WS/kc-invalid.log" 2>&1 || ! cmp -s "$WS/kc-expected" "$KC_HOME/.claude-graphify/.credentials.json"; then
   fail "an empty Keychain response was accepted or replaced the working login"
 else
   pass "an empty Keychain response fails without overwriting the working copy"
