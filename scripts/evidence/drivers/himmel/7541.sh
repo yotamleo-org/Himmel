@@ -28,10 +28,9 @@ out="$(HOME="$tmp/home" HANDOVER_DIR="$tmp" \
     bash scripts/telegram/auto-action.sh arm-resume ACME-1 smart 2>&1)"
 rc=$?
 echo "arm-resume ACME-1: exit $rc"
-printf '%s\n' "$out"
 [ "$rc" -eq 0 ] || fail "the large handover was not preferred"
 case "$out" in
-    *"resolved=ACME-1-resume.md"*) ;;
+    *"resolved=ACME-1-resume.md"*) echo "picked the handover over the design" ;;
     *) fail "another file was resolved" ;;
 esac
 echo "EVIDENCE-CLAIM holds"
