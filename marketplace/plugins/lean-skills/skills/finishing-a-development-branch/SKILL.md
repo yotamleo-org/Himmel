@@ -168,8 +168,9 @@ MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-tople
 cd "$MAIN_ROOT"
 ```
 
-Follow Step 6. If cleanup stops, keep the branch. Once the worktree is gone,
-or if there was none, delete the branch
+Follow Step 6. If cleanup stops, keep the branch. If files were committed to
+the branch on the way, keep the branch and ask again. Once the worktree is
+gone, or if there was none, delete the branch:
 
 ```bash
 git branch -D <feature-branch>
@@ -203,7 +204,8 @@ value as described below. Once the files are accounted for, run these from
 the main repo root if it has Himmel's cleanup scripts. The first command
 detaches the folder at main, so the confirmed commits stay on the branch and
 no longer stop the clean-up. If either command fails, keep the branch, stop
-and report why.
+and report why. If the folder is already detached, first put it back with
+`git -C "$WORKTREE_PATH" switch <feature-branch>`.
 
 ```bash
 git -C "$WORKTREE_PATH" switch --detach origin/main
