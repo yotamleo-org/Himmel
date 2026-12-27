@@ -297,7 +297,7 @@ _suite_timeout_for() {
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
-    scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh)
+    scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
       printf '1250' ;;
     scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
       printf '1200' ;;
@@ -425,12 +425,9 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/test-himmel-update-hermes.sh
 scripts/hermes/test-invoke.sh
 scripts/cr/test-hermes-critic.sh
-scripts/handover/test-hop.sh
 scripts/handover/test-arm-resume.sh
-scripts/luna/test-pipeline-cadence.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
@@ -438,7 +435,6 @@ scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
-scripts/hooks/test-block-write-into-main-checkout-forms.sh
 "
 
 SKIP_LIST_NON_LINUX="
@@ -451,6 +447,7 @@ scripts/handover/chief-kit/test-chief-wait-b.sh
 scripts/handover/chief-kit/test-board.sh
 scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
+scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
 scripts/handover/chief-kit/test-denied-launch-alert.sh
@@ -466,6 +463,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh
 scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh
 scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
@@ -492,6 +490,7 @@ scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
+scripts/evidence/test-record-on-boat.sh
 scripts/evidence/test-render.sh
 scripts/evidence/test-required.sh
 scripts/evidence/test-secret-scan.sh
@@ -2640,7 +2639,9 @@ if [ "$shard_total" -gt 0 ]; then
 fi
 
 live_root=""
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/ci/test-run-shell-tests*.sh}"
+live_hard_standalone=""
+live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -3401,8 +3402,17 @@ if [ "$list_only" -eq 0 ]; then
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
   sem_rc=0
-  HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count" \
-    suite_sem_acquire run-shell-tests "bash scripts/ci/run-shell-tests.sh <same arguments>" || sem_rc=$?
+  sem_rank=5
+  [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
+  unset SUITE_FINAL_CHECK
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
+  if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
+    suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?
+  else
+    suite_sem_acquire run-shell-tests "$sem_hint" || sem_rc=$?
+  fi
+  unset HIMMEL_SUITE_SLOT_DETAIL
   [ "$sem_rc" -eq 0 ] || exit "$sem_rc"
   scan_root_abort_if_vanished
 fi

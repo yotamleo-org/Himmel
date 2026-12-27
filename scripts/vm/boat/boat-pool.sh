@@ -137,7 +137,8 @@ may_use() {
     now
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     if [ "$PLAN" = paid100 ]; then
-        most="$(boat_plan_limits "$PLAN" "$(boat_limits_set "$PLAN")" | jq .active)" && [ -n "$most" ] || die 2 "gate oc6 is not yes"
+        most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")")" || die 2 "$most"
+        most="$(jq '.active | floor' <<<"$most")" || die 2 "own-limits: the machine count cannot be read"
         [ "$MAX" -le "$most" ] || MAX="$most"
     fi
     return 0
@@ -618,7 +619,7 @@ send_files() {
 }
 record_checkout() {
     boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && find . -type d -exec chmod 755 {} + && find . -type f -perm -u+x -exec chmod 755 {} + &&
-        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
         </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $1"; return 1; }
 }
 sync_difference() {

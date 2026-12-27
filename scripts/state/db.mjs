@@ -184,17 +184,15 @@ export function openChecked(p, maxBytes) {
 
 function checkDbFiles(dbPath) {
   for (const suffix of ['', '-wal', '-shm']) {
-    let fd;
-    try { fd = fs.openSync(dbPath + suffix, O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); } catch (e) {
+    let st;
+    try { st = hooks.lstat(dbPath + suffix); } catch (e) {
       if (e.code === 'ENOENT') { if (suffix === '') return false; continue; }
       throw contain(`${dbPath + suffix}: ${e.code}`);
     }
-    try {
-      const st = hooks.fstat(fd);
-      if (!st.isFile()) throw contain(`${dbPath + suffix} is not a regular file`);
-      if (st.uid !== hooks.uid()) throw contain(`${dbPath + suffix} is not owned by the uid`);
-      if ((st.mode & 0o777) !== 0o600) throw contain(`${dbPath + suffix} is not mode 0600`);
-    } finally { fs.closeSync(fd); }
+    if (st.isSymbolicLink()) throw contain(`${dbPath + suffix}: ELOOP`);
+    if (!st.isFile()) throw contain(`${dbPath + suffix} is not a regular file`);
+    if (st.uid !== hooks.uid()) throw contain(`${dbPath + suffix} is not owned by the uid`);
+    if ((st.mode & 0o777) !== 0o600) throw contain(`${dbPath + suffix} is not mode 0600`);
   }
   return true;
 }

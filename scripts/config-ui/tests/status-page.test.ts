@@ -8,6 +8,7 @@ import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
+import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -329,6 +330,32 @@ test("13885: a long list shows eight rows, and one press shows all", () => {
   expect(drawn("running").tags("li")).toHaveLength(11);
 });
 
+const sectionOf = (audits: string[], ui: Patch = {}) => {
+  const found = audits.map((audit, i) => ({ id: `${audit}#K${i}`, audit, key: `K${i}`, text: `Piece K${i}`, worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" }));
+  return droppedBlock({ ...WORK, audit: { missing: 0, pieces: found } }, { all: "", ...ui }, () => {}, NOW) as unknown as El;
+};
+
+test("a chosen audit that is gone leaves every piece in sight", () => {
+  const one = sectionOf(["2026-01-01-made-up"], { da: "2025-12-01-gone" });
+  expect(one.tags("li")).toHaveLength(1);
+  expect(one.textContent).not.toContain("No piece matches.");
+  expect(sectionOf(["2026-01-01-made-up", "2026-01-02-later"], { da: "2025-12-01-gone" }).tags("li")).toHaveLength(2);
+  expect(sectionOf(["2026-01-01-made-up", "2026-01-02-later"], { da: "2026-01-02-later" }).tags("li")).toHaveLength(1);
+});
+
+test("each audit is named with the date in its name and how long ago that was", () => {
+  const text = sectionOf(["2026-01-01-made-up", "2026-01-15-later", "undated"]).textContent;
+  expect(text).toContain("2026-01-01-made-up (dated 2026-01-01, 14 days ago)");
+  expect(text).toContain("2026-01-15-later (dated 2026-01-15, today)");
+  expect(text).not.toContain("undated (");
+});
+
+test("no answer says that every piece has somebody while a piece of an audit has nobody", () => {
+  const stuck = (state: string) => nowWords(withWork({ dropped: [], faster: [], audit: { missing: 0, pieces: [{ state }] } }), NOW).stuck;
+  expect(stuck("nobody")).toBe("Nothing that runs was silent for over three hours.");
+  expect(stuck("working")).toBe("Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.");
+});
+
 test("13885: a row's More stays open when the page draws itself again", () => {
   const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "running")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
   const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
@@ -641,4 +668,12 @@ test("13493: a flat list repeats everything in every row, as before (control)", 
     expect([textsIn(rowOf(el, 500), "w21-stp"), textsIn(rowOf(el, 500), "w21-jst"), textsIn(rowOf(el, 500), "w21-won")]).toEqual([["Needs a design"], ["Backlog"], ["A design"]]);
     expect(leadOf(el)).toBe("");
   }
+});
+
+test("breakdown: a group of said waits shows a dash in Waiting on when another group keeps that column", () => {
+  const mixed = like(6, (i) => (i % 2 ? { priority: "Highest", step: "review/open" } : { priority: "Low", step: "todo/design", blockedBy: ["PROJ-504"] }));
+  const { el } = draw({ by: "prio", step: "review/open,todo/design" }, mixed);
+  expect(colsIn(el)).toContain("Waiting on");
+  expect(textsIn(rowOf(el, 501), "w21-won")).toEqual(["–"]);
+  expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-504"]);
 });

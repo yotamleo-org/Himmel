@@ -1035,8 +1035,8 @@ for f in .claude/skills/s/SKILL.md SKILL.md docs/deep/page.md .claude/commands/c
   if grepq "$out" "$DCS"; then pass "WB a ${f##*/} change lists the documented-commands suite ($f)"; else fail "WB documented-commands suite not selected for $f: $out"; fi
 done
 change scripts/lib/dc-other.sh
-out="$(run_is "$range")"
-if grepq "$out" "$DCS"; then fail "WB documented-commands suite selected for a library file: $out"; else pass "WB a library file does not list the documented-commands suite"; fi
+out="$(run_is "$range")"; rc=$?
+if [ "$rc" -ne 0 ]; then fail "WB documented-commands control: the selection itself failed, rc=$rc: $out"; elif grepq "$out" "$DCS"; then fail "WB documented-commands suite selected for a library file: $out"; else pass "WB a library file does not list the documented-commands suite"; fi
 git -C "$FX" rm -q scripts/testing/test-documented-commands.sh SKILL.md .claude/skills/s/SKILL.md
 git -C "$FX" commit -q -m "chore: drop the documented-commands fixture"
 git -C "$FX" mv scripts/hooks/brand-new-guard.sh scripts/hooks/renamed-guard.sh
@@ -1618,6 +1618,20 @@ for s in daily quarantine; do
     out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
     if [ "$rc" -eq 1 ] && grepq "$out" -F "CI NOT ACCEPTED scripts/test-cg-$s.sh (tier $s"; then pass "WB a suite of tier $s is refused and named"; else fail "WB tier $s: rc=$rc out=$out"; fi
 done
+cg_change scripts/test-cg-plain.sh scripts/test-cg-local.sh
+: > "$CG/.git/cg-verdicts"
+cg_rest() { ( cd "$CG" && bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" "$@" 2>&1 ); }
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 2 to CI' && [ "$(cat "$CG/.git/cg-judged")" = $'scripts/test-cg-local.sh\nscripts/test-cg-plain.sh' ]; then pass "OL1 the rest is ruled CI and the judged list is written"; else fail "OL1 rest to CI: rc=$rc out=$out"; fi
+printf 'SUITE scripts/test-cg-local.sh = PASS\n' > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 1 to CI'; then pass "OL2 a suite with a verdict keeps it"; else fail "OL2 mixed: rc=$rc out=$out"; fi
+out="$(cg_rest --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--ci-rest-into requires --tests-github'; then pass "OL3 without --tests-github it is refused"; else fail "OL3 alone: rc=$rc out=$out"; fi
+cg_change scripts/test-cg-daily.sh
+: > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-daily.sh (tier daily'; then pass "OL4 a suite ruled CI this way is refused like a written one"; else fail "OL4 tier: rc=$rc out=$out"; fi
 cg_change scripts/test-cg-daily.sh
 : > "$CG/scripts/ci/suite-tiers.tsv"
 git -C "$CG" commit -q -a -m "fix: the branch drops the tiers"
@@ -1643,6 +1657,24 @@ out="$(cg_check HEAD~1..HEAD scripts/test-cg-plain.sh)"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" -F 'merge-base'; then pass "WB the option with a range that starts after main is refused"; else fail "WB short range: rc=$rc out=$out"; fi
 out="$( cd "$CG" && bash "$IS" --plan "$cg_base..HEAD" --tests-github 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--tests-github requires --check'; then pass "WB the option outside --check is refused"; else fail "WB the option with --plan: rc=$rc out=$out"; fi
+# shellcheck source=scripts/lib/signed-yes-fixture.sh
+. "$REPO_ROOT/scripts/lib/signed-yes-fixture.sh"
+git -C "$CG" remote add origin "$(git -C "$REPO_ROOT" remote get-url origin)"
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+git -C "$CG" checkout -q -B topic
+cg_head="$(git -C "$CG" rev-parse HEAD)"
+if ! { sy_setup "$REPO_ROOT" "$CG" && sy_author; }; then fail "PI set-up: no judge's records"; fi
+cg_record() { sy_x bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" --tests-github "$@" 2>&1; }
+cg_rows() { jq -s --arg h "$cg_head" 'map(select(.kind == "impacted" and .head == $h and .unverdicted_n == 0)) | length' "$CG/.git/cr-critic-scores.jsonl"; }
+printf 'SUITE scripts/test-cg-plain.sh = CI\n' > "$CG/.git/cg-verdicts"
+out="$(cg_record --record --branch topic --head "$cg_head")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F "scripts/trustlisted/a.sh is on main's ci-trust-paths.txt" && [ "$(cg_rows)" = 0 ]; then pass "PI2 a listed file without a judge's yes is refused, no row"; else fail "PI2 no yes: rc=$rc out=$out"; fi
+sy_yes pi1 "$cg_head" topic - || fail "PI1 set-up: no signed yes"
+out="$(cg_record --record --branch topic --head "$cg_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cg_rows)" = 1 ]; then pass "PI1 a listed file with the judge's yes for this branch and head is accepted and recorded"; else fail "PI1 with a yes: rc=$rc rows=$(cg_rows) out=$out"; fi
+out="$(cg_record)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F "scripts/trustlisted/a.sh is on main's ci-trust-paths.txt" && [ "$(cg_rows)" -le 1 ]; then pass "PI2 the same yes without --record is refused"; else fail "PI2 without --record: rc=$rc out=$out"; fi
+sy_gone
 rm -rf "$CG"
 
 plan_cx() { ( cd "$CX" && bash "$IS" --plan "$crange" 2>&1 ); }
@@ -2034,6 +2066,7 @@ if grepq "$out" -Fx scripts/test-tg-two.sh && ! grepq "$out" -Fx scripts/test-tg
 LX="$(fixture_mktemp_dir)" || exit 1
 LT="$(fixture_mktemp_dir)" || exit 1
 LS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TG"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS"' EXIT
 (
     fixture_enter_git_init_dir "$LX" || exit 1
@@ -2535,6 +2568,7 @@ FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FFL" "$FFH"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
@@ -4111,6 +4145,7 @@ if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equal
 
 NH="$(fixture_mktemp_dir)" || exit 1
 NHS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLN"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
 (
     fixture_enter_git_init_dir "$NH" || exit 1
@@ -4272,6 +4307,7 @@ fi
 if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"
 trap 'rm -rf "$FX" "$PX"' EXIT
 pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
 (
@@ -4517,10 +4553,19 @@ for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_
 bt_git add -A
 bt_git commit -q -m odd
 bt_change
-bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
-for bt_odd in latin nul; do
-    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+bt_utf8=""
+for bt_l in C.UTF-8 en_US.UTF-8; do
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
+if [ -z "$bt_utf8" ]; then
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+else
+    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
+    pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
+    for bt_odd in latin nul; do
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+    done
+fi
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?
