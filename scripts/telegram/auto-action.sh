@@ -178,7 +178,7 @@ fi
 ROOT=$(canon_path "$ROOT" 2>/dev/null) || ROOT=$(cd "$ROOT" && pwd)
 
 RESOLVED=""
-if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
+if grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$' <<< "$ARG"; then
     _matches=()
     while IFS= read -r _f; do
         [ -n "$_f" ] && _matches+=("$_f")
@@ -189,7 +189,8 @@ if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
     fi
     _preferred=()
     for _f in "${_matches[@]}"; do
-        if head -20 "$_f" 2>/dev/null | grep -qiE '^type:[[:space:]]*handover[[:space:]]*$'; then
+        _head=$(head -20 "$_f" 2>/dev/null) || continue
+        if grep -qiE '^type:[[:space:]]*handover[[:space:]]*$' <<< "$_head"; then
             _preferred+=("$_f")
         fi
     done
