@@ -89,6 +89,7 @@ done
 for _tool in date stat uname id awk cmp find tar; do
   link_hermetic_tool "$_tool"
 done
+if command -v gitleaks >/dev/null 2>&1; then link_hermetic_tool gitleaks; fi
 if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum; else link_hermetic_tool shasum; fi
 
 [ -f "$work/bin/bash" ] || fail "link_hermetic_tool self-test: bash stub was not created"

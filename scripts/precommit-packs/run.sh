@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# Himmel adopter pre-commit packs runner (bash 3.2+; bash, git and gitleaks only for core).
+# Usage: run.sh --stage pre-commit|commit-msg|pre-push [--pack core,hygiene,shell,privacy] [-- hook args]
+# Configuration keys and pack contents: scripts/precommit-packs/README.md.
+
+PACK_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_extra="${HIMMEL_PACK_PATH_EXTRA-/opt/homebrew/bin:/usr/local/bin:${HOME:-/nonexistent}/.local/bin}"
+[ -z "$_extra" ] || PATH="$PATH:$_extra"
+if [ -r "$PACK_DIR/gitleaks.path" ]; then
+  _hint="$(head -n 1 "$PACK_DIR/gitleaks.path" 2>/dev/null)"
+  [ -z "$_hint" ] || PATH="$PATH:$_hint"
+fi
+export PATH
+
+STAGE=""
+PACKS_ARG=""
+HOOK_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --stage) STAGE="${2:-}"; shift 2 || shift ;;
+    --stage=*) STAGE="${1#--stage=}"; shift ;;
+    --pack|--packs) PACKS_ARG="${2:-}"; shift 2 || shift ;;
+    --pack=*|--packs=*) PACKS_ARG="${1#*=}"; shift ;;
+    --) shift; while [ $# -gt 0 ]; do HOOK_ARGS+=("$1"); shift; done ;;
+    *) HOOK_ARGS+=("$1"); shift ;;
+  esac
+done
+case "$STAGE" in
+  pre-commit|commit-msg|pre-push) ;;
+  *) echo "himmel pack: --stage must be pre-commit, commit-msg or pre-push (got '$STAGE')" >&2; exit 2 ;;
+esac
+
+say() { printf 'himmel pack: %s\n' "$*" >&2; }
+rc=0
+fail() { say "$*"; rc=1; }
+
+TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || { say "not inside a git work tree"; exit 1; }
+[ -n "${GIT_INDEX_FILE:-}" ] || cd "$TOP" || exit 1
+
+CFG_JSON="$TOP/.himmel/config.json"
+CFG_CONF="$TOP/.himmel/packs.conf"
+
+json_get() {
+  local rest
+  [ -f "$CFG_JSON" ] || return 0
+  rest="$(tr '\n\r' '  ' < "$CFG_JSON" | sed -n -E "s/.*\"$1\"[[:space:]]*:[[:space:]]*(.*)/\1/p")"
+  case "$rest" in
+    \[*) printf '%s' "$rest" \
+        | sed -n -E 's/^\[[[:space:]]*(("[^"]*"([[:space:]]*,[[:space:]]*"[^"]*")*)?)[[:space:]]*\].*/\1/p' \
+        | sed -E -e 's/"[[:space:]]*,[[:space:]]*"/,/g' -e 's/^"//' -e 's/"$//' ;;
+    \"*) printf '%s' "$rest" | sed -n -E 's/^"([^"]*)".*/\1/p' ;;
+    *) printf '%s' "$rest" | sed -n -E 's/^([A-Za-z0-9_.-]*).*/\1/p' ;;
+  esac
+}
+conf_get() {
+  [ -f "$CFG_CONF" ] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_CONF" | tail -n 1 | sed -e 's/[[:space:]]*$//'
+}
+cfg() {
+  local v
+  eval "v=\${$1:-}"
+  [ -n "$v" ] || v="$(json_get "$2")"
+  [ -n "$v" ] || v="$(conf_get "$3")"
+  [ -n "$v" ] || v="$4"
+  printf '%s' "$v"
+}
+
+PACKS="${PACKS_ARG:-$(cfg HIMMEL_PACKS packs packs core)}"
+PROTECTED="$(cfg HIMMEL_PROTECTED_BRANCHES protectedBranches protectedBranches main,master)"
+TICKET_REQUIRED="$(cfg HIMMEL_TICKET_REQUIRED ticketRequired ticket.required false)"
+TICKET_PATTERN="$(cfg HIMMEL_TICKET_PATTERN ticketPattern ticket.pattern '[A-Z][A-Z0-9]*-[0-9]+')"
+HYGIENE_MAX_KIB="$(cfg HIMMEL_HYGIENE_MAX_KIB hygieneMaxKiB hygiene.maxKiB 1024)"
+EXTENDED="$(cfg HIMMEL_SHELL_EXTENDED_ANALYSIS extendedAnalysis shell.extendedAnalysis true)"
+
+has_pack() { case ",$(printf '%s' "$PACKS" | tr -d ' ')," in *",$1,"*) return 0 ;; esac; return 1; }
+
+core_install_hint() {
+  case "$(uname -s 2>/dev/null)" in
+    Darwin) echo "brew install gitleaks" ;;
+    Linux) echo "install gitleaks from your package manager or https://github.com/gitleaks/gitleaks/releases" ;;
+    *) echo "install gitleaks from https://github.com/gitleaks/gitleaks/releases" ;;
+  esac
+}
+
+core_secret_scan() {
+  if ! command -v gitleaks >/dev/null 2>&1; then
+    fail "gitleaks not found on PATH ($PATH) — refusing to commit unscanned. Install it: $(core_install_hint)"
+    return
+  fi
+  local cfgargs=() grc
+  if [ -f "$TOP/.gitleaks.toml" ]; then cfgargs=(--config "$TOP/.gitleaks.toml")
+  elif [ -f "$TOP/.himmel/gitleaks.toml" ]; then cfgargs=(--config "$TOP/.himmel/gitleaks.toml")
+  else cfgargs=(--config "$PACK_DIR/gitleaks-default.toml"); fi
+  if gitleaks git --help >/dev/null 2>&1; then
+    gitleaks git --pre-commit --staged --redact --verbose --no-banner "${cfgargs[@]}" >&2 </dev/null
+  else
+    gitleaks protect --staged --redact --verbose --no-banner "${cfgargs[@]}" >&2 </dev/null
+  fi
+  grc=$?
+  [ "$grc" -eq 0 ] || fail "gitleaks found a secret in the staged changes (or failed, rc=$grc); matches are redacted above. Remove the secret and restage."
+}
+
+core_conflict_markers() {
+  local out
+  if ! out="$(git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,-indent-with-non-tab,-tab-in-indent,-cr-at-eol diff --cached --check 2>&1)"; then
+    fail "conflict markers in staged changes:"
+    printf '%s\n' "$out" | head -n 20 >&2
+  fi
+}
+
+core_hookspath() {
+  local hp dir top_c common common_c
+  hp="$(git config --get core.hooksPath 2>/dev/null)" || return 0
+  [ -n "$hp" ] || return 0
+  # shellcheck source=scripts/precommit-packs/canon.sh
+  . "$PACK_DIR/canon.sh" 2>/dev/null || { [ "${HIMMEL_HOOKSPATH_STRICT:-0}" != 1 ] || fail "core.hooksPath is set but $PACK_DIR/canon.sh cannot be sourced"; return 0; }
+  case "$hp" in /*) dir="$hp" ;; *) dir="$TOP/$hp" ;; esac
+  if [ ! -d "$dir" ]; then
+    fail "core.hooksPath '$hp' does not exist"
+    return
+  fi
+  dir="$(_native_hooks_canon "$dir")"
+  top_c="$(_native_hooks_canon "$TOP")"
+  common="$(git rev-parse --git-common-dir 2>/dev/null)"
+  case "$common" in /*) ;; *) common="$TOP/$common" ;; esac
+  common_c="$(_native_hooks_canon "$common")"
+  case "$dir/" in
+    "$top_c"/*|"$common_c"/*) ;;
+    *)
+      if [ "${HIMMEL_HOOKSPATH_STRICT:-0}" = 1 ]; then
+        fail "core.hooksPath resolves outside this repository ($dir)"
+      else
+        say "warning: core.hooksPath resolves outside this repository ($dir); its hooks apply to every repo that shares it"
+      fi
+      ;;
+  esac
+}
+
+core_commit_msg() {
+  local file="${HOOK_ARGS[0]:-}" subject
+  if [ -z "$file" ] || [ ! -f "$file" ]; then
+    fail "commit-msg: message file argument missing or unreadable ('$file')"
+    return
+  fi
+  subject="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file" | head -n 1)"
+  case "$subject" in
+    "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) return ;;
+  esac
+  if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'; then
+    fail "commit message must be a conventional commit: type(scope): subject  (types: feat fix docs style refactor perf test build ci chore revert). Got: $subject"
+    return
+  fi
+  if [ "$TICKET_REQUIRED" = true ] && ! printf '%s\n' "$subject" | grep -Eq "$TICKET_PATTERN"; then
+    fail "commit subject must carry a ticket id matching $TICKET_PATTERN. Got: $subject"
+  fi
+}
+
+is_protected() {
+  local b="$1" pat old_ifs="$IFS" noglob=0 hit=1
+  case "$-" in *f*) noglob=1 ;; esac
+  set -f
+  IFS=,
+  for pat in $PROTECTED; do
+    IFS="$old_ifs"
+    pat="$(printf '%s' "$pat" | tr -d ' ')"
+    # shellcheck disable=SC2254
+    case "$b" in $pat) [ -n "$pat" ] && { hit=0; break; } ;; esac
+    IFS=,
+  done
+  IFS="$old_ifs"
+  [ "$noglob" -eq 1 ] || set +f
+  return "$hit"
+}
+
+core_pre_push() {
+  local reffile="$1" lsha rref rsha branch kind
+  while read -r _ lsha rref rsha; do
+    [ -n "$rref" ] || continue
+    branch="${rref#refs/heads/}"
+    [ "$branch" != "$rref" ] || continue
+    is_protected "$branch" || continue
+    kind="direct push"
+    case "$lsha" in
+      *[!0]*)
+        case "$rsha" in
+          ""|*[!0]*)
+            git merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null
+            [ $? -ne 1 ] || kind="force-push"
+            ;;
+        esac
+        ;;
+      *) kind="deletion" ;;
+    esac
+    fail "refusing $kind to protected branch '$branch' (protected: $PROTECTED). Push a topic branch and open a pull request."
+  done < "$reffile"
+}
+
+hygiene_pre_commit() {
+  local tmp meta path oid sz out limit
+  case "$HYGIENE_MAX_KIB" in ''|*[!0-9]*) fail "hygiene.maxKiB must be a positive integer (got '$HYGIENE_MAX_KIB')"; return ;; esac
+  limit=$((10#$HYGIENE_MAX_KIB * 1024))
+  tmp="$(mktemp -t "himmel-hyg.XXXXXX")" || { fail "cannot create a scratch file (mktemp failed)"; return; }
+  git diff --cached --raw -z --diff-filter=ACMR --no-renames 2>/dev/null \
+    | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+        # shellcheck disable=SC2086 # git raw output is space-separated fields
+        set -- $meta
+        oid="$4"
+        printf '%s %s\n' "$oid" "$(printf '%s' "$path" | tr '\n' '?')"
+      done > "$tmp"
+  while read -r sz path; do
+    [ -n "$sz" ] || continue
+    if [ "$sz" -gt "$limit" ] 2>/dev/null; then
+      fail "large staged file: $path is $((sz / 1024)) KiB (limit ${HYGIENE_MAX_KIB} KiB)"
+    fi
+  done < <(git cat-file --batch-check='%(objectsize) %(rest)' < "$tmp")
+  rm -f "$tmp"
+  if ! out="$(git diff --cached --check 2>&1)"; then
+    fail "whitespace problems in staged changes:"
+    printf '%s\n' "$out" | head -n 20 >&2
+  fi
+}
+
+shell_pre_commit() {
+  local blob out path size bad=0 first
+  local ext_flag=() shell_flag=()
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    fail "shell pack: shellcheck not found on PATH — install it (brew install shellcheck / apt install shellcheck)"
+    return
+  fi
+  blob="$(mktemp -t "himmel-shell-blob.XXXXXX")" || { fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
+  out="$(mktemp -t "himmel-shell-out.XXXXXX")" || { rm -f "$blob"; fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
+  while IFS= read -r -d '' path; do
+    git show ":$path" > "$blob" 2>/dev/null || continue
+    size="$(git cat-file -s ":$path" 2>/dev/null || echo 0)"
+    ext_flag=()
+    if shellcheck --help 2>&1 | grep -q 'extended-analysis'; then
+      if [ "$EXTENDED" = false ] || [ "$size" -gt 32768 ]; then ext_flag=(--extended-analysis=false); fi
+    fi
+    first="$(head -n 1 "$blob")"
+    case "$first" in "#!"*) shell_flag=() ;; *) shell_flag=(--shell=bash) ;; esac
+    if ! shellcheck ${ext_flag[@]+"${ext_flag[@]}"} ${shell_flag[@]+"${shell_flag[@]}"} --format=gcc "$blob" > "$out" 2>&1; then
+      sed "s#$blob#$path#" "$out" | head -n 20 >&2
+      bad=1
+    fi
+  done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh' '*.bash')
+  rm -f "$blob" "$out"
+  [ "$bad" -eq 0 ] || fail "shellcheck reported problems in staged shell files"
+}
+
+privacy_pre_commit() {
+  local gate="" cand
+  for cand in "$PACK_DIR/leak-classes.sh" "$PACK_DIR/../scripts/guardrails/leak-classes.sh" "$PACK_DIR/../guardrails/leak-classes.sh" "$TOP/scripts/guardrails/leak-classes.sh"; do
+    if [ -f "$cand" ]; then gate="$cand"; break; fi
+  done
+  if [ -z "$gate" ]; then fail "privacy pack: leak-classes.sh not found"; return; fi
+  command -v python3 >/dev/null 2>&1 || { fail "privacy pack needs python3"; return; }
+  bash "$gate" --staged >&2 || fail "privacy pack: leak-class gate refused the staged changes"
+}
+
+case "$STAGE" in
+  pre-commit)
+    if has_pack core; then core_secret_scan; core_conflict_markers; core_hookspath; fi
+    if has_pack hygiene; then hygiene_pre_commit; fi
+    if has_pack shell; then shell_pre_commit; fi
+    if has_pack privacy; then privacy_pre_commit; fi
+    ;;
+  commit-msg)
+    if has_pack core; then core_commit_msg; fi
+    ;;
+  pre-push)
+    if has_pack core; then
+      reffile="$(mktemp -t "himmel-packpush.XXXXXX")" || exit 1
+      trap 'rm -f "$reffile"' EXIT
+      if [ ! -t 0 ]; then cat > "$reffile" || { say "failed to capture the pushed ref list"; exit 1; }; fi
+      if [ ! -s "$reffile" ] && [ "${PRE_COMMIT:-}" = 1 ] && [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
+        printf '%s %s %s %s\n' "$PRE_COMMIT_REMOTE_BRANCH" "${PRE_COMMIT_TO_REF:-HEAD}" "$PRE_COMMIT_REMOTE_BRANCH" "${PRE_COMMIT_FROM_REF:-0000000000000000000000000000000000000000}" > "$reffile"
+      fi
+      core_pre_push "$reffile"
+    fi
+    ;;
+esac
+exit "$rc"

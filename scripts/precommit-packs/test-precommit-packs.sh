@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# test-precommit-packs.sh — hermetic suite for scripts/precommit-packs/run.sh and its adopt.sh wiring.
+# Pack scenarios use throwaway repos and a fake HOME; the adopt scenarios source the shared adopt fixture.
+
+# shellcheck disable=SC2154,SC2016 # the adopt fixture, sourced below, assigns work, adopt, pchome and the rest; printf bodies are literal scripts
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+run_sh="$here/run.sh"
+tmp="$(mktemp -d -t "himmel-packs-test.XXXXXX")" || exit 1
+fakehome="$tmp/home"; mkdir -p "$fakehome"
+trap 'rm -rf "$tmp"' EXIT
+passed=0
+ok() { passed=$((passed + 1)); echo "ok: $1"; }
+fail() { echo "FAIL: $1" >&2; exit 1; }
+
+gl_real="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin" command -v gitleaks || true)"
+have_gitleaks=0
+if [ -n "$gl_real" ] && [ -x "$gl_real" ]; then
+  have_gitleaks=1
+  mkdir -p "$fakehome/.local/bin"
+  ln -sf "$gl_real" "$fakehome/.local/bin/gitleaks"
+  gl_real="$fakehome/.local/bin/gitleaks"
+fi
+
+sandbox="$tmp/sandbox-bin"; mkdir -p "$sandbox"
+for t in bash git sed grep tr head tail awk cat mktemp rm uname dirname cut sort uniq wc env basename mkdir cp mv chmod printf find ls; do
+  src="$(command -v "$t" 2>/dev/null || true)"
+  [ -n "$src" ] && [ -x "$src" ] && ln -sf "$src" "$sandbox/$t"
+done
+python_flag="$tmp/python3-ran"
+printf '#!/bin/sh\ntouch "%s"\nexit 99\n' "$python_flag" > "$sandbox/python3"
+printf '#!/bin/sh\ntouch "%s.stat"\nexit 99\n' "$python_flag" > "$sandbox/stat"
+chmod +x "$sandbox/python3" "$sandbox/stat"
+
+mkrepo() {
+  local r="$tmp/$1"
+  mkdir -p "$r"
+  HOME="$fakehome" git -C "$r" init -q -b feat/work
+  HOME="$fakehome" git -C "$r" config user.email t@example.invalid
+  HOME="$fakehome" git -C "$r" config user.name T
+  printf '%s\n' "$r"
+}
+
+run_pack() {
+  local repo="$1"; shift
+  ( cd "$repo" && HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash "$run_sh" "$@" ) 2>&1
+}
+
+aws_key() { printf '%s%s' 'AKIA' 'QYLPMN5HHFOSR3UK'; }
+
+if [ "$have_gitleaks" -eq 1 ]; then
+  r="$(mkrepo secret)"
+  printf 'aws = "%s"\n' "$(aws_key)" > "$r/creds.txt"
+  git -C "$r" add creds.txt
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "core: a staged AWS key was not refused ($out)"
+  case "$out" in *"$(aws_key)"*) fail "core: the secret appeared unredacted in the output" ;; esac
+  case "$out" in *REDACTED*) ;; *) fail "core: gitleaks output was not redacted" ;; esac
+  ok "core refuses a staged secret and redacts it"
+
+  r="$(mkrepo sha)"
+  sha40="$(printf 'a%.0s' $(seq 1 8))0123456789abcdef0123456789abcdef"
+  sha64="${sha40}${sha40:0:24}"
+  printf 'secret_key = "%s"\napi_key = "%s"\n' "${sha40:0:40}" "${sha64:0:64}" > "$r/pins.txt"
+  git -C "$r" add pins.txt
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "core: a bare 40/64-hex git SHA was refused ($out)"
+  ok "core passes 40/64-hex SHAs through the anchored allowlist"
+else
+  echo "skip: gitleaks not installed — secret and SHA scenarios not run"
+fi
+
+r="$(mkrepo conflict)"
+printf 'a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> other\n' > "$r/f.txt"
+git -C "$r" add f.txt
+if [ "$have_gitleaks" -eq 1 ]; then
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "core: staged conflict markers were not refused"
+  case "$out" in *"conflict markers"*) ;; *) fail "core: refusal did not name conflict markers ($out)" ;; esac
+  ok "core refuses staged conflict markers"
+  r="$(mkrepo markdown)"
+  printf 'line one  \nline two  \n\ttabbed\n' > "$r/doc.md"
+  git -C "$r" add doc.md
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "core: a Markdown two-space hard break was refused ($out)"
+  ok "core passes Markdown hard line breaks"
+fi
+
+r="$(mkrepo push)"
+zero=0000000000000000000000000000000000000000
+sha1="$(printf '1%.0s' $(seq 1 40))"
+push_stdin() { printf 'refs/heads/%s %s refs/heads/%s %s\n' "$1" "$sha1" "$2" "$zero"; }
+out="$(push_stdin feat/work main | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: a raw-stdin push to main was allowed"
+case "$out" in *"protected branch 'main'"*) ;; *) fail "pre-push: refusal text missing ($out)" ;; esac
+out="$(push_stdin feat/work release/v1 | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -eq 0 ] || fail "pre-push: release/v1 was refused ($out)"
+out="$(push_stdin feat/work dependabot/npm/x | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -eq 0 ] || fail "pre-push: dependabot/* was refused ($out)"
+out="$(printf 'refs/heads/x %s refs/heads/master %s\n' "$zero" "$sha1" | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: deleting master was allowed"
+case "$out" in *deletion*) ;; *) fail "pre-push: deletion not named ($out)" ;; esac
+ok "pre-push (raw stdin) refuses main/master, allows release/* and dependabot/*"
+
+out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin" PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_TO_REF="$sha1" PRE_COMMIT_FROM_REF="$zero" PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL=u bash "$run_sh" --stage pre-push --pack core < /dev/null 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: a pre-commit-framework push to main was allowed"
+out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin" PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH=refs/heads/release/v1 PRE_COMMIT_TO_REF="$sha1" PRE_COMMIT_FROM_REF="$zero" bash "$run_sh" --stage pre-push --pack core < /dev/null 2>&1 )"; rc=$?
+[ "$rc" -eq 0 ] || fail "pre-push: a pre-commit-framework push to release/v1 was refused ($out)"
+ok "pre-push honours the PRE_COMMIT_* environment of the pre-commit framework"
+
+out="$(push_stdin feat/work trunk | HIMMEL_PROTECTED_BRANCHES=trunk run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: configured protectedBranches=trunk not honoured"
+ok "pre-push honours configured protectedBranches"
+
+r="$(mkrepo msg)"
+printf 'feat(x): add the thing\n\nbody\n' > "$tmp/m1"
+printf 'did stuff\n' > "$tmp/m2"
+printf 'feat: ACME-12 add\n' > "$tmp/m3"
+printf '# comment first\nfix: ok\n' > "$tmp/m4"
+run_pack "$r" --stage commit-msg --pack core -- "$tmp/m1" >/dev/null || fail "commit-msg: a conventional message was refused"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/m2")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: a non-conventional message was accepted"
+run_pack "$r" --stage commit-msg --pack core -- "$tmp/m1" >/dev/null || fail "commit-msg: ticket must be optional by default"
+out="$(HIMMEL_TICKET_REQUIRED=true run_pack "$r" --stage commit-msg --pack core -- "$tmp/m1")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: ticketRequired=true did not require a ticket"
+HIMMEL_TICKET_REQUIRED=true run_pack "$r" --stage commit-msg --pack core -- "$tmp/m3" >/dev/null || fail "commit-msg: a ticketed message was refused"
+run_pack "$r" --stage commit-msg --pack core -- "$tmp/m4" >/dev/null || fail "commit-msg: comment lines must be skipped"
+mkdir -p "$r/.himmel"
+printf '{ "ticketRequired": true, "ticketPattern": "ACME-[0-9]+" }\n' > "$r/.himmel/config.json"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/m1")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: ticketRequired from the repo config was not applied"
+ok "commit-msg: conventional by default, ticket only when configured"
+
+printf 'fix: ACME-x add\n' > "$tmp/m5"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/m5")"; rc=$?
+[ "$rc" -ne 0 ] || fail "config.json: ticketPattern 'ACME-[0-9]+' lost its character class (ACME-x accepted)"
+case "$out" in *"matching ACME-[0-9]+"*) ;; *) fail "config.json: ticketPattern character class corrupted ($out)" ;; esac
+run_pack "$r" --stage commit-msg --pack core -- "$tmp/m3" >/dev/null || fail "config.json: ticketPattern 'ACME-[0-9]+' refused a matching id"
+zero=0000000000000000000000000000000000000000
+printf '{ "protectedBranches": [ "rel[0-9]*", "trunk" ] }\n' > "$r/.himmel/config.json"
+out="$(printf 'refs/heads/feat/work %s refs/heads/rel5 %s\n' "$(printf '1%.0s' $(seq 1 40))" "$zero" | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -ne 0 ] || fail "config.json: protectedBranches glob 'rel[0-9]*' lost its character class (rel5 allowed)"
+case "$out" in *"protected: rel[0-9]*,trunk"*) ;; *) fail "config.json: array value corrupted ($out)" ;; esac
+ok "config.json: bracket character classes survive in string and array values"
+
+r="$(mkrepo globcwd)"
+mkdir -p "$r/release" "$r/.himmel"
+printf 'x\n' > "$r/release/v1"
+printf '{ "protectedBranches": [ "release/*" ] }\n' > "$r/.himmel/config.json"
+out="$(printf 'refs/heads/feat/work %s refs/heads/release/v2 %s\n' "$(printf '1%.0s' $(seq 1 40))" "$zero" | run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: protectedBranches 'release/*' was expanded against files in the work tree (release/v2 allowed)"
+ok "pre-push: a protectedBranches glob is not expanded against the work tree"
+
+if [ "$have_gitleaks" -eq 1 ]; then
+  rm -f "$python_flag" "$python_flag.stat"
+  r="$(mkrepo nopython)"
+  printf 'hello\n' > "$r/ok.txt"
+  git -C "$r" add ok.txt
+  gl_dir="$(dirname "$gl_real")"
+  out="$( cd "$r" && HOME="$fakehome" PATH="$sandbox" HIMMEL_PACK_PATH_EXTRA="$gl_dir" "$sandbox/bash" "$run_sh" --stage pre-commit --pack core 2>&1 )"; rc=$?
+  [ "$rc" -eq 0 ] || fail "core: failed under a minimal PATH with a python3 trap ($out)"
+  [ ! -e "$python_flag" ] || fail "core: invoked python3"
+  ok "core runs on a macOS-GUI-style PATH and never calls python3"
+  out="$(run_pack "$r" --stage pre-commit --pack core)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "core: failed under PATH=/usr/bin:/bin:/usr/sbin:/sbin ($out)"
+  ok "core finds Homebrew gitleaks from PATH=/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+r="$(mkrepo nogl)"
+printf 'hello\n' > "$r/ok.txt"
+git -C "$r" add ok.txt
+out="$( cd "$r" && HOME="$fakehome" PATH="$sandbox" HIMMEL_PACK_PATH_EXTRA="" "$sandbox/bash" "$run_sh" --stage pre-commit --pack core 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "core: allowed a commit with gitleaks absent"
+case "$out" in *"gitleaks not found"*"Install it:"*) ;; *) fail "core: no install hint with gitleaks absent ($out)" ;; esac
+case "$(uname -s)" in Darwin) case "$out" in *"brew install gitleaks"*) ;; *) fail "core: macOS hint missing" ;; esac ;; esac
+ok "core fails closed with an install hint when gitleaks is absent"
+
+r="$(mkrepo hygiene)"
+dd if=/dev/zero bs=1024 count=1100 2>/dev/null | tr '\0' 'x' > "$r/big.bin"
+printf 'small\n' > "$r/small.txt"
+git -C "$r" add big.bin small.txt
+rm -f "$r/big.bin"
+rm -f "$python_flag.stat"
+out="$( cd "$r" && HOME="$fakehome" PATH="$sandbox" HIMMEL_PACK_PATH_EXTRA="" "$sandbox/bash" "$run_sh" --stage pre-commit --pack hygiene 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "hygiene: a 1.1 MiB staged blob was allowed"
+case "$out" in *"large staged file: big.bin"*) ;; *) fail "hygiene: refusal did not name big.bin ($out)" ;; esac
+case "$out" in *small.txt*) fail "hygiene: small.txt was flagged" ;; esac
+[ ! -e "$python_flag.stat" ] || fail "hygiene: called stat"
+out="$(HIMMEL_HYGIENE_MAX_KIB=2048 run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
+[ "$rc" -eq 0 ] || fail "hygiene: a raised hygieneMaxKiB did not admit the blob ($out)"
+ok "hygiene reads staged blob sizes from the object database, no stat"
+
+r="$(mkrepo ws)"
+printf 'trailing   \n' > "$r/w.txt"
+git -C "$r" add w.txt
+out="$(run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
+[ "$rc" -ne 0 ] || fail "hygiene: trailing whitespace was allowed"
+ok "hygiene refuses trailing whitespace"
+
+if command -v shellcheck >/dev/null 2>&1; then
+  r="$(mkrepo shell)"
+  printf '#!/bin/sh\necho $1\n' > "$r/bad.sh"
+  printf '#!/bin/sh\necho "$1"\n' > "$r/good.sh"
+  git -C "$r" add bad.sh good.sh
+  out="$(run_pack "$r" --stage pre-commit --pack shell)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "shell: an unquoted \$1 was allowed"
+  case "$out" in *"bad.sh"*) ;; *) fail "shell: output did not name bad.sh ($out)" ;; esac
+  git -C "$r" reset -q bad.sh
+  out="$(run_pack "$r" --stage pre-commit --pack shell)"; rc=$?
+  [ "$rc" -eq 0 ] || fail "shell: a clean script was refused ($out)"
+  ok "shell pack runs shellcheck on staged scripts"
+fi
+
+if [ "$have_gitleaks" -eq 1 ]; then
+  r="$(mkrepo realcommit)"
+  mkdir -p "$r/.git/hooks"
+  printf '#!/bin/sh\nexec bash "%s" --stage pre-commit --pack core -- "$@"\n' "$run_sh" > "$r/.git/hooks/pre-commit"
+  printf '#!/bin/sh\nexec bash "%s" --stage commit-msg --pack core -- "$@"\n' "$run_sh" > "$r/.git/hooks/commit-msg"
+  chmod +x "$r/.git/hooks/pre-commit" "$r/.git/hooks/commit-msg"
+  printf 'seed\n' > "$r/seed.txt"
+  git -C "$r" add seed.txt
+  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: seed" || fail "real commit: seed commit refused"
+  printf 'aws = "%s"\n' "$(aws_key)" > "$r/leak.txt"
+  git -C "$r" add leak.txt
+  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: path-limited" -- leak.txt >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "real commit: 'git commit <file>' skipped the scan (GIT_INDEX_FILE not preserved)"
+  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -a -m "feat: all" >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "real commit: 'git commit -a' skipped the scan"
+  git -C "$r" rm -q --cached leak.txt || fail "real commit: failed to unstage fixture"
+  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q --allow-empty -m "bad message" >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "real commit: commit-msg did not receive the message file"
+  ok "real git commit paths: <file>, -a and commit-msg all reach the pack"
+fi
+
+echo "pack scenarios passed: $passed"
+
+# shellcheck source=scripts/lib/adopt-test-fixture.sh
+# shellcheck disable=SC1091,SC2154
+. "$here/../lib/adopt-test-fixture.sh"
+
+adopt_target() {
+  local name="$1" hookspath="${2:-}" t="$work/pk-$1" b="$work/pk-bin-$1"
+  mkdir -p "$t" "$b"
+  HOME="$pchome" git -C "$t" init -q
+  HOME="$pchome" git -C "$t" config user.email t@example.invalid
+  HOME="$pchome" git -C "$t" config user.name T
+  [ -z "$hookspath" ] || HOME="$pchome" git -C "$t" config core.hooksPath "$hookspath"
+  PATH="$b:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" --profile core --scope project --target "$t" 2>&1 \
+    || fail "adopt $name failed"
+}
+
+for case_name in default hookspath; do
+  hp=""; [ "$case_name" = default ] || hp="native hooks"
+  out="$(adopt_target "$case_name" "$hp")"; adopt_rc=$?
+  [ "$adopt_rc" -eq 0 ] || fail "adopt $case_name exited $adopt_rc ($out)"
+  t="$work/pk-$case_name"
+  hooks="$t/.git/hooks"; payload="$hooks/himmel-payload"
+  if [ "$case_name" != default ]; then
+    hooks="$t/$hp"; payload="$t/.git/himmel-payload"
+    [ ! -e "$hooks/himmel-payload" ] || fail "$case_name: himmel-payload landed inside the tracked core.hooksPath directory"
+    ! HOME="$pchome" git -C "$t" status --porcelain --untracked-files=all | grep -q himmel-payload \
+      || fail "$case_name: himmel-payload shows up as untracked in the work tree"
+  fi
+  [ -x "$payload/packs/run.sh" ] || fail "$case_name: packs/run.sh not staged under $payload"
+  [ -f "$payload/packs/gitleaks-default.toml" ] || fail "$case_name: default gitleaks config not staged"
+  [ -f "$payload/packs/canon.sh" ] || fail "$case_name: canon.sh not staged"
+  [ "$case_name" != default ] || [ -x "$payload/scripts/hooks/check-commit-msg.sh" ] || fail "$case_name: gate payload not staged"
+  grep -qx "packs=$(tr -d ' \r\n' < "$here/VERSION")" "$payload/VERSION" || fail "$case_name: VERSION lacks the pack version"
+  grep -q '^source=' "$payload/VERSION" || fail "$case_name: VERSION lacks the source commit"
+  for hook in pre-commit commit-msg pre-push; do
+    grep -q 'himmel-payload/packs/run.sh' "$hooks/$hook" || fail "$case_name: $hook does not invoke the pack"
+  done
+  printf 'bad message\n' > "$t/msg"
+  ( cd "$t" && HOME="$pchome" bash "$hooks/commit-msg" "$t/msg" ) >/dev/null 2>&1; rc=$?
+  [ "$rc" -ne 0 ] || fail "$case_name: the installed commit-msg hook accepted a non-conventional message"
+  adopt_target "$case_name" "$hp" >/dev/null || fail "$case_name: second adopt failed"
+  [ -x "$payload/packs/run.sh" ] || fail "$case_name: second adopt run broke the payload"
+  [ "$case_name" = default ] || [ ! -e "$hooks/himmel-payload" ] || fail "$case_name: second adopt run wrote himmel-payload into the tracked hooks directory"
+  echo "ok: adopt installs the pack and VERSION ($case_name)"
+  passed=$((passed + 1))
+done
+
+for case_name in default hookspath; do
+  t="$work/pk-$case_name"
+  [ "$case_name" != default ] || payload="$t/.git/hooks/himmel-payload"
+  [ "$case_name" != hookspath ] || payload="$t/.git/himmel-payload"
+  [ -f "$payload/scripts/guardrails/leak-classes.sh" ] || fail "$case_name: leak-classes.sh not staged under $payload"
+  [ -f "$payload/scripts/lib/staged-net-diff.sh" ] || fail "$case_name: staged-net-diff.sh not staged under $payload"
+  HOME="$pchome" git -C "$t" checkout -q -b feat/privacy
+  if [ "$have_gitleaks" = 1 ]; then
+    printf 'aws = "%s"\n' "$(aws_key)" > "$t/fixture.txt"
+    HOME="$pchome" git -C "$t" add fixture.txt
+    lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "chore: add fixture #1" 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] || ! grepq "$lout" REDACTED; then
+      fail "$case_name: installed hook did not block and redact the staged fixture"
+    fi
+    HOME="$pchome" git -C "$t" rm -q --cached fixture.txt || fail "unstage fixture"
+    echo "ok: git commit after repeat adoption refused a synthetic key ($case_name)"
+  fi
+  mkdir -p "$t/.himmel"
+  printf 'packs = %s\n' "$([ "$have_gitleaks" = 1 ] && echo core,privacy || echo privacy)" > "$t/.himmel/packs.conf"
+  leak_a=/hom; leak_b=e/someperson/data
+  printf 'path=%s%s\n' "$leak_a" "$leak_b" > "$t/leak.txt"
+  HOME="$pchome" git -C "$t" add leak.txt
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "chore: add leak" 2>&1)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "$case_name: the adopted privacy pack let a home-path leak through"
+  grepq "$lout" 'leak-classes.sh not found' && fail "$case_name: the adopted privacy pack cannot find leak-classes.sh"
+  grepq "$lout" 'home-path' || fail "$case_name: privacy pack did not report the home-path leak: $lout"
+  HOME="$pchome" git -C "$t" rm -q -f --cached leak.txt
+  printf 'clean\n' > "$t/clean.txt"
+  HOME="$pchome" git -C "$t" add clean.txt
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$t" -c commit.gpgsign=false commit -q -m "chore: add clean file #1" 2>&1)" \
+    || fail "$case_name: the adopted privacy pack refused a clean commit: $lout"
+  echo "ok: adopted privacy pack finds leak-classes.sh, blocks a leak, allows a clean commit ($case_name)"
+  passed=$((passed + 1))
+done
+
+dry_t="$work/pk-dry"; mkdir -p "$dry_t"
+HOME="$pchome" git -C "$dry_t" init -q
+PATH="$work/pk-bin-default:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" --profile core --scope project --target "$dry_t" --dry-run >/dev/null 2>&1 || fail "dry-run adopt failed"
+[ ! -e "$dry_t/.git/hooks/himmel-payload" ] || fail "dry-run wrote the payload"
+echo "ok: adopt --dry-run writes no pack payload"
+passed=$((passed + 1))
+
+doc="$repo_root/scripts/himmel-doctor.sh"
+[ -f "$doc" ] || fail "doctor not in fixture"
+t="$work/pk-default"
+printf 'packs=0.0.1\nsource=abc\n' > "$t/.git/hooks/himmel-payload/VERSION"
+printf '#!/bin/sh\nexit 1\n' > "$work/gh-stub"; chmod +x "$work/gh-stub"
+dout="$(unset CI DOCTOR_C65_SKIP; CLAUDE_DIR="$work/doc-claude" HOME="$pchome" HIMMEL_DOCTOR_GH="$work/gh-stub" bash "$doc" --no-color --root "$t" --only C65 2>&1 || true)"
+grepq "$dout" 'C65-pack-version' || fail "doctor: a stale pack VERSION raised no advisory"
+echo "ok: doctor warns when the adopted pack trails"
+passed=$((passed + 1))
+
+t="$work/pk-hookspath"
+printf 'packs=0.0.1\nsource=abc\n' > "$t/.git/himmel-payload/VERSION"
+dout="$(unset CI DOCTOR_C65_SKIP; CLAUDE_DIR="$work/doc-claude" HOME="$pchome" HIMMEL_DOCTOR_GH="$work/gh-stub" bash "$doc" --no-color --root "$t" --only C65 2>&1 || true)"
+grepq "$dout" 'C65-pack-version' || fail "doctor: a stale pack VERSION in the git dir (core.hooksPath repo) raised no advisory"
+echo "ok: doctor warns on a stale pack VERSION in the git dir of a core.hooksPath repo"
+passed=$((passed + 1))
+
+echo "PASS: precommit-packs suite ($passed scenarios)"

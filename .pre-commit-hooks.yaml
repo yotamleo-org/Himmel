@@ -40,3 +40,46 @@
   pass_filenames: false
   always_run: true
   stages: [pre-commit]
+
+- id: himmel-core-pre-commit
+  name: himmel core (secret scan, conflict markers)
+  description: gitleaks --redact on staged changes plus a conflict-marker check. Needs gitleaks on PATH; no python3.
+  entry: scripts/precommit-packs/run.sh --stage pre-commit --pack core
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]
+
+- id: himmel-core-commit-msg
+  name: himmel core (conventional commit message)
+  description: Conventional commit subject; a ticket id only when ticketRequired is set in the repo's himmel config.
+  entry: scripts/precommit-packs/run.sh --stage commit-msg --pack core
+  language: script
+  stages: [commit-msg]
+
+- id: himmel-core-pre-push
+  name: himmel core (protected-branch push refusal)
+  description: Refuse direct push, force-push and deletion on main, master or the configured protectedBranches.
+  entry: scripts/precommit-packs/run.sh --stage pre-push --pack core
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-push]
+
+- id: himmel-hygiene
+  name: himmel hygiene (large staged files, whitespace)
+  description: Opt-in. Staged blobs over 1024 KiB (hygieneMaxKiB) and git diff --cached --check.
+  entry: scripts/precommit-packs/run.sh --stage pre-commit --pack hygiene
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]
+
+- id: himmel-shell
+  name: himmel shell (shellcheck on staged scripts)
+  description: Opt-in. shellcheck over staged .sh and .bash files.
+  entry: scripts/precommit-packs/run.sh --stage pre-commit --pack shell
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

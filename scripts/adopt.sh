@@ -48,7 +48,7 @@
 #                       gated from its first commit; mirrors uninstall.sh. A target
 #                       with its own .pre-commit-config.yaml gets the framework
 #                       hooks (config untouched); one without gets himmel's native
-#                       gates, since framework hooks would skip without a config.
+#                       gates with the core pack. Commits require gitleaks.
 #   --only-hooks        Place the git gate hooks and nothing else:
 #                       no settings wiring, plugins, marketplaces, CLAUDE.md,
 #                       statusline or bundle. What `himmelctl ensure --items
@@ -104,6 +104,10 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=scripts/lib/claude-version.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/claude-version.sh"
+
+# shellcheck source=scripts/precommit-packs/canon.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/precommit-packs/canon.sh"
 
 PROFILE="core"
 SCOPE="project"
@@ -1019,40 +1023,6 @@ note_unrefreshed_opt_ins() {
   fi
 }
 
-_native_hooks_canon() {
-  local p="$1" acc comp remaining resolved
-  [[ "$p" == /* ]] || p="$PWD/$p"
-  acc="/"
-  remaining="$p"
-  while [[ -n "$remaining" ]]; do
-    remaining="${remaining#/}"
-    case "$remaining" in
-      */*) comp="${remaining%%/*}"; remaining="${remaining#*/}" ;;
-      *) comp="$remaining"; remaining="" ;;
-    esac
-    case "$comp" in
-      ""|.) : ;;
-      ..)
-        acc="${acc%/*}"
-        [[ -n "$acc" ]] || acc="/"
-        ;;
-      *)
-        if [[ "$acc" == "/" ]]; then
-          acc="/$comp"
-        else
-          acc="$acc/$comp"
-        fi
-        if [[ -d "$acc" ]]; then
-          if resolved="$(cd -P "$acc" 2>/dev/null && pwd -P)"; then
-            acc="$resolved"
-          fi
-        fi
-        ;;
-    esac
-  done
-  printf '%s\n' "$acc"
-}
-
 _native_hook_rec() {
   local op="$1" kind="$2" path="$3" row="$4"
   shift 4
@@ -1061,16 +1031,35 @@ _native_hook_rec() {
   return 0
 }
 
+install_precommit_pack_payload() {
+  local payload_dir="$1" packs_src="$HIMMEL_ROOT/scripts/precommit-packs" packs_dst gl commit
+  packs_dst="$payload_dir/packs"
+  [[ ! -L "$payload_dir" && ! -L "$packs_dst" ]] || return 1
+  mkdir -p "$packs_dst" || return 1
+  cp "$packs_src/run.sh" "$packs_src/canon.sh" "$packs_src/gitleaks-default.toml" "$packs_src/VERSION" "$packs_dst/" || return 1
+  chmod +x "$packs_dst/run.sh" || return 1
+  mkdir -p "$payload_dir/scripts/guardrails" "$payload_dir/scripts/lib" || return 1
+  cp "$HIMMEL_ROOT/scripts/guardrails/leak-classes.sh" "$payload_dir/scripts/guardrails/" || return 1
+  cp "$HIMMEL_ROOT/scripts/lib/staged-net-diff.sh" "$payload_dir/scripts/lib/" || return 1
+  if gl="$(command -v gitleaks 2>/dev/null)" && [[ "$gl" == /* ]]; then
+    printf '%s\n' "$(dirname "$gl")" > "$packs_dst/gitleaks.path" || return 1
+  else
+    echo "  Native commits require gitleaks. Install it before committing." >&2
+  fi
+  commit="$(git -C "$HIMMEL_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+  printf 'packs=%s\nsource=%s\n' "$(tr -d ' \r\n' < "$packs_src/VERSION")" "$commit" > "$payload_dir/VERSION" || return 1
+}
+
 install_native_hooks() {
   local hooks_dir hook script hooks_dir_canon target_canon backup marker
-  local common_dir common_dir_canon payload_dir payload_file hooks_path_configured
-  local payload_pre hop hsnap prior_marker
+  local common_dir common_dir_canon payload_dir payload_file packs_dir hooks_path_configured
+  local payload_pre packs_pre hop hsnap prior_marker
   local -a hpre
   marker='# native invariant gate; lint hooks require pre-commit.'
   prior_marker='-2771: native invariant gate; lint hooks require pre-commit.'
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: place executable native commit-msg, pre-commit, pre-push hooks in $TARGET (used when the target has no .pre-commit-config.yaml, or pre-commit is unavailable or fails)"
-    echo "DRY: copy native gate scripts and guardrails/lib.sh into $TARGET if needed"
+    echo "DRY: copy native gate scripts, the core pack (requires gitleaks) and guardrails/lib.sh into $TARGET if needed"
     return 0
   fi
   if ! hooks_dir=$(git -C "$TARGET" rev-parse --git-path hooks); then
@@ -1080,6 +1069,9 @@ install_native_hooks() {
   [[ "$hooks_dir" == /* ]] || hooks_dir="$TARGET/$hooks_dir"
   hooks_dir_canon="$(_native_hooks_canon "$hooks_dir")"
   target_canon="$(_native_hooks_canon "$TARGET")"
+  common_dir="$(git -C "$TARGET" rev-parse --git-common-dir)"
+  [[ "$common_dir" == /* ]] || common_dir="$TARGET/$common_dir"
+  common_dir_canon="$(_native_hooks_canon "$common_dir")"
   if git -C "$TARGET" config --get core.hooksPath >/dev/null 2>&1; then
     hooks_path_configured=1
     case "$hooks_dir_canon/" in
@@ -1091,9 +1083,6 @@ install_native_hooks() {
     esac
   else
     hooks_path_configured=0
-    common_dir="$(git -C "$TARGET" rev-parse --git-common-dir)"
-    [[ "$common_dir" == /* ]] || common_dir="$TARGET/$common_dir"
-    common_dir_canon="$(_native_hooks_canon "$common_dir")"
     case "$hooks_dir_canon/" in
       "$target_canon"/*|"$common_dir_canon"/*) ;;
       *)
@@ -1108,8 +1097,10 @@ install_native_hooks() {
   fi
   if [[ $hooks_path_configured -eq 1 ]]; then
     payload_dir=""
+    packs_dir="$common_dir_canon/himmel-payload"
   else
     payload_dir="$hooks_dir/himmel-payload"
+    packs_dir="$payload_dir"
   fi
   if [[ -n "$payload_dir" ]]; then
     payload_pre=absent; [[ -e "$payload_dir" ]] && payload_pre=present
@@ -1126,10 +1117,22 @@ install_native_hooks() {
       echo "  git gate hooks — FAILED (native: cannot chmod +x payload scripts in $payload_dir)" >&2
       return 1
     fi
+    echo "  git gate hooks — payload copied to $payload_dir (shared hooks directory serves other checkouts too; dispatchers fall back to it when their own \$root lacks scripts/hooks)"
+  fi
+  packs_pre=absent; [[ -e "$packs_dir/packs" ]] && packs_pre=present
+  if ! install_precommit_pack_payload "$packs_dir"; then
+    echo "  git gate hooks — FAILED (native: cannot stage the pre-commit packs into $packs_dir/packs)" >&2
+    return 1
+  fi
+  if [[ -n "$payload_dir" ]]; then
     if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
     _native_hook_rec "$hop" tree "$payload_dir" git-hooks "${hpre[@]}" \
       --post-text "$(cd "$payload_dir" && find . -type f | LC_ALL=C sort)"
-    echo "  git gate hooks — payload copied to $payload_dir (shared hooks directory serves other checkouts too; dispatchers fall back to it when their own \$root lacks scripts/hooks)"
+  else
+    if [[ $packs_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
+    _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" \
+      --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
+    echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
   if [[ "$SCOPE" == "user" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
@@ -1208,6 +1211,14 @@ if [ ! -f "\$fp_gate" ]; then
 else
   bash "\$fp_gate" "\$@" < "\$reffile" || gate_rc=1
 fi
+pack="\$hook_dir/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+if [ ! -f "\$pack" ]; then
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload or the git directory — re-run adopt.sh against this repository" >&2
+  gate_rc=1
+else
+  bash "\$pack" --stage $hook -- "\$@" < "\$reffile" || gate_rc=1
+fi
 backup="\$hook_dir/$hook.himmel-backup"
 backup_rc=0
 if [ -x "\$backup" ]; then
@@ -1235,6 +1246,14 @@ if [ ! -f "\$gate" ]; then
 fi
 bash "\$gate" "\$@"
 gate_rc=\$?
+pack="\$hook_dir/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+if [ ! -f "\$pack" ]; then
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload or the git directory — re-run adopt.sh against this repository" >&2
+  gate_rc=1
+else
+  bash "\$pack" --stage $hook -- "\$@" || gate_rc=1
+fi
 backup="\$hook_dir/$hook.himmel-backup"
 backup_rc=0
 if [ -x "\$backup" ]; then
