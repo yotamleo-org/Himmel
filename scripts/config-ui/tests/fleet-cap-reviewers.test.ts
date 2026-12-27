@@ -252,7 +252,7 @@ test("the fleet cap card names a legacy .env source, and shows the loading and e
   expect(renderFleetCap({ data: null, error: "boom" })).toContain("boom");
 });
 
-test("14316: a saved review gate is in the next health report, a refused one starts none", async () => {
+test("14316: saving a review gate invalidates the cached health report, a refused one starts none", async () => {
   const port = boot(countedReport(dir)), save = (body: unknown) => reportsAround(url(port, ""), TOKEN, () => post(port, "/api/review-gate", body));
   expect(await save({ reviewers: "none" })).toEqual({ status: 400, reports: [1, 1] });
   expect(await save({ reviewers: [row("codex", { model: "gpt-6.2-test" })] })).toEqual({ status: 200, reports: [1, 2] });

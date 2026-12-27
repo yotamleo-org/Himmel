@@ -180,7 +180,7 @@ test("a token-only write refuses a remote target that landed just before the wri
   expect(read().vm).toEqual(raced.vm);
 });
 
-test("14316: a saved vm setting is in the next health report", async () => {
+test("14316: saving a vm setting invalidates the cached health report", async () => {
   seed();
   const port = boot(countedReport(dir));
   expect(await reportsAround(`http://127.0.0.1:${port}`, TOKEN, () => operatorPost(port, { mode: "none" }))).toEqual({ status: 200, reports: [1, 2] });

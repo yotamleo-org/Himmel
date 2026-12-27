@@ -20,7 +20,8 @@ every request (about two minutes on the station, most of it the doctor).
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
   the newest one at once and refreshes it behind the scenes after 15 min.
-  An action or a saved setting drops it: the next feed waits for a report started after the action.
+  An action or a change to the review gate, roles, graph choices, fleet cap or
+  VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
 

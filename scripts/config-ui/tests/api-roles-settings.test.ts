@@ -128,7 +128,7 @@ else { writeFileSync(${JSON.stringify(recorded)}, readFileSync(0, "utf8")); cons
   expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({ version: 1, roles: { zzz: ["A"] } });
 });
 
-test("14316: a saved role map is in the next health report", async () => {
+test("14316: saving a role map invalidates the cached health report", async () => {
   const b = boot();
   expect(await reportsAround(b.base, TOKEN, () => b.post({ judge: ["B"] }))).toEqual({ status: 200, reports: [1, 2] });
 });

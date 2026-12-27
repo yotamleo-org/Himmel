@@ -15,7 +15,33 @@ src="$PWD"
 w="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 
-bun test ./scripts/config-ui/tests/feed-background.test.ts -t "14316" || fail "the health report is started more than once in fifteen minutes"
+mkdir "$w/feed" || fail "cannot make the feed fixture"
+HOME="$w/feed" bun -e '
+import { startServer } from "./scripts/config-ui/server.ts";
+import { readFileSync } from "node:fs";
+const token = "t".repeat(64), count = process.env.HOME + "/runs";
+let t = 1_000_000;
+const s = startServer({ port: 0, token, now: () => t, onIdle: () => {}, env: {
+    HOME: process.env.HOME, PATH: process.env.PATH,
+    CONFIG_UI_HIMMELCTL: process.cwd() + "/scripts/config-ui/tests/stub-himmelctl.js", STUB_FEED_COUNT: count,
+} });
+async function get(query = "") {
+    const r = await fetch("http://127.0.0.1:" + s.port + "/api/feed" + query, { headers: { "X-Himmel-Token": token } });
+    if (r.status !== 200) throw Error("feed HTTP " + r.status);
+    return (await r.json()).stubRun;
+}
+try {
+    for (let i = 0; i < 20; i++) {
+        const n = await get();
+        if (n !== 1) throw Error("request " + (i + 1) + " got report " + n);
+        t += 47_000;
+    }
+    await Bun.sleep(500);
+    const runs = readFileSync(count, "utf8").trim().split("\n").length;
+    if (runs !== 1) throw Error("started " + runs + " reports");
+    if (await get("?refresh=1") !== 2) throw Error("refresh did not return report 2");
+} finally { s.stop(); }
+' || fail "the health report did not honor the cache or refresh"
 
 co="$w/co"
 mkdir -p "$co/scripts/lib" "$co/scripts/guardrails" "$co/scripts/station-ops" "$w/bin" "$w/home" "$w/units" || fail "cannot build fixtures"
@@ -30,17 +56,25 @@ touch -t 202001010000 "$co/scripts/station-ops/cgroup-sampler.ts" "$co/scripts/h
 for u in warden sampler; do
     printf 'ExecStart=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts\n' "$co" "$u" > "$w/xdg/systemd/user/himmel-cgroup-$u.service"
 done
+cat > "$w/bin/busctl" <<'STUB'
+#!/bin/sh
+case "$4" in
+    *_2dwarden_2eservice) cat "$UNITS/himmel-cgroup-warden.service" ;;
+    *_2dsampler_2eservice) cat "$UNITS/himmel-cgroup-sampler.service" ;;
+    *) exit 64 ;;
+esac
+STUB
 cat > "$w/bin/systemctl" <<'STUB'
 #!/bin/sh
 case "$2" in
     is-active) echo active ;;
-    show) cat "$UNITS/$3" ;;
-    try-restart) echo "$3" >> "$UNITS/calls"; echo "@$(date +%s)" > "$UNITS/$3" ;;
+    show) sed 's/^ExecStart=/{ argv[]=/;s/$/ ; }/' "$XDG_CONFIG_HOME/systemd/user/$3" ;;
+    try-restart) echo "$3" >> "$UNITS/calls"; echo "t $(date +%s%6N)" > "$UNITS/$3" ;;
     *) exit 64 ;;
 esac
 STUB
-chmod +x "$w/bin/systemctl" || fail "cannot make the systemctl stand-in"
-for u in warden sampler; do echo "@1700000000" > "$w/units/himmel-cgroup-$u.service"; done
+chmod +x "$w/bin/systemctl" "$w/bin/busctl" || fail "cannot make the service manager stand-ins"
+for u in warden sampler; do echo "t 1700000000000000" > "$w/units/himmel-cgroup-$u.service"; done
 : > "$w/units/calls"
 
 update() {

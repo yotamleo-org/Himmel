@@ -6,7 +6,13 @@ export const countedReport = (dir: string) => ({ CONFIG_UI_HIMMELCTL: join(impor
 /** The number of the report the page gets before and after a save. */
 export async function reportsAround(base: string, token: string, save: () => Promise<{ status: number }>): Promise<{ status: number; reports: number[] }> {
   const report = async (): Promise<number> => {
-    for (;;) { const r = await fetch(`${base}/api/feed`, { headers: { "X-Himmel-Token": token } }); if (r.status !== 202) return (await r.json()).stubRun; }
+    const signal = AbortSignal.timeout(4_000);
+    for (;;) {
+      const r = await fetch(`${base}/api/feed`, { headers: { "X-Himmel-Token": token }, signal });
+      if (r.status === 202) { await r.body?.cancel(); continue; }
+      if (r.status !== 200) throw new Error(`feed returned ${r.status}`);
+      return (await r.json()).stubRun;
+    }
   };
   const before = await report(), { status } = await save();
   return { status, reports: [before, await report()] };

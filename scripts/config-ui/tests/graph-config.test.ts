@@ -223,7 +223,7 @@ test("a token-only POST is 403, names the config set line and writes nothing", a
   expect(bytes()).toBe(before);
 });
 
-test("14316: a saved graph choice is in the next health report", async () => {
+test("14316: saving a graph choice invalidates the cached health report", async () => {
   seed({ version: 1, graphify: {} });
   const s = boot(countedReport(dir));
   expect(await reportsAround(s.base, TOKEN, () => s.post({ corpora: [], primary: "subscription", fallbacks: [] }))).toEqual({ status: 200, reports: [1, 2] });

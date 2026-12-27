@@ -525,7 +525,9 @@ The update refreshes four services itself, so there is no manual follow-up:
 - **memory watcher** (`--only cgroup_watch`). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
-  the service. It checks the unit again after three seconds
+  the service. It reads the effective command from systemd and the precise start
+  time through `busctl`. A failed unit stays flagged until it recovers.
+  The updater checks a restarted unit again after three seconds
   (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
   from another checkout, is left alone. `--check` previews the restart.
 - **telegram bridge** (`--only telegram`). When the pull changed

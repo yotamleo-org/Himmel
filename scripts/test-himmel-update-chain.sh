@@ -672,16 +672,26 @@ case "$*" in *--absolute-git-dir*|*--git-common-dir*) [ ! -f "$CW13/git-error" ]
 exec "$REAL_GIT" "$@"
 STUB
 chmod +x "$bin_13/git"
+cat > "$bin_13/busctl" <<'STUB'
+#!/bin/sh
+case "$4" in
+    /org/freedesktop/systemd1/unit/himmel_2dcgroup_2dwarden_2eservice) u=warden ;;
+    /org/freedesktop/systemd1/unit/himmel_2dcgroup_2dsampler_2eservice) u=sampler ;;
+    *) exit 64 ;;
+esac
+[ "$5 $6" = 'org.freedesktop.systemd1.Service ExecMainStartTimestamp' ] || exit 64
+cat "$CW13/himmel-cgroup-$u.service.start"
+STUB
+chmod +x "$bin_13/busctl"
 cat > "$bin_13/systemctl" <<'STUB'
 #!/bin/sh
 [ ! -f "$CW13/bus-error" ] || exit 1
 case "$*" in
-    "--user is-active himmel-cgroup-"*) cat "$CW13/$3.state" 2>/dev/null || { echo inactive; exit 3; } ;;
-    "--user show himmel-cgroup-"*" -p ExecMainStartTimestamp --value") cat "$CW13/$3.start" ;;
-    "--user show himmel-cgroup-"*" --timestamp=us") [ ! -f "$CW13/systemd-250" ] || exit 1; cat "$CW13/$3.start" ;;
+    "--user is-active himmel-cgroup-"*) cat "$CW13/$3.state" 2>/dev/null || { echo inactive; exit 3; }; grep -qx active "$CW13/$3.state" ;;
+    "--user show himmel-cgroup-"*" -p ExecStart --value") cat "$CW13/$3.command" ;;
     "--user try-restart himmel-cgroup-"*)
         printf '%s\n' "$3" >> "$CW13/calls"
-        printf '@%s\n' "$(date +%s)" > "$CW13/$3.start"
+        printf 't %s\n' "$(date +%s%6N)" > "$CW13/$3.start"
         [ ! -f "$CW13/crash" ] || echo activating > "$CW13/$3.state" ;;
     *himmel-cgroup-*) echo "stub: unexpected call: $*" >> "$CW13/calls"; exit 64 ;;
     *) echo inactive; exit 3 ;;
@@ -693,7 +703,8 @@ units_13() {
     for u in warden sampler; do
         printf 'ExecStart=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts\n' "$CHECKOUT_DIR" "$u" > "$user_units_13/himmel-cgroup-$u.service"
         printf 'active\n' > "$TMP/cw13/himmel-cgroup-$u.service.state"
-        printf '@1700000000\n' > "$TMP/cw13/himmel-cgroup-$u.service.start"
+        printf 't 1700000000000000\n' > "$TMP/cw13/himmel-cgroup-$u.service.start"
+        printf '{ path=/usr/bin/env ; argv[]=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts ; ignore_errors=no ; }\n' "$CHECKOUT_DIR" "$u" > "$TMP/cw13/himmel-cgroup-$u.service.command"
     done
 }
 run_13() {
@@ -723,7 +734,7 @@ run_13 --only cgroup_watch
 assert_eq "cgroup_watch, the next update: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, the next update: nothing restarted again" "" "$calls_13"
 
-printf '@%s\n' "$(date -r "$warden_13" +%s)" > "$TMP/cw13/himmel-cgroup-warden.service.start"
+printf 't %s\n' "$(date -r "$warden_13" +%s%6N)" > "$TMP/cw13/himmel-cgroup-warden.service.start"
 run_13 --only cgroup_watch
 assert_eq "cgroup_watch, same second: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, same second: no duplicate restart" "" "$calls_13"
@@ -753,12 +764,17 @@ loads_13=$(cd "$(dirname "$SCRIPT")/station-ops" && sed -n 's/^import .* from "\
 assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/station-pressure ../config-ui/token-file ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
 
 units_13
-: > "$TMP/cw13/systemd-250"
-printf 'Tue 2023-11-14 22:13:20 UTC\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"
+printf 't 1700000000000001\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"
+touch -d '@1700000000.500000' "$warden_13"
 run_13 --only cgroup_watch
-assert_eq "cgroup_watch, a systemd that cannot print seconds: rc 0" "0" "$rc_13"
-assert_eq "cgroup_watch, a systemd that cannot print seconds: the changed watcher is restarted" "himmel-cgroup-warden.service" "$calls_13"
-rm -f "$TMP/cw13/systemd-250"
+assert_eq "cgroup_watch, edit later in the start second: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, edit later in the start second: restart" "himmel-cgroup-warden.service" "$calls_13"
+touch -t 202401010000 "$warden_13"
+units_13
+echo '{ path=/usr/bin/env ; argv[]=/usr/bin/env bun /other/scripts/station-ops/cgroup-warden.ts ; }' > "$TMP/cw13/himmel-cgroup-warden.service.command"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, a drop-in points elsewhere: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, a drop-in points elsewhere: no restart" "" "$calls_13"
 
 units_13
 linked_13="$TMP/linked-test13"
@@ -782,6 +798,10 @@ assert_contains "cgroup_watch full update: the row is in the table" "cgroup_watc
 
 rm -f "$TMP/cw13"/himmel-cgroup-*
 run_13 --only cgroup_watch
+assert_eq "cgroup_watch, stopped units: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, stopped units: no restart" "" "$calls_13"
+rm -f "$user_units_13"/himmel-cgroup-*.service
+run_13 --only cgroup_watch
 assert_eq "cgroup_watch, units not installed: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, units not installed: nothing restarted" "" "$calls_13"
 assert_not_contains "cgroup_watch, units not installed: no row" "cgroup_watch  " "$out_13"
@@ -791,6 +811,11 @@ units_13
 run_13 --only cgroup_watch
 assert_eq "cgroup_watch, a watcher that does not come back: rc 1" "1" "$rc_13"
 assert_contains "cgroup_watch, a watcher that does not come back: the row says failed" "cgroup_watch  *failed  *himmel-cgroup-warden.service (not active" "$out_13"
+echo failed > "$TMP/cw13/himmel-cgroup-warden.service.state"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, healing a failed watcher: keeps the failure" "1" "$rc_13"
+assert_contains "cgroup_watch, failed service named" "himmel-cgroup-warden.service (not active: failed)" "$out_13"
+assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

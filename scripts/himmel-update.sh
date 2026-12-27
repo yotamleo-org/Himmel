@@ -1958,7 +1958,7 @@ update_luna_mcp() {
 
 update_cgroup_watch() {
     local mode="$1" name unit dir="$ROOT/scripts/station-ops" files file at started changed state would="" restarted="" bad=""
-    local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common precision delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
+    local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common command_line delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
     command -v systemctl >/dev/null 2>&1 || return 0
     [ -f "$units/himmel-cgroup-warden.service" ] || [ -f "$units/himmel-cgroup-sampler.service" ] || return 0
     if ! gitdir=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) ||
@@ -1972,21 +1972,27 @@ update_cgroup_watch() {
         unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
         [ "$name" != warden ] || files="cgroup-warden.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
-        state=$(systemctl --user is-active "$unit" 2>/dev/null) || {
-            case "$state" in inactive|failed|activating|deactivating|unknown) continue ;; esac
-            bad="$bad $unit (cannot read service state)"; continue
-        }
-        [ "$state" = "active" ] || continue
-        precision=+%s%6N
-        if ! started=$(LC_ALL=C TZ=UTC systemctl --user show "$unit" -p ExecMainStartTimestamp --value --timestamp=us 2>/dev/null); then
-            precision=+%s
-            started=$(LC_ALL=C TZ=UTC systemctl --user show "$unit" -p ExecMainStartTimestamp --value 2>/dev/null) || started=""
-        fi
-        [ -z "$started" ] || started=$(date -u -d "$started" "$precision" 2>/dev/null) || started=""
-        case "$started" in ''|*[!0-9]*) bad="$bad $unit (start time not read)"; continue ;; esac
+        state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+        case "$state" in
+            inactive|deactivating|unknown) continue ;;
+            active|failed|activating) ;;
+            *) bad="$bad $unit (cannot read service state)"; continue ;;
+        esac
+        command_line=$(systemctl --user show "$unit" -p ExecStart --value 2>/dev/null) || command_line=""
+        case "$command_line" in
+            "") bad="$bad $unit (cannot read service command)"; continue ;;
+            *"argv[]=/usr/bin/env bun $dir/cgroup-$name.ts ;"*) ;;
+            *) continue ;;
+        esac
+        if [ "$state" != active ]; then bad="$bad $unit (not active: $state)"; continue; fi
+        started=$(busctl --user get-property org.freedesktop.systemd1 \
+            "/org/freedesktop/systemd1/unit/himmel_2dcgroup_2d${name}_2eservice" \
+            org.freedesktop.systemd1.Service ExecMainStartTimestamp 2>/dev/null) || started=""
+        started=${started#t }
+        case "$started" in ''|0|*[!0-9]*) bad="$bad $unit (start time not read)"; continue ;; esac
         changed=0
         for file in $files; do
-            at=$(date -r "$dir/$file" "$precision" 2>/dev/null) || { bad="$bad $unit ($file time not read)"; continue 2; }
+            at=$(date -r "$dir/$file" +%s%6N 2>/dev/null) || { bad="$bad $unit ($file time not read)"; continue 2; }
             [ "$at" -le "$changed" ] || changed=$at
         done
         [ "$changed" -gt "$started" ] || continue
