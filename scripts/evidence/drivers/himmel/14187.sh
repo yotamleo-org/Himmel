@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: on a scratch state database the pieces of a made-up audit and the work rows that name them are copied in, and the model of the Status page, run by Bun (https://bun.com/docs/runtime), gives every piece that was worth something exactly one state: nobody, being worked on, waits, part on main, on main or let go; a name beside a piece and a row that only mentions it take it out of nothing
 # tools: bun
-# mutate: scripts/config-ui/status-dropped.ts::if (done) return
+# mutate: scripts/config-ui/public/status-dropped.js::const shown = once(pieces.filter
 # not-shown: the live audit and work list, the cadence that copies them every 5 minutes, and the section in a real browser with its looks, search and filters (the Playwright suite, https://playwright.dev, drives that); here its rows are drawn on a stand-in document; the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
 
