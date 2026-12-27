@@ -1071,17 +1071,39 @@ replay_run() {
     return "$rc"
 }
 model_replay() {
-    local dir=$common/qa-replay res=$tmp/replay.json rc=0 kept=$common/qa-replay/$tip.$$.$RANDOM key why verdict id reason bundle
-    if ! key=$(git hash-object "$anchor/qa/model-registry.json"); then
+    local dir=$common/qa-replay res=$tmp/replay.json rc=0 kept=$common/qa-replay/$tip.$$.$RANDOM key why verdict id reason bundle models
+    if [ "$way" = boat ]; then
+        if ! key=$(git rev-parse --verify "$base:scripts/qa/model-registry.json") ||
+            ! models=$(git cat-file blob "$key" | jq -ce --rawfile paths "$tmp/changed" '
+                ($paths | split("\n")) as $changed
+                | if (.models | length) == 0 then error("no models") else .models end
+                | [.[] | select(any(.synced.blobs[].path; IN($changed[])) or
+                    any(.sha256[]?.path; startswith("scripts/") and IN($changed[]))) | .id] | sort'); then
+            fail model-replay "cannot read the model registry of main" "check the registry and rerun"
+            return
+        fi
+        if [ "$models" = '[]' ]; then skip model-replay no-registered-model; return; fi
+        if [ -L "$dir" ] || [ ! -f "$dir/$tip.json" ] || [ -L "$dir/$tip.json" ] || ! cp -- "$dir/$tip.json" "$res" ||
+            ! jq -es --arg k "$key" --arg b "$mb" --arg h "$tip" --argjson ids "$models" '
+                def known: IN("CLEAR-BOUNDED", "CONFIRMED", "PREEXISTING", "MODEL-ONLY", "INCONCLUSIVE");
+                length == 1 and (.[0] | .v == 1 and .key == $k and .base == $b and .head == $h
+                    and (.verdict | known) and (.models | type == "array" and (map(.id) | sort) == $ids)
+                    and all(.models[]; .infra == null and (.verdict | known)
+                        and all(.reason, .bundle; type == "string" and . != "")))' "$res" > "$tmp/usable"; then
+            fail model-replay "no usable result for $models" "obtain the replay for this head before certifying"
+            return
+        fi
+        if jq -e '.verdict == "CONFIRMED" or any(.models[]; .verdict == "CONFIRMED")' "$res" > "$tmp/usable"; then
+            fail model-replay "CONFIRMED at $tip" "fix the code and rerun the replay"
+            return
+        fi
+        echo "[REUSED] model replay for ${tip:0:12}"
+    elif ! key=$(git hash-object "$anchor/qa/model-registry.json"); then
         note model-replay "not a pass: the model registry of the primary checkout cannot be read"
         return
-    fi
-    if [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && cp -- "$dir/$tip.json" "$res" 2> "$tmp/usable" && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
+    elif [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && cp -- "$dir/$tip.json" "$res" 2> "$tmp/usable" && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
         '.key == $k and .base == $b and .head == $h and .verdict != "CONFIRMED" and all(.models[]; .infra == null)' "$res" > "$tmp/usable" 2>&1; then
         echo "[REUSED] model replay for ${tip:0:12}"
-    elif [ "$way" = boat ]; then
-        note model-replay "outstanding, not a pass: no reusable result and no replay started here"
-        return
     else
         replay_run || rc=$?
         if ! jq -e --arg k "$key" --arg h "$tip" 'select(.v == 1 and .head == $h and (.models | type) == "array"

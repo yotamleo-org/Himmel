@@ -2518,11 +2518,25 @@ PLACE
         lp_no_google && awk '/^(ran |sent |record |replay |doccmd|--fast-local [^ ]+$)/ {exit 1}' "$LOG"
     }
     lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
-        UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"outstanding, not a pass"* ]] &&
+        UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"SKIP model-replay no-registered-model"* ]] &&
         grep -Fxq "ran boat $near" "$wcert" && grep -Fxq 'ran boat scripts/unit/local.test.mjs' "$wcert" &&
         grep -Fxq 'ran boat scripts/sample/test-fast.sh' "$wcert" && grep -Fxq 'ran boat documented-commands' "$wcert" &&
         grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
     wb_row "Boat sends the shell, Node, fast and documented jobs, leaves evidence owed and verifies the certificate"
+    lp_change boat-model scripts/model/covered.sh && lp_boat --tests boat && wb_refused model-replay "no usable result"
+    wb_row "Boat refuses a covered change without a replay"
+    lp_replay() {
+        local key mb
+        key=$(git rev-parse origin/main:scripts/qa/model-registry.json) && mb=$(git merge-base origin/main HEAD) && mkdir -p .git/qa-replay &&
+            jq -n --arg key "$key" --arg base "$mb" --arg head "$head" --arg verdict "$1" --arg id "${2:-m}" \
+                '{v:1, $key, $base, $head, $verdict, models:[{$id, $verdict, reason:"fixture", bundle:"bundle.json", infra:null}]}' > ".git/qa-replay/$head.json"
+    }
+    lp_replay CONFIRMED && lp_boat --tests boat && wb_refused model-replay "CONFIRMED"
+    wb_row "Boat refuses a kept CONFIRMED replay at exactly this head"
+    lp_replay CLEAR-BOUNDED other && lp_boat --tests boat && wb_refused model-replay "no usable result"
+    wb_row "Boat refuses a replay for another model"
+    lp_replay CLEAR-BOUNDED && lp_boat --tests boat && wb_certified && [[ "$out" == *"PASS model-replay"* ]]
+    wb_row "Boat reuses a complete clear replay at exactly this head"
     lp_change boat-trial && lp_boat --trial boat && [ "$rc" = 9 ] && [ ! -e "$wcert" ] && lp_sent "$near" &&
         grep -Fxq 'TRIAL boat' .git/cr-prepublish-trial/topic
     wb_row "Boat trial counts for nothing"

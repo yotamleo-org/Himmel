@@ -350,8 +350,9 @@ batch daily daily daily daily daily-
 
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    [ ! -e "$own/over" ] || return 0
     as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
-        die "cannot build $2 for $1"
+        [ -e "$own/over" ] || die "cannot build $2 for $1"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira

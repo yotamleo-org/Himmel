@@ -2037,6 +2037,36 @@ test("Jira", () => accessSync("scripts/jira/built.log"));'
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
+js_build_jobs() {
+    local file=scripts/bitbucket/src/env.test.ts
+    mkdir -p "$WT/${file%/*}"
+    write "$file" 'import { test } from "node:test"; test("env", () => {});'
+    jobs_are ok
+    printf 'js\t%s\n' "$file" >>"$CASE/jobs"
+    left_out_on
+}
+case_js_setup_fails() {
+    real_places
+    program "$MB/tools/npm" 'exit 1'
+    js_build_jobs
+    ask boat
+    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_setup_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    program "$MB/tools/npm" 'touch "${0%/*}/started" && exec sleep 120'
+    js_build_jobs
+    ask boat
+    check "js-setup-limit: the build started" test -e "$MB/tools/started"
+    check "js-setup-limit: the run counts" ran_at boat
+    check "js-setup-limit: the finished shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-limit: the suite awaiting its build was cut" says env.test.ts cut - "not finished before the limit"
+    check "js-setup-limit: the machine is clean" clean_machine "$MB"
+}
 case_boat_run() {
     real_places
     echo 215 >"$CASE/money"
@@ -2211,7 +2241,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
