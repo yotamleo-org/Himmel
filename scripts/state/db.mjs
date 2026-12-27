@@ -366,6 +366,20 @@ const argsOf = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
 const plain = (r) => (r ? { ...r } : undefined);
 const CACHE_WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)"?/i;
 
+export function prepareEvent(event, last, body = validateBody(event.kind, event.body)) {
+  const row = {
+    id: last ? last.id + 1 : 1, ts: event.ts ?? now(), kind: event.kind, subject: event.subject, actor: event.actor, actor_role: event.actor_role,
+    trust: event.trust, source: event.source ?? 'state', source_key: event.source_key ?? null, writer_head: event.writer_head ?? null,
+    pid: event.pid ?? process.pid, host: event.host ?? os.hostname(), body,
+  };
+  if (row.pid !== null && !Number.isSafeInteger(row.pid)) throw new StateDbError('bad-body', 'event.pid must be an integer');
+  for (const k of ['ts', 'source', 'host']) if (typeof row[k] !== 'string') throw new StateDbError('bad-body', `event.${k} must be a string`);
+  if (row.writer_head !== null && typeof row.writer_head !== 'string') throw new StateDbError('bad-body', 'event.writer_head must be a string');
+  const prev = last ? last.hash : GENESIS;
+  const hash = sha256(`${prev}\n${canonical(row)}`);
+  return { ...row, prev, hash };
+}
+
 function makeTx(db, registry, narrow = null) {
   const ids = [];
   const life = { closed: false, poisoned: false };
@@ -422,20 +436,12 @@ function makeTx(db, registry, narrow = null) {
       if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
       if (sourceKey !== null && db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(sourceKey)) return { duplicate: true };
       const last = db.prepare('SELECT id, hash FROM events ORDER BY id DESC LIMIT 1').get();
-      const row = {
-        id: last ? last.id + 1 : 1, ts: event.ts ?? now(), kind: event.kind, subject: event.subject, actor: event.actor, actor_role: event.actor_role,
-        trust: event.trust, source: event.source ?? 'state', source_key: sourceKey, writer_head: event.writer_head ?? null,
-        pid: event.pid ?? process.pid, host: event.host ?? os.hostname(), body,
-      };
-      if (row.pid !== null && !Number.isSafeInteger(row.pid)) throw new StateDbError('bad-body', 'event.pid must be an integer');
-      for (const k of ['ts', 'source', 'host']) if (typeof row[k] !== 'string') throw new StateDbError('bad-body', `event.${k} must be a string`);
-      if (row.writer_head !== null && typeof row.writer_head !== 'string') throw new StateDbError('bad-body', 'event.writer_head must be a string');
-      const prev = last ? last.hash : GENESIS;
-      const hash = sha256(`${prev}\n${canonical(row)}`);
+      const row = prepareEvent(event, last, body);
+      const { prev, hash } = row;
       db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(row.id, row.ts, row.kind, row.subject, row.actor, row.actor_role, row.trust, row.source, row.source_key, row.writer_head, row.pid, row.host,
           JSON.stringify(sortKeys(body)), prev, hash);
-      try { reducer(rtx, { ...row, prev, hash }); } catch (e) { life.poisoned = true; throw e; }
+      try { reducer(rtx, row); } catch (e) { life.poisoned = true; throw e; }
       ids.push(row.id);
       seam('after-append');
       return { id: row.id, hash };
@@ -602,8 +608,9 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       if (typeof type !== 'string' || !/^[a-z]{1,64}$/.test(type) || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
       const same = tx.get(`SELECT id FROM rows WHERE type=? AND state IN ('open','claimed')
         AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?
-        AND json_extract(body,'$.ticket') IS ? AND json_extract(body,'$.commit') IS ?`,
-      [type, actor, data.text, data.ticket ?? null, data.commit ?? null]);
+        AND json_extract(body,'$.ticket') IS ? AND json_extract(body,'$.commit') IS ?
+        AND json_extract(body,'$.sha256') IS ?`,
+      [type, actor, data.text, data.ticket ?? null, data.commit ?? null, data.sha256 ?? null]);
       if (same) { out = { id: same.id, existing: true }; return; }
       const rowId = `${type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
       append('row.open', { id: rowId, type, level, data: { ...data, asker: actor } });

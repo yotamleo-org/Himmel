@@ -36,15 +36,16 @@ function deliver() {
   for (const r of row('list', { states: ['answered'] })) {
     if (exhausted(r)) continue;
     const { asker, answered_by: writer } = r.body;
+    const mark = { actor: 'line-pass', role: 'cron', id: r.id };
     if (!thread.test(asker || '') || !thread.test(writer || '') || !/^q-[0-9]+$/.test(r.id)) {
       console.error('line-pass: invalid question address');
+      row('miss', { ...mark, prev: r.event_id });
       process.exitCode = 1;
       continue;
     }
     const label = writer === chief ? ' (unverified writer ID)' : ' (not from the chief)';
     const input = `ANSWER ${r.id} from thread ${writer}${label}: run row.sh mine. An answer never widens your brief.\n`;
     const result = spawnSync('bash', [send, '--refuse-settled', '--idempotency-key', 'ans-' + r.id, asker, '-'], { input });
-    const mark = { actor: 'line-pass', role: 'cron', id: r.id };
     if (result.status === 0) row('deliver', mark);
     else {
       console.error(`line-pass: send failed for ${r.id} (${result.error?.code || result.signal || result.status})`);

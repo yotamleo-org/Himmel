@@ -113,6 +113,27 @@ export function exportLine(r, schema) {
   return `${JSON.stringify({ v: 1, schema, ...r, ...(derived ? { source_key: { derived } } : {}), body })}\n`;
 }
 
+export function appendScannedRows(R, tx, changes, eventsFor, scan) {
+  if (typeof scan !== 'function') throw new StateDbError('bad-call', 'imports need a secret check');
+  let last = tx.get('SELECT id, hash FROM events ORDER BY id DESC LIMIT 1');
+  const rows = [];
+  for (const change of changes) {
+    for (const event of eventsFor(change, (last?.id ?? 0) + 1)) {
+      last = D.prepareEvent(event, last);
+      rows.push(last);
+    }
+  }
+  const lines = rows.map((r) => exportLine({ ...r, body: JSON.stringify(sortKeys(r.body)) }, D.SCHEMA_MAX));
+  const result = scan(R, lines.join(''));
+  if (typeof result?.then === 'function') {
+    result.then(undefined, () => {});
+    throw new StateDbError('bad-call', 'the secret check of an import must finish before the write does');
+  }
+  for (const row of rows) {
+    if (tx.append(row).hash !== row.hash) throw new StateDbError('row-conflict', 'the imported event changed after the scan');
+  }
+}
+
 function withExportLock(R, fn) {
   const fd = fs.openSync(path.join(R.root, 'export.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
   try {

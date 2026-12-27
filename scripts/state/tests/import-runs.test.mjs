@@ -191,6 +191,28 @@ test('non-ENOENT stat errors exit 1 with a message, and an empty database file e
   assert.match(emptyDb.stdout, /nothing was written/);
 });
 
+test('the run scan sees the exact export before any run is written', async () => {
+  const { applyRunChanges, foldRuns } = await import('../import-runs.mjs');
+  const { exportLine } = await import('../ledger.mjs');
+  const s = sandbox([]);
+  s.ok('enable');
+  const db = D.openWriter(path.join(s.dbDir, 'himmel-state.db'));
+  try {
+    const runs = foldRuns([evStart('one'), evStart('two')].map((e) => JSON.stringify(e)).join('\n'), T0 + 1);
+    const count = () => db.prepare("SELECT count(*) n FROM rows WHERE type='run'").get().n;
+    const rejected = applyRunChanges({}, db, runs, () => {
+      assert.equal(count(), 0);
+      throw new D.StateDbError('secret-found');
+    });
+    assert.deepEqual(rejected.refused, [1, 2]);
+    let scanned;
+    applyRunChanges({}, db, runs, (_, text) => { assert.equal(count(), 0); scanned = text; });
+    assert.equal(count(), 2);
+    const events = db.prepare("SELECT * FROM events WHERE actor='import-runs' ORDER BY id").all();
+    assert.equal(scanned, events.map((e) => exportLine(e, D.SCHEMA_MAX)).join(''));
+  } finally { db.close(); }
+});
+
 test('applyRunChanges refuses an asynchronous secret scan callback and writes nothing', async () => {
   const { applyRunChanges, foldRuns } = await import('../import-runs.mjs');
   const s = sandbox([]);

@@ -127,24 +127,13 @@ export function runChanges(have, runs) {
   return out;
 }
 
-function writeChange(tx, c) {
-  const who = { actor: ACTOR, actor_role: 'cron', trust: 'exec', source: 'row' };
-  if (c.cur) {
-    const body = { id: c.cur.id, prev: c.cur.event_id, state: c.state, data: c.payload };
-    return tx.append({ ...who, kind: c.kind, subject: c.cur.id, body, source_key: D.rowKey(body) }).id;
-  }
-  const id = `r-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
-  const body = { id, type: 'run', state: c.state, data: c.payload };
-  return tx.append({ ...who, kind: 'row.open', subject: id, body, source_key: D.rowKey({ id, prev: 0, state: 'open' }) }).id;
-}
-
-function runScan(scan, R, text) {
-  if (typeof scan !== 'function') throw new D.StateDbError('bad-call', 'import-runs needs its secret check');
-  const res = scan(R, text);
-  if (typeof res?.then === 'function') {
-    res.then(undefined, () => {});
-    throw new D.StateDbError('bad-call', 'the secret check of an import must finish before the write does');
-  }
+function runEvents(c, next) {
+  const id = c.cur?.id ?? `r-${next}`;
+  const body = c.cur
+    ? { id, prev: c.cur.event_id, state: c.state, data: c.payload }
+    : { id, type: 'run', state: c.state, data: c.payload };
+  const key = c.cur ? body : { id, prev: 0, state: 'open' };
+  return [{ actor: ACTOR, actor_role: 'cron', trust: 'exec', source: 'row', kind: c.kind ?? 'row.open', subject: id, body, source_key: D.rowKey(key) }];
 }
 
 export function applyRunChanges(R, db, runs, scan = L.leakCheck) {
@@ -158,8 +147,7 @@ export function applyRunChanges(R, db, runs, scan = L.leakCheck) {
         .map((r) => ({ ...r, body: JSON.parse(r.body) }));
       const list = runChanges(have, part);
       if (!list.length) return;
-      const ids = list.map((c) => writeChange(tx, c));
-      runScan(scan, R, ids.map((id) => L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)).join(''));
+      L.appendScannedRows(R, tx, list, runEvents, scan);
       wrote = list.length;
     }, { rows: true });
     written += wrote;

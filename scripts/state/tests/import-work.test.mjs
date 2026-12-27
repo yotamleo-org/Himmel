@@ -7,7 +7,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
-import { BREAK, needRows, orderRows } from '../import-work.mjs';
+import { apply, BREAK, needRows, orderRows } from '../import-work.mjs';
+import { exportLine } from '../ledger.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
@@ -53,9 +54,30 @@ function sandbox(files) {
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists };
+  return { put, run, cli, rows, events, lists, dbDir };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
+
+test('the work scan sees the exact export before any work is written', () => {
+  const s = sandbox({});
+  s.cli('enable');
+  const db = D.openWriter(path.join(s.dbDir, 'himmel-state.db'));
+  try {
+    const list = ['running', 'open'].map((state) => ({ type: 'work', state, data: { src: state, text: state } }));
+    const count = () => db.prepare("SELECT count(*) n FROM rows WHERE type='work'").get().n;
+    const refused = apply({}, db, list, () => {
+      assert.equal(count(), 0);
+      throw new D.StateDbError('secret-found');
+    });
+    assert.deepEqual(refused, ['running', 'open']);
+    let scanned;
+    apply({}, db, list, (_, text) => { assert.equal(count(), 0); scanned = text; });
+    assert.equal(count(), 2);
+    const events = db.prepare("SELECT * FROM events WHERE actor='import-work' ORDER BY id").all();
+    assert.equal(events.length, 3);
+    assert.equal(scanned, events.map((e) => exportLine(e, D.SCHEMA_MAX)).join(''));
+  } finally { db.close(); }
+});
 
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
   const s = sandbox({});

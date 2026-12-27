@@ -59,6 +59,16 @@ test('Q1 an asked question is listed with the time it was opened; asked again it
   assert.ok(Date.parse(r.opened));
 });
 
+test('a revised attachment opens a new question and the same hash reuses it', () => {
+  const s = sandbox();
+  const open = (sha256) => s.rowOk('open', ask('review this?', { file: 'plan.md', sha256 }));
+  const { id } = open('a'.repeat(64));
+  const next = open('b'.repeat(64));
+  assert.notEqual(next.id, id);
+  assert.deepEqual(open('b'.repeat(64)), { id: next.id, existing: true });
+  assert.equal(s.rowOk('list', { id: next.id })[0].body.sha256, 'b'.repeat(64));
+});
+
 test('Q2 a question and an answer with a line break, asked and given again, stay one row and one answer', () => {
   const s = sandbox();
   const { id } = s.rowOk('open', ask('which\nport?'));
@@ -263,7 +273,9 @@ test('the question commands derive level and writer, respect claims and deliver 
   assert.equal(run('holder', 'release', id).status, 0);
   assert.equal(run('other', 'answer', id, 'keep it').status, 0);
   assert.equal(JSON.parse(run('asker', 'mine').stdout)[0].body.answer, 'keep it');
-  assert.doesNotMatch(run('other', 'mine').stdout, /keep it/);
+  const other = run('other', 'mine');
+  assert.equal(other.status, 0, other.stderr);
+  assert.doesNotMatch(other.stdout, /keep it/);
   const pass = (rc) => spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], {
     env: { ...s.env, LINE_PASS_SEND: send, SEND_RC: String(rc) }, encoding: 'utf8',
   });
@@ -302,6 +314,24 @@ test('four answer passes stop after three misses including an unclear send, and 
   assert.equal(calls.length, 3);
   for (const call of calls) assert.match(call, /^--refuse-settled --idempotency-key /);
   assert.deepEqual(waits().map((r) => [r.id, r.delivery, r.body.tries]), [[id, 'not delivered', 3]]);
+});
+
+test('an invalid asker counts three misses without calling the sender', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  fs.writeFileSync(send, 'echo sent >> "$HOME/calls"\n');
+  const { id } = s.rowOk('open', { ...ask('who?'), actor: 'invalid address' });
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  const env = { ...s.env, T3_THREAD_ID: 'writer', LINE_PASS_SEND: send };
+  for (let i = 0; i < 3; i++) {
+    const r = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /invalid question address/);
+  }
+  const waiting = JSON.parse(execFileSync('bash', [path.join(kit, 'row.sh'), 'waits'], { env }));
+  assert.deepEqual(waiting.map((r) => [r.id, r.delivery, r.body.tries]), [[id, 'not delivered', 3]]);
+  assert.equal(fs.existsSync(path.join(s.home, 'calls')), false);
 });
 
 test('a large unrelated history cannot block mine, waits or delivery', () => {
@@ -354,7 +384,7 @@ cat >> "$HOME/calls"\n`);
 });
 
 test('row readers stay in the reviewed files, including indirect readers', () => {
-  const pattern = 'state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
+  const pattern = 'listRows|state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
   const allowed = new Set([
     'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
     'scripts/cr/pr-check-context.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
@@ -379,5 +409,9 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     fs.writeFileSync(path.join(fixture, 'scripts/gate.mjs'), sql);
     assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs']);
   }
+  fs.mkdirSync(path.join(fixture, 'scripts/state'));
+  fs.writeFileSync(path.join(fixture, 'scripts/state/peek.mjs'), "import { listRows } from './db.mjs';");
+  execFileSync('git', ['-C', fixture, 'add', 'scripts/state/peek.mjs']);
+  assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs', 'scripts/state/peek.mjs']);
   assert.deepEqual(unexpected(path.resolve(STATE, '../..')), []);
 });
