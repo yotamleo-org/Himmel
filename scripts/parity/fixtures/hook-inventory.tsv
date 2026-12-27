@@ -158,6 +158,7 @@ record-subagent-state	SubagentStart	*	open
 record-subagent-state	SubagentStop	*	open
 redirect-webfetch-walled-hosts	PreToolUse	WebFetch	open
 refresh-where-are-we-on-end	SessionEnd	*	open
+remarks-hook	SessionStart	startup|resume|compact	open
 require-quiet-run	PreToolUse	Bash	closed
 session-run-hook	PostToolUse	Agent	open
 session-run-hook	PreToolUse	Agent	open
