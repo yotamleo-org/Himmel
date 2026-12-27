@@ -396,7 +396,7 @@ check "F1 an exported token never beats the fixture root's" "$READTOK" "$(last_t
 ( stub_keyring "$W/k1"; run_gh_read "$W/root" pr view 12 )
 check "F2 a keyring token never beats the fixture root's" "$READTOK" "$(last_tok)"; seen
 mkdir -p "$W/creds" && printf '%s' "$KEYTOK" > "$W/creds/himmel_github_token_vm2"
-( export CREDENTIALS_DIRECTORY="$W/creds"; run_gh_read "$W/root" pr view 12 )
+CREDENTIALS_DIRECTORY="$W/creds" run_gh_read "$W/root" pr view 12
 check "F3 a credentials-dir token never beats the fixture root's" "$READTOK" "$(last_tok)"; seen
 
 mkdir -p "$W/tree/scripts/lib"
