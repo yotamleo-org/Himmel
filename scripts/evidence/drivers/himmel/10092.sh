@@ -90,7 +90,7 @@ run() {
     HOME="$w/home" HIMMEL_RELEASE_STATE_DIR="$w/release" HIMMEL_ADMISSIONS_LEDGER="$w/adm.jsonl" \
         TICK_TRACKER_MIRROR_DIR="$w/mirror" CLAUDECODE="" HIMMEL_CONSOLE_LEG="" HIMMEL_RELEASE_MANAGER="" JIRA_PROJECT_KEY="ACME" \
         JIRA_BASE_URL=http://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=a JIRA_API_TOKEN="x" \
-        node --import "$w/hooks.mjs" "$w/run.mjs" "$@" 2>&1 | tail -n 8
+        node --import "$w/hooks.mjs" "$w/run.mjs" "$@"
 }
 
 echo "1. edit a Medium Bug in the backlog to priority High, no decision"
@@ -102,7 +102,7 @@ got="$(run move High '{"toProject":"ACME","sector":"Ship loop","parent":"ACME-9"
 echo "   $got"
 [ "$got" = "refused=yes writes=0" ] || fail "move parks a High Bug in the backlog"
 echo "3. control: edit a Medium Bug in the backlog to priority Low"
-got="$(run edit Medium '{"priority":"Low"}')"
+got="$(run edit Medium '{"priority":"Low"}')" || fail "the ordinary edit returned an error"
 echo "   $got"
 [ "$got" = "refused=no writes=1" ] || fail "the ordinary edit did not complete exactly once"
 echo "EVIDENCE-CLAIM holds"
