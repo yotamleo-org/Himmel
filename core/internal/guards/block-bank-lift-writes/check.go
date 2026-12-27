@@ -301,7 +301,7 @@ func sed(args []string) string {
 			if i++; i < len(args) && strings.ContainsAny(args[i], "wW") {
 				return "sed"
 			}
-		case a == "-n" || a == "-E" || a == "-r" || a == "-s" || a == "-z" || a == "-u" || a == "-nE" || a == "-En" || a == "-nr" || a == "-rn":
+		case a == "-" || a == "-n" || a == "-E" || a == "-r" || a == "-s" || a == "-z" || a == "-u" || a == "-nE" || a == "-En" || a == "-nr" || a == "-rn":
 		case len(a) > 1 && a[0] == '-':
 			return "sed"
 		case !script && !operand:
