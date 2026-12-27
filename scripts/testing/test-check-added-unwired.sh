@@ -18,7 +18,7 @@ ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
 cat > "$T/lang-probe.sh" <<'PROBE'
-trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
 PROBE
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do

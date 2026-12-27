@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: case 11953-17 of the live-settings guard test hands its brace word to the hook as one command string, not split by bash 3.2.
 # not-shown: the hook itself (unchanged) and the full suite run; the Mac mini /bin/bash 3.2.57 run is quoted in the PR body
-# mutate: scripts/hooks/test-block-edit-live-settings.sh:4091
+# mutate: scripts/hooks/test-block-edit-live-settings.sh::"$(bash_rc_of "$PRIMARY" "gh api graphql -f b='x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 # shellcheck disable=SC2016
 set -u
 
