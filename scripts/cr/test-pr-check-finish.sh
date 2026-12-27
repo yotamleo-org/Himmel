@@ -363,7 +363,7 @@ done
 new_repo; stub_tree; list_edit scripts/cr/orphan-check.sh
 STUB_HIMMEL_DIR="$TMP/work" STUB_RC_impacted_suites=1 run_finish
 assert_eq "L3 main's copy refuses: exit 21" 21 "$RC"
-assert_has "L3 the refusal names the copy and the command" "$(cat "$TMP/err")" "run: bash \"$ANCHOR/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$HEAD_SHA"
+assert_has "L3 the refusal names the copy and the command" "$(cat "$TMP/err")" "run: bash $(printf %q "$ANCHOR/scripts/cr/impacted-suites.sh") --fast-local origin/main..$HEAD_SHA"
 assert_lacks "L3 main's copy refuses: marker held" "$CALLS" "clear-review-marker"
 
 for f in scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh; do

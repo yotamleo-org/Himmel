@@ -114,7 +114,7 @@ bash "$list_cr/impacted-suites.sh" --check "origin/$base..$head" --from-file "$s
 echo "pr-finish: impacted_rc=$imp_rc"
 if [ "$imp_rc" -ne 0 ]; then
     blockers=$((blockers + 1))
-    echo "pr-finish: the suite list came from $list_cr/impacted-suites.sh; when it calls a fast-local record missing, stale or invalid, run: bash \"$list_cr/impacted-suites.sh\" --fast-local origin/$base..$head" >&2
+    echo "pr-finish: the suite list came from $list_cr/impacted-suites.sh; when it calls a fast-local record missing, stale or invalid, run: bash $(printf '%q --fast-local %q' "$list_cr/impacted-suites.sh" "origin/$base..$head")" >&2
 fi
 
 threads_rc=2

@@ -149,7 +149,7 @@ final_check; want "main's copy ran: the final check takes the same record" "no n
 run_list "$r"
 gate; want "the older copy ran, suite two is missing: the fast-local gate refuses" 1 "$grc"
 finish PASS "$r"; want "the older copy ran, suite two is missing: the finish script refuses" 21 "$rc"
-says "the finish refusal names main's copy and the command" "run: bash \"$a/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$head" "$w/fin"
+says "the finish refusal names main's copy and the command" "run: bash $(printf %q "$a/scripts/cr/impacted-suites.sh") --fast-local origin/main..$head" "$w/fin"
 says "the gate refusal names the same copy" "bash \"$a/scripts/cr/impacted-suites.sh\" --fast-local" "$w/gate"
 collect "$r"
 want "the older copy ran, suite two is missing: collect takes no PASS from that record" 0 "$(collected PASS)"
@@ -170,7 +170,7 @@ base="$newer"
 commit_edit scripts/cr/orphan-check.sh
 run_list "$a"
 finish PASS "$r"; want "checkout behind, its copy ran: the finish script refuses" 21 "$rc"
-says "that refusal names the branch's copy and the command" "run: bash \"$r/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$head" "$w/fin"
+says "that refusal names the branch's copy and the command" "run: bash $(printf %q "$r/scripts/cr/impacted-suites.sh") --fast-local origin/main..$head" "$w/fin"
 
 if [ -z "$bad" ]; then echo 'EVIDENCE-CLAIM holds'; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
