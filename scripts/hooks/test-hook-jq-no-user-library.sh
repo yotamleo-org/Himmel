@@ -121,6 +121,7 @@ scripts/hooks/check-oxlint-hardening.sh	pending	-	-
 scripts/hooks/check-template-himmel-plugins.sh	pending	-	-
 scripts/hooks/check-template-version.sh	pending	-	-
 scripts/hooks/check-write-hold.sh	pending	-	-
+scripts/hooks/chief-compact-reinject.sh	pending	-	-
 scripts/hooks/claudex-inbox-hook.sh	pending	-	-
 scripts/hooks/detect-dirty-primary.sh	pending	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
@@ -261,6 +262,7 @@ scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
+scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true

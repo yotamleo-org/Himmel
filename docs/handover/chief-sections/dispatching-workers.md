@@ -168,8 +168,8 @@ line and no per-ticket reason.
   a read-only diagnostic whose JSON grants no authority or coverage repair. The
   recording checkout needs current Bun (`.bun-version`), compatible Jira source
   and built dist, and verifier dependencies. Retain it while signatures depend on
-  it: file, ledger, manifest, decision-mtime or decision filename selection drift can
-  stale the record. The build brief carries residuals with full provenance; Ticket
+  it: file, ledger, manifest, decision content or decision filename selection drift can
+  stale the record; a changed file time alone does not. The build brief carries residuals with full provenance; Ticket
   coverage treats `spec:F1` and `plan:F1` separately. A signature of two or more keys, or of a one-key spec the
   shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md).
 - **The two checks.** `jira release spec-check <KEY…>` prints `SPEC ok`,
@@ -369,6 +369,10 @@ Only the hard-call row of this table stays on `general-purpose`. A spec or plan 
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
+
+**The reader's family.** Before you write the brief of a thread, helper, critic or judge,
+read the guide of the model that will read it: the table in
+[`prompting-by-family.md`](../../internals/prompting-by-family.md#writing-a-brief).
 
 **The route line (decision 1618).** An untyped or `general-purpose` helper's prompt
 opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and

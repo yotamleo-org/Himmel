@@ -1,7 +1,5 @@
-// pure rendering, no DOM. render(feed, state) → HTML string.
+// render(feed, state) → HTML string; the DOM is read only for which folded categories are open.
 // state: { open: Set<string>, bundles: { "<region>|<bundle>": { open, rank } }, filt: { health, kind, q, problems }, plans: { [k]: plan } }.
-// A toggle in Settings opens a plan: preview (dry-run) → consent → run →
-// before/after. Confirm stays disabled until a typed consent matches.
 import { docsHref } from "./nav.js";
 
 const ST = { ok: "● ok", warn: "◐ warn", fail: "✕ fail", off: "○ off", info: "· info" };
@@ -20,8 +18,11 @@ export const pageHeader = (title, sub) => `<header class="ph"><h1>${esc(title)}<
 export const copyCommand = (command, label = "copy command", tip = command) => `<button class="btn" type="button" data-act="copy" data-cmd="${esc(command)}" title="${esc(tip)}">${esc(label)}</button>`;
 
 const catOpen = {};
-export const category = (id, title, body, first = false) =>
-  `<details class="cat"${(id in catOpen ? catOpen[id] : first) ? " open" : ""} data-cat="${esc(id)}"><summary>${esc(title)}</summary>${body}</details>`;
+export const category = (id, title, body, first = false) => {
+  const drawn = typeof document === "undefined" ? null : document.querySelector(`details[data-cat="${id}"]`);
+  if (drawn) catOpen[id] = drawn.open;
+  return `<details class="cat"${(id in catOpen ? catOpen[id] : first) ? " open" : ""} data-cat="${esc(id)}"><summary>${esc(title)}</summary>${body}</details>`;
+};
 if (typeof document !== "undefined") {
   document.addEventListener("toggle", (e) => {
     const id = e.target.dataset && e.target.dataset.cat;

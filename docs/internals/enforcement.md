@@ -235,6 +235,7 @@ CI or inherently local.
 |---|---|
 | `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
+| `no-new-go-comments` | `lint` job, step "Go comment gate (PR range)": the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the range mode passes with a message; also run at pre-push by `go-comment-gate-push`; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -1582,8 +1583,9 @@ critic round (decisions 804 to 806).
   without asking for a spec:
   - `design`: a key that is core by its label only, on a docs-only worker. This is
     the worker that writes the spec.
-  - `emergency`: a Bug at Highest or Blocker, or a `red-main` or `regression`
-    label. A red main cannot wait for a critic round.
+  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
+    a critic round. A priority alone exempts nothing; an operator waive-spec
+    record waives the spec.
 - **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
   and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
   are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
@@ -1604,8 +1606,14 @@ critic round (decisions 804 to 806).
   the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
   of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
   has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
-  `merge-on-green.sh` do not read core-check, so a PR already open still merges.
+  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
+  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
+  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
+  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
+  there; Check 23 still refuses the merge. Prepublish and PR open read
+  the core list of the default branch, never the branch's own; Check 23 reads the
+  list of the checkout it runs from. The docs-only exception above does not apply
+  here, because these callers pass no docs-only flag.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -4706,7 +4714,7 @@ that cannot execute.
 **Retained usage budget policy:** when no lane is available (registry-
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
-and `IMPL_GUARD_WEEKLY_HARD` (default 85) refuse at their respective usage budget ceilings.
+and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
 A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
 a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
@@ -5443,7 +5451,7 @@ token bill; the instructional layer already existed (the
 worker system prompt's read-range sentence, #692) — this is the structural escalation on
 second drift.
 
-`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the `offset=<n> limit=<m>` pages so any lane retries in one step.
+`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the pages in the caller's own words, `offset=<n> limit=<m>` or Antigravity's `StartLine=<n> EndLine=<m>`, so any lane retries in one step. For Antigravity the lines of the asked part count, so a part over the limit is denied too.
 
 **Read lifecycle** (state `himmel-read-clamp/v2`): the header of `scripts/hooks/lib/read-clamp-state.sh` states it; `record-read-clamp.sh` and `read-clamp-failure.sh` are wired by `scripts/hooks/wire-hook-bash.mjs`.
 
@@ -5589,7 +5597,7 @@ Fires on every tool call (matcher `*`), throttled to one real check per
 `stat()`). Reads the claude-statusline usage cache
 (`/tmp/claude/statusline-usage-cache.json`, the same source
 `resume-slot.sh` / `cap-reset-time.sh` consume). When any window's
-utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
+utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
@@ -5733,6 +5741,13 @@ removes it) rather than `/tmp`, so a machine that reboots inside the stale windo
 still reaches it. Among the SessionStart hooks the himmel-ops plugin's
 `hooks.json` adds, `inject-where-are-we.sh` injects the relevant slice of the where-are-we
 ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and warn-only.
+
+### `remarks-hook.sh` — what was typed to a chief and is not handled
+
+Default: ON, and silent in every session but a chief's. On startup, resume and
+compaction it runs `scripts/handover/chief-kit/remarks.py hook`, which keeps the
+typed messages in the private state repo and prints those nobody has handled
+with the open rows. It always ends 0.
 
 ### `qmd-staleness-notice.sh` — qmd index trust advisory
 

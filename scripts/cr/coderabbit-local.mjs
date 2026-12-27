@@ -323,7 +323,7 @@ function quotaRefusal(cli, root) {
 }
 
 const DISPOSITION = String.raw`
-anchor=$1 checkout=$2 head=$3 branch=$4
+anchor=$1 checkout=$2 head=$3 branch=$4 base=$5
 refuse() { printf '%s\n' "$1" >&2; exit 1; }
 . "$anchor/scripts/lib/handover-path.sh" && . "$anchor/scripts/lib/go-gate.sh" || refuse 'cannot load the verdict libraries'
 root="$(go_resolve_root "$anchor")" && [ -n "$root" ] || refuse 'cannot resolve the handover root'
@@ -357,7 +357,7 @@ while IFS= read -r f; do
     if grep -qE '^delta-(scope|from): ' <<< "$snap"; then continue; fi
     [ "$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -n 's/^branch: //p')" = "$branch" ] \
         || { why="$qid/$name is not bound to branch $branch"; continue; }
-    route="$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" cross-family "$checkout")" \
+    route="$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" cross-family "$checkout" branch-disposition "$rel" "$base")" \
         || { why="$qid/$name: $route"; continue; }
     hit="$qid/$name"
 done <<< "$files"
@@ -365,10 +365,10 @@ done <<< "$files"
 printf '%s\n' "$hit"
 `;
 
-export function judgeDisposition(root, head, anchor = join(HERE, '..', '..')) {
+export function judgeDisposition(root, head, anchor = join(HERE, '..', '..'), base = 'origin/main') {
   const branch = git(root, ['symbolic-ref', '-q', '--short', 'HEAD'])?.trim();
   if (!branch) return { refused: 'detached HEAD' };
-  const r = spawnSync('bash', ['-c', DISPOSITION, 'disposition', anchor, root, head, branch], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
+  const r = spawnSync('bash', ['-c', DISPOSITION, 'disposition', anchor, root, head, branch, base.replace(/^origin\//, '')], { env: gitCleanEnv(), cwd: root, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS });
   if (r.status !== 0) return { refused: r.stderr?.trim() || 'disposition check failed' };
   return { by: `judge:${r.stdout.trim()}`, head, branch };
 }
@@ -377,7 +377,7 @@ export function run(options = {}) {
   const out = review(options);
   if (!(out.outcome === 'completed' && out.blocking)) return out;
   const root = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-  const found = judgeDisposition(root, out.head);
+  const found = judgeDisposition(root, out.head, undefined, options.base);
   return found.by ? { ...out, disposition: found } : { ...out, dispositionRefused: found.refused };
 }
 
