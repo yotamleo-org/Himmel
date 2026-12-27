@@ -54,3 +54,51 @@ rc=0; out=$(install_in "$work/new" --default-scope user) || rc=$?
 [ "$rc" -eq 0 ] || fail "new computer, --default-scope user: want 0, got $rc: $out"
 grep -q 'scope=project' <<<"$out" || fail "new computer must plan a project install: $out"
 echo "ok: a new computer plans a project install"
+
+bash_bin=$(command -v bash)
+mkdir -p "$work/nojq"
+rc=0; HOME="$work/new" HIMMEL_USER_SCOPE_INSTALL=0 "$bash_bin" "$detect" || rc=$?
+[ "$rc" -eq 1 ] || fail "seam 0: want 1, got $rc"
+rc=0; HOME="$work/new" HIMMEL_USER_SCOPE_INSTALL=1 "$bash_bin" "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "seam 1: want 0, got $rc"
+rc=0; PATH="$work/nojq" HOME="$work/new" "$bash_bin" "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "no jq: want 0 (treated as existing), got $rc"
+echo "ok: the seam and a missing jq"
+
+printf '%s\n' '{"tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","alwaysOn":false}' >"$work/user-profile.json"
+rc=0; out=$(install_in "$work/new" --from-profile "$work/user-profile.json") || rc=$?
+[ "$rc" -eq 2 ] || fail "new computer, user-scope profile: want 2, got $rc: $out"
+grep -q 'A new install is per project' <<<"$out" || fail "user-scope profile: no clear refusal: $out"
+echo "ok: a user-scope profile is refused on a new computer"
+
+ctl_in() {
+  local home="$1" dir="$2"; shift 2
+  ( cd "$dir" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
+      CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=0 "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
+}
+rc=0; out=$(ctl_in "$work/new" "$work/adopter" scope set user) || rc=$?
+[ "$rc" -eq 2 ] || fail "new computer, scope set user: want 2, got $rc: $out"
+grep -q 'A new install is per project' <<<"$out" || fail "scope set user: no clear refusal: $out"
+echo "ok: scope set user is refused on a new computer"
+
+rc=0; out=$(ctl_in "$work/new" "$repo_root" install --dry-run) || rc=$?
+[ "$rc" -eq 0 ] || fail "new computer, inside the himmel clone: want 0, got $rc: $out"
+grep -q 'scope=project' <<<"$out" || fail "himmel clone must plan a project install: $out"
+echo "ok: project scope works inside the himmel clone on a new computer"
+
+# shellcheck disable=SC1091
+. "$repo_root/scripts/lib/hermetic-path.sh"
+no_agents=$(scrub_path "$PATH" claude codex)
+mkdir -p "$work/tools" "$work/codex" "$work/noclaude"
+for t in node npm git jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
+printf '#!/bin/sh\nexit 0\n' >"$work/codex/codex"; chmod +x "$work/codex/codex"
+
+rc=0; out=$(PATH="$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
+[ "$rc" -eq 1 ] || fail "claude missing: want 1, got $rc: $out"
+grep -q 'Nothing was installed' <<<"$out" || fail "claude missing: no clear sentence: $out"
+[ ! -e "$work/noclaude/.claude/settings.json" ] && [ ! -e "$work/adopter/.claude" ] || fail "claude missing: something was written"
+echo "ok: claude missing stops before writing"
+
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
+grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
+echo "ok: claude missing with codex goes on"

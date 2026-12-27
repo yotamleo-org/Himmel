@@ -16,7 +16,7 @@ for x in jq git bash sh sed grep tr head sort uname cat mkdir dirname chmod mv r
     p="$(command -v "$x" 2>/dev/null)" && ln -sf "$p" "$bin/$x"
 done
 
-run() { env -i HOME="$t/home" PATH="$bin" HIMMEL_PATH="$REPO_ROOT" \
+run() { env -i HOME="$t/home" PATH="$bin" HIMMEL_USER_SCOPE_INSTALL=1 HIMMEL_PATH="$REPO_ROOT" \
             CLAUDE_DIR="$t/home/.claude" MACOS_ASSUME_YES=1 bash "$M" 2>&1; }
 
 out="$(run)"; rc=$?
@@ -35,13 +35,24 @@ run >/dev/null 2>&1
 n="$(jq '[.hooks.PreToolUse[]?.hooks[]?.command | select(test("auto-arm-on-cap"))] | length' "$t/home/.claude/settings.json")"
 if [ "$n" -eq 1 ]; then pass "auto-arm hook registered once (idempotent)"; else fail "auto-arm hook count=$n"; fi
 t4="$(mktemp -d "$t/notty.XXXXXX")" || exit 1
-out4="$(env -i HOME="$t4/home" PATH="$bin" HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t4/home/.claude" bash "$M" 2>&1 < /dev/null)"; rc4=$?
+out4="$(env -i HOME="$t4/home" PATH="$bin" HIMMEL_USER_SCOPE_INSTALL=1 HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t4/home/.claude" bash "$M" 2>&1 < /dev/null)"; rc4=$?
 if [ "$rc4" -eq 0 ]; then pass "no tty: macos.sh rc0"; else fail "no tty: rc=$rc4"; fi
 if grep -q 'auto-arm-on-cap' "$t4/home/.claude/settings.json"; then fail "no tty: auto-arm hook registered without consent"; else pass "no tty: auto-arm hook not registered unasked"; fi
 if grepq "$out4" -F 'skipped: no terminal on stdin to confirm' && grepq "$out4" -F 'MACOS_ASSUME_YES=1 bash'; then pass "no tty: step 5 skips cleanly and names how to opt in"; else fail "no tty: step 5 did not skip: $out4"; fi
 if grepq "$out4" -F 'Step 5:'; then fail "no tty: step 5 flagged as failed"; else pass "no tty: step 5 not a failure"; fi
 if grepq "$out4" -F 'skipped: no terminal on stdin, and the wizard' && grepq "$out4" -F "bootstrap.sh' --default-scope user"; then pass "no tty: step 9 skips cleanly with the bootstrap follow-up command"; else fail "no tty: step 9 did not skip: $out4"; fi
 if grepq "$out4" -F 'Step 9:'; then fail "no tty: step 9 flagged as failed"; else pass "no tty: step 9 not a failure"; fi
+t6="$(mktemp -d "$t/new.XXXXXX")" || exit 1
+out6="$(env -i HOME="$t6/home" PATH="$bin" HIMMEL_USER_SCOPE_INSTALL=0 HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t6/home/.claude" MACOS_ASSUME_YES=1 bash "$M" 2>&1 < /dev/null)"; rc6=$?
+if [ "$rc6" -eq 0 ]; then pass "new computer: macos.sh rc0"; else fail "new computer: rc=$rc6: $out6"; fi
+if grep -qE 'statusLine|auto-arm-on-cap' "$t6/home/.claude/settings.json" 2>/dev/null; then fail "new computer: user settings were wired"; else pass "new computer: no statusline and no hook in the user settings"; fi
+if grepq "$out6" -F "bootstrap.sh'" && ! grepq "$out6" -F -- '--default-scope user'; then pass "new computer: the wizard hand-off names no scope"; else fail "new computer: hand-off: $out6"; fi
+
+s="$t/setup-scope"; mkdir -p "$s/scripts/lib"
+printf 'exit 1\n' > "$s/scripts/lib/user-scope-install.sh"
+block="$(sed -n '/^_user_scope=0$/,/install --scope project"$/p' "$REPO_ROOT/scripts/setup.sh"; printf '\nfi')"
+out7="$(REPO_ROOT="$s" HOME="$s/home" bash -c "$block" 2>&1)"; rc7=$?
+if [ "$rc7" -eq 0 ] && grepq "$out7" -F '[9/9] Skipped' && grepq "$out7" -F 'Skipped: a new install is per project' && [ ! -e "$s/home" ]; then pass "setup.sh: a new computer skips steps 8 and 9"; else fail "setup.sh new computer rc=$rc7: $out7"; fi
 rm -rf "$t" "$t4"
 
 shq_roundtrip() { bash -c "$(sed -n '/^shq() /p' "$M"); eval \"printf '%s' \$(shq \"\$1\")\"" _ "$1"; }
@@ -75,7 +86,7 @@ bun_pin="$(tr -d '[:space:]' < "$REPO_ROOT/.bun-version")"
 printf '#!/bin/sh\n[ "$*" = "--version" ] || exit 64\necho "uv %s (Homebrew 2026-10-20)"\n' "$uv_pin" > "$bin2/uv"; chmod +x "$bin2/uv"
 printf '#!/bin/sh\n[ "$*" = "--version" ] || exit 64\necho "%s"\n' "$bun_pin" > "$bin2/bun"; chmod +x "$bin2/bun"
 
-run2() { env -i HOME="$t2/home" PATH="$bin2:$PATH" HIMMEL_PATH="$REPO_ROOT" \
+run2() { env -i HOME="$t2/home" PATH="$bin2:$PATH" HIMMEL_USER_SCOPE_INSTALL=1 HIMMEL_PATH="$REPO_ROOT" \
              CLAUDE_DIR="$t2/home/.claude" MACOS_ASSUME_YES=1 bash "$M" 2>&1; }
 
 out2="$(run2)"; rc2=$?

@@ -130,6 +130,18 @@ if grepq "$out" 'Building jira CLI'; then
   fail "build_jira_cli: no-pm path must NOT attempt a build (saw build header)"
 fi
 echo "ok: build_jira_cli skips (no npm/bun) with manual command, no build attempted"
+grepq "$out" 'qmd search will be skipped' || fail "--with-qmd without bun must warn that qmd search is skipped"
+
+nqhome="$work/nqhome"; mkdir -p "$nqhome"
+set +e
+out=$(PATH="$work/bin:$qmd_free_path" HOME="$nqhome" bash "$adopt" \
+      --profile core --scope user --target "$work/ign-nq" 2>&1); rc=$?
+set -e
+[ "$rc" -eq 0 ] || fail "no bun, no --with-qmd: adopt should exit 0 (got $rc)"
+if grepq "$out" 'qmd search will be skipped'; then
+  fail "no bun, no --with-qmd: must not warn about qmd"
+fi
+echo "ok: a missing bun is not reported when qmd was not asked for"
 
 mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
 mkdir -p "$real_jira_node_modules"
