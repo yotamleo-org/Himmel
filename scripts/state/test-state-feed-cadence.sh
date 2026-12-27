@@ -39,6 +39,8 @@ printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/root/scripts/state" && printf 'echo yes\n' >"$TMP/root/scripts/state/state-feed-cadence.sh"
+export STATE_FEED_DIGEST="$STUB/digest.ts"
+printf 'console.log("digest", process.argv[2]);\n' >"$STATE_FEED_DIGEST"
 unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC STUB_PRCACHE_RC STUB_PRUNE_RC STUB_PLAN_CHECK_RC STUB_PLAN_REFRESH_RC STUB_CHECKS_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
@@ -91,6 +93,7 @@ check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] &
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
+check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'

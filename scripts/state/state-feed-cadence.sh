@@ -16,6 +16,7 @@ LOG="$RUNNER_DIR/state-feed-cadence.log"
 OBSERVE="${STATE_FEED_OBSERVE:-$SCRIPT_DIR/observe.sh}"
 HOLD_RELEASE="${STATE_FEED_HOLD_RELEASE:-$ROOT/scripts/handover/chief-kit/hold-auto-release.sh}"
 RESET_ALERT="${STATE_FEED_RESET_ALERT:-$ROOT/scripts/telegram/codex-reset-alert.ts}"
+DIGEST="${STATE_FEED_DIGEST:-$ROOT/scripts/telegram/operator-digest.ts}"
 GH_READ="${STATE_FEED_GH_READ:-$ROOT/scripts/lib/gh-read.sh}"
 WORKTREE="${STATE_FEED_WORKTREE:-$ROOT/scripts/worktree.sh}"
 PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
@@ -109,11 +110,14 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
-    timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    local work
+    work="$(work_dir "$repo")"
+    timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run

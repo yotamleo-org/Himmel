@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: an operator-owed ask is raised once across weeks in plain words, keeps its question mark, stays raised while another weekly copy is closed, and closes with its source row (https://github.com/yotamleo-org/Himmel).
+# evidence: two ready steps reach a fake receiver in one digest, a weekly copy adds no ask, and the notice closes with its source row (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/handover/chief-kit/owe.sh::[ -z "$notices" ] || row=
-# not-shown: delivery of the ask to the operator, which this change does not add (https://core.telegram.org/bots/api#sendmessage)
+# tools: bun
+# mutate: scripts/telegram/operator-digest.ts::lines.push(`${i + 1}. ${line}`);
+# not-shown: a real chat, the live feed timer or a real T3 chief (https://core.telegram.org/bots/api#sendmessage)
 set -u
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
@@ -46,6 +47,25 @@ events "$NOW"
 check "asks still open after one copy was closed" 1 "$(asks "$due" 'and (.closed | not)')"
 owe close --id "$due" --key ACME-2
 check "open asks after the source row is closed" 0 "$(asks "$due" 'and (.closed | not)')"
+
+export CP_STATE_DIR="$W" BRIDGE_ROOT="$W/bridge" TELEGRAM_ACCESS_PATH="$W/access.json" HIMMEL_CONFIG_DIR="$W/home"
+printf '{"allowFrom":["555"]}\n' >"$TELEGRAM_ACCESS_PATH"
+printf '{"v":1,"chiefs":{"chief":{"state":"active","threadId":"11111111-1111-4111-8111-111111111111"}}}\n' >"$W/chief-target.json"
+for n in 3 4; do
+    step "ACME-$n" 'Choose a day' '{"actor":"operator","action":"next-step","next_action":"Choose a day","capability":"own-account","due":"2026-11-16"}' >/dev/null || exit 2
+done
+events "$NOW"
+digest=scripts/telegram/operator-digest.ts
+if [ -f "$digest" ]; then
+    for _ in 1 2 3; do
+        bun "$digest" "$W/bucket" || exit 2
+        bun -e 'import { flushOutboxes } from "./scripts/telegram/poller.ts";
+          await flushOutboxes(process.env.BRIDGE_ROOT, async (chat, text) => {
+            console.log(JSON.stringify([chat, text])); return 7;
+          });' >>"$W/seen" || exit 2
+    done
+fi
+check "one batch at the fake receiver" '[555,"Needs you\n1. Choose a day\n2. Choose a day"]' "$(cat "$W/seen" 2>/dev/null)"
 
 if [ "$bad" = 0 ]; then
     echo "EVIDENCE-CLAIM holds"
