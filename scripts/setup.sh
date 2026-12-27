@@ -254,7 +254,9 @@ fi
 echo ""
 
 _user_scope=0
-if bash "$REPO_ROOT/scripts/lib/user-scope-install.sh"; then _user_scope=1; fi
+_detect_rc=0
+CLAUDE_CONFIG_DIR="$HOME/.claude" bash "$REPO_ROOT/scripts/lib/user-scope-install.sh" || _detect_rc=$?
+if [ "$_detect_rc" -ne 1 ]; then _user_scope=1; fi
 
 echo "[8/9] Installing Claude plugins (user scope)..."
 if [ "$_user_scope" -eq 0 ]; then

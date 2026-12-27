@@ -109,7 +109,9 @@ if [ "$TOOLCHAIN_ONLY" -eq 1 ]; then
 fi
 
 USER_SCOPE=0
-if bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh"; then USER_SCOPE=1; fi
+DETECT_RC=0
+CLAUDE_CONFIG_DIR="$CLAUDE_DIR" bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh" || DETECT_RC=$?
+if [ "$DETECT_RC" -ne 1 ]; then USER_SCOPE=1; fi
 
 step "Wire the himmel statusline (the cap trigger)"
 {

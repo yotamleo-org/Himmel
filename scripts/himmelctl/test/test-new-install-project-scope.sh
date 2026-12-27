@@ -27,7 +27,10 @@ for h in new project; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 1 ] || fail "detect $h: want 1 (new), got $rc"
 done
-for h in record wired broken; do
+mkdir -p "$work/armed/.claude" "$work/hud/.claude"
+printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"bash /x/scripts/hooks/auto-arm-on-cap.sh"}]}]}}\n' >"$work/armed/.claude/settings.json"
+printf '{"statusLine":{"command":"exec node /x/marketplace/plugins/claude-hud/dist/index.js"}}\n' >"$work/hud/.claude/settings.json"
+for h in record wired broken armed hud; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 0 ] || fail "detect $h: want 0 (existing), got $rc"
 done
@@ -103,6 +106,7 @@ echo "ok: claude missing stops before writing"
 
 rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
 grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
+grep -q 'requires --from-profile' <<<"$out" || fail "claude missing with codex: the run must get past the check, got rc=$rc: $out"
 echo "ok: claude missing with codex goes on"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
@@ -129,5 +133,5 @@ got=$(severities project jira "$work/fakeroot" "$work/nojq")
 echo "ok: a chosen Jira with no built CLI stays red"
 mkdir -p "$work/bunbin"; printf '#!/bin/sh\nexit 0\n' >"$work/bunbin/bun"; chmod +x "$work/bunbin/bun"
 got=$(PATH="$work/bunbin:$PATH" severities project '' "$repo_root" "$work/qmdcfg")
-[[ "$got" != *'qmd-binary=n/a'* ]] || fail "starter with the himmel collection: qmd must still be checked, got $got"
+[[ "$got" == *'qmd-binary='* && "$got" != *'qmd-binary=n/a'* ]] || fail "starter with the himmel collection: qmd must still be checked, got $got"
 echo "ok: a chosen qmd search is still checked"

@@ -19,7 +19,8 @@ if [ -e "$settings" ]; then
     wired=$(jq -r '
         ((.env.HIMMEL_REPO // "") != "") or
         ([.hooks // {} | .. | .command? // empty
-          | select(test("(block-edit-on-main|block-read-secrets|auto-approve-safe-bash)\\.sh"))] | length > 0)
+          | select(test("(block-edit-on-main|block-read-secrets|auto-approve-safe-bash|auto-arm-on-cap)\\.sh"))] | length > 0) or
+        ((.statusLine.command? // "") | test("marketplace/plugins/claude-hud/|scripts/statusline"))
     ' "$settings" 2>/dev/null) || exit 0
     [ "$wired" != true ] || exit 0
 fi
