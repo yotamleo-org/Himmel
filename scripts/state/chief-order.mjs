@@ -11,7 +11,7 @@ import { parseOrder, places } from './order-tables.mjs';
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const fail = (why) => { throw new D.StateDbError('row-conflict', 'chief order: ' + why); };
 const pointer = (root) => path.join(root, 'chief-order.json');
-const read = (file) => D.openChecked(file, 8 * 1024 * 1024).bytes.toString('utf8');
+const read = (file) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(D.openChecked(file, 8 * 1024 * 1024).bytes);
 const source = (db) => db.prepare("SELECT * FROM rows WHERE type='chieforder'").get();
 const next = (tx) => tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n;
 
@@ -30,6 +30,21 @@ function fileOf(dir) {
 function compare(want, got) {
   if (want.length !== got.length) fail('the line count changed');
   for (const [i, line] of want.entries()) if (!isDeepStrictEqual(line, got[i])) fail('different line at ' + (i + 1));
+}
+
+function setMode(file, mode) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid()) fail('unsafe order file');
+    fs.fchmodSync(fd, mode);
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+
+function syncDirectory(dir) {
+  const fd = fs.openSync(dir, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
 function current(db) {
@@ -65,7 +80,8 @@ function cutover(R, db, file, actor, owner) {
     leakCheck(R, events);
     compare(lines, current(db));
     if (!fs.existsSync(local)) fs.writeFileSync(local, JSON.stringify(info), { flag: 'wx', mode: 0o600, flush: true });
-    fs.chmodSync(file, mode & ~0o222);
+    syncDirectory(R.root);
+    setMode(file, mode & ~0o222);
     if (read(file) !== text) fail('file changed during import');
   }, { rows: true });
 }
@@ -89,7 +105,8 @@ function rollback(R, db, file, actor) {
   D.transact(db, (tx) => {
     const row = source(db), { digest, mode } = binding(R.root, row);
     if (row.state === 'file') {
-      if (!(fs.statSync(file).mode & 0o200)) compare(current(db), parseOrder(read(file)).lines);
+      if (fs.statSync(file).mode & 0o200) fail('the file already owns the order');
+      compare(current(db), parseOrder(read(file)).lines);
       return;
     }
     if (row.state !== 'exporting' || (fs.statSync(file).mode & 0o222)) fail('expected a frozen order');
@@ -102,14 +119,13 @@ function rollback(R, db, file, actor) {
         compare(lines, parseOrder(read(tmp)).lines);
         if (read(file) !== text) fail('file changed during export');
         fs.renameSync(tmp, file);
-        const dir = fs.openSync(path.dirname(file), 'r');
-        try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+        syncDirectory(path.dirname(file));
       } finally { fs.rmSync(tmp, { force: true }); }
     }
     compare(lines, parseOrder(read(file)).lines);
     change(tx, R, actor, row, 'file');
   }, { rows: true });
-  fs.chmodSync(file, binding(R.root, source(db)).mode);
+  setMode(file, binding(R.root, source(db)).mode);
 }
 
 export function switchOrder(verb, dir, { by, owner }) {

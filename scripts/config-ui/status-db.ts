@@ -27,11 +27,12 @@ function visibleRows(db: Db, root?: string): DbRow[] {
   for (const [i, line] of order.entries()) {
     const { id, place, owner, ...body } = line;
     const changed = body.sentence_at ?? "";
-    visible.push({ id, type: "line", state: place, owner, changed, body });
+    const tickets = String(body.tickets ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g)?.join(",") ?? "";
+    visible.push({ id, type: "line", state: place, owner, changed, body: { ...body, tickets } });
     if (place !== "front" && place !== "behind") continue;
     const waits = /^waits\b/i.test(body.runs ?? "");
     visible.push({ id, type: "work", state: waits ? "waiting" : "running", owner, changed,
-      body: { kind: "improve", place: i + 1, text: body.what, where: body.tickets, next: body.sentence, waits: waits ? body.runs : "" } });
+      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next: body.sentence, waits: waits ? body.runs.replace(/^waits( for)?\s*/i, "") : "" } });
   }
   return visible;
 }

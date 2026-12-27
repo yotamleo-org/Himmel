@@ -30,6 +30,7 @@ function table(rows, place, owner) {
     line.owner ??= owner;
     line.why ??= 'imported from the chief order';
     if (!line.what || !line.owner || (line.id && owner)) fail('expected a title, an owner and no previous import');
+    if (Object.values(line).join('').length > 1000 && owner) fail('line exceeds the row text limit');
     return line;
   });
 }

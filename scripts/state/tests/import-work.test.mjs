@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
 import { BREAK, needRows, orderRows } from '../import-work.mjs';
@@ -119,6 +120,30 @@ test('only the ranked order changes hands and the second chief gets every line b
   assert.equal(s.run().status, 0);
   assert.ok(s.rows('work').some((r) => r.body.next === 'changed by hand'));
   assert.match(s.cli('verify'), /chain ok/);
+});
+
+test('two competing chiefs import the order only once, including equal titles', async () => {
+  const s = pilot();
+  const take = (by) => once(spawn(process.execPath, [path.join(STATE, 'lines.mjs'), 'cutover', s.lists, '--by', by, '--owner', 'desk'],
+    { env: s.env, stdio: 'ignore' }), 'exit').then(([code]) => code);
+  assert.deepEqual((await Promise.all([take('a'), take('b')])).sort(), [0, 4]);
+  assert.deepEqual(s.rows('line').map((r) => r.body.tickets), ['PROJ-1', 'PROJ-2', undefined]);
+});
+
+test('the export keeps parked lines, dropped lines, state changes and branch names', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  const [a, b, c] = s.rows('line');
+  assert.equal(s.order('state', b.id, 'Talk | later', '--by', 'chief', '--branch', 'feat/talk').status, 0);
+  assert.equal(s.order('shift', '--park', b.id, '--by', 'chief', '--why', 'wait').status, 0);
+  assert.equal(s.order('shift', '--drop', a.id, '--by', 'chief', '--why', 'done').status, 0);
+  assert.equal(s.order('shift', '--park', c.id, '--by', 'chief', '--why', 'later').status, 0);
+  const lines = JSON.parse(s.order('show').stdout);
+  assert.deepEqual(lines.map((l) => l.place), ['parked', 'parked', 'dropped']);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), lines);
+  assert.equal(s.run().status, 0);
 });
 
 test('a crash at either boundary leaves moves fenced until the retry', () => {

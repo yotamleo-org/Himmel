@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import * as L from './ledger.mjs';
+import { parseOrder } from './order-tables.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
 const LIVE = ['open', 'running', 'waiting'];
@@ -133,13 +134,15 @@ export function auditRows(text, audit) {
 
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
-export function wanted(dir, skipOrder = false) {
+export function wanted(dir, orderSource) {
   const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
-    if (!files[name] || (name === 'order' && skipOrder)) continue;
+    if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
       const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
-      if (!got.length && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
+      const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
+      if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
+      if (!got.length && !ranked && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
       for (const r of got) {
         while (seen.has(r.src)) r.src += '+';
         seen.add(r.src);
@@ -225,8 +228,7 @@ export function main(dir) {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
     const order = db.prepare("SELECT state,event_id FROM rows WHERE type='chieforder'").get();
-    const skipOrder = order ? order.state !== 'file' : fs.existsSync(path.join(R.root, 'chief-order.json'));
-    const want = wanted(dir, skipOrder);
+    const want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
     const isCount = (r) => r.src === 'list:ledger';

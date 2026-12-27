@@ -100,7 +100,8 @@ export function main(argv) {
     if (verb === 'show') {
       if (rest.length) usage();
     } else {
-      if (words.length !== 1 || !opts.by || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner)) usage();
+      if (words.length !== 1 || !opts.by?.trim() || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner?.trim())) usage();
+      if (Object.entries(opts).some(([k, v]) => !['by', 'role', 'owner'].includes(k) || v.startsWith('--') || v !== v.trim())) usage();
       switchOrder(verb, words[0], opts);
     }
     console.log(JSON.stringify(showOrder()));
