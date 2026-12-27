@@ -31,7 +31,7 @@ HELPERS=scripts/one-shot/
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ $# -gt 0 ]; then
   if [ "$1" != "--root" ] || [ $# -ne 2 ]; then
-    echo "usage: $0 [--root DIR]" >&2; exit 2
+    echo "usage: $0 [--staged] [--root DIR]" >&2; exit 2
   fi
   root="$2"
 fi

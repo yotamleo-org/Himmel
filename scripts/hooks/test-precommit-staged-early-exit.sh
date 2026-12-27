@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: a pre-commit hook whose staged files do not touch its inputs exits early without running its full check, and still runs the full check when the index is empty or relevant files are staged.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
 command -v pre-commit >/dev/null 2>&1 || { echo "pre-commit is required but not on PATH" >&2; exit 1; }
@@ -13,7 +14,8 @@ trap 'chmod -R u+rwX "$T" 2>/dev/null; rm -rf "$T"' EXIT
 
 newrepo() {
     R="$T/$1"; rm -rf "$R"; mkdir -p "$R"
-    if ! { git -C "$R" init -q && git -C "$R" config user.email t@t && git -C "$R" config user.name t; }; then
+    if ! { git -C "$R" init -q && [ "$(git -C "$R" rev-parse --show-toplevel)" = "$(cd "$R" && pwd -P)" ] &&
+        git -C "$R" config user.email t@t && git -C "$R" config user.name t; }; then
         echo "newrepo $1 setup failed" >&2; exit 1
     fi
 }
@@ -38,10 +40,12 @@ for repo in yaml.safe_load(open(root + "/.pre-commit-config.yaml"))["repos"]:
             sys.exit(0)
 sys.exit(1)
 PY
-    ( cd "$R" && PRE_COMMIT_HOME="$T/pchome" pre-commit run "$id" ${mode:+"$mode"} -c "$cfg" ) >"$T/out" 2>&1
+    shift 2
+    ( cd "$R" && PRE_COMMIT_HOME="$T/pchome" pre-commit run "$id" -c "$cfg" ${mode:+"$mode"} "$@" ) >"$T/out" 2>&1
 }
 precommit_all() { precommit_run --all-files "$1"; }
 precommit_commit() { precommit_run "" "$1"; }
+precommit_file() { precommit_run --files "$1" docs/new.md; }
 expect_all_files() {
     local label="$1" id="$2" rc=0
     "${3:-precommit_all}" "$id" || rc=$?
@@ -194,6 +198,9 @@ expect "cr: a quoted staged name still blocks" 1 bash "$G" --staged
 reset_index
 put docs/new.md 'staged clean'; git -C "$R" add docs/new.md; put docs/new.md "$BAD"
 expect "cr: --staged ignores a dirty working tree" 0 bash "$G" --staged
+put docs/old.md fine
+expect_all_files "cr: --files sees unstaged edits to a staged path" cr-best-effort precommit_file
+grep -Fq 'docs/new.md:' "$T/out" || fail "cr: the explicit file was not reported"
 reset_index
 put .pre-commit-config.yaml c2; git -C "$R" add .pre-commit-config.yaml
 expect "cr: staging .pre-commit-config.yaml falls back to the full scan" 1 bash "$G" --staged

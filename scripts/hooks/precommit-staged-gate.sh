@@ -13,10 +13,10 @@ shift
 full=0
 if [ $# -gt 0 ]; then
     staged=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACMRTUXB) || staged=""
-    if [ -z "$staged" ]; then
+    if [ -z "$staged" ] || ! git --literal-pathspecs diff --quiet -- "$@"; then
         full=1
     else
-        printf '%s\n' "$@" | grep -qvxFf <(printf '%s\n' "$staged")
+        printf '%s\n' "$@" | grep -vxFf <(printf '%s\n' "$staged") >/dev/null
         [ $? -ne 1 ] && full=1
     fi
 fi

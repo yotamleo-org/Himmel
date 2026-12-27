@@ -109,9 +109,11 @@ def main():
     for path in regular:
         with open(path, "rb") as f:
             data = f.read(HEAD)
-            if not forms_of_name(path) and not form_of_bytes(data):
+            named, form = forms_of_name(path), form_of_bytes(data)
+            if not named and not form:
                 continue
-            data += f.read()
+            if named == {"gz"} and form == "gz" and data[3:4] == b"\0":
+                data += f.read()
         packed += 1
         why = refusal(path, data)
         if why:

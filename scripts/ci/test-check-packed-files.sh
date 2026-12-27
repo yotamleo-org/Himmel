@@ -14,7 +14,7 @@ fails=0
 ok() { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
-tmp=$(mktemp -d "${TMPDIR:?}/packed-files.XXXXXX") || exit 1
+tmp=$(mktemp -d -t packed-files.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 cat > "$tmp/pack.py" <<'PY'
@@ -112,6 +112,8 @@ else
   bad "the depths of scan, scan, hook are: $(tr '\n' ' ' <<< "$depths")"
 fi
 if grep -qE '^ *run: python3 -I scripts/ci/check-packed-files\.py$' "$ci"; then ok "CI runs the check"; else bad "CI does not run the check"; fi
+if ! awk '/run: python3 -I scripts\/ci\/check-packed-files\.py/ { checked=1 }
+           /gitleaks dir / && !checked { exit 1 }' "$ci"; then bad "CI must validate packed files before scanning"; fi
 
 dir_scan() {
   local cmd

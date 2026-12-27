@@ -63,5 +63,6 @@ rm app/uv.lock || setup_error
 git rm -q --cached app/uv.lock || setup_error
 echo "staging the deletion of app/uv.lock:"
 gate
-[ "$rc" -ne 0 ] || fail "deleting uv.lock passes the gate"
+[ "$rc" -eq 1 ] || fail "expected a missing lock failure"
+grep -Fq 'app/pyproject.toml has no sibling uv.lock.' out || fail "missing lock was not diagnosed"
 echo 'EVIDENCE-CLAIM holds'
