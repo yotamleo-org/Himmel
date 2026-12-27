@@ -39,9 +39,9 @@ completed `CI` run on main is red: the merge proceeds and prints one
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
 (`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
-still refused by the PR-green gate (exit 14), and the run list, a run being re-run whose
+still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
-still exit 22, because main's state is then unknown. A run that is being re-run counts by its previous
+is advice too (`main-red=unknown`): the merge goes ahead. A run that is being re-run counts by its previous
 attempt. The gate reads the failed log and prints
 `main-red: <class> (<suites>)`; a red made only of runner cap timeouts with assertions
 passing (`cap-only`), in suites the PR does not reach per `scripts/cr/impacted-suites.sh`,
@@ -67,7 +67,7 @@ First classify the red, then act:
 | Class | Example | Action |
 |---|---|---|
 | **Test only** | a flaky, racy or skewed test case; no product breakage | **Quarantine at once** (next section) with a ticket so the fleet keeps merging, then fix it ASAP, usually the same shift. |
-| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **HOLD the fleet.** Freeze GOs and merges until main is fixed (the merge gate only advises now, so the chief's withheld GO is the hold). Dispatch the fix. |
+| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **Dispatch the repair, or the revert, at once.** Other green PRs keep merging. If pulling this main would break the live agents on a station, the pull waits, not the merges. |
 | **Complex fix** | the cause or the fix is beyond the worker that found it | **Escalate** to a higher tier, a judge or the operator. Never leave it skipped and forgotten. |
 
 <!-- mem:a79804f5adf1 -->
@@ -168,7 +168,9 @@ and re-running its checks, which loses no recall because the classification stay
 `INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow nothing refuses a merge.
+prints the next command. In shadow the gate's answer refuses no merge; a caller still
+refuses when the base changed or cannot be read, or when the gate library or its phase
+cannot be read.
 
 `merge-on-green.sh` makes three checks through `scripts/lib/interaction-call.sh`: an
 early gate call after the static re-check, a late tip check plus gate call just before
@@ -188,9 +190,10 @@ residual window is the gap between the final tip check and the forge accepting t
 a push to the PR head, or a retarget, in that gap is caught by the head and base-name
 checks after the merge and receipted as `head-mismatch` or `base-mismatch`, not prevented.
 A push to the base branch in that gap is not detected: the base tip is read once, as for
-the static re-check. `dependabot-go.sh`, `pr-merge.sh` and
-`go-gate.sh` do not call the gate yet; wiring them, and flipping the constant to enforce,
-are separate later changes.
+the static re-check. `dependabot-go.sh` and `pr-merge.sh` call the gate before their merge,
+and the sweep and `pr-merge`'s `--admin` retry refuse, in shadow too, when the base changed
+or cannot be read (`pr-merge` exits 10). `go-gate.sh` does not call the gate yet; wiring it,
+and flipping the constant to enforce, are later changes.
 
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.

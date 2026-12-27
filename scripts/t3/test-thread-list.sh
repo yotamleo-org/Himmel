@@ -172,6 +172,76 @@ expect_jq "Q1 the thread lists those pids" '.threads[-1].pids | sort' '[230,231]
 expect_jq "Q1 a process with no session id, or one no log names, keeps thread null" '[.owned[] | select(.pid == 232 or .pid == 233) | .thread]' '[null,null]'
 expect_jq "Q1 a worktree-matched process keeps its own thread" '[.owned[] | select(.pid == 202) | .thread]' '["t-run"]'
 
+cuse() { printf '%s\0' "${@:2}" > "$T/proc/$1/cmdline"; }
+UA="0000000a-1111-4222-8333-444455556666"; UB="0000000b-1111-4222-8333-444455556666"
+UC="0000000c-1111-4222-8333-444455556666"; UD="0000000d-1111-4222-8333-444455556666"
+for p in 240 241 242 243 244 245; do mkproc "$p" claude 100 /elsewhere; done
+mkproc 246 claude 100 /wt/run
+mkproc 247 "bash -c (x)" 240 /elsewhere
+cuse 240 claude "--resume=$UA"
+cuse 241 claude --resume "$UB"
+cuse 242 claude --session-id "$UC"
+cuse 243 claude "--session-id=$UD"
+mkdir -p "$T/userdata4/logs/provider"
+printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n' "$UD" > "$T/userdata4/logs/provider/events.two.log"
+cuse 244 claude --resume --verbose
+cuse 245 claude "--resume=$UB" --fork-session "--session-id=$UC"
+cuse 246 claude "--resume=$UA"
+for p in 250 252 253 254 255; do mkproc "$p" agy 100 /elsewhere; done
+mkproc 251 node 250 /elsewhere
+mkproc 260 agy 1 /elsewhere
+mkproc 261 agy 400 /elsewhere
+printf 'x conversation %s ready\ny %s\n' "$UA" "$UA" > "$T/agy-one.log"
+printf 'no conversation here\n' > "$T/agy-none.log"
+printf 'a %s\nb %s\n' "$UA" "$UB" > "$T/agy-two.log"
+printf 'a %s\n' "$UC" > "$T/agy-sep.log"
+cuse 250 agy "--log-file=$T/agy-one.log"
+cuse 252 agy "--log-file=$T/agy-none.log"
+cuse 253 agy "--log-file=$T/agy-two.log"
+cuse 254 agy --log-file "$T/agy-sep.log"
+UE="0000000e-1111-4222-8333-444455556666"
+printf 'a %s\nb %s\n' "$UA" "$UE" > "$T/agy-unlisted.log"
+cuse 255 agy "--log-file=$T/agy-unlisted.log"
+cuse 260 agy "--log-file=$T/agy-one.log"
+cuse 261 agy "--log-file=$T/agy-one.log"
+mkdir -p "$T/userdata4/provider-processes"
+recs=""
+for p in 240 241 242 243 244 245 246; do recs="$recs${recs:+,}{\"pid\":$p,\"startTime\":\"boot-1:$p\",\"pgid\":$p}"; done
+echo "{\"version\":1,\"instanceId\":\"r\",\"owner\":{\"pid\":100,\"startTime\":\"boot-1:100\"},\"processes\":[$recs]}" > "$T/userdata4/provider-processes/r.json"
+cp "$T/userdata/provider-processes/reused.json" "$T/userdata4/provider-processes/reused.json"
+python3 -I -c 'import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT)")
+c.execute("CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT)")
+for t in ("t-run", "t-wait", "t-reply", "t-blk"):
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (t, json.dumps({"worktreePath": "/wt/run" if t == "t-run" else None})))
+ua, ub, uc, ud, ue = sys.argv[2:7]
+for n, (t, u) in enumerate((("t-wait", ua), ("t-reply", ub), ("t-blk", uc), ("t-reply", ud), ("t-blk", ud), ("t-gone", ue))):
+    c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)", (str(n), t, json.dumps({"nativeThreadRef": {"nativeId": u}})))
+c.commit()' "$T/userdata4/statev2.sqlite" "$UA" "$UB" "$UC" "$UD" "$UE"
+owner_of() { expect_jq "$1" "[.owned[] | select(.pid == $2) | .thread]" "$3"; }
+T3_USERDATA="$T/userdata4" expect_rc "R1 resumed and Antigravity processes list" 0 bash "$LIST"
+owner_of "R1 --resume=<id> names the thread through the database, with no provider log" 240 '["t-wait"]'
+owner_of "R1 the resumed process's child follows it" 247 '["t-wait"]'
+owner_of "R2 the separate --resume <id> form" 241 '["t-reply"]'
+owner_of "R2 the separate --session-id <id> form" 242 '["t-blk"]'
+owner_of "R3 one id on two threads gives null, whatever a provider log says" 243 '[null]'
+expect_jq "R3 --resume followed by a flag names nothing, and a fork's --session-id wins over --resume" '[.owned[] | select(.pid == 244 or .pid == 245) | .thread]' '[null,"t-blk"]'
+expect_jq "R3 one resumed id names its thread, and a worktree match keeps priority over it" '[.owned[] | select(.pid == 240 or .pid == 246) | .thread]' '["t-wait","t-run"]'
+owner_of "R4 an Antigravity process is attributed by its log" 250 '["t-wait"]'
+owner_of "R4 the Antigravity process's child follows it" 251 '["t-wait"]'
+owner_of "R4 the separate --log-file <path> form" 254 '["t-blk"]'
+owner_of "R5 a log naming no thread gives null" 252 '[null]'
+owner_of "R5 a log naming two threads gives null" 253 '[null]'
+owner_of "R5 a log also naming a thread that is not listed gives null" 255 '[null]'
+expect_jq "R6 an agy process not under a live T3 server is not owned" '[.owned[].pid | select(. == 250 or . == 260 or . == 261)]' '[250]'
+expect_jq "R7 the thread lists the resumed and Antigravity pids" '.threads[1].pids | sort' '[240,247,250,251]'
+
+rm "$T/userdata4/statev2.sqlite"
+printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n' "$UA" > "$T/userdata4/logs/provider/events.t-reply.log"
+T3_USERDATA="$T/userdata4" expect_rc "R8 with no database a resumed session lists" 0 bash "$LIST"
+owner_of "R8 with no database the provider log names a --resume id" 240 '["t-reply"]'
+
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
 jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"
 STUB_LIST="$T/secret.json" expect_rc "S1 a thread title holding a token lists" 0 bash "$LIST"
@@ -226,6 +296,7 @@ export CENSUS_ARGS="$T/census.args"
 CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" expect_rc "C1 census lists" 0 bash "$LIST" --census --also a,b
 if grep -q -- "--unsettled --include-subagents --also a,b" "$CENSUS_ARGS"; then ok "C1 census passes its flags"; else bad "C1 flags: $(cat "$CENSUS_ARGS")"; fi
 expect_jq "C1 census keeps the child fields" '.threads[-1] | [.parentThreadId, .relationshipToParent, .pendingBackgroundTasks[0].childThreadId]' '["t-run","subagent","t-kid2"]'
+expect_jq "C1 census keeps the status T3 gave" '.threads[-1].status' '"queued"'
 expect_jq "C1 census calls a queued thread running" '.threads[-1].state' '"running"'
 STUB_LIST="$T/census.json" expect_rc "C2 a default list still lists" 0 bash "$LIST" --no-procs
 expect_jq "C2 a default list carries no census fields" '.threads[-1] | [has("relationshipToParent"), has("pendingBackgroundTasks"), .state]' '[false,false,"waiting"]'
@@ -242,14 +313,17 @@ c.executescript("""
 CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
-CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, provider_session_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
 """)
 c.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (root,))
 when = "2026-12-12T00:00:00.000Z"
 for t in json.load(sys.stdin):
     tid = t["id"]
-    payload = {"settledOverride": "settled" if t.get("settled") else None, "modelSelection": {"instanceId": "i", "model": "m"},
+    payload = {"settledOverride": "settled" if t.get("settled") else None,
+               "settledAt": t.get("settledAt"),
+               "modelSelection": {"instanceId": "i", "model": "m"},
                "pullRequests": t.get("prs", []), "activeProviderThreadId": None,
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
@@ -262,8 +336,10 @@ for t in json.load(sys.stdin):
         c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
                   ("item-%s-%d" % (tid, n), tid, "run-%s-%d" % (tid, item.get("run", 0)), item["type"], item["status"], json.dumps(item)))
     if t.get("providerTasks"):
-        c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
-                  ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
+        sid = "ps-" + tid
+        c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?)", (sid, t.get("providerSession", "running")))
+        c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
+                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
 c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
@@ -273,9 +349,11 @@ python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
   {"id": "kid", "title": "helper", "sub": "par", "runs": ["queued"]},
   {"id": "waits", "title": "Blocked on a peer", "runs": ["running"], "items": [{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}]},
   {"id": "bg", "title": "Native background", "runs": ["completed"], "providerTasks": [{"taskId": "b", "kind": "command"}]},
+  {"id": "bg-dead", "title": "Dead provider session", "runs": ["completed"], "providerTasks": [{"taskId": "stale", "kind": "command"}], "providerSession": "stopped"},
   {"id": "boom", "title": "Failed", "runs": ["failed"]},
   {"id": "new", "title": "Never ran"},
   {"id": "set", "title": "Settled", "settled": true, "runs": ["completed"]},
+  {"id": "set-at", "title": "Settled by settledAt", "settledAt": "2026-12-12T00:00:00.000Z", "runs": ["completed"]},
   {"id": "set-also", "title": "Settled and bound", "settled": true, "runs": ["completed"]},
   {"id": "arch", "title": "Archived", "archived": true},
   {"id": "gone", "title": "Deleted", "deleted": true},
@@ -285,11 +363,12 @@ JSON
 db_census() { CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" T3_SEND_PROJECT="${CP:-$T/proj}" T3_USERDATA="${CU:-$T/db}" bash "$LIST" --census "$@"; }
 before="$(cksum < "$T/db/statev2.sqlite")"
 expect_rc "D1 an older host is answered from the database" 0 db_census --also set-also
-expect_jq "D1 unsettled threads and subagents, plus the --also ones" '[.threads[].threadId] | sort' '["bg","boom","kid","new","par","run","set-also","waits"]'
-expect_jq "D1 states" '[.threads[] | {(.threadId): .state}] | add | [.run, .kid, .waits, .boom, .new, ."set-also", .par, .bg]' '["running","running","waiting","blocked","waiting","settled","waiting","waiting"]'
+expect_jq "D1 unsettled threads and subagents, plus the --also ones (settledAt excluded)" '[.threads[].threadId] | sort' '["bg","bg-dead","boom","kid","new","par","run","set-also","waits"]'
+expect_jq "D1 states" '[.threads[] | {(.threadId): .state}] | add | [.run, .kid, .waits, .boom, .new, ."set-also", .par, .bg, ."bg-dead"]' '["running","running","waiting","blocked","waiting","settled","waiting","waiting","waiting"]'
 expect_jq "D1 a thread wait waits on a thread" '.threads[] | select(.threadId == "waits") | .waitingOn' '"thread"'
 expect_jq "D1 a parent lists its delegate child" '.threads[] | select(.threadId == "par") | [.backgroundTasks, .pendingBackgroundTasks[0].childThreadId]' '[1,"kid"]'
-expect_jq "D1 a provider background task is counted" '.threads[] | select(.threadId == "bg") | .backgroundTasks' '1'
+expect_jq "D1 a live provider background task is counted" '.threads[] | select(.threadId == "bg") | .backgroundTasks' '1'
+expect_jq "D1 a dead provider session background task is ignored" '.threads[] | select(.threadId == "bg-dead") | .backgroundTasks' '0'
 expect_jq "D1 subagent lineage" '.threads[] | select(.threadId == "kid") | [.parentThreadId, .relationshipToParent]' '["par","subagent"]'
 expect_jq "D1 only open pull requests count" '.threads[] | select(.threadId == "run") | [.pullRequests, .latestRunId]' '[1,"run-run-1"]'
 expect_jq "D1 a thread with no run has no run id" '.threads[] | select(.threadId == "new") | .latestRunId' 'null'

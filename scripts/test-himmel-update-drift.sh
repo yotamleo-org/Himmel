@@ -185,10 +185,22 @@ cat > "$CLONE/scripts/codex/install-himmel-codex.sh" <<'STUB'
 echo install >> "$FIX/codex-install.log"
 if [ -f "$FIX/codex-install-breaks" ]; then : > "$FIX/codex-broken"; else : > "$FIX/codex-registered"; fi
 STUB
-reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log"
+mkdir -p "$CLONE/scripts/t3" || exit 1
+cat > "$CLONE/scripts/t3/thread-list.sh" <<'STUB'
+#!/usr/bin/env bash
+if [ -f "$FIX/codex-busy" ]; then echo '{"working":1,"unnamed":0,"instances":{"codex":1}}'; exit 0; fi
+echo '{"working":0,"unnamed":0,"instances":{}}'
+STUB
+reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log"; : > "$FIX/codex-busy"
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift 2>&1)" || RC=$?
+[ ! -f "$FIX/codex-install.log" ] && assert_pass "a working Codex session: codex installer not run by the drift repair" || assert_fail "the drift repair ran the codex installer beside a working session: $OUT"
+grep -q 'a session works: codex' <<< "$OUT" && assert_pass "a working Codex session: the drift repair says why it waits" || assert_fail "no waiting note: $OUT"
+reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log" "$FIX/codex-busy"
 RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift-check 2>&1)" || RC=$?
 [ ! -f "$FIX/codex-install.log" ] && assert_pass "check: codex installer not run" || assert_fail "check ran the codex installer"
 grep -q 'plugin-unregistered' <<< "$OUT" && assert_pass "check: reports the unregistered plugin" || assert_fail "check: no codex finding: $OUT"
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash -c 'HIMMEL_UPDATE_LIB=1 . scripts/himmel-update.sh; UPD_SKIP=codex; report_drift check' 2>&1)" || RC=$?
+grep -q 'asked for with --skip codex' <<< "$OUT" && ! grep -q 'would run scripts/codex/install-himmel-codex.sh' <<< "$OUT" && assert_pass "check with --skip codex: says the installer is left out" || assert_fail "check with --skip codex: $OUT"
 RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift 2>&1)" || RC=$?
 [ -f "$FIX/codex-install.log" ] && assert_pass "apply: ran install-himmel-codex.sh" || assert_fail "apply did not run the codex installer: $OUT"
 if grep -q 'DRIFT' <<< "$OUT"; then assert_fail "converged codex registration still in DRIFT: $OUT"; else assert_pass "apply: codex drift converged, no DRIFT block"; fi

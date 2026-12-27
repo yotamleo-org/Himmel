@@ -481,7 +481,7 @@ check "an untriaged Code High exits 1" 1 "$RC"
 has "the summary has an untriaged section" "## Untriaged High and Critical findings" "$OUTDIR/2026-10-23.summary.md"
 has "the summary counts the untriaged High" "- untriaged high: 1" "$OUTDIR/2026-10-23.summary.md"
 has "the summary names the untriaged finding id" "$FID" "$OUTDIR/2026-10-23.summary.md"
-printf '# comment\n%s\tfalse-positive\tthe flagged line holds an env var name, not a secret\n' "$FID" > "$TRI"
+printf '# comment\n%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tthe flagged line holds an env var name, not a secret\n' "$FID" > "$TRI"
 run tri
 check "the same Code High, triaged, exits 0" 0 "$RC"
 has "the summary has a triaged section" "## Triaged Code findings" "$OUTDIR/2026-10-23.summary.md"
@@ -490,25 +490,35 @@ has "the summary names the triaged rule" "javascript/DOMXSS" "$OUTDIR/2026-10-23
 has "no untriaged High is counted" "- untriaged high: 0" "$OUTDIR/2026-10-23.summary.md"
 hasnt "a triaged finding is not listed as untriaged" "## Untriaged High and Critical findings" "$OUTDIR/2026-10-23.summary.md"
 check "the raw SARIF keeps the triaged finding" 1 "$(jq '.code.runs[0].results | length' "$OUTDIR/2026-10-23.json")"
-printf '%s\tfixed\tthe flagged call was replaced by fixed text\n' "$FID" > "$TRI"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tother.js\tthe reason is about another file\n' "$FID" > "$TRI"
+run movedfile
+check "a triaged id that moved to another file is untriaged and exits 1" 1 "$RC"
+has "the summary names the file the row holds" "its triage row names javascript/DOMXSS in other.js" "$OUTDIR/2026-10-23.summary.md"
+printf '%s\tfalse-positive\tjavascript/reDOS\tapp.js\tthe reason is about another rule\n' "$FID" > "$TRI"
+run movedrule
+check "a triaged id that moved to another rule is untriaged and exits 1" 1 "$RC"
+printf '%s\tfalse-positive\tan old row without a rule and a file\n' "$FID" > "$TRI"
+run oldrow
+check "a triage row without a rule and a file exits 2" 2 "$RC"
+printf '%s\tfixed\tjavascript/DOMXSS\tapp.js\tthe flagged call was replaced by fixed text\n' "$FID" > "$TRI"
 run fixedback
 check "a fixed id that appears in a scan is untriaged and exits 1" 1 "$RC"
 has "the returned fixed finding is listed as untriaged" "## Untriaged High and Critical findings" "$OUTDIR/2026-10-23.summary.md"
 has "the returned fixed finding counts as untriaged" "- untriaged high: 1" "$OUTDIR/2026-10-23.summary.md"
-printf '%s\thardened\tthe call site escapes the value, Snyk does not see it\n' "$FID" > "$TRI"
+printf '%s\thardened\tjavascript/DOMXSS\tapp.js\tthe call site escapes the value, Snyk does not see it\n' "$FID" > "$TRI"
 run hardenedback
 check "a hardened id that appears in a scan stays triaged and exits 0" 0 "$RC"
 STUB_CODE="$FIX/snyk-code-high.json" run noid
 check "a High without a finding id is untriaged and exits 1" 1 "$RC"
-printf '%s\tfalse-positive\t\n' "$FID" > "$TRI"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\t\n' "$FID" > "$TRI"
 run noreason
 check "a triage row without a reason exits 2" 2 "$RC"
 has "the bad triage row is named" "$FID" "$OUT"
 check "a bad triage list stops the run before any scan" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-printf '%s\tmaybe\tsome reason\n' "$FID" > "$TRI"
+printf '%s\tmaybe\tjavascript/DOMXSS\tapp.js\tsome reason\n' "$FID" > "$TRI"
 run badverdict
 check "a triage row with an unknown verdict exits 2" 2 "$RC"
-printf '%s\tfixed\tthe flagged call was replaced\n%s\tfalse-positive\tthe flagged line holds a name\n' "$FID" "$FID" > "$TRI"
+printf '%s\tfixed\tjavascript/DOMXSS\tapp.js\tthe flagged call was replaced\n%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tthe flagged line holds a name\n' "$FID" "$FID" > "$TRI"
 run dupid
 check "a triage id that repeats an earlier row exits 2" 2 "$RC"
 has "the repeated triage row is named" "repeats" "$OUT"
@@ -527,7 +537,7 @@ SNYKCAD_SCAN="$SCAN" bash "$CAD" run --repo "$R" > "$W/cad-tri2.log" 2>&1
 check "the sink sends one message for the untriaged finding" 1 "$(grep -c . "$W/sent.log" 2>/dev/null || echo 0)"
 has "the alert names the high-findings reason" "snyk-scan high-findings" "$W/alerts.log"
 check "the delivered alert leaves one dedupe sentinel" 1 "$(find "$W/alert-sent" -type f 2>/dev/null | grep -c .)"
-printf '%s\tfalse-positive\tthe flagged line holds an env var name, not a secret\n' "$FID" > "$TRI"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tthe flagged line holds an env var name, not a secret\n' "$FID" > "$TRI"
 SNYKCAD_SCAN="$SCAN" bash "$CAD" run --repo "$R" > "$W/cad-tri3.log" 2>&1
 check "cadence run with the finding triaged exits 0" 0 "$?"
 check "the triaged run clears the alert sentinel" 0 "$(find "$W/alert-sent" -type f 2>/dev/null | grep -c .)"

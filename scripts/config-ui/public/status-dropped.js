@@ -1,0 +1,62 @@
+// The Dropped work section of Now: every piece of the audits in one state, with counts, a search and filters.
+import { btn, fmt, make, pick, press } from "./status.js";
+import { field } from "./status-breakdown.js";
+import { block, more, writtenLine } from "./status-now.js";
+
+const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being worked on", "being worked on"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
+const NOTED = { main: "On main with ", letgo: "Let go: " };
+const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
+
+const matches = (p, q) => [p.text, p.key, p.who, p.waits, p.next, p.note, p.audit].join(" ").toLowerCase().includes(q);
+
+function rowOf(p) {
+  const li = make("li"), words = make("div"), side = make("span", p.state === "nobody" ? "w21-warn" : "");
+  const small = (text) => (text ? [make("small", "", text)] : []), ticket = TICKET.test(p.key);
+  li.dataset.work = p.id;
+  li.dataset.state = p.state;
+  words.append(make("b", "", p.text), ...small(p.who && p.state !== "nobody" && `With ${p.who}`), ...small(p.state === "waits" && `Waits for: ${p.waits || "nothing is named"}`),
+    ...small(p.note && `${NOTED[p.state] ?? ""}${p.note}`), ...small(!ticket && p.key), ...more({ id: p.id, waits: p.state === "waits" ? "" : p.waits, next: p.next, key: ticket ? p.key : null }));
+  side.append(make("span", "", STATES[p.state][1]), ...small(p.worth && `worth ${p.worth} of 5`));
+  li.append(words, side);
+  return li;
+}
+
+function searchOf(ui, go) {
+  const q = make("input", "w21-find");
+  q.type = "search";
+  q.placeholder = "Name, number or owner";
+  q.value = ui.dq ?? "";
+  q.setAttribute("aria-label", "Find a piece of work");
+  q.oninput = (e) => { if (!e?.isComposing) go({ dq: q.value }); };
+  q.oncompositionend = () => go({ dq: q.value });
+  return q;
+}
+
+/** An audit's folder name starts with the day it was made. */
+function dated(audit, now) {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(audit)?.[0], at = Date.parse(day ?? "");
+  if (!Number.isFinite(at)) return audit;
+  const days = Math.max(0, Math.floor((now - at) / 86_400_000));
+  return `${audit} (dated ${day}, ${days ? `${fmt(days)} ${days === 1 ? "day" : "days"} ago` : "today"})`;
+}
+
+export function droppedBlock(work, ui, go, now) {
+  const { pieces, missing } = work.audit, q = (ui.dq ?? "").trim().toLowerCase();
+  const state = Object.hasOwn(STATES, ui.ds) ? ui.ds : "", audits = [...new Set(pieces.map((p) => p.audit))].sort();
+  const da = audits.length > 1 && audits.includes(ui.da) ? ui.da : "";
+  const shown = pieces.filter((p) => (!state || p.state === state) && (!ui.dw || String(p.worth) === ui.dw) && (!da || p.audit === da) && (!q || matches(p, q)));
+  const chip = (id, label, n) => press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ ds: id })), state === id);
+  const bar = make("div", "w21-filters");
+  bar.append(
+    field("State", "", chip("", "All", pieces.length), ...Object.entries(STATES).map(([id, [label]]) => chip(id, label, pieces.filter((p) => p.state === id).length))),
+    field("Find a piece of work", "w21-fld-find", searchOf(ui, go)),
+    field("Worth", "w21-fld-sel w21-fld-sm", pick("Worth", [["", "Any"], ...["5", "4", "3", "2", "1"].map((w) => [w, `${w} of 5`])], ui.dw, (dw) => go({ dw }))),
+    ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], da, (next) => go({ da: next })))] : []),
+  );
+  const said = [
+    ...(missing ? [make("p", "w21-warn", `${fmt(missing)} ${missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${missing === 1 ? "is" : "are"} not counted here.`)] : []),
+    ...(state || q || ui.dw || da ?[make("p", "", shown.length ? `${fmt(shown.length)} ${shown.length === 1 ? "piece matches" : "pieces match"}.` : "No piece matches.")] : []),
+  ];
+  return block({ id: "pieces", title: "Dropped work", count: pieces.length, lead: `Every piece worth something in ${audits.length > 1 ? "the audits" : "the audit"} ${audits.map((a) => dated(a, now)).join(", ")}. A piece leaves the open part only when it is on main or let go with a reason.`,
+    written: [writtenLine(work, "ledger", now), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
+}

@@ -95,9 +95,9 @@ assert "hint installs graphifyy[ollama] from the fork at a 40-hex commit sha, si
 fork_ref="$(env -u GRAPHIFY_FORK_REF bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_fork_ref')"
 assert "hint installs the resolver's own fork commit" grep -qF "yotamleo-org/graphify@$fork_ref'" <<<"$hint"
 assert "default fork ref is the fork build hand-rebased on upstream 0.9.131 with the mcp below-3 bound" \
-  test "$fork_ref" = "d028523911d97c7f2c8773bf8e8d03cb5218128f"
-assert "default version is the fork stamp 0.9.131+himmel.1" \
-  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.1"
+  test "$fork_ref" = "194e1d01b70c783df2197461aa1a8d3ac0106148"
+assert "default version is the fork stamp 0.9.131+himmel.2" \
+  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.2"
 assert "upstreams.json graphify synced_base is 0.9.131" \
   test "$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const l=Array.isArray(r)?r:(r.upstreams||r.entries||[]);console.log(l.find(e=>e.name==="graphify").synced_base)' "$SCRIPT_DIR/../upstreams.json")" = "0.9.131"
 assert "hint carries --with mcp (upstream keeps the mcp dep optional)" \
@@ -242,7 +242,7 @@ funiv_path="$stub_dir/bin:$base_path"
 out=$(HOME="$funiv_home" GRAPHIFY_PLUGIN_DIR="$funiv_home/gplug" PATH="$funiv_path" UV_TOOL_DIR="$funiv_tools" UV_LIST_FILE="$funiv_list" \
       UV_BIN_DIR="$tmpdir/foreignuv-bin" UV_LOG="$funiv_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "foreign(uv-list, unresolvable): rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "foreign(uv-list, unresolvable): rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "foreign(uv-list, unresolvable): WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 assert "foreign(uv-list, unresolvable): names source=foreign" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
@@ -300,7 +300,7 @@ pin_log="$tmpdir/pindirect-uvlog"; : > "$pin_log"
 out=$(HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$pin_tools" UV_LIST_FILE="$pin_list" \
       UV_BIN_DIR="$tmpdir/pindirect-bin" UV_LOG="$pin_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "himmel-pin metadata, unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 # shellcheck disable=SC2016
 assert "himmel-pin metadata, unresolvable: no install call" bash -c '! grep -q "tool install" "$1"' _ "$pin_log"
@@ -328,7 +328,7 @@ ufail_log="$tmpdir/ufail-uvlog"; : > "$ufail_log"
 out=$(HOME="$ufail_home" GRAPHIFY_PLUGIN_DIR="$ufail_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$ufail_tools" UV_LIST_FILE="$ufail_list" \
       UV_BIN_DIR="$tmpdir/ufail-bin" UV_LOG="$ufail_log" STUB_UV_INSTALL_RC=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "install-fail: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "install-fail: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "install-fail: ERROR reported" grep -qi 'graphify install failed' <<<"$out"
 
 echo "[test-graphify-bin] install succeeds but shim NOT on PATH -> WARN + honest nonzero rc (CR-4)"
@@ -341,7 +341,7 @@ out=$(HOME="$nopath_home" GRAPHIFY_PLUGIN_DIR="$nopath_home/gplug" PATH="$stub_d
       UV_LIST_FILE="$nopath_list" UV_BIN_DIR="$nopath_bin" UV_LOG="$nopath_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
 assert "unresolvable: install WAS attempted (one uv call)" test "$(grep -c 'UV tool install' "$nopath_log")" -eq 1
-assert "unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 
 echo "[test-graphify-bin] graphify_update: uv graphifyy AT the pin -> up to date, no install"
