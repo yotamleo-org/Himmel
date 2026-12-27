@@ -91,6 +91,24 @@ DAILY_SUITES_NOW="$(later)" run_job check
 row "a day without a run: the check fails" rc_is 1
 row "a day without a run: it is reported" has "$ALERTS" "fail daily-suites-missed"
 
+due=$((1728000000 + 9600))
+seen_at() { printf 'scripts/a/test-one.sh\tpass\t%s\t%s\nscripts/a/test-two.sh\tpass\t%s\t%s\n' "$1" "$sha" "$1" "$sha" >"$state"; }
+check_at() { TZ=UTC0 DAILY_SUITES_NOW="$1" run_job check; }
+printf '40 2 * * * "x" run --runner "r" # HIMMEL-DailySuites\n40 8 * * * "x" check # HIMMEL-DailySuitesCheck\n' >"$TABLE"
+seen_at $((due - 86400 + 15600))
+check_at $((due + 21600))
+row "a late result yesterday does not hide today's missed run" rc_is 1
+seen_at $((due - 86400 + 26400))
+check_at $((due + 21600))
+row "a hand run yesterday does not hide today's missed run" rc_is 1
+seen_at $((due + 1800))
+check_at $((due + 21600))
+row "a result of today's run: the check is green" rc_is 0
+seen_at $((due - 86400 + 1800))
+check_at $((due - 7800))
+row "before today's run: yesterday's result counts" rc_is 0
+rm "$TABLE"
+
 printf '[FAIL] scripts/a/test-one.sh (rc=1, 1s) log x\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
 RUNNER_RC=1 run_job run --runner "$runner" --ticket TEST-1
 row "red suite: exit 1" rc_is 1

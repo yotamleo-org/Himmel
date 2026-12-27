@@ -359,8 +359,8 @@ The main cron sweep (`ci.yml` has no push-to-main trigger),
 a `workflow_dispatch` and the nightly schedule run the full sweep minus the
 suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
 those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
-on `main` off GitHub and reports a red, a missing result and a missed day. A
-manual full run leaves them out as well, so before a release tag every listed
+on `main` off GitHub and reports a red, a missing result and a suite with no
+result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
 suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
 and the time on each row. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
