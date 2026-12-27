@@ -307,11 +307,9 @@ else
     else fail "10194b: a failing reader spools one unread row (spool: $(cat "$LAST_TMP/ts/owe-spool.jsonl" 2>/dev/null))"; fi
     mkdir -p "$s10194_dir/ts-bad/owe-spool.jsonl"
     MOG_TS_DIR="$s10194_dir/ts-bad" MOG_ANCHOR_READER="$s10194_dir/owed-lines-fail.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
-        STUB_PR_BODY="$s10194_owed" run_mog 0 "10194b: a failing reader and an unwritable spool: exit 0"
-    assert_audit_has "10194b: a failing reader and an unwritable spool is owe=miss:?:write" "owe=miss:?:write"
-    assert_err_has "10194b: the unwritten unread row names the PR on stderr" "the owed lines of ACME-374 PR #77 were not spooled"
-    MOG_TS_DIR="$s10194_dir/ts-bad" assert_status_row "10194b: the unwritten unread row writes one owe-miss status row" \
-        '.event == "owe-miss" and .key == "'"ACME-374"'" and .pr == "77"'
+        STUB_PR_BODY="$s10194_owed" run_mog 26 "10194b: a failing reader and an unwritable spool: the merge refuses before it merges (exit 26)"
+    assert_audit_has "10194b: a failing reader and an unwritable spool is refused as unspoolable" "REFUSED reason=partial-owed-unspoolable"
+    assert_gh_lacks "10194b: a failing reader and an unwritable spool never reaches pr merge" "pr merge"
     rm -rf "$s10194_dir"
 fi
 s4_read() { printf '%s' "$1" | python3 -I "$SCRIPT_DIR/../lib/pr_remainder.py" ACME-374 2>/dev/null; }
@@ -840,6 +838,12 @@ restart_pre=$(restart_rows_where '.event == "merge" and .stage == "pre-merge"' |
 if [ "$restart_pre" = 2 ]; then pass; else fail "11523-restart-body-remainder-changed: expected two pre-merge rows, got $restart_pre"; fi
 if jq -e -s --arg d "$restart_owed_due" '[.[] | select(.event == "merge" and .stage == "pre-merge")] | .[1] | .remainder == "owed" and .owed_due == $d' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "11523-restart-body-remainder-changed: the second pre-merge row lacks remainder=owed owed_due=$restart_owed_due"; fi
+
+restart_one=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n'
+STUB_PR_BODY="$restart_one" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_one"'- c: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
+    restart_run 0 "10361-restart-owed-lines-added: an owed line added during the wait writes a second pre-merge row"
+if jq -e -s '[.[] | select(.event == "merge" and .stage == "pre-merge") | .owed_n] == ["1", "2"]' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+else fail "10361-restart-owed-lines-added: the pre-merge rows do not count 1 then 2 owed lines"; fi
 
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='just a summary' restart_run 26 "11523-restart-body-no-remainder: a body that now records no remainder is refused by the body gate"
 assert_gh_count 1 '^pr merge ' "11523-restart-body-no-remainder: one merge call"
@@ -1403,8 +1407,11 @@ for mog5115_i in $(seq 1 50); do
     mog5115_cap="${mog5115_cap}{\"conclusion\":\"cancelled\",\"createdAt\":\"2026-10-09T17:00:00Z\",\"databaseId\":$((38000000000 + mog5115_i)),\"event\":\"push\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"completed\"},"
 done
 mog5115_cap="${mog5115_cap%,}]"
-STUB_RUN_LIST_JSON="$mog5115_cap" run_mog 22 "5115-r: 50 cancelled runs, none completed → exit 22"
-assert_audit_has "5115-r: audited as a run-list refusal" "phase=run-list seen=50"
+STUB_RUN_LIST_JSON="$mog5115_cap" run_mog 0 "5115-r: 50 cancelled runs, none completed → merged, unknown state is advice"
+assert_audit_has "5115-r: audited as unknown" "main-red=unknown"
+assert_audit_has "5115-r: the audit names the phase" "phase=run-list seen=50"
+assert_audit_lacks "5115-r: not also audited as no-completed-run" "main-red=no-completed-run"
+assert_merge_has "5115-r: the merge ran" "--squash"
 
 STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"success","event":"pull_request","headSha":"dddddddddddd4444444444444444444444444444"},{"databaseId":300,"status":"completed","conclusion":"failure","event":"schedule","headSha":"aaaaaaaaaaaa1111111111111111111111111111"},{"databaseId":100,"status":"completed","conclusion":"success","event":"schedule","headSha":"cccccccccccc3333333333333333333333333333"}]' \
     run_mog 0 "5115-s: green fork pull_request run does not hide a red schedule run → merged as advisory"
@@ -1413,8 +1420,12 @@ STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"failur
     run_mog 0 "5115-s2: red fork pull_request_target run does not block a green main → merged"
 assert_audit_lacks "5115-s2: green-main merge is not an advisory" "via=advisory"
 
-STUB_RUN_LIST_FAIL=1 run_mog 22 "5115-j: run list read fails → exit 22"
-assert_audit_has "5115-j: audited" "REFUSED reason=main-red"
+STUB_RUN_LIST_FAIL=1 run_mog 0 "5115-j: run list read fails → merged with advice"
+assert_audit_has "5115-j: audited as unknown" "main-red=unknown"
+assert_audit_lacks "5115-j: not a refusal" "REFUSED reason=main-red"
+assert_audit_lacks "5115-j: not audited as no-completed-run" "main-red=no-completed-run"
+assert_err_has "5115-j: prints the advice" "MAIN-RED advisory:"
+assert_merge_has "5115-j: the merge ran" "--squash"
 
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5115-k: dry-run on red main → advisory reported" -- --dry-run
 no_merge_call "5115-k: a dry run makes no merge call"
@@ -1519,9 +1530,10 @@ STUB_RUN_LIST_JSON='[{"attempt":1,"conclusion":"","createdAt":"2026-10-25T19:37:
     run_mog 0 "7656-c: a fresh first-attempt run in progress falls back to the older green run → merged"
 assert_gh_lacks "7656-c: no attempt lookup for a first attempt" "run view"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_FAIL=1 \
-    run_mog 22 "7656-d: unreadable previous attempt → exit 22"
+    run_mog 0 "7656-d: unreadable previous attempt → merged with advice"
 assert_err_has "7656-d: stderr says main is pending" "main-pending"
-no_merge_call "7656-d: no merge call"
+assert_audit_has "7656-d: audited as unknown" "main-red=unknown"
+assert_merge_has "7656-d: the merge ran" "--squash"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=failure \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=40226871918')" \
     run_mog 0 "7656-e: valid run= declaration for the re-run run → merged"
@@ -2023,7 +2035,40 @@ no_merge_call "7390-d: no merge call"
 MERGE_STATIC_RECHECK=1 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=anchor_noorigin_setup STUB_SHA="solo7390e" \
     run_mog 24 "7390-e: anchor with no origin of its own, global origin names another repo → re-check runs, refuses (exit 24)"
 assert_audit_lacks "7390-e: the static re-check is not skipped as another repo" "STATIC-RECHECK skipped reason=other-repo"
-rm -rf "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
+
+HG_PLAIN=$(mktemp -d -t mog-hg-plain.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+git init -q "$HG_PLAIN" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
+HG_ROOT=$(mktemp -d -t mog-hg-go.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+HG_ROOT=$(cd "$HG_ROOT" && pwd)
+hg_stopped() {
+    assert_err_has "$1: names the command that writes the GO" "go.sh --contract yes|no 77 $GO_SHA"
+    assert_err_has "$1: names the merge with the GO" "merge-on-green.sh 77 --go"
+    assert_err_lacks "$1: the session is not called a chief-spawned worker" "chief-spawned worker"
+    assert_audit_has "$1: audited as a policy refusal" "REFUSED reason=policy-refused phase=himmel-go"
+    assert_audit_lacks "$1: no merge intent recorded" "MERGING"
+    no_merge_call "$1: no merge call"
+}
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1: the himmel checkout, no worker, no GO → exit 17"
+hg_stopped "M1"
+MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1b: run from another checkout, the PR is of the himmel anchor's own repository → exit 17"
+hg_stopped "M1b"
+go_write "$HG_ROOT" 77 "$GO_SHA" || fail "M2: go.sh wrote no GO"
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1c: a GO file is there, but the merge does not name it → exit 17"
+hg_stopped "M1c"
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 0 "M2: the himmel checkout with a valid GO → merged" -- --go "$HG_ROOT/.locks/go/77.$GO_SHA"
+assert_merge_has "M2: merge pins the certified head" "--match-head-commit $GO_SHA"
+: > "$SOLO_GLOBAL_CFG"
+GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M3: the anchor's origin cannot be read → exit 17"
+hg_stopped "M3"
+MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="hg4" \
+    run_mog 0 "M4: a PR of another repository, no worker, no GO → merged as before"
+assert_merge_has "M4: merge pins the certified head" "--match-head-commit hg4"
+rm -rf "$HG_PLAIN" "$HG_ROOT" "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
 
 cr_comment_count() { grep -c '^pr comment ' "$LAST_GH_LOG" 2>/dev/null || true; }
 CR9697_LEDGER=$(mktemp "${TMPDIR:-/tmp}/mog-9697-ledger.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }

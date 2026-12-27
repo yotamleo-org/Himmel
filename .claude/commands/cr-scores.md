@@ -1,5 +1,5 @@
 ---
-description: Per-critic CR scorecard.
+description: Per-critic CR scorecard. Use when asked how the review critics are scoring.
 ---
 
 Run `bash scripts/cr/cr-scores.sh`. Optional flags: `--since ISO` / `--until ISO` pick the quality-view window (default: the 14 days ending at `--until`, else now); `--json` prints only the quality view as JSON; `--window N` narrows the history window table to the last N PRs (default 20).

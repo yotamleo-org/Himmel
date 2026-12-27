@@ -738,7 +738,7 @@ function chainRefusal(members) {
 
 function hookChildEnv() {
   const env = { ...process.env, LC_COLLATE: 'C' };
-  if (Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
+  if (process.platform === 'darwin' || Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
   return env;
 }
 
