@@ -1673,24 +1673,11 @@ check "saved state: the same-size replacement keeps the size (control)" "$ixz" "
 check "saved state: a same-size replacement equals a full-read run (control)" "0/0/same" "$(ixstep)"
 check "saved state: a same-size replacement is noticed and the ticket appended again (control)" "$((ixn0 + 1))" "$(ixn ACME-9952)"
 
-mkdir "$IX/fault"
-{ printf "#!/bin/sh\nREAL='%s'\n" "$(command -v mv)"
-  cat <<'G'
-case "$FAULT:$2" in
-  rename:*/ck-new.json) exit 1 ;;
-  replace:*/build-checkpoint.json)
-    f="${2%/*}/records.jsonl"
-    sed 's/"digest":"./"digest":"Z/g' "$f" > "$f.swap" && "$REAL" "$f.swap" "$f" || exit 1 ;;
-  denied:*.record-stamp) exit 1 ;;
-esac
-exec "$REAL" "$@"
-G
-} > "$IX/fault/mv"; chmod +x "$IX/fault/mv"
 ixswap "$IXB"
-FAULT=replace PATH="$IX/fault:$PATH" ixrun "$IXA"
+FAULT=replace PATH="$ROOT/fault:$PATH" ixrun "$IXA"
 check "saved state: a replacement during commit forces a rebuild" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
 ixturn "$IX2" 23
-ixrc=0; FAULT=rename PATH="$IX/fault:$PATH" ixrun "$IXA" || ixrc=$?
+ixrc=0; FAULT=rename PATH="$ROOT/fault:$PATH" ixrun "$IXA" || ixrc=$?
 check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
 
 ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
@@ -1828,8 +1815,8 @@ m1run "$DF/old/store" "$DF/projects"
 arow "$LAT" 2026-11-04T10:00:20.000Z ro1 "$OP" 1000 100 5000 0 0 >> "$DFP/$LAT.jsonl"
 m1touch "$DF/projects"
 chmod a-w "$DF/old" "$DF/new"
-ro_old=0; FAULT=denied PATH="$IX/fault:$PATH" m1run "$DF/old/store" "$DF/projects" || ro_old=$?
-ro_new=0; FAULT=denied PATH="$IX/fault:$PATH" m1run "$DF/new/store" "$DF/projects" || ro_new=$?
+ro_old=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/old/store" "$DF/projects" || ro_old=$?
+ro_new=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/new/store" "$DF/projects" || ro_new=$?
 check "saved state: the unwritable parent prevents stamp installation even as root" "absent" \
   "$([ -e "$DF/new/store.record-stamp" ] && echo installed || echo absent)"
 chmod u+w "$DF/old" "$DF/new"
@@ -1937,6 +1924,20 @@ interrupted() {
 trap 'interrupted 129' HUP
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
+
+mkdir "$ROOT/fault"
+{ printf "#!/bin/sh\nREAL='%s'\n" "$(command -v mv)"
+  cat <<'G'
+case "$FAULT:$2" in
+  rename:*/ck-new.json) exit 1 ;;
+  replace:*/build-checkpoint.json)
+    f="${2%/*}/records.jsonl"
+    sed 's/"digest":"./"digest":"Z/g' "$f" > "$f.swap" && "$REAL" "$f.swap" "$f" || exit 1 ;;
+  denied:*.record-stamp) exit 1 ;;
+esac
+exec "$REAL" "$@"
+G
+} > "$ROOT/fault/mv"; chmod +x "$ROOT/fault/mv"
 
 section phase-state sec_phase_state
 section ci-minutes sec_ci_minutes
