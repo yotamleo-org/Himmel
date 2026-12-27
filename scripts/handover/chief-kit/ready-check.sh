@@ -2185,15 +2185,43 @@ pr_mb_done=0
 _TIMEOUT_BIN=""
 # shellcheck source=../../lib/timeout-bin.sh
 . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded, and item 19 FAILs on it
-pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15} git "$@"; }
+pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
+pr_fetch_why=""
+pr_fetch_spent=0
+pr_t=""
+pr_fetch_git() {
+    local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
+    case "$limit" in ''|0*|*[!0-9]*|???*) limit=25 ;; esac
+    [ "$limit" -le 25 ] || limit=25
+    pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
+    log=$(mktemp "${TMPDIR:-/tmp}/ready-check-fetch.XXXXXX" 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
+    while :; do
+        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
+        [ "$pr_t" -gt 0 ] || break
+        at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
+        [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
+        words=$(tr -s '[:space:]' ' ' < "$log" | sed 's#://[^[:space:]]*@#://#g')
+        case "$rc" in 124|137) [ $((SECONDS - at)) -lt $((pr_t - 1)) ] || words="timed out, limit ${limit} s${words:+: $words}" ;; esac
+        pr_fetch_why="${words:-git exit $rc}"
+        first="${first:-$pr_fetch_why}"
+        [ "$try" -lt 3 ] && [ $((limit - pr_fetch_spent - (SECONDS - start))) -gt "$try" ] || break
+        sleep "$try"; try=$((try + 1))
+    done
+    pr_fetch_spent=$((pr_fetch_spent + SECONDS - start))
+    [ "$log" = /dev/null ] || rm -f "$log"
+    [ -n "$pr_fetch_why" ] || return 0
+    [ -z "$first" ] || [ "$first" = "$pr_fetch_why" ] || pr_fetch_why="first try: $first; last try: $pr_fetch_why"
+    return 1
+}
+pr_fetch_absent() { printf '%s' "${pr_fetch_why:-fetched, but the pull request head does not hold it: it moved, or the sha is wrong}"; }
 pr_fetch() {
     if [ "$pr_fetch_done" -eq 0 ]; then
         pr_fetch_done=1
-        if ! pr_mb_git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null; then
-            pr_mb_err="cannot fetch origin/main"
+        if ! pr_fetch_git -q origin '+refs/heads/main:refs/remotes/origin/main'; then
+            pr_mb_err="cannot fetch origin/main: $pr_fetch_why"
         elif ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
-            && { ! pr_mb_git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
-            pr_mb_err="cannot fetch PR head $SHA"
+            && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
+            pr_mb_err="cannot fetch PR head $SHA: $(pr_fetch_absent)"
         fi
     fi
     [ -z "$pr_mb_err" ]
@@ -2479,8 +2507,8 @@ check_proof_bar() {
             return 0
         fi
     elif ! git cat-file -e "$h7b^{commit}" 2>/dev/null \
-        && { ! pr_mb_git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
-        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b)"
+        && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
+        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b: $(pr_fetch_absent))"
         mark_fail
         return 0
     fi
