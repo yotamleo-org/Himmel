@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a chief tick pool pass that runs past its 300 s cap leaves a pool-timeout row, a timeout fingerprint and an unavailable timeout queue head, next-dispatchable gets a 270 s deadline so a slow pass cuts itself first, and not-ready.sh (the status page's dispatcher-pass panel) shows the capped pass as its banner
 # verify: fix
-# mutate: scripts/handover/chief-kit/tick.sh::pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
+# mutate: scripts/handover/chief-kit/tick.sh::pd_script='cc=
 set -u
 # not-shown: a real next-dispatchable pass on a loaded station (the tick-queue suite stubs it and shims the 300 s cap of https://www.gnu.org/software/coreutils/ to 1 s), and the status page render, which lives in the state repo and prints the not-ready.sh banner shown here
 
