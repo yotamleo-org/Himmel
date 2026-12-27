@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: A resume handover whose first twenty lines are larger than a pipe buffer is still preferred over another file of the same ticket, so arm-resume picks it instead of refusing the ticket as ambiguous.
 # verify: fix
-# mutate: scripts/telegram/auto-action.sh::_head=$(head -20
+# mutate: scripts/telegram/auto-action.sh::head -20 "$_f" 2>/dev/null | grep -iE
+# not-shown: native Mac shell-lint checks and live message delivery. Thread lookup and sending use local stubs.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

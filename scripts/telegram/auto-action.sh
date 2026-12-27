@@ -189,10 +189,8 @@ if grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$' <<< "$ARG"; then
     fi
     _preferred=()
     for _f in "${_matches[@]}"; do
-        _head=$(head -20 "$_f" 2>/dev/null) || continue
-        if grep -qiE '^type:[[:space:]]*handover[[:space:]]*$' <<< "$_head"; then
-            _preferred+=("$_f")
-        fi
+        head -20 "$_f" 2>/dev/null | grep -iE '^type:[[:space:]]*handover[[:space:]]*$' >/dev/null || continue
+        _preferred+=("$_f")
     done
     _pool=("${_matches[@]}")
     [ "${#_preferred[@]}" -gt 0 ] && _pool=("${_preferred[@]}")
