@@ -297,6 +297,51 @@ run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
 
+echo "== extra starts from the wallet =="
+new_case wallet
+jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+cp "$F/limits.json" "$F/limits.good"
+n=0
+while IFS='|' read -r row change; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: it starts" rc_is 0
+done <<'ROWS'
+a free start|.
+a free start with an empty wallet|.wallet.balanceDollars = 0
+a paid start past the day of the plan|.nextStartDollars = 0.5 | .starts.day.used = 200
+ROWS
+: >"$F/calls.log"
+while IFS='|' read -r row change text; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: exit 4" rc_is 4
+    check "wallet: $row: named" said "admission refused: $text"
+done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet)|missing-counter
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
+the day of a free start is full|.starts.day.used = 160|remote-window-day
+the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
+ROWS
+check "wallet: all rows were read" test "$n" = 14
+check "wallet: a refusal sends no start" calls_are new 0
+cp "$F/limits.good" "$F/limits.json"
+jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+pool acquire --billed --pool topup
+check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
+
 echo "== idle sandboxes are deleted =="
 new_case reap
 run -- true
@@ -1136,7 +1181,7 @@ ROWS
         yes100 oc1
     done <<'ROWS'
 older than oc6|.date = "2026-12-19T09:59:59Z"
-extra starts on the wallet|.extra_starts = "wallet"
+another way for extra starts|.extra_starts = "continue"
 no extra starts|del(.extra_starts)
 top-up on|.auto_topup = "on"
 no balance|del(.wallet_dollars)
@@ -1289,6 +1334,44 @@ SH
     yes_for y-oc1b oc1 paid100 2026-12-20T09:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 15}'
     own_pool s
     check "b7: a new oc1 with that balance: it starts" rc_is 0
+
+    paid100_case b7-wallet
+    record y-oc1 '.extra_starts = "wallet" | .wallet_dollars = 8'
+    fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool free
+    check "b7: the wallet record, a free start" rc_is 0
+    fake '.nextStartDollars = 0.5 | .starts.day.used = 1000'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool paid
+    check "b7: the wallet record, a paid start past the day of the plan" rc_is 0
+    n=0
+    while IFS='|' read -r row change text; do
+        n=$((n + 1))
+        fake "$change"
+        own_pool "w$n"
+        refused "b7: wallet: $row" "$text"
+        good_limits
+    done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+an empty wallet|.wallet.balanceDollars = 0|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet.balanceDollars)|missing-counter
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet)|missing-counter
+the day with the wallet is full|.starts.day.used = 1500|remote-window-day
+ROWS
+    check "b7: wallet: all rows were read" test "$n" = 9
+    pool acquire --billed
+    fake '.wallet.balanceDollars = 0'
+    run -- true
+    check "b7: an empty wallet at an extension, which starts nothing: it goes on" rc_is 0
+    good_limits
+    fake '.keepGoing.enabled = true'
+    run -- true
+    check "b7: the invoice at an extension: named" said "boat-pool: admission refused: extra-starts-not-wallet"
 
     paid100_case b7-record
     echo '[{"id":' >"$CASE/granted.json"

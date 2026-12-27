@@ -208,6 +208,14 @@ nothing and the message names the file. Without an entry, a plan approved by an
 pool; a single run of any other plan starts nothing. The warm pool reads the file
 for `oc6` plans only.
 
+By default a start is admitted only while Boat's extra starts are on `fail` and
+the next start is free. To pay extra starts from a prepaid wallet instead, the
+newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
+`"wallet_dollars"`, your balance at most. A start is then admitted while Boat
+reports the mode `wallet`, extra starts on the invoice are off, the balance is not
+above the recorded one and the next start's price is not above the balance; a paid
+start counts against Boat's limits with wallet.
+
 ### Security-posture audit
 
 `python scripts/lib/vm_posture.py <vm> [--json]` runs a fixed battery of

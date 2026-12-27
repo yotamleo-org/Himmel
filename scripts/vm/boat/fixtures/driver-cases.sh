@@ -525,6 +525,21 @@ admission)
     refuses '.activeSandboxes = 2' active-cap
     refuses '.nextStartDollars = 0.1' next-start-paid
     refuses '.nextStartDollars = null' next-start-paid
+    gate oc1 oc1 trial yes 2026-12-19T09:30:00Z "$(oc1_extra | jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}')"
+    w='.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+    adm "$w"; ok "wallet: a free start" rc_is 0
+    adm "$w | .wallet.balanceDollars = 0"; ok "wallet: a free start with an empty wallet" rc_is 0
+    adm "$w | .nextStartDollars = 0.5 | .starts.day.used = 75"; ok "wallet: a paid start past the day of the plan" rc_is 0
+    refuses "$w | .nextStartDollars = 0.5 | .wallet.balanceDollars = 0" wallet-empty
+    refuses "$w | .nextStartDollars = 6" wallet-empty
+    refuses "$w | .wallet.balanceDollars = 9" wallet-changed
+    refuses "$w | .keepGoing.enabled = true" extra-starts-not-wallet
+    refuses "$w | del(.wallet)" missing-counter
+    refuses "$w | .nextStartDollars = null" next-start-paid
+    refuses "$w | .nextStartDollars = 0.5 | del(.startLimitsWithWallet)" missing-counter
+    refuses "$w | .starts.day.used = 60" remote-window-day
+    refuses "$w | .nextStartDollars = 0.5 | .starts.day.used = 4800" remote-window-day
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
     refuses 'del(.starts.hour.used)' missing-counter
     refuses . stale-limits $((T0 - 31))
     refuses '.trialComputeUsedSeconds = 71000' trial-compute
@@ -1668,7 +1683,7 @@ oc6|del(.plan_key)
 oc6|.plan_key = ""
 oc6|.plan = "both"
 oc1|.date = "2026-12-19T09:59:59Z"
-oc1|.extra_starts = "wallet"
+oc1|.extra_starts = "continue"
 oc1|.auto_topup = "on"
 oc1|del(.wallet_dollars)
 oc1|.wallet_dollars = "none"
@@ -1724,6 +1739,31 @@ second|missing-counter|del(.subscriptionCurrentPeriodEnd)
 ROWS
     ok "all rows were read" test "$n" = 6
     ok "no start" test "$(count_req POST)" = 0 ;;
+paid100-b7-wallet)
+    run_setup paid100
+    record y-oc1 '.extra_starts = "wallet" | .wallet_dollars = 8'
+    fake '.limits |= (.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .nextStartDollars = 0.5
+        | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240} | .starts.day.used = 1000)'
+    jq -c .limits "$CASE/fake.json" >"$CASE/limits.good"
+    n=0
+    while IFS='|' read -r text change; do
+        n=$((n + 1))
+        fake ".limits |= ($change)"
+        run100 1 "$n"
+        ok "$change: exit 4" rc_is 4
+        ok "$change: its text" grep -qx "boat: admission refused: $text" "$CASE/err"
+        good_limits
+    done <<'ROWS'
+extra-starts-not-wallet|.keepGoing.enabled = true
+wallet-empty|.wallet.balanceDollars = 0
+wallet-changed|.wallet.balanceDollars = 9
+missing-counter|del(.startLimitsWithWallet)
+ROWS
+    ok "all rows were read" test "$n" = 4
+    ok "no start" test "$(count_req POST)" = 0
+    run100 1 paid
+    ok "a paid start from the wallet: exit 0" rc_is 0
+    ok "a start was sent" test "$(count_req POST)" -gt 0 ;;
 paid100-b7-record-of-granted-starts)
     run_setup paid100
     echo '[{"id":' >"$CASE/granted.json"
