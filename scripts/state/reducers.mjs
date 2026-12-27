@@ -18,7 +18,7 @@ const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'mal
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level', 'drift']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data']);
-const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
+const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'late']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 export const DRIFT_REASONS = ['unrecorded', 'write-not-applied', 'first-seen'];
@@ -39,7 +39,7 @@ export const BODY_SPECS = {
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'pr.go_step': spec('number! head_sha! step! note'),
-  'config.write': spec('path! file! action! sha_before sha_after added removed changed backup script'),
+  'config.write': spec('path! file! action! sha_before sha_after added removed changed backup script late'),
   'config.drift': spec('path! file! reason! sha sha_recorded added removed changed'),
   'config.ack': spec('path! file! sha drift'),
   'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),

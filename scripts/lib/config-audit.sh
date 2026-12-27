@@ -245,7 +245,7 @@ function appendRow(file, row) {
 
 function stateDb(op, input) {
   const r = require("child_process").spawnSync(process.execPath, ["--no-warnings", E.CA_STATE_LIB, op],
-    { input: JSON.stringify(Object.assign({ station: E.CA_STATION }, input)), encoding: "utf8", timeout: 8000, killSignal: "SIGKILL" });
+    { input: JSON.stringify(Object.assign({ station: E.CA_STATION }, input)), encoding: "utf8", maxBuffer: Infinity, timeout: 8000, killSignal: "SIGKILL" });
   if (r.error && r.error.code === "ETIMEDOUT") return { status: "locked" };
   try { return JSON.parse(r.stdout); } catch { return { status: fs.existsSync(E.CA_STATE_LIB) ? "broken" : "absent" }; }
 }
@@ -640,12 +640,12 @@ function scrub(dry, drop, secrets) {
   }
 }
 
-let again = null;
+let waited = false;
 function reread() {
-  if (again) return again;
   const ms = /^[0-9]{1,5}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
-  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  return (again = snapshot());
+  if (ms && !waited) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  waited = true;
+  return snapshot();
 }
 function rereadAgrees(snap, ps) {
   const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
@@ -678,7 +678,7 @@ function recordDrift(live, snap) {
       .map((f) => Object.assign(f, { event: at.get(f.path) }));
     if (files.length) r = stateDb("drift", { files });
   }
-  if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return noState(r); }
+  if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
   let told = 0;
   try {
     const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
@@ -689,7 +689,10 @@ function recordDrift(live, snap) {
   const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? first.filter((f) => f.loss).map((f) => f.path) : []);
   const tell = fresh.filter((d) => !covered.has(d.path));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
-  if (lossTold) console.log("UNTOLD\t" + fp + "\t" + clean(textOf(fresh)));
+  if (lossTold) {
+    const allCovered = [...covered].every((p) => fresh.some((d) => d.path === p));
+    console.log((allCovered ? "UNTOLD-ALL" : "UNTOLD") + "\t" + fp + "\t" + clean(textOf(fresh)));
+  }
   if (!tell.length) { console.log("COVERED\t" + fp); return true; }
   const text = textOf(tell);
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), drift: tell.map((d) => d.id), text });
@@ -704,6 +707,9 @@ function driftRows() {
   let age = NaN;
   try { age = Math.max(0, Math.round((Date.now() - Date.parse(fs.readFileSync(LAST_PASS, "utf8").trim())) / 1000)); } catch {}
   const last = new Map((r.open || []).map((d) => [d.path, d]));
+  for (const d of last.values()) {
+    if (d.file === ".env" && !d.sha && fs.existsSync(path.dirname(d.path)) && !fs.existsSync(d.path)) gone.set(d.path, d.file);
+  }
   return [`DB\t${r.status}`, `PASS\t${Number.isFinite(age) ? age : "-"}`, ...[...gone].map(([p, n]) => `MISSING\t${n}\t${clean(p)}`),
     ...[...last.values()].map((d) => `DRIFT\t${d.id}\t${d.reason}\t${d.ts}\t${d.file}\t${clean(d.path)}`)];
 }
@@ -911,7 +917,7 @@ _ca_watch() {
 }
 
 _ca_watch_pass() {
-    local out line fp text state="$1" rc=0 seen_file said="" untold=0
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
@@ -930,11 +936,12 @@ _ca_watch_pass() {
                 seen_file=alerted-drift
                 case "$line" in ALERT*) [ "$untold" -eq 0 ] || continue ;; esac
                 ;;
-            *) seen_file=alerted ;;
+            *) seen_file=alerted; loss_fp="$fp" ;;
         esac
         echo "config-audit: $text" >&2
         if _ca_alert "$text"; then
             printf '%s\n' "$fp" > "$state/$seen_file"
+            case "$line" in UNTOLD-ALL*) printf '%s\n' "$loss_fp" > "$state/alerted" ;; esac
         else
             untold=1
             echo "config-audit: the alert reached no sink; the next run retries" >&2

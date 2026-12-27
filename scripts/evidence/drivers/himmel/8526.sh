@@ -56,8 +56,8 @@ step "1. himmelctl saves a setting, the watcher passes" 1 0 0 "$good"
 
 cp "$cfg" "$w/kept"
 rm -f "$cfg"
-audit watch
-audit watch
+audit watch || fail "the first deletion watch failed"
+audit watch || fail "the second deletion watch failed"
 step "2. the file is deleted, the watcher passes twice" 1 1 0 "C74-config-drift WARN C74-config-missing FAIL "
 sent="$(wc -l < "$w/alerts" | tr -d ' ')"
 echo "   alerts sent: $sent"
@@ -66,8 +66,8 @@ echo "   alerts sent: $sent"
 cp "$w/kept" "$cfg"
 step "3. the file is put back" 1 1 0 "C74-config-drift WARN C74-config-missing OK "
 
-audit accept >/dev/null
-audit watch
+audit accept >/dev/null || fail "accept failed"
+audit watch || fail "the watch after accept failed"
 step "4. the operator accepts, the watcher passes" 1 1 1 "$good"
 
 echo 'HANDOVER_DIR=planted' > "$conf"

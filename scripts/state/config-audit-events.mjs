@@ -45,7 +45,7 @@ function recorded(q, p) {
 const sameWrite = (row, body, pid) => row?.kind === 'config.write' && row.pid === pid
   && ['action', 'script', 'backup', 'sha_before', 'sha_after'].every((k) => (row.body[k] ?? null) === (body[k] ?? null));
 
-const unarrived = (row, sha) => row?.kind === 'config.write' && row.sha !== sha && (row.body.sha_before ?? null) === sha;
+const unarrived = (row, sha) => row?.kind === 'config.write' && !row.body.late && row.sha !== sha && (row.body.sha_before ?? null) === sha;
 const underWay = (row, sha) => unarrived(row, sha ?? null) && Date.now() - Date.parse(row.ts) < UNDER_WAY_MS;
 
 function judge(row, f) {
@@ -72,7 +72,7 @@ const ops = {
   write({ station, late, pid, ...body }) {
     writing(station, (tx) => {
       if (late && sameWrite(recorded(tx, body.path), body, pid)) return;
-      tx.append({ ...WRITER, subject: subjectOf(body.path), body, actor: body.script || 'config-audit', pid });
+      tx.append({ ...WRITER, subject: subjectOf(body.path), body: { ...body, late }, actor: body.script || 'config-audit', pid });
     });
     return {};
   },
@@ -156,4 +156,4 @@ function statusOf(e) {
 
 let result;
 try { result = { status: 'ok', ...ops[process.argv[2]](JSON.parse(fs.readFileSync(0, 'utf8'))) }; } catch (e) { result = statusOf(e); }
-fs.writeSync(1, JSON.stringify(result));
+process.stdout.write(JSON.stringify(result));

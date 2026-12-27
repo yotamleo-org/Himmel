@@ -563,6 +563,7 @@ test('CE23 a loss alert that the sink refuses hides no other change', () => {
   assert.equal(s.alerts().length, 1);
   assert.match(s.alerts()[0], /himmel\.conf changed/);
   assert.match(s.alerts()[0], /config\.json was removed/);
+  fs.rmSync(path.join(s.root, 'no-loss'));
   ok(s.ca('watch'));
   assert.equal(s.alerts().length, 1);
 });
@@ -624,4 +625,63 @@ test('CE26 the command that accept prints for another checkout runs as printed',
   const args = /accept --file (.*)$/m.exec(ok(s.ca('accept')).stdout)[1];
   assert.equal(s.sh('bash', ['-c', `printf %s ${args}`]).stdout, other);
   assert.match(ok(s.ca('accept', '--file', other)).stdout, /^result=accepted$/m);
+});
+
+test('CE27 a post-only write reversed before the first watch is a hand change', () => {
+  const s = written();
+  const before = fs.readFileSync(s.json);
+  const id = ok(s.ca('pre', s.json, '--script', 'old-writer')).stdout.trim();
+  fs.writeFileSync(s.json, '{"version":1}');
+  ok(s.ca('post', id, s.json, 'write', '--script', 'old-writer'));
+  fs.writeFileSync(s.json, before);
+  ok(s.ca('watch'));
+  assert.deepEqual(s.drifts().map((d) => d.body.reason), ['unrecorded']);
+});
+
+test('CE28 a watch without an enabled database cannot refresh its last completed check', () => {
+  const s = written();
+  ok(s.ca('watch'));
+  const old = new Date(Date.now() - 7 * 60000).toISOString();
+  fs.writeFileSync(path.join(s.audit, 'last-pass'), old);
+  ok(s.state('disable'));
+  fs.writeFileSync(s.json, '{"version":1}');
+  ok(s.ca('watch'));
+  ok(s.state('enable'));
+  assert.match(line(s.doctor(), /C74-config-watch/), /^WARN /);
+});
+
+test('CE29 doctor reports an open deletion in a second checkout only until restored', () => {
+  const s = written();
+  const other = path.join(s.root, 'clone2', '.env');
+  fs.mkdirSync(path.dirname(other));
+  const there = { HIMMEL_CONFIG_AUDIT_ENV_FILE: other };
+  fs.writeFileSync(other, 'JIRA_EMAIL=a\n');
+  ok(s.caWith(there, 'watch'));
+  fs.rmSync(other);
+  ok(s.caWith(there, 'watch'));
+  assert.match(line(s.doctor(), /C74-config-missing/), /^FAIL .*clone2/);
+  fs.writeFileSync(other, 'JIRA_EMAIL=a\n');
+  assert.match(line(s.doctor(), /C74-config-missing/), /^OK /);
+});
+
+test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  fs.rmSync(s.conf);
+  const hook = path.join(s.root, 'before-compare.cjs');
+  fs.writeFileSync(hook, `
+    const cp = require('child_process'), run = cp.spawnSync;
+    cp.spawnSync = (...a) => {
+      if (a[1]?.includes('compare')) {
+        const r = run(process.execPath, ['-e', 'require(process.argv[1]).update(d => { d.reports.report_day = "local"; }, {file: process.argv[2], reason: "next"});',
+          ${JSON.stringify(LUNA)}, ${JSON.stringify(s.json)}], { env: { ...process.env, NODE_OPTIONS: '' }, encoding: 'utf8' });
+        if (r.status !== 0) throw new Error(r.stderr);
+      }
+      return run(...a);
+    };`);
+  ok(s.caWith({ NODE_OPTIONS: '--require=' + hook }, 'watch'));
+  assert.equal(s.events('config.write').length, 2);
+  ok(s.ca('watch'));
+  assert.deepEqual(s.drifts().map((d) => d.body.path), [s.conf]);
 });
