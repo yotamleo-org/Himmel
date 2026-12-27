@@ -14,21 +14,21 @@ export type DbFacts = {
   queue: { repo: string; pr: number; state: "intent" | "in_flight" | "unknown" }[];
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
-  rows: DbRow[];
+  rows: DbRow[]; orderUnread?: boolean;
 };
 
-function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): DbRow[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
   const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
-  let order, readingFile = false;
+  let order;
   try {
-    order = root && pilotLines(db, root, (file: string) => { readingFile = true; onFile?.(file); });
+    order = root && pilotLines(db, root, onFile);
   } catch (e) {
-    if (!readingFile) throw e;
+    if (!db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) throw e;
     order = [];
   }
-  if (!order) return rows;
+  if (!order) return { rows };
   const visible = rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:"));
   for (const [i, line] of order.entries()) {
     const { id = "file-" + line.place + "-" + line.rank, place, owner, ...body } = line;
@@ -40,7 +40,7 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Db
     visible.push({ id, type: "work", state: waits ? "waiting" : "running", owner, changed,
       body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next: body.sentence, waits: waits ? body.runs.replace(/^waits( for)?\s*/i, "") : "" } });
   }
-  return visible;
+  return { rows: visible, orderUnread: !order.length };
 }
 
 export function factsOf(db: Db, root?: string, onFile?: (file: string) => void): DbFacts {
@@ -56,7 +56,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void):
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
-      rows: visibleRows(db, root, onFile),
+      ...visibleRows(db, root, onFile),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };
   } finally {

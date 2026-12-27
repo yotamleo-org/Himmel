@@ -46,6 +46,19 @@ test("a broken file after rollback hides only the order until the file is repair
   expect(broken.holds).toEqual(before.holds);
   writeFileSync(file, text);
   expect(readDbFacts(env).rows).toEqual(before.rows);
+  const pointer = join(env.HIMMEL_STATE_DB_DIR, "chief-order.json"), saved = readFileSync(pointer);
+  rmSync(pointer);
+  for (const damaged of [false, true]) {
+    if (damaged) writeFileSync(pointer, "{}");
+    const facts = readDbFacts(env);
+    expect(facts.orderUnread).toBe(true);
+    expect(facts.rows).toEqual([]);
+    expect(facts.tickets).toEqual(before.tickets);
+    expect(facts.prs).toEqual(before.prs);
+    expect(facts.holds).toEqual(before.holds);
+  }
+  writeFileSync(pointer, saved);
+  expect(readDbFacts(env).rows).toEqual(before.rows);
 });
 
 test("the open work rows come with their owner, and a database without the rows table has none", () => {

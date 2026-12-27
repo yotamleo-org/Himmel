@@ -32,11 +32,12 @@ function compare(want, got) {
   for (const [i, line] of want.entries()) if (!isDeepStrictEqual(line, got[i])) fail('different line at ' + (i + 1));
 }
 
-function setMode(file, mode) {
+function setMode(file, mode, original) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid()) fail('unsafe order file');
+    if (st.dev !== original.dev || st.ino !== original.ino || st.ctimeMs !== original.ctimeMs) fail('file changed before setting permissions');
     fs.fchmodSync(fd, mode);
     fs.fsyncSync(fd);
   } finally { fs.closeSync(fd); }
@@ -64,8 +65,8 @@ function append(tx, actor, body) {
 function cutover(R, db, file, actor, owner) {
   D.transact(db, (tx) => {
     if (source(db) || current(db).length) fail('existing order or lines');
-    const text = read(file), { lines } = parseOrder(text, owner);
-    const local = pointer(R.root), mode = fs.statSync(file).mode & 0o777;
+    const original = fs.statSync(file), text = read(file), { lines } = parseOrder(text, owner);
+    const local = pointer(R.root), mode = original.mode & 0o777;
     const info = { file, mode, digest: hash(text) };
     const saved = fs.existsSync(local) ? JSON.parse(read(local)) : info;
     if (saved.file !== file || saved.digest !== info.digest || !(saved.mode & 0o200)) fail('check the original file before retrying');
@@ -87,7 +88,7 @@ function cutover(R, db, file, actor, owner) {
       } finally { fs.rmSync(tmp, { force: true }); }
     }
     syncDirectory(R.root);
-    setMode(file, mode & ~0o222);
+    setMode(file, mode & ~0o222, original);
     if (read(file) !== text) fail('file changed during import');
   }, { rows: true });
 }
@@ -113,10 +114,12 @@ function rollback(R, db, file, actor) {
       change(tx, R, actor, row, 'exporting');
     }
   }, { rows: true });
+  let installed;
   D.transact(db, (tx) => {
     const row = source(db), { digest, mode } = binding(R.root, row);
     if (row.state === 'file') {
-      if (fs.statSync(file).mode & 0o200) fail('the file already owns the order');
+      installed = fs.statSync(file);
+      if (installed.mode & 0o200) fail('the file already owns the order');
       compare(current(db), parseOrder(read(file)).lines);
       return;
     }
@@ -143,10 +146,11 @@ function rollback(R, db, file, actor) {
         syncDirectory(path.dirname(file));
       } finally { fs.rmSync(tmp, { force: true }); }
     }
+    installed = fs.statSync(file);
     compare(lines, parseOrder(read(file)).lines);
     change(tx, R, actor, row, 'file');
   }, { rows: true });
-  setMode(file, binding(R.root, source(db)).mode);
+  setMode(file, binding(R.root, source(db)).mode, installed);
 }
 
 export function switchOrder(verb, dir, { by, owner }) {

@@ -243,6 +243,26 @@ test('a failed pointer write leaves cutover retryable', () => {
   assert.equal(s.change('cutover').status, 0);
 });
 
+test('a private replacement at cutover keeps its contents and permissions', () => {
+  const s = pilot(), inject = path.join(s.lists, 'replace.cjs');
+  fs.chmodSync(s.file, 0o644);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (String(to).endsWith('chief-order.json')) {
+        fs.writeFileSync(file + '.save', 'private edit', { mode: 0o600 });
+        rename(file + '.save', file);
+      }
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'private edit');
+  assert.equal(fs.statSync(s.file).mode & 0o777, 0o600);
+  assert.deepEqual(s.rows('line'), []);
+});
+
 test('a pending pointer fences a feed that already read the old order', () => {
   const s = pilot(), root = s.env.HIMMEL_STATE_DB_DIR;
   s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';

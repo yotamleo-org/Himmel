@@ -198,7 +198,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(readDb);
     const pilot = join(o.env.HIMMEL_STATE_DB_DIR || join(o.env.HOME || homedir(), ".himmel/state/db"), "chief-order.json");
-    const unavailable = existsSync(pilot) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line"));
+    const unavailable = d?.orderUnread || (existsSync(pilot) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
     if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
     const lined = unavailable || d?.rows.some((r) => r.type === "line");
     const ordered: Got<Facts["order"]> = unavailable ? { value: { title: "The order of work", rows: [], unread: true } }

@@ -5,7 +5,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
@@ -639,6 +639,14 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   await expect(page.locator('[data-source="db"]')).toHaveCount(0);
   if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-unread.png") });
   writeFileSync(file, exported.replace("Print the month", "Print the week"));
+  await check("Print the week");
+  const pointer = join(seeded.HIMMEL_STATE_DB_DIR, "chief-order.json");
+  renameSync(pointer, pointer + ".saved");
+  await page.reload();
+  await expect(box).toContainText("The record of this order could not be read.");
+  await expect(stage(page, "todo")).toHaveText("3");
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  renameSync(pointer + ".saved", pointer);
   await check("Print the week");
   writeFileSync(file, "### In front\n| What | Owner |\n|---|---|\n| New A | desk |\n### Behind\n| What | Owner |\n|---|---|\n| New B | desk |\n");
   const response = page.waitForResponse((r) => {
