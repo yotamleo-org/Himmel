@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # google-pool.sh — runs one command on a Google machine that already runs, as its login in a private copy of <dir>, one run per machine. It creates, starts, stops and deletes no machine.
-# Usage: google-pool.sh run --payload <dir> [--timeout S] [--wait-secs S] [--google-hostkey "<type> <key>"] -- <cmd...> | never-boat, which prints the numbers in ~/.himmel/state/never-boat. Settings: ~/.himmel/state/google-pool.json with login, key, lease_dir, stop_file, money_file and machines [{"name": ..., "address": ...}]; the machines' one host key is policy.PREPUBLISH_GOOGLE_HOSTKEY in ~/.himmel/config.json.
+# Usage: google-pool.sh run --payload <dir> [--timeout S] [--wait-secs S] [--google-hostkey "<type> <key>"] -- <cmd...> | never-boat, which prints the numbers in ~/.himmel/state/never-boat. Settings: ~/.himmel/state/google-pool.json with login, key, lease_dir, stop_file, money_file, money_stop (the spend at which Google closes; without it Google is closed) and machines [{"name": ..., "address": ...}]; the machines' one host key is policy.PREPUBLISH_GOOGLE_HOSTKEY in ~/.himmel/config.json.
 # Exit: the command's exit code (124 on its timeout), where 90 means "not on this machine" and the next one is asked; 75 every machine was busy until the end of the wait; 125 no machine is left, Google is closed or the list is not good; 2 usage.
 # shellcheck disable=SC2015,SC2016,SC2029
 set -uo pipefail
 export LC_ALL=C
-MONEY_STOP=210
 
 USAGE="usage: google-pool.sh run --payload <dir> [--timeout S] [--wait-secs S] [--google-hostkey \"<type> <key>\"] -- <cmd...> | never-boat"
 log() { printf 'google-pool: %s\n' "$*" >&2; }
@@ -62,6 +61,8 @@ fi
 setting() { jq -r "$1" "$config"; }
 login="$(setting .login)" key="$(setting .key)"
 leases="$(setting .lease_dir)" stop_file="$(setting .stop_file)" money_file="$(setting .money_file)"
+money_stop=$(jq -r '.money_stop | if type == "number" and . >= 1 and . == floor then . else empty end' "$config")
+[[ "$money_stop" =~ ^[1-9][0-9]{0,8}$ ]] || die 125 "Google is closed: money_stop is not set in $config"
 [ -d "$leases" ] || die 125 "Google's lease folder is missing"
 command -v flock >/dev/null 2>&1 || die 125 "this computer has no flock"
 
@@ -88,7 +89,7 @@ google_open() {
     age=$((($(date +%s) - $(portable_mtime "$money_file")) / 60))
     [ "$age" -lt 20 ] || { reason="Google is closed: $money_file is $age minutes old"; return 1; }
     [[ "$(cat "$money_file" 2>/dev/null)" =~ ^([0-9]{1,9})(\.[0-9]+)?$ ]] || { reason="Google is closed: $money_file is not readable"; return 1; }
-    [ "$((10#${BASH_REMATCH[1]}))" -lt "$MONEY_STOP" ] || { reason="Google is closed: the money is used up"; return 1; }
+    [ "$((10#${BASH_REMATCH[1]}))" -lt "$money_stop" ] || { reason="Google is closed: the money is used up"; return 1; }
 }
 
 IFS= read -r -d '' FAR <<'FAR' || true
