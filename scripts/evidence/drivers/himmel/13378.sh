@@ -2,12 +2,12 @@
 # evidence: the first review step that a worker types by hand sees a change to every file of the review's own list, takes that list from main, not from the branch, and prints nothing when no such file changed.
 # verify: fix
 # mutate: scripts/lib/review-paths.tsv::scripts/clean.sh
-# not-shown: the Codex skill's copy, the command table, the comparison of the two lists and a list that only main changed, which test-pr-check-pair.sh covers (https://github.com/yotamleo-org/Himmel)
+# not-shown: the guide's copy, the command table, the comparison of the two lists and a list that only main changed, which test-pr-check-pair.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 setup() { echo "setup: $1"; exit 2; }
-page=scripts/cr/pr-check-ref/10-step0.md
+page=.agents/skills/pr-check/SKILL.md
 script=scripts/cr/pr-check-context.sh
 [ -f "$page" ] && [ -f "$script" ] || setup "the page or the script is absent"
 w="$(mktemp -d "${TMPDIR:?}/ev-13378.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
