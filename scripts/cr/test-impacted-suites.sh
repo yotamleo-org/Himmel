@@ -4437,30 +4437,32 @@ if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]
 for px_e in md json tsv; do
     pxf "data/page-row.$px_e" 'row'
     px_p="data/page-row.$px_e"
-    pxf "scripts/lib/msg-$px_e.sh" 'hold="${hold}HOLD: a reviewer must pass first ('"$px_p"')."$'\''\n'\'$'\n''. "$other"'
+    pxf "scripts/lib/msg-$px_e.sh" 'hold="${hold}HOLD: a reviewer must pass first ('"$px_p"')."$'\''\n'\'$'\n''run=$('$'\n''  cd "$(dirname "$0")"'$'\n'')'$'\n''printf "%s" "$hold" >&2'$'\n''. "$other"'
     pxf "scripts/lib/path-$px_e.sh" 'f="$d/'"$px_p"$'"\n. "$other"'
     pxf "scripts/lib/both-$px_e.sh" 'm="a reviewer must pass first ('"$px_p"$')"\nf="$d/'"$px_p"$'"\n. "$other"'
     pxf "scripts/lib/subst-$px_e.sh" 'm="the first row is $(head -n 1 '"$px_p"$') today"\n. "$other"'
-    pxf "scripts/lib/eval-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\neval "$c"\n. "$other"'
-    pxf "scripts/lib/lead-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n$c\n. "$other"'
-    pxf "scripts/lib/wrap-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nenv LC_ALL=C $c\n. "$other"'
-    pxf "scripts/lib/envu-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nenv -u LANG $c\n. "$other"'
-    pxf "scripts/lib/export-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nexport c\n. "$other"'
-    pxf "scripts/lib/copy-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nrun="$c"\n$run\n. "$other"'
-    pxf "scripts/lib/quoted-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nNOTE="a b" $c\n. "$other"'
-    pxf "scripts/lib/unknown-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nrun_it $c\n. "$other"'
-    pxf "scripts/lib/datecmd-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\necho "$(date; $c)"\n. "$other"'
-    pxf "scripts/lib/backslash-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\necho \'\\\'; $c; echo \'done\'\n. "$other"'
-    pxf "scripts/lib/comment-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n$c # 1) echo ok\n. "$other"'
-    pxf "scripts/lib/selfenv-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nc="$c" bash child\n. "$other"'
-    pxf "scripts/lib/tofile-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n[ -n "$c" ] || exit 1\nprintf "%s" "$c" > job\n. "$other"'
-    pxf "scripts/lib/child-$px_e.sh" 'c="check the ready state in '"$px_p"$'" bash child\n. "$other"'
-    pxf "scripts/lib/indirect-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nkey=c\neval "${!key}"\n. "$other"'
-    pxf "scripts/lib/allexport-$px_e.sh" $'set -a\nc="check the ready state in '"$px_p"$'"\nbash child\n. "$other"'
+    pxf "scripts/lib/eval-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\neval "$c"\n. "$other"'
+    pxf "scripts/lib/lead-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\n$c\n. "$other"'
+    pxf "scripts/lib/wrap-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nenv LC_ALL=C $c\n. "$other"'
+    pxf "scripts/lib/envu-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nenv -u LANG $c\n. "$other"'
+    pxf "scripts/lib/export-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nexport c\n. "$other"'
+    pxf "scripts/lib/copy-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nrun="$c"\n$run\n. "$other"'
+    pxf "scripts/lib/quoted-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nNOTE="a b" $c\n. "$other"'
+    pxf "scripts/lib/unknown-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nrun_it $c\n. "$other"'
+    pxf "scripts/lib/datecmd-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\necho "$(date; $c)"\n. "$other"'
+    pxf "scripts/lib/backslash-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\necho \'\\\'; $c; echo \'done\'\n. "$other"'
+    pxf "scripts/lib/comment-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\n$c # 1) echo ok\n. "$other"'
+    pxf "scripts/lib/selfenv-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nc="$c" bash child\n. "$other"'
+    pxf "scripts/lib/tofile-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\n[ -n "$c" ] || exit 1\nprintf "%s" "$c" > job\n. "$other"'
+    pxf "scripts/lib/child-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')" bash child\n. "$other"'
+    pxf "scripts/lib/indirect-$px_e.sh" 'c="HOLD: check the ready state ('"$px_p"$')"\nkey=c\neval "${!key}"\n. "$other"'
+    pxf "scripts/lib/allexport-$px_e.sh" $'set -a\nc="HOLD: check the ready state ('"$px_p"$')"\nbash child\n. "$other"'
     pxf "scripts/lib/sibling-$px_e.sh" 'check="grep -F -e ready -e waiting '"$px_p"$'"\n. "$other"'
-    pxf "scripts/lib/capture-$px_e.sh" 'check="check the ready state in '"$px_p"$'"\nrun=$(\n  printf \'%s\\n\' "$check"\n)\n$run\n. "$other"'
-    pxf "scripts/lib/nameref-$px_e.sh" 'check="check the ready state in '"$px_p"$'"\nkey=check\ndeclare -n runner="$key"\n$runner\n. "$other"'
-    for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
+    pxf "scripts/lib/capture-$px_e.sh" 'check="HOLD: check the ready state ('"$px_p"$')"\nrun=$(\n  printf \'%s\\n\' "$check"\n)\n$run\n. "$other"'
+    pxf "scripts/lib/shared-$px_e.sh" 'check="HOLD: the ready record is there ('"$px_p"')."$'\''\n'\'$'\n''. "$other"'
+    pxf "scripts/lib/nested-$px_e.sh" 'check="HOLD: check the ready state ('"$px_p"')."$'\''\n'\'$'\n''run=$('$'\n''  cd "$(dirname "$0")"'$'\n''  printf "%s" "$check"'$'\n'')'$'\n''$run'$'\n''. "$other"'
+    pxf "scripts/lib/nameref-$px_e.sh" 'check="HOLD: check the ready state ('"$px_p"$')"\nkey=check\ndeclare -n runner="$key"\n$runner\n. "$other"'
+    for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref shared nested; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
     pxf "scripts/test-names-$px_e.sh" "grep -q x $px_p"
 done
 px_sp='data/Quarterly release notes for June.md'
@@ -4480,7 +4482,7 @@ px_dl=$(px_is "$px_dr" --shell)
 for px_e in md json tsv; do
     if grepq "$px_dl" -Fx "scripts/test-names-$px_e.sh"; then pass "12062 a suite naming the .$px_e file is listed"; else fail "12062 direct .$px_e mention dropped: $px_dl"; fi
     if ! grepq "$px_dl" -Fx "scripts/test-msg-$px_e.sh"; then pass "12062 a message naming a .$px_e file is no source edge"; else fail "12062 .$px_e message widened: $px_dl"; fi
-    for px_k in path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref; do
+    for px_k in path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref shared nested; do
         if grepq "$px_dl" -Fx "scripts/test-$px_k-$px_e.sh"; then pass "12062 a .$px_e assignment keeps its edge ($px_k)"; else fail "12062 .$px_e edge dropped ($px_k): $px_dl"; fi
     done
 done

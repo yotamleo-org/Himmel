@@ -1183,7 +1183,7 @@ asg_keeps_edges() {
 }
 asg_data_awk() {
     cat <<'EOF'
-function runs(v,    i, u, end, ref, d, w, set, test, say, capture) {
+function runs(v,    i, u, t, o, c, was, depth, seen, end, ref, d, w, set, test, say) {
     end = "([^A-Za-z0-9_]|$)"; ref = "\"(\\$" v "|\\$\\{" v "\\})\""
     d = "\"([^\"\\\\$`]|\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\})*\""
     w = "(" d "|\047[^\047]*\047)"
@@ -1193,14 +1193,19 @@ function runs(v,    i, u, end, ref, d, w, set, test, say, capture) {
     for (i = 1; i <= nl; i++) {
         u = L[i]
         if (u ~ /(^|[;&|{( \t])(declare|typeset|local)[ \t]+-[A-Za-z]*n/) return 1
-        if (u ~ /\$\([^)]*$/) capture = 1
-        else if (u ~ /\)/) capture = 0
+        was = depth; t = u
+        while (gsub(/\([^()]*\)/, "", t)) {}
+        gsub(/"[^"]*"|\047[^\047]*\047/, "", t)
+        if (depth || t ~ /\$\(/) { o = gsub(/\(/, "&", t); c = gsub(/\)/, "&", t); depth = (depth > c ? depth - c : 0) + o }
         if (u ~ /\$\{!/ || u ~ /(^|[;&|{( \t])set[ \t]([^;&|#]*[ \t])?(-[A-Za-z]*a|-o[ \t]+allexport)/) return 1
         if (u ~ ("(^|[^A-Za-z0-9_])(export|declare|typeset|readonly|local[ \t]+-[A-Za-z]*[nx][A-Za-z]*)[ \t]+(.*[^A-Za-z0-9_$])?" v end)) return 1
         if (u !~ ("\\$[^A-Za-z0-9_ ]*" v end)) continue
-        if (u !~ set && u !~ test && (capture || u !~ say)) return 1
+        if (u !~ set && u !~ test) {
+            if (was || depth || u !~ say) return 1
+            seen = 1
+        }
     }
-    return 0
+    return !seen
 }
 function message(l,    head, q, v, i, c, e, val, out, p, nm) {
     if (!match(l, /^[ \t]*((export|local|readonly)[ \t]+)?[A-Za-z_][A-Za-z0-9_]*\+?=["\047]/)) return 0
