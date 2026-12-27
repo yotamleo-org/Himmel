@@ -53,7 +53,7 @@ fail_precondition() {
 now_ms() {
   local t="${EPOCHREALTIME:-}"
   if [ "${BASH_VERSINFO[0]}" -ge 5 ] && [ -n "$t" ]; then
-    t="${t/[.,]/}"
+    t="${t//[!0123456789]/}"
     clock_ms="${t%???}"
     return
   fi
@@ -167,6 +167,8 @@ advisory=""
 failed=""
 run_members=""
 deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+restore_nocasematch=0
+shopt -q nocasematch && restore_nocasematch=1
 now_ms
 run_start_ms="$clock_ms"
 for script in "${scripts[@]}"; do
@@ -179,9 +181,11 @@ for script in "${scripts[@]}"; do
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
+  shopt -u nocasematch
   if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
+  [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
 
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then

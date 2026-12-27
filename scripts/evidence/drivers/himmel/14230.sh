@@ -36,7 +36,7 @@ jq -e '.exit == 2 and (.ts | sub("\\.[0-9]{3}Z$";"Z") | fromdateiso8601 | (. - n
     and [.members[].outcome] == ["allow","deny"]
     and (.elapsed >= 0 and .elapsed < 60000) and all(.members[]; (.elapsed | type) == "number" and .elapsed >= 0)' "$w/runs" >/dev/null || fail log
 echo "Split text passed through, the next check refused, and the log stops there."
-if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
     [ ! -s "$STARTS" ] || fail "adapter started date or grep"
 else
     [ -s "$STARTS" ] && [ -z "$(tr -d 'date\n' < "$STARTS")" ] || fail "expected only date"
