@@ -122,15 +122,15 @@ if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^(core|controlplane)/' <<<"$names" || gr
         [[ $sum =~ ^[0-9a-f]{64}$ ]]
         curl -fsSL --retry 3 -o "../tool/$name" "https://go.dev/dl/$name"
         echo "$sum  ../tool/$name" | sha256sum -c --quiet
-        sudo rm -rf /opt/offbox-go
+        sudo rm -rf /usr/local/go /opt/offbox-go
         sudo mkdir -p /opt/offbox-go/mod
-        sudo tar -xzf "../tool/$name" --no-same-owner -C /opt/offbox-go
-        { grep -v '^GOTOOLCHAIN=' /opt/offbox-go/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
-        sudo cp ../tool/go.env /opt/offbox-go/go/go.env
-        sudo ln -sfn /opt/offbox-go/go/bin/go /usr/local/bin/go
-        sudo ln -sfn /opt/offbox-go/go/bin/gofmt /usr/local/bin/gofmt
-        [ "$(cd / && go env GOVERSION)" = "go$v" ]
-        [ "$(cd / && go env GOTOOLCHAIN)" = local ]
+        sudo tar -xzf "../tool/$name" --no-same-owner -C /usr/local
+        { grep -v '^GOTOOLCHAIN=' /usr/local/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
+        sudo cp ../tool/go.env /usr/local/go/go.env
+        sudo ln -sfn /usr/local/go/bin/go /usr/local/bin/go
+        sudo ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+        found="$(cd / && go env GOVERSION || true) with GOTOOLCHAIN $(cd / && go env GOTOOLCHAIN || true)"
+        [ "$found" = "go$v with GOTOOLCHAIN local" ] || { echo "go-setup: wanted go$v with GOTOOLCHAIN local, found $found at $(command -v go || true)" >&2; exit 1; }
         for ref in $base $head; do
             for f in $(git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.sum$' | grep -vE 'testdata|fixtures' || true; }); do
                 d="$PWD/../tool/gomod"
@@ -152,7 +152,10 @@ setup="$setup
 base=$base head=$head driver=scripts/evidence/drivers/${driver%-*}/${driver##*-}.sh
 $go_setup"
 boat push "$id" "$out/stage" --to "$BOX/in" </dev/null >"$out/push.log" 2>&1 || refuse "sandbox-failed push"
-boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup.json" 2>&1 && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
+boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup.json" 2>&1 && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || {
+    jq -r '.stderr // empty' "$out/setup.json" 2>/dev/null | grep '^go-setup: ' >&2
+    refuse "sandbox-failed setup"
+}
 jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
 boat exec "$id" --json --timeout 600 -- bash -c "$script" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
