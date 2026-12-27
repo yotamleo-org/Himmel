@@ -268,7 +268,7 @@ class Remarks(unittest.TestCase):
         self.assertIn("3 in the T3 store cannot be read", done.stdout)
 
     def test_a_nul_is_kept_and_hides_no_secret(self):
-        token = "gh" + "p_" + "a1" * 18
+        token = "ghp_HIMMELFIXTURE" + "a" * 23
         self.say("a", "one\0two\n")
         self.say("b", token[:12] + "\0" + token[12:], at="2030-01-02T11:00:00Z")
         self.run_tool("collect", "--since", "2030-01-01T00:00")
@@ -401,10 +401,11 @@ class Remarks(unittest.TestCase):
         self.assertIn("collect failed", stale.stdout)
 
     def test_private_and_read_only(self):
-        token = "gh" + "p_" + "a1" * 18
-        key = "-----BEGIN " + "PRIVATE KEY-----\nabc123\n-----END " + "PRIVATE KEY-----"
-        word = "hunter" + "2-made-up"
-        self.say("a", "use " + token + " for the made-up lamp\n" + key + "\npass" + "word=" + word,
+        token = "ghp_HIMMELFIXTURE" + "a" * 23
+        body = "abc1" * 4
+        key = "-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----"
+        word = "hunt" * 4
+        self.say("a", "use " + token + " for the made-up lamp\n" + key + "\npassword=" + word,
                  attachments=[{"name": token + ".txt"}])
         before = (self.work / "statev2.sqlite").read_bytes()
         spec = importlib.util.spec_from_file_location("remarks", self.tool)
@@ -416,7 +417,7 @@ class Remarks(unittest.TestCase):
         self.assertIn("mode=ro", connect.call_args.args[0])
         self.assertEqual(self.run_tool("collect", "--since", "2030-01-01T00:00").returncode, 0)
         kept = json.dumps(self.stored()[0])
-        for secret in (token, "abc123", word):
+        for secret in (token, body, word):
             self.assertNotIn(secret, kept)
         self.assertEqual((self.work / "statev2.sqlite").read_bytes(), before)
         inside = self.run_tool_at(self.tool.parent, "list")
