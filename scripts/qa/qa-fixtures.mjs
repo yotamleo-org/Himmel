@@ -37,8 +37,8 @@ word=$(head -1 run.cfg)
 case "$word" in
   holds) echo "Model checking completed. No error has been found."; echo "12 distinct states found"; exit 0 ;;
   breaks) echo "Error: Invariant OneOwner is violated."; echo "9 distinct states found"; exit 12 ;;
-  hangs) echo "TLC2 Version 2.19 of 08 August 2024"; sleep 30 ;;
-  stalls) sleep 30 ;;
+  hangs) echo "TLC2 Version 2.19 of 08 August 2024"; echo "Starting... (2026-12-24 07:12:05)"; sleep 30 ;;
+  parses) echo "TLC2 Version 2.19 of 08 August 2024"; echo "Semantic processing of module Naturals"; sleep 30 ;;
   dies) echo "java.lang.OutOfMemoryError"; exit 1 ;;
   short) echo "stopped"; exit 0 ;;
   floods) echo "Error: Invariant OneOwner is violated."; head -c 17000000 /dev/zero; exit 12 ;;

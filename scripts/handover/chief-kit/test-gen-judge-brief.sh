@@ -338,6 +338,8 @@ has "replay: a kept answer that does not count says the run is owed and stops th
 has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
+has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
 rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
 has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED queue-lock-release, the change alters the model file: scripts/qa/models/m.tla"
 lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"

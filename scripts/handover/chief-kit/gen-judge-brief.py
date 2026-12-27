@@ -902,7 +902,7 @@ def replay_text(head):
             raise ValueError(head)
         gaps = out('bash', '-c', '. "$1" && shift && tests_github_replay_gaps "$@"', 'replay-gaps',
                    os.path.join(ANCHOR, 'scripts', 'lib', 'tests-github.sh'), path, key, picked['base'], head, ','.join(models))
-        owed = {m for row in gaps.splitlines() if row.split('\t')[1] == 'missing' for m in row.split('\t')[0].split(',')}
+        owed = {m for row in gaps.split('\n') if row and row.split('\t')[1] == 'missing' for m in row.split('\t')[0].split(',')}
         lines = [REPLAY_OWED + ', a kept answer does not count' if owed else 'MODEL REPLAY']
         lines[0] += ', reasons and evidence in %s' % path
         for m in models:

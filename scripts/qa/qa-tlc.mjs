@@ -56,7 +56,7 @@ export async function runTlc({ tools, limits, spec, config, flags = [], dir, dea
   const cmd = [tools.java, `-Xmx${limits.heap_mb}m`, `-XX:ActiveProcessorCount=${limits.processors}`, '-cp', tools.jar, 'tlc2.TLC',
     '-workers', String(limits.workers), '-metadir', join(dir, 'meta'), '-config', 'run.cfg', ...flags, basename(spec)];
   const r = await runBounded(cmd, { cwd: dir, env: cleanEnv(), timeoutS: Math.min(limits.jvm_timeout_s, left), log });
-  return { ...classifyTlc(r), log, started: !r.error && (!r.timedOut || /^TLC2 Version /m.test(r.output)) };
+  return { ...classifyTlc(r), log, started: !r.error && (!r.timedOut || /^Starting\.\.\. /m.test(r.output)) };
 }
 
 export async function checkModel({ model, bucket, root, tools, limits, dir, until = Infinity }) {
