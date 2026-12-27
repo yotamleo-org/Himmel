@@ -43,7 +43,7 @@ assert_rc() {
 
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 
-lang_dir=$(mktemp -d "${TMPDIR:-/tmp}/lang.XXXXXX") || exit 1
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
 cat > "$lang_dir/lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
 PROBE

@@ -15,7 +15,7 @@ FAIL=0
 TMP="$(mktemp -d "${TMPDIR:-$HOME}/chief-ctl-role.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-lang_dir=$(mktemp -d "${TMPDIR:-/tmp}/lang.XXXXXX") || exit 1
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
 cat > "$lang_dir/lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
 PROBE
