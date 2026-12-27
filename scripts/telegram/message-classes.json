@@ -369,6 +369,26 @@
       }
     },
     {
+      "kind": "cadence:daily-suites",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a red or missing suite on main needs a repair by a person or a worker, not a fixed command"
+      }
+    },
+    {
+      "kind": "cadence:daily-suites-missed",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a day without a result has no single safe repair command"
+      }
+    },
+    {
       "kind": "cadence:station-pulse",
       "class": "monitor",
       "sender": "scripts/observability/station-state-pulse.sh",
