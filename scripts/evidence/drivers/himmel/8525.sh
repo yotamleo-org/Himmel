@@ -10,7 +10,10 @@ export MOG_LIB_ONLY=1
 . scripts/handover/test-merge-on-green.sh || exit 2
 export HIMMEL_STATE_DB_DIR="$MOG_SUITE_TMP/db"
 [[ "$HIMMEL_STATE_DB_DIR" == "${MOG_SUITE_TMP:?}/"* ]] || exit 2
-export ARMAUTOMERGE=1 USER_SLUG=u STUB_JIRA_BUILD=1 STUB_NWO=Acme/Widget
+export ARMAUTOMERGE=1
+export USER_SLUG='u'
+export STUB_JIRA_BUILD=1
+export STUB_NWO='Acme/Widget'
 export STUB_PR_TITLE='feat: [ACME-374] import the first list'
 export STUB_PR_BODY='Remaining: import the second list'
 
