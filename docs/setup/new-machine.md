@@ -383,18 +383,14 @@ contributor checks. The dry run prints the plan. The last command installs.
 **Step 5. Check the result.**
 
 ```bash
-node scripts/himmelctl/bin.js status
-bash scripts/himmel-doctor.sh
+node ~/github/himmel/scripts/himmelctl/bin.js status
+bash ~/github/himmel/scripts/himmel-doctor.sh
 ```
 
-You should see `himmelctl status` end with `0 red, 0 degraded`, and all other rows green. Rows marked `n/a` are
+Run both from your project. You should see `himmelctl status` end with `0 red, 0 degraded`, and all other rows green. Rows marked `n/a` are
 optional pieces you did not select. You should see `himmel-doctor` end with `0 FAIL`. On a lean
-install it also prints a few warnings. These are expected:
-
-- A keyring warning, only over SSH. The Keychain is locked there.
-- A warning that the guard hooks are wired twice, at user and project level, inside the himmel
-  clone. They run twice per call.
-- A warning that four user-level items are not on the approved list.
+install it also prints a few warnings. A keyring warning is expected, only over SSH: the
+Keychain is locked there.
 
 **Differences from the Linux steps.**
 
@@ -821,9 +817,13 @@ result to exactly one guard entry. Safe to run multiple times.
 ## 4. himmel Repo
 
 ```bash
-git clone https://github.com/yotamleo-org/Himmel.git himmel
-cd himmel
-node scripts/himmelctl/bin.js install
+git clone https://github.com/yotamleo-org/Himmel.git ~/himmel
+cd ~/himmel
+# contributor gates
+bash scripts/setup.sh
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js install
 ```
 
 **`himmelctl` is the install wizard and the primary install path.**
@@ -835,7 +835,7 @@ the required-environment table.
 
 The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question, it never skips one), the scope
-(`project` or `user`), the vault, the handover mode, lanes, always-on, graph choices,
+(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on, graph choices,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
@@ -865,8 +865,8 @@ adopter should know about the answers:
 
 Flags: `--dry-run` prints the derived plan without executing; `--from-profile
 <path>` replays a saved answer profile non-interactively (the wizard caches your
-answers, so the same install replays verbatim); `--scope project|user` (below)
-runs non-interactively too, from a shipped profile rather than a saved one;
+answers, so the same install replays verbatim); `--scope project` (below; `user`
+only on a computer that already has it) runs non-interactively too, from a shipped profile rather than a saved one;
 `--contribute` layers the
 contributor-dev `setup.sh` primitive on top of the install (never a
 question); `--lanes <csv|none>`,
@@ -1120,7 +1120,7 @@ on brew; a brew failure from a custom prefix or bad permissions needs manual rem
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
 `block-read-secrets`) can live at the **user** scope (protects every repo you
-work in) or the **project** scope only. himmel ships them project-level, so if
+work in) or the **project** scope only (a new install is project scope). himmel ships them project-level, so if
 you also wire them at the user scope they would fire twice inside himmel: a
 doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
 himmel-owned user-level block so exactly one layer is active:
@@ -1218,7 +1218,9 @@ ever being committed.
 
 ### 4b. Hook scope: user vs project
 
-himmel's hooks split into two scopes. `scripts/setup.sh` (and `adopt --scope
+A new computer is wired per project, and `scripts/setup.sh` leaves your user
+settings alone. What follows is for a computer that already has himmel for every
+project. There himmel's hooks split into two scopes. `scripts/setup.sh` (and `adopt --scope
 user`) wires the **UNIVERSAL** set into your **user-scope** `~/.claude/settings.json`
 so they apply to *every* Claude session, in any directory, not just inside the
 himmel clone:

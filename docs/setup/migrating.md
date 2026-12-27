@@ -11,12 +11,15 @@ want to land on the current installer without losing the wiring you have.
 The whole migration posture is one sentence: **converge in place with
 `himmelctl`, do not tear down and reinstall.** Every path below is additive.
 
+The commands below assume the himmel clone is at `~/himmel`; change that path if
+yours is elsewhere. Run them from your own project, not from the clone.
+
 ## Step 0 — which state are you in
 
 One command tells you, and it never writes anything you have to undo:
 
 ```bash
-node scripts/himmelctl/bin.js status
+node ~/himmel/scripts/himmelctl/bin.js status
 ```
 
 Two outcomes matter:
@@ -36,7 +39,7 @@ detection signal above, not a fault.
 | From-state | Detect | Converge | Rollback |
 |---|---|---|---|
 | **1.** Wired by the old `adopt.sh`, or copied by hand | Hook commands present in the target's `.claude/settings.json`, but `status` exits 2 | `install` (adopts in place), then `ensure` | Restore the backed-up `.claude/settings.json` |
-| **2.** A station set up by hand from the setup guide | Environment and tools are there, no repo wiring, `status` exits 2 | `install --scope user`, then `ensure` | Restore `~/.claude/settings.json` |
+| **2.** A station set up by hand from the setup guide | Environment and tools are there, no repo wiring, `status` exits 2 | `install --scope user` where `~/.claude/` already carries himmel, else `install --scope project` in each project; then `ensure` | Restore the settings file you changed |
 | **3.** `origin` still points at the pre-cutover remote | `git remote -v` names the old host | `git remote set-url origin <new-url>` + `git fetch --tags` — see below | Re-point `origin` back |
 | **4.** Older hook wiring under a current install record | `status` lists `red` items naming hooks | `ensure` | Restore the backed-up `.claude/settings.json` |
 
@@ -49,8 +52,8 @@ reconciling against an install profile it had to guess would be reconciling
 against fiction.
 
 ```bash
-node scripts/himmelctl/bin.js install --scope project
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 `install` is not a re-install here: it writes the record and adopts the wiring
@@ -81,8 +84,8 @@ already carries himmel (for example `HIMMEL_REPO`); elsewhere, install into each
 project with `--scope project`.
 
 ```bash
-node scripts/himmelctl/bin.js install --scope user
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js install --scope user
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 `--scope user` loads the shipped, placeholder-free adopter answers from
@@ -110,7 +113,7 @@ reds for items that do exist but were never wired into your settings. Both are
 the same class of drift, and both converge the same way:
 
 ```bash
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 Do **not** hand-edit `.claude/settings.json` to chase the reds. `ensure`
@@ -140,7 +143,7 @@ per-item decisions with it.
 
 So: reserve `uninstall` → `install` for the case where `ensure` has printed the
 manual-convergence line above and the named items are ones you actually need.
-Even then, run `node scripts/himmelctl/bin.js uninstall --dry-run` first and
+Even then, run `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` first and
 read the plan.
 
 ## Rollback
@@ -167,7 +170,7 @@ scope: a user-scope install keeps wiring every repo on the machine after you
 restore a project's file. Nor does it touch installed marketplace plugins,
 scheduled jobs, or the install record in
 `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`. All of that is what
-`node scripts/himmelctl/bin.js uninstall` exists for, and it is the supported
+`node ~/himmel/scripts/himmelctl/bin.js uninstall` exists for, and it is the supported
 way to leave entirely. So treat the backup as a fast way to undo one scope's
 tool-call wiring, not as a rollback: for a clean slate, run `uninstall` rather
 than deleting things by hand.

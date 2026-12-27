@@ -89,7 +89,8 @@ unless you pass `--purge-state`. `--yes` is required when non-interactive.
 <project|user>` re-projects the install: it wires the target scope **and**
 unwires the old one, with an interactive confirm (`--yes` skips it,
 `--dry-run` prints the plan). It refuses to leave any item wired in both scopes
-(fail-closed).
+(fail-closed). `scope set user` is refused on a computer that does not already
+have himmel for every project.
 
 | Exit | Meaning |
 |---|---|

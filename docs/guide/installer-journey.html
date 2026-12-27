@@ -189,10 +189,11 @@
         <div class="term"><pre aria-label="What the terminal shows"><span class="d"># 1. Claude Code itself (Linux/macOS)</span>
 <span class="in">$ curl -fsSL https://claude.ai/install.sh | bash</span>
 <span class="d"># 2. clone himmel once, then run the installer from the repo you want it in</span>
-<span class="in">$ git clone https://github.com/yotamleo-org/Himmel himmel</span>
-<span class="in">$ node himmel/scripts/himmelctl/bin.js install --scope project</span>
+<span class="in">$ git clone https://github.com/yotamleo-org/Himmel ~/himmel</span>
+<span class="in">$ cd ~/path/to/your-project</span>
+<span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install --scope project</span>
 <span class="d"># no Node yet? run this first, then re-run install:</span>
-<span class="in">$ bash himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
+<span class="in">$ bash ~/himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Nothing yet. No question has been answered, and nothing on your machine has changed.</li></ul></div>
@@ -212,11 +213,11 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">3</span> Scope <small>this repo or every repo</small></summary>
-        <p class="intro">Where the installed config lives. The --scope flag you passed fills in the default.</p>
+        <summary><span class="n">3</span> Scope <small>only on an existing machine-wide install</small></summary>
+        <p class="intro">A new install is for one project and this question is not asked. It appears only on a computer that already has himmel for every project.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? scope [project|user] (default: project)</span>
 <span>  1) project (recommended — press Enter) — this install's config lives inside this repo's own .claude/ — wire it again separately for another project</span>
-<span>  2) user — this install's config lives at ~/.claude/ — applies once, to every project you open</span>
+<span>  2) user — this install's config lives at ~/.claude/ — applies once, to every project you open (only on a computer that already has himmel for every project)</span>
 <span class="in">&gt; project</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>Two options; Enter keeps the value from --scope.</li></ul></div>
@@ -508,7 +509,7 @@
   // source: scripts/himmelctl/bin.js PROFILE_HELP, SCOPE_HELP, VAULT_HELP, HANDOVER_HELP, ALWAYS_ON_HELP, SECRETS_WALK_HELP, BRIDGE_HELP, VM_HELP, TRACKER_HELP, TICKET_REQUIRED_HELP
   var help = {
     profile: { starter: 'guardrails, git gates and worktrees for this project',luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
-    scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open" },
+    scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open (only on a computer that already has himmel for every project)" },
     vault: { none: 'skip companion vault setup and the Telegram bridge', 'default-template': 'scaffold a fresh vault from templates/luna-second-brain', existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)' },
     handover: { inline: "no-op — handover state stays in this repo's own handovers/ (adopt.sh/setup.sh default)", external: 'persists HANDOVER_DIR to an external state repo you point at next' },
     alwaysOn: { yes: 'print the unattended/scheduled-run hardening checklist (nothing is executed either way)', no: 'print a one-line pointer to the checklist instead' },
@@ -558,7 +559,7 @@
     // source: scripts/himmelctl/bin.js HARD_GATE_TOOLS; docs/getting-started.md §1; docs/setup/new-machine.md
     { id: 'pre', short: 'Prerequisites', sub: 'tools + one command', kind: 'info',
       intro: 'himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.',
-      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel himmel'], ['in', '$ node himmel/scripts/himmelctl/bin.js install --scope project'], ['d', '# no Node yet? run this first, then re-run install:'], ['in', '$ bash himmel/scripts/himmelctl/bootstrap.sh']]; },
+      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install --scope project'], ['d', '# no Node yet? run this first, then re-run install:'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
       means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
@@ -568,8 +569,8 @@
         return { see: ['Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.'], does: [d[p.profile]] };
       } },
     // source: bin.js SCOPE_HELP
-    { id: 'scope', short: 'Scope', sub: 'this repo or every repo', kind: 'ask',
-      intro: 'Where the installed config lives. The --scope flag you passed fills in the default.',
+    { id: 'scope', short: 'Scope', sub: 'only on an existing machine-wide install', kind: 'ask',
+      intro: 'A new install is for one project and this question is not asked. It appears only on a computer that already has himmel for every project.',
       term: function () { return menu('scope', ['project', 'user'], 'project', help.scope).concat(answer('project')); },
       means: function () { return { see: ['Two options; Enter keeps the value from --scope.'], does: ['project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.'] }; } },
     // source: bin.js askQuestions() step 3 + the existing-vault STAMPED gate
