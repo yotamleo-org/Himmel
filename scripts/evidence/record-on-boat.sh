@@ -129,6 +129,9 @@ trap 'exit 143' TERM
 pins="$ROOT/scripts/vm/ci-runner/check25-tools.sh"
 gl_version="$(sed -n 's/^GITLEAKS_VERSION=//p' "$pins")" && [[ $gl_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
     gl_sha="$(sed -n 's/^GITLEAKS_SHA256=//p' "$pins")" && [[ $gl_sha =~ ^[0-9a-f]{64}$ ]] || refuse "scanner-pin-unreadable"
+image="$ROOT/.github/ci-image/Dockerfile"
+sf_version="$(sed -n 's/^ARG SHFMT_VERSION=//p' "$image")" && [[ $sf_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+    sf_sha="$(sed -n 's/^ARG SHFMT_SHA256=//p' "$image")" && [[ $sf_sha =~ ^[0-9a-f]{64}$ ]] || refuse "tool-pin-unreadable shfmt"
 packages=""
 [ "$place" = boat ] || packages="! mountpoint -q /proc/sys/kernel/random/boot_id || sudo umount /proc/sys/kernel/random/boot_id
 sudo apt-get -qq update >/dev/null
@@ -141,6 +144,9 @@ curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releas
 echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
 tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
 sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
+curl -fsSL -o $BOX/tool/shfmt https://github.com/mvdan/sh/releases/download/v$sf_version/shfmt_v${sf_version}_linux_amd64
+echo '$sf_sha  $BOX/tool/shfmt' | sha256sum -c --quiet
+sudo install -m 0755 $BOX/tool/shfmt /usr/local/bin/shfmt
 git init -q $BOX/repo
 cd $BOX/repo
 git remote add origin https://github.com/$slug
