@@ -2069,10 +2069,11 @@ _ansi_only_pattern_ends() (
                     case "$next:$w" in
                         pat:*) hit=1 next='' ;;
                         val:*) next='' ;;
+                        :--pre* | :--hostname-bin* | :--op* | :-O* | :-[!-]*O*) return 1 ;;
                         :-e | :--regexp | :-[!-]*e) next=pat pat=1 ;;
                         :--regexp=*) hit=1 pat=1 ;;
                         :-f) next='val' pat=1 ;;
-                        :-m | :-A | :-B | :-C | :-g | :-t) next='val' ;;
+                        :-m | :-A | :-B | :-C | :-g | :-t | :--glob | :--iglob | :--type) next='val' ;;
                         :-*) ;;
                         *) if [ "$pat" = 0 ]; then hit=1 pat=1; fi ;;
                     esac ;;
@@ -4020,10 +4021,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
                     hd_quoted=false
-                    hd_after=${cmd#*<<}
-                    hd_after=${hd_after#-}
-                    hd_after=${hd_after# }
-                    case "$hd_after" in [\'\"]*) hd_quoted=true ;; esac
+                    hd_bare="<<-?[[:blank:]]*[^-[:blank:]'\"\\\\]"
+                    [[ $cmd =~ $hd_bare ]] || hd_quoted=true
                     hd_text=$(printf '%s' "$hd_pos" | jq --argjson quoted "$hd_quoted" -r '
                         def body_ok: .text != null and (.text | contains("\\") | not);
                         def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
@@ -4032,7 +4031,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                             then .argv[1].raw else null end;
                         def reads($f):
                             gitsub == "commit" and ([.argv[].v] as $a
-                                | any(range($a | length); $a[.] == "-F" and $a[. + 1] == $f));
+                                | any(range($a | length); $a[.] == "-F" and $a[. + 1] == $f)
+                                    and ([$a[] | select(test("^(-[A-Za-z]*F|--fi)"))] | length) == 1);
                         def msg_writer:
                             .prog == "cat" and [.argv[].raw] == ["cat"] and (.redirs | length) == 2
                             and any(.redirs[]; .hdoc and body_ok)

@@ -4383,6 +4383,10 @@ s_row "13928g5 search output written to a file denies" 2 "grep 'x\$' CLAUDE.md >
 s_row "13928g6 search output taken as arguments denies" 2 "$S_END \$(grep 'x\$' CLAUDE.md)"
 s_row "13928g7 search output with errors dropped allows" 0 \
     "git ls-files | rg 'x\$' 2>/dev/null | head -5; grep 'y\$' CLAUDE.md 2>&1; $S_END"
+s_row "13928g8 a search that runs a program on each file denies" 2 \
+    "rg --pre bash 'x\$' CLAUDE.md; $S_END"
+s_row "13928g9 a search that opens matches in a program denies" 2 "git grep -Oless 'x\$' -- CLAUDE.md"
+s_row "13928g10 a glob value before the pattern allows" 0 "$S_END; rg -n --glob '*.md' 'CLAUDE\\.md\$'"
 s_row "13928i the end of an echoed string still counts" 2 "echo 'CLAUDE\$'; $S_END"
 s_row "13928j a file argument after the pattern still counts" 2 "grep x 'CLAUDE\$'; $S_END"
 s_row "13928k a real \$'...' beside a pattern denies" 2 \
@@ -4401,6 +4405,12 @@ s_row "13928o a message file written by the heredoc and committed allows" "$HD_A
     "cat > ../msg.txt ${S_HD}git commit -F ../msg.txt; git status --short"
 s_row "13928p an unquoted heredoc stays denied" 2 \
     "${S_PRE}git commit -F - <<EOF"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p2 an unquoted heredoc after a quoted arrow pair stays denied" 2 \
+    "${S_PRE}git commit -F - --author \"<<'\" <<EOF"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p3 spaces before the quoted word allow" "$HD_ALLOW" \
+    "${S_PRE}git commit -F - <<  'EOF'"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p4 a later message file that replaces the written one denies" 2 \
+    "cat > m.txt ${S_HD}git commit -F m.txt -F other.txt"
 s_row "13928q a script fed to bash stays denied" 2 "bash ${S_HD}git log -1"
 s_row "13928r a write to the gemini config beside the commit denies" 2 \
     "${S_PRE}git commit -F - ${S_HD}cp s.sh ~/.gemini/config/hooks.json"

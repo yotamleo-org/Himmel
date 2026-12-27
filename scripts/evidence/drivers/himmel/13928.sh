@@ -32,8 +32,7 @@ check() {
     fi
 }
 
-msg_ok=0
-command -v shfmt >/dev/null 2>&1 || msg_ok=2
+command -v shfmt >/dev/null 2>&1 || fail "no shfmt, so the commit message row cannot be tried"
 
 nl=$'\n'
 search="git ls-files | grep -E '(^|/)(AGENTS|CLAUDE)\\.md\$' | head -5; git worktree list"
@@ -41,7 +40,7 @@ message="git add s.sh && git commit -q -F - <<'EOF'${nl}test(cr): [gate] a round
 
 echo "1. a plain search and a commit message pass"
 check 0 "search for lines ending in a file name" "$search"
-check "$msg_ok" "commit message in a quoted heredoc" "$message"
+check 0 "commit message in a quoted heredoc" "$message"
 
 echo "2. a write to a live settings file beside them is still refused"
 check 2 "search, then cp onto the live file" "$search; cp $base/x $primary/.claude/settings.json"
