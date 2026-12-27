@@ -2326,7 +2326,7 @@ fi
     wb_row "MR4 control: a change that no model covers has no such line"
     echo "$owed" >> "$wcert" && mr_differs
     wb_row "MR4 the owed line in the certificate of that change: verify refuses"
-    done_line='ran boat model-replay m'
+    done_line='ran here model-replay m'
     wb_new && echo work >> scripts/sample/code && commit plain && wb_anchored check --tests github && wb_certified && echo "$done_line" >> "$wcert" && mr_differs
     wb_row "MR5 the done line in the certificate of a change no model covers: verify refuses"
     mr_kept() {
@@ -2365,6 +2365,7 @@ BOAT
     mr_covered() { wb_new && echo 'echo changed' >> scripts/model/covered.sh && commit covered && rm -rf .git/qa-replay && : > "$LOG"; }
     mr_sent() { [ "$(grep -c '^sent ' "$LOG")" = "$1" ]; }
     mr_owed() { wb_certified && grep -Fxq "$owed" "$wcert" && [[ "$out" == *"SKIP model-replay owed: m: $1"*'the merge waits for it'* ]] && [[ "$out" != *'PASS model-replay'* ]]; }
+    done_line='ran boat model-replay m'
     mr_covered && mr_done && mr_sent 1 && grep -Fxq 'sent boat model-replay ' "$LOG" &&
         jq -e '.models[0].id == "m" and (.tree_commit | length) == 40 and (.key | length) == 40' ".git/qa-replay/$(git rev-parse HEAD).json" > /dev/null
     wb_row "R8 no open suite: one start with only the model run, the result is kept, the done line, and verify accepts it"

@@ -105,10 +105,11 @@ A kept result that counts is used again and starts nothing. A `v 3` certificate 
 
 | Line | Meaning |
 |---|---|
-| `ran boat model-replay <models>` | a result that counts is kept |
+| `ran boat model-replay <models>` | a result that counts is kept, from a run on Boat |
+| `ran here model-replay <models>` | a result that counts is kept, from a run on this computer |
 | `ran owed model-replay <models>: the merge waits for the run on Boat` | none is kept; the check printed `SKIP model-replay owed: <models>: <reason>` |
 
-Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, or a time limit reached before TLC started means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
+Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, a time limit reached before TLC started, or an answer without a known verdict means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
 
 Otherwise the check runs the replay on your computer after the suites pass, with the registry of the primary checkout, the model files of this repository from main's commit, and 900 seconds for all models together (`--budget-s`). Its kept result counts at point 19 like one from Boat.
 

@@ -680,11 +680,13 @@ replay_gaps() {
     tests_github_replay_gaps "$common/qa-replay/$tip.json" "$key" "$mb" "$tip" "$1"
 }
 replay_line() {
-    local models gaps
+    local models gaps place
     models=$(replay_models) || return 1
     [ -n "$models" ] || return 0
     gaps=$(replay_gaps "$models") || return 1
-    if [ -z "$gaps" ]; then echo "ran boat model-replay $models"
+    if [ -z "$gaps" ]; then
+        place=$(jq -r 'if has("tree_commit") then "boat" else "here" end' "$common/qa-replay/$tip.json") || return 1
+        echo "ran $place model-replay $models"
     else echo "ran owed model-replay $models: the merge waits for the run on Boat"; fi
 }
 replay_owed_said() {
@@ -1285,7 +1287,7 @@ verify() {
             ran[$3]=$2
             if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
             if ($2=="owed" && $3!="evidence" && $3!="model-replay") bad=1
-            if ($3=="model-replay" && $2!="owed" && $2!="boat") bad=1
+            if ($3=="model-replay" && $2!="owed" && $2!="boat" && $2!="here") bad=1
             if (github && $3=="documented-commands" && $2!="skip") bad=1
             if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="google" &&
                 !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
@@ -1309,7 +1311,7 @@ verify() {
             said=$(grep '^ran [^ ]* model-replay ' "$cert")
             case "$said" in
                 "") [ -z "$models" ] || refuse "model-replay: the certificate and main's model registry differ on what is owed" ;;
-                "ran boat model-replay $models" | "ran owed model-replay $models: the merge waits for the run on Boat") ;;
+                "ran boat model-replay $models" | "ran here model-replay $models" | "ran owed model-replay $models: the merge waits for the run on Boat") ;;
                 *) refuse "model-replay: the certificate and main's model registry differ on what is owed" ;;
             esac
         fi
