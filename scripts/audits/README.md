@@ -11,8 +11,9 @@ Exit 0 means clear, 1 means findings and 2 means the check is incomplete.
 The daily pass stores the private result and the last complete count under
 `~/.himmel/state/station-checks/nightly/`. A missing or failed read and
 two days without a complete check raise a warning. Each warning carries its
-day, so one that lasts is told again. A check whose private settings file does
-not exist shows "not set up" on Status and warns nobody. The cadence sender
+day, so one that lasts is told again. A check that was never set up shows
+"not set up" on Status and warns nobody while the daily job runs. Once it was
+set up, a lost settings file leaves it incomplete and it warns. The cadence sender
 uses the registered primary T3 chief for this origin. If none is available,
 the notice stays pending. After a later daily pass it says how many checks had
 a warning nobody received, and the last three such reports are kept beside the
@@ -26,7 +27,8 @@ Create `~/.himmel/dropped-work.json` with a `status` directory and a
 `roles` object. Each key is a stable role name and each value a list of
 current T3 holder IDs. An empty list declares a standing role without T3,
 for example on a single machine. A bound role needs a live holder.
-`stale_hours` defaults to one day.
+`stale_hours` defaults to one day. Only the daily pass saves since when a next
+step has stood; manual runs read that and do not advance it.
 
 ```json
 {"status":"~/private/status","roles":{"Review":["example-holder"],"Build":[]}}
