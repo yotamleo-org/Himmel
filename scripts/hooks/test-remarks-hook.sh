@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Suite for scripts/hooks/remarks-hook.sh: it hands the session's input to
-# `remarks.py hook` in isolated mode, shows what that prints and always ends 0.
+# Promise: a session start reaches `remarks.py hook` with its input and is never stopped by it.
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/remarks-hook-test.XXXXXX")" || exit 1
+. "$HOOKS/../lib/fixture-tempdir.sh" || exit 1
+TMP=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0; fail=0
