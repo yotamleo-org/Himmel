@@ -264,14 +264,28 @@ names_phase() {
 }
 phase_by_parts() {
     local t w before re1 re2 re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
+    local removes='(^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$)'
     before='([^a-z0-9_./|-]|([^l]|[^e]l|[^m]el|[^m]mel|[^i]mmel|[^h]immel|[^/]himmel)/)'
     re1='^.*\.himmel(/|.*'"$before"')phase([^a-z0-9_-]|$)'
     re2='(^|^.*'"$before"')phase[^a-z0-9_-].*\.himmel/*([^a-z0-9_/-]|$)'
     for t in "$cfg_text" "$lc"; do
         case "$t" in *.himmel*) ;; *) continue ;; esac
         [[ "$t" =~ $re1 || "$t" =~ $re2 ]] && return 0
+        set -f
+        for w in ${t//[;&|<>()]/ }; do
+            case "$w" in *.himmel/*) w="${w##*.himmel/}"; w="${w%/}"
+                case "$w" in */*) ;; *[a-z]*) if glob_is_phase "$w"; then set +f; return 0; fi ;; esac ;;
+            esac
+        done
+        set +f
         [[ "$t" =~ $re3 ]] || continue
-        set -f; for w in ${t#*.himmel}; do w="${w#./}"; if glob_is_phase "${w%%[/;&|)]*}"; then set +f; return 0; fi; done; set +f
+        set -f
+        for w in ${t#*.himmel}; do
+            w="${w#./}"; w="${w%%[/;&|)]*}"
+            case "$w" in *[!*?]*) ;; *) [[ "$lc" =~ $removes ]] || continue ;; esac
+            if glob_is_phase "$w"; then set +f; return 0; fi
+        done
+        set +f
     done
     return 1
 }
@@ -977,7 +991,7 @@ phase_home_made_up() {
 
 check_phase_program() {
     # shellcheck disable=SC2016
-    local t seg w made seen verb opt prev was shl csh whole nl=$'\n' sub='$(' tick='`'
+    local t u seg w made seen verb opt prev was shl csh far whole nl=$'\n' sub='$(' tick='`'
     local name="" re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
@@ -988,7 +1002,22 @@ check_phase_program() {
     t="${t//"$tick"/$nl}"
     t="${t//[;&|()]/$nl}"
     if [[ "$t" =~ $re ]]; then name="${BASH_REMATCH[2]}"; fi
+    u=$(printf '%s' "$_joined" | sed -e 's#"[/~$.][^";&|]*/phase-program\.sh"#phase-program.sh#g' \
+        -e "s#'[/~\$.][^';&|]*/phase-program\\.sh'#phase-program.sh#g" -e 's#\\.#_#g' \
+        | awk 'BEGIN { RS = "\001" }
+            { s = $0; o = ""
+              while (match(s, /["\047]/)) {
+                  q = substr(s, RSTART, 1); o = o substr(s, 1, RSTART - 1); s = substr(s, RSTART + 1)
+                  e = index(s, q); if (!e) break
+                  b = substr(s, 1, e - 1); if (b !~ /[ \t\n]/) o = o b
+                  s = substr(s, e + 1)
+              }
+              printf "%s", o s }')
+    u="${u//"$sub"/$nl}"
+    u="${u//"$tick"/$nl}"
+    u="${u//[;&|()]/$nl}"
     set -f
+    for far in 0 1; do
     while IFS= read -r seg; do
         made="" seen=0 verb="" opt=0 prev="" shl=0 csh=0
         for w in $seg; do
@@ -1007,6 +1036,7 @@ check_phase_program() {
                 -*c) csh="$shl" opt=0 shl=0; continue ;;
                 *=*|[0-9]*|-|--|+) opt=0; continue ;;
                 +*/*) ;;
+                -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) break ;; esac; opt=1; continue ;;
                 -*|+*) opt=1; continue ;;
             esac
             fold_to "${w##*/}"
@@ -1014,16 +1044,19 @@ check_phase_program() {
                 phase-program.sh) seen=1 ;;
                 bash|sh|zsh|dash|ksh) shl=1 ;;
                 source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|bypass|run|then|else|do|if|while|elif|until|chrt|taskset|trap|coproc|builtin|doas|'!'|'{') ;;
-                *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || break ;;
+                *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || [ "$far" = 1 ] || break ;;
             esac
             opt=0
         done
         [ "$seen" = 1 ] || continue
         case "$verb" in count|state) continue ;; esac
+        [ "$far" = 0 ] || case "${verb%%[<>]*}" in on|off) ;; *) continue ;; esac
         phase_home_made_up "$made" || deny_phase "a session runs phase-program.sh ${verb:-with no word} on the real home (a test puts HOME=<its own absolute folder> in front)"
     done <<EOF
 $t
 EOF
+    t="$u"
+    done
     set +f
 }
 check_phase_program
