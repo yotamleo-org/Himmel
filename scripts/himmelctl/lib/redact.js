@@ -29,7 +29,11 @@ const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
 function isMcpToolName(run) {
   const m = MCP_TOOL.exec(run);
-  return !!m && m[1].length < 32 && m[2].length < 32;
+  return !!m && m[1].length < 32 && (m[2].length < 32 || (run.length <= 64 && isPlainToolSegment(m[1].replace(/-/g, '_')) && isPlainToolSegment(m[2])));
+}
+function isPlainToolSegment(tool) {
+  let ids = 0;
+  return tool.split('_').every((s) => /^[A-Za-z][a-z]{0,14}$/.test(s) || (SHORT_ID.test(s) && ++ids <= 2));
 }
 
 const WORD_SEGMENT =/^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
@@ -127,12 +131,24 @@ function redact(input, opts) {
   return s;
 }
 
+function redactMemo(s, opts) {
+  const memo = opts && opts.memo;
+  if (!memo) return redact(s, opts);
+  const key = (opts.idKey ? '1' : '0') + s;
+  let out = memo.get(key);
+  if (out === undefined) {
+    if (memo.size >= 200000) memo.clear();
+    memo.set(key, out = redact(s, opts));
+  }
+  return out;
+}
+
 function redactDeep(v, opts) {
-  if (typeof v === 'string') return redact(v, opts);
+  if (typeof v === 'string') return redactMemo(v, opts);
   if (Array.isArray(v)) return v.map((x) => redactDeep(x, opts));
   if (v && typeof v === 'object') {
     const out = {};
-    for (const k of Object.keys(v)) out[k] = k === 'id' && typeof v[k] === 'string' ? redact(v[k], Object.assign({}, opts, { idKey: true })) : redactDeep(v[k], opts);
+    for (const k of Object.keys(v)) out[k] = k === 'id' && typeof v[k] === 'string' ? redactMemo(v[k], Object.assign({}, opts, { idKey: true })) : redactDeep(v[k], opts);
     return out;
   }
   return v;

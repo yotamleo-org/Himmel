@@ -1098,7 +1098,10 @@ sweep_vat() {
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
 sweep
 has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
-has "S1: judge-stale names the marker's spec" "$WORK/w/spec-jp1.json --chief <your session> --dispatch-json" "$OUT"
+SWL="$(grep 'DUTY judge-stale 101@' <<< "$OUT")"
+has "S1: the printed send-out command runs as it stands, up to its spec" "cannot read $WORK/w/spec-jp1.json" "$(bash -c "python3 ${SWL##*: python3 }" 2>&1)"
+SWV="${SWL#*(bash }"
+has "S1: the printed verdict command prints its arguments" "usage: verdict-go.sh" "$(bash -c "bash ${SWV%% prints the arguments*}" 2>&1)"
 hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
 sweep

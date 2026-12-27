@@ -46,7 +46,8 @@
         "4": { "class": "result", "meaning": "ready-check did not PASS at this head: no GO written" },
         "5": { "class": "result", "meaning": "trust-reviewed GO refused: no GO written" },
         "8": { "class": "result", "meaning": "plain GO refused: ready-check computed TRUST-PATH yes, only --trust-reviewed may write it" },
-        "11": { "class": "retry", "meaning": "could not evaluate, nothing judged, no GO: a callee exited with anything but 0 or 1, a read was refused or stalled, or GO_DEADLINE cut the run before the GO was written; re-run when GitHub answers" }
+        "11": { "class": "retry", "meaning": "could not evaluate, nothing judged, no GO: a callee exited with anything but 0 or 1, a read was refused or stalled, or GO_DEADLINE cut the run before the GO was written; re-run when GitHub answers" },
+        "13": { "class": "result", "meaning": "merge GO refused: --contract against the PR text, a hold, a judge still running at this head, or one of them unreadable: no GO written" }
       }
     },
     "scripts/handover/merge-on-green.sh": {
@@ -55,7 +56,7 @@
         "17": { "class": "refusal", "meaning": "chief-GO gate: no GO file for this head, or go-gate lib missing" },
         "19": { "class": "refusal", "meaning": "anchor unreadable: fails closed" },
         "21": { "class": "result", "meaning": "trust-path gate: PR touches a trust path or cannot be proven not to; routed to the chief" },
-        "22": { "class": "refusal", "meaning": "main-red gate: main's CI state cannot be established (run list unreadable, a full window with no completed run, or a re-run whose previous attempt is unreadable); a red main alone no longer refuses a PR whose own CI passed" },
+        "29": { "class": "retry", "meaning": "merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one; a re-run on this station writes the lines the PR body still shows, a line gone from the body is added by hand" },
         "30": { "class": "refusal", "meaning": "interaction gate: an early, late, final or retry call or tip check refused the merge (or could not answer) under enforce, or the tip moved after the last gate result; nothing merged" }
       }
     },

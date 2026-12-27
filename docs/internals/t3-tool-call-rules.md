@@ -36,7 +36,9 @@ subagent children too. A chief-role thread is never settled or organized at all:
 
 ## 3. `mode: "steer"` is for a running turn
 
-`t3_thread_send` with `mode: "steer"` puts the message into the turn that is running now. With no running turn, T3
+`t3_thread_send` with `mode: "steer"` puts the message into the turn that is running now. Every message to a
+working thread carries it ([why](#messages-to-a-working-thread)); one to a finished thread needs no `mode`. The
+one exception is the [coordinator wake](#coordinator-schedules-and-wakes). With no running turn, T3
 Code from nightly 20261224.6733 on starts a turn as if no `mode` were given
 ([T3 Code #64639](https://github.com/pingdotgg/t3code/pull/64639)); older ones refuse the call and name the reason. Use
 `mode: "restart"` only when the running turn itself must be thrown away.
@@ -63,9 +65,11 @@ for Jira: name the ticket key in the thread title and brief, and use the Jira pl
   report before you send more work. If the message can't wait, ask in it for one final answer that covers both.
   Seen with Claude and Codex children; other providers were not tried.
 - **A child that has reported:** the send returns a `taskId`, and its answer comes as a notice of its own.
-- **When the message is read:** without a `mode`, a working thread reads it within the turn (`delivery: steered`).
-  If another message has been waiting there for more than five minutes, or one of yours still waits, it is
-  `queued` until the turn ends. For something urgent use `mode: "steer"`: it is read at once, before those that wait.
+- **Always send with `mode: "steer"`:** it is read at once, before any message that waits. Without a `mode`, that
+  holds only while nothing waits there. Once one message has waited more than five minutes, every later one is
+  `queued` behind it, and the thread gets one of them per finished turn. A thread with long turns never catches up.
+- **Sent is not handed over.** A message counts as handed over once the receiver has it on its own page, such as
+  its state file or handover doc.
 
 ## Reading a thread
 

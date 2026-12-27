@@ -38,7 +38,7 @@ esac
 SH
 GL_SHA="$(printf 'a%.0s' $(seq 64))"
 mkdir -p "$FIX/scripts/vm/ci-runner"
-printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\n' "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
+printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$GL_SHA" "$GL_SHA" "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
 cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 #!/usr/bin/env bash
 [ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
@@ -56,14 +56,27 @@ HEAD40="$(fg rev-parse HEAD)"
 
 cat > "$SUITE/bin/gh" <<'SH'
 #!/usr/bin/env bash
-slug=""
+args="$*" slug=""
 while [ $# -gt 0 ]; do
     case "$1" in --repo) slug="$2"; shift ;; esac
     shift
 done
-echo gh >> "$SUITE/ghcalls"
-printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","title":"%s","commits":[{"oid":"%s","messageHeadline":"%s"}]}\n' \
-    "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/title")" "$(cat "$SUITE/last")" "$(cat "$SUITE/subject")"
+total="$(cat "$SUITE/total")"
+list() {
+    jq -cn --argjson a "$1" --argjson b "$2" --argjson t "$total" --arg h "$(cat "$SUITE/last")" --arg s "$(cat "$SUITE/subject")" \
+        '[range($a; ([$b, $t] | min) + 1) | if . == $t then {sha: $h, commit: {message: ($s + "\n\nbody")}} else {sha: ("0" * 40), commit: {message: "chore: step"}} end]'
+}
+case "$args" in
+    "pr view "*)
+        echo gh >> "$SUITE/ghcalls"
+        printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","title":"%s","commits":%s}\n' \
+            "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/title")" \
+            "$(list 1 100 | jq -c 'map({oid: .sha, messageHeadline: (.commit.message | split("\n")[0])})')" ;;
+    "api repos/"*"/pulls/7") printf '{"commits":%s}\n' "$(cat "$SUITE/count" 2>/dev/null || echo "$total")" ;;
+    "api --paginate repos/"*"/pulls/7/commits?per_page=100")
+        for ((from = 1; from <= total; from += 100)); do list "$from" "$((from + 99))"; done ;;
+    *) exit 1 ;;
+esac
 SH
 cat > "$SUITE/bin/boat" <<'SH'
 #!/usr/bin/env bash
@@ -80,6 +93,7 @@ case "$verb" in
                 q="'\\''"
                 : > "$SUITE/stored"
                 [ "$#" != 8 ] || [ "$6 $7" != "bash -c" ] || printf "bash -c '%s'" "${last//\'/$q}" > "$SUITE/stored"
+                [ "$mode" != tool ] || { printf '{"exitCode":2,"stderr":"noise\\nEVIDENCE-REFUSED tool-checksum bun\\n"}\n'; exit 1; }
                 if [ "$mode" = stop ]; then kill -TERM "$PPID"; exit 1; fi
                 rm -rf "$SUITE/remote"
                 : > "$SUITE/out"
@@ -119,8 +133,9 @@ export PATH="$SUITE/bin:$PATH"
 
 NUM=100
 reset() {
-    rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command"
+    rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command" "$SUITE/count"
     : > "$SUITE/calls"
+    printf '1' > "$SUITE/total"
     unset SLUG PINREF
     printf 'OPEN' > "$SUITE/state"
     printf '%s' "$HEAD40" > "$SUITE/last"
@@ -158,6 +173,9 @@ for m in sum norecord rc media nomutant nullmedia; do
     if [ "$RC" -ne 0 ] && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14032 S2 $m: no record that passes, the sandbox stays and is named"; else bad "14032 S2 $m (rc=$RC; steps: $(steps); got: $(head3))"; fi
 done
 
+reset tool; run
+if [ "$RC" -eq 2 ] && grep -qx 'EVIDENCE-REFUSED tool-checksum bun' <<<"$OUT" && grep -q '^pool acquire' "$SUITE/calls" && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14245 S2 a tool the machine refused is named, and no record is kept"; else bad "14245 S2 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+
 refused_before() {
     run
     if [ "$RC" -ne 0 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls"; then pass "$1"; else bad "$1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
@@ -175,6 +193,12 @@ reset; printf 'CLOSED' > "$SUITE/state"; refused_before "14032 S3 a closed pull 
 reset; printf '%s' "$BASE40" > "$SUITE/last"; refused_before "14032 S3 a commit list that does not reach the head is refused" never-boat
 reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$LISTED] pinned")"
 refused_before "14032 S3 a listed commit that only the pin brings is refused" never-boat
+
+reset; printf '101' > "$SUITE/total"; run
+if [ "$RC" -eq 0 ] && [ -f "$SUITE/rec/boat.json" ]; then pass "14234 101 commits with the head last: recorded"; else bad "14234 101 commits (rc=$RC; steps: $(steps); got: $(head3))"; fi
+reset; printf '101' > "$SUITE/total"; printf 'feat: [HIMMEL-%s] fixture' "$LISTED" > "$SUITE/subject"
+refused_before "14234 a listed ticket that only commit 101 names is refused" "never-boat this-change-may-not-go-there"
+reset; printf '2' > "$SUITE/count"; refused_before "14234 a commit list shorter than the pull request's count is refused" "never-boat the-ticket-cannot-be-told"
 
 reset stop; run
 if [ "$RC" -ne 0 ] && grep -q 'bx_t1' <<<"$OUT" && ! grep -q '^pool drain' "$SUITE/calls"; then pass "14032 S4 stopped half way: the sandbox is named"; else bad "14032 S4 (rc=$RC; steps: $(steps); got: $(head3))"; fi

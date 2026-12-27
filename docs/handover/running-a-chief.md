@@ -58,9 +58,8 @@ waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
 checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
-check and `go.sh` reads no hold, so before signing with `go.sh` the chief checks
-the holds itself (a held or operator label, a `merge-hold:` line) and holds the
-PR while one stands. A brief that keeps the merge for the chief is no hold: the
+check, and `go.sh` reads the holds again itself (a held or operator label, a
+`merge-hold:` line) and refuses the GO while one stands. A brief that keeps the merge for the chief is no hold: the
 chief signs and merges that PR itself.
 A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
@@ -161,7 +160,8 @@ decisions you cannot pre-write, or will outlive one context window.
 `--name roadmap`. The suffix is load-bearing. `chief-compact-reinject.sh`
 re-injects the live state after a compaction only for a session whose
 launch-time `-n` name ends in `-chief` (or the older `-console`), and `/rename`
-does not change that name. `new` and `next` refuse (exit 1) a name that is
+does not change that name. A T3 thread has no `-n` name: there the record described
+below decides, and without one a title that ends in `-chief` still counts. `new` and `next` refuse (exit 1) a name that is
 not `chief` and does not end in `-chief`. A pre-rename `--name roadmap-console`
 is mapped to `roadmap-chief`, and `next` on a `…-console.md` predecessor launches a
 `…-chief.md` successor.
@@ -172,6 +172,20 @@ SessionStart hook over 10 KB to a 2 KB preview. When `## Live state` and
 names their lines in the chief's own doc, and the chief reads them before anything
 else. Unlike a worker, the chief is not refused other calls until it has read them:
 a check that failed by mistake would stop the whole fleet.
+
+**In T3 Code, put your state file on record.** A T3 thread's title says nothing about
+its file, so the thread names the file itself, once at the start and again when the file
+moves (after a handover, for example):
+
+```bash
+bash scripts/handover/chief-kit/thread-doc.sh set --thread <own thread id> --doc <absolute path>
+```
+
+After a compaction the hook then prints one line with that path and, when the file has
+a `## Live state` section, its first line and length. A chief thread without a record is
+told so; a worker thread without one hears nothing. When the hook cannot tell which
+thread it runs in, it says that no file can be named. Set only your own thread's record: a
+direct call that names another thread is refused, and so is one from a helper.
 
 It then acquires the queue lock on that document and prints the
 `release-token:` line. **That token belongs to the chief you are about to

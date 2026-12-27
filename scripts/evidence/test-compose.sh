@@ -51,6 +51,13 @@ for p in $TFILES; do
     mkdir -p "$FX/$(dirname "$p")"; cp "$ROOT/$p" "$FX/$p"
 done
 printf 'v1\n' > "$FX/app.txt"
+BOX="$SUITE/box"
+PINS=scripts/vm/ci-runner/check25-tools.sh
+mkdir -p "$BOX/bin" "$BOX/dl/node-v7.7.7-linux-x64/bin" "$BOX/dl/bun-linux-x64" "$FX/scripts/vm/ci-runner"
+printf '#!/bin/sh\necho "v${ODD_NODE:-7.7.7}"\n' > "$BOX/dl/node-v7.7.7-linux-x64/bin/node"
+printf '#!/bin/sh\necho "${ODD_BUN:-8.8.8}"\n' > "$BOX/dl/bun-linux-x64/bun"
+(cd "$BOX/dl" && python3 -I -m tarfile -c node.tar.xz node-v7.7.7-linux-x64 && python3 -I -m zipfile -c bun.zip bun-linux-x64) || { echo "FAIL - no made-up tool archives" >&2; exit 1; }
+printf 'NODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$(sha256sum < "$BOX/dl/node.tar.xz" | cut -c1-64)" "$(sha256sum < "$BOX/dl/bun.zip" | cut -c1-64)" > "$FX/$PINS"
 fg add -A && fg commit -q -m base
 BASE40="$(fg rev-parse HEAD)"
 DRV=scripts/evidence/drivers/test/1.sh
@@ -352,6 +359,64 @@ refused "14011 a half that names a data file and no machine is refused" 1 side-s
 pair r6 "$(rent elsewhere "$RSHA")" "$(rent elsewhere "$RSHA")"
 cb "${PIN[@]}"
 refused "14011 an unknown machine name in a half is refused" 1 side-shape
+
+printf '#!/bin/sh\necho v20.20.2\n' > "$BOX/bin/node"
+printf '#!/bin/sh\necho 1.3.14\n' > "$BOX/bin/bun"
+cat > "$BOX/bin/curl" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "${@: -1}" >> "$BOX/asked"
+case "${@: -1}" in */node-*) tool=node file=node.tar.xz ;; *) tool=bun file=bun.zip ;; esac
+[ "${FAULT-}" != "download $tool" ] || exit 22
+cp "$BOX/dl/$file" "$3"
+[ "${FAULT-}" != "checksum $tool" ] || printf x >> "$3"
+SH
+cat > "$BOX/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+[ "${FAULT-}" != 'install node' ] || exit 1
+[ "$*" = "install -m755 $BOX/himmel-rec/tool/bin/node /usr/local/bin/node" ] && cp "$3" "$BOX/guest-node"
+SH
+chmod +x "$BOX"/bin/*
+export BOX
+unset FAULT ODD_NODE ODD_BUN
+box_run() {
+    rm -rf "$BOX/himmel-rec" "$BOX/asked" "$BOX/ran" "$BOX/guest-node"
+    mkdir -p "$BOX/himmel-rec/tool" "$BOX/himmel-rec/in" "$BOX/himmel-rec/out/before" "$BOX/himmel-rec/out/after"
+    printf '{}\n' > "$BOX/himmel-rec/in/pr.json"
+    git clone -q "$FX" "$BOX/himmel-rec/repo" && git -C "$BOX/himmel-rec/repo" update-ref refs/remotes/origin/main "$HEAD40"
+    printf '#!/usr/bin/env bash\n[ "$1" != --print-header ] || exit 0\nprintf "%%s %%s\\n" "$(node --version)" "$(bun --version)" >> "$BOX/ran"\n: > "$6/side.json"\n' > "$BOX/himmel-rec/repo/scripts/evidence/record.sh"
+    script="$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number 0123456789abcdef0123456789abcdef --base "$BASE40" --head "$HEAD40" --main "$HEAD40" --data-sha "$(sha256sum < "$BOX/himmel-rec/in/pr.json" | cut -c1-64)" --script)"
+    OUT="$(cd "$BOX" && env "$@" PATH="$BOX/bin:$PATH" bash -c "$script" 2>&1)"; RC=$?
+}
+box_refused() {
+    box_run "$2"
+    if [ "$RC" -eq 2 ] && grep -qx "EVIDENCE-REFUSED $1" <<<"$OUT" && [ ! -e "$BOX/ran" ]; then pass "14245 $1: refused before a side is recorded"; else bad "14245 $1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+}
+box_run FAULT=
+if [ "$RC" -eq 0 ] && [ "$(cat "$BOX/ran")" = $'v7.7.7 8.8.8\nv7.7.7 8.8.8' ]; then pass "14245 both sides are recorded with the pinned Node and Bun, not the machine's"; else bad "14245 pinned tools (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+[ "$("$BOX/guest-node" 2>/dev/null)" = v7.7.7 ] && pass "14245 a driver finds the pinned Node" || bad "14245 a driver's Node"
+[ "$(cat "$BOX/asked")" = $'https://nodejs.org/dist/v7.7.7/node-v7.7.7-linux-x64.tar.xz\nhttps://github.com/oven-sh/bun/releases/download/bun-v8.8.8/bun-linux-x64.zip' ] && pass "14245 the pinned versions come from their makers" || bad "14245 addresses (got: $(tr '\n' '|' < "$BOX/asked"))"
+for tool in node bun; do
+    box_refused "tool-download $tool" "FAULT=download $tool"
+    box_refused "tool-checksum $tool" "FAULT=checksum $tool"
+done
+box_refused "tool-version node" ODD_NODE=7.7.8
+box_refused "tool-version bun" ODD_BUN=8.8.9
+box_refused "tool-install node" "FAULT=install node"
+pi() { GIT_INDEX_FILE="$SUITE/pins.index" git -C "$FX" -c user.name=t -c user.email=t@t.invalid "$@"; }
+pins_refused() {
+    local blob tree at
+    pi read-tree "$HEAD40"
+    if [ -n "$2" ]; then
+        blob="$(sed "$2" "$FX/$PINS" | git -C "$FX" hash-object -w --stdin)"
+        pi update-index --cacheinfo "100644,$blob,$PINS"
+    else pi update-index --force-remove "$PINS"; fi
+    tree="$(pi write-tree)"; at="$(fg commit-tree "$tree" -p "$HEAD40" -m pins)"
+    OUT="$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number 0123456789abcdef0123456789abcdef --base "$BASE40" --head "$HEAD40" --main "$at" --data-sha "$RSHA" 2>&1)"; RC=$?
+    if [ "$RC" -ne 0 ] && [ "$OUT" = "EVIDENCE-REFUSED tool-pin-unreadable$3" ]; then pass "14245 $1: no command"; else bad "14245 $1 (rc=$RC; got: $(printf '%s' "$OUT" | head -1))"; fi
+}
+pins_refused "no pins at that commit" '' ''
+pins_refused "a version that is none" 's/^BUN_VERSION=.*/BUN_VERSION=latest/' ' BUN_VERSION'
+pins_refused "a pin named twice" 's/^NODE_SHA256=.*/&\n&/' ' NODE_SHA256'
 
 J="$SUITE/j"
 mkside "$J/before" before
@@ -689,6 +754,16 @@ cb "${PIN[@]}" --boat-record "$BJ"
 if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "boat"' "$OD/manifest.json" && grep -q '"cmd_t1"' "$OD/manifest.json" && grep -q '"bx_t1"' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented Boat machine, in ')" ]; then pass "14032 C1 a matching record: bundle and comment name Boat"; else bad "14032 C1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 vf "$OD" --test-mode --pin-ref HEAD
 vok "14032 C1 the Boat bundle verifies"
+[ "$(node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).boat.tools)' "$OD/manifest.json")" = '{"node":"7.7.7","bun":"8.8.8"}' ] && pass "14245 the bundle names the versions of Node and Bun" || bad "14245 versions in the bundle"
+cp "$OD/manifest.json" "$SUITE/with-tools.json"
+fxj patch "$OD/manifest.json" 'delete j.boat.tools'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14245 a Boat bundle without the versions does not verify" 1 manifest-shape
+cp "$SUITE/with-tools.json" "$OD/manifest.json"
+fxj patch "$OD/manifest.json" 'j.boat.tools.node = ["7.7.7"]'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14245 a version in a list does not verify" 1 manifest-shape
+cp "$SUITE/with-tools.json" "$OD/manifest.json"; fxj resync "$OD"
 fxj patch "$OD/manifest.json" 'delete j.boat'; fxj resync "$OD"
 vf "$OD" --test-mode --pin-ref HEAD
 vrefused "14032 C1 a Boat bundle without Boat's record does not verify" 1 manifest-shape
@@ -706,7 +781,7 @@ for v in number base head main data; do
         number) c="$(bcmd ffffffffffffffffffffffffffffffff)" ;;
         base) c="$(bcmd "$BNUM" "$OTHER40")" ;;
         head) c="$(bcmd "$BNUM" "$BASE40" "$OTHER40")" ;;
-        main) c="$(bcmd "$BNUM" "$BASE40" "$HEAD40" "$OTHER40")" ;;
+        main) c="$(bcmd "$BNUM" "$BASE40" "$HEAD40" "$MOVED40")" ;;
         data) c="$(bcmd "$BNUM" "$BASE40" "$HEAD40" "$HEAD40" "$OSHA")" ;;
     esac
     rm -f "$BJ"; fxj boat "$BJ" "$c" "$BF" "$AF"
@@ -766,6 +841,85 @@ pair m2 "$REALBOAT" "$REALBOAT"; boat_at "$MOVED40"
 cb --boat-record "$BJ"
 refused "13789 a Boat command run at another main than the halves name is refused" 1 boat-unproven
 main_to "$HEAD40"
+refdrv() {
+    local n="$1"; shift
+    { printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n'; printf '%s\n' "$@"; echo 'echo fixture'; } > "$FX/scripts/evidence/drivers/test/$n.sh"
+}
+refdrv 1 '# verify: refactor' '# mutate: app.txt::v1' '# mutate: app.txt::v2'
+refdrv 2 '# verify: refactor'
+refdrv 3 '# verify: refactor' '# verify: refactor'
+refdrv 4 ':' '# verify: refactor'
+refdrv 5 '# verify: fix'
+refdrv 6 $'# verify: refactor\xe2\x80\xa8x'
+fg add -A && fg commit -q -m refactor-drivers
+HEAD40="$(fg rev-parse HEAD)"
+export FX_HEAD="$HEAD40"
+use_driver() {
+    export FX_DRIVER="scripts/evidence/drivers/test/$1.sh"
+    FX_BLOB="$(fg rev-parse "HEAD:$FX_DRIVER")"
+    export FX_BLOB
+}
+HOLD='"exit":0,"claim":"holds","transcript":"step one done\nEVIDENCE-CLAIM holds\n"'
+DIFF='"exit":0,"claim":"holds","transcript":"step two done\nEVIDENCE-CLAIM holds\n"'
+use_driver 2
+pair c1r "{$MJ,$HOLD}" "{$MJ,$HOLD}"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && grep -qF 'The driver held on both commits with the same output (exit 0)' "$OD/EVIDENCE.md" && grep -qF '![Before: the fixture claim holds]' "$OD/EVIDENCE.md" && ! grep -q 'does not hold\|EVIDENCE-CLAIM fails' "$OD/EVIDENCE.md"; then pass "C1 a refactor bundle whose sides both hold builds with the new words"; else bad "C1 build (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode --pin-ref HEAD
+vok "C1 the refactor bundle verifies"
+pair c2r "{$HOLD}" "{$DIFF}"
+cb "${PIN[@]}"
+refused "C2 build: both hold with different output is transcript-mismatch" 1 transcript-mismatch
+D="$SUITE/c2bundle"; rm -rf "$D"
+fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+vf "$D" --test-mode --pin-ref HEAD
+vrefused "C2 verify: both hold with different output is transcript-mismatch" 1 transcript-mismatch
+use_driver 5
+pair c3r "{$HOLD}" "{$HOLD}"
+cb "${PIN[@]}"
+refused "C3 build: a fix bundle whose Before holds is refused" 1 claim-mismatch
+D="$SUITE/c3bundle"; rm -rf "$D"
+fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+vf "$D" --test-mode --pin-ref HEAD
+vrefused "C3 verify: a fix bundle whose Before holds is refused" 1 claim-mismatch
+for row in "3|twice" "4|below the header"; do
+    use_driver "${row%%|*}"
+    pair c4r "{$HOLD}" "{$HOLD}"
+    cb "${PIN[@]}"
+    refused "C4 build: '# verify: refactor' ${row#*|} is header-invalid" 1 'header-invalid verify'
+    D="$SUITE/c4bundle"; rm -rf "$D"
+    fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+    vf "$D" --test-mode --pin-ref HEAD
+    vrefused "C4 verify: '# verify: refactor' ${row#*|} is header-invalid" 1 'header-invalid verify'
+done
+use_driver 6
+pair c5r "{$HOLD}" "{$HOLD}"
+cb "${PIN[@]}"
+refused "C5 build: a class that only starts with refactor is not a refactoring" 1 claim-mismatch
+use_driver 1
+HELD='The driver held on both commits with the same output (exit 0).'
+for v in Boat Google; do
+    side="$ONBOAT"; [ "$v" = Boat ] || side="$WITH"
+    pair c6r "{$HOLD,${side#?}" "{$HOLD,${side#?}"; mkfault
+    rec=(); [ "$v" = Google ] || { mkboat "$MF"; rec=(--boat-record "$BJ"); }
+    cb "${PIN[@]}" ${rec[@]+"${rec[@]}"} --mutant "$MF"
+    if [ "$RC" -eq 0 ] && [ "$(sentence)" = "the fixture claim. One driver ran on both commits on a rented $v machine, in an offline Linux sandbox (160x45 terminal, empty home, no credentials). $HELD" ] && grep -qxF "$fault_line" "$OD/EVIDENCE.md"; then pass "C6 a refactor bundle names the rented $v machine, the same output and the planted fault"; else bad "C6 $v (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    vf "$OD" --test-mode --pin-ref HEAD
+    vok "C6 the refactor bundle from a rented $v machine verifies"
+done
+pair c7r "{$HOLD,${ONBOAT#?}" "{$DIFF,${ONBOAT#?}"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+refused "C7 a matching Boat record does not excuse different output" 1 transcript-mismatch
+pair c7r "$ONBOAT" "$ONBOAT"; mkboat
+cb "${PIN[@]}" --boat-record "$BJ"
+refused "C7 a matching Boat record does not excuse a refactor whose Before fails" 1 claim-mismatch
+pair c8r "{$HOLD,${ONBOAT#?}" "{$HOLD,${ONBOAT#?}"; mkfault 'j.mutate = "app.txt::v2"'; mkboat "$MF"
+cb "${PIN[@]}" --boat-record "$BJ" --mutant "$MF"
+refused "C8 of several planted faults the bundle takes the first" 1 mutant-mismatch
+pick="$(node "$CMP" boat-command --ticket TEST-1 --pr 12 --slug "$SLUG" --number "$BNUM" --base "$BASE40" --head "$HEAD40" --main "$HEAD40" --data-sha "$RSHA" --pin --script | grep '^m=')"
+h="$(bash "$FX/scripts/evidence/record.sh" --print-header "$FX/$FX_DRIVER")"
+got="$(h="$h" bash -c "$pick"'; printf %s "$m"')"
+[ "$got" = 'app.txt::v1' ] && pass "C8 the Boat command plants the first of several faults" || bad "C8 the Boat command's fault (got: $(printf '%s' "$got" | tr '\n' '|'))"
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
 else
