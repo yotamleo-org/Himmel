@@ -34,7 +34,8 @@ install_release() {
 install_release || fail "cannot install a complete release"
 target=$(readlink "$work/runtime/active") || fail "no active program"
 for f in manifest.json "${files[@]}"; do
-    cmp "$stage/$f" "${target%/*}/$f" || fail "missing or changed $f"
+    [ -f "${target%/*}/$f" ] || fail "missing $f"
+    cmp "$stage/$f" "${target%/*}/$f" || fail "changed $f"
 done
 echo 'The active release includes the verified manifest, registry and check.'
 printf '\n' >> "$stage/scripts/hooks/check.sh"
