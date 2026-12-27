@@ -4457,7 +4457,10 @@ for px_e in md json tsv; do
     pxf "scripts/lib/child-$px_e.sh" 'c="check the ready state in '"$px_p"$'" bash child\n. "$other"'
     pxf "scripts/lib/indirect-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nkey=c\neval "${!key}"\n. "$other"'
     pxf "scripts/lib/allexport-$px_e.sh" $'set -a\nc="check the ready state in '"$px_p"$'"\nbash child\n. "$other"'
-    for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
+    pxf "scripts/lib/sibling-$px_e.sh" 'check="grep -F -e ready -e waiting '"$px_p"$'"\n. "$other"'
+    pxf "scripts/lib/capture-$px_e.sh" 'check="check the ready state in '"$px_p"$'"\nrun=$(\n  printf \'%s\\n\' "$check"\n)\n$run\n. "$other"'
+    pxf "scripts/lib/nameref-$px_e.sh" 'check="check the ready state in '"$px_p"$'"\nkey=check\ndeclare -n runner="$key"\n$runner\n. "$other"'
+    for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
     pxf "scripts/test-names-$px_e.sh" "grep -q x $px_p"
 done
 px_sp='data/Quarterly release notes for June.md'
@@ -4477,13 +4480,19 @@ px_dl=$(px_is "$px_dr" --shell)
 for px_e in md json tsv; do
     if grepq "$px_dl" -Fx "scripts/test-names-$px_e.sh"; then pass "12062 a suite naming the .$px_e file is listed"; else fail "12062 direct .$px_e mention dropped: $px_dl"; fi
     if ! grepq "$px_dl" -Fx "scripts/test-msg-$px_e.sh"; then pass "12062 a message naming a .$px_e file is no source edge"; else fail "12062 .$px_e message widened: $px_dl"; fi
-    for px_k in path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport; do
+    for px_k in path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport sibling capture nameref; do
         if grepq "$px_dl" -Fx "scripts/test-$px_k-$px_e.sh"; then pass "12062 a .$px_e assignment keeps its edge ($px_k)"; else fail "12062 .$px_e edge dropped ($px_k): $px_dl"; fi
     done
 done
 if grepq "$px_dl" -Fx scripts/test-spaced-row.sh; then pass "12062 a data file whose name reads like a sentence keeps its edge"; else fail "12062 spaced name dropped: $px_dl"; fi
 if grepq "$px_dl" -Fx scripts/test-own-row.sh; then pass "12062 a helper that sources the variable it assigned keeps its edge"; else fail "12062 real sourced edge dropped: $px_dl"; fi
-if grep -qE 'FILENAME[[:space:]]*[+]' "$IS"; then fail "12062 a program takes a number from FILENAME itself, which stays at the first file on macOS"; else pass "12062 no program takes a number from FILENAME itself"; fi
+px_rc=0
+grep -qE 'FILENAME[[:space:]]*[+]' "$IS" || px_rc=$?
+case "$px_rc" in
+    0) fail "12062 numeric FILENAME stays at the first file on macOS" ;;
+    1) pass "12062 no program takes a number from FILENAME itself" ;;
+    *) fail "12062 cannot inspect the selector" ;;
+esac
 
 MT="$(fixture_mktemp_dir)" || exit 1
 (

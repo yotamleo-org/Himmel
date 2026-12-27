@@ -1183,23 +1183,26 @@ asg_keeps_edges() {
 }
 asg_data_awk() {
     cat <<'EOF'
-function runs(v,    i, u, end, ref, d, w, set, test, say) {
+function runs(v,    i, u, end, ref, d, w, set, test, say, capture) {
     end = "([^A-Za-z0-9_]|$)"; ref = "\"(\\$" v "|\\$\\{" v "\\})\""
     d = "\"([^\"\\\\$`]|\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\})*\""
     w = "(" d "|\047[^\047]*\047)"
     set = "^[ \t]*(\\[ -[nz] \"\\$[A-Za-z_][A-Za-z0-9_]*\" \\] (&&|\\|\\|) )?" v "=" d "(\\$\047\\\\n\047)?([ \t]*;;)?[ \t]*$"
     test = "^[ \t]*\\[ -[nz] " ref " \\] (&&|\\|\\|) (return|exit)( [0-9]+)?[ \t]*$"
-    say = "(^[ \t]*(echo|printf)([ \t]+" w ")+([ \t]+>&2)?([ \t]*;;)?[ \t]*$)|(^[ \t]*emit (OK|INFO|WARN|FAIL) [A-Za-z0-9_.-]+([ \t]+" d ")+([ \t]*;;)?[ \t]*$)"
+    say = "(^[ \t]*(echo([ \t]+-n)?|printf)([ \t]+" w ")+([ \t]+1?>&2)?([ \t]*;;)?[ \t]*$)|(^[ \t]*emit (OK|INFO|WARN|FAIL) [A-Za-z0-9_.-]+([ \t]+" d ")+([ \t]*;;)?[ \t]*$)"
     for (i = 1; i <= nl; i++) {
         u = L[i]
+        if (u ~ /(^|[;&|{( \t])(declare|typeset|local)[ \t]+-[A-Za-z]*n/) return 1
+        if (u ~ /\$\([^)]*$/) capture = 1
+        else if (u ~ /\)/) capture = 0
         if (u ~ /\$\{!/ || u ~ /(^|[;&|{( \t])set[ \t]([^;&|#]*[ \t])?(-[A-Za-z]*a|-o[ \t]+allexport)/) return 1
         if (u ~ ("(^|[^A-Za-z0-9_])(export|declare|typeset|readonly|local[ \t]+-[A-Za-z]*[nx][A-Za-z]*)[ \t]+(.*[^A-Za-z0-9_$])?" v end)) return 1
         if (u !~ ("\\$[^A-Za-z0-9_ ]*" v end)) continue
-        if (u !~ set && u !~ test && u !~ say) return 1
+        if (u !~ set && u !~ test && (capture || u !~ say)) return 1
     }
     return 0
 }
-function message(l,    head, q, v, i, c, e, val, out, p, n, tok, w, nm) {
+function message(l,    head, q, v, i, c, e, val, out, p, nm) {
     if (!match(l, /^[ \t]*((export|local|readonly)[ \t]+)?[A-Za-z_][A-Za-z0-9_]*\+?=["\047]/)) return 0
     head = substr(l, 1, RLENGTH); q = substr(head, RLENGTH, 1); v = substr(l, RLENGTH + 1); e = 0
     for (i = 1; i <= length(v); i++) {
@@ -1214,9 +1217,7 @@ function message(l,    head, q, v, i, c, e, val, out, p, n, tok, w, nm) {
     out = head substr(v, e)
     for (p = 1; p <= np; p++) if (out ~ P[p]) return 0
     sub(/^(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)+/, "", val)
-    n = split(val, tok, " "); w = 0
-    for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
-    if (w < 3 || tok[1] !~ /^[A-Za-z]/ || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/) return 0
+    if (val !~ /^[A-Z]+:[ \t]+.*\([^()]+\)[.!]?$/) return 0
     nm = head; sub(/\+?=.*/, "", nm); sub(/^.*[ \t]/, "", nm)
     return !runs(nm)
 }
