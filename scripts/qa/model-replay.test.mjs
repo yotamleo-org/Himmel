@@ -214,6 +214,8 @@ test('a result says whether TLC started the model, and names a lack of memory', 
   assert.deepEqual([late.infra, late.started], ['tlc-timeout', false]);
   const hung = replay(t, [GOOD, NOTE], { main: 'hangs', timeoutS: 1 });
   assert.deepEqual([hung.result.models[0].infra, hung.result.models[0].started], ['tlc-timeout', true], hung.stderr);
+  const stalled = replay(t, [GOOD, NOTE], { main: 'stalls', timeoutS: 1 });
+  assert.deepEqual([stalled.result.models[0].infra, stalled.result.models[0].started], ['tlc-timeout', false], stalled.stderr);
   const full = replay(t, [GOOD, NOTE], { main: 'dies' });
   assert.equal(full.result.models[0].infra, 'tlc-error');
   assert.match(full.result.models[0].reason, /ran out of memory/);
