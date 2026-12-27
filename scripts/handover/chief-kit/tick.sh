@@ -5687,7 +5687,7 @@ else
         printf 'ACTION wt-orphans=%s%s: bash %q prune --orphans lists them; bash %q prune reclaims the merged and detached ones, the rest need a wrap or a salvage\n' \
             "$wto_summary" "${wtc_summary:+ wt-ceiling=$wtc_summary}" "$REPO/scripts/worktree.sh" "$REPO/scripts/worktree.sh"
     fi
-    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-$HOME/.himmel/state}"
     if [ "$owed_stale_n" -gt 0 ]; then
         printf -v owed_stale_line 'ACTION owed-stale=%s:%s: ' "$owed_stale_n" "$owed_stale_ids"
         owed_stale_sep=''
