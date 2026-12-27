@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 work="$(mktemp -d "${TMPDIR:?}/pool-state.XXXXXX")" || exit 2 # prim-ok: isolated recorder scratch
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/pool/default" || exit 2
+cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$work/bin/boat" || exit 2
 file="$work/pool/default/pool.json"
 echo '{"version": 1, "sandboxes": [], "starts": [1]}' >"$work/before"
 cp "$work/before" "$file" || exit 2
@@ -23,9 +24,9 @@ SH
 chmod +x "$work/bin/jq" || exit 2
 
 reap() {
-    env -i PATH="$PATH" HOME="$work" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN=/bin/false \
+    env -i PATH="$PATH" HOME="$work" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$work/bin/boat" \
         HIMMEL_BOAT_STATE="$work" HIMMEL_BOAT_EVIDENCE="$work" HIMMEL_BOAT_POOL_STATE="$work/pool" \
-        bash scripts/vm/boat/boat-pool.sh reap --watch
+        bash scripts/vm/boat/boat-pool.sh reap
 }
 PATH="$work/bin:$PATH" reap 2>"$work/err"
 rc=$?
