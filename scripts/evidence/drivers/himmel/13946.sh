@@ -52,7 +52,7 @@ row other-filesystem "$with" ext2/ext3 "" 0
 row macos "$with" bsd "" 0
 row no-btrfs-program "$work/nobtrfs" btrfs "" 0
 row create-refused "$with" btrfs refuse 0
-[ -z "$bad" ] || fail "$bad"
+[ -z "$bad" ] || { echo "-- the five folder rows end here:"; fail "$bad"; }
 
 mkdir "$work/many" || fail "no warning folder"
 : > "$work/btlog"
