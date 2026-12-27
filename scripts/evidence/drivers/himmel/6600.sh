@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: When CI on main ends red at its first attempt, main-sweep-red.yml re-runs the failed jobs once; a red second attempt is not repeated, and neither is a run that already has one when the report is run again.
 # verify: feature
+# mutate: scripts/ci/main-sweep-red-issue.sh:: or .event == \"push\"
 # not-shown: a real repeat on GitHub, and whether its end starts the workflow again (https://docs.github.com/actions); the condition and the step are read from the workflow and run here with a stand-in for gh
 set -u
 
@@ -69,4 +70,6 @@ bash "$suite" > "$t/suite" 2>&1 || fail "the suite of the workflow does not pass
 for name in "no attempt condition" "present number not asked"; do
     grep -Fx "ok - W6 $name: caught by its own row alone" "$t/suite" || fail "the suite does not catch a workflow with this fault: $name"
 done
+bash scripts/ci/test-main-sweep-red-issue.sh > "$t/issues" 2>&1 || fail "reporter cases failed"
+grep -Fx "ok - a newer green push run supersedes an older red run" "$t/issues" || fail "stale red after a newer green push"
 echo "EVIDENCE-CLAIM holds"
