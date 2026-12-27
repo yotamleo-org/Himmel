@@ -17,6 +17,13 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   starting with the key (a branch or tag named like the key does not count, and an annotated tag's
   own id is not a commit id); copy the sha from `git log`, never type one from memory. A ticket key
   or decision id is not checked.
+- **A close that claims a merge says so.** `bash <kit>/owe.sh close --bucket <dir> --id <id> --key <sha> --merged`
+  is refused (exit 2) unless the key is a commit reachable from `origin/main` of the checkout that holds
+  `owe.sh`: a commit only on a local or abandoned branch, a ticket key or a decision id does not count.
+  Run `git fetch origin` first (add `--unshallow` in a shallow checkout), and pass the sha the merge put on `main` (a squash merge has its own).
+  A single-branch checkout that tracks another branch needs `git fetch origin refs/heads/main:refs/remotes/origin/main`;
+  only the operator, or a session that is not a worker working from a linked worktree, can run that form.
+  A later `correct` of that row is not checked against `origin/main`.
 - **A wrong close key is corrected, never edited.** `bash <kit>/owe.sh correct --bucket <dir> --id <id> --field key --value <key|sha|decision id> --reason "<one line>"`
   appends one `correct` row for a row that is already closed (exit 1 if it is open or unknown); the
   close row is untouched, the new key follows the same commit check, and `list --all` shows the
@@ -107,8 +114,9 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
   `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
-  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes in
-  a later ISO week. For an operator or Mac need it also gets one `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
+  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes
+  seven days later for the same need, or at once when the row needs something else. For an operator or Mac need it also gets one
+  `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
   read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
   inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
