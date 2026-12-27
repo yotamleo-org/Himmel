@@ -39,9 +39,9 @@ mkdir "$w/tree" || fail "no folder for the copy"
 (
     cd "$w/tree" || exit 1
     git -c init.defaultBranch=main init -q . && git add -A &&
-        git -c user.name=d -c user.email=d@example.invalid commit -qm base &&
+        git -c user.name=d -c user.email=d commit -qm base &&
         echo true >>scripts/handover/chief/test-chief.sh &&
-        git -c user.name=d -c user.email=d@example.invalid commit -qam change
+        git -c user.name=d -c user.email=d commit -qam change
 ) >/dev/null 2>&1 || fail "no stand-in pull request"
 pull="$(cd "$w/tree" && plan impacted "" HEAD~1)" || fail "the pull request run could not be planned"
 echo "pull request that touches the chief suite: it starts it $(starts "$pull" chief) time(s)"
@@ -67,7 +67,7 @@ exit "$rc"
 EOF
 (
     git -c init.defaultBranch=main init -q "$repo" && git -C "$repo" add -A &&
-        git -C "$repo" -c user.name=d -c user.email=d@example.invalid commit -qm main &&
+        git -C "$repo" -c user.name=d -c user.email=d commit -qm main &&
         git clone -q --bare "$repo" "$w/origin.git" && git -C "$repo" remote add origin "$w/origin.git"
 ) >/dev/null 2>&1 || fail "no stand-in repository"
 
