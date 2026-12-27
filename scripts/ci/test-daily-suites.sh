@@ -191,7 +191,8 @@ row "no list: the listed suite runs" has "$tmp/said" "[RUN ] $ROOT/$listed_one"
 planned "$tmp/nothing"
 row "an unreadable list stops the run" rc_is 2
 
-row "ci: no run leaves a suite out before the daily job is proven" lacks "$ROOT/.github/workflows/ci.yml" SUITE_LEAVE_OUT_LIST
+wired="SUITE_LEAVE_OUT_LIST: \${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}"
+row "ci: the run step and its check both get the list outside pull requests" [ "$(grep -cF -- "$wired" "$ROOT/.github/workflows/ci.yml")" = 2 ]
 listed_text="$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/full-run-leaves-out.txt")" || listed_text=""
 row "the list of suites is read" [ -n "$listed_text" ]
 absent=""

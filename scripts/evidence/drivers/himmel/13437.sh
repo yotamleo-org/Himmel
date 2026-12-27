@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# evidence: The test runner can leave 18 slow suites out of a full run, a pull request that touches one still runs it, and a daily job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
+# evidence: A full run leaves 18 slow suites to a daily job, a pull request that touches one still runs it, and the job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/ci/daily-suites.sh::function mark(
-# not-shown: scripts/telegram/message-classes.json holds the two new alert kinds, which their own suite checks
-# not-shown: scripts/ci/suite-durations.tsv loses the row of the deleted launcher
-# not-shown: scripts/ci/suite-tiers.tsv loses the row of the deleted launcher
-# not-shown: scripts/lint/shell-lint-baseline.tsv loses the row of the deleted launcher
+# mutate: .github/workflows/ci.yml:2291
+# not-shown: scripts/ci/full-run-leaves-out.txt changes its header lines only
 # not-shown: the rented machine, the crontab and the Telegram message, where stand-ins take their place
 set -u
 
@@ -16,7 +13,9 @@ w="$(mktemp -d "${TMPDIR:?}/13437.XXXXXX")" || fail "no scratch" # prim-ok: the 
 trap 'rm -rf "$w"' EXIT
 
 slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
-list=scripts/ci/full-run-leaves-out.txt
+list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml)"
+[ "$(grep -c . <<<"$list")" -eq 2 ] || list=""
+list="$(sort -u <<<"$list")"
 
 plan() { HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_TIER_MODE="$1" SUITE_LEAVE_OUT_LIST="$2" SUITE_CHANGED_SINCE="$3" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1; }
 starts() { grep -cE "^\[RUN \] (.*/)?test-$2\.sh$" <<<"$1"; }
