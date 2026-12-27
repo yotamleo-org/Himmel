@@ -29,6 +29,11 @@ const WORDY = '[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*${MARK}${PART})(?=${PART}*(?:[0-9+]|[a-z][A-Z]|${MARK})|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, 'g');
 const DASHED_SCHEME = new RegExp(`(\\b[A-Za-z0-9_]*[Aa][Pp][Ii]-[Kk][Ee][Yy][A-Za-z0-9_]*\\\\*["']?\\s*[=:]\\s*\\\\*["']?[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+`, 'g');
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, 'g');
+const HELD = '\\b[A-Za-z0-9_]{0,64}(?:[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww](?:[Oo][Rr])?[Dd]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Cc][Oo][Oo][Kk][Ii][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])[A-Za-z0-9_]{0,64}';
+const TAILED_SCHEME = new RegExp(`((?:${HELD}(?:-[A-Za-z0-9_]{1,64}){1,8}\\\\*["']?\\s*(?:=>|[=:])|${HELD}\\\\*["']?\\s*=>)\\s*\\\\*["']?[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+`, 'g');
+const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![\w=:])/gi;
+const SIGNED = /(\[(?:key|redacted)\]\s+\\*(["']))(?=[^"'\s\\]{16})[^0-9"'\s\\]*(?:[0-9]+[^0-9"'\s\\]+){3}[^"'\s\\]*(?=\\*\2\s*[:=])/g;
+const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 
 export const redact = (s) => s
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[po]_|gh[po]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
@@ -37,6 +42,7 @@ export const redact = (s) => s
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')
     .replace(/\bpid\d{4,}\b/g, '[pid]')
     .replace(/\b(tokens?|nonces?)(\s*[:=]?\s*)`[^`]*`/gi, '$1$2[redacted]')
+    .replace(TWICE, '$1[key]')
     .replace(SECRET_VALUE, marked)
     .replace(REST, '$1[key]')
     .replace(REST_LATE, '$1[key]')
@@ -46,6 +52,9 @@ export const redact = (s) => s
     .replace(NAMED_VALUE, marked)
     .replace(KEPT, '$1[key]')
     .replace(REST_SHORT, shorten)
-    .replace(DASHED_SCHEME, '$1[key]');
+    .replace(DASHED_SCHEME, '$1[key]')
+    .replace(TAILED_SCHEME, '$1[key]')
+    .replace(SIGNED, '$1[key]')
+    .replace(VOICED, '$1[key]');
 
 export const goalOf = (title) => redact(String(title || '').replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '').replace(/\[[A-Z][A-Z0-9]*-\d+\]\s*/g, ''));

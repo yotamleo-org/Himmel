@@ -61,6 +61,28 @@ const SCHEME = '[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])';
 const DASHED_OPENS = new RegExp(`${DASHED}\\\\*["']`, 'g');
 const DASHED_SCHEME = new RegExp(`(${DASHED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
 const DASHED_BARE = new RegExp(`(${DASHED})(?!(?<!--[\\w-]{0,80}=)${WORD})${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*`, 'g');
+const anyCase = (w) => w.replace(/[A-Z]/g, (c) => `[${c}${c.toLowerCase()}]`);
+const HELD = `\\b[A-Za-z0-9_]{0,64}${anyCase('(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|COOKIE|CREDENTIAL)')}[A-Za-z0-9_]{0,64}`;
+const TAILED = `(?:${HELD}(?:-[A-Za-z0-9_]{1,64}){1,8}\\\\*["']?\\s*(?:=>|[=:])\\s*|${HELD}\\\\*["']?\\s*=>\\s*)`;
+const PLAIN_END = /-(?:count|budget|limit|type|expiry|name|id|file|scan|check|sync|tool|policy|manager|doc|launch|query|output|stub|backed|nonempty|f1)\\*["']?\s*(?:=>|[=:])\s*\\*["']?$/i;
+const COUNTS = /tokens|token_?(?:count|budget|limit|usage|used|total)/i;
+const KEYLIKE = /^(?=[^\s"'\\/.:,;]*[0-9])(?=[^\s"'\\/.:,;]*[A-Za-z])[^\s"'\\/.:,;]{12,}(?![^\s"'\\,;)\]}.:])/;
+const CODE = /^[A-Za-z_][A-Za-z_]*[.(]/;
+const kept = (lead, value) => (PLAIN_END.test(lead) && !KEYLIKE.test(value)) || (COUNTS.test(lead) && /^[\d.]+(?![A-Za-z])/.test(value)) || (/=>\s*\\*["']?$/.test(lead) && CODE.test(value));
+const TAILED_OPENS = new RegExp(`${TAILED}\\\\*["']`, 'g');
+const TAILED_SCHEME = new RegExp(`(${TAILED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
+const TAILED_BARE = new RegExp(`(${TAILED})(?!(?<!--[\\w-]{0,80}=)${WORD})(${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*)`, 'g');
+const LIST_OPENS = new RegExp(`(${HELD}(?:-[A-Za-z0-9_]{1,64}){0,8}\\\\*["']?\\s*(?:=>|[=:])\\s*\\[)([^\\[\\]]{0,2000})`, 'g');
+const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
+const ONE_WORD = /^[A-Za-z][a-z]{0,10}$/;
+const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
+  const value = open ? inner : item;
+  if (value.length < 4 || ONE_WORD.test(value) || value.includes('‹') || (COUNTS.test(lead) && /^[\d.]+$/.test(value))) return item;
+  return open ? open + REDACTED + close : REDACTED;
+});
+const marks = (s) => s.replace(TAILED_OPENS, (m, at, all) => (kept(m, all.slice(at + m.length, at + m.length + 200)) ? m : m + OPEN));
+const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){3}[^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
+const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
 
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
@@ -180,6 +202,7 @@ function redact(input, opts) {
     s = s.replace(SECRET_ASSIGN, (m, name, sep, quote, at, all) => name + sep + mask(m) + (!quote && /[,;)]/.test(all[at + m.length] || '') ? CUT : ''));
     s = s.replace(SHORT_HEAD, `$&${CUT}`);
     s = s.replace(QUOTE_OPENS, `$&${OPEN}`);
+    s = marks(s.replace(DASHED_OPENS, `$&${OPEN}`));
     s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : mask(m)));
   }
   for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
@@ -192,9 +215,11 @@ function redact(input, opts) {
   s = s.replace(TAIL, (_m, head, tail, at, all) => (tail ? (!head && all[at - 1] === '›' ? '' : REDACTED) : head || ''));
   if (opts && opts.idKey) return s;
   s = s.replace(PAIRS, `$1${REDACTED}`);
-  s = s.replace(BARE, (m, name, value) => (/^[\d.]+$/.test(value) && /token/i.test(name) ? m : name + REDACTED));
+  s = s.replace(BARE, (m, name, value) => (/^[\d.]+$/.test(value) && COUNTS.test(name) ? m : name + REDACTED));
   s = hideQuoted(s.replace(DASHED_OPENS, `$&${OPEN}`));
-  return s.replace(DASHED_SCHEME, `$1${REDACTED}`).replace(DASHED_BARE, `$1${REDACTED}`);
+  s = s.replace(DASHED_SCHEME, `$1${REDACTED}`).replace(DASHED_BARE, `$1${REDACTED}`);
+  s = s.replace(TAILED_SCHEME, `$1${REDACTED}`).replace(TAILED_BARE, (m, lead, value) => (kept(lead, value) ? m : lead + REDACTED));
+  return s.replace(LIST_OPENS, hideItems).replace(SIGNED, `$1${REDACTED}`).replace(VOICED, `$1${REDACTED}`);
 }
 
 function redactMemo(s, opts) {

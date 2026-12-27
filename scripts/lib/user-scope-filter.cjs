@@ -80,14 +80,26 @@ const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE}
 const WORDY = "[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])";
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, "g");
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+(?:\\*{3})?\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, "g");
+const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![\w=:])/gi;
+const VOICED = /((?<![A-Za-z])(?:bearer|basic)\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/gi;
+const LIST_OPENS = /((?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]{0,64}\\*["']?\s*(?:=>|[=:])\s*\[)([^[\]]{0,2000})/gi;
+const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
+const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
+  const value = open ? inner : item;
+  if (value.length < 4 || /^[A-Za-z][a-z]{0,10}$/.test(value) || (/tokens/i.test(lead) && /^[\d.]+$/.test(value))) return item;
+  return open ? open + "***" + close : "***";
+});
 const mask = (_m, name, value) => name + "***" + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
 
 function redact(text) {
   return String(text)
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@")
+    .replace(TWICE, "$1***")
+    .replace(VOICED, "$1***")
+    .replace(LIST_OPENS, hideItems)
     .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
-    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, mask)
+    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*(?:=>|[=:])\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, mask)
     .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, mask)
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|gh[pos]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|github_pat_(?=[A-Za-z0-9]{20})|xox[abp]-|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]))[-_A-Za-z0-9]{12,}/g, "***")
     .replace(REST, "$1***")
