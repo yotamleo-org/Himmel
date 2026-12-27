@@ -2,76 +2,7 @@
 # scripts/lib/chokepoint-seam-guard.sh - refuse a registered chokepoint seam
 # that differs from the Claude Code session's LAUNCH environment.
 # Sourced, never run, near the top of every chokepoint in scripts/chokepoints.json:
-#
-#   case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
-#   _csg_lib="$_csg_dir/<rel>/lib/chokepoint-seam-guard.sh"   # never PATH's dirname
-#   if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then echo ... >&2; exit 96; fi
-#   chokepoint_seam_guard <registry key>
-#
-# WHY: block-chokepoint-env-prefix.sh reads the command TEXT, so a seam
-# assignment whose chokepoint path or seam name is obfuscated (glob, brace,
-# ANSI-C, `${p}er.sh`, `export "$n=1"`, `read`, `printf -v`, `env -u`) gets
-# past it. Every one of those spellings ends in the same state: the seam in the
-# chokepoint's own environment differs from what the session was launched with.
-# This guard compares that state, so the spelling stops mattering.
-#
-# Baseline = the OUTERMOST ancestor whose exe basename or argv[0] basename is
-# `claude`: its /proc/<pid>/environ is the kernel's exec-time copy, which a
-# descendant cannot rewrite (needs ptrace of an ancestor; yama ptrace_scope>=1).
-# Outermost, not nearest: a nested fake `claude` carrying a forged env is not
-# its own ancestor. Only exe/argv[0] basenames match, never another argv word
-# (konsole's argv carrying `claude` is not claude).
-#
-# Settings overlay: Claude Code applies a settings-file `env` block to its tool
-# subprocesses in-process, so it never reaches /proc environ. Per
 # https://code.claude.com/docs/en/settings ("Settings precedence": managed >
-# --settings > .claude/settings.local.json > .claude/settings.json >
-# ~/.claude/settings.json; "An env block inside a settings file is an ordinary
-# key and follows the levels above") and the settings-reference `env` entry
-# (a variable exported in the launching shell wins over an env block), the
-# effective value of a seam is: environ if set there, else the highest level
-# that sets it. The overlay reads ONLY levels block-edit-live-settings.sh
-# guards against the session's own Write/Edit and Bash writes (chief ruling):
-# <cwd>/.claude/settings.local.json and settings.json when the
-# session's cwd IS the anchor (Claude Code reads project files from its primary
-# working directory), then $HOME/.claude/settings.json. EXCLUDED: managed
-# settings (not under the hook), the `--settings` file (a session-writable
-# scratchpad file - overlaying it would re-open the per-call bypass), and
-# ~/.claude when CLAUDE_CONFIG_DIR moves it (the hook guards $HOME/.claude).
-# A seam set only by an excluded level therefore DENIES.
-#
-# Enforced only on the ANCHOR copy (this file's tree is the realpath of the
-# baseline HIMMEL_REPO, or the primary checkout of the claude cwd's repo).
-# Worktree and fixture copies are branch bytes a worker can run anyway, so a seam
-# there adds no capability - that is what keeps every test suite working.
-#
-# Anchor: the baseline's HIMMEL_REPO, else HIMMEL_REPO from the guarded user
-# settings file (an operator session whose cwd is luna or salus), else the
-# primary checkout of the claude cwd's repo - or, under a daemon, whose cwd is
-# only its spawner's, this copy's own primary. The project settings files need no
-# step of their own: they are read only when the cwd IS the anchor, which the
-# cwd step already yields.
-#
-# Headless (--bg) workers: the outermost claude ancestor is the `claude daemon
-# run` service, whose environ is the daemon spawner's, and the worker's own env
-# rides only in the excluded --settings file. So a seam a headless worker passes
-# to a chokepoint always differs, and the guard refuses with a headless-specific
-# message - headless workers cannot pass seams to chokepoints (a proper headless design is tracked separately).
-#
-# No claude ancestor (CI, a detached at/setsid launch, a daemon not
-# recognised): allowed, UNLESS this is the anchor copy, this process's
-# exec-time environ carries a Claude Code marker (CLAUDECODE, CLAUDE_CODE_*,
-# HIMMEL_CONSOLE_LEG) AND one of the chokepoint's registered seams is set - a
-# session that lost its ancestry cannot use that to pass a seam. An at job
-# armed from a session carries the markers (at snapshots the env) but no seam,
-# so it still runs.
-#
-# Fails CLOSED (exit 96) once enforcement applies: a walk error, an unreadable
-# or empty environ, an unreadable registry entry, or any seam mismatch. The
-# only allows are "no /proc on a non-Linux host" and "no claude ancestor"
-# outside the marker rule. On Linux an unreadable /proc, or a /proc that is not
-# a procfs mount (stat -f %T), denies (a fake view via unshare -rm
-# + tmpfs is not a real platform).
 
 CHECK_PROJECT=""
 if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
