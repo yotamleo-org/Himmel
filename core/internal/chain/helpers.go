@@ -31,7 +31,9 @@ func (h *Helpers) begin(cmd *exec.Cmd) error {
 	return nil
 }
 
-// Output runs cmd and gives what it wrote, as cmd.Output does.
+// Output runs cmd and gives what it wrote, as cmd.Output does. What cmd left
+// running in its group ends with it: until Wait the group's number is the
+// helper's own, so the signal reaches nothing else.
 func (h *Helpers) Output(cmd *exec.Cmd) ([]byte, error) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -39,11 +41,14 @@ func (h *Helpers) Output(cmd *exec.Cmd) ([]byte, error) {
 	if err := h.begin(cmd); err != nil {
 		return nil, err
 	}
-	err := cmd.Wait()
+	pid := cmd.Process.Pid
+	awaitEnd(pid)
+	_ = killGroup(pid)
 	h.mu.Lock()
-	delete(h.groups, cmd.Process.Pid)
+	delete(h.groups, pid)
 	h.mu.Unlock()
-	live.Delete(cmd.Process.Pid)
+	live.Delete(pid)
+	err := cmd.Wait()
 	return out.Bytes(), err
 }
 

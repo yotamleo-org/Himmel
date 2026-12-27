@@ -83,7 +83,8 @@ type inGo struct {
 
 // answerInGo asks the Go check in place of its bash file. It answers false
 // when the bash file has to run: no port, a file that is not the compared one,
-// or guards.ErrNoAnswer. Nothing the check started runs on by then.
+// or guards.ErrNoAnswer. Nothing the check started runs on by then. The
+// member's time also pays for comparing its files.
 func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, files []integrity.Identity, answered bool) {
 	p, ok := ports[m.base]
 	if !ok {
@@ -93,6 +94,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 		countPorted(r.opts.Env, m.base, handedToBash)
 		return out, nil, false
 	}
+	stop := time.Now().Add(bound)
 	for _, f := range p.files {
 		id, same := r.record.Same(f.Path, f.Blob)
 		if !same {
@@ -121,7 +123,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 		}()
 		a.decision, a.err = p.answer(in, r.bash)
 	}()
-	timer := time.NewTimer(bound)
+	timer := time.NewTimer(time.Until(stop))
 	defer timer.Stop()
 	var a inGo
 	select {
@@ -146,7 +148,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 	if a.decision.Refuse {
 		status = 2
 		if row := a.decision.Attempt; row != nil {
-			r.auditDenied(in, m.base, *row, start.Add(bound))
+			r.auditDenied(in, m.base, *row, stop)
 		}
 	}
 	countPorted(r.opts.Env, m.base, answeredInGo)

@@ -43,8 +43,32 @@ func (g *guard) searchable(p string) bool {
 	return g.isDir(p) && syscall.Access(g.local(p), executeOK) == nil
 }
 
+// byName is p with each ".." taking away the name before it, which has to be a
+// folder, as bash's cd reads it first; it is empty where that is not so.
+func (g *guard) byName(p string) string {
+	var kept []string
+	for _, part := range strings.Split(g.local(p), "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if len(kept) == 0 {
+				continue
+			}
+			if !g.isDir("/" + strings.Join(kept, "/")) {
+				return ""
+			}
+			kept = kept[:len(kept)-1]
+		default:
+			kept = append(kept, part)
+		}
+	}
+	return "/" + strings.Join(kept, "/")
+}
+
+// enter is where bash's "cd p && pwd -P" ends: cd takes p by name, and gives it
+// to the system as it stands when that names no folder to enter.
 func (g *guard) enter(p string) (string, bool) {
-	for _, try := range []string{filepath.Clean(g.local(p)), g.local(p)} {
+	for _, try := range []string{g.byName(p), g.local(p)} {
 		if g.searchable(try) {
 			if real, err := filepath.EvalSymlinks(try); err == nil {
 				return real, true
@@ -314,9 +338,12 @@ func (g *guard) primaryRoot(d string) (string, bool) {
 	return top, rc == 0
 }
 
+// enterLogical is where bash's "cd p && pwd" ends.
 func (g *guard) enterLogical(p string) (string, bool) {
-	clean := filepath.Clean(g.local(p))
-	return clean, g.searchable(clean)
+	if named := g.byName(p); g.searchable(named) {
+		return named, true
+	}
+	return g.enterPhysical(p)
 }
 
 func (g *guard) secretName(p string) bool {
