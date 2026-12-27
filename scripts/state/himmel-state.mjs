@@ -383,12 +383,35 @@ function cmdMetrics(flags) {
   return 0;
 }
 
-function cmdBackup() {
+function cmdBackup(pos) {
+  if (pos.length > 1) {
+    if (pos[1] !== 'verified' || pos.length !== 3) usage('backup [verified <ledger-dir>]');
+    const R = D.resolveRoot();
+    refuseWorktree(R);
+    out(JSON.stringify(L.verifiedBackup(R, pos[2])));
+    return 0;
+  }
   const { R, db } = openRead();
   if (!db) return noDb();
   db.close();
   const b = L.backup(R);
   out(`backed up to ${b.file}${b.pruned ? `; pruned ${b.pruned}` : ''}`);
+  return 0;
+}
+
+function cmdRestore(pos) {
+  if (pos.length !== 4 || !/^[0-9a-f]{64}$/.test(pos[3])) usage('restore <backup-file> <ledger-dir> <saved-head-hash>');
+  refuseWorktree(D.resolveRoot());
+  const R = D.resolveRoot({ create: true });
+  const result = L.restore(R, pos[1], pos[2], pos[3]);
+  try {
+    const db = D.openReader(R.dbPath);
+    try { reconcileHint(R, db); } finally { db.close(); }
+  } catch (e) {
+    e.message = `database installed at ${R.dbPath}, check the active hint before restarting clients: ${e.message}`;
+    throw e;
+  }
+  out(JSON.stringify(result));
   return 0;
 }
 
@@ -443,11 +466,12 @@ export function main(argv) {
     case 'roster': return cmdRoster(pos);
     case 'source': return cmdSource(pos);
     case 'metrics': return cmdMetrics(flags);
-    case 'backup': return cmdBackup();
+    case 'backup': return cmdBackup(pos);
+    case 'restore': return cmdRestore(pos);
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 
