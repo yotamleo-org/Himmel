@@ -946,6 +946,12 @@ for c in denied/guard-owed-one denied/guard-owed-two; do row N1 "$c" 1; row N2 "
 LED="$SAVE"
 owed() { python3 "$FR" route --ledger "$F25/l.jsonl" --state "$F25/s.json" --log "$F25/log" --inbox "$F25/inbox" --jira-bin "$STUB/jira" "$@"; }
 n25="$(calls create)"; nc25="$(calls comment)"; : >"$STUB/notify.log"
+: >"$F25/write-only"; chmod 200 "$F25/write-only"
+if [ ! -r "$F25/write-only" ]; then
+    before25="$(lines "$STUB/calls.log")"
+    owed --now "$NOW" --state "$F25/probe.json" --intake-batch "$F25/write-only" >"$F25/probe.out" 2>&1; probe25=$?
+    check "a write-only batch is refused before filing" '[ "$probe25" = 1 ] && grep -q "intake batch" "$F25/probe.out" && [ "$(lines "$STUB/calls.log")" = "$before25" ]'
+fi
 printf '%s' "$F25/batch.tsv" >"$STUB/break-batch"
 owed --now "$NOW" --intake-batch "$F25/batch.tsv" >"$F25/out" 2>&1; rc25=$?
 rm -f "$STUB/break-batch"
@@ -971,6 +977,12 @@ check "a write cut off by the file size limit exits 1, names the ticket and leav
 printf 'ACME-77\tdenied/guard-' >>"$F26/batch.tsv"
 torn >/dev/null 2>&1
 check "the retry replaces a torn prefix with the whole line once" '[ "$(lines "$F26/batch.tsv")" = 2 ] && [ "$(tail -n 1 "$F26/batch.tsv")" = "ACME-77	denied/guard-torn	2026-10-06" ]'
+
+printf '{"v":1,"classes":{"denied/guard-torn":{"ticket":"ACME-77","owed":"ACME-77\\tdenied/guard-torn\\t2026-10-06\\n"}}}\n' >"$F26/s.json"
+printf 'ACME-88\tolder' >"$F26/batch.tsv"
+torn >/dev/null 2>&1; rc26b=$?
+printf 'ACME-88\tolder\nACME-77\tdenied/guard-torn\t2026-10-06\n' >"$F26/expected"
+check "an unrelated incomplete row is preserved separately and cannot block delivery" '[ "$rc26b" = 0 ] && cmp -s "$F26/expected" "$F26/batch.tsv"'
 
 echo
 echo "test-failure-router: $PASS passed, $FAIL failed"

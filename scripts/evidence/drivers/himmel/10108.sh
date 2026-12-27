@@ -43,8 +43,10 @@ rm -f "$work/break"
 said=no; grep -q '^failure-router: denied/guard-demo ACME-1 .*intake batch' <<<"$out" && said=yes
 echo "failed append: run exit is non-zero: $([ "$rc" -ne 0 ] && echo yes || echo no); ticket and failed write named: $said"
 rmdir "$work/batch.tsv" 2>/dev/null
-route >/dev/null
-route >/dev/null
+route >/dev/null || { echo "EVIDENCE-CLAIM fails: first retry failed"; exit 1; }
+printf 'ACME-1\tdenied/guard-demo\t2026-10-06\n' >"$work/expected"
+cmp -s "$work/expected" "$work/batch.tsv" || { echo "EVIDENCE-CLAIM fails: first retry did not deliver the exact row"; exit 1; }
+route >/dev/null || { echo "EVIDENCE-CLAIM fails: second retry failed"; exit 1; }
 queued="$(grep -c '^ACME-1' "$work/batch.tsv" 2>/dev/null)"
 created="$(grep -c create "$work/creates" 2>/dev/null)"
 echo "after two later runs: batch lines for the ticket: ${queued:-0}; tickets created: ${created:-0}"
