@@ -5913,7 +5913,7 @@ while IFS= read -r _bwimc_clause; do
             done
         fi
 
-    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(cpio|bsdcpio)(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?(cpio|bsdcpio)[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_x=0
@@ -5960,7 +5960,7 @@ while IFS= read -r _bwimc_clause; do
             _bwimc_check_extract_cwd "$_bwimc_dest"
         fi
 
-    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?unzip(\.exe)?[[:space:]]+'; then
+    elif _bwimc_gm '^[[:space:]]*([^[:space:]]*/)?unzip[[:space:]]+'; then
         _bwimc_toks=()
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         _bwimc_so=0
