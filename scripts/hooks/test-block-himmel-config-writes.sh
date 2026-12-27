@@ -174,6 +174,13 @@ bash_case "14266 a search for a label below state -> allow" allow "cd $HOME/.him
 bash_case "14266 the phase folder, call 9 -> block" block "cd ~/.himmel && rm -rf \$(ls | grep phase)"
 bash_case "14266 the phase folder, call 10 -> block" block "cd ~/.himmel && echo \\' && rm -rf phase && echo \\'"
 bash_case "14266 the phase folder, call 11 -> block" block "cd ~/.himmel && echo 'a"$'\n'"cat ' && rm -rf phase && echo 'b'"
+bash_case "14266 the phase folder, call 12 -> block" block "cd ~/.himmel # don't"$'\n'"rm -rf phase # don't"
+bash_case "14266 the phase folder, call 13 -> block" block "cd ~/.himmel && cat <<x"$'\n'"cat '"$'\n'"x"$'\n'"rm -rf phase"$'\n'"echo '"
+bash_case "14266 the phase folder, call 14 -> block" block "find ~/.h*/phase -type f '-delete'"
+bash_case "14266 the phase folder, call 15 -> block" block "cd ~/.himmel && rm -rf ph*"
+bash_case "14266 a listing after a change of folder -> allow" allow "cd ~/.himmel && ls ph*"
+bash_case "14266 removing other files after a change of folder -> allow" allow "cd ~/.himmel && rm -f *.tmp"
+bash_case "14266 a quoted mark is no comment -> allow" allow "grep '#' $HOME/.himmel/log/answered.log | grep phase"
 
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
