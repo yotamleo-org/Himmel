@@ -172,43 +172,55 @@ function* linesWithOffsets(file) {
   for (const [text, pos] of bufferLines(readFileSync(file))) yield [text, pos];
 }
 
-export function priceTranscripts(dir, rows, { since, priceAs } = {}) {
+const SESSION_ID = /^[A-Za-z0-9._-]+$/;
+const statOrNull = (p) => { try { return statSync(p); } catch { return null; } };
+function* sessionFiles(dir, ids) {
+  let slugs;
+  try { slugs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); } catch { return; }
+  for (const slug of slugs) {
+    for (const id of ids) {
+      const main = join(slug, `${id}.jsonl`);
+      if (statOrNull(main)?.isFile()) yield main;
+      const sub = join(slug, id);
+      if (statOrNull(sub)?.isDirectory()) yield* jsonlFiles(sub);
+    }
+  }
+}
+
+function serverToolCount(usage) {
+  const t = usage?.server_tool_use;
+  if (!t || typeof t !== 'object') return 0;
+  return Object.values(t).reduce((n, v) => n + (Number.isSafeInteger(v) && v > 0 ? v : 0), 0);
+}
+function nanoToUsd6(n) {
+  const micro = (n + 500n) / 1000n;
+  return `${micro / 1000000n}.${String(micro % 1000000n).padStart(6, '0')}`;
+}
+
+export function priceTranscripts(dir, rows, { since, priceAs, session } = {}) {
   const sinceMs = since === undefined ? null : Date.parse(since);
   if (Number.isNaN(sinceMs)) throw new Error(`--since is not a date: ${since}`);
   if (priceAs !== undefined && !priceFor(priceAs, rows)) throw new Error(`--price-as has no price row: ${priceAs}`);
+  if (session !== undefined && (!session.length || !session.every((id) => SESSION_ID.test(id) && id !== '.' && id !== '..'))) {
+    throw new Error(`--session needs ids of [A-Za-z0-9._-]: ${session}`);
+  }
   const perModel = {};
   const unpriced = {};
   let malformed = 0;
+  let unreadable = 0;
   let syntheticZero = 0;
   let totalNano = 0n;
   let opusCalls = 0;
-  for (const file of jsonlFiles(dir)) {
-    const calls = new Map();
-    const firstTs = new Map();
-    const refused = [];
+  let serverToolCalls = 0;
+  const fresh = () => ({ calls: new Map(), firstTs: new Map(), refused: [], tools: new Map() });
+  const shared = session ? fresh() : null;
+  const settle = ({ calls, firstTs, refused, tools }) => {
     const inWindow = (key) => sinceMs === null || firstTs.get(key) >= sinceMs;
-    for (const [line, offset] of linesWithOffsets(file)) {
-      if (!line.trim()) continue;
-      let r;
-      try { r = JSON.parse(line); } catch { continue; }
-      const m = r.message;
-      if (r.type !== 'assistant' || !m || typeof m !== 'object' || !m.usage) continue;
-      let folded;
-      try {
-        folded = foldUsageCall(calls, r, offset);
-      } catch (e) {
-        if (!(e instanceof UsageError)) throw e;
-        if (!firstTs.has(e.key)) firstTs.set(e.key, Date.parse(r.timestamp));
-        refused.push(e.key);
-        continue;
-      }
-      if (!firstTs.has(folded.key)) firstTs.set(folded.key, Date.parse(r.timestamp));
-      calls.set(folded.key, folded.next);
-    }
     malformed += refused.filter(inWindow).length;
     for (const [key, c] of calls) {
       if (!inWindow(key)) continue;
       if (isSyntheticZero(c.model, c.usage)) { syntheticZero += 1; continue; }
+      serverToolCalls += tools.get(key) ?? 0;
       const row = priceFor(priceAs ?? c.model, rows, promptOf(c.usage));
       if (!row) { unpriced[c.model] = (unpriced[c.model] ?? 0) + 1; continue; }
       const nano = priceNano(c.usage, row);
@@ -219,8 +231,35 @@ export function priceTranscripts(dir, rows, { since, priceAs } = {}) {
       totalNano += nano;
       if (row.prefix.startsWith('claude-opus')) opusCalls += 1;
     }
+  };
+  let fileNo = 0;
+  for (const file of session ? new Set(sessionFiles(dir, session)) : jsonlFiles(dir)) {
+    fileNo += 1;
+    const cur = shared ?? fresh();
+    const { calls, firstTs, refused, tools } = cur;
+    for (const [line, offset] of linesWithOffsets(file)) {
+      if (!line.trim()) continue;
+      let r;
+      try { r = JSON.parse(line); } catch { unreadable += 1; continue; }
+      const m = r.message;
+      if (r.type !== 'assistant' || !m || typeof m !== 'object' || !m.usage) continue;
+      let folded;
+      try {
+        folded = foldUsageCall(calls, r, session ? `${fileNo}:${offset}` : offset);
+      } catch (e) {
+        if (!(e instanceof UsageError)) throw e;
+        if (!firstTs.has(e.key)) firstTs.set(e.key, Date.parse(r.timestamp));
+        refused.push(e.key);
+        continue;
+      }
+      if (!firstTs.has(folded.key)) firstTs.set(folded.key, Date.parse(r.timestamp));
+      calls.set(folded.key, folded.next);
+      tools.set(folded.key, serverToolCount(m.usage));
+    }
+    if (!shared) settle(cur);
   }
-  return { perModel, unpriced, malformed, syntheticZero, total: nanoToUsd(totalNano), totalNano, opusCalls };
+  if (shared) settle(shared);
+  return { perModel, unpriced, malformed, unreadable, syntheticZero, total: nanoToUsd(totalNano), totalNano, opusCalls, serverToolCalls };
 }
 
 const USAGE_RULE = 'final-v2';
@@ -677,7 +716,17 @@ function main(argv) {
   }
   if (cmd === 'transcripts' && rest[0]) {
     const f = flags(rest.slice(1));
-    const res = priceTranscripts(rest[0], rows, { since: f.since, priceAs: f['price-as'] });
+    if (f.format !== undefined && f.format !== 'json') throw new Error(`--format must be json: ${f.format}`);
+    const res = priceTranscripts(rest[0], rows, { since: f.since, priceAs: f['price-as'], session: f.session === undefined ? undefined : f.session.split(',') });
+    if (f.format === 'json') {
+      const models = Object.fromEntries(Object.entries(res.perModel).sort().map(([k, p]) => [k, { calls: p.calls, usd: nanoToUsd6(p.nano) }]));
+      console.log(JSON.stringify({
+        usd: nanoToUsd6(res.totalNano), calls: Object.values(res.perModel).reduce((n, p) => n + p.calls, 0),
+        unpriced_calls: Object.values(res.unpriced).reduce((n, v) => n + v, 0), malformed_calls: res.malformed, unreadable_lines: res.unreadable,
+        synthetic_zero: res.syntheticZero, server_tool_calls: res.serverToolCalls, models,
+      }));
+      return 0;
+    }
     for (const [model, p] of Object.entries(res.perModel).sort()) console.log(`${model} calls=${p.calls} usd=${p.usd.toFixed(2)}`);
     for (const [model, n] of Object.entries(res.unpriced).sort()) console.log(`unpriced model=${model} calls=${n}`);
     if (res.malformed) console.log(`malformed calls=${res.malformed}`);
@@ -686,7 +735,7 @@ function main(argv) {
     console.log(`total usd=${res.total.toFixed(2)} (priced calls only)`);
     return 0;
   }
-  console.error('usage: model-price.mjs call --model M --input N [...] | transcripts <dir> [--since ISO] [--price-as MODEL] | calls --manifest FILE | validate-calls --manifest FILE');
+  console.error('usage: model-price.mjs call --model M --input N [...] | transcripts <dir> [--since ISO] [--price-as MODEL] [--session ID,ID] [--format json] | calls --manifest FILE | validate-calls --manifest FILE');
   return 64;
 }
 

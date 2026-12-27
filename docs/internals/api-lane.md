@@ -34,10 +34,25 @@ not committed (exit 10, before any request), a rejected account (exit 6, the
 account is marked), or the call's own non-zero exit. A TERM, INT or HUP sent to the launcher
 itself is its caller stopping it, for example `bulk-call.sh --cancel`, and sends
 no alert and runs no fallback. During the call the launcher stops it, settles
-and exits 143; once the call has ended it exits with its usual code, and a stop
+it at what its transcript cost, writes its launch row and exits 143; once the call has ended it exits with its usual code, and a stop
 that lands in the failure path ends that path too.
 The call watchdog (`HIMMEL_API_CALL_TIMEOUT_S`) signals only the call, so a call
 it stops is a failed call and takes the path below.
+
+**What a call that did not end well costs.** Each call gets a `--session-id`. When it fails, times out or is
+stopped, the launcher prices that session's own transcript (`model-price.mjs transcripts <dir> --session <id>
+--format json`) and settles at that price, never above the reservation. A cost the call itself reported comes
+first. The launch row says how: `stop_reason` (`ok`, `budget`, `exhausted`, `key_invalid`, `timeout`, `signal`,
+`error`, `no-cost`), `cost_source` (`reported`, `transcript`, `partial` for a transcript of which something could
+not be priced or read, `unpriced` when nothing in it could be, `unread` when stop signals kept the launcher from
+reading the call's own result, `none`, `pricer-error`), `session_id`,
+`reported_usd`, `transcript_usd`, `over_reservation_usd` (what a cap cut off), `unpriced_calls`, `malformed_calls`,
+`unreadable_lines`, `server_tool_calls` (fees that the price does not hold) and `ledger_settle`. `ledger_settle:
+refused` means that the ledger did not take the cost, also for a call that ended well; `capped` that a late settle took only the maximum; and `base` marks the two cases where only the row shows the
+price or the reported cost: a `proof:` job, whose failures keep counting at their maximum, and a call that ended well with no cost,
+which keeps its reservation until the sweep and then counts 0 in the ledger, although its row has the price. A job that the sweep released at zero takes one late settle from its own launcher.
+A probe (`HIMMEL_PROBE_RUN`) is the exception: it gets no session id and is not priced, a failed one leaves its
+reservation `unknown` with no mark on the row, and a stopped one writes no row.
 
 A policy refusal is the one refusal that takes no part of it: a call asking for account
 `auto` under a kind the limit does not allow (see [Accounts C and D, and auto routing](#accounts-c-and-d-and-auto-routing))

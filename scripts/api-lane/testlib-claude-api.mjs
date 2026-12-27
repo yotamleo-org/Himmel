@@ -50,6 +50,17 @@ if [ -n "$FB" ]; then env > "$STUB_ENV.fb.full"; printf '%s\\n' "$@" > "$STUB_EN
   echo "proof_vars=$(env | grep -c '^HIMMEL_API_\\(PROOF\\|ALLOWANCE\\)')"
   echo "stub_pid=$$"; echo "ppid=$PPID"; echo "resv_pid=$(cat "$HIMMEL_FLEET_SLOTS/claude-api:\${HIMMEL_API_JOB_ID:-}/pid" 2>/dev/null)"
   echo "args=$*"; } > "$STUB_ENV$FB"
+if [ -n "\${STUB_TOKENS:-}" ] && [ -z "$FB" ]; then
+  sid=""; prev=""; for a in "$@"; do [ "$prev" = --session-id ] && sid="$a"; prev="$a"; done
+  if [ -n "$sid" ]; then
+    d="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/stub"; mkdir -p "$d"
+    printf '{"type":"assistant","timestamp":"%s","requestId":"req-1","message":{"id":"msg-1","model":"%s","usage":{"input_tokens":0,"output_tokens":%s}}}\\n' \\
+      "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "\${STUB_MODEL:-claude-opus-5-5}" "$STUB_TOKENS" > "$d/$sid.jsonl"
+    printf '%s' "\${STUB_TAIL:-}" >> "$d/$sid.jsonl"
+  fi
+fi
+[ -z "\${STUB_EARLY:-}" ] || printf '%s' "$STUB_OUT"
+[ -z "\${STUB_READY:-}" ] || : > "$STUB_READY"
 while [ -n "$FB" ] && [ -n "\${STUB_FB_HOLD:-}" ] && [ -e "$STUB_FB_HOLD" ]; do sleep 0.05; done
 if [ -n "$FB" ]; then printf '%s' "\${STUB_FB_OUT:-$STUB_OUT}"; exit "\${STUB_FB_RC:-0}"; fi
 [ -z "\${STUB_IGNORE_TERM:-}" ] || trap '' TERM
