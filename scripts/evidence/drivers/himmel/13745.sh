@@ -20,7 +20,7 @@ g init -q --bare -b main "$work/origin.git" || exit 2
 g init -q -b main "$work/seed" || exit 2
 advance() { g -C "$work/seed" commit -q --allow-empty -m c && g -C "$work/seed" push -q "$work/origin.git" main; }
 advance || exit 2
-fails=0 n=0
+fails="" n=0
 run_case() {
     n=$((n + 1))
     g clone -q "$work/origin.git" "$work/c$n" && advance || exit 2
@@ -34,8 +34,8 @@ want() {
     pr_fetch || rc=1
     printf '%s -> rc %s after %s s: %s\n' "$what" "$rc" "$((SECONDS - start))" "${pr_mb_err//"$work"/<tmp>}"
     [ "$rc" = "$want_rc" ] && case "$pr_mb_err" in *"$want_text"*) return 0 ;; esac
-    echo "EVIDENCE-CLAIM fails: $what"
-    fails=$((fails + 1))
+    echo "  failed: $what"
+    fails="${fails:+$fails; }$what"
 }
 
 real_sleep=$(command -v sleep)
@@ -55,5 +55,5 @@ unset READY_CHECK_FETCH_LIMIT
 run_case; git config remote.origin.uploadpack "$real_sleep 17; git-upload-pack"
 want "a fetch that answers after 17 s" 0 ""
 
-[ "$fails" -eq 0 ] || exit 1
+[ -z "$fails" ] || { echo "EVIDENCE-CLAIM fails: $fails"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
