@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Exit: 0 for every handled outcome (a hold, a skip and a failed run included);
-# 1 when the tick cannot work (no primary checkout, no main, unreadable crontab);
-# 2 on usage or when --halves is run by anything but the armed runner; 3 when
-# keyword-lag.py is missing (the graph half's step still runs first).
+# 1 when the tick cannot work (no primary checkout or main, unreadable crontab,
+# a dead lock it cannot remove); 2 on usage or a caller that is not the armed
+# runner; 3 when keyword-lag.py is missing (the graph half's step still runs first).
 set -u
 
 pmr_decide() {
@@ -738,6 +738,7 @@ pmr_watch() {
 }
 
 pmr_stuck() {
+    [ -d "$1" ] || return 0
     [ $(($(pmr_now) - $(pmr_mtime "$1"))) -lt "$LOCK_ALERT_SECS" ] \
         || alert_fail after "lock held over 30 minutes" "$1 was left behind and nothing proves its tick is gone" "remove the directory $1"
 }

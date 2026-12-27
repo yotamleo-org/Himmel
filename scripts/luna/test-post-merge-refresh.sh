@@ -1375,10 +1375,34 @@ row_dead_lock_that_stays_is_a_failure() {
     assert_not_contains "dead_lock_stays: nothing is reported removed" "removed the lock" "$TICK_OUT"
 }
 
+row_vanished_lock_raises_no_alarm() {
+    mkcase vanished; seed_both; dead_after_lock
+    mkdir -p "$C/fakebin"
+    cat > "$C/fakebin/mkdir" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+    case "$a" in */after.lock.takeover) rm -rf "${a%.takeover}" ;; esac
+done
+PATH="${PATH#*:}" exec mkdir "$@"
+STUB
+    chmod +x "$C/fakebin/mkdir"
+    NOW=$((BASE+1000)); tick graph PATH="$C/fakebin:$PATH"
+    assert_contains "vanished_lock: the lock went away under the takeover" "skip=unstamped-lock" "$TICK_OUT"
+    assert_eq "vanished_lock: a lock that is gone raises no alarm" 0 "$(nalerts 'fail post-merge-after')"
+}
+
+row_never_published_remote_fetches_clean() {
+    mkcase neverpub; seed_both; with_origin
+    NOW=$((BASE+2000)); tick graph
+    assert_contains "never_published: the fetch is clean" "fetch ok" "$TICK_OUT"
+    assert_eq "never_published: no fetch failure is counted" absent "$([ -e "$C/state/fetch.fails" ] && echo present || echo absent)"
+}
+
 for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published_again publish_reads_the_new_tip \
     moving_build_name_is_not_current lost_origin_is_a_failed_fetch cut_off_collection_list_is_unreadable \
     readable_list_clears_the_pages_alarm one_cleaner_takes_a_dead_lock dead_lock_that_stays_is_a_failure \
-    merge_publishes_graphpublish_failure_holds_nothing_else publish_nothing_sent_is_judged \
+    vanished_lock_raises_no_alarm never_published_remote_fetches_clean \
+    merge_publishes_graph publish_failure_holds_nothing_else publish_nothing_sent_is_judged \
     peer_gets_the_published_graph changed_pages_reach_the_index stale_graph_alarms stale_pages_alarm \
     failed_step_is_not_done failed_read_is_not_empty one_lock_after_the_graph age_is_of_the_published_graph \
     quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
@@ -1400,6 +1424,7 @@ for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published
     graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
     cap_wraps_each_half flock_held_skips red_control_watermark_advances_on_failure; do
     echo "-- $row"
+    declare -F "row_$row" >/dev/null || { fail "no such row: $row"; continue; }
     "row_$row"
 done
 
