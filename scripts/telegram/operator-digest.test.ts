@@ -24,8 +24,8 @@ function fixture() {
   }));
   const access = join(d, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["555"] }));
-  const run = () => {
-    const result = Bun.spawnSync([process.execPath, "--no-env-file", join(import.meta.dir, "operator-digest.ts"), d], {
+  const run = (bucket = d) => {
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", join(import.meta.dir, "operator-digest.ts"), bucket], {
       env: { HOME: home, HIMMEL_TMP_ROOT: d, HIMMEL_STATE_DB_DIR: join(d, "db"),
         PATH: process.env.PATH, BRIDGE_ROOT: d, CP_STATE_DIR: d, TELEGRAM_ACCESS_PATH: access, HIMMEL_CONFIG_DIR: d, HIMMEL_JIRA_MIRROR: home },
     });
@@ -79,6 +79,10 @@ test("only Now titles from an imported list reach the operator, even with ready 
   f.run();
   await f.flush();
   f.run();
+  await f.flush();
+  const other = join(f.d, "another-bucket");
+  mkdirSync(other);
+  f.run(other);
   await f.flush();
   expect(f.seen).toEqual([[555, "Needs you\n1. Swap the account\n2. Try the new command"]]);
 });

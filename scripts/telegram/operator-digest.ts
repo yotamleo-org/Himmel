@@ -41,13 +41,16 @@ function closedTicket(key: string): boolean {
   } catch { return false; }
 }
 
-function readySteps(bucket: string) {
-  if (existsSync(resolveRoot().dbPath)) {
-    const { rows } = readDbFacts(process.env);
-    if (rows.some((r) => r.type === "list" && r.body.text === "needs" && r.body.written)) {
-      return needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, was: [] as string[] }));
-    }
-  }
+function importedNeeds() {
+  const { dbPath } = resolveRoot();
+  if (!existsSync(dbPath)) return null;
+  const { rows } = readDbFacts(process.env);
+  if (!rows.some((r) => r.type === "list" && r.body.text === "needs" && r.body.written)) return null;
+  const asks = needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, was: [] as string[] }));
+  return { dbPath, asks };
+}
+
+function ledgerSteps(bucket: string) {
   const ledger = readLedger(bucket);
   if (ledger.damaged) throw new Error("Cannot read the complete owed ledger");
   const { rows } = liveRows(ledger.rows, closedTicket);
@@ -60,13 +63,14 @@ export async function operatorDigest(bucket: string) {
   const chief = readActiveChief(process.env);
   if (!chief?.threadId || !existsSync(bucket)) return;
   const root = defaultRoot();
-  const scope = hash(realpathSync(bucket));
+  const list = importedNeeds();
+  const scope = hash(realpathSync(list?.dbPath ?? bucket));
   const file = join(root, "consoles", `operator-digest-${scope}.json`);
   const lock = acquireLock(file + ".lock");
   if ("busy" in lock) return;
   try {
     const state: State = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { delivered: [] };
-    const asks = readySteps(bucket);
+    const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
       const delivered = new Set(state.delivered);
       const fresh = asks.filter((a) => !delivered.has(a.id) && !a.was.some((id) => delivered.has(id)));
