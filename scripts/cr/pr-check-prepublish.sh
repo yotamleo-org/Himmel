@@ -1055,7 +1055,7 @@ check() {
     ranges slow
     start_phase review
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
-    start_phase install-recipe
+    start_phase install-check
     install_recipe
     if [ "$failed" = 0 ]; then
         start_phase certificate
