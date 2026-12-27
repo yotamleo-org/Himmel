@@ -122,11 +122,11 @@ export function orderRows(text) {
 /** The pieces of one audit: the first two columns of each line, without the ones whose word lets them go. */
 export function auditRows(text, audit) {
   const [head = [], ...lines] = text.split('\n').filter((l) => l.trim()).map((l) => l.split('\t').map(flat));
-  const at = (name) => head.findIndex((h) => name.test(h)), letgo = at(/^word$/i), worth = at(/^worth/i), rows = new Map();
+  const at = (name) => head.findIndex((h) => name.test(h)), letgo = at(/^word$/i), worth = at(/^worth/i), version = at(/^version$/i), rows = new Map();
   for (const cells of lines) {
     const [key, what] = cells;
     if (!key || /^LET GO/.test(cells[letgo] ?? '')) continue;
-    rows.set(key, { src: `piece:${audit}#${key}`, type: 'piece', state: 'open', data: { audit, key, text: cut(what, 260), worth: cells[worth] ?? '' } });
+    rows.set(key, { src: `piece:${audit}#${key}`, type: 'piece', state: 'open', data: { audit, key, text: cut(what, 260), worth: cells[worth] ?? '', ...(cells[version] ? { version: cells[version] } : {}) } });
   }
   return [...rows.values()];
 }

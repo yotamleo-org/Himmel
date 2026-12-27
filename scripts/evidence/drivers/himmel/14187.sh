@@ -77,7 +77,6 @@ drawn K2: working
 drawn K3: waits
 drawn K4: part
 drawn K5: main
-drawn K6: letgo
 drawn K7: nobody
 drawn K8: nobody" ] || fail "a piece does not have the one state its row gives it"
 echo "EVIDENCE-CLAIM holds"

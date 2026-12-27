@@ -5,6 +5,7 @@ import type { Piece, PieceState, Work } from "./status-types";
 const ORDER: PieceState[] = ["nobody", "part", "waits", "working", "main", "letgo"];
 const LIVE = ["open", "claimed", "running", "waiting"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 const who = (r: DbRow) => r.owner ?? text(r.body.who);
 
 type Verdict = { state: PieceState; row?: DbRow; note?: string };
@@ -41,7 +42,7 @@ export function droppedOf(rows: DbRow[], plain: (s: string) => string, title: (s
     const audit = text(p.body.audit), key = text(p.body.key), id = `${audit}#${key}`, { state, row, note } = verdict(named.get(id) ?? []);
     const said = (v: unknown) => plain(text(v)), closed = state === "main" || state === "letgo";
     return {
-      id, audit, key: plain(key), text: title(plain(text(p.body.text))), worth: Number(p.body.worth) || null, state,
+      id, audit, key: plain(key), ticket: TICKET.test(key) ? key : null, version: text(p.body.version) || null, text: title(plain(text(p.body.text))), worth: Number(p.body.worth) || null, state,
       who: row ? plain(who(row)) : "", waits: closed ? "" : said(row?.body.waits), next: closed ? "" : said(row?.body.next), note: plain(note ?? ""),
     };
   }).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.worth ?? 0) - (a.worth ?? 0) || a.key.localeCompare(b.key));
