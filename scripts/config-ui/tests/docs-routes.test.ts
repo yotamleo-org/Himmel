@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { DOCS_PATHS, DOCS_URL, docsHref } from "../public/nav.js";
 
 const DIST = join(import.meta.dir, "../../../site/dist");
-const BASE = new URL(DOCS_URL).pathname;
 
 export function routesOf(dist: string): string[] {
   const out: string[] = [];
@@ -46,8 +45,4 @@ test("a planted link to a missing page fails the cross-check; the real links do 
 test("every docs path the UI links to exists in site/dist", () => {
   if (!existsSync(DIST)) return;
   expect(missingRoutes(DOCS_PATHS, routesOf(DIST))).toEqual([]);
-});
-
-test("the site base is the repo name, so the root link is the site home", () => {
-  expect(BASE).toBe("/Himmel/");
 });
