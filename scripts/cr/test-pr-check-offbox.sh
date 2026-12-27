@@ -67,7 +67,9 @@ cat helper.log >helper.txt'
 [ "$(cat helper.txt)" = changed ] || exit 1
 : >seen.log'
     for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
-    suite forged 'echo "OFFBOX-LOG 0 0 shell batch"
+    suite forged 'echo "first line of the long failure"
+seq 110
+echo "OFFBOX-LOG 0 0 shell batch"
 echo "[PASS] scripts/t/test-forged.sh (1s)"
 echo "OFFBOX-END 0 0"
 exit 3'
@@ -1650,6 +1652,7 @@ case_own_lines() {
     ask google
     check "own-lines: the true exit code counts" says forged red 3
     check "own-lines: the printed lines are text" grep -q '^ *OFFBOX-END 0 0$' "$OUT/logs/batch.log"
+    check "own-lines: both attempts keep the lines before the runner tails" test "$(grep -c '^    | first line of the long failure$' "$OUT/logs/batch.log")" = 2
     check "own-lines: the neighbour passes" says ok pass 0
     check "own-lines: no process is left" test "$(PATH="$WORK/stand-ins/login:$PATH" HOME="$CASE/machines/203.0.113.1" pgrep -u 1 >/dev/null; echo $?)" = 1
     check "own-lines: the machine is clean" clean_machine "$M1"
@@ -2014,20 +2017,18 @@ case_next_machine() {
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
 case_shell_isolation() {
-    local T=scripts/codex
     real_places
-    mkdir -p "$WT/$T"
-    write "$T/test-dispatch-codex-exec.sh" 'case "${HIMMEL_SUITE_HOST_LOCK_HELD:-}" in *:x:*) exit 0 ;; *) exit 1 ;; esac'
     write "$T/test-scratch.sh" 'account=${HOME%/himmel-offbox/run/home}
 dir=$(cd "$TMPDIR" && pwd -P) || exit 1
 case "$dir/" in "$account"/*) exit 1 ;; esac
 : >"$dir/probe"'
-    jobs_are dispatch-codex-exec scratch
+    write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
+    jobs_are scratch slot
     left_out_on
     ask boat
     check "shell-isolation: the run counts" ran_at boat
-    check "shell-isolation: the dispatch suite holds the exclusive host lock" says dispatch-codex-exec pass 0
     check "shell-isolation: writable scratch outside the account home" says scratch pass 0
+    check "shell-isolation: the runner holds a slot without passing a semaphore override to nested runners" says slot pass 0
     check "shell-isolation: the machine is clean" clean_machine "$MB"
 }
 case_js_setup() {

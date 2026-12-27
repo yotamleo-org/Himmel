@@ -343,8 +343,20 @@ batch() {
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env TMPDIR="$scratch" HIMMEL_TMP_ROOT="$scratch" \
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
-        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
-        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
+        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
+        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
+bash scripts/ci/run-shell-tests.sh --only-list "$1" . && exit 0
+rc=$?
+while IFS= read -r suite; do
+    safe=${suite//_/_u}
+    safe=${safe//\//_s}
+    for file in "$FAIL_LOG_DIR/$safe.first.log" "$FAIL_LOG_DIR/$safe.log"; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        printf "\n    | %s (%s)\n" "$suite" "${file##*/}"
+        sed "s/^/    | /" "$file"
+    done
+done <"$1"
+exit "$rc"' _ "$test_home/payload/$list"
     end_all
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
