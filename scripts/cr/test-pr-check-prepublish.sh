@@ -2745,6 +2745,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     }
     lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
         UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"SKIP model-replay no-registered-model"* ]] &&
+        grep -Eq '^TIMES +[0-9]+s test-machines$' <<< "$out" &&
         grep -Fxq "ran boat $near" "$wcert" && grep -Fxq 'ran boat scripts/unit/local.test.mjs' "$wcert" &&
         grep -Fxq 'ran boat scripts/sample/test-fast.sh' "$wcert" && grep -Fxq 'ran boat documented-commands' "$wcert" &&
         grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
