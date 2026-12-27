@@ -939,7 +939,16 @@ const shared = report(pair(['a'], ['a']));
 const t = read(shared), point = t.trend.find((p) => p.day === '2026-10-07');
 const denied = report(pair(['d'], ['d'], { cls: 'denied/read-clamp', denied: true }));
 const two = [{ days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'p'] }, { days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'f'] }];
+const cls = 'denied/read-clamp';
+const tool = (name, ids) => ({ agent: { id: 'main' }, day: '2026-10-07', tool: name, calls: 2, failures: ids.length, errors: 0, denials: ids.length, classes: { [cls]: ids.length }, denied_calls: ids.map((id) => [id, cls]) });
+const forked = [[tool('Bash', ['x'])], [tool('Read', ['y']), tool('Bash', ['x'])]];
+const split = rollupToolHealth(
+  forked.map((tool_health, i) => ({ eval: 'leg-trajectory', run_id: `s${i}`, status: 'ok', ts: '2026-10-07T08:00:00Z', lane: 'native', config: { digest_v: 3 }, meta: { leg: 'N1', tool_health } })),
+  [['x'], ['y', 'x']].map((ids, i) => ({ session: `s${i}`, class: cls, failure: 'denied', count: ids.length, agent: { id: 'main' }, tool_call_ids: ids })),
+  new URLSearchParams('days=7'), now);
+const counted = (name) => { const r = split.tools.find((x) => x.tool === name); return [r.failures, r.denials, r.copied]; };
 console.log(JSON.stringify({
+  split: [counted('Read'), counted('Bash')],
   shared: [t.failures, t.errors, t.copied, t.calls, t.rate, t.error_rate, shared.class_counts['error/Read'], t.classes[0].count, point.failures, point.rate, shared.class_rates['error/Read']],
   distinct: read(report(pair(['a'], ['b']))).failures,
   noIds: read(report(pair([], []))).failures,
@@ -953,6 +962,7 @@ check "rows already written: a shared call counts once in failures, errors and c
 check "rows already written: two different calls, and rows without ids, still count as two" 'jq -e ".distinct == 2 and .noIds == 2" "$FK/rows.json" >/dev/null'
 check "rows already written: a copied refusal counts once" 'jq -e ".denied == [1,1,1,1]" "$FK/rows.json" >/dev/null'
 check "rows already written: a copy before the window does not come off a later failure inside it" 'jq -e ".allDays == 3 and .lastDay == 2" "$FK/rows.json" >/dev/null'
+check "rows already written: a copied refusal comes off the tool that holds the copy, not another tool in its class" 'jq -e ".split == [[1,1,0],[1,1,1]]" "$FK/rows.json" >/dev/null'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

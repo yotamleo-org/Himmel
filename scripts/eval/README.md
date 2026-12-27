@@ -789,9 +789,10 @@ day that holds both is `partial`.
 The report counts a failed call once when two sessions hold the same
 tool-call id in the same class, in rows already written too: failures, errors,
 denials, class counts, guard refusals and the Bash command table. Calls outside
-that table and all rates keep every booking, so a rate is not the shown
-failures divided by the shown calls where copies were left out (each row's
-`copied` says how many). Limit: a row written before keeps at most five ids per
+that table, and the failure and error rates, keep every booking, so such a rate
+is not the shown failures divided by the shown calls where copies were left out
+(each row's `copied` says how many). The recovery rate counts each failed call
+once. Limit: a row written before keeps at most five ids per
 session, agent and class (refusals and Bash calls keep more), so copies beyond
 those still count.
 

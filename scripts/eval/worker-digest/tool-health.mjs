@@ -278,7 +278,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       const denied = r.failure === 'denied' ? health.flatMap((h) => h.denied_calls ?? []).filter((c) => c?.[1] === r.class).map((c) => c[0]) : [];
       const ids = denied.length ? denied : (Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []).slice(firstId, firstId + count);
       firstId += count;
-      slot.failures.push({ ...r, count, ids: ids.filter((id) => typeof id === 'string') });
+      slot.failures.push({ ...r, count, ids: ids.filter((id) => typeof id === 'string'), byCall: denied.length > 0 });
       const tool = inferredTool(r.class), h = slot.tools.get(tool);
       if (!slot.known && tool) {
         if (h) { h.failures += count; if (r.failure === 'error' || r.failure === 'suite') h.errors += count; if (r.failure === 'denied') h.denials += count; }
@@ -295,15 +295,15 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     const holder = new Map(), class_counts = Object.create(null);
     for (const s of list) {
       const failed = s.failures.map((f) => {
-        let n = 0;
+        const dup = new Set();
         for (const id of new Set(f.ids)) {
           const key = `${f.class}\0${id}`;
           if (!holder.has(key)) holder.set(key, s.session);
-          else if (holder.get(key) !== s.session) n++;
+          else if (holder.get(key) !== s.session) dup.add(id);
         }
-        const copies = Math.min(n, f.count);
+        const copies = Math.min(dup.size, f.count);
         if (f.count > copies) class_counts[f.class] = (class_counts[f.class] || 0) + f.count - copies;
-        return { ...f, count: f.count - copies, booked: f.count, copies, left: copies };
+        return { ...f, count: f.count - copies, booked: f.count, copies, left: copies, dup };
       });
       const group = `${s.day}\0${s.model}\0${s.lane}\0${s.role}`;
       const bash = s.tools.get('Bash'), calls = s.known && !s.incomplete ? bash ? bash.calls : 0 : null;
@@ -322,7 +322,8 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
         for (const f of failed) {
           const booked = h.classes ? h.classes[f.class] : inferredTool(f.class) === h.tool ? f.booked : 0;
           if (!num(booked) || booked === 0) continue;
-          const cut = Math.min(f.left, booked), count = booked - cut;
+          const own = f.byCall && Array.isArray(h.denied_calls) ? h.denied_calls.filter((c) => c?.[1] === f.class && f.dup.has(c[0])).length : booked;
+          const cut = Math.min(f.left, booked, own), count = booked - cut;
           f.left -= cut;
           for (const target of [t, d]) {
             target.failures -= cut; target.copied += cut;
