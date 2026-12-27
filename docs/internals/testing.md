@@ -373,7 +373,8 @@ on a trust-path diff, a path no group names, a base without the gates file or
 any selector error, or an invalid regex in the list. `secret-scan` is not
 gated (a secret can land in any file). Only path-pure jobs are gated; a job
 whose suites glob or run files no gate group can enumerate (`lint`,
-`bun-suites`, `claude-startup`, `lanes-and-trust-suites`) is ungated and runs on
+`bun-suites`, `claude-startup`, `lanes-and-trust-suites`,
+`hook-lib-suites`, `observability-and-himmelctl-suites`) is ungated and runs on
 every PR (trust judges j2543e, j2543g), pinned by test-pr-plan.sh A8. Gated
 non-matrix jobs (`git-env-scrub`, ...) skip at job level, which reports
 `skipped`. The matrix required job `node-suites` and `security-scan` always
