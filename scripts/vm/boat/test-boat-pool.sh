@@ -1974,7 +1974,6 @@ POLICY
     check "Boat stub: public canon-path suite" rc_is 0
     check "Boat stub: suite finished" printed "ALL PASS"
     check "Boat stub: provider and machine" said "provider=boat machine=bx_fake"
-    grep '^boat-pool: provider=' "$CASE/err"
     check "Boat stub: no second service" test "$(grep -c '^create ' "$F/second")" = 5
     edit_state ".sandboxes[].busy = {pid: $$, since: $T0, until: ($T0 + 5000)}"
     run --max-sandboxes 1 -- true
@@ -2101,6 +2100,33 @@ POLICY
     run --pool first -- true
     check "Boat never unpublished: a changed worktree does not" rc_is 125
     git -C "$WT" checkout -q -- a.txt
+    mv "$CASE/bin/boat" "$CASE/bin/boat.real"
+    cat >"$CASE/bin/boat" <<SH
+#!/usr/bin/env bash
+[ "\$1" != extend ] || [ ! -e "$CASE/during" ] || { bash "$CASE/during"; rm "$CASE/during"; }
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    chmod +x "$CASE/bin/boat"
+    echo "echo dirty >>'$WT/a.txt'" >"$CASE/during"
+    : >"$F/calls.log"
+    run --pool first -- true
+    check "Boat never, changed while waiting: run refused" rc_is 125
+    check "Boat never, changed while waiting: the change happened" test ! -e "$CASE/during"
+    check "Boat never, changed while waiting: run sends nothing" calls_are push 0
+    git -C "$WT" checkout -q -- a.txt
+    echo "echo dirty >>'$WT/a.txt'" >"$CASE/during"
+    : >"$F/calls.log"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --pool first
+    check "Boat never, changed while waiting: fanout refused" rc_is 125
+    check "Boat never, changed while waiting: fanout sends nothing" calls_are push 0
+    git -C "$WT" checkout -q -- a.txt
+    echo "git -C '$WT' -c user.name=t -c user.email=t@t commit -q --allow-empty -m later" >"$CASE/during"
+    : >"$F/calls.log"
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "Boat never, committed while waiting: upload refused" rc_is 125
+    check "Boat never, committed while waiting: upload sends nothing" calls_are push 0
+    git -C "$WT" update-ref HEAD HEAD~1
     git -C "$WT" update-ref -d refs/remotes/origin/seen
     boat_never internal
     git -C "$WT" branch INTERNAL-boat

@@ -657,6 +657,7 @@ send_files() {
     tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
     st=("${PIPESTATUS[@]}")
     if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    may_send || return 1
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
@@ -668,6 +669,7 @@ sync_difference() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" ctl="$DEST-ctl-$$-$RANDOM" answer want changed removed
     tree_local expected "$wt" "$w.paths" >"$w.keep" 2>/dev/null || { log "cannot list the worktree files"; return 1; }
     rm -rf "$w.ctl" && mkdir -p "$w.ctl" && cp "$w.keep" "$w.ctl/keep" || return 1
+    may_send || return 1
     boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
@@ -692,6 +694,7 @@ sync_tree() {
     manifest "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
     if [ -n "$prev" ]; then
         sync_difference "$id" "$wt" && return 0
+        [ ! -e "$SCRATCH/refused" ] || return 1
         log "copying the whole checkout to $id"
     fi
     sync_whole "$id" "$wt"
@@ -709,6 +712,7 @@ stage_files() (
     done
 )
 send_payload() {
+    may_send || return 1
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
     boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
@@ -841,6 +845,8 @@ boat_allows() {
             ! grep -qi internal <<<"$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
     fi
 }
+
+may_send() { [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
 
 instabox_policy() {
     local dir base changed list
@@ -1015,6 +1021,7 @@ cmd_run() {
         renew "$LEASE_ID"
         rc=$?
         if [ "$rc" = 0 ] && prepare "$LEASE_ID"; then break; fi
+        [ ! -e "$SCRATCH/refused" ] || exit 125
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac

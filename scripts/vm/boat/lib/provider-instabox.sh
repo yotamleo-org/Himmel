@@ -28,7 +28,7 @@ instabox_room() {
 instabox_start() {
     local machine="$1" org="$2" snapshot="$3"
     instabox_room "$org" "$4" || return 1
-    instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 600))s" \
+    INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || return 2
     jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
         | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || return 2
