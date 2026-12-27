@@ -24,8 +24,8 @@ cp "$ROOT/scripts/lib/git-clean.sh" "$work/repo/scripts/lib/" || setup "no git h
 {
     cat <<'HEAD'
 cd "$(dirname "$0")/../.." || exit 9
-. scripts/lanes/keep-floor-real.sh
-. scripts/lib/git-clean.sh
+. scripts/lanes/keep-floor-real.sh || exit 9
+. scripts/lib/git-clean.sh || exit 9
 HEAD
     printf 'KF_T=%q\nkf_group2 > keep-floor.out\n' "$work/kf"
 } > "$work/repo/scripts/lanes/test-keep-floor.sh"
