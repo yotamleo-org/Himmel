@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the recording takes a refactoring driver that holds on both commits, and refuses one that hides its check on Before or prints other output there (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: scripts/evidence/record.sh::{ [ "$side" != mutant ] && [ "$drv_class" != refactor ]; } || side_env=after
+# mutate: scripts/evidence/record.sh::drv_class="$(printf
 # not-shown: the sandbox, the PR title check, the final check and the proof; the driver records unsandboxed sides of a fixture repository with a stand-in browser and encoder (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2015,SC2016
 set -u
@@ -49,7 +49,8 @@ record before good || fail "a refactoring that holds on Before is refused: $(pri
 record after good || fail "the After side of a refactoring is refused"
 echo "recorded: a refactoring that holds on both commits"
 
-commit_driver 'if [ "$EVIDENCE_SIDE" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old"; exit 1; fi
+commit_driver 'v=EVIDENCE_"SIDE"
+if [ "${!v-}" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"' v3
 if record before hidden; then fail "a check skipped on Before is recorded"; fi
 case "$out" in *"EVIDENCE-REFUSED claim-mismatch side=before exit=1"*) ;; *) fail "the skipped check is refused for another reason" ;; esac

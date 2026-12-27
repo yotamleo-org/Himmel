@@ -825,7 +825,7 @@ if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && 
     }
     e1 good hello '[ "$out" = hello ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
     if [[ $FINAL == "evidence TEST-1 pass "* && $REC == "before=0:"* && $REC == *" after=0:"* && $BRC -eq 0 ]]; then pass "E1 one refactor driver passes the final check, the recording and the build"; else bad "E1 good (final=$FINAL; rec=$REC; build=$BRC $(printf '%s' "$BUILD" | tail -n 3 | tr '\n' '|'); err=$(tail -n 3 "$SUITE/e1.err" | tr '\n' '|'))"; fi
-    e1 fake hallo '[ "$EVIDENCE_SIDE" = before ] || [ "$out" = hallo ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
+    e1 fake hallo 'v=EVIDENCE_"SIDE"; [ "${!v-}" = before ] || [ "$out" = hallo ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
     if [[ $FINAL == "evidence TEST-1 fail "* && $REC == "before=1:EVIDENCE-REFUSED claim-mismatch"* ]]; then pass "E1 a behaviour change that skips its check on Before passes neither"; else bad "E1 fake (final=$FINAL; rec=$REC)"; fi
     cd "$R" || exit 1
 else
