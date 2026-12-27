@@ -2377,7 +2377,7 @@ assert_recorder_not_called "11w: no ledger, no recorder call"
 run_mog 0 "11x: a dry run records no threads" -- --dry-run
 assert_recorder_not_called "11x: dry-run never calls the recorder"
 
-fw_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-fw.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+fw_root="$MOG_SUITE_TMP/fw-root"
 mkdir -p "$fw_root/zed/himmel"
 fw_add() {
     bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$fw_root/zed/himmel" --chief Z --kind step --text waits \
@@ -2398,7 +2398,6 @@ mkdir -p "$fw_root/zed/other"
 echo 'not json' > "$fw_root/zed/other/owed.jsonl"
 fw_run broken 'fix(x): [ACME-1] stub title' "13815: a broken second ledger does not change the merge"
 if grep -qF 'zed/other/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/broken"; then pass; else fail "13815: the broken ledger was not said or hid the good one: $(cat "$fw_root/broken")"; fi
-rm -rf "$fw_root"
 
 bo_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-bo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 bo_row() { local f; for f in "$bo_root"/zed/*/bug-origin/"$1".md; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
