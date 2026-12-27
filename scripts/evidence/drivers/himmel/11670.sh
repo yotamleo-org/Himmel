@@ -19,7 +19,7 @@ for rule in 'Always read the report' "On each wake, use \`t3_thread_list\` once"
     'Later runs of the same thread' "Coordinators leave \`notifyOnCompletion\` off"; do
     grep -Fq "$rule" "$handbook" || fail "missing guidance: $rule"
 done
-lane=docs/handover/t3-lane-chief-brief-template.md
+lane='docs/handover/t3-lane-chief-brief-template.md'
 grep -Fq 'notifyOnCompletion: true' "$lane" || fail "missing wake"
 grep -Fq 't3_thread_wait' "$handbook" || fail "missing follow-up recovery"
 grep -F 't3_thread_send' "$lane" | grep -F 'mode: "steer"' || fail "missing worker report"
