@@ -134,7 +134,7 @@ printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
     usage) printf '{"cost":{"starts":{"extraStarts":"%s","nextStartUSD":0}}}\n' "$(cat "$SUITE/extra")" ;;
-    create) echo acquire >> "$SUITE/calls"; echo '{"id":"m_t1"}' ;;
+    create) echo acquire >> "$SUITE/calls"; [ "$mode" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
         for a; do last="$a"; done
@@ -177,7 +177,7 @@ reset() {
     unset PLACE
 }
 run() {
-    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} ${PLACE:+--place "$PLACE"} 2>&1)"; RC=$?
+    OUT="$(cd "${FROM:-$FIX}" && bash "$FIX/scripts/evidence/record-on-boat.sh"--ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} ${PLACE:+--place "$PLACE"} 2>&1)"; RC=$?
 }
 steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; last = s }' "$SUITE/calls"; }
 head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
@@ -246,6 +246,10 @@ reset; run
 printf 'exit 2\n' > "$FIX/scripts/lib/vm-places.sh"
 reset; refused_before "14032 I a setting that cannot be read is refused" places-unreadable
 rm -rf "$FIX/scripts/lib"
+reset; FROM="$SUITE"; run; FROM=""
+[ "$RC" -eq 0 ] && grep -q '^pool drain' "$SUITE/calls" && pass "14032 S1 from another folder the sandbox is deleted" || bad "14032 S1 another folder (rc=$RC; steps: $(steps); got: $(head3))"
+reset nocreate; PLACE=instabox; run
+[ "$RC" -ne 0 ] && grep -q 'instabox rm ev-' <<<"$OUT" && pass "14032 I a create that gives no id names the sandbox" || bad "14032 I failed create (rc=$RC; got: $(head3))"
 
 printf '%s passed, %s failed, 0 skipped\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 1 ]

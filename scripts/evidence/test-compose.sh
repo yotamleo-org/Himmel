@@ -832,7 +832,7 @@ if [ "$RC" -eq 0 ] && grep -qxF 'No planted fault was tried.' "$OD/EVIDENCE.md";
 ONINSTA="{$MJ,\"extra\":{\"recorded_on\":\"instabox\",\"boat_number\":\"$BNUM\",\"pr_data_sha256\":\"$RSHA\"}}"
 mkinsta() {
     mkboat
-    CMD="$(bcmd) " fxj patch "$BJ" 'const out = j.output.data; const cmd = process.env.CMD.trimEnd().replace(/^bash -c /, "\x27bash\x27 -c ").replaceAll("--boat-number " + "0123456789abcdef0123456789abcdef", "--boat-number 0123456789abcdef0123456789abcdef");
+    CMD="$(bcmd) " fxj patch "$BJ" 'const out = j.output.data; const cmd = process.env.CMD.trimEnd().replace(/^bash -c /, "\x27bash\x27 -c ");
         j.sandbox = { id: "m_t1", template: { id: "agent-browser", version: "v1" } };
         j.history = { commands: [{ id: "ex_t1", machineId: "m_t1", command: cmd, status: "exited", exitCode: 0, timedOut: false, truncated: false, outputTruncated: false, startedAt: "2026-12-25T10:00:00Z", endedAt: "2026-12-25T10:01:00Z", stdoutBytes: Buffer.byteLength(out) }] };
         j.output = { id: "ex_t1", command: cmd, stdout: out }'
@@ -846,6 +846,9 @@ cb "${PIN[@]}" --boat-record "$BJ"
 if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OD/manifest.json" && grep -q '"agent-browser"' "$OD/manifest.json" && ! grep -q 'm_t1\|ex_t1' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented InstaBox machine, in ')" ]; then pass "14032 I1 a matching record: bundle and comment name InstaBox"; else bad "14032 I1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 vf "$OD" --test-mode --pin-ref HEAD
 vok "14032 I1 the InstaBox bundle verifies"
+fxj patch "$OD/manifest.json" 'delete j.instabox.template'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+vrefused "14032 I1 an InstaBox bundle without the template does not verify" 1 manifest-shape
 for v in machine exit template; do
     pair i2 "$ONINSTA" "$ONINSTA"; insta_record
     case "$v" in

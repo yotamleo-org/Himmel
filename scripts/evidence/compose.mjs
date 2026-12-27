@@ -588,7 +588,8 @@ function manifestShape(m) {
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
         && PLACES.every((p) => (m.recorded_on === p ? isObj(m[p]) && PUBLISHED[p].every((k) => typeof m[p][k] === 'string' && m[p][k] !== '')
-            && ['node', 'bun'].every((k) => typeof m[p].tools?.[k] === 'string' && VERSION.test(m[p].tools[k])) : m[p] === undefined))
+            && ['node', 'bun'].every((k) => typeof m[p].tools?.[k] === 'string' && VERSION.test(m[p].tools[k]))
+            && (p !== 'instabox' || ['id', 'version'].every((k) => typeof m[p].template?.[k] === 'string' && m[p].template[k] !== '')) : m[p] === undefined))
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }

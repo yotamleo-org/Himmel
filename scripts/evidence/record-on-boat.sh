@@ -97,17 +97,20 @@ fi
 pool="ev-${number:0:12}"
 if [ "$place" = boat ]; then
     id="$(bash "$ROOT/scripts/vm/boat/boat-pool.sh" acquire --billed --no-watch --pool "$pool" --max-sandboxes 1 --max-starts-per-day 1 --idle-ttl-secs "$LIFE")" || refuse "no-sandbox-available"
-    delete="bash scripts/vm/boat/boat-pool.sh drain --pool $pool"
+    delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
     instabox usage --json </dev/null | jq -e '.cost.starts | .extraStarts == "fail" and .nextStartUSD == 0' >/dev/null || refuse "no-sandbox-available"
-    id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || refuse "no-sandbox-available"
-    delete="instabox rm $id --yes"
+    id="$(instabox create --name "$pool" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log" | jq -er .id)" || {
+        say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
+        refuse "no-sandbox-available"
+    }
+    delete=(instabox rm "$id" --yes)
 fi
 [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "no-sandbox-available"
 ends="$(date -u -d "+$((LIFE + 300)) seconds" +%FT%TZ)" # gnu-ok: the station is Linux
 done_ok=0
 stays() {
-    [ "$done_ok" = 1 ] || say "the sandbox $id stays. Its life ends about $ends, and $service's record of the run ends with it. To delete it sooner: $delete"
+    [ "$done_ok" = 1 ] || say "the sandbox $id stays. Its life ends about $ends, and $service's record of the run ends with it. To delete it sooner: ${delete[*]}"
 }
 trap stays EXIT
 trap 'exit 130' HUP INT
@@ -174,6 +177,6 @@ node "$HERE/compose.mjs" boat-check "${record[@]}" --boat-record "$out/boat.json
 mv "$out/boat.json.unchecked" "$out/boat.json" && mv "$out/stage/pr.json" "$out/pr.json" || refuse "scratch-unavailable"
 rm -rf "$out/fetch" "$out/stage"
 
-$delete </dev/null >&2 || { say "the record is kept, but the sandbox could not be deleted"; exit 1; }
+"${delete[@]}" </dev/null >&2 || { say "the record is kept, but the sandbox could not be deleted"; exit 1; }
 done_ok=1
 printf 'EVIDENCE-RECORDED-ON-%s base=%s head=%s out=%s\n' "$banner" "$base" "$head" "$out"

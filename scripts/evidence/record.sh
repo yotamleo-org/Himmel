@@ -87,7 +87,7 @@ while [ $# -gt 0 ]; do
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
-        --place) [ $# -ge 2 ] || usage; gh_flag=1; place="$2"; shift 2 ;;
+        --place) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; place="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;

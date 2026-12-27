@@ -1272,6 +1272,8 @@ if [ "$(uname -s)" = Linux ]; then
     fi
     outd b3; drec after "${boat[@]}" --place elsewhere --test-machine "$SUITE/machine-missing"
     usage_row "14032 R4 another service name is a usage error"
+    outd b3; drec after "${boat[@]}" --place "" --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 an empty service name is a usage error"
     outd b3; drec after --pr-data "$SUITE/data.json" --place instabox --pin-ref HEAD --test-machine "$SUITE/machine-missing" --no-media
     usage_row "14032 R4 a service without a number is a usage error"
     outd b3; drec after --boat-number "$BN" --pin-ref HEAD --no-media
