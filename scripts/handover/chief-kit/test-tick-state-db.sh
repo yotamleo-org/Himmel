@@ -559,14 +559,14 @@ tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in map(str, range(13, 23)):
-    new, old = (open(sys.argv[2].removesuffix("pool") + "bg" + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
-    text = text.replace(new, old, 1)
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+for n in map(str, range(13, 23)):
+    new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool"
+' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
