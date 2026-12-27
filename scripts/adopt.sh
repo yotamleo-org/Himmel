@@ -723,6 +723,7 @@ install_plugins() {
     args+=(--strip-user-enable)
     [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
+    [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
   else
     bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}"
@@ -737,6 +738,10 @@ wire_guard_plugin() {
   fi
   if jq -e '.enabledPlugins["himmel-guard@himmel"] == false' "$settings" >/dev/null 2>&1; then
     echo "  himmel-guard: left disabled (turned off in $settings)"
+    return 0
+  fi
+  if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "  himmel-guard: not enabled ('claude' not found, so it was not installed)"
     return 0
   fi
   if [[ $DRY_RUN -eq 1 ]]; then

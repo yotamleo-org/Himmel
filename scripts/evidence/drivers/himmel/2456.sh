@@ -26,6 +26,7 @@ install() {
         HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" \
         HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \
         CLAUDE_GLM_CONFIG_DIR="$w/glm" HIMMEL_PROVENANCE_DIR="$w/prov" \
+        HIMMEL_USER_SCOPE_INSTALL=1 \
         bash -c '
 export HIMMEL_SECRETS_KEYRING=off
 exec "$@"

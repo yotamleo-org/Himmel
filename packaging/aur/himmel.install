@@ -6,7 +6,7 @@
 
 post_install() {
   echo '==> himmel is installed in /opt/himmel. No user home was touched.'
-  echo '==> Each user who wants it runs, as themselves:  himmelctl install --scope user'
+  echo '==> Each user who wants it runs, as themselves, from their own project:  himmelctl install --scope project'
   echo '==> Removal order: himmelctl uninstall (each user), then pacman -R himmel.'
 }
 

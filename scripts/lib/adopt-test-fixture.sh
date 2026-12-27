@@ -74,6 +74,10 @@ cat > "$work/bin/claude" <<STUB
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
+  cat "$work/plugins-installed" 2>/dev/null
+fi
+if [ "\$1 \$2" = "plugin install" ]; then
+  printf '%s\\n' "\$3" >> "$work/plugins-installed"
 fi
 exit 0
 STUB

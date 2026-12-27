@@ -54,7 +54,7 @@ printf '{"plugins":[]}\n' >"$fix/scripts/machine-setup/full-plugin-enable.json"
 printf '#!/bin/sh\nexit 0\n' >"$fix/scripts/adopt.sh"
 chmod +x "$fix/scripts/adopt.sh"
 out7="$(HOME="$fh" HIMMELCTL_CACHE_DIR="$fh/cache7" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$fix" node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
+    HIMMELCTL_REPO_ROOT="$fix" HIMMEL_USER_SCOPE_INSTALL=1 node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
 rc7=$?
 echo "rc=$rc7"
 echo "$out7" | grep -e 'cannot be combined' -e 'lane codex' | head -3 | scrub

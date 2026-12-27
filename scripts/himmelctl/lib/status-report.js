@@ -82,7 +82,7 @@ function projectRows({ manifest, projectPath, itemIds, answers }) {
   });
 }
 
-function statusReport({ manifest, scope, targetPath, answers, itemIds, state: passedState }) {
+function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState }) {
   let items = manifest.items;
   if (itemIds) {
     const wanted = new Set(itemIds);
@@ -252,7 +252,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
     if (scope === 'project' && target.profile === 'core' && severity !== 'green') {
       const part = item.id === 'jira-cli-dist-build' ? ['--with-jira', 'Jira']
         : (item.id === 'qmd-binary' || item.id === 'qmd-daemon') ? ['--with-qmd', 'qmd search'] : null; // t13b-ok: compares manifest row ids, starts nothing
-      if (part && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
+      if (part && !(namedByUser || []).includes(item.id) && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env }).includes(part[0])) {
         severity = 'n/a';
         detail = `${probe.detail} — not chosen for this install (${part[1]} is off)`;
       }

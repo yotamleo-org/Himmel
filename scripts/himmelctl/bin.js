@@ -4530,7 +4530,7 @@ async function cmdEnsure(args) {
 
   const byId = new Map(manifest.items.map((i) => [i.id, i]));
   const pre = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
+    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, namedByUser: args.items, state,
   });
 
   const towardEnabled = [];
@@ -4855,7 +4855,7 @@ async function cmdEnsure(args) {
   }
 
   const post = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
+    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, namedByUser: args.items, state,
   });
   const stillNotConverged = post.items.filter((r) => {
     const item = byId.get(r.id);

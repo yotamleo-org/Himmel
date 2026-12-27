@@ -34,6 +34,7 @@ out=$(g_adopt "$gh_home" "$gt") || fail "default: adopt exited non-zero: $out"
 [ "$(local_guard "$gt")" != "true" ] || fail "default: himmel-guard enabled without --with-guard-plugin"
 [ "$(jq -r "$guard_key"' // "ABSENT"' "$gt/.claude/settings.json")" != "true" ] \
   || fail "default: himmel-guard enabled in the shared settings.json"
+grepq "$(cat "$work/plugins-installed")" -F 'himmel-guard@himmel' && fail "default: himmel-guard was installed"
 echo "ok: a default install leaves himmel-guard disabled"
 
 before=$(user_snapshot "$gh_home")
@@ -42,7 +43,9 @@ out=$(g_adopt "$gh_home" "$gt" --with-guard-plugin) || fail "flag: adopt exited 
 [ "$(jq -r "$guard_key"' // "ABSENT"' "$gt/.claude/settings.json")" != "true" ] \
   || fail "flag: himmel-guard written to the shared settings.json"
 [ "$(user_snapshot "$gh_home")" = "$before" ] || fail "flag: the user-scope settings.json changed"
-echo "ok: --with-guard-plugin enables it at project-local scope; user settings unchanged"
+grepq "$(cat "$work/plugins-installed")" -F -x 'himmel-guard@himmel' \
+  || fail "flag: himmel-guard marked enabled but never installed"
+echo "ok: --with-guard-plugin installs it and enables it at project-local scope; user settings unchanged"
 
 jq "$guard_key"' = false' "$gt/.claude/settings.local.json" > "$work/g.json" && mv "$work/g.json" "$gt/.claude/settings.local.json"
 out=$(g_adopt "$gh_home" "$gt") || fail "re-run: adopt exited non-zero: $out"

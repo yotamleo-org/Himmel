@@ -62,6 +62,7 @@ HIMMEL_PATH="$REPO_ROOT"
 SETTINGS=""
 STRIP_USER=0
 PLUGIN_SET=""
+ALSO=""
 ORIG_ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
@@ -72,6 +73,7 @@ while [[ $# -gt 0 ]]; do
     --himmel-path)   [[ $# -ge 2 ]] || { echo "ERROR: --himmel-path requires a value" >&2; exit 2; }; HIMMEL_PATH="$2"; shift 2 ;;
     --strip-user-enable) STRIP_USER=1; shift ;;
     --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
+    --also)          [[ $# -ge 2 ]] || { echo "ERROR: --also requires a value" >&2; exit 2; }; ALSO="$2"; shift 2 ;;
     --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
@@ -507,7 +509,8 @@ if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]] && jq -e . "$USER_FILE" >/dev/null
   USER_PRE_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
   jq -e 'has("enabledPlugins")' "$USER_FILE" >/dev/null 2>&1 && USER_EP_ABSENT=false
 fi
-SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" '
+SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
+  ($also | select(length > 0)),
   ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key),
   (if $set == "starter" then empty else (.onDemandPlugins // {}) | keys[] end)
 ' | tr -d '\r' | sort -u)

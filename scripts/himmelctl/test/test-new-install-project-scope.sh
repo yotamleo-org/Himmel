@@ -135,3 +135,10 @@ mkdir -p "$work/bunbin"; printf '#!/bin/sh\nexit 0\n' >"$work/bunbin/bun"; chmod
 got=$(PATH="$work/bunbin:$PATH" severities project '' "$repo_root" "$work/qmdcfg")
 [[ "$got" == *'qmd-binary='* && "$got" != *'qmd-binary=n/a'* ]] || fail "starter with the himmel collection: qmd must still be checked, got $got"
 echo "ok: a chosen qmd search is still checked"
+
+mkdir -p "$work/fakeroot/scripts/install"
+cp "$repo_root/scripts/install/manifest.json" "$work/fakeroot/scripts/install/manifest.json"
+rc=0; out=$(HIMMELCTL_REPO_ROOT="$work/fakeroot" ctl_in "$work/sset" "$work/adopter" ensure --items jira-cli-dist-build --dry-run) || rc=$?
+[[ "$out" != *'nothing to converge'* && "$out" == *'jira-cli-dist-build'* ]] \
+  || fail "ensure --items on a missing part must not report success: rc=$rc: $out"
+echo "ok: a part named to ensure is converged, chosen or not"
