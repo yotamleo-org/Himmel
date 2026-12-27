@@ -44,6 +44,11 @@ script a '# Exit: 0 ok, 2 usage.
 exit 5'
 drifts "a code the header lacks" "scripts/a.sh" "exit 5"
 
+script a '# Exit: 0 ok, 2 usage.
+exit 2
+exit "96"'
+drifts "a quoted literal status" "scripts/a.sh" "exit 96"
+
 script a '# Exit: 0 ok, 2 usage, 3 locked.
 [ $# -eq 0 ] || exit 2'
 drifts "a listed code nothing returns" "scripts/a.sh" "lists exit code 3"

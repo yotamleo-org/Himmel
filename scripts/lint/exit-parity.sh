@@ -155,6 +155,14 @@ if [ -s "$tmp/files" ]; then
       if (t == "" || ind <= secind && t ~ /^[A-Z][A-Za-z -]*( \([^)]*\))?:/) { insec = 0; return }
       text = text (t ~ /^[0-9]/ ? "  " : " ") t
     }
+    function unquoted(s, q,   re, m) {
+      re = "(exit|return)[ \t]+" q "[0-9]+" q
+      while (match(s, re)) {
+        m = substr(s, RSTART, RLENGTH); gsub(q, "", m)
+        s = substr(s, 1, RSTART - 1) m substr(s, RSTART + RLENGTH)
+      }
+      return s
+    }
     function code(line,   i, c, d, out, n, rest, word) {
       n = length(line); out = ""
       for (i = 1; i <= n; i++) {
@@ -208,7 +216,8 @@ if [ -s "$tmp/files" ]; then
         if (t == heredoc[1]) { for (n = 1; n < nh; n++) heredoc[n] = heredoc[n + 1]; nh-- }
         return
       }
-      s = code(line)
+      t = unquoted(unquoted(line, "\""), SQ)
+      s = code(t)
       if (match(s, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_:-]*[ \t]*\(\)/)) {
         fn = substr(s, 1, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", fn); sub(/[ \t]*\(\)$/, "", fn)
       }
