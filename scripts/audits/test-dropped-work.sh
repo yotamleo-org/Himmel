@@ -336,8 +336,8 @@ opened() {
     rm -rf "$HOME/.himmel/state/cadence-alert-sent"
     rc=0
     python3 "$runner" --run 2>"$tmp/err" || rc=$?
-    [ "$rc" = 1 ]
-    grep -q 'report or lock could not be opened' "$tmp/sends"
+    [ "$rc" = 1 ] || return 1
+    grep -q 'report or lock could not be opened' "$tmp/sends" || return 1
     found=0
     grep -q Traceback "$tmp/err" || found=$?
     [ "$found" = 1 ]
