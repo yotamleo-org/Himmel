@@ -191,7 +191,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
-scripts/cleanup/test-reap-mcp-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-check-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cloud/test-package-skills.sh	local	behaviour suite, 0 catches in the 400-PR audit window

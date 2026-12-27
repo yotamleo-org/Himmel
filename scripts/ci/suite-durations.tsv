@@ -282,7 +282,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	0
 scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
-scripts/cleanup/test-reap-mcp-orphans.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
 scripts/cloud/test-check-env.sh	0
 scripts/cloud/test-package-skills.sh	0
