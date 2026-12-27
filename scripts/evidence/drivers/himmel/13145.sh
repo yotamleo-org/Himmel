@@ -5,8 +5,6 @@
 # not-shown: macOS, and the launcher that calls these (slice 3) (https://docs.claude.com/en/api/rate-limits)
 set -u
 
-CREDIT=scripts/lib/api-credit-state.mjs
-
 w="$(mktemp -d "${TMPDIR:?}/ev-13145.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HIMMEL_API_CREDIT_CONFIG="$w/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/snapshot.json"
@@ -28,7 +26,7 @@ check() {
     [ "$2" = "$3" ] || bad="$bad $1"
 }
 pick() {
-    node "$CREDIT" pick --usd 0.01 "$@" 2>&1 \
+    node scripts/lib/api-credit-state.mjs pick --usd 0.01 "$@" 2>&1 \
         | node -e 'let s="";process.stdin.on("data",(c)=>{s+=c}).on("end",()=>{const r=JSON.parse(s);console.log([r.account,r.affinity,r.reason].filter(Boolean).join(" "))})'
 }
 pin() { node scripts/lib/api-affinity.mjs "$@" --kind judge --model claude-opus-5-6 2>/dev/null; }
@@ -40,7 +38,7 @@ echo "2. the preferred account is kept although the other grant ends first"
 check ordinary-pick "$(pick)" B
 check kept-pick "$(pick --prefer A)" "A kept"
 echo "3. the preferred account is marked exhausted"
-HIMMEL_API_ACCOUNT=A node "$CREDIT" exhausted > /dev/null
+HIMMEL_API_ACCOUNT=A node scripts/lib/api-credit-state.mjs exhausted > /dev/null
 check moved-on-exhaustion "$(pick --prefer A)" "B moved"
 echo "4. a pin kept alive by traffic ends at its one-hour hold"
 clock 1797993500
