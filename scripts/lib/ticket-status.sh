@@ -221,7 +221,7 @@ _ts_repo_key() {
     u="${u%/}"; u="${u%.git}"
     case "$u" in *://*) u="${u#*://}"; scp=0 ;; esac
     case "${u%%/*}" in *@*) u="${u#*@}" ;; esac
-    [ "$scp" -eq 0 ] || u="${u/:/\/}"
+    [ "$scp" -eq 0 ] || u=${u/:/\/}
     r="${u##*/}"; rest="${u%/*}"
     [ "$rest" != "$u" ] || return 1
     o="${rest##*/}"

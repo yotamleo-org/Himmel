@@ -88,7 +88,7 @@ root=""
 norm_path() {
     local p="$1" part out="" IFS=/ ; local -a parts=() stack=()
     case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
-    read -r -a parts <<<"${p//\/\//\/}" 2>/dev/null || true
+    read -r -a parts <<<"$p" 2>/dev/null || true
     for part in "${parts[@]}"; do
         case "$part" in '' | .) ;; ..) [ "${#stack[@]}" -eq 0 ] || unset 'stack[${#stack[@]}-1]' ;; *) stack+=("$part") ;; esac
     done

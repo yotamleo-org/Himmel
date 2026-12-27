@@ -36,7 +36,7 @@ cic_init_run() {
     case "$repo" in
         https://*|http://*) repo="${repo#*://}" ;;
         ssh://git@*) repo="${repo#ssh://git@}" ;;
-        git@*:*) repo="${repo#git@}"; repo="${repo/:/\/}" ;;
+        git@*:*) repo="${repo#git@}"; repo=${repo/:/\/} ;;
     esac
     repo="${repo%.git}"
     case "$repo" in */*/*) ;; */*) repo="${GH_HOST:-github.com}/$repo" ;; *) return 1 ;; esac

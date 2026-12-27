@@ -4268,7 +4268,7 @@ assert_rc "N1-1 python heredoc rewriting a relative scratch file after cd into ~
 assert_rc "N1-2 control: the same body after cd into a non-scratch directory denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$SANDBOX/primary" "$N1_BODY")" HOME="$T3H")"
 assert_rc "N1-3 control: a write path with .. denies" 2 \
-    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/..\/x.md}")" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/../x.md}")" HOME="$T3H")"
 assert_rc "N1-4 control: the path variable assigned twice denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "p='y.md'"$'\n'"$N1_BODY")" HOME="$T3H")"
 assert_rc "N1-5 control: an absolute write into the gemini config denies" 2 \

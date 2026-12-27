@@ -892,6 +892,34 @@ else
     fail "real policy live smoke: rc=$rc out=$out"
 fi
 
+echo "== 33: the same cleaned paths under bash 3.2 =="
+BASH32_BIN=""
+for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    case "$("$c" --version 2>/dev/null)" in *"version 3.2."*) ;; *) continue ;; esac
+    BASH32_BIN="$c"
+    break
+done
+if [ -z "$BASH32_BIN" ]; then
+    echo "  SKIP  33: no bash 3.2 found"
+else
+    BASH_BIN_DEFAULT="$BASH_BIN"
+    BASH_BIN="$BASH32_BIN"
+    run_hook deny "33 control: bash 3.2 inline write, plain path" \
+        "$(bash_json "python3 -c \"open('scripts/hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, double slash" \
+        "$(bash_json "python3 -c \"open('scripts//hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, dot segment" \
+        "$(bash_json "python3 -c \"open('scripts/./hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, double slash, settings entry" \
+        "$(bash_json "python3 -c \"open('.claude//settings.json','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 process substitution, double slash" \
+        "$(bash_json "echo x > >(tee scripts//hooks/a.sh)" "$REPO")" 1
+    run_hook allow "33 control: bash 3.2 inline write, double slash outside the policy" \
+        "$(bash_json "python3 -c \"open('docs//x.md','w')\"" "$REPO")" 1
+    BASH_BIN="$BASH_BIN_DEFAULT"
+fi
+
 if [ "$failures" -eq 0 ]; then
     echo "OK: all cases passed"
     exit 0

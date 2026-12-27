@@ -445,7 +445,7 @@ driver_blob="$(git -C "$ROOT" rev-parse "$driver_ref:$driver_path")"
 sc_out="$(node "$ROOT/scripts/evidence/secret-scan.mjs" --driver "$run/ev/driver.sh" 2>/dev/null)" && sc_rc=0 || sc_rc=$?
 case "$sc_rc" in
     0) ;;
-    1) sc_first="${sc_out%%$'\n'*}"; refuse "${sc_first//"$run/ev/driver.sh"/$driver_path}" 1 ;;
+    1) sc_first="${sc_out%%$'\n'*}"; sc_at="$run/ev/driver.sh"; refuse "${sc_first//"$sc_at"/$driver_path}" 1 ;;
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"

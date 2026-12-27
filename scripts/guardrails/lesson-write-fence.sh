@@ -754,10 +754,10 @@ _normalize_scan_text() {
     local t="$1" before after seg out
     t="${t//\'/}"; t="${t//\"/}"; t="${t//\`/}"; t="${t//\\/}"
     while case "$t" in *//*) true ;; *) false ;; esac; do
-        t="${t//\/\//\/}"
+        t=${t//\/\//\/}
     done
     while case "$t" in *"/./"*) true ;; *) false ;; esac; do
-        t="${t//\/.\//\/}"
+        t=${t//\/.\//\/}
     done
     out=''
     while case "$t" in */../*) true ;; *) false ;; esac; do

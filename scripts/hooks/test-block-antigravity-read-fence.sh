@@ -11,6 +11,14 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 . "$HOOKS/../lib/override-env.sh"
 scrub_override_env
 
+BASH32_BIN=""
+for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    case "$("$c" --version 2>/dev/null)" in *"version 3.2."*) ;; *) continue ;; esac
+    BASH32_BIN="$c"
+    break
+done
+
 FIXTURE_PARENT="/var/tmp"
 if [ ! -d "$FIXTURE_PARENT" ] || [ ! -w "$FIXTURE_PARENT" ]; then
     FIXTURE_PARENT="$REPO"
@@ -63,7 +71,7 @@ run_fence() {
     local json="$1"
     shift
     [ -f "$FENCE" ] || { printf 'missing fence\n' >&2; return 127; }
-    printf '%s' "$json" | env HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_DIR" "$@" bash "$FENCE" 2>&1
+    printf '%s' "$json" | env HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_DIR" "$@" "${FENCE_BASH:-bash}" "$FENCE" 2>&1
 }
 
 assert_allow() {
@@ -455,6 +463,29 @@ touch "$CLAUDE_GLM_CONFIG_DIR/phi-roots"
 chmod 000 "$CLAUDE_GLM_CONFIG_DIR/phi-roots"
 assert_deny "unreadable phi-roots fails closed" "classify" "$(mk_read "$GRAPHIFY_HIMMEL_ROOT/README.md")"
 chmod 600 "$CLAUDE_GLM_CONFIG_DIR/phi-roots"
+
+echo "== 5. The same cleaned paths under bash 3.2 =="
+if [ -z "$BASH32_BIN" ]; then
+    echo "  SKIP no bash 3.2 found"
+else
+    FENCE_BASH="$BASH32_BIN"
+    assert_deny "bash 3.2 denies ~/.gemini/./config" ".gemini" \
+        "$(mk_bash "cat ~/.gemini/./config/hooks.json")"
+    assert_deny "bash 3.2 denies \$HOME/.gemini//config" ".gemini" \
+        "$(mk_bash "cat \$HOME/.gemini//config/hooks.json")"
+    assert_deny "bash 3.2 denies sibling artifact dir prefix collision" "provider home" \
+        "$(mk_bash "cat ${ARTIFACT_DIR}0/secret.md")"
+    assert_allow "bash 3.2 control: own artifact dir allowed" \
+        "$(mk_bash "cat $ARTIFACT_DIR/plan.md")"
+    unset FENCE_BASH
+
+    norm_src="$(awk '/^normalize_cmd_paths\(\) \{$/ { on = 1 } on { print } on && /^}$/ { exit }' "$FENCE")"
+    for pair in 'cat a/b/..|cat a/' 'cat a/b/..;ls|cat a/;ls' 'cat a/b|cat a/b'; do
+        got="$("$BASH32_BIN" -c "$norm_src"$'\nnormalize_cmd_paths "$1"; printf %s "$NORM_TEXT"' _ "${pair%|*}" 2>&1)"
+        if [ "$got" = "${pair#*|}" ]; then ok "bash 3.2 cleans '${pair%|*}'"
+        else bad "bash 3.2 cleans '${pair%|*}' (want '${pair#*|}', got '$got')"; fi
+    done
+fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

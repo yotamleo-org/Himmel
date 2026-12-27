@@ -68,6 +68,40 @@ function kill_after() {
     st = (soft(l) && !hard(l)) ? 1 : 0
 }
 
+function quoted_slash_subst(s,   n, i, c, dq, sq, d, outer, open) {
+    if (!index(s, "${")) return 0
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (sq) { if (c == "\047") sq = 0; continue }
+        if (c == "\\") { i++; continue }
+        if (c == "\"") dq = !dq
+        else if (c == "\047" && !dq) sq = 1
+        else if (c == "#" && !dq && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:]]/)) return 0
+        else if (c == "$" && substr(s, i + 1, 1) == "(") { outer[++d] = dq; open[d] = 0; dq = 0; i++ }
+        else if (c == "(" && !dq && d) open[d]++
+        else if (c == ")" && !dq && d) { if (open[d]) open[d]--; else dq = outer[d--] }
+        else if (c == "$" && dq && match(substr(s, i, 200), /^\$\{[A-Za-z_0-9]+(\[[^]]*\])?\//)) {
+            if (slash_breaks(s, i + RLENGTH, n)) return 1
+        }
+    }
+    return 0
+}
+
+function slash_breaks(s, i, n,   c, q, depth, rep) {
+    if (substr(s, i, 1) ~ /[\/#%]/) i++
+    for (; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\" && q != "\047") { if (rep && substr(s, i + 1, 1) == "/") return 1; i++; continue }
+        if (q != "") { if (c == q) q = ""; else if (c == "/" && !rep) return 1; continue }
+        if (!rep && (c == "\"" || c == "\047")) q = c
+        else if (c == "$" && substr(s, i + 1, 1) == "{") { depth++; i++ }
+        else if (c == "}") { if (!depth) return 0; depth-- }
+        else if (c == "/" && !depth) rep = 1
+    }
+    return 0
+}
+
 function scan_prim_ok(s, start_q, require_code,   n, i, c, q, p, endp, saw_code) {
     n = length(s)
     q = start_q
@@ -516,7 +550,7 @@ FNR == 1 {
     if (prologue && /^[[:space:]]*set[[:space:]]+(-[a-zA-Z]*e[a-zA-Z]*|-o[[:space:]]+errexit)/) finding("errexit", FNR, $0)
     if (!advisory || /^[[:space:]]*#/) next
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
-    if ($0 ~ ENVIRON["BASH32"]) finding("bash32", FNR, $0)
+    if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
     if ($0 ~ ENVIRON["GNU_FLAG_PAT"] && $0 !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/ && $0 !~ /gnu-ok/ && previous !~ /gnu-ok/) finding("gnu-flag", FNR, $0)
     code = strip_prim_messages($0)

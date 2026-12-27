@@ -515,7 +515,7 @@ legacy_set=$(build_old_set "$CLIP_ROOT/baz.md" "" "$CLIP_ROOT/_evidence/baz.md" 
 assert "legacy clip with no recorded origin -> current identifier alone" "baz" "$legacy_set"
 
 c="$(cat "$TMP/resume/notes/inbound.md")"
-c="${c//"[[Clippings/$R_ORIG]]"/"[[Clippings/$R_NEW]]"}"
+link_old="[[Clippings/$R_ORIG]]"; link_new="[[Clippings/$R_NEW]]"; c=${c//"$link_old"/"$link_new"}
 printf '%s\n' "$c" > "$TMP/resume/notes/inbound.md"
 stale=$(grep -rlF -e "[[Clippings/$R_ORIG]]" -e "[[Clippings/$R_ORIG|" -e "[[Clippings/$R_ORIG#" \
   -e "[[Clippings/$R_ORIG.md]]" -e "[[Clippings/$R_ORIG.md|" -e "[[Clippings/$R_ORIG.md#" \
