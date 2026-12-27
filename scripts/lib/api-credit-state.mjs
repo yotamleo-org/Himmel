@@ -2,7 +2,7 @@
 // Amounts are decimal-string USD with at most six places; arithmetic is BigInt.
 import {
   closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
-  lstatSync, realpathSync, renameSync, unlinkSync, writeFileSync,
+  lstatSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -29,15 +29,17 @@ function lockReclaimAge(env) {
   const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
   return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
 }
-function takeLock(lock, env) {
+function lockWaitMs(env) {
   const raw = env.HIMMEL_API_LOCK_WAIT_MS;
-  const waitMs = raw !== undefined && raw !== '' && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0
+  return raw !== undefined && raw !== '' && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0
     ? Number(raw) : LOCK_WAIT_MS;
-  const onReclaim = (f) => console.error(`api credit-state: reclaimed a stale empty ledger lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
+}
+function takeLock(lock, env, waitMs = lockWaitMs(env), reason = 'ledger-locked-or-unwritable', what = 'ledger') {
+  const onReclaim = (f) => console.error(`api credit-state: reclaimed a stale empty ${what} lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
   try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim }); } catch (e) {
     if (e.code !== 'DIRLOCK') throw e;
     const f = e.facts;
-    refuse('ledger-locked-or-unwritable', 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
+    refuse(reason, 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
       : `${lock} age ${f.age}s, ${f.entries === 0 ? 'empty' : 'holds files'}, holder ${f.pid ?? 'unrecorded'}${f.alive ? ' running' : ''}`);
   }
 }
@@ -401,6 +403,15 @@ function carryProof(state, a) {
 
 const stateRoot = () => join(userInfo().homedir, '.himmel/state/api-credit');
 export const configPathFor = (env) => resolve(env.HIMMEL_API_CREDIT_CONFIG || join(stateRoot(), 'config.json'));
+export const realPathOf = (path) => join(realpathSync(dirname(path)), basename(path));
+export const snapshotPathFor = (env) => env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json');
+
+export function creditPaths(env) {
+  const roster = configPathFor(env);
+  const config = read(roster);
+  configs(config);
+  return { roster: realPathOf(roster), ledger: realPathOf(resolve(config.ledger_path)), snapshot: realPathOf(snapshotPathFor(env)) };
+}
 
 export function configuredAccount(env = process.env) {
   try {
@@ -416,7 +427,6 @@ export function configuredAccount(env = process.env) {
 }
 
 export function creditState(command, options = {}, env = process.env) {
-  const root = stateRoot();
   let lock, held = false;
   try {
     const account = env.HIMMEL_API_ACCOUNT;
@@ -431,13 +441,12 @@ export function creditState(command, options = {}, env = process.env) {
     const c = config.accounts[account];
     let statePath = resolve(config.ledger_path);
     mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
-    const canonical = (p) => join(realpathSync(dirname(p)), basename(p));
     if (env.HIMMEL_API_CREDIT_STATE) {
       const requested = resolve(env.HIMMEL_API_CREDIT_STATE);
       mkdirSync(dirname(requested), { recursive: true, mode: 0o700 });
-      if (canonical(requested) !== canonical(statePath)) refuse('ledger-path-mismatch');
+      if (realPathOf(requested) !== realPathOf(statePath)) refuse('ledger-path-mismatch');
     }
-    statePath = canonical(statePath);
+    statePath = realPathOf(statePath);
     lock = `${statePath}.lock`;
     takeLock(lock, env); held = true;
     try {
@@ -489,7 +498,7 @@ export function creditState(command, options = {}, env = process.env) {
       const proof = command === 'reserve' ? proofGate(options, state) : null;
       const enforce = enforcing(config);
       let snapshot = null;
-      try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(root, 'snapshot.json')); } catch (e) { if (enforce && !optional) throw e; }
+      try { snapshot = read(snapshotPathFor(env)); } catch (e) { if (enforce && !optional) throw e; }
       const need = options.usd ? money(options.usd) : 0n;
       const result = enforce ? row(c, snapshot, a, account, now, optional, need) : freeRow(c, snapshot, a, account, now, need);
       if (command === 'status') {
@@ -604,7 +613,7 @@ export function creditState(command, options = {}, env = process.env) {
 const markedExhausted = (r, now) => Number.isInteger(r.exhausted_at) && now - r.exhausted_at < EXHAUSTED_TTL
   && !(Number.isInteger(r.observed_at) && r.observed_at > r.exhausted_at);
 
-export function pickAccount(budget, env = process.env, only, withRows = false) {
+export function pickAccount(budget, env = process.env, only, withRows = false, prefer = undefined) {
   let rowsOf = () => [];
   const refusal = (r) => (withRows ? { ...r, rows: rowsOf() } : r);
   try {
@@ -632,12 +641,23 @@ export function pickAccount(budget, env = process.env, only, withRows = false) {
         : [...over.filter((r) => !marked(r)).sort(byRoom), ...roomy.sort((x, y) => x.exhausted_at - y.exhausted_at),
           ...over.filter(marked).sort(byRoom)];
     if (rows.length === 0) return refusal({ verdict: 'SKIPPED-BANK', reason: 'no-account-with-headroom' });
-    const r = rows[0];
+    const pref = all[letters.indexOf(prefer)];
+    const usable = !!pref && pref.key_rejected_at === undefined && (fresh.length > 0 ? fresh : open).includes(pref);
+    let r = rows[0];
+    if (usable) r = pref;
+    const moved = () => {
+      if (!pref) return 'not-allowed';
+      if (pref.key_rejected_at !== undefined) return 'key-rejected';
+      if (pref.verdict !== 'PROCEED') return 'not-proceed';
+      if (money(pref.available_est_usd) < need) return 'no-room';
+      return marked(pref) ? 'marked-exhausted' : 'stale-snapshot';
+    };
     return { verdict: 'PROCEED', account: r.account, expires_at: r.expires_at,
       ...(over.includes(r) ? { over_estimate: true } : {}),
       ...(r.snapshot_unknown ? { snapshot_unknown: true } : {}),
       ...(r.snapshot_stale ? { snapshot_stale: true, age_seconds: r.age_seconds } : {}),
-      ...(marked(r) ? { exhausted_at: r.exhausted_at } : {}) };
+      ...(marked(r) ? { exhausted_at: r.exhausted_at } : {}),
+      ...(prefer === undefined ? {} : r.account === prefer ? { affinity: 'kept' } : { affinity: 'moved', prefer_reason: moved() }) };
   } catch (e) {
     const r = { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure' };
     rowsOf = () => (only ?? []).map((account) => ({ account, ...r }));
@@ -669,7 +689,7 @@ export function accountTags(env = process.env) {
 }
 function accountRows(env, config) {
   let snapshot = null;
-  try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json')); } catch {}
+  try { snapshot = read(snapshotPathFor(env)); } catch {}
   const now = Math.floor(Date.now() / 1000);
   return ACCOUNTS.map((account) => {
     if (!own(config.accounts, account)) return { account, configured: false, cap_usd: null, tag: 'not configured' };
@@ -691,8 +711,31 @@ function accountRows(env, config) {
   });
 }
 
+function checkLockPlaces(env, locks, ledger, snapshot) {
+  const no = (detail) => refuse('lock-path-in-use', 'BANK-UNKNOWN', `${detail}; nothing was changed`);
+  const look = (read, path) => {
+    try { return read(path, { bigint: true }); } catch (e) {
+      return e.code === 'ENOENT' ? null : no(`${path} cannot be checked (${e.code})`);
+    }
+  };
+  const id = (path, read = statSync) => { const s = look(read, path); return s && `${s.dev}:${s.ino}${s.isSymbolicLink() ? ' link' : ''}`; };
+  const facts = (path, read) => ({ path, id: id(path, read), folder: id(dirname(path)), name: basename(path).toUpperCase().toLowerCase() });
+  const roster = configPathFor(env);
+  const beside = (name) => join(dirname(roster), name);
+  const files = [[ledger, 'ledger'], [roster, 'account list'], [beside('roles.json'), 'role map'],
+    [beside('affinity.json'), 'pin store'], [snapshot, 'credit snapshot']].map(([path, what]) => ({ ...facts(path), what }));
+  for (const lock of new Set(locks)) {
+    for (const end of ['', '.pid', '.reclaim', '.reclaim.pid']) {
+      const mine = facts(`${lock}${end}`, end.endsWith('.pid') ? lstatSync : statSync);
+      if (mine.id?.endsWith(' link')) no(`${mine.path} is a link, remove it`);
+      const hit = files.find((f) => (f.name === mine.name && f.folder === mine.folder) || (mine.id && f.id === mine.id));
+      if (hit) no(`the lock uses ${mine.path}, which is ${hit.path}, the configured ${hit.what}: change that setting`);
+    }
+  }
+}
+
 export function refreshSnapshot(env, account, { remaining, grant, starts, expires, source = 'operator-console-snapshot', expect, pulled = false }) {
-  let lock = null;
+  let lock = null, snapshotLock = null;
   try {
     if (!ACCOUNTS.includes(account)) refuse('account-required');
     const config = read(configPathFor(env));
@@ -700,9 +743,16 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     if (!own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
     const ledgerPath = resolve(config.ledger_path);
-    const held = `${join(realpathSync(dirname(ledgerPath)), basename(ledgerPath))}.lock`;
-    takeLock(held, env); lock = held;
-    const path = env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json');
+    const held = `${realPathOf(ledgerPath)}.lock`;
+    const path = snapshotPathFor(env);
+    const guard = `${realPathOf(path)}.lock`;
+    checkLockPlaces(env, [guard, held], ledgerPath, path);
+    const deadline = Date.now() + lockWaitMs(env);
+    if (guard !== held) {
+      takeLock(guard, env, lockWaitMs(env), 'snapshot-locked-or-unwritable', 'snapshot');
+      snapshotLock = guard;
+    }
+    takeLock(held, env, Math.max(0, deadline - Date.now())); lock = held;
     const snapshot = existsSync(path) ? read(path) : { version: 1, accounts: {} };
     if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
     const prior = snapshot.accounts[account];
@@ -745,6 +795,7 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure', ...(e.detail ? { detail: e.detail } : {}) };
   } finally {
     if (lock) releaseLock(lock);
+    if (snapshotLock) releaseDirLock(snapshotLock);
   }
 }
 
@@ -853,7 +904,7 @@ export async function pullSnapshot(env, account, { fetchImpl = globalThis.fetch 
     const config = read(configPathFor(env));
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
-    const snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'));
+    const snapshot = read(snapshotPathFor(env));
     const row = object(snapshot) && object(snapshot.accounts) ? snapshot.accounts[account] : undefined;
     if (!object(row)) refuse('missing-snapshot');
     const grant = money(row.grant_usd);
@@ -903,13 +954,25 @@ export async function pullSnapshot(env, account, { fetchImpl = globalThis.fetch 
   }
 }
 
+function pickArgs(args) {
+  if (args[0] !== '--usd' || args.length < 2) return null;
+  const out = { usd: args[1], only: undefined, prefer: undefined, rows: false };
+  for (let i = 2; i < args.length; i += 1) {
+    if (args[i] === '--rows' && !out.rows) out.rows = true;
+    else if (args[i] === '--only' && !out.only && i + 1 < args.length) out.only = args[++i].split(',');
+    else if (args[i] === '--prefer' && out.prefer === undefined && i + 1 < args.length) out.prefer = args[++i];
+    else return null;
+  }
+  if (out.rows && !out.only) return null;
+  const letters = [...(out.only ?? []), ...(out.prefer === undefined ? [] : [out.prefer])];
+  return letters.every((l) => ACCOUNTS.includes(l)) ? out : null;
+}
+
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'pick') {
-    const withRows = args.length === 5 && args[4] === '--rows';
-    const only = args[2] === '--only' && (args.length === 4 || withRows) ? args[3].split(',') : undefined;
-    const ok = args[0] === '--usd' && (args.length === 2 || (only && only.every((l) => ACCOUNTS.includes(l))));
-    console.log(JSON.stringify(ok ? pickAccount(args[1], process.env, only, withRows) : { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' }));
+    const a = pickArgs(args);
+    console.log(JSON.stringify(a ? pickAccount(a.usd, process.env, a.only, a.rows, a.prefer) : { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' }));
     return;
   }
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }

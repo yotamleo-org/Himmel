@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1826,3 +1826,521 @@ test('expiry: a null config and an impossible date are named, and hide nothing e
   writeFileSync(f.paths.config, 'null');
   assert.deepEqual(f.text(), ['api-credit: unknown (invalid-config)']);
 });
+
+const N10_T = 1797990000;
+function frozenFixture(old = false) {
+  const f = fixture();
+  for (const account of ['A', 'B']) {
+    Object.assign(f.snapshot.accounts[account], {
+      starts_at: N10_T - 400000, observed_at: old ? N10_T - 90000 : N10_T, expires_at: N10_T + (account === 'A' ? 7200 : 3600),
+    });
+  }
+  f.save();
+  delete f.env.HIMMEL_API_CREDIT_STATE;
+  return f;
+}
+const N10_BAD = '{"verdict":"BANK-UNKNOWN","reason":"invalid-arguments"}';
+const N10_B = '{"verdict":"PROCEED","account":"B","expires_at":1797993600}';
+const N10_ANSWERS = [
+  { args: ['--usd', '0.01'], out: N10_B },
+  { args: ['--usd', '0.01', '--only', 'A'], out: '{"verdict":"PROCEED","account":"A","expires_at":1797997200}' },
+  { args: ['--usd', '0.01', '--only', 'A,B'], out: N10_B },
+  { args: ['--usd', '0.01', '--only', 'A,B', '--rows'], out: N10_B },
+  { args: ['--usd', '50', '--only', 'A,B', '--rows'], out: '{"verdict":"SKIPPED-BANK","reason":"no-account-with-headroom","rows":[{"account":"A","verdict":"SKIPPED-BANK","reason":"insufficient-headroom"},{"account":"B","verdict":"SKIPPED-BANK","reason":"insufficient-headroom"}]}' },
+  { args: ['--usd', '0.01'], old: true, out: '{"verdict":"PROCEED","account":"B","expires_at":1797993600,"snapshot_stale":true,"age_seconds":90000}' },
+];
+
+test('N10 the three forms in use answer as before, in process and on the command line', async (t) => {
+  const { pickAccount } = await import(SUT);
+  t.mock.timers.enable({ apis: ['Date'], now: N10_T * 1000 });
+  const clock = join(mkdtempSync(join(T, 'clock-')), 'clock.mjs');
+  writeFileSync(clock, `Date.now = () => ${N10_T * 1000};\n`);
+  for (const { args, old, out } of N10_ANSWERS) {
+    const only = args[2] === '--only' ? args[3].split(',') : undefined;
+    const inProcess = pickAccount(args[1], frozenFixture(old).env, only, args[4] === '--rows');
+    assert.equal(JSON.stringify(inProcess), out, args.join(' '));
+    const cli = spawnSync(process.execPath, ['--import', clock, SUT, 'pick', ...args], { env: frozenFixture(old).env, encoding: 'utf8' });
+    assert.equal(cli.stdout, `${out}\n`, args.join(' '));
+  }
+});
+
+test('N10 the still-invalid forms stay invalid-arguments', () => {
+  const f = frozenFixture();
+  for (const args of [['--usd', '0.01', '--rows'], ['--usd', '0.01', '--only', 'A', '--only', 'B'], ['--usd', '0.01', '--bogus', 'x'],
+    ['--usd', '0.01', '--only'], ['--usd', '0.01', '--only', 'E'], ['--only', 'A', '--usd', '0.01'],
+    ['--usd', '0.01', '--only', 'A', '--rows', '--rows'], ['--usd'], ['--usd', '0.01', '--prefer'],
+    ['--usd', '0.01', '--prefer', 'E'], ['--usd', '0.01', '--prefer', ''], ['--usd', '0.01', '--prefer', 'A', '--prefer', 'B']]) {
+    const r = spawnSync(process.execPath, [SUT, 'pick', ...args], { env: f.env, encoding: 'utf8' });
+    assert.equal(r.stdout, `${N10_BAD}\n`, args.join(' '));
+  }
+});
+
+const listing = (dir) => readdirSync(dir, { recursive: true }).map(String).sort();
+
+test('N10 the path functions name the roster, ledger and effective snapshot', async () => {
+  const { creditPaths, snapshotPathFor, realPathOf } = await import(SUT);
+  const f = fixture();
+  const real = realpathSync(f.dir);
+  for (const d of ['roster-real', 'ledger-real']) mkdirSync(join(f.dir, d));
+  symlinkSync(join(f.dir, 'roster-real'), join(f.dir, 'roster-link'));
+  symlinkSync(join(f.dir, 'ledger-real'), join(f.dir, 'ledger-link'));
+  f.config.ledger_path = join(f.dir, 'ledger-link', 'ledger.json');
+  writeFileSync(join(f.dir, 'roster-real', 'config.json'), JSON.stringify(f.config));
+  const env = { HIMMEL_API_CREDIT_CONFIG: join(f.dir, 'roster-link', 'config.json'), HIMMEL_API_CREDIT_SNAPSHOT: f.paths.snapshot };
+  const before = listing(f.dir);
+  assert.deepEqual(creditPaths(env), {
+    roster: join(real, 'roster-real', 'config.json'),
+    ledger: join(real, 'ledger-real', 'ledger.json'),
+    snapshot: join(real, 'snapshot.json'),
+  });
+  assert.deepEqual(listing(f.dir), before);
+  assert.equal(snapshotPathFor(env), f.paths.snapshot);
+  assert.equal(realPathOf(join(f.dir, 'roster-link', 'x.json')), join(real, 'roster-real', 'x.json'));
+  assert.throws(() => realPathOf(join(f.dir, 'no-such-folder', 'x.json')), { code: 'ENOENT' });
+});
+
+test('N10 the default snapshot path is in the state folder, and needs that folder', () => {
+  const f = fixture();
+  const home = join(f.dir, 'scratch-home');
+  mkdirSync(home);
+  const preload = join(f.dir, 'userinfo.mjs');
+  writeFileSync(preload, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module';
+os.userInfo = () => ({ homedir: ${JSON.stringify(home)} }); syncBuiltinESMExports();\n`);
+  const code = `const { creditPaths } = await import(${JSON.stringify(SUT)}); console.log(creditPaths(process.env).snapshot);`;
+  const run = () => spawnSync(process.execPath, ['--import', preload, '--input-type=module', '-e', code],
+    { env: { HIMMEL_API_CREDIT_CONFIG: f.paths.config }, encoding: 'utf8' });
+  const without = run();
+  assert.notEqual(without.status, 0, without.stdout);
+  assert.match(without.stderr, /ENOENT/);
+  mkdirSync(join(home, '.himmel/state/api-credit'), { recursive: true });
+  const withIt = run();
+  assert.equal(withIt.status, 0, withIt.stderr);
+  assert.equal(withIt.stdout.trim(), join(realpathSync(home), '.himmel/state/api-credit/snapshot.json'));
+});
+
+const pickRaw = (f, ...extra) => spawnSync(process.execPath, [SUT, 'pick', ...extra], { env: f.env, encoding: 'utf8' }).stdout;
+const pickJson = (f, ...extra) => JSON.parse(pickRaw(f, ...extra));
+const prefer = (f, letter, usd = '0.01', ...extra) => pickJson(f, '--usd', usd, '--prefer', letter, ...extra);
+const picked = (r, account, affinity, reason) => {
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.deepEqual([r.account, r.affinity, r.prefer_reason], [account, affinity, reason], JSON.stringify(r));
+};
+const bFirst = (f) => { f.snapshot.accounts.B.expires_at = f.now + 1800; f.save(); };
+const run = (f, account, command) => {
+  const r = spawnSync(process.execPath, [SUT, command], { env: { ...f.env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+};
+const editLedger = (f, change) => {
+  const state = ledger(f);
+  change(state.accounts);
+  writeFileSync(f.paths.state, JSON.stringify(state));
+};
+const stale = (f, account) => Object.assign(f.snapshot.accounts[account], { starts_at: f.now - 400000, observed_at: f.now - 90000 });
+
+test('P1 the preferred fresh account wins although another grant expires first', () => {
+  const f = fixture();
+  bFirst(f);
+  assert.equal(pickJson(f, '--usd', '0.01').account, 'B');
+  picked(prefer(f, 'A'), 'A', 'kept');
+  const rows = pickRaw(f, '--usd', '0.01', '--only', 'A,B', '--rows');
+  assert.equal(pickRaw(f, '--usd', '0.01', '--rows', '--only', 'A,B'), rows);
+});
+
+test('P2 a preferred letter outside --only is not-allowed', () => {
+  const f = fixture();
+  picked(prefer(f, 'A', '0.01', '--only', 'B'), 'B', 'moved', 'not-allowed');
+});
+
+test('P2 an unconfigured preferred letter is not-allowed', () => {
+  const f = fixture();
+  bFirst(f);
+  picked(prefer(f, 'C'), 'B', 'moved', 'not-allowed');
+});
+
+test('P2 an expired grant is not-proceed', () => {
+  const f = fixture();
+  f.snapshot.accounts.A.expires_at = f.now - 1;
+  f.save();
+  picked(prefer(f, 'A'), 'B', 'moved', 'not-proceed');
+});
+
+test('P2 too little room is no-room, also when the account is marked exhausted', () => {
+  const f = fixture();
+  picked(prefer(f, 'A', '1.5'), 'B', 'moved', 'no-room');
+  run(f, 'A', 'exhausted');
+  picked(prefer(f, 'A', '1.5'), 'B', 'moved', 'no-room');
+});
+
+test('P2 a marked account is marked-exhausted', () => {
+  const f = fixture();
+  run(f, 'A', 'exhausted');
+  picked(prefer(f, 'A'), 'B', 'moved', 'marked-exhausted');
+});
+
+test('P2 a stale reading beside a fresh one is stale-snapshot', () => {
+  const f = fixture();
+  stale(f, 'A');
+  f.save();
+  picked(prefer(f, 'A'), 'B', 'moved', 'stale-snapshot');
+});
+
+test('P2 a rejected key drops the preference and refuses nothing', () => {
+  const f = fixture();
+  bFirst(f);
+  run(f, 'A', 'exhausted');
+  run(f, 'A', 'key-rejected');
+  editLedger(f, (a) => { a.A.exhausted_at = f.now - 10; });
+  const row = f.call();
+  assert.equal(row.verdict, 'PROCEED');
+  assert.ok(Number(row.available_est_usd) > 0);
+  assert.equal(row.snapshot_stale, false);
+  assert.equal(row.marked_exhausted, false);
+  assert.ok(Number.isInteger(row.key_rejected_at));
+  picked(prefer(f, 'A'), 'B', 'moved', 'key-rejected');
+  picked(prefer(f, 'A', '0.01', '--only', 'A'), 'A', 'kept');
+  assert.equal(pickJson(f, '--usd', '0.01', '--only', 'A').account, 'A');
+  run(f, 'A', 'key-ok');
+  picked(prefer(f, 'A'), 'A', 'kept');
+});
+
+test('P3 the preferred account stays when every open reading is stale', () => {
+  const f = fixture();
+  stale(f, 'A');
+  stale(f, 'B');
+  bFirst(f);
+  assert.equal(pickJson(f, '--usd', '0.01').account, 'B');
+  const r = prefer(f, 'A');
+  picked(r, 'A', 'kept');
+  assert.equal(r.snapshot_stale, true);
+  assert.ok(Number.isInteger(r.age_seconds));
+});
+
+test('P4 all accounts marked exhausted: the ordinary pick decides', () => {
+  const f = fixture();
+  for (const a of ['A', 'B']) { f.snapshot.accounts[a].observed_at = f.now - 100; }
+  f.save();
+  run(f, 'A', 'exhausted');
+  run(f, 'B', 'exhausted');
+  for (const [first, affinity, reason] of [['A', 'kept', undefined], ['B', 'moved', 'marked-exhausted']]) {
+    editLedger(f, (a) => { a.A.exhausted_at = f.now - (first === 'A' ? 10 : 5); a.B.exhausted_at = f.now - (first === 'B' ? 10 : 5); });
+    const r = prefer(f, 'A');
+    picked(r, first, affinity, reason);
+    assert.ok(Number.isInteger(r.exhausted_at));
+  }
+});
+
+test('P5 only over-estimate rows: the ordinary pick decides', () => {
+  const f = fixture();
+  stale(f, 'A');
+  stale(f, 'B');
+  f.save();
+  const kept = prefer(f, 'B', '2.50');
+  picked(kept, 'B', 'kept');
+  assert.equal(kept.over_estimate, true);
+  const moved = prefer(f, 'A', '2.50');
+  picked(moved, 'B', 'moved', 'no-room');
+  assert.equal(moved.over_estimate, true);
+});
+
+test('P6 a refusal is byte for byte the refusal without --prefer', () => {
+  const f = fixture();
+  const same = (args, want) => {
+    const plain = pickRaw(f, ...args);
+    assert.match(plain, want, args.join(' '));
+    assert.equal(pickRaw(f, ...args, '--prefer', 'A'), plain, args.join(' '));
+  };
+  for (const rows of [[], ['--rows']]) {
+    same(['--usd', '0.01', '--only', 'C', ...rows], /no-role-account-configured/);
+    same(['--usd', '50', '--only', 'A,B', ...rows], /no-account-with-headroom/);
+  }
+  writeFileSync(f.paths.config, '{');
+  for (const rows of [[], ['--rows']]) same(['--usd', '0.01', '--only', 'A', ...rows], /BANK-UNKNOWN/);
+});
+
+const lockOf = (path) => `${join(realpathSync(dirname(path)), basename(path))}.lock`;
+const noTemp = (dir) => assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith('.tmp')), []);
+const REFRESH = `const { refreshSnapshot } = await import(${JSON.stringify(SUT)});
+console.log(JSON.stringify(refreshSnapshot(process.env, process.argv[1], { remaining: process.argv[2] })));`;
+const refreshArgs = (account, remaining) => ['--input-type=module', '-e', REFRESH, account, remaining];
+const refreshNow = (f, env = {}) => JSON.parse(spawnSync(process.execPath, refreshArgs('A', '1.00'),
+  { env: { ...f.env, ...env }, encoding: 'utf8', timeout: 15000 }).stdout);
+function refreshing(f, { account = 'A', remaining = '1.00', env = {} } = {}) {
+  const dir = mkdtempSync(join(T, 'watch-'));
+  const seen = join(dir, 'blocked');
+  const preload = join(dir, 'preload.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const real = fs.mkdirSync;
+fs.mkdirSync = (path, options) => { try { return real(path, options); } catch (e) {
+  if (e.code === 'EEXIST') fs.appendFileSync(${JSON.stringify(seen)}, path + '\\n');
+  throw e; } };
+syncBuiltinESMExports();\n`);
+  const child = spawn(process.execPath, ['--import', preload, ...refreshArgs(account, remaining)],
+    { env: { ...f.env, ...env }, timeout: 15000 });
+  let stdout = '';
+  let code;
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.resume();
+  const done = new Promise((resolve) => child.on('close', (c) => { code = c; resolve(); }));
+  const waitsFor = (lock) => existsSync(seen) && readFileSync(seen, 'utf8').split('\n').includes(lock);
+  return {
+    blockedOn: async (lock) => {
+      const end = Date.now() + 5000;
+      while (code === undefined && !waitsFor(lock) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+      return waitsFor(lock);
+    },
+    answer: async () => { await done; assert.equal(code, 0, stdout); return JSON.parse(stdout); },
+  };
+}
+
+test('N12 a a refresh waits for the snapshot lock and then writes', async () => {
+  const f = fixture();
+  const lock = lockOf(f.paths.snapshot);
+  mkdirSync(lock);
+  const child = refreshing(f, { env: { HIMMEL_API_LOCK_WAIT_MS: '10000' } });
+  assert.equal(await child.blockedOn(lock), true, 'the refresh did not wait for the snapshot lock');
+  rmdirSync(lock);
+  assert.equal((await child.answer()).verdict, 'PROCEED');
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(lockOf(f.paths.state)), false);
+  noTemp(f.dir);
+});
+
+test('N12 b a refresh waiting for the snapshot lock leaves the ledger free', async () => {
+  const f = fixture();
+  writeFileSync(f.paths.snapshot, '{ not json');
+  const lock = lockOf(f.paths.snapshot);
+  const ledgerLock = lockOf(f.paths.state);
+  const status = () => spawnSync(process.execPath, f.args('status'),
+    { env: { ...f.env, HIMMEL_API_LOCK_WAIT_MS: '200' }, encoding: 'utf8', timeout: 15000 }).stdout;
+  const alone = status();
+  mkdirSync(lock);
+  const before = [readFileSync(f.paths.snapshot, 'utf8'), statSync(f.paths.snapshot).ino];
+  const child = refreshing(f, { env: { HIMMEL_API_LOCK_WAIT_MS: '4000' } });
+  assert.equal(await child.blockedOn(lock), true, 'the refresh did not wait for the snapshot lock');
+  assert.equal(existsSync(ledgerLock), false, 'the ledger lock is held during the wait');
+  assert.equal(status(), alone);
+  const answer = await child.answer();
+  assert.deepEqual([answer.verdict, answer.reason], ['BANK-UNKNOWN', 'snapshot-locked-or-unwritable'], JSON.stringify(answer));
+  assert.ok(answer.detail.startsWith(`${lock} `), answer.detail);
+  assert.deepEqual([readFileSync(f.paths.snapshot, 'utf8'), statSync(f.paths.snapshot).ino], before);
+  assert.equal(existsSync(ledgerLock), false);
+  assert.equal(existsSync(lock), true);
+  noTemp(f.dir);
+});
+
+test('N12 b2 the ledger lock gets what is left of the one wait limit', async () => {
+  const f = fixture();
+  const lock = lockOf(f.paths.snapshot);
+  const ledgerLock = lockOf(f.paths.state);
+  mkdirSync(lock);
+  mkdirSync(ledgerLock);
+  const child = refreshing(f, { env: { HIMMEL_API_LOCK_WAIT_MS: '4000' } });
+  assert.equal(await child.blockedOn(lock), true, 'the refresh did not wait for the snapshot lock first');
+  const start = Date.now();
+  const release = setTimeout(() => rmdirSync(lock), 2000);
+  const answer = await child.answer();
+  const waited = Date.now() - start;
+  clearTimeout(release);
+  assert.deepEqual([answer.verdict, answer.reason], ['BANK-UNKNOWN', 'ledger-locked-or-unwritable'], JSON.stringify(answer));
+  assert.ok(waited > 3000 && waited < 5500, `waited ${waited} ms`);
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(ledgerLock), true);
+  noTemp(f.dir);
+});
+
+test('N12 c an old empty snapshot lock with no holder is taken over', () => {
+  const f = fixture();
+  const lock = lockOf(f.paths.snapshot);
+  mkdirSync(lock);
+  utimesSync(lock, new Date(0), new Date(0));
+  assert.equal(refreshNow(f, { HIMMEL_API_LOCK_WAIT_MS: '200' }).verdict, 'PROCEED');
+  assert.equal(existsSync(lock), false);
+});
+
+for (const [what, mark] of [
+  ['with a file in it', (lock) => writeFileSync(join(lock, 'pin.json'), 'x')],
+  ['with a running holder', (lock) => writeFileSync(`${lock}.pid`, `${process.pid}\n`)],
+]) {
+  test(`N12 c an old snapshot lock ${what} is not taken over`, () => {
+    const f = fixture();
+    const lock = lockOf(f.paths.snapshot);
+    mkdirSync(lock);
+    mark(lock);
+    utimesSync(lock, new Date(0), new Date(0));
+    assert.equal(refreshNow(f, { HIMMEL_API_LOCK_WAIT_MS: '200' }).reason, 'snapshot-locked-or-unwritable');
+    assert.equal(existsSync(lock), true);
+    assert.equal(existsSync(lockOf(f.paths.state)), false);
+  });
+}
+
+const PLACES = { config: 'HIMMEL_API_CREDIT_CONFIG', snapshot: 'HIMMEL_API_CREDIT_SNAPSHOT', state: 'HIMMEL_API_CREDIT_STATE' };
+const LEDGER = (() => {
+  const f = fixture();
+  f.call('reserve', ['--id', 'job1', '--usd', '0.10']);
+  return readFileSync(f.paths.state, 'utf8');
+})();
+function layout() {
+  const f = fixture();
+  writeFileSync(f.paths.state, LEDGER);
+  for (const name of ['roles.json', 'affinity.json']) writeFileSync(join(f.dir, name), `{"made for":"${name}"}`);
+  const snap = lockOf(f.paths.snapshot);
+  const ledger = lockOf(f.paths.state);
+  const move = (which, to) => {
+    renameSync(f.paths[which], to);
+    f.paths[which] = to;
+    f.env[PLACES[which]] = to;
+    if (which === 'state') f.config.ledger_path = to;
+    f.save();
+  };
+  return { f, snap, ledger, move, at: (name) => join(f.dir, name) };
+}
+const linkedLedger = ({ f, move, at, snap }) => {
+  symlinkSync(f.dir, at('linked'));
+  move('state', join(at('linked'), `${basename(snap)}.pid`));
+};
+const everything = (dir) => readdirSync(dir).sort().map((name) => {
+  const s = lstatSync(join(dir, name));
+  const text = s.isSymbolicLink() ? readlinkSync(join(dir, name)) : s.isFile() ? readFileSync(join(dir, name), 'utf8') : 'folder';
+  return [name, s.ino, s.mtimeMs, text];
+});
+const staleLock = (lock) => { mkdirSync(lock); utimesSync(lock, Date.now() / 1000 - 120, Date.now() / 1000 - 120); };
+const REFUSED = {
+  "a ledger named like the snapshot lock's pid file": ({ move, snap }) => move('state', `${snap}.pid`),
+  'a ledger with that name behind a leftover lock': ({ move, snap }) => { move('state', `${snap}.pid`); staleLock(snap); },
+  'a ledger with that name in other letter case': ({ move, at }) => move('state', at('Snapshot.JSON.lock.PID')),
+  'a ledger with that name through a linked folder': linkedLedger,
+  'a link of that name to the ledger': ({ f, snap }) => symlinkSync(f.paths.state, `${snap}.pid`),
+  'a second hard link of that name to the ledger': ({ f, snap }) => linkSync(f.paths.state, `${snap}.pid`),
+  'a ledger named like the snapshot lock': ({ move, snap }) => move('state', snap),
+  'an account list with that name': ({ move, snap }) => move('config', `${snap}.pid`),
+  'a link of that name to the account list': ({ f, snap }) => symlinkSync(f.paths.config, `${snap}.pid`),
+  'a link of that name to the role map': ({ at, snap }) => symlinkSync(at('roles.json'), `${snap}.pid`),
+  'a link of that name to the pin store': ({ at, snap }) => symlinkSync(at('affinity.json'), `${snap}.pid`),
+  'a second hard link of that name to the pin store': ({ at, snap }) => linkSync(at('affinity.json'), `${snap}.pid`),
+  'a link of that name to a missing file': ({ at, snap }) => symlinkSync(at('missing'), `${snap}.pid`),
+  'a link of that name to another file': ({ at, snap }) => { writeFileSync(at('other'), 'mine'); symlinkSync(at('other'), `${snap}.pid`); },
+  "an account list named like the ledger lock's pid file": ({ move, ledger }) => move('config', `${ledger}.pid`),
+  "a snapshot named like the ledger lock's pid file": ({ move, ledger }) => move('snapshot', `${ledger}.pid`),
+  "a link named like the ledger lock's pid file to the ledger": ({ f, ledger }) => symlinkSync(f.paths.state, `${ledger}.pid`),
+  "a link named like the ledger lock's pid file to a missing file": ({ at, ledger }) => symlinkSync(at('missing'), `${ledger}.pid`),
+  'a ledger that the takeover of a leftover lock deletes': ({ move, snap }) => { move('state', `${snap}.reclaim.pid`); staleLock(snap); staleLock(`${snap}.reclaim`); },
+  'an account list that the takeover of a leftover lock deletes': ({ move, ledger }) => { move('config', `${ledger}.reclaim.pid`); staleLock(ledger); staleLock(`${ledger}.reclaim`); },
+  'a ledger with that name that does not exist yet': ({ f, move, snap }) => { move('state', `${snap}.pid`); rmSync(f.paths.state); },
+  'a ledger with that name in a linked folder that does not exist yet': (l) => { linkedLedger(l); rmSync(l.f.paths.state); },
+  'a ledger named like the takeover folder of the snapshot lock': ({ move, snap }) => move('state', `${snap}.reclaim`),
+  'a role map that cannot be checked': ({ at }) => { rmSync(at('roles.json')); symlinkSync('roles.json', at('roles.json')); },
+  'a role map that cannot be checked, after an earlier refresh': ({ at, snap, ledger }) => {
+    for (const lock of [snap, ledger]) writeFileSync(`${lock}.pid`, '99999999\n');
+    rmSync(at('roles.json')); symlinkSync('roles.json', at('roles.json')); },
+};
+for (const [what, build] of Object.entries(REFUSED)) {
+  test(`N12 f a refresh refuses at once and touches nothing: ${what}`, () => {
+    const l = layout();
+    build(l);
+    const before = everything(l.f.dir);
+    const start = Date.now();
+    const r = refreshNow(l.f, { HIMMEL_API_LOCK_WAIT_MS: '10000' });
+    const took = Date.now() - start;
+    assert.deepEqual(everything(l.f.dir), before);
+    assert.deepEqual([r.verdict, r.reason], ['BANK-UNKNOWN', 'lock-path-in-use'], JSON.stringify(r));
+    assert.ok(took < 9000, 'the refresh waited for a lock');
+    if (what.includes('cannot be checked')) assert.match(r.detail, /roles[.]json cannot be checked [(]ELOOP[)]/);
+  });
+}
+for (const what of Object.keys(REFUSED).slice(0, 5)) {
+  test(`N12 f after the refusal the other commands answer as before: ${what}`, () => {
+    const l = layout();
+    REFUSED[what](l);
+    const read = () => ['status', 'pick'].map((c) => ({ ...l.f.call(c, c === 'pick' ? ['--usd', '0.01', '--only', 'A,B'] : []), age_seconds: 0 }));
+    const before = read();
+    assert.equal(before[0].verdict, 'PROCEED');
+    refreshNow(l.f, { HIMMEL_API_LOCK_WAIT_MS: '200' });
+    assert.deepEqual(read(), before);
+    assert.equal(l.f.call('reserve', ['--id', 'job2', '--usd', '0.01']).verdict, 'PROCEED');
+    assert.equal(l.f.call('settle', ['--id', 'job1', '--usd', '0.05', '--completion', 'verified']).verdict, 'PROCEED');
+  });
+}
+for (const [what, text] of [["an old holder's number", '99999999\n'], ['nothing in it', '']]) {
+  for (const more of [[], ['.reclaim']]) {
+    test(`N12 f leftover pid files with ${what} beside a leftover lock are taken over${more.length ? ', a leftover takeover too' : ''}`, () => {
+      const { f, snap } = layout();
+      for (const end of ['', ...more]) { staleLock(`${snap}${end}`); writeFileSync(`${snap}${end}.pid`, text); }
+      assert.equal(refreshNow(f).verdict, 'PROCEED');
+      for (const end of ['', ...more]) assert.equal(existsSync(`${snap}${end}`), false);
+    });
+  }
+}
+test("N12 f a ledger with the snapshot lock's name in another folder is refreshed", () => {
+  const { f, snap, move, at } = layout();
+  mkdirSync(at('other'));
+  move('state', join(at('other'), `${basename(snap)}.pid`));
+  assert.equal(refreshNow(f).verdict, 'PROCEED');
+});
+test('N12 f the usual layout without role map and pin store is refreshed twice', () => {
+  const f = fixture();
+  for (let n = 0; n < 2; n += 1) assert.equal(refreshNow(f).verdict, 'PROCEED');
+  assert.ok(existsSync(`${lockOf(f.paths.snapshot)}.pid`) && existsSync(`${lockOf(f.paths.state)}.pid`));
+});
+
+test('N12 d two refreshes for two accounts at once keep both rows', async () => {
+  const f = fixture();
+  const both = [refreshing(f), refreshing(f, { account: 'B', remaining: '0.50' })];
+  for (const child of both) assert.equal((await child.answer()).verdict, 'PROCEED');
+  const rows = JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts;
+  assert.deepEqual([rows.A.remaining_usd, rows.B.remaining_usd], ['1.000000', '0.500000']);
+  noTemp(f.dir);
+});
+
+test('N12 e every refusal after both locks leaves neither', async () => {
+  const { refreshSnapshot } = await import(SUT);
+  for (const [reason, options, change] of [
+    ['invalid-snapshot', { remaining: '1.00' }, (f) => writeFileSync(f.paths.snapshot, '[]')],
+    ['missing-snapshot', { remaining: '1.00' }, (f) => writeFileSync(f.paths.snapshot, '{"version":1,"accounts":{}}')],
+    ['grant-changed', { remaining: '1.00', expect: { grant_usd: '9' } }],
+    ['unreconciled-amounts', { remaining: '9.00' }],
+    ['invalid-date', { remaining: '1.00', grant: '1.00', starts: 'x', expires: 'y' }],
+  ]) {
+    const f = fixture();
+    change?.(f);
+    assert.equal(refreshSnapshot(f.env, 'A', options).reason, reason);
+    assert.equal(existsSync(lockOf(f.paths.snapshot)), false, reason);
+    assert.equal(existsSync(lockOf(f.paths.state)), false, reason);
+    noTemp(f.dir);
+  }
+});
+
+test('N12 one lock folder for both paths is taken once', async () => {
+  const { refreshSnapshot } = await import(SUT);
+  const f = fixture();
+  const env = { ...f.env, HIMMEL_API_CREDIT_SNAPSHOT: f.paths.state, HIMMEL_API_LOCK_WAIT_MS: '200' };
+  const answer = refreshSnapshot(env, 'A', { remaining: '1.00', grant: '2.00', starts: '2026-01-01', expires: '2030-01-01' });
+  assert.equal(answer.verdict, 'PROCEED', JSON.stringify(answer));
+  assert.equal(existsSync(lockOf(f.paths.state)), false);
+});
+
+test('N12 one lock folder reached through a linked parent is taken once', async () => {
+  const { refreshSnapshot } = await import(SUT);
+  const f = fixture();
+  const link = join(f.dir, 'linked');
+  symlinkSync(f.dir, link);
+  const env = { ...f.env, HIMMEL_API_CREDIT_SNAPSHOT: join(link, basename(f.paths.state)), HIMMEL_API_LOCK_WAIT_MS: '200' };
+  const answer = refreshSnapshot(env, 'A', { remaining: '1.00', grant: '2.00', starts: '2026-01-01', expires: '2030-01-01' });
+  assert.equal(answer.verdict, 'PROCEED', JSON.stringify(answer));
+  assert.equal(existsSync(lockOf(f.paths.state)), false);
+});
+
+test("N12 the ledger's own lock answers and reports as before, byte for byte", () => {
+  const f = fixture();
+  const lock = lockOf(f.paths.state);
+  const call = (env) => spawnSync(process.execPath, [SUT, 'exhausted'], { env: { ...f.env, ...env }, encoding: 'utf8' });
+  const aged = (text) => text.replace(/age \d+s/, 'age Ns');
+  mkdirSync(lock);
+  const refused = call({ HIMMEL_API_LOCK_WAIT_MS: '0' });
+  assert.equal(aged(refused.stdout),
+    `{"verdict":"BANK-UNKNOWN","reason":"ledger-locked-or-unwritable","detail":"${lock} age Ns, empty, holder unrecorded"}\n`);
+  utimesSync(lock, new Date(0), new Date(0));
+  assert.equal(aged(call({}).stderr),
+    `api credit-state: reclaimed a stale empty ledger lock ${lock} (age Ns, holder unrecorded not running)\n`);
+});
+
+import './api-affinity.test.mjs';

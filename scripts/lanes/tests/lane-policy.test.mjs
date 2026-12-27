@@ -90,6 +90,31 @@ test('a same-family fallback is last, opt-in and explicit', () => {
   assert.equal(decide(table, { lanes }, excluded).same_family_fallback, undefined);
 });
 
+test('N3a a live account pin does not change the cross-family judge choice', () => {
+  const roster = join(dir, 'api-credit.json');
+  writeFileSync(roster, JSON.stringify({ version: 1, ledger_path: join(dir, 'api-ledger.json'),
+    accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '1.00' } } }));
+  const script = fileURLToPath(new URL('../../lib/api-affinity.mjs', import.meta.url));
+  const pin = (...args) => spawnSync(process.execPath, [script, ...args, '--kind', 'judge', '--model', 'claude-opus-5-6'], { encoding: 'utf8' });
+  write({ judge_fallback: { allow_same_family_fallback: true } });
+  const request = { ...ask, exclude_family: 'anthropic', require_cross_family: 'true' };
+  const choices = () => [{ lanes }, { lanes: { parent: open, opus: open } }].map(snapshot => decide(table, snapshot, request));
+  process.env.HIMMEL_API_CREDIT_CONFIG = roster;
+  process.env.HIMMEL_API_CREDIT_SNAPSHOT = join(dir, 'api-snapshot.json');
+  try {
+    const unpinned = choices();
+    assert.equal(unpinned[0].provider, 'openai-codex');
+    assert.equal(unpinned[1].refusal, 'no-lane');
+    assert.equal(unpinned[1].same_family_fallback, undefined);
+    assert.equal(pin('set', '--account', 'A', '--ttl', '3600').status, 0);
+    assert.equal(pin('get').stdout, 'A\n');
+    assert.deepEqual(choices(), unpinned);
+  } finally {
+    delete process.env.HIMMEL_API_CREDIT_CONFIG;
+    delete process.env.HIMMEL_API_CREDIT_SNAPSHOT;
+  }
+});
+
 test('the station home refuses policy substitution', () => {
   write({ judge_fallback: { allow_same_family_fallback: true } });
   delete process.env.HIMMEL_POLICY_FOLLOWS_HOME;
