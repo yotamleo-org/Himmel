@@ -375,7 +375,7 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     diff_committed_pattern='^[[:space:]]*git diff --name-only "\$mb"\.\.HEAD -- "\$@" \|\| echo unknown[[:space:]]*$'
     diff_worktree_pattern='^[[:space:]]*git diff --name-only HEAD -- "\$@" \|\| echo unknown[[:space:]]*$'
     diff_untracked_pattern='^[[:space:]]*git ls-files --others -- "\$@" \|\| echo unknown[[:space:]]*$'
-    ii_calls=$(printf '%s\n' "$ii_calls" | diff_list_line="$diff_list_line" awk '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) } t != ENVIRON["diff_list_line"]' | grep -v -E"$diff_committed_pattern" | grep -v -E "$diff_worktree_pattern" | grep -v -E "$diff_untracked_pattern")
+    ii_calls=$(printf '%s\n' "$ii_calls" | diff_list_line="$diff_list_line" awk '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) } t != ENVIRON["diff_list_line"]' | grep -v -E "$diff_committed_pattern" | grep -v -E "$diff_worktree_pattern" | grep -v -E "$diff_untracked_pattern")
     bare=$(printf '%s\n' "$ii_calls" | grep -c -E 'bash scripts/|\. scripts/|-f scripts/')
     split=$(printf '%s\n' "$ii_calls" | grep -c '"/scripts/')
     total=$(printf '%s\n' "$ii_calls" | grep -c 'scripts/[a-zA-Z0-9/._-]*\.sh')
