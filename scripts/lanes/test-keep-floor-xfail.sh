@@ -219,7 +219,7 @@ git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgs
 G2_TREE="$(git_clean -C "$G2" rev-parse 'HEAD^{tree}')"
 
 passed_list() {
-  { printf 'run %s\ntree %s\n' "$1" "$2"; shift 2; printf 'suite %s\n' "$@"; } > "$T/passed"
+  { printf 'run %s\ntree %s\n' "$1" "$2"; shift 2; printf 'suite %s\n' "$@"; } > "$T/keep-floor-passed.now"
 }
 passed_run() (
   unset KEEP_FLOOR_GROUP2 KEEP_FLOOR_MANIFEST KEEP_FLOOR_PASSED KEEP_FLOOR_PASSED_RUN
@@ -234,33 +234,35 @@ passed_run() (
 )
 
 passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
-t_eq "all 18 passed in this check: none runs again" "ran=0 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "all 18 passed in this check: none runs again" "ran=0 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 if grep -qF 'group 2 all 18 named suites passed earlier in this check' "$T/g2.out"; then t_ok "the number of suites left out is said"; else t_bad "the number of suites left out is said: $(cat "$T/g2.out")"; fi
 passed_list now "$G2_TREE" "${all_but_last[@]}"
-t_eq "one that did not pass: exactly one runs" "ran=1 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "one that did not pass: exactly one runs" "ran=1 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 t_eq "the one that runs is the one that did not pass" "$LAST" "$(cat "$G2/ran")"
 passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
 printf '%s\tquarantine\tfixture\n' "$LAST" > "$G2/scripts/ci/suite-tiers.tsv"
 git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam quarantine
 passed_list now "$(git_clean -C "$G2" rev-parse 'HEAD^{tree}')" "${KF_G2_SUITES[@]}"
-t_eq "a passed suite in quarantine still runs" "ran=1 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "a passed suite in quarantine still runs" "ran=1 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 : > "$G2/scripts/ci/suite-tiers.tsv"
 git_clean -C "$G2" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam restored
 passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
 t_eq "no list: all 18 run" "ran=18 failed=0" "$(passed_run "" now)"
-t_eq "a missing list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/absent-list" now)"
+t_eq "a missing list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.absent" now)"
 t_eq "an unreadable list: all 18 run" "ran=18 failed=0" "$(passed_run "$T" now)"
-t_eq "a list from an earlier check: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" later)"
-t_eq "a list with no run named by the caller: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" "")"
-printf 'garbage' >> "$T/passed"
-t_eq "a truncated list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
-printf '\n' >> "$T/passed"
-t_eq "a broken list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
+cp "$T/keep-floor-passed.now" "$T/other-name"
+t_eq "a list under another name: all 18 run" "ran=18 failed=0" "$(passed_run "$T/other-name" now)"
+t_eq "a list from an earlier check: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" later)"
+t_eq "a list with no run named by the caller: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" "")"
+printf 'garbage' >> "$T/keep-floor-passed.now"
+t_eq "a truncated list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
+printf '\n' >> "$T/keep-floor-passed.now"
+t_eq "a broken list: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 passed_list now 0000000000000000000000000000000000000000 "${KF_G2_SUITES[@]}"
-t_eq "a list of another tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "a list of another tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 passed_list now "$G2_TREE" "${KF_G2_SUITES[@]}"
 printf '# changed\n' >> "$G2/$LAST"
-t_eq "files that differ from the tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/passed" now)"
+t_eq "files that differ from the tree: all 18 run" "ran=18 failed=0" "$(passed_run "$T/keep-floor-passed.now" now)"
 
 printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
 [ "$XF_FAIL" -eq 0 ]

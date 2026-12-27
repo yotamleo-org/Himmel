@@ -442,11 +442,13 @@ kf_matrix_uncovered_group2() {
 }
 
 kf_passed_uncovered_group2() {
-  local list="$1" suite line n=0 tree quarantined passed=""
+  local list="$1" suite line lines n=0 tree quarantined passed=""
   [ -n "${KEEP_FLOOR_PASSED_RUN:-}" ] && [ -f "$list" ] && [ ! -L "$list" ] && [ -r "$list" ] || return 1
   quarantined=$(kf_quarantined) || return 1
   tree=$(git_clean -C "$KF_REPO" rev-parse 'HEAD^{tree}') || return 1
   git_clean --no-optional-locks -C "$KF_REPO" diff --quiet HEAD -- || return 1
+  case "$list" in */keep-floor-passed.*) ;; *) return 1 ;; esac
+  lines=$(cat -- "$list" && echo .) || return 1
   while IFS= read -r line; do
     n=$((n + 1))
     case "$n:$line" in
@@ -455,7 +457,7 @@ kf_passed_uncovered_group2() {
       *:"suite "?*) passed="$passed${line#suite }"$'\n' ;;
       *) return 1 ;;
     esac
-  done < "$list" # read-sink-ok: the list is only compared line by line, never run or printed
+  done < <(printf '%s' "${lines%.}")
   [ -z "$line" ] || return 1
   [ "$n" -ge 2 ] || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
