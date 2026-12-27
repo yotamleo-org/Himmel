@@ -42,6 +42,7 @@ func newPortTrial(t *testing.T, limit int, answer func(guards.Input, string) (gu
 	p.write(portScript, ". \"${BASH_SOURCE[0]%/*}/lib/part.sh\"\necho from bash >&2\nexit 2\n")
 	p.write(portLib, "part=1\n")
 	p.write(wrapperRel, "exit 0\n")
+	p.write("scripts/hooks/lib/harness-tool-map.json", string(toolMapRaw))
 	p.record()
 	var files []guards.PortedFile
 	for _, rel := range []string{portScript, portLib} {
