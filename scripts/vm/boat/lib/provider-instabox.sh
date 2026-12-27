@@ -19,7 +19,8 @@ instabox_room() {
     jq -se --argjson c "$config" '
         .[0].cost
         | if ($c | has("maxCredit")) then (.creditsUsedUSD | type == "number" and . >= 0)
-              and ([.creditsUsedUSD, ([.costUSD, .starts.extraMonthUSD] | max) - .allowanceUSD] | max) + 2 < $c.maxCredit
+              and (.starts.nextStartUSD | type == "number" and . >= 0)
+              and ([.creditsUsedUSD, ([.costUSD, .starts.extraMonthUSD] | max) - .allowanceUSD] | max) + .starts.nextStartUSD + 2 < $c.maxCredit
           else .autoTopUp == false end' <<<"$usage" >/dev/null 2>&1 || {
         if jq -e 'has("maxCredit")' <<<"$config" >/dev/null; then log "instabox refused: the credit used reaches maxCredit, or cannot be read"
         else log "instabox refused: automatic top-up does not read as off; set maxCredit on the instabox entry in vm.places"; fi
@@ -51,7 +52,12 @@ instabox_start() {
     INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || return 2
     jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
-        | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || return 2
+        | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
+        local left
+        left=$(jq -r --arg name "$machine" 'select(.name == $name) | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" 2>/dev/null)
+        [ -z "$left" ] || INSTA_ID="$left" instabox_stop
+        return 2
+    }
 }
 
 instabox_stop() {

@@ -8,7 +8,9 @@ case "$1" in
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
-        jq -cn --arg name "$3" '{id:"i_demo",name:$name,state:"running",deleteAt:"later"}' ;;
+        state=running
+        [ ! -f "$f/starting" ] || state=starting
+        jq -cn --arg name "$3" --arg state "$state" '{id:"i_demo",name:$name,state:$state,deleteAt:"later"}' ;;
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in

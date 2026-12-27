@@ -2031,6 +2031,10 @@ POLICY
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
     done
+    jq "$paid | .cost.starts.nextStartUSD = 3 | .cost.creditsUsedUSD = 5" "$F/free" >"$F/usage"
+    run -- true
+    check "the next start would pass maxCredit: refused" rc_is 125
+    check "the next start would pass maxCredit: reason" said "reaches maxCredit"
     cp "$CASE/entry.plain" "$CASE/entry"
     places boat instabox
     cp "$CASE/second.kept" "$F/second"
@@ -2048,6 +2052,14 @@ POLICY
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
     rm "$F/unclear"
+    cp "$F/second" "$CASE/second.kept"
+    : >"$F/second"
+    touch "$F/starting"
+    run -- true
+    check "a machine that is not running: no run" rc_is 125
+    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
+    rm "$F/starting"
+    cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
     check "copy to the second service failed" rc_is 125
