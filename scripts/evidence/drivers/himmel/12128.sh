@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A review panel run whose origin/main advances mid-run completes against the base captured at start and spends one round, and a run whose own checkout moves, on the first attempt or on the retry, exits 7 and gives its round back so the counter is unchanged
+# evidence: A review panel run whose origin/main advances mid-run completes against the base captured at start and spends one round, and a run whose own checkout moves, on the first attempt or on the retry, exits 7 and gives its round back so the counter is unchanged (on the retry, at most three times in one outage)
 # verify: fix
 # mutate: scripts/cr/panel-first-pass.sh::give_back_unanswered || [ "$gu_rc" -eq 9 ] ||
 set -u

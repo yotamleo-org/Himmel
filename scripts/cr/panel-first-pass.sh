@@ -573,7 +573,7 @@ GUEOF
         else
             panel_avail_lines="$first_avail_lines"
             gu_loud=1
-            give_back_unanswered || [ "$gu_rc" -eq 9 ] || echo "panel-first-pass: the aborted round was NOT given back (the first attempt's critics left a row at $HEAD_SHA; review-round.sh gives its reason above)" >&2
+            give_back_unanswered || [ "$gu_rc" -eq 9 ] || echo "panel-first-pass: the aborted round was NOT given back (review-round.sh gives its reason above)" >&2
         fi
         exit 7
     }
