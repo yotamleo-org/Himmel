@@ -28,7 +28,7 @@ check 2 $g "$root" "export HIMMEL_REPO=/x; bash scripts/handover/merge-on-gree[n
 
 echo "2. gate guard: git grep and rg over a glob of gate scripts read, and run nothing"
 g="guard-pr-check-literal"
-check 0 $g "$root" "git grep -n 'vm-ar-.*lock\\|/tmp/himmel' -- scripts/handover/chief-kit/*.sh"
+check 0 $g "$root" "git grep -n 'vm-ar-.*lock\\|/srv/himmel' -- scripts/handover/chief-kit/*.sh"
 check 0 $g "$root" "rg -n '^ok\\(|^check\\(' scripts/cr/*.sh"
 check 0 $g "$root" "W=$root; git -C \$W log --oneline -3"
 check 2 $g "$root" "W=$root; W=/x; git -C \$W log --oneline -3"
@@ -36,7 +36,7 @@ check 2 $g "$root" "W=$root; bash \$W/scripts/cr/review-round.sh"
 check 2 $g "$root" "git grep -Oscripts/cr/review-round.sh 'a\\|b' -- scripts/cr/*.sh"
 check 2 $g "$root" "rg --pre scripts/cr/review-round.sh 'a|b' scripts/cr/*.sh"
 check 2 $g "$root" "git grep 'a\\|b' -- scripts/cr/*.sh; bash scripts/cr/review-roun[d].sh"
-check 2 $g "$root" "git grep * 'x.*y\\|/tmp/z' -- scripts/cr/*.sh"
+check 2 $g "$root" "git grep * 'x.*y\\|/srv/z' -- scripts/cr/*.sh"
 check 2 $g "$root" "rg * '^ok\\(|^check\\(' scripts/cr/*.sh"
 check 2 $g "$root" "W=$root; ! . ./x.sh; git -C \$W log --oneline -3"
 
