@@ -20,7 +20,8 @@ _worker_undate() {
     printf -v "$1" '%s' "$result"
 }
 
-worker_identity() {
+worker_identity() (
+    LC_ALL=C
     local stem="$1" session undated sfx derived="" label=""
     local re_canon='^[A-Za-z][A-Za-z]*-[0-9]+-(N[0-9]+[a-z]*)(-.*)?$'
     local re_legacy='^([A-Za-z][A-Za-z]*-[0-9]+)(-(.*))?-leg(N?)([0-9]+)([a-z]*)(-.*)?$'
@@ -39,13 +40,12 @@ worker_identity() {
     else
         label="$stem"
     fi
-    local LC_ALL=C
     label="${label//[!$WORKER_SESSION_LABEL_CLASS]/_}"
     local names="$session"
     [ "$undated" = "$session" ] || names="$names,$undated"
     [ -z "$derived" ] || names="$names,$derived"
     printf '%s\t%s\n' "$label" "$names"
-}
+)
 
 worker_label() {
     local ident

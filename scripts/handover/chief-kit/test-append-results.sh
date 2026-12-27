@@ -658,6 +658,15 @@ gate_run "WRAPPED merged"
 check "11532-two-merged-prs-both-checked: an unrun row of the second merged PR blocks" "$rc" 12
 contains "11532-two-merged-prs-both-checked: and names it" "$gout" "BLOCKING o2"
 
+gate_new; gate_row
+K="$GD/kit"; mkdir -p "$K/handover/chief-kit" "$K/lib"
+cp "$SCRIPT" "$HERE/close-facts.sh" "$K/handover/chief-kit/"
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/worker-identity.sh" "$K/lib/"
+printf 'worker_identity() { return 139; }\n' >> "$K/lib/worker-identity.sh"
+real_script="$SCRIPT"; SCRIPT="$K/handover/chief-kit/append-results.sh"
+gate_run "WRAPPED merged"
+SCRIPT="$real_script"
+check "14377-label-exit-13: a worker label that cannot be read is exit 13" "$rc|$(gate_wrote)" "13|0"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS$left_out"; exit 0; fi
 echo "$fails FAILED$left_out"; exit 1

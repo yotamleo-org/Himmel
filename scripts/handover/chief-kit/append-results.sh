@@ -58,8 +58,8 @@
 #      not run, holds no live wake of a kind in WAKE_KINDS and needs no outside actor, a proof owed line of its
 #      body with no row, or an `owed →` phrase that names no owned row id - the BLOCKING lines and the ways
 #      forward are on stderr, nothing written (proof_wake.py check)
-#  13  the same gate could not read the merge state (gh, the repo, the ledger or the spool): send BLOCKED to
-#      your chief - nothing written
+#  13  the same gate could not read the worker label or the merge state (gh, the repo, the ledger or the
+#      spool): send BLOCKED to your chief - nothing written
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
@@ -181,6 +181,7 @@ wrap_gate() {
     # shellcheck source=scripts/handover/chief-kit/close-facts.sh
     . "$kit/close-facts.sh" || { echo "append-results: cannot load close-facts.sh; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     label="$(worker_label "$DOC")"
+    [ -n "$label" ] || { echo "append-results: cannot derive the worker label of '$DOC'; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     [[ $label =~ ^N[0-9]+[a-z]*$ ]] || return 0
     [ -n "$(doc_ready_prs "$DOC")" ] || return 0
     repo="$(doc_repo "$DOC")"
