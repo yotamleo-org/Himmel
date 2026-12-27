@@ -11,7 +11,8 @@ instabox_room() {
     jq -se '
         def money: type == "number" and . >= 0;
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD > 2)' <<<"$usage" >/dev/null 2>&1 ||
+            and (.starts.extraMonthUSD | money)
+            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2)' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
     jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
@@ -21,10 +22,14 @@ instabox_room() {
                 and (.cost as $m | .cost.starts | .extraStarts as $e | .enforced == true
                     and ($e == "fail" and .nextStartUSD == 0
                         or $e == "pay" and (.nextStartUSD | type == "number" and . >= 0)
-                            and $m.allowanceUSD + $m.creditsUSD - $m.costUSD - .nextStartUSD > 2)
+                            and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                            and ((has("extraDayCapUSD") | not)
+                                or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
+                                    and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))
                     and ([.windows[].window] | sort) == ["day","hour","minute"]
-                    and all(.windows[]; (.used | count) and (if $e == "pay" then .max else .included end) as $top
-                        | ($top | count) and .used < $top
+                    and all(.windows[]; (.used | count) and (.included | count)
+                        and (if $e == "fail" then .used < .included
+                            elif has("max") then (.max | count) and .used < .max else true end)
                         and (.window != "day" or .used < $c.startsPerDay))))' <<<"$usage" >/dev/null ||
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
 }

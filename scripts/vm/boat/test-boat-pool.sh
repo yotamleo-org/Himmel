@@ -1875,7 +1875,7 @@ POLICY
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:true, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:true, allowanceUSD:4, creditsUSD:6, costUSD:1, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -1904,7 +1904,7 @@ POLICY
         check "no room: the caller can wait" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: active-cap"
     done
     for why in '.cost.costUSD = 8' '.cost.costUSD = 50' '.cost.overageUSD = 0.1' '.cost.costUSD = "1"' \
-        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)'; do
+        'del(.cost.allowanceUSD)' 'del(.cost.creditsUSD)' 'del(.cost.costUSD)' 'del(.cost.overageUSD)' 'del(.cost.starts.extraMonthUSD)' '.cost.starts.extraMonthUSD = 7'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
@@ -1914,13 +1914,19 @@ POLICY
     cp "$F/second" "$CASE/second.kept"
     run -- true
     check "money above the reserve: runs" said "provider=instabox"
-    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1] |= (.used = 8 | .max = 20)'
+    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1].used = 8'
     jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
     run -- true
     check "a paid start the money covers: runs" said "provider=instabox"
     jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
     run -- true
     check "a paid start the money does not cover: refused" rc_is 125
+    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' \
+        '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
+        jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
+        run -- true
+        check "a paid start is refused: $why" rc_is 125
+    done
     cp "$CASE/second.kept" "$F/second"
     cp "$F/free" "$F/usage"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
