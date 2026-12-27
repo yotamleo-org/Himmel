@@ -36,8 +36,8 @@ cmd_run() {
     [ "${#extra[@]}" -eq 0 ] || return "$rc"
     if [ "$rc" -ne 0 ]; then
         why="$(printf '%s\n' "$out" | sed -n 's/^ *FAIL //p' | tail -n 1)"
-        bash "$ROOT/scripts/luna/cadence-alert.sh" fail guard-fp-eval "the weekly guard false-positive eval failed (exit $rc)" "$LOG" \
-            "some tuning tickets may not have been filed or updated this week${why:+ ($why)}" "read the log for the error, then rerun the cadence runner by hand"
+        bash "$ROOT/scripts/luna/cadence-alert.sh" fail guard-fp-eval "the weekly guard false-positive eval failed (exit $rc)${why:+: $why}" "$LOG" \
+            "some tuning tickets may not have been filed or updated this week" "read the log for the error, then rerun the cadence runner by hand"
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear guard-fp-eval

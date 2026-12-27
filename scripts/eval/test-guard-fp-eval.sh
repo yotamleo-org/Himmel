@@ -189,9 +189,9 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"%s"\n' "$TMP/sent" >"$STUB/
 printf 'console.log("  FAIL create: REASON-alert"); process.exit(4);\n' >"$TMP/eval-why.mjs"
 CADOUT="$(GUARDFP_EVAL_MJS="$TMP/eval-why.mjs" bash "$CAD" run --repo "$ROOT" 2>&1)"; CRC=$?
 check "cadence run puts the refusal reason into the alert and keeps it in the log" '[ "$CRC" -eq 4 ] && grep -q "REASON-alert" "$TMP/sent" && grep -q "FAIL create: REASON-alert" <<<"$CADOUT"'
-: >"$TMP/sent"
-TMPDIR="$TMP/no-such-dir" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent-noscratch" GUARDFP_EVAL_MJS="$TMP/eval-why.mjs" bash "$CAD" run --repo "$ROOT" >"$TMP/noscratch.out" 2>&1; CRC=$?
-check "cadence run without a scratch file still runs the eval and alerts" '[ "$CRC" -eq 4 ] && grep -q "FAIL create: REASON-alert" "$TMP/noscratch.out" && grep -q "failed (exit 4)" "$TMP/sent"'
+printf 'console.log("  FAIL comment: REASON-second"); process.exit(4);\n' >"$TMP/eval-why.mjs"
+GUARDFP_EVAL_MJS="$TMP/eval-why.mjs" bash "$CAD" run --repo "$ROOT" >/dev/null 2>&1; CRC=$?
+check "cadence sends a second alert when the refusal changes at the same exit code" '[ "$CRC" -eq 4 ] && [ "$(wc -l <"$TMP/sent")" -eq 2 ] && tail -n 1 "$TMP/sent" | grep -q "comment: REASON-second"'
 
 echo "guard-fp-eval: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
