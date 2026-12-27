@@ -427,6 +427,38 @@ check "a list response of another shape: drain exits 6" rc_is 6
 check "a list response of another shape: named" said "cannot list the pool's sandboxes"
 rm "$F/list-garbage"
 
+echo "== failed pool updates =="
+new_case update
+run -- true
+check "seed a warm sandbox" rc_is 0
+cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
+ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
+cat >"$CASE/bin/jq" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == -cse && $FAULT == read ]]; then kill -TERM "$$"; fi
+if [[ $1 == -ce && $2 == '.state | select('* ]]; then
+    case "$FAULT" in
+        interrupted) kill -TERM "$$" ;;
+        invalid) exec real-jq "$@" <<<'{"state":{"version":0}}' ;;
+        empty) exit 0 ;;
+    esac
+fi
+exec real-jq "$@"
+SH
+chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
+check "interrupted read: exits 2" rc_is 2
+check "interrupted read: does not recommend a drain" not_said "drain"
+for fault in interrupted invalid empty; do
+    cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
+    check "$fault update: exits 2" rc_is 2
+    check "$fault update: reports the unchanged file" said "pool state unchanged"
+    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/default/pool.json"
+    pool status --json
+    check "$fault update: status works without a drain" rc_is 0
+done
+
 echo "== races and failed syncs =="
 new_case race
 printf '#!/usr/bin/env bash\njq %s %s >%s.tmp && mv %s.tmp %s\n' "'.sandboxes |= map(select(.state != \"starting\"))'" \
