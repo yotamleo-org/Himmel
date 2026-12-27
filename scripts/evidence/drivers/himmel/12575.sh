@@ -20,17 +20,17 @@ printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant"
 notes=""
 session() {
     local mode="$2" cfg="$3" s="$w/$1" payload=""
-    mkdir -p "$s/vault" "$s/proj/.claude" "$s/home/.claude" "$s/other"
+    mkdir -p "$s/vault" "$s/proj/.claude" "$s/fixture-user/.claude" "$s/other"
     case "$4" in
-        chosen) jq -cn --arg p "$(cd "$s/proj" && pwd -P)" '{opt_in:[$p]}' >"$s/home/.claude/luna-vaults.json" ;;
-        broken) printf '{' >"$s/home/.claude/luna-vaults.json" ;;
+        chosen) jq -cn --arg p "$(cd "$s/proj" && pwd -P)" '{opt_in:[$p]}' >"$s/fixture-user/.claude/luna-vaults.json" ;;
+        broken) printf '{' >"$s/fixture-user/.claude/luna-vaults.json" ;;
     esac
     [ "$cfg" = "-" ] || printf '%s\n' "$cfg" >"$s/proj/.claude/end-session-wiki.json"
     payload="$(jq -cn --arg t "$w/transcript.jsonl" --arg c "$s/proj" '{transcript_path:$t,cwd:$c,session_id:"ev",reason:"other",hook_event_name:"SessionEnd"}')"
     if [ "$mode" = "-" ]; then
-        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI OSTYPE=linux-gnu OS="" HOME="$s/home" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$s/proj" bash "$hook"
+        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$s/proj" bash "$hook"
     else
-        printf '%s' "$payload" | env CLAUDE_END_SESSION_WIKI="$mode" OSTYPE=linux-gnu OS="" HOME="$s/home" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$s/proj" bash "$hook"
+        printf '%s' "$payload" | env CLAUDE_END_SESSION_WIKI="$mode" OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$s/proj" bash "$hook"
     fi
     notes="$(find "$s/vault" "$s/other" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 }
