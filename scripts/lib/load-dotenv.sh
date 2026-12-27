@@ -39,6 +39,15 @@
 # only the requested `KEY=` lines; skips comments, blanks, and lines without
 # '='; strips surrounding whitespace and a trailing CR (CRLF-safe).
 
+CHECK_PROJECT=""
+if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/check-project.sh"
+elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    echo "load-dotenv.sh: check-project.sh is missing in this copy - refusing" >&2
+    exit 2
+fi
+
 # Strip leading/trailing whitespace + trailing CR. Pure (stdout only).
 _load_dotenv_trim() {
     local s="$1"
@@ -53,12 +62,13 @@ _load_dotenv_root() {
     if common=$(git rev-parse --git-common-dir 2>/dev/null); then
         ( cd "$common/.." && pwd ) && return 0
     fi
-    ( cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd )
+    ( cd "${CHECK_PROJECT:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd )
 }
 
 _load_dotenv_primary_for() {
     local dir="${1:-}" common primary dir_abs toplevel gitdir dir_phys
     [ -n "$dir" ] || dir="$(_load_dotenv_root)"
+    if [ -n "${CHECK_PROJECT:-}" ] && [ "$dir" -ef "${BASH_SOURCE[0]%/*}/../.." ]; then dir=$CHECK_PROJECT; fi
     [ -f "$dir/.env" ] && { printf '%s' "$dir"; return 0; }
     dir_abs=$(cd "$dir" 2>/dev/null && pwd) || { printf '%s' "$dir"; return 0; }
     if common=$(cd "$dir" && git rev-parse --git-common-dir 2>/dev/null) && [ -n "$common" ]; then

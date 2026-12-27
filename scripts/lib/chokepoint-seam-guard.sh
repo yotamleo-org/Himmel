@@ -73,6 +73,15 @@
 # a procfs mount (stat -f %T), denies (a fake view via unshare -rm
 # + tmpfs is not a real platform).
 
+CHECK_PROJECT=""
+if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/check-project.sh"
+elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    echo "chokepoint-seam-guard.sh: check-project.sh is missing in this copy - refusing" >&2
+    exit 2
+fi
+
 CSG_DENY_RC=96
 
 _csg_bin() {
@@ -288,7 +297,7 @@ _csg_gate() {
     if pid=$(_csg_find_outermost "$proc" "$start"); then :; else
         _csg_deny "$name" "cannot walk this process's ancestry in /proc"
     fi
-    root=$("$(_csg_bin readlink)" -f "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null) || root=""
+    root=$("$(_csg_bin readlink)" -f "${CHECK_PROJECT:-${BASH_SOURCE[0]%/*}/../..}" 2>/dev/null) || root=""
     [ -n "$root" ] || _csg_deny "$name" "cannot resolve this copy's tree"
     if [ -z "$pid" ]; then
         _csg_orphan "$proc" "$start" "$key" "$name" "$root"

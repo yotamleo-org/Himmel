@@ -3,7 +3,24 @@
 # shellcheck disable=SC1091
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-head-reviewed.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-pr_prepublish_active() (
+CHECK_PROJECT=""
+if [ -r "${BASH_SOURCE[0]%/*}/check-project.sh" ]; then
+    # shellcheck disable=SC1091
+    . "${BASH_SOURCE[0]%/*}/check-project.sh"
+elif [[ ${BASH_SOURCE[0]} == */.himmel/phase/copies/* ]]; then
+    echo "pr-head-reviewed.sh: check-project.sh is missing in this copy - refusing" >&2
+    exit 2
+fi
+
+_pr_stop_start_in_copy() {
+    [ -n "${CHECK_PROJECT:-}" ] || return 0
+    echo "pr-head-reviewed.sh: nothing is started from HIMMEL_REPO in a copy" >&2
+    exit 44
+}
+
+pr_prepublish_active() {
+    case "${HIMMEL_REPO:-}" in /*) [ ! -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ] || _pr_stop_start_in_copy ;; esac
+    (
     cd "$1" || exit 2
     case "${HIMMEL_REPO:-}" in
         /*) if [ -f "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" ]; then
@@ -13,7 +30,8 @@ pr_prepublish_active() (
     pr_default_has_prepublish . || exit $?
     echo "Update HIMMEL_REPO before publishing" >&2
     exit 2
-)
+    )
+}
 
 pr_default_has_prepublish() (
     local ref entry
@@ -27,11 +45,14 @@ pr_default_has_prepublish() (
     [ -n "$entry" ] || exit 3
 )
 
-pr_head_certified() (
+pr_head_certified() {
+    case "${HIMMEL_REPO:-}" in /*) _pr_stop_start_in_copy ;; esac
+    (
     case "${HIMMEL_REPO:-}" in /*) ;; *) exit 2 ;; esac
     cd "$1" || exit 2
     exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" verify --branch "$2" --tip "$3" "${@:4}"
-)
+    )
+}
 
 pr_verify_accepts_inputs() {
     [ -r "${HIMMEL_REPO:-}/scripts/cr/pr-check-prepublish.sh" ] &&
@@ -66,10 +87,13 @@ pr_has_review() {
         'any(inputs; .kind == "avail" and .status == "ok" and .head == $h)' "$common_dir/cr-critic-scores.jsonl" >/dev/null
 }
 
-pr_has_judge_go() (
+pr_has_judge_go() {
+    _pr_stop_start_in_copy
+    (
     cd "$1" || exit 1
     exec bash "$HIMMEL_REPO/scripts/cr/review-round.sh" judge-go --branch "$2" --head "$3" </dev/null >/dev/null
-)
+    )
+}
 
 pr_registered_adapter() {
     local cwd=$1 harness_common origin_url
