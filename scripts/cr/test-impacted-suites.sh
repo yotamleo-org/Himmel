@@ -4434,6 +4434,57 @@ px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
 
+for px_e in md json tsv; do
+    pxf "data/page-row.$px_e" 'row'
+    px_p="data/page-row.$px_e"
+    pxf "scripts/lib/msg-$px_e.sh" 'hold="${hold}HOLD: a reviewer must pass first ('"$px_p"')."$'\''\n'\'$'\n''. "$other"'
+    pxf "scripts/lib/path-$px_e.sh" 'f="$d/'"$px_p"$'"\n. "$other"'
+    pxf "scripts/lib/both-$px_e.sh" 'm="a reviewer must pass first ('"$px_p"$')"\nf="$d/'"$px_p"$'"\n. "$other"'
+    pxf "scripts/lib/subst-$px_e.sh" 'm="the first row is $(head -n 1 '"$px_p"$') today"\n. "$other"'
+    pxf "scripts/lib/eval-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\neval "$c"\n. "$other"'
+    pxf "scripts/lib/lead-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n$c\n. "$other"'
+    pxf "scripts/lib/wrap-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nenv LC_ALL=C $c\n. "$other"'
+    pxf "scripts/lib/envu-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nenv -u LANG $c\n. "$other"'
+    pxf "scripts/lib/export-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nexport c\n. "$other"'
+    pxf "scripts/lib/copy-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nrun="$c"\n$run\n. "$other"'
+    pxf "scripts/lib/quoted-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nNOTE="a b" $c\n. "$other"'
+    pxf "scripts/lib/unknown-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nrun_it $c\n. "$other"'
+    pxf "scripts/lib/datecmd-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\necho "$(date; $c)"\n. "$other"'
+    pxf "scripts/lib/backslash-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\necho \'\\\'; $c; echo \'done\'\n. "$other"'
+    pxf "scripts/lib/comment-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n$c # 1) echo ok\n. "$other"'
+    pxf "scripts/lib/selfenv-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nc="$c" bash child\n. "$other"'
+    pxf "scripts/lib/tofile-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\n[ -n "$c" ] || exit 1\nprintf "%s" "$c" > job\n. "$other"'
+    pxf "scripts/lib/child-$px_e.sh" 'c="check the ready state in '"$px_p"$'" bash child\n. "$other"'
+    pxf "scripts/lib/indirect-$px_e.sh" 'c="check the ready state in '"$px_p"$'"\nkey=c\neval "${!key}"\n. "$other"'
+    pxf "scripts/lib/allexport-$px_e.sh" 'set -a\nc="check the ready state in '"$px_p"$'"\nbash child\n. "$other"'
+    for px_k in msg path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport; do pxf "scripts/test-$px_k-$px_e.sh" "bash \"\$d/lib/$px_k-$px_e.sh\""; done
+    pxf "scripts/test-names-$px_e.sh" "grep -q x $px_p"
+done
+px_sp='data/Quarterly release notes for June.md'
+pxf "$px_sp" 'row'
+pxf scripts/lib/spaced-row.sh "f=\"$px_sp\""$'\ncat "$f"\n. "$other"'
+pxf scripts/test-spaced-row.sh 'bash "$d/lib/spaced-row.sh"'
+pxf scripts/lib/real-row.sh '# helper'
+pxf scripts/lib/own-row.sh $'lib="$d/lib/real-row.sh"\n. "$lib"'
+pxf scripts/test-own-row.sh 'bash "$d/lib/own-row.sh"'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "chore: data-file fixtures" || fail "12062 fixture commit failed"
+for px_e in md json tsv; do pxf "data/page-row.$px_e" $'row\nrow'; done
+pxf "$px_sp" $'row\nrow'
+pxf scripts/lib/real-row.sh $'# helper\n# changed'
+git -C "$PX" add -A; git -C "$PX" commit -q -m "fix: change data rows" || fail "12062 fixture commit failed"
+px_dr="$(git -C "$PX" rev-parse HEAD~1)..$(git -C "$PX" rev-parse HEAD)"
+px_dl=$(px_is "$px_dr" --shell)
+for px_e in md json tsv; do
+    if grepq "$px_dl" -Fx "scripts/test-names-$px_e.sh"; then pass "12062 a suite naming the .$px_e file is listed"; else fail "12062 direct .$px_e mention dropped: $px_dl"; fi
+    if ! grepq "$px_dl" -Fx "scripts/test-msg-$px_e.sh"; then pass "12062 a message naming a .$px_e file is no source edge"; else fail "12062 .$px_e message widened: $px_dl"; fi
+    for px_k in path both subst eval lead wrap envu export copy quoted unknown datecmd backslash comment selfenv tofile child indirect allexport; do
+        if grepq "$px_dl" -Fx "scripts/test-$px_k-$px_e.sh"; then pass "12062 a .$px_e assignment keeps its edge ($px_k)"; else fail "12062 .$px_e edge dropped ($px_k): $px_dl"; fi
+    done
+done
+if grepq "$px_dl" -Fx scripts/test-spaced-row.sh; then pass "12062 a data file whose name reads like a sentence keeps its edge"; else fail "12062 spaced name dropped: $px_dl"; fi
+if grepq "$px_dl" -Fx scripts/test-own-row.sh; then pass "12062 a helper that sources the variable it assigned keeps its edge"; else fail "12062 real sourced edge dropped: $px_dl"; fi
+if grep -qE 'FILENAME[[:space:]]*[+]' "$IS"; then fail "12062 a program takes a number from FILENAME itself, which stays at the first file on macOS"; else pass "12062 no program takes a number from FILENAME itself"; fi
+
 MT="$(fixture_mktemp_dir)" || exit 1
 (
     fixture_enter_git_init_dir "$MT" || exit 1
