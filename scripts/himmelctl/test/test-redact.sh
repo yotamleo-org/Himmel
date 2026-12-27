@@ -321,8 +321,10 @@ JOBS.V = WORDS.flatMap((word) => QUOTES.flatMap((q) => [['use ' + word + ' ' + q
 const VOICED_PLAIN = ['the bearer "token" header', 'use basic "authentication" here', "basic 'configuration' of it", 'AUTH_TOKEN_KIND=client_secret_basic "OAUTH2_API_KEY_OF_THE_STATION": x'];
 JOBS.W = ['token', 'API_TOKEN', 'authToken', 'reset_token'].flatMap((name) => ['{"' + name + '": 73918264}', '{"' + name + '": 73918264, "model": 7}'].map((text) => [text, '73918264']));
 const COUNT_PLAIN = ['input_tokens', 'cache_read_input_tokens', 'max_tokens', 'usedTokens', 'tokens_mean', 'token_count'].map((name) => '{"' + name + '": 73918264, "model": 7}');
-for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
-row('group Q: ordinary text stays readable', () => { for (const text of TAIL_PLAIN) eq(redact(text), text); });
+JOBS.X = ['x-api-key="AUTH_TOKEN": ', 'x-api-key="AUTH_TOKEN"=', "x-api-key='AUTH_TOKEN': ", 'secret-key: "DB_PASSWORD": ', 'token => "AUTH_TOKEN": ', 'secret-key="x-api-key": '].map((lead) => [lead + MADE + ' end', MADE]);
+for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
+row('group Y: the later lines of a quoted value stay hidden', () => { for (const tail of [' end', ', more', ']']) hides(redact('PASSWORD="abcd first\nzq9Ksecond words\nx-api-key="' + tail), 'zq9Ksecond'); });
+row('group Q: ordinary text stays readable',() => { for (const text of TAIL_PLAIN) eq(redact(text), text); });
 row('group R: ordinary text stays readable', () => { for (const text of WIDE_PLAIN) eq(redact(text), text); });
 row('group S: ordinary text stays readable', () => { for (const text of TWICE_PLAIN) eq(redact(text), text); });
 row('group V: ordinary text stays readable', () => { for (const text of VOICED_PLAIN.slice(0, 3)) eq(redact(text), text); });
