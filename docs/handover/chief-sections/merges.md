@@ -115,12 +115,11 @@ failed suites, and merges. A run that is being re-run counts by its previous
 attempt. It prints `main-red: <class> (<suites>)` on every red it
 classifies (`cap-only`, `assertion`, `cap-overlap`, `cap-unverified`,
 `unclassified`: defined in [`ci-merge-flow.md`](../../internals/ci-merge-flow.md),
-section "Main red after a green merge"). Exit 22 is left for main's CI state
-being unknown: an unreadable run list, a full 50-run window with no completed
-run, or a re-run whose previous attempt cannot be read. The gate is advisory, so the HOLD on a real
-blocker is yours: withhold the GO of every PR while main is genuinely broken
-(a GO file written before main went red stays valid until you delete it), and
-read the `MAIN-RED advisory:` lines of the merges that did land. The fix PR's
+section "Main red after a green merge"). A main CI state that cannot be read
+(an unreadable run list, a full 50-run window with no completed run, or a re-run
+whose previous attempt cannot be read) is advice too, audited `main-red=unknown`.
+A red main never stops all merges: keep giving GOs, have one agent find the
+cause, and read the `MAIN-RED advisory:` lines of the merges that land. The fix PR's
 `Fixes-main-red:` line and `bash scripts/handover/chief-kit/go.sh --fix-main-red <red-run-id> <pr> <head>`
 are now audit labels only (`via=<declaration>`), not required. After an advisory
 merge, or one on the declared-fix or fix-GO path, the script
