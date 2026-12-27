@@ -39,12 +39,15 @@ _timeout_bin_resolve() {
     _s="${BASH_SOURCE[0]}"
     case "$_s" in */*) ;; *) _s="./$_s" ;; esac
     _s="$(cd -P "${_s%/*}" 2>/dev/null && pwd -P)/shims/timeout" || _s=""
-    if [ -x "$_s" ]; then
-        if "$_s" --version >/dev/null 2>&1; then
+    if [ -z "$_TIMEOUT_BIN" ] && [ -x "$_s" ]; then
+        _reason=""
+        for _c in bash mktemp sleep cat rm; do
+            command -v "$_c" >/dev/null 2>&1 || _reason="bundled watchdog needs $_c"
+        done
+        if [ -z "$_reason" ]; then
             _TIMEOUT_BIN="$_s"
             return 0
         fi
-        _reason="bundled watchdog --version failed"
     fi
     echo "timeout-bin: no GNU 'timeout'/'gtimeout' on PATH, $_reason (macOS: brew install coreutils) -- bounded calls run UNBOUNDED and hang-guard rows SKIP" >&2
     return 1
