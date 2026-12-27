@@ -1636,7 +1636,8 @@ echo '{}' > "$IXA/route-call-state.json"
 check "saved state: a valid but emptied map is rebuilt before the next append" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
 
 for b in rows:1 checkpoint:1; do
-  ixturn "$IX2" "1${#b}"; ixsess "$IX3" "ACME-9953-N3-c-${b%%:*}"
+  if [ "$b" = rows:1 ]; then ixturn "$IX2" 16; else ixturn "$IX2" 17; fi
+  ixsess "$IX3" "ACME-9953-N3-c-${b%%:*}"
   ixforget "$IXB"; ixrun "$IXB"
   ixpf="$IX/pause-${b%%:*}"; : > "$ixpf"
   HOME="$IX/home" TZ=UTC HIMMELCTL_CACHE_DIR="$IX/cache" HIMMEL_ROUTE_LEDGER="$IX/none.jsonl" HIMMEL_AGENTS_DIR="$IX/agents" \
@@ -1671,6 +1672,26 @@ ixswap "$IXA"; ixswap "$IXB"
 check "saved state: the same-size replacement keeps the size (control)" "$ixz" "$(wc -c < "$IXA/records.jsonl" | tr -d ' ')"
 check "saved state: a same-size replacement equals a full-read run (control)" "0/0/same" "$(ixstep)"
 check "saved state: a same-size replacement is noticed and the ticket appended again (control)" "$((ixn0 + 1))" "$(ixn ACME-9952)"
+
+mkdir "$IX/fault"
+{ printf "#!/bin/sh\nREAL='%s'\n" "$(command -v mv)"
+  cat <<'G'
+case "$FAULT:$2" in
+  rename:*/ck-new.json) exit 1 ;;
+  replace:*/build-checkpoint.json)
+    f="${2%/*}/records.jsonl"
+    sed 's/"digest":"./"digest":"Z/g' "$f" > "$f.swap" && "$REAL" "$f.swap" "$f" || exit 1 ;;
+  denied:*.record-stamp) exit 1 ;;
+esac
+exec "$REAL" "$@"
+G
+} > "$IX/fault/mv"; chmod +x "$IX/fault/mv"
+ixswap "$IXB"
+FAULT=replace PATH="$IX/fault:$PATH" ixrun "$IXA"
+check "saved state: a replacement during commit forces a rebuild" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
+ixturn "$IX2" 23
+ixrc=0; FAULT=rename PATH="$IX/fault:$PATH" ixrun "$IXA" || ixrc=$?
+check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
 
 ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
 ixh="$(cksum < "$IXA/records.jsonl")"
@@ -1807,10 +1828,10 @@ m1run "$DF/old/store" "$DF/projects"
 arow "$LAT" 2026-11-04T10:00:20.000Z ro1 "$OP" 1000 100 5000 0 0 >> "$DFP/$LAT.jsonl"
 m1touch "$DF/projects"
 chmod a-w "$DF/old" "$DF/new"
-check "saved state: the read-only folder of the next row refuses a write (root is never refused)" "yes" \
-  "$([ "$(id -u)" = 0 ] || ! touch "$DF/old/probe" 2>/dev/null && echo yes || echo no)"
-ro_old=0; m1run "$DF/old/store" "$DF/projects" || ro_old=$?
-ro_new=0; m1run "$DF/new/store" "$DF/projects" || ro_new=$?
+ro_old=0; FAULT=denied PATH="$IX/fault:$PATH" m1run "$DF/old/store" "$DF/projects" || ro_old=$?
+ro_new=0; FAULT=denied PATH="$IX/fault:$PATH" m1run "$DF/new/store" "$DF/projects" || ro_new=$?
+check "saved state: the unwritable parent prevents stamp installation even as root" "absent" \
+  "$([ -e "$DF/new/store.record-stamp" ] && echo installed || echo absent)"
 chmod u+w "$DF/old" "$DF/new"
 check "saved state: a folder above the store that cannot be written stops no run, with an old stamp or none" "0/4 0/4" \
   "$ro_old/$(m1totals "$DF/old/store" | cut -d/ -f1) $ro_new/$(m1totals "$DF/new/store" | cut -d/ -f1)"

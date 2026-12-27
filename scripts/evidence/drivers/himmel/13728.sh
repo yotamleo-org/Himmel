@@ -62,7 +62,9 @@ if [ -f "$repo/scripts/usage/correct-copies.mjs" ]; then
     echo "$preview"
     case "$preview" in *"nothing to do"*) ;; *) bad="${bad:-the preview did not finish}" ;; esac
 else
-    echo "skipped: no correction command at this ref"
+    echo "skipped evidence: no correction command at this ref to verify the preview"
+    [ -z "$bad" ] || fail "$bad"
+    exit 2
 fi
 step "5. nothing new after it" "ACME-9951 2, ACME-9952 2" unread
 [ -z "$bad" ] || fail "$bad"

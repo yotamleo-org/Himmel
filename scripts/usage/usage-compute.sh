@@ -378,18 +378,23 @@ keep_state() {
     # shellcheck disable=SC2016  # jq's own $vars
     jq --slurpfile a "$WORK/tappend.jsonl" '.digests += ($a | map({ key: .ticket, value: .digest }) | from_entries)' "$WORK/ck-new.json" > "$WORK/ck-tmp.json" \
       || die "cannot keep the stored digests"
-    mv "$WORK/ck-tmp.json" "$WORK/ck-new.json"
+    mv "$WORK/ck-tmp.json" "$WORK/ck-new.json" || die "cannot install the updated ticket digests"
   fi
   if [ -s "$WORK/rrows.jsonl" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
     jq -c --slurpfile n "$WORK/rrows.jsonl" '. + ($n | map({ key: (.session + "|" + .tool_use_id), value: tojson }) | from_entries)' "$WORK/rlast.json" > "$WORK/rlast.tmp" \
       || die "cannot keep the stored route-call rows"
-    mv "$WORK/rlast.tmp" "$WORK/rlast.json"; ROUTE_SAVE=1
+    mv "$WORK/rlast.tmp" "$WORK/rlast.json" || die "cannot install the updated route-call rows"
+    ROUTE_SAVE=1
   fi
 }
 apply_commit() {
-  local c="$CD/.commit" base cur len p st
-  base="$(cat "$c/base")"; [ -f "$FILE" ] || : > "$FILE"
+  local c="$CD/.commit" base cur len p st original="$KNOWN" dev ino
+  base="$(cat "$c/base")"
+  if [ ! -f "$FILE" ]; then
+    : >> "$FILE"
+    if [ "${KNOWN%%$'\n'*}" = "0 absent" ]; then original="$(stat "${RFMT[@]}" "$FILE")"; fi
+  fi
   cur="$(wc -c < "$FILE" | tr -d ' ')"; len="$(wc -c < "$c/append.jsonl" | tr -d ' ')"
   if [ "$cur" -lt "$base" ] || [ "$cur" -gt $((base + len)) ]; then
     die "$FILE is $cur bytes, outside the pending commit's $base + $len; refusing to apply $c"
@@ -402,7 +407,8 @@ apply_commit() {
   put "$c/checkpoint.json" "$CHECKPOINT"
   if [ -f "$c/trusted" ]; then
     st="$(record_stamp)"
-    if [ "${st%% *}" = "$((base + len))" ]; then
+    read -r _ dev ino _ <<< "$original"
+    if [[ "$st" == "$((base + len)) $dev $ino "* ]]; then
       printf '%s\n' "$st" > "$c/record-stamp"
       if [ ! -e "$STAMP" ] && mv "$c/record-stamp" "$STAMP" 2>/dev/null; then KNOWN="$st"; fi
     fi
