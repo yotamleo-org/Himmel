@@ -2726,7 +2726,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
     wb_row "Boat sends the shell, Node, fast and documented jobs, leaves evidence owed and verifies the certificate"
     lp_owed() {
-        lp_boat --tests boat && wb_certified && [[ "$out" == *'SKIP model-replay owed: m'* ]] &&
+        printf '\n0 1 no answer\n' > "$HOME/stub/boat.does" && lp_boat --tests boat && wb_certified && [[ "$out" == *'SKIP model-replay owed: m'* ]] &&
             grep -Fxq 'ran owed model-replay m: the merge waits for the run on Boat' "$wcert" && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 2 ]
     }
     lp_change boat-model scripts/model/covered.sh && lp_owed
