@@ -24,13 +24,17 @@ export HIMMEL_SECRETS_KEYRING=off
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib"
 for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh ledger-amend-auth.js \
-         known-findings.sh known-findings.json critic-pre-existing-tag.py real-use.py; do
+         known-findings.sh known-findings.json critic-pre-existing-tag.py real-use.py \
+         panel-first-pass.sh pr-check-step0-head.sh critic-context-pack.sh; do
     [ ! -f "$HERE/$f" ] || cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
 for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
-         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh himmel-tmp.sh; do
+         forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh himmel-tmp.sh \
+         config-seam-gate.sh prim.sh session-lane.sh timeout-bin.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
+mkdir -p "$fx/scripts/ledger"
+cp "$HERE/../ledger/ceiling-lookup.sh" "$HERE/../ledger/ledger-lib.sh" "$fx/scripts/ledger/"
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
@@ -40,7 +44,15 @@ mkdir -p "$tmp/hroot" "$tmp/home/.config/himmel" "$tmp/stub-bin"
 printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$tmp/home/.config/himmel/go-hmac.key"
 chmod 600 "$tmp/home/.config/himmel/go-hmac.key"
 export HOME="$tmp/home" HANDOVER_DIR="$tmp/hroot" USER_SLUG=tuser
-printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/stub-bin/gh"
+export HIMMEL_REPO="$fx"
+cat > "$tmp/stub-bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+    'api repos/{owner}/{repo}') printf 'main\n' ;;
+    'api repos/{owner}/{repo}/compare/'*) printf 'ahead\n' ;;
+    *) exit 1 ;;
+esac
+STUB
 cat > "$tmp/stub-bin/judge-gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s %s false\n' "$JG_HEAD" "$JG_BRANCH"
@@ -84,19 +96,29 @@ start() {
     out="$(cd "$repo" && bash "$RR" start --branch "$name" --head "$(h)" 2>&1)"; rc=$?
 }
 judge() {
-    local name="$1" pr="$2" packet="${3:-}"
-    python3 -I - "$tmp/spec.json" "$pr" "$(h)" "$packet" <<'PY'
+    local name="$1" pr="$2" packet="${3:-}" head
+    head="$(git -C "$repo" rev-parse "refs/heads/$name")"
+    python3 -I - "$tmp/spec.json" "$pr" "$head" "$packet" "$name" <<'PY'
 import json, sys
-spec = {"qid": "j" + sys.argv[2] + "a", "ticket": "ACME-1", "pr": int(sys.argv[2]), "head": sys.argv[3],
+path, pr, head, packet, branch = sys.argv[1:]
+spec = {"qid": "j7a", "ticket": "ACME-1",
         "question": "Is the change right?", "reason": "A protected change needs a judge.",
         "prior": "ACME-2. Source: qmd jira-himmel.",
         "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify"}}
-if sys.argv[4]:
-    spec["packet"] = sys.argv[4]
-json.dump(spec, open(sys.argv[1], "w"))
+if pr == "branch":
+    spec.update(branch=branch, head=head)
+elif pr != "no-head":
+    spec.update(qid="j" + pr + "a", pr=int(pr), head=head)
+if packet:
+    spec["packet"] = packet
+json.dump(spec, open(path, "w"))
 PY
-    out="$(cd "$repo" && JG_HEAD="$(h)" JG_BRANCH="$name" python3 "$KIT/gen-judge-brief.py" "$tmp/spec.json" \
-        --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief --dispatch-json 2>&1)"; rc=$?
+    out="$(cd "$repo" && JG_HEAD="$head" JG_BRANCH="$name" GEN_JUDGE_BRIEF_REMOTE="$repo" python3 "$KIT/gen-judge-brief.py" \
+        "$tmp/spec.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief --dispatch-json 2>&1)"; rc=$?
+}
+panel() {
+    local name="$1"
+    out="$(cd "$repo" && bash "$fx/scripts/cr/panel-first-pass.sh" --branch "$name" --head "$(h)" 2>&1)"; rc=$?
 }
 sum=0123456789abcdef
 real_use() {
@@ -163,6 +185,33 @@ rm -f "$repo/review-packet.md"
 printf 'real use: none, because the change is text only\n' > "$tmp/elsewhere.md"
 judge feat/d 5 "$tmp/elsewhere.md"
 assert_eq "$rc" 0 "judge: the spec may name the packet ($out)"
+
+branch feat/e main scripts/test-e.sh
+rm -f "$repo/review-packet.md"
+out="$(cd "$repo" && bash "$RR" start --branch feat/e 2>&1)"; rc=$?
+assert_eq "$rc" 8 "round: a start without --head is held to the checked-out head"
+panel feat/e
+assert_eq "$rc" 8 "panel: a first pass with no packet stops before any critic"
+assert_has "$out" "review-round.sh refused the round on feat/e: the three-round cap or the real-use check" "panel: and names the real-use check"
+judge feat/e branch
+assert_eq "$rc" 1 "judge: a branch spec with no packet is refused"
+assert_has "$out" "real use" "judge: the branch spec refusal names the missing section"
+printf 'test runs: none, because the machine is down\nreal use: none, because the change is text only\n' > "$repo/review-packet.md"
+judge feat/e branch
+assert_eq "$rc" 0 "judge: a branch spec with a full packet goes through ($out)"
+judge feat/e no-head
+assert_eq "$rc" 0 "judge: a spec with no head is not checked ($out)"
+judge feat/e 7 " "
+assert_eq "$rc" 1 "judge: a blank packet key is refused"
+assert_has "$out" "packet must be non-blank" "judge: and names the key"
+
+branch feat/f main docs/f.md
+git -C "$repo" checkout -q main
+git -C "$repo" worktree add -q "$tmp/wt-f" feat/f
+rm -f "$repo/review-packet.md"
+printf 'real use: none, because the change is text only\n' > "$tmp/wt-f/review-packet.md"
+judge feat/f 8
+assert_eq "$rc" 0 "judge: the packet is found in the branch's own worktree ($out)"
 
 branch feat/old before scripts/test-old.sh
 start feat/old

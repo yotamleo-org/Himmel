@@ -4,7 +4,7 @@
 2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
    of your worktree (git ignores it). No review round and no judge brief starts without it:
 
-   ```
+   ```text
    ## test runs
    - <test file> <green|red> <log sum>           (or: none, because <reason>)
    ## real use
