@@ -12,7 +12,7 @@ work=$(mktemp -d "${TMPDIR:?}/ev-14067.XXXXXX") || fail "no scratch directory" #
 trap 'rm -rf "$work"' EXIT
 r="$work/repo"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 g() { git -c user.name=t -c user.email=t@t -C "$r" "$@"; }
 
 mkdir -p "$r/scripts/lib" "$r/scripts/tools" "$work/home" || fail "no fixture folders"
