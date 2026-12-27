@@ -173,10 +173,11 @@ function* linesWithOffsets(file) {
 }
 
 const SESSION_ID = /^[A-Za-z0-9._-]+$/;
-const statOrNull = (p) => { try { return statSync(p); } catch { return null; } };
+const statOrNull = (p) => { try { return statSync(p); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 function* sessionFiles(dir, ids) {
   let slugs;
-  try { slugs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); } catch { return; }
+  try { slugs = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); }
+  catch (e) { if (e.code === 'ENOENT') return; throw e; }
   for (const slug of slugs) {
     for (const id of ids) {
       const main = join(slug, `${id}.jsonl`);
@@ -241,6 +242,7 @@ export function priceTranscripts(dir, rows, { since, priceAs, session } = {}) {
       if (!line.trim()) continue;
       let r;
       try { r = JSON.parse(line); } catch { unreadable += 1; continue; }
+      if (!r || typeof r !== 'object' || Array.isArray(r)) { unreadable += 1; continue; }
       const m = r.message;
       if (r.type !== 'assistant' || !m || typeof m !== 'object' || !m.usage) continue;
       let folded;
@@ -254,7 +256,7 @@ export function priceTranscripts(dir, rows, { since, priceAs, session } = {}) {
       }
       if (!firstTs.has(folded.key)) firstTs.set(folded.key, Date.parse(r.timestamp));
       calls.set(folded.key, folded.next);
-      tools.set(folded.key, serverToolCount(m.usage));
+      if (m.usage.server_tool_use != null) tools.set(folded.key, serverToolCount(m.usage));
     }
     if (!shared) settle(cur);
   }

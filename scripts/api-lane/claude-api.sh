@@ -869,7 +869,6 @@ stop_call() {
 }
 SESSION_ID="" CALL_START="" SID_ARGS=() SIGNALLED=0 COST_SOURCE=none LEDGER_SETTLE="" SETTLED="" RESULT_LOST=0
 TR_USD="" OVER="" TR_UNPRICED=0 TR_SERVER=0 TR_MALFORMED=0 TR_UNREADABLE=0 RES_SUBTYPE="-" RES_COST="" REJECTED="" REPORTED_USD="" OUTCOME="" RC=0 SOURCE="" U_IN="" U_CREATE="" U_READ=""
-positive_usd() { case "${1:-}" in *[1-9]*) return 0 ;; esac; return 1; }
 usd_to_micro() {
   local part=""
   case "$2" in *.*) part="${2#*.}" ;; esac
@@ -915,8 +914,8 @@ EOF
 settle_failure() {
   price_transcript
   local verified=""
-  if positive_usd "$COST"; then verified=1 REPORTED_USD="$COST" COST_SOURCE=reported
-  elif positive_usd "$RES_COST"; then REPORTED_USD="$RES_COST" COST_SOURCE=reported
+  if [ -n "$COST" ]; then verified=1 REPORTED_USD="$COST" COST_SOURCE=reported
+  elif [ -n "$RES_COST" ]; then REPORTED_USD="$RES_COST" COST_SOURCE=reported
   fi
   case "$JOB_ID" in proof:*) LEDGER_SETTLE=base; COST="${COST:-0.000000}"; settle_dead "$COST"; return ;; esac
   if [ -n "$verified" ]; then :
@@ -928,11 +927,20 @@ settle_failure() {
   [ -z "$verified" ] || mark_capped
 }
 read_result() {
-  local line
-  ask line node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=r&&typeof r.subtype==="string"&&/^[a-z_]{1,64}$/.test(r.subtype)?r.subtype:"-";const c=r&&typeof r.total_cost_usd==="number"&&Number.isFinite(r.total_cost_usd)&&r.total_cost_usd>=0?r.total_cost_usd.toFixed(6):"-";console.log(s+" "+c)}catch{console.log("- -")}' "$OUT" 2>/dev/null ||
-    { line="- -"; [ -n "$COST" ] || RESULT_LOST=1; }
-  RES_SUBTYPE="${line%% *}" RES_COST="${line#* }"
+  local line verified
+  ask line node -e '
+    try {
+      const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      const s = typeof r?.subtype === "string" && /^[a-z_]{1,64}$/.test(r.subtype) ? r.subtype : "-";
+      const c = Number.isFinite(r?.total_cost_usd) && r.total_cost_usd >= 0 ? r.total_cost_usd.toFixed(6) : "-";
+      console.log(s, c, r?.type === "result" && r.is_error === false);
+    } catch { console.log("- - false"); }' "$OUT" 2>/dev/null ||
+    { line="- - false"; [ -n "$COST" ] || RESULT_LOST=1; }
+  read -r RES_SUBTYPE RES_COST verified <<<"$line"
   [ "$RES_COST" != - ] || RES_COST=""
+  if [ "$RESULT_LOST" = 1 ] && [ -n "$RES_COST" ] && [ "$verified" = true ]; then
+    COST="$RES_COST" RESULT_LOST=0
+  fi
 }
 write_record() {
   local reason row ts j_session j_reported j_transcript j_over j_settle re='.*"source":"([^"]*)"'
@@ -964,7 +972,7 @@ on_signal() {
   drop_timer "$WATCHDOG_PID"
   if stop_call; then _API_CALL_REAPED=1; fi
   sweep_scrub_stubs
-  if [ "$PROBE" = 0 ] && [ "$DEAD_SETTLED" = 0 ]; then
+  if [ "$PROBE" = 0 ] && [ "$DEAD_SETTLED" = 0 ] && [ -n "$CALL_PID" ]; then
     SIGNALLED=1 RC=143 OUTCOME=failed COST=""
     read_result
     settle_failure
@@ -977,7 +985,7 @@ trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
 if [ "$PROBE" = 0 ]; then
-  SESSION_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null)"
+  SESSION_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || node -p 'require("node:crypto").randomUUID()')"
   SESSION_ID="$(printf '%s' "$SESSION_ID" | tr 'A-F' 'a-f')"
   [[ "$SESSION_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || SESSION_ID=""
   [ -z "$SESSION_ID" ] || SID_ARGS=(--session-id "$SESSION_ID")

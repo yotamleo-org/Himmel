@@ -32,6 +32,7 @@ if [ -n "$sid" ]; then
     d="$HOME/.claude/projects/stub"
     mkdir -p "$d"
     printf '{"type":"assistant","timestamp":"%s","requestId":"req-1","message":{"id":"msg-1","model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":18500}}}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >"$d/$sid.jsonl"
+    : > "$HOME/transcript-ready"
 fi
 while [ -e "${STUB_HOLD:-/nonexistent}" ]; do sleep 0.05; done
 exit "${STUB_RC:-1}"
@@ -57,7 +58,6 @@ args=(-p 'say hi' --model claude-haiku-5-5 --permission-mode plan --max-budget-u
 
 last_row() { tail -n 1 "$w/state/launches.jsonl" 2>/dev/null; }
 ledger_job() { jq -r --arg id "$1" ".accounts.A.jobs[\$id].$2" "$w/state/ledger.json" 2>/dev/null; }
-transcripts() { find "$w/hm/.claude/projects" -name '*.jsonl' 2>/dev/null | wc -l; }
 bad=""
 expect() {
     echo "   $1: $3 (want $2)"
@@ -72,11 +72,12 @@ expect "settled usd" 0.370000 "$(ledger_job ev-fail actual_usd)"
 expect "discrepancy" false "$(jq -r '.accounts.A.discrepancy' "$w/state/ledger.json" 2>/dev/null)"
 
 echo "2. a call stopped by TERM mid-run"
+rm -f "$w/hm/transcript-ready"
 : >"$w/hold"
 env -i "${call_env[@]}" HIMMEL_API_JOB_ID=ev-term STUB_HOLD="$w/hold" bash "$launcher" "${args[@]}" >/dev/null 2>&1 &
 pid=$!
 i=0
-while [ "$(transcripts)" -lt 2 ] && [ "$i" -lt 200 ]; do
+while [ ! -f "$w/hm/transcript-ready" ] && [ "$i" -lt 200 ]; do
     sleep 0.1
     i=$((i + 1))
 done

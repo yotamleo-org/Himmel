@@ -773,7 +773,7 @@ async function runUntilCalled(f, extra, act) {
   try {
     await waitFor(() => existsSync(ready));
     if (typeof act === 'function') { act(); rmSync(hold, { force: true }); } else child.kill(act);
-    return await closed;
+    return await closeWithin(child, closed);
   } finally { rmSync(hold, { force: true }); child.kill('SIGTERM'); await closed; }
 }
 
@@ -989,10 +989,28 @@ test('C22: a helper that a signal ends is asked again, and the cost is booked on
   }
 });
 
+test('a failed call reporting zero keeps that value even with a priced transcript', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: budgetStop(0), STUB_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(settledRow(f), ['reported', '0.000000', '0.000000', null]);
+  assert.equal(lastRow(f).reported_usd, '0.000000');
+  assert.equal(lastRow(f).transcript_usd, '0.370000');
+});
+
+test('a second reader can recover a verified result after all outcome attempts were stopped', () => {
+  const f = fixture();
+  const node = nodeEndedBySignal(f, '*outcome.mjs*', { always: true });
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, PATH: node.path });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(node.ended());
+  assert.deepEqual(settledRow(f), ['reported', '0.012345', '0.012345', null]);
+});
+
 test('C23: a helper that a signal ends every time leaves a mark on the row', () => {
   for (const [when, out, rc, want] of [
     ['*total_cost_usd.toFixed*', budgetStop(0.42), '1', ['unread', '0.370000', '0.370000', null]],
-    ['*outcome.mjs*', undefined, '0', ['unread', '0.370000', undefined, 'base']],
+    ['*outcome.mjs*|*total_cost_usd.toFixed*', undefined, '0', ['unread', '0.370000', undefined, 'base']],
     ['*model-price.mjs*', '', '1', ['pricer-error', '0.000000', '0.000000', null]],
     [SETTLE, '', '1', ['transcript', '0.370000', undefined, 'refused']],
   ]) {
