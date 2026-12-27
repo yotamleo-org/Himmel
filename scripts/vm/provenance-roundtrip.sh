@@ -109,10 +109,11 @@ else
     else
         GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
-u = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("user")
+d = json.load(open(sys.argv[1]))
+u = (d.get(sys.argv[2]) or d.get("ubuntu_new", {})).get("user")
 sys.exit(1) if not u else print(u)
 ' "$REPO_ROOT/scripts/lib/vms.json" "$SOURCE_VM" 2>/dev/null) \
-            || fail "no 'user' for '$SOURCE_VM' in scripts/lib/vms.json"
+            || fail "no 'user' for '$SOURCE_VM' or 'ubuntu_new' in scripts/lib/vms.json"
     fi
 fi
 case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac

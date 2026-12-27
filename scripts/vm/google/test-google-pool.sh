@@ -46,7 +46,7 @@ if [ "$command" = "sudo -n true" ]; then [ ! -e "$far.down" ]; exit; fi
 exec env HOME="$far" bash -c "$command"' >"$CASE/bin/ssh" && chmod +x "$CASE/bin/ssh"
 }
 settings() {
-    jq -n --arg c "$CASE" '{login: "runner", key: ($c + "/key"), lease_dir: ($c + "/leases"), stop_file: ($c + "/stop"), money_file: ($c + "/money"), money_stop: 50,
+    jq -n --arg c "$CASE" '{login: "runner", key: ($c + "/key"), lease_dir: ($c + "/leases"), stop_file: ($c + "/stop"), money_file: ($c + "/money"),
         machines: [{name: "g1", address: "192.0.2.1"}, {name: "g2", address: "192.0.2.2"}]} | '"$1" >"$STATE/google-pool.json"
 }
 own_settings() { printf '%s\n' "$1" >"$CASE/home/.himmel/config.json"; }
@@ -184,11 +184,11 @@ case_closed() {
     closed "an old money file" "Google is closed: $CASE/money is "
     echo "about 12" >"$CASE/money"
     closed "no number" "Google is closed: $CASE/money is not readable"
-    echo 50 >"$CASE/money"
-    closed "the stop is spent" "Google is closed: the money is used up"
-    echo 050.4 >"$CASE/money"
+    echo 210 >"$CASE/money"
+    closed "210 is spent" "Google is closed: the money is used up"
+    echo 0210.4 >"$CASE/money"
     closed "a zero in front" "Google is closed: the money is used up"
-    echo 49.99 >"$CASE/money" && : >"$CASE/stop"
+    echo 209.99 >"$CASE/money" && : >"$CASE/stop"
     closed "the stop file" "Google is closed: the money is used up"
     rm "$CASE/stop"
     pool 0 true

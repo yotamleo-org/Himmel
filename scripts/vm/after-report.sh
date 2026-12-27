@@ -71,9 +71,9 @@ else
     GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-u = d.get(sys.argv[2], {}).get("user")
+u = (d.get(sys.argv[2]) or d.get("ubuntu_new", {})).get("user")
 sys.exit(1) if not u else print(u)
-' "$VMS_JSON" "$SOURCE_VM" 2>/dev/null) || fail "no literal 'user' set for '$SOURCE_VM' in scripts/lib/vms.json — that JSON field is the single line to fix"
+' "$VMS_JSON" "$SOURCE_VM" 2>/dev/null) || fail "no literal 'user' set for '$SOURCE_VM' or 'ubuntu_new' in scripts/lib/vms.json — that JSON field is the single line to fix"
 fi
 
 vm_slot_acquire

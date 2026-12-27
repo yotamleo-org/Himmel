@@ -87,8 +87,11 @@ that gap, until it gains a remote route.
 ## Test places
 
 `vm.places` says where your tests may run, in the order to try. Without the key every
-program does what its own setting says. `[]` rents nothing and sends nothing. Only you
+program does what its own setting says. `[]` is a list with no place in it. Only you
 change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
+
+No program reads the list yet: until the test pool does, `[]`, `never` and the limits
+hold nothing back.
 
 ```json
 [{ "kind": "local-vm" },

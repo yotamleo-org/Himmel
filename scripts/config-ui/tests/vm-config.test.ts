@@ -89,6 +89,14 @@ test("POST local saves vm.mode=local and leaves every other section as it was", 
   expect(withoutVm(after)).toEqual(withoutVm(before));
 });
 
+test("saving the vm choice keeps vm.places and vm.pool", async () => {
+  const kept = { places: [{ kind: "local-vm" }], pool: { max: 2 } };
+  seed({ vm: { mode: "local", ...kept } });
+  const port = boot();
+  expect((await operatorPost(port, { mode: "none" })).status).toBe(200);
+  expect(read().vm).toEqual({ mode: "none", ...kept });
+});
+
 test("POST remote saves ssh, numeric port and identity", async () => {
   const before = seed();
   const port = boot();

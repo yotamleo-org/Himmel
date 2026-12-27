@@ -81,7 +81,7 @@ if os.path.exists(cfg):
         for k, v in extra.items():
             if (isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
                     and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536):
-                reg[k] = v
+                reg[k] = {**(reg[k] if isinstance(reg.get(k), dict) else {}), **v}
             else:
                 sys.stderr.write("vm-lease: ignoring vm.registry entry %s: needs a non-empty os and an integer ssh_port 1..65535\n" % k)
     except (OSError, ValueError) as e:

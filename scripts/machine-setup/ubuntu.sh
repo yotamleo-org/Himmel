@@ -35,7 +35,7 @@ trap 'rm -rf "$PIN_TMP"' EXIT
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
-TOTAL_STEPS=10
+TOTAL_STEPS=11
 STEP=0
 
 step() {

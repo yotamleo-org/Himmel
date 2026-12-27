@@ -123,7 +123,7 @@ run_rt() {
     LOG="$WORK/log-$N"; : >"$LOG"
     OUT=$(PATH="$FAKEBIN:$PATH" FAKE_LOG="$LOG" FAKE_ASSERT="$fixture" \
         VBOXMANAGE_PATH="$FAKEBIN/VBoxManage" HIMMEL_VM_PYTHON="$FAKEBIN/fakepy" \
-        HIMMEL_VM_AR_GUEST_USER=testuser HIMMEL_VM_AR_RAM_MB=1 \
+        HIMMEL_VM_AR_GUEST_USER="${RT_GUEST_USER-testuser}" HIMMEL_VM_AR_RAM_MB=1 \
         HIMMEL_VM_AR_LOCK_DIR="$WORK/slots-$N" HIMMEL_VM_LOCK_DIR="$WORK/vmlock-$N" \
         HIMMEL_VM_AR_SSH_KEY="$WORK/nokey" \
         bash "$SCRIPT" "$@" 2>&1)
@@ -630,6 +630,14 @@ if grep -qE '^\[run\] .*runtime=podman ' <<<"$OUT"; then
     pass "D19b docker refusing 'info' falls back to podman"
 else
     fail_case "D19b docker->podman fallback"; dump
+fi
+
+RT_GUEST_USER='' HIMMEL_VM_AR_SOURCE_VM=lab_src run_rt "$BOTH" f73a62f1 --expect-red
+want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
+if [ "$RC" -eq 0 ] && [ -n "$want_user" ] && grep -q "/home/$want_user/" "$LOG"; then
+    pass "D20 a vm.pool source without a vms.json row logs in as the ubuntu_new user"
+else
+    fail_case "D20 guest user of an unlisted source"; dump
 fi
 
 echo

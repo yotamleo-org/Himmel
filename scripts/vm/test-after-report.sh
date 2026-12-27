@@ -436,6 +436,39 @@ assert_bun_path_prefix() {
 }
 
 if [ -n "$PYTHON_BIN" ]; then
+    FAKE_VBOX_STATE="$WORK/vbox-t3u"
+    mkdir -p "$FAKE_VBOX_STATE"
+    : > "$FAKE_VBOX_STATE/registered.list"
+    vbox_seed lab_src 2222
+    listener_pid=$(start_ssh_banner_listener 2241)
+    sleep 0.3
+    FAKE_GUEST_LOG="$WORK/t3u-guestfs-log"
+    FAKE_GH_CALLS="$WORK/t3u-gh-calls.log"
+    FAKE_SSH_CALLS_LOG="$WORK/t3u-ssh-calls.log"
+    FAKE_SSH_TOKEN_RECEIVED="$WORK/t3u-token-received"
+    : > "$FAKE_GH_CALLS"
+    : > "$FAKE_SSH_CALLS_LOG"
+    export FAKE_VBOX_STATE FAKE_GUEST_LOG GUEST_LOG_FIXTURE FAKE_GH_CALLS
+    export FAKE_SSH_CALLS_LOG FAKE_SSH_TOKEN_RECEIVED
+    t3u_out=$(PATH="$FAKEBIN:$PATH" VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" \
+        HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER='' \
+        HIMMEL_VM_AR_BASE_PORT=2241 HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t3u" \
+        HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3u" \
+        HIMMEL_VM_AR_SOURCE_VM=lab_src himmel_github_token_vm=faketoken123 \
+        GH_CMD="$FAKE_GH" HIMMEL_VM_AR_RAM_MB=64 \
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
+    kill "$listener_pid" 2>/dev/null || true
+    wait "$listener_pid" 2>/dev/null || true
+    want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
+    if [ -n "$want_user" ] && grep -q "/home/$want_user/" "$FAKE_SSH_CALLS_LOG"; then
+        pass "T3u a vm.pool source without a vms.json row logs in as the ubuntu_new user"
+    else
+        fail_case "T3u guest user of an unlisted source"
+        printf '%s\n' "$t3u_out" | sed 's/^/    /'
+    fi
+fi
+
+if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3"
     mkdir -p "$FAKE_VBOX_STATE"
     : > "$FAKE_VBOX_STATE/registered.list"

@@ -218,6 +218,10 @@ if grep -q '"teststation"' "$T/scripts/lib/vms.json"; then pass "T13 the station
 
 new_case; vm_up personal-vm 90; vm_up himmel-peerjob-7 90; vm_up teststation 90
 check "T13 personal-vm, a peer job and a station: none listed" "" "$(lease status 2>&1)"
+mkdir -p "$H/.himmel"
+printf '{"vm":{"registry":{"teststation":{"os":"windows","ssh_port":2240}}}}' >"$H/.himmel/config.json"
+check "T13 a vm.registry row over a station keeps it a station" "out" "$(lease scope teststation 2>&1)"
+rm -f "$H/.himmel/config.json"
 lease take teststation >/dev/null 2>&1
 if [ ! -e "$LD/teststation" ]; then pass "T13 take teststation writes nothing"; else fail_case "T13 take teststation wrote $LD/teststation"; fi
 
