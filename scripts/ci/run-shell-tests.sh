@@ -425,8 +425,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
 scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
