@@ -48,11 +48,11 @@ not_contains() { grepq "${2//"$tmp"/TMP}" -F "$3" && { echo "FAIL - $1: output m
 
 out="$(CR_LEDGER="$L" CR_SCORES_DROP_BELOW=40 CR_SCORES_MIN_N=10 bash "$CS" 2>&1)"
 
-contains "alpha agreed% contains 67" "$out" "67"
-contains "beta agreed% contains 27" "$out" "27"
+contains "alpha agreed% contains 67" "$out" "67%"
+contains "beta agreed% contains 27" "$out" "27%"
 
-contains "alpha avail% contains 75" "$out" "75"
-contains "beta avail% contains 100" "$out" "100"
+contains "alpha avail% contains 75" "$out" "75%"
+contains "beta avail% contains 100" "$out" "100%"
 
 contains "banner says machine-local" "$out" "machine-local"
 contains "banner names the ledger path" "$out" "ledger: $L"
@@ -138,9 +138,9 @@ L5="$tmp/artifact-scores.jsonl"
 spec_out="$(CR_LEDGER="$L5" bash "$CS" --artifact spec 2>&1)"
 contains "artifact-spec agreed 50" "$spec_out" "50%"
 off_legacy="$(CR_LEDGER="$L" bash "$CS" --perspective off 2>&1)"
-contains "legacy records coerce to perspective off (alpha 67 present)" "$off_legacy" "67"
+contains "legacy records coerce to perspective off (alpha 67 present)" "$off_legacy" "67%"
 on_legacy="$(CR_LEDGER="$L" bash "$CS" --perspective on 2>&1)"
-not_contains "legacy records absent from perspective on (no 67)" "$on_legacy" "67"
+not_contains "legacy records absent from perspective on (no 67)" "$on_legacy" "67%"
 
 not_contains "no breakdown section on a reason-less ledger" "$out" "Unavailability breakdown"
 
