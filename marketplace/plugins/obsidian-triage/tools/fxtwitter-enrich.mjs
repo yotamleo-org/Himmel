@@ -685,7 +685,7 @@ async function collectParents(tweet, canon, st, thread) {
     if (!r) break;
     st.visited.add(nextId);
     if (!r.ok) {
-      if (TRANSIENT_FETCH_RE.test(r.error)) out.length = 0;
+      if (TRANSIENT_FETCH_RE.test(r.error)) { st.failed = true; out.length = 0; }
       else keep(st, out, { id: nextId, handle: nextHandle, error: r.error });
       nextId = ""; break;
     }
@@ -716,7 +716,7 @@ async function collectAuthorLinks(tweet, thread, st) {
       if (clip) { if (!keep(st, out, { id, handle, clip })) return out; continue; }
       const r = await fetchOnePost(handle, id, st);
       if (!r) return out;
-      if (!r.ok && TRANSIENT_FETCH_RE.test(r.error)) return [];
+      if (!r.ok && TRANSIENT_FETCH_RE.test(r.error)) { st.failed = true; return []; }
       if (!r.ok) { if (!keep(st, out, { id, handle, error: r.error })) return out; continue; }
       if (String(r.tweet.author?.screen_name || "").toLowerCase() !== me) continue;
       const body = String(r.tweet.text || "").trim() || "_(no text)_";
@@ -795,6 +795,7 @@ async function followOne(clipPath, vault, apply, opts) {
   const st = newFollowState(vault, statusIdOf(canon), { skipRateLimit: !!opts.skipRateLimit });
   const f = await followChain(fxt.tweet, canon, st, { links: wantLinks && !haveLinks, parents: !haveParents });
   const sections = f.sections;
+  if (!sections.length && st.failed) return { kind: "fetch-failed", chars: 0, message: `${rel} -- a parent or linked post did not answer; run again` };
   if (!sections.length) return { kind: "no-new-text", chars: 0, message: `${rel} -- nothing to follow (${f.requests} requests)` };
   const section = sections.join("\n\n");
   const out = { kind: "adds-text", chars: section.length, message: `${rel} -- follow adds ${section.length} chars (${f.requests} requests)`, requests: f.requests };
