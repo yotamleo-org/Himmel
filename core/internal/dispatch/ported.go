@@ -27,7 +27,10 @@ import (
 	"himmel/core/internal/shell"
 )
 
-const auditRel = "scripts/lib/config-audit.sh"
+const (
+	auditRel    = "scripts/lib/config-audit.sh"
+	auditLibRel = "scripts/lib/load-dotenv.sh"
+)
 
 // port is a check that answers in Go while its bash file and every file that
 // one reads are those it was compared with.
@@ -160,8 +163,17 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 }
 
 // auditDenied writes the refusal's row with the script that the check's bash
-// file calls for it. A row that can't be written changes nothing.
+// file calls for it, unless that script or what it reads differs from the
+// session record. A row that can't be written changes nothing.
 func (r *run) auditDenied(in guards.Input, base string, row guards.Attempt, stop time.Time) {
+	for _, rel := range []string{auditRel, auditLibRel} {
+		if !r.record.Holds(rel) {
+			continue
+		}
+		if _, err := r.record.ReadRecorded(rel); err != nil {
+			return
+		}
+	}
 	cmd := exec.Command(r.bash, filepath.Join(r.opts.Project, auditRel), "denied", row.File, row.Action,
 		"--script", base, "--pid", strconv.Itoa(os.Getpid()))
 	cmd.Env = append(slices.Clip(in.Env), "CLAUDE_SESSION_ID="+row.Session)

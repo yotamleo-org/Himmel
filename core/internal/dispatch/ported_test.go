@@ -218,6 +218,22 @@ func TestPortedRefusalStandsWithoutItsAuditRow(t *testing.T) {
 	}
 }
 
+func TestPortedRefusalDoesNotRunAChangedAuditScript(t *testing.T) {
+	seen := filepath.Join(t.TempDir(), "seen")
+	p := newPortTrial(t, 1500, func(guards.Input, string) (guards.Decision, error) {
+		d := guards.Refuse("from Go\n")
+		d.Attempt = &guards.Attempt{Action: "denied-rm", File: "a file", Session: "s1"}
+		return d, nil
+	})
+	p.write(auditRel, "exit 0\n")
+	p.record()
+	p.write(auditRel, ": >'"+seen+"'\n")
+	p.refusedBy("changed", "from Go")
+	if _, err := os.Stat(seen); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the changed audit script ran: %v", err)
+	}
+}
+
 func TestPortedCheckEndsWithItsLimit(t *testing.T) {
 	const nap = "sleep 30.0713"
 	p := newPortTrial(t, 700, func(in guards.Input, _ string) (guards.Decision, error) {
