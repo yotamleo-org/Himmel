@@ -284,6 +284,26 @@ test('the question commands derive level and writer, respect claims and deliver 
   assert.equal(pass(0).status, 9);
 });
 
+test('four answer passes stop after three misses including an unclear send, and waits shows the failure', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  fs.writeFileSync(send, 'echo "$*" >> "$HOME/calls"\nif [ "$SEND_RC" = 1 ]; then echo "WRITE_STATE: unknown" >&2; fi\nexit "$SEND_RC"\n');
+  const { id } = s.rowOk('open', ask('who is waiting?'));
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  const env = { ...s.env, T3_THREAD_ID: 'writer', LINE_PASS_SEND: send };
+  const waits = () => JSON.parse(execFileSync('bash', [path.join(kit, 'row.sh'), 'waits'], { env }));
+  for (const [rc, expected] of [['6', 1], ['1', 1], ['6', 1], ['6', 0]]) {
+    const r = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env: { ...env, SEND_RC: rc } });
+    if (rc === '1') assert.deepEqual(waits(), []);
+    assert.equal(r.status, expected, r.stderr.toString());
+  }
+  const calls = fs.readFileSync(path.join(s.home, 'calls'), 'utf8').trim().split('\n');
+  assert.equal(calls.length, 3);
+  for (const call of calls) assert.match(call, /^--refuse-settled --idempotency-key /);
+  assert.deepEqual(waits().map((r) => [r.id, r.delivery, r.body.tries]), [[id, 'not delivered', 3]]);
+});
+
 test('a large unrelated history cannot block mine, waits or delivery', () => {
   const s = sandbox();
   const kit = path.resolve(STATE, '../handover/chief-kit');

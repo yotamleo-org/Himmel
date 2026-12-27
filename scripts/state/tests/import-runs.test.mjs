@@ -34,11 +34,12 @@ function sandbox(lines, { nowIso = new Date((T0 + 300) * 1000).toISOString() } =
   const node = (file, ...args) => spawnSync(process.execPath, [path.join(STATE, file), ...args], { env, encoding: 'utf8' });
   const put = (evs) => fs.writeFileSync(path.join(runsDir, 'rows.jsonl'), evs.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join('\n') + '\n');
   if (lines !== undefined) put(lines);
-  const runImport = () => node('himmel-state.mjs', 'row', 'import-runs', runsDir);
+  const runImport = (target = runsDir) => node('import-runs.mjs', target);
+  const importOk = () => { const r = runImport(); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
   const cli = (...args) => node('himmel-state.mjs', ...args);
   const ok = (...args) => { const r = cli(...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
   const events = () => { const db = D.openReader(path.join(dbDir, 'himmel-state.db')); try { return db.prepare('SELECT count(*) c FROM events').get().c; } finally { db.close(); } };
-  return { root, runsDir, dbDir, env, put, runImport, cli, ok, events };
+  return { root, runsDir, dbDir, env, put, runImport, importOk, cli, ok, events };
 }
 
 const evStart = (id, x = {}) => ({
@@ -108,11 +109,11 @@ test('runs fold all states, transition from waiting to running to green, filter 
 test('only the runner file supplies runs, and export rebuilds them unchanged', () => {
   const s = sandbox([evStart('file-1'), { id: 'file-1', ev: 'end', at: T0 + 30, state: 'green', rc: 0, sha256: LOG_SUM, results: 'scripts/state/test-state-rows.sh\tPASS' }]);
   s.ok('enable');
-  assert.match(s.ok('row', 'import-runs', s.runsDir), /1 written/);
+  assert.match(s.importOk(), /1 written/);
   const [first] = JSON.parse(s.ok('row', 'list', '{"type":"run"}'));
   assert.equal(first.state, 'green');
   s.put([evStart('file-1')]);
-  assert.match(s.ok('row', 'import-runs', s.runsDir), /0 written/);
+  assert.match(s.importOk(), /0 written/);
   assert.equal(JSON.parse(s.ok('row', 'list', '{"type":"run"}'))[0].state, 'green');
   assert.equal(s.cli('row', 'claim', JSON.stringify({ id: first.id, actor: 'a', role: 'worker' })).status, 1);
   assert.equal(s.cli('row', 'open', JSON.stringify({ type: 'run', actor: 'a', role: 'worker', data: { text: 'x' } })).status, 1);
@@ -149,7 +150,7 @@ test('concurrent imports of unseen runs write each run once with no duplicates',
   const s = sandbox(runs);
   s.ok('enable');
   const spawnImport = () => new Promise((res) => {
-    const p = spawn(process.execPath, [path.join(STATE, 'himmel-state.mjs'), 'row', 'import-runs', s.runsDir], { env: s.env });
+    const p = spawn(process.execPath, [path.join(STATE, 'import-runs.mjs'), s.runsDir], { env: s.env });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
@@ -179,7 +180,7 @@ test('non-ENOENT stat errors exit 1 with a message, and an empty database file e
   const s = sandbox([evStart('run-1')]);
   const plainFile = path.join(s.root, 'not-a-dir');
   fs.writeFileSync(plainFile, 'x');
-  const badPath = s.cli('row', 'import-runs', path.join(plainFile, 'rows.jsonl'));
+  const badPath = s.runImport(path.join(plainFile, 'rows.jsonl'));
   assert.equal(badPath.status, 1, badPath.stdout + badPath.stderr);
   assert.match(badPath.stderr, /cannot read/);
 
@@ -220,7 +221,7 @@ test('foldRuns marks a run dirty when sent commits differ from one another', asy
 test('a boolean exit code cannot become an integer result', () => {
   const s = sandbox([evStart('bad-rc'), { id: 'bad-rc', ev: 'end', at: T0 + 1, state: 'red', rc: true }]);
   s.ok('enable');
-  s.ok('row', 'import-runs', s.runsDir);
+  s.importOk();
   const [r] = JSON.parse(s.ok('row', 'list', '{"type":"run"}'));
   assert.equal(r.body.rc, undefined);
 });

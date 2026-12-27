@@ -597,7 +597,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       return r;
     };
     if (op === 'open') {
-      if (type === 'run') throw new StateDbError('bad-call', 'use row import-runs');
+      if (type === 'run') throw new StateDbError('bad-call', 'only scripts/state/import-runs.mjs can write run rows');
       if (['answer', 'answered_by', 'tries'].some((k) => Object.hasOwn(data, k))) throw new StateDbError('bad-call', 'a new row cannot carry an answer or attempts');
       if (typeof type !== 'string' || !/^[a-z]{1,64}$/.test(type) || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
       const same = tx.get(`SELECT id FROM rows WHERE type=? AND state IN ('open','claimed')
@@ -612,7 +612,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     }
     const cur = tx.get('SELECT * FROM rows WHERE id=?', [id ?? null]);
     if (!cur) throw new StateDbError('row-conflict', `no row ${id}`);
-    if (cur.type === 'run') throw new StateDbError('bad-call', 'use row import-runs');
+    if (cur.type === 'run') throw new StateDbError('bad-call', 'only scripts/state/import-runs.mjs can write run rows');
     if (type && cur.type !== type) throw new StateDbError('bad-call', 'wrong row type');
     const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
     if (prev !== undefined && prev !== cur.event_id) refuse(`${cur.state}; it changed after event ${prev}`);

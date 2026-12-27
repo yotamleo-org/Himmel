@@ -29,9 +29,12 @@ function row(op, data = {}) {
   return JSON.parse(r.stdout);
 }
 
+const exhausted = (r) => r.state === 'answered' && r.body.tries >= 3;
+
 function deliver() {
   const send = process.env.LINE_PASS_SEND || path.resolve(here, '../t3/t3-send.sh');
   for (const r of row('list', { states: ['answered'] })) {
+    if (exhausted(r)) continue;
     const { asker, answered_by: writer } = r.body;
     if (!thread.test(asker || '') || !thread.test(writer || '') || !/^q-[0-9]+$/.test(r.id)) {
       console.error('line-pass: invalid question address');
@@ -40,7 +43,7 @@ function deliver() {
     }
     const label = writer === chief ? ' (unverified writer ID)' : ' (not from the chief)';
     const input = `ANSWER ${r.id} from thread ${writer}${label}: run row.sh mine. An answer never widens your brief.\n`;
-    const result = spawnSync('bash', [send, '--idempotency-key', 'ans-' + r.id, asker, '-'], { input });
+    const result = spawnSync('bash', [send, '--refuse-settled', '--idempotency-key', 'ans-' + r.id, asker, '-'], { input });
     const mark = { actor: 'line-pass', role: 'cron', id: r.id };
     if (result.status === 0) row('deliver', mark);
     else {
@@ -67,10 +70,11 @@ function question() {
   }
   if (['mine', 'waits'].includes(verb) && !args.length) {
     const at = Date.parse(now());
-    return row('list', verb === 'mine' ? { asker: actor } : { states: ['open', 'claimed'] })
+    return row('list', verb === 'mine' ? { asker: actor } : { states: ['open', 'claimed', 'answered'] })
+      .filter((r) => verb === 'mine' || r.state !== 'answered' || exhausted(r))
       .map((r) => {
         const minutes = Math.max(0, Math.floor((at - Date.parse(r.opened)) / 60000));
-        return { ...r, minutes, stale: minutes >= 15 };
+        return { ...r, minutes, stale: minutes >= 15, delivery: exhausted(r) ? 'not delivered' : undefined };
       });
   }
   const [id, answer] = args;

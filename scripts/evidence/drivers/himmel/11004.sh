@@ -66,10 +66,9 @@ cat > "$w/rows.jsonl" <<'RUN'
 {"id":"run-1","ev":"start","at":1700000000,"ticket":"DEMO-7","owner":"builder","suites":"test-a.sh","dirty":"no"}
 {"id":"run-1","ev":"end","at":1700000010,"place":"boat","state":"red","rc":"1","results":"test-a.sh\tFAIL"}
 RUN
-step "import" row import-runs "$w"
-[ "$rc" = 0 ] || fail "import failed"
-step "repeat" row import-runs "$w"
-[ "$rc" = 0 ] || fail "repeat import failed"
+node scripts/state/import-runs.mjs "$w" || fail "import failed"
+out="$(node scripts/state/import-runs.mjs "$w")" || fail "repeat import failed"
+echo "repeat: $out"
 case "$out" in *"1 read, 0 written"*) ;; *) fail "repeat changed history" ;; esac
 result="$(state row list '{"type":"run","ticket":"DEMO-7"}')" || fail "list failed"
 case "$result" in *'"state":"red"'*'"test-a.sh":"FAIL"'*) ;; *) fail "missing suite verdict" ;; esac

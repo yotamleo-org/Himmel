@@ -6,7 +6,6 @@ import * as D from './db.mjs';
 import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
-import { main as importRuns } from './import-runs.mjs';
 
 const { StateDbError, now, seam } = D;
 const SYS = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'cli' };
@@ -240,10 +239,9 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
-const ROW_USAGE = 'row list [<json>] | row import-runs <dir|rows.jsonl> | row open|claim|release|answer|miss|deliver <json>';
+const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (op === 'import-runs' && json && !rest.length) return importRuns(json);
   if (rest.length || !['list', 'open', 'claim', 'release', 'answer', 'miss', 'deliver'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
