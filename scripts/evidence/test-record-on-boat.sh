@@ -141,7 +141,7 @@ case "$verb" in
     exec)
         for a; do last="$a"; done
         case "$*" in
-            *' mkdir -p '*) ;;
+            *' -- mkdir -p '*) ;;
             *': himmel-record '*)
                 boat exec m_t1 --json --timeout 600 -- bash -c "$last"
                 sed 's/^bash -c /'\''bash'\'' -c /' "$SUITE/stored" > "$SUITE/stored.insta" ;;

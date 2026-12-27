@@ -166,7 +166,7 @@ if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^(core|controlplane)/' <<<"$names" || gr
         sudo rm -rf /usr/local/go /opt/offbox-go
         sudo mkdir -p /opt/offbox-go/mod
         sudo tar -xzf "../tool/$name" --no-same-owner -C /usr/local
-        { grep -v '^GOTOOLCHAIN=' /usr/local/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
+        { sed '/^GOTOOLCHAIN=/d' /usr/local/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
         sudo cp ../tool/go.env /usr/local/go/go.env
         sudo ln -sfn /usr/local/go/bin/go /usr/local/bin/go
         sudo ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
