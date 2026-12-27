@@ -56,6 +56,10 @@ for b in uv uvx; do
   chmod +x "$fix/uv/uv-x86_64-unknown-linux-gnu/$b"
 done
 tar -czf "$fix/uv.tar.gz" -C "$fix/uv" uv-x86_64-unknown-linux-gnu
+mkdir -p "$fix/gh/gh_${GH_VERSION}_linux_amd64/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fix/gh/gh_${GH_VERSION}_linux_amd64/bin/gh"
+chmod +x "$fix/gh/gh_${GH_VERSION}_linux_amd64/bin/gh"
+tar -czf "$fix/gh.tar.gz" -C "$fix/gh" "gh_${GH_VERSION}_linux_amd64"
 mkdir -p "$fix/node/node-v${NODE_VERSION}-linux-x64/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fix/node/node-v${NODE_VERSION}-linux-x64/bin/node"
 chmod +x "$fix/node/node-v${NODE_VERSION}-linux-x64/bin/node"
@@ -86,6 +90,7 @@ case "$url" in
   https://nodejs.org/dist/*) cp "$FIX/node.tar.xz" "$out" ;;
   https://github.com/astral-sh/uv/releases/download/*) cp "$FIX/uv.tar.gz" "$out" ;;
   https://github.com/oven-sh/bun/releases/download/*) cp "$FIX/bun.zip" "$out" ;;
+  https://github.com/cli/cli/releases/download/*) cp "$FIX/gh.tar.gz" "$out" ;;
   https://downloads.claude.ai/claude-code-releases/*) cp "$FIX/claude" "$out" ;;
   https://github.com/rtk-ai/rtk/releases/download/*) echo deb > "$out" ;;
   *) echo "UNEXPECTED-URL $url" >&2; exit 22 ;;
@@ -243,6 +248,8 @@ for want in \
   "SHA256CHECK:${NODE_TARBALL_SHA256}  " \
   "CURL:https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
   "CURL:https://github.com/oven-sh/bun/releases/download/bun-v$(tr -d '[:space:]' < "$repo_root/.bun-version")/bun-linux-x64.zip" \
+  "CURL:https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+  "SHA256CHECK:${GH_LINUX_AMD64_SHA256}  " \
   "CURL:https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude" \
   "CURL:https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" \
   "SHA256CHECK:${UV_SHA256}  " \

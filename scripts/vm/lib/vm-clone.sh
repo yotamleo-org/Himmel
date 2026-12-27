@@ -3,6 +3,8 @@
 # Sets no shell options and installs no traps; the caller sources port-alloc.sh and vm-lock.sh first and may define fail().
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+# shellcheck source=scripts/lib/vm-mode.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/vm-mode.sh"
 
 _vm_fail() {
     if declare -F fail >/dev/null 2>&1; then
@@ -43,7 +45,10 @@ $code
 }
 
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
+    local max lock_dir slot_wait deadline i fd lockfile
+    vm_pool_load
+    [ -z "$VM_POOL_ERROR" ] || _vm_fail "vm.pool config error: $VM_POOL_NOTE (fix ~/.himmel/config.json, docs/setup/vms.md)"
+    max="$VM_POOL_MAX"
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
@@ -75,7 +80,7 @@ vm_slot_acquire() {
         [ "$(date +%s)" -lt "$deadline" ] || _vm_fail "all $max clone slot(s) busy after ${slot_wait}s (HIMMEL_VM_AR_MAX=$max)"
         sleep 5
     done
-    CLONE_NAME="himmel-ar-$CLONE_IDX"
+    CLONE_NAME="$VM_POOL_PREFIX$CLONE_IDX"
 }
 
 vm_slot_release() {
@@ -204,7 +209,7 @@ print(vbox.wait_for_ssh("127.0.0.1", int(sys.argv[2]), timeout=int(sys.argv[3]))
 ' "$CLONE_NAME" "$PORT" "$ssh_wait" >/dev/null || _vm_fail "$CLONE_NAME did not answer ssh on 127.0.0.1:$PORT after boot (waited ${ssh_wait}s)"
 }
 
-# shellcheck disable=SC2029 # deliberate: the remote command string is built
+# shellcheck disable=SC2029,SC2153 # deliberate: the remote command string is built
 vm_ssh() {
     ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$PORT" \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \

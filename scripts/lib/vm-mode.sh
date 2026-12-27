@@ -85,6 +85,65 @@ EOF
     return 0
 }
 
+# shellcheck disable=SC2034  # VM_POOL_* are read by the sourcing scripts
+vm_pool_load() {
+    local cfg="${HIMMEL_VM_MODE_CONFIG:-${HOME:-}/.himmel/config.json}" line out
+    VM_POOL_SOURCE=ubuntu_new VM_POOL_SNAPSHOT=suite-ready-v4 VM_POOL_PREFIX=himmel-ar- VM_POOL_MAX=2
+    VM_POOL_ERROR="" VM_POOL_NOTE=""
+    if [ -e "$cfg" ] || [ -L "$cfg" ]; then
+        if ! command -v python3 >/dev/null 2>&1; then
+            VM_POOL_ERROR=1 VM_POOL_NOTE="python3 not found, cannot read $cfg"
+        else
+            out="$(python3 -I -c '
+import json, re, sys
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+try:
+    j = json.load(open(sys.argv[1]))
+except Exception:
+    print("note=cannot parse " + sys.argv[1]); sys.exit(0)
+v = j.get("vm", {}) if isinstance(j, dict) else None
+if not isinstance(v, dict):
+    print("note=vm is not a JSON object"); sys.exit(0)
+p = v.get("pool", {})
+if not isinstance(p, dict):
+    print("note=vm.pool is not a JSON object"); sys.exit(0)
+out = []
+for k in ("source", "snapshot", "prefix"):
+    if k in p:
+        if not isinstance(p[k], str) or not NAME.fullmatch(p[k]):
+            print("note=vm.pool.%s is not a plain name" % k); sys.exit(0)
+        out.append("%s=%s" % (k, p[k]))
+if "max" in p:
+    m = p["max"]
+    if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+        print("note=vm.pool.max is not a positive integer"); sys.exit(0)
+    out.append("max=%d" % m)
+r = v.get("registry", {})
+if not isinstance(r, dict) or any(not isinstance(e, dict) or not isinstance(e.get("os"), str) or not e["os"].strip()
+                                   or type(e.get("ssh_port")) is not int or not 0 < e["ssh_port"] < 65536
+                                   for e in r.values()):
+    print("note=vm.registry must map names to objects with a non-empty os and an integer ssh_port 1..65535"); sys.exit(0)
+print("\n".join(out))
+' "$cfg" 2>/dev/null)" || { VM_POOL_ERROR=1 VM_POOL_NOTE="cannot read $cfg"; return 0; }
+            while IFS= read -r line; do
+                case "$line" in
+                    source=*)   VM_POOL_SOURCE="${line#source=}" ;;
+                    snapshot=*) VM_POOL_SNAPSHOT="${line#snapshot=}" ;;
+                    prefix=*)   VM_POOL_PREFIX="${line#prefix=}" ;;
+                    max=*)      VM_POOL_MAX="${line#max=}" ;;
+                    note=*)     VM_POOL_NOTE="${line#note=}" VM_POOL_ERROR=1 ;;
+                esac
+            done <<EOF
+$out
+EOF
+        fi
+    fi
+    VM_POOL_SOURCE="${HIMMEL_VM_AR_SOURCE_VM:-$VM_POOL_SOURCE}"
+    VM_POOL_SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-$VM_POOL_SNAPSHOT}"
+    VM_POOL_MAX="${HIMMEL_VM_AR_MAX:-$VM_POOL_MAX}"
+    return 0
+}
+
 vm_mode() { vm_mode_load; printf '%s\n' "$VM_MODE"; }
 
 vm_proof_route() {

@@ -393,12 +393,15 @@ host_main() {
   if [ "${1:-}" = "--expect-red" ]; then EXPECT_RED=1; shift; fi
   [ "$#" -eq 1 ] || usage
   local VM="$1"
+  . "$REPO/scripts/lib/vm-mode.sh"
+  vm_pool_load
+  if [ -n "$VM_POOL_ERROR" ]; then echo "graph-choices-e2e.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2; exit 2; fi
   case "$VM" in
-    himmel-ar-[0-9] | himmel-ar-[0-9][0-9] | himmel-ci-[0-9] | himmel-ci-[0-9][0-9]) ;;
+    "$VM_POOL_PREFIX"[0-9] | "$VM_POOL_PREFIX"[0-9][0-9] | himmel-ci-[0-9] | himmel-ci-[0-9][0-9]) ;;
     *) usage ;;
   esac
 
-  local SNAPSHOT="${HIMMEL_GCE_SNAPSHOT:-suite-ready-v4}"
+  local SNAPSHOT="${HIMMEL_GCE_SNAPSHOT:-$VM_POOL_SNAPSHOT}"
   local REMOTE_DIR="/tmp/himmel-graph-choices-vm"
   local STAGE_PATHS=(scripts .claude docs/setup marketplace plugins templates .nvmrc .bun-version bunfig.toml VERSION)
   local STAGE_TMP="${HIMMEL_GCE_STAGE_TMP:-${TMPDIR:-/tmp}}"

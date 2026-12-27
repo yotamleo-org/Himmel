@@ -135,6 +135,7 @@ cmd_flush() {
         shift
     done
     case "$max$age_h" in *[!0-9]* | '') say "flush: --max and --max-age-hours want whole numbers"; return 2 ;; esac
+    pool_require || return 2
     if [ "$dry" -eq 0 ]; then
         mkdir -p "$VERIFY_HOME" || return 4
         FFD=7

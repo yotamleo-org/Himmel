@@ -7,6 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
 TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-t2.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_VM_MODE_CONFIG="$TMP/no-config.json"
 export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false
 FAILS=0
 ok() { printf 'ok   %s\n' "$1"; }

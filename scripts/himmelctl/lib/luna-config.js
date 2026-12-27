@@ -99,6 +99,8 @@ function expandTilde(s) {
   return homeOk(home) ? home + s.slice(1) : null;
 }
 
+const VM_POOL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 const PLACE_KINDS = ['local-vm', 'ssh', 'google', 'boat', 'instabox'];
 const placeText = (v) => typeof v === 'string' && v !== '' && !/[\x00-\x1f\x7f]/.test(v);
 const placePlain = (v) => placeText(v) && !v.startsWith('-');
@@ -149,6 +151,23 @@ function validateVm(vm) {
   const mode = Object.prototype.hasOwnProperty.call(vm, 'mode') ? vm.mode : 'local';
   if (!VM_MODES.includes(mode)) return [`vm.mode: must be one of [${VM_MODES.join(', ')}] (got ${JSON.stringify(mode)})`];
   const errors = validatePlaces(vm.places);
+  if (vm.pool !== undefined) {
+    if (!isPlainObject(vm.pool)) errors.push('vm.pool: must be an object');
+    else {
+      for (const k of ['source', 'snapshot', 'prefix']) {
+        if (Object.prototype.hasOwnProperty.call(vm.pool, k) && !(typeof vm.pool[k] === 'string' && VM_POOL_NAME_RE.test(vm.pool[k]))) errors.push(`vm.pool.${k}: must be a plain name of letters, digits, . _ - (got ${JSON.stringify(vm.pool[k])})`);
+      }
+      if (Object.prototype.hasOwnProperty.call(vm.pool, 'max') && !(Number.isInteger(vm.pool.max) && vm.pool.max >= 1)) errors.push(`vm.pool.max: must be a positive integer (got ${JSON.stringify(vm.pool.max)})`);
+    }
+  }
+  if (vm.registry !== undefined) {
+    if (!isPlainObject(vm.registry)) errors.push('vm.registry: must be an object');
+    else {
+      for (const [name, e] of Object.entries(vm.registry)) {
+        if (!isPlainObject(e) || typeof e.os !== 'string' || e.os.trim() === '' || !Number.isInteger(e.ssh_port) || e.ssh_port < 1 || e.ssh_port > 65535) errors.push(`vm.registry.${name}: must be an object with a non-empty os and an integer ssh_port 1..65535`);
+      }
+    }
+  }
   if (mode !== 'remote') return errors;
   const r = isPlainObject(vm.remote) ? vm.remote : {};
   const ssh = typeof r.ssh === 'string' ? r.ssh : '';
@@ -185,7 +204,7 @@ const SCHEMA = {
   type: 'object',
   fields: {
     version: { type: 'exact', value: CURRENT_VERSION },
-    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, places: { type: 'free' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
+    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, pool: { type: 'object', fields: { source: { type: 'string' }, snapshot: { type: 'string' }, prefix: { type: 'string' }, max: { type: 'int' } } }, registry: RECORD, places: { type: 'free' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
     luna: {
       type: 'object',
       fields: {

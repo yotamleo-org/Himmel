@@ -10,6 +10,7 @@ mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
 TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-t3.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_VERIFY_HOME="$TMP/verify"
+export HIMMEL_VM_MODE_CONFIG="$TMP/no-config.json"
 export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false HIMMEL_VM_AR_LOCK_DIR="$TMP"
 FAILS=0
 ok() { printf 'ok   %s\n' "$1"; }

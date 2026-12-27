@@ -20,7 +20,7 @@ field() {
 
 ROOT="$HERE/../../.."
 mkdir -p "$W/repo/scripts/vm" "$W/vbin" "$W/vst/vb" "$W/vmlock"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json; do
     [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$W/repo/$f"
 done
 VST="$W/vst"
@@ -68,6 +68,9 @@ stub() {
     { printf '#!/bin/sh\necho "$*" >> "%s/vmlease-probe.log"\nmkdir -p "%s"\n{ date +%%s' "$W" "$LD"; printf "; echo '%s'" "$@"; printf '; } > "%s/.tick.last"\n' "$LD"; } >"$f"
 }
 cache() { mkdir -p "$LD"; printf '%s\n' "$@" >"$LD/.tick.last"; }
+
+check 'F0 the fixture vm-lease.sh finds every file it sources' '' \
+    "$(bash "$W/repo/scripts/vm/vm-lease.sh" scope himmel-gui-1 2>&1 >/dev/null)"
 
 : >"$VST/running"
 vm_up himmel-gui-1 90

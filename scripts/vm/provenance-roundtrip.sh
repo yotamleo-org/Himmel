@@ -96,8 +96,14 @@ SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REF^{commit}") \
 if [ "$INSTALL_FROM" = aur ]; then
     GUEST_USER=builder
 else
-    SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
-    SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+    . "$REPO_ROOT/scripts/lib/vm-mode.sh"
+    vm_pool_load
+    if [ -n "$VM_POOL_ERROR" ]; then
+        echo "provenance-roundtrip.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2
+        exit 2
+    fi
+    SOURCE_VM="$VM_POOL_SOURCE"
+    SNAPSHOT="$VM_POOL_SNAPSHOT"
     if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
         GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
     else

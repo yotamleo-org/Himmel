@@ -163,9 +163,28 @@ class TestNoCollisionWithVmsdk(unittest.TestCase):
         src = CLI.read_text()
         self.assertNotIn("import vmsdk", src)
         self.assertNotIn("vmsdk.VM", src)
-        r = subprocess.run(["git", "-C", str(HERE), "show", "origin/main:scripts/lib/vmsdk.py"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr[-400:])
-        self.assertEqual(ast.dump(ast.parse(r.stdout)), ast.dump(ast.parse((HERE / "vmsdk.py").read_text())))
+        other = (HERE / "vmsdk.py").read_text()
+        for name in ("vmsdk-job", "vmsdk_job", "PEER_JOB", "PEER_BRIDGE", "himmel-peer", "peer-bridge"):
+            self.assertNotIn(name, other)
+        job_mods, job_names = _surface(src)
+        sdk_mods, sdk_names = _surface(other)
+        self.assertEqual(sdk_names & job_names, {"main"})
+        for mods, allowed in ((job_mods, set()), (sdk_mods, {"vbox"})):
+            self.assertEqual({m for m in mods if (HERE / f"{m}.py").exists()}, allowed)
+            self.assertEqual(mods & {"importlib", "runpy"}, set())
+
+
+def _surface(src):
+    tree = ast.parse(src)
+    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    names = set()
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            names.add(n.name)
+        elif isinstance(n, ast.Assign):
+            names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+    return mods, {x for x in names if not x.startswith("_")}
 
 
 FAKE_VBOX = r'''#!/usr/bin/env bash

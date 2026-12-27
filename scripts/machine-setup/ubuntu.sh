@@ -117,6 +117,14 @@ bun_path_line='export PATH="$HOME/.bun/bin:$PATH"'
 grep -qsF "$bun_path_line" "$HOME/.bashrc" || printf '\n# bun (himmel installer)\n%s\n' "$bun_path_line" >> "$HOME/.bashrc"
 bun --version
 
+step "Install gh (GitHub CLI, pinned release tarball)"
+# shellcheck disable=SC2153 # GH_* come from installer-pins.sh
+pin_fetch "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+  "$GH_LINUX_AMD64_SHA256" "$PIN_TMP/gh.tar.gz"
+tar -xzf "$PIN_TMP/gh.tar.gz" -C "$PIN_TMP"
+install -m 0755 "$PIN_TMP/gh_${GH_VERSION}_linux_amd64/bin/gh" "$HOME/.local/bin/gh"
+gh --version
+
 step "Install Claude Code CLI (native installer — no npm dependency)"
 pin_fetch "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude" \
   "$CLAUDE_LINUX_X64_SHA256" "$PIN_TMP/claude"

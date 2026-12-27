@@ -918,10 +918,13 @@ fi
 snapshot_names_from() {
     local ar_file="$1" drr_file="$2" skill_file="$3"
     local ar_name drr_name skill_name
-    ar_name=$(grep -oE 'SNAPSHOT="\$\{HIMMEL_VM_AR_SNAPSHOT:-[^}]+\}"' "$ar_file" \
-        | head -1 | sed -E 's/.*:-([^}]+)\}"/\1/')
-    drr_name=$(grep -oE 'SNAPSHOT="\$\{2:-\$\{HIMMEL_VM_AR_SNAPSHOT:-[^}]+\}\}"' "$drr_file" \
-        | head -1 | sed -E 's/.*:-([^}]+)\}\}"/\1/')
+    ar_name=$(grep -oE 'VM_POOL_SNAPSHOT=[^ ]+' "$ar_file" \
+        | head -1 | sed -E 's/VM_POOL_SNAPSHOT=//')
+    drr_name=""
+    # shellcheck disable=SC2016
+    if grep -qE 'SNAPSHOT="\$\{2:-\$VM_POOL_SNAPSHOT\}"' "$drr_file" && grep -q '^vm_pool_load$' "$drr_file"; then
+        drr_name="$ar_name"
+    fi
     # shellcheck disable=SC2016  # literal backtick-quoted markdown text to grep/sed for, not a shell expansion
     skill_name=$(grep -oE 'The baseline snapshot is `[^`]+`' "$skill_file" \
         | head -1 | sed -E 's/.*`([^`]+)`/\1/')
@@ -931,7 +934,7 @@ snapshot_names_from() {
 DRR_SCRIPT="$REPO_ROOT/scripts/vm/dry-run-restore.sh"
 VM_SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/vm/SKILL.md"
 
-t10_line=$(snapshot_names_from "$SCRIPT" "$DRR_SCRIPT" "$VM_SKILL")
+t10_line=$(snapshot_names_from "$REPO_ROOT/scripts/lib/vm-mode.sh" "$DRR_SCRIPT" "$VM_SKILL")
 t10_ar=""; t10_drr=""; t10_skill=""; t10_extra=""
 read -r t10_ar t10_drr t10_skill t10_extra <<< "$t10_line"
 if [ -n "$t10_ar" ] && [ -n "$t10_drr" ] && [ -n "$t10_skill" ] && [ -z "$t10_extra" ] \
@@ -945,7 +948,7 @@ fi
 
 T10B_DIR="$WORK/t10b"
 mkdir -p "$T10B_DIR"
-cp "$SCRIPT" "$T10B_DIR/after-report.sh"
+cp "$REPO_ROOT/scripts/lib/vm-mode.sh" "$T10B_DIR/after-report.sh"
 cp "$DRR_SCRIPT" "$T10B_DIR/dry-run-restore.sh"
 # shellcheck disable=SC2016  # literal backtick-quoted markdown text, not a shell expansion
 sed -E 's/(The baseline snapshot is `)[^`]+(`)/\1suite-ready-v99-does-not-exist\2/' \

@@ -271,9 +271,60 @@ def _load_dotenv_into_env(keys):
             os.environ.setdefault(key, values[key])
 
 
+_POOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _vm_config():
+    cfg = Path(os.environ.get("HIMMEL_VM_MODE_CONFIG") or Path.home() / ".himmel" / "config.json")
+    if not (cfg.exists() or cfg.is_symlink()):
+        return {}
+    try:
+        j = json.loads(cfg.read_text())
+    except (OSError, ValueError) as e:
+        raise VMError(f"cannot read {cfg}: {e}") from e
+    v = j.get("vm", {}) if isinstance(j, dict) else None
+    if not isinstance(v, dict):
+        raise VMError(f"{cfg}: vm is not a JSON object")
+    return v
+
+
+def _pool_config():
+    pool = _vm_config().get("pool", {})
+    if not isinstance(pool, dict):
+        raise VMError("vm.pool is not a JSON object")
+    out = {"source": "ubuntu_new", "snapshot": "suite-ready-v4", "prefix": "himmel-ar-", "max": "2"}
+    for k in ("source", "snapshot", "prefix"):
+        if k in pool:
+            if not isinstance(pool[k], str) or not _POOL_NAME.fullmatch(pool[k]):
+                raise VMError(f"vm.pool.{k} is not a plain name")
+            out[k] = pool[k]
+    if "max" in pool:
+        m = pool["max"]
+        if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+            raise VMError("vm.pool.max is not a positive integer")
+        out["max"] = str(m)
+    out["source"] = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or out["source"]
+    out["snapshot"] = os.environ.get("HIMMEL_VM_AR_SNAPSHOT") or out["snapshot"]
+    out["max"] = os.environ.get("HIMMEL_VM_AR_MAX") or out["max"]
+    return out
+
+
 def _load_registry(path=None):
-    p = Path(path) if path else _REGISTRY
-    return json.loads(p.read_text())
+    if path:
+        return json.loads(Path(path).read_text())
+    reg = json.loads(_REGISTRY.read_text())
+    extra = _vm_config().get("registry", {})
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
+            and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536 for v in extra.values()):
+        raise VMError("vm.registry must map names to objects with a non-empty os and an integer ssh_port 1..65535")
+    creds = {k: v for k, v in reg.get("ubuntu_new", {}).items() if k in ("user", "user_env", "pass_env")}
+    for name, v in extra.items():
+        spec = {**reg.get(name, creds), **v}
+        if "user_env" in v and "user" not in v:
+            spec.pop("user", None)
+        reg[name] = spec
+    return reg
 
 
 def _repo_root():
@@ -311,29 +362,33 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
-_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_BVL_CLONE = re.compile(r"himmel-bvl-([1-9][0-9]*)")
 _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new, else None.
+    """Registry-shaped spec for a clone of ubuntu_new (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
 
-    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    The pool clones come from scripts/vm/after-report.sh and
     himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
     a loopback NAT rule to guest port 22 on an allocated port, so the port is
     read back from the registered VM; user and password come from the
     ubuntu_new entry.
     """
-    m = _AR_CLONE.fullmatch(name)
-    if not m or "ubuntu_new" not in reg:
+    pool = _pool_config()
+    m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
+    if "ubuntu_new" not in reg:
         return None
-    kind = m.group(1)
-    max_env = _CLONE_MAX_ENV[kind]
-    clone_max = os.environ.get(max_env, "2")
+    if m:
+        kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+    else:
+        m = _BVL_CLONE.fullmatch(name)
+        kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
+        if not m:
+            return None
     if not clone_max.isdigit() or int(clone_max) < 1:
         raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
-    if int(m.group(2)) > int(clone_max):
+    if int(m.group(1)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)

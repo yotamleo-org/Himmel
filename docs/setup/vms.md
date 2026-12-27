@@ -270,7 +270,13 @@ user `himmel`:
 - The skill-pass probe drives the VM named `ubuntu_new`, so give your VirtualBox
   VM that name, or add your own registry entry and drive it through `vmsdk.py`.
 - The after-report clones (`himmel-ar-N`) are linked clones of the
-  `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
+  `ubuntu_new` VM. Set `vm.pool` in `~/.himmel/config.json`
+  (`source`, `snapshot`, `prefix`, `max`) to change the source VM, baseline
+  snapshot, clone name prefix or clone count; `HIMMEL_VM_AR_SOURCE_VM`,
+  `HIMMEL_VM_AR_SNAPSHOT` and `HIMMEL_VM_AR_MAX` override it per run. Extra VMs
+  go in `vm.registry` (name → object with a non-empty `os` and an integer
+  `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
+  comes from the shipped entry of the same name, else from `ubuntu_new`.
   The clones still log in with the user and password of the `ubuntu_new`
   registry entry, so that VM's guest account must match them.
 - The desktop provisioner takes `--vm-name <name>` (default `ubuntu_new`).

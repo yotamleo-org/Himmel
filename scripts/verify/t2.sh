@@ -9,13 +9,18 @@ set -uo pipefail
 T2_STATE="$VERIFY_HOME/t2"
 T2_TIMEOUT="${HIMMEL_T2_TIMEOUT:-600}"
 T2_BOOT_WAIT="${HIMMEL_T2_BOOT_WAIT:-600}"
-T2_POOL="himmel-ar-1 himmel-ar-3"
+T2_POOL=""
 T2_GUEST_BASE=/srv/himmel-t2
 T2_USAGE='usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... | --receipt --ticket KEY-N --proof ID | --verify-receipt FILE --head SHA --key KEY-N --id ID'
 T2_PROOFS=scripts/verify/e2e-proofs.tsv
 T2_KEY_RE='^[A-Z][A-Z0-9]{0,15}-[0-9]+$'
 T2_ID_RE='^[a-z0-9][a-z0-9-]{0,47}$'
-export HIMMEL_VM_AR_MAX="${HIMMEL_VM_AR_MAX:-3}"
+t2_pool_init() {
+    pool_require || return 2
+    T2_POOL="${VM_POOL_PREFIX}1 ${VM_POOL_PREFIX}3"
+    [ -z "${HIMMEL_VM_AR_MAX:-}" ] || return 0
+    if [ "${VM_POOL_MAX:-0}" -ge 3 ] 2>/dev/null; then export HIMMEL_VM_AR_MAX="$VM_POOL_MAX"; else export HIMMEL_VM_AR_MAX=3; fi
+}
 
 GFD="" JOB_USER="" SYSTEM=0 HELD=0
 
@@ -68,9 +73,10 @@ t2_prepare_guest() {
 
 lx_slot_lock_shared() {
     local lockfile dir
+    pool_require || return 2
     dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
     case "$1" in
-        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        "$VM_POOL_PREFIX"[0-9]*) lockfile="$dir/himmel-vm-ar-${1#"$VM_POOL_PREFIX"}.lock" ;;
         *) lockfile="$dir/himmel-vm-$1.lock" ;;
     esac
     exec {SLOT_FD}>>"$lockfile" || return 1
@@ -87,7 +93,8 @@ t2_unjoin() {
 t2_join() {
     local mode=-s running booted=0
     VM="$1"
-    [ "$VM" != ubuntu_new ] || { say "refusing ubuntu_new: the golden image is never a verify target"; return 3; }
+    pool_require || return 2
+    case "$VM" in ubuntu_new | "${VM_POOL_SOURCE:-ubuntu_new}") say "refusing $VM: the golden image is never a verify target"; return 3 ;; esac
     [ "$SYSTEM" -eq 0 ] || mode=-x
     guard_take "$VM" || { say "timed out waiting for $VM"; return 3; }
     lx_slot_lock_shared "$VM" "$mode" || { guard_drop; return 3; }
@@ -398,6 +405,7 @@ t2_main() {
     else
         [ -n "$cmd" ] || { say "$T2_USAGE"; return 2; }
     fi
+    t2_pool_init || return 2
     repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || { say "--repo is not a git work tree"; return 2; }
     head="$(git -C "$repo" rev-parse HEAD)" || return 2
     mb="$(git -C "$repo" merge-base "$head" "$base" 2>/dev/null)" || { say "no merge base of HEAD with $base"; return 2; }

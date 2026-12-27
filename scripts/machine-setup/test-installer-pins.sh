@@ -19,6 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/installer-pins.XXXXXX") || exit 1; trap 'rm -r
 FIXTURE_BUN_SHASUMS='94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip'
 FIXTURE_UV_SHA256='f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv-x86_64-unknown-linux-gnu.tar.gz'
 FIXTURE_RTK_CHECKSUMS='76d354e8ba3761d07d426122ea3561613419e8554dd72c426e791fcff1cc3864  rtk_1.3.0-1_amd64.deb'
+FIXTURE_GH_CHECKSUMS='09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  gh_2.108.0_linux_amd64.tar.gz'
 FIXTURE_NODE_TARBALL='9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1  node-v26.14.0-linux-x64.tar.xz'
 FIXTURE_NODE_BIN='60d8c15fd5297c82b93afb606a1031a05abff9d2b7d00dc7db1a280198a774bb  node-v26.14.0-linux-x64/bin/node'
 FIXTURE_CLAUDE_MANIFEST_LINUX_X64='e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282'
@@ -53,7 +54,9 @@ if [ -f "$pins" ]; then
   check "uv version 0.13.13"   test "${UV_VERSION:-}" = "0.13.13"
   check "bun sha256 (1.4.5)"   test "$(bun_sha256 1.4.5 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
-  check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
+  check "gh linux-amd64 sha256 (2.108.0)" test "${GH_LINUX_AMD64_SHA256:-}  gh_${GH_VERSION:-}_linux_amd64.tar.gz" = "$FIXTURE_GH_CHECKSUMS"
+  check "ubuntu.sh installs gh from its pin" grep -q 'GH_LINUX_AMD64_SHA256' "$ubuntu"
+  check "node tarball sha256" test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
   check "node binary sha256"   test "${NODE_BIN_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64/bin/node" = "$FIXTURE_NODE_BIN"
   check "claude linux-x64 sha256" test "${CLAUDE_LINUX_X64_SHA256:-}" = "$FIXTURE_CLAUDE_MANIFEST_LINUX_X64"
   check "nvm install.sh sha256" test "${NVM_INSTALL_SHA256:-}  install.sh" = "$FIXTURE_NVM_INSTALL"

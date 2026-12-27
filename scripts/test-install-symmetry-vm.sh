@@ -60,6 +60,7 @@ vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_
 
 ssh_vm "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
 set -uo pipefail
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
 DIR="$REMOTE_DIR"
 fails=0
 run_suite() {

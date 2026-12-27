@@ -327,7 +327,7 @@ if [ -n "$PYTHON_BIN" ]; then
     cp "$REPO_ROOT/scripts/vm/dry-run-restore.sh" "$APOSTROPHE_REPO_ROOT/scripts/vm/"
     cp "$REPO_ROOT/scripts/vm/vm-lock.sh" "$APOSTROPHE_REPO_ROOT/scripts/vm/"
     cp "$REPO_ROOT/scripts/vm/port-alloc.sh" "$APOSTROPHE_REPO_ROOT/scripts/vm/"
-    cp "$REPO_ROOT/scripts/lib/vbox.py" "$APOSTROPHE_REPO_ROOT/scripts/lib/"
+    cp "$REPO_ROOT/scripts/lib/vbox.py" "$REPO_ROOT/scripts/lib/vm-mode.sh" "$REPO_ROOT/scripts/lib/vm-ssh-opts.sh" "$APOSTROPHE_REPO_ROOT/scripts/lib/"
     chmod +x "$APOSTROPHE_REPO_ROOT/scripts/vm/dry-run-restore.sh"
     APOSTROPHE_SCRIPT="$APOSTROPHE_REPO_ROOT/scripts/vm/dry-run-restore.sh"
 
