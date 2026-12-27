@@ -91,7 +91,7 @@ install_side() {
   local label="$1" prefix="$2" home="$work/home-$1" target="$work/target-$1"
   mkdir -p "$home" "$target"
   git -C "$target" init -q . 2>/dev/null
-  if ( cd "$prefix" && HOME="$home" node "$CTL" install --scope user </dev/null >"$work/install-$label-user.log" 2>&1 ); then
+  if ( cd "$prefix" && HOME="$home" HIMMEL_USER_SCOPE_INSTALL=1 node "$CTL" install --scope user </dev/null >"$work/install-$label-user.log" 2>&1 ); then
     step_ok "$label: himmelctl install --scope user exits 0"
   else
     step_fail "$label: himmelctl install --scope user (see $work/install-$label-user.log)"
