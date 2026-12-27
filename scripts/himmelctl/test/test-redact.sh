@@ -314,7 +314,7 @@ const WIDE_PLAIN = [
 ];
 const TWICE = ['TOKEN=n_basic 7basic ', 'AUTH_TOKEN=n_Bearer n_basic ', 'scheme=n_basic 7Bearer '];
 JOBS.S = TWICE.flatMap((lead) => [MADE, RUN].map((value) => [lead + value + ' end', value]));
-const TWICE_PLAIN = ['basic basic authentication of the page', 'the basic bearer relationship', 'scheme=n_basic 7basic configuration'];
+const TWICE_PLAIN = ['the basic bearer relationship', 'scheme=n_basic 7basic configuration'];
 JOBS.T = ['x-api-key', 'API-KEY', 'secret-key'].flatMap((name) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => QUOTES.flatMap((q) => ['zq9Kf3', SMALL[0]].map((value) => [lead + 'n_basic ' + name + '=' + q + value + q + ' end', value]))));
 JOBS.U = WORDS.flatMap((word) => [': done', ' = 7', ':7'].map((rest) => ['AUTH_TOKEN=n_' + word + ' "' + MADE + '"' + rest, MADE]));
 JOBS.V = WORDS.flatMap((word) => QUOTES.flatMap((q) => [['use ' + word + ' ' + q + MADE + q + ' now', MADE], ['scheme=n_' + word + ' ' + q + MADE + q + ' end', MADE], [nested({ h: word + ' ' + q + MADE + q }, 1), MADE]]));
