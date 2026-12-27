@@ -137,6 +137,7 @@ has "rtk: the macOS release at the pin" "releases/download/v1.4.0/rtk-aarch64-ap
 printf '{"entries":[{"name":"rtk","kind":"tag_release","mode":"probe","upgrade":{"command":"x","unattended":true}}]}\n' > "$CLONE/scripts/upstreams.json"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/check-plugin-drift.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
+printf '#!/bin/sh\necho "rtk 1.4.0"\n' > "$plain/rtk"
 out="$(pins_run tools)"
 has "rtk: says why the latest release was not checked" "latest release not checked: gh is not signed in" "$out"
 
