@@ -343,17 +343,70 @@ put() {
   if ! cp "$1" "${2%/*}/.${2##*/}.new" || ! mv "${2%/*}/.${2##*/}.new" "$2"; then die "cannot save $2"; fi
 }
 
+if stat -L -c '%s' / >/dev/null 2>&1; then RFMT=(-L -c '%s %d %i %y %z'); else RFMT=(-L -f '%z %d %i %Fm %Fc'); fi
+KNOWN=""; ROUTE_SAVE=0
+STAMP=""
+[ "$PRINT" = 1 ] || STAMP="$(cd "$STORE" && pwd -P).record-stamp"
+record_stamp() {
+  if [ -f "$FILE" ]; then stat "${RFMT[@]}" "$FILE"; else echo "0 absent"; fi
+  if [ -f "$CHECKPOINT" ] && [ -f "$STORE/route-call-state.json" ]; then
+    stat "${RFMT[@]}" "$CHECKPOINT" "$STORE/route-call-state.json"
+  fi
+}
+saved_map() {
+  jq -es "length == 1 and (.[0] | $1 | type == \"object\" and all(.[]; type == \"string\"))" "$2" >/dev/null 2>&1
+}
+read_routes() {
+  if [ -f "$FILE" ]; then
+    # shellcheck disable=SC2016  # jq's own $vars
+    { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
+      | jq -cn 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
+      || die "cannot read the stored route-call rows in $FILE"
+  else echo '{}' > "$WORK/rlast.json"; fi
+}
+read_digests() {
+  if [ -f "$FILE" ]; then
+    # shellcheck disable=SC2016  # jq's own $vars
+    { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
+      | jq -cn 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
+      || die "cannot read the stored digests in $FILE"
+  else echo '{}' > "$WORK/last.json"; fi
+}
+keep_state() {
+  [ "$PRINT" != 1 ] || return 0
+  if [ -s "$WORK/tappend.jsonl" ]; then
+    # shellcheck disable=SC2016  # jq's own $vars
+    jq --slurpfile a "$WORK/tappend.jsonl" '.digests += ($a | map({ key: .ticket, value: .digest }) | from_entries)' "$WORK/ck-new.json" > "$WORK/ck-tmp.json" \
+      || die "cannot keep the stored digests"
+    mv "$WORK/ck-tmp.json" "$WORK/ck-new.json"
+  fi
+  if [ -s "$WORK/rrows.jsonl" ]; then
+    # shellcheck disable=SC2016  # jq's own $vars
+    jq -c --slurpfile n "$WORK/rrows.jsonl" '. + ($n | map({ key: (.session + "|" + .tool_use_id), value: tojson }) | from_entries)' "$WORK/rlast.json" > "$WORK/rlast.tmp" \
+      || die "cannot keep the stored route-call rows"
+    mv "$WORK/rlast.tmp" "$WORK/rlast.json"; ROUTE_SAVE=1
+  fi
+}
 apply_commit() {
-  local c="$CD/.commit" base cur len p
+  local c="$CD/.commit" base cur len p st
   base="$(cat "$c/base")"; [ -f "$FILE" ] || : > "$FILE"
   cur="$(wc -c < "$FILE" | tr -d ' ')"; len="$(wc -c < "$c/append.jsonl" | tr -d ' ')"
   if [ "$cur" -lt "$base" ] || [ "$cur" -gt $((base + len)) ]; then
     die "$FILE is $cur bytes, outside the pending commit's $base + $len; refusing to apply $c"
   fi
+  rm -f "$STAMP" 2>/dev/null || true
   [ "$cur" -eq $((base + len)) ] || tail -c +$((cur - base + 1)) "$c/append.jsonl" >> "$FILE" || die "cannot append to $FILE"
   for p in "$c"/states/*.json; do [ ! -f "$p" ] || put "$p" "$PSTATE/${p##*/}"; done
   for p in "$c"/emitted/*.json; do [ ! -f "$p" ] || put "$p" "$EMDIR/${p##*/}"; done
+  [ ! -f "$c/route-call-state.json" ] || put "$c/route-call-state.json" "$STORE/route-call-state.json"
   put "$c/checkpoint.json" "$CHECKPOINT"
+  if [ -f "$c/trusted" ]; then
+    st="$(record_stamp)"
+    if [ "${st%% *}" = "$((base + len))" ]; then
+      printf '%s\n' "$st" > "$c/record-stamp"
+      if [ ! -e "$STAMP" ] && mv "$c/record-stamp" "$STAMP" 2>/dev/null; then KNOWN="$st"; fi
+    fi
+  fi
   mv "$c" "$CD/.commit.done" || die "cannot retire the applied commit $c"
   rm -rf "$CD/.commit.done"
 }
@@ -368,19 +421,22 @@ commit() {
   cp "$WORK/append.jsonl" "$s/append.jsonl"; cp "$WORK/ck-new.json" "$s/checkpoint.json"
   cp -R "$WORK/wst/." "$s/states/"; cp -R "$WORK/wem/." "$s/emitted/"
   if [ -f "$FILE" ]; then wc -c < "$FILE" | tr -d ' ' > "$s/base"; else echo 0 > "$s/base"; fi
+  [ "$ROUTE_SAVE" != 1 ] || cp "$WORK/rlast.json" "$s/route-call-state.json"
+  [ "$(record_stamp)" != "$KNOWN" ] || : > "$s/trusted"
   mv "$s" "$CD/.commit" || die "cannot stage the window commit"
   apply_commit
+  ROUTE_SAVE=0
 }
 if [ "$PRINT" != 1 ]; then
   rm -rf "$CD/.commit.new" "$CD/.commit.done"
-  if [ -d "$CD/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
+  if [ -d "$CD/.commit" ]; then rm -f "$CD/.commit/trusted"; apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
   if [ ! -f "$CK/copies-counted-until" ]; then
     { if [ -s "$FILE" ]; then date +%F; else echo 0000-00-00; fi; } > "$WORK/until" && put "$WORK/until" "$CK/copies-counted-until"
   fi
 fi
 
 if [ -f "$CHECKPOINT" ]; then cp "$CHECKPOINT" "$WORK/ck-in.json"; else echo '{"schema":1,"since":"","units":{}}' > "$WORK/ck-in.json"; fi
-jq -c --arg s "$SINCE" 'if .since != $s then {schema: 1, since: $s, units: {}} else . end' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" \
+jq -c --arg s "$SINCE" 'if .since != $s then {schema: 1, since: $s, units: {}} + (if has("digests") then {digests} else {} end) else . end' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" \
   || die "cannot read the checkpoint $CHECKPOINT"
 mv "$WORK/ck-tmp.json" "$WORK/ck-in.json"
 
@@ -447,12 +503,22 @@ for p in "$RAGENTS"/*.md; do
 done
 jq -Rn '[inputs | split("\t") | { key: .[0], value: { m: (if .[1] == "" then null else .[1] end), e: (if .[2] == "" then null else .[2] end) } }] | from_entries' \
   "$WORK/pins.tsv" > "$WORK/rj-pins.json" || die "cannot read the agent definitions in $RAGENTS"
-if [ "$PRINT" != 1 ] && [ -f "$FILE" ]; then
-  # shellcheck disable=SC2016  # jq's own $vars
-  { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
-    | jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
-    || die "cannot read the stored route-call rows in $FILE"
-else echo '{}' > "$WORK/rlast.json"; fi
+echo '{}' > "$WORK/rlast.json"
+if [ "$PRINT" != 1 ]; then
+  KNOWN="$(record_stamp)"; saved=0
+  if [ -f "$STAMP" ] && [ ! -L "$STAMP" ] && [ "$(cat "$STAMP")" = "$KNOWN" ]; then saved=1; fi
+  if [ "$saved" = 1 ] && saved_map . "$STORE/route-call-state.json"; then
+    cp "$STORE/route-call-state.json" "$WORK/rlast.json"
+  else
+    read_routes; ROUTE_SAVE=1
+  fi
+  if [ "$saved" != 1 ] || ! saved_map .digests "$WORK/ck-in.json"; then
+    read_digests
+    # shellcheck disable=SC2016  # jq's own $vars
+    jq -c --slurpfile d "$WORK/last.json" '.digests = $d[0]' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" || die "cannot keep the stored digests"
+    mv "$WORK/ck-tmp.json" "$WORK/ck-in.json"
+  fi
+fi
 
 # shellcheck disable=SC2016  # jq's own $vars
 ROUTE_ROWS_JQ='
@@ -629,17 +695,16 @@ build_window() {
     if [ "$PRINT" = 1 ]; then
       cp "$WORK/records.jsonl" "$WORK/tappend.jsonl"
     else
-      if [ -f "$FILE" ]; then
-        { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
-          | jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
-          || die "cannot read the stored digests in $FILE"
-      else echo '{}' > "$WORK/last.json"; fi
+      if [ "$(record_stamp)" = "$KNOWN" ]; then
+        jq -c '.digests' "$WORK/ck-new.json" > "$WORK/last.json" || die "cannot read the saved digests"
+      else read_digests; fi
       jq -c --slurpfile last "$WORK/last.json" 'select($last[0][.ticket] != .digest)' "$WORK/records.jsonl" > "$WORK/tappend.jsonl"
       j="$(wc -l < "$WORK/tappend.jsonl" | tr -d ' ')"
       added=$((added + j)); kept=$((kept + $(wc -l < "$WORK/records.jsonl" | tr -d ' ') - j))
     fi
   fi
   route_window
+  keep_state
   cat "$WORK/tappend.jsonl" "$WORK/wrows.jsonl" "$WORK/rrows.jsonl" > "$WORK/append.jsonl"
   commit
   cp "$WORK/ck-new.json" "$WORK/ck-in.json"
