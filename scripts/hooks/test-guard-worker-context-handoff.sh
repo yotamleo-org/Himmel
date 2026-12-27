@@ -218,7 +218,7 @@ check_g "wrap-subtree-check.sh -> allow" allow "$(bash_call 'bash scripts/handov
 check_g "context-fill.sh probe -> allow" allow "$(bash_call 'bash scripts/context-fill.sh --percent')"
 check_g "queue-lock.sh acquire -> block (not a hand-off)" block "$(bash_call "bash scripts/handover/queue-lock.sh acquire $DOC")"
 check_g "append-results.sh && more -> block" block \
-    "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE x\" && rm -rf /tmp/x")"
+    "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE x\" && rm -rf /srv/x")"
 check_g "append-results.sh || more -> block" block \
     "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE x\" || ls")"
 check_g "append-results.sh with \$( -> block" block \
@@ -262,12 +262,12 @@ check_g "bare cd -> allow" allow "$(bash_call 'cd')"
 check_g "cd <dir>; more -> block" block "$(bash_call "cd $REPO; rm -rf x")"
 check_g "cd <dir> | more -> block" block "$(bash_call "cd $REPO | ls")"
 check_g "cd a b -> block" block "$(bash_call 'cd a b')"
-check_g "cd \"<dir with space>\" -> allow" allow "$(bash_call 'cd "/tmp/a b/c"')"
-check_g "cd '<dir with space>' -> allow" allow "$(bash_call "cd '/tmp/a b/c'")"
+check_g "cd \"<dir with space>\" -> allow" allow "$(bash_call 'cd "/srv/a b/c"')"
+check_g "cd '<dir with space>' -> allow" allow "$(bash_call "cd '/srv/a b/c'")"
 check_g "cd \"<dir>\" -> allow" allow "$(bash_call "cd \"$REPO\"")"
-check_g "cd \"<dir>\"; more -> block" block "$(bash_call 'cd "/tmp/a b"; rm -rf x')"
-check_g "cd '<dir>' && more -> block" block "$(bash_call "cd '/tmp/a b' && ls")"
-check_g "cd \"<dir>\" x -> block" block "$(bash_call 'cd "/tmp/a" x')"
+check_g "cd \"<dir>\"; more -> block" block "$(bash_call 'cd "/srv/a b"; rm -rf x')"
+check_g "cd '<dir>' && more -> block" block "$(bash_call "cd '/srv/a b' && ls")"
+check_g "cd \"<dir>\" x -> block" block "$(bash_call 'cd "/srv/a" x')"
 # shellcheck disable=SC2016 # a literal $VAR / $( is the shape under test
 check_g 'cd "$VAR" -> block' block "$(bash_call 'cd "$VAR"')"
 # shellcheck disable=SC2016
@@ -295,7 +295,7 @@ check_g "ANSI-C quote alone -> block" block "$(bash_call "git commit -m \$'x'")"
 check_g "dollar-quote inside double quotes is literal -> allow" allow "$(bash_call "git commit -m \"cost \$'x'\"")"
 check_g "redirect -> block" block "$(bash_call 'git status > x')"
 check_g "append-results.sh; more -> block" block \
-    "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE x\"; rm -rf /tmp/x")"
+    "$(bash_call "bash scripts/handover/chief-kit/append-results.sh $DOC \"LIVE x\"; rm -rf /srv/x")"
 echo "-- who is gated --"
 sub_call() { printf '%s' "$1" | jq -c --arg a "$2" '. + {agent_id:$a}'; }
 check_g "agent_id empty string -> not a subagent, gated" block "$(sub_call "$EDIT" '')"

@@ -307,7 +307,7 @@ done
 for model in claude-sonnet-5 claude-opus-5-5; do
   rc=0
   out="$(env -u CHIEF_CONTEXT HEADED_ARM_AB_AUTOCOMPACT=400000 HEADED_ARM_CONTEXT_PROFILE=worker-impl KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
-    bash -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec bash "$@"' _ "$SCRIPT" --dry-run PROJ-5193-size-worker some/doc.md /tmp/nosig 99999999999 "$tmp/size-$model.log" "$model" standard 2>&1)" || rc=$?
+    bash -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec bash "$@"' _ "$SCRIPT" --dry-run PROJ-5193-size-worker some/doc.md "$tmp/nosig" 99999999999 "$tmp/size-$model.log" "$model" standard 2>&1)" || rc=$?
   check "an older size variable ($model): exit 0" "$rc" "0"
   contains "an older size variable ($model): argv carries --autocompact auto" "$out" "--autocompact auto"
   not_contains "an older size variable ($model): no 400000" "$out" "--autocompact 400000"

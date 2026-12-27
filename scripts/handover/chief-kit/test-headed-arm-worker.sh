@@ -283,7 +283,7 @@ contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: reports co
 contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: reports the reason" "$out" "PROJ-3581 sanctioned 1m worker test"
 contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: exports CHIEF_CONTEXT=1m before the exec" "$out" "CHIEF_CONTEXT=1m"
 
-rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 HEADED_ARM_AB_AUTOCOMPACT=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 HEADED_ARM_AB_AUTOCOMPACT=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "an ambient size variable: exit 0" "$rc" "0"
 not_contains "an ambient size variable is not applied" "$out" "400000"
 
