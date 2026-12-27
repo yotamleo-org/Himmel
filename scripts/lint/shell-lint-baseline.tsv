@@ -21,7 +21,6 @@ marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	err
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
 marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	mktemp	6
-marketplace/plugins/obsidian-triage/tests/test-archive-deload.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	regex-class	1
@@ -62,7 +61,6 @@ marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-roadmap-aggregate.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-synthesize-invariants.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	mktemp	2
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	mktemp	4
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	mktemp	1
@@ -70,7 +68,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-triage-evidence-move.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	errexit	1
@@ -739,7 +736,6 @@ scripts/test-adopt-only-hooks.sh	errexit	1
 scripts/test-adopt-provenance.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-qmd-jira.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-user-luna.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
-scripts/test-adopt-wizard.sh	errexit	2	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt.sh	errexit	4
 scripts/test-check-ci.sh	mktemp	1
 scripts/test-check-marketplace-source-hermetic.sh	errexit	1
