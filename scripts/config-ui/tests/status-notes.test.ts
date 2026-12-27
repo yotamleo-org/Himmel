@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { barControls, barTools, railMarkup } from "../public/nav.js";
 import { bellPanel, fleetHealth, loadNeeds, needsLine, needsPage, newAsks, settingsPanel, viewSettings } from "../public/status-notes.js";
+import { REDACTED } from "../../himmelctl/lib/redact.js";
 import fixture from "./fixtures/status-model.json";
 
 const SEEN = "himmel-status-seen";
@@ -204,6 +205,66 @@ test("13230: a card gives the title, the step, why it is you, the date and the t
 });
 
 const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id: "b", key: "PROJ-2", text: "B", reason: "a step row" }];
+
+const point = (id: string, no: string, x = {}) => ({ ...ask(id), key: null, text: `Point ${id}`, due: "", why: "", todo: "", part: "Now, when awake", no, now: true, ...x });
+
+test("13885: the operator's own list keeps its order, its headings and its numbers, and a line to run has a copy button", async () => {
+  const command = "cd ~/work &&\nrun --month", copied: string[] = [], nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const list = needs({ asks: [point("a", "1", { todo: `In a terminal: \`${command.replace("\n", "\u2424")}\`, then say what you see.\u2424It takes a minute.` }), point("b", "2"), point("c", "8a", { part: "Later", now: false })] });
+  const el = card(list);
+  expect(el.all("h2").map((h) => h.textContent)).toEqual(["Now, when awake", "Later"]);
+  expect(el.all("h3").map((h) => h.textContent)).toEqual(["1. Point a", "2. Point b", "8a. Point c"]);
+  expect(el.all("p").map((p) => p.textContent)).toEqual(["In a terminal:", "Then say what you see.", "It takes a minute."]);
+  expect(el.all("code").map((c) => c.textContent)).toEqual([command]);
+  const [copy] = el.all("button"), press = copy.onclick as unknown as () => Promise<void>;
+  try {
+    Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (s: string) => { copied.push(s); } } }, configurable: true });
+    await press();
+    expect([copied, copy.textContent]).toEqual([[command], "Copied"]);
+    Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+    await press();
+    expect(copy.textContent).toContain("Not copied");
+  } finally {
+    if (nav) Object.defineProperty(globalThis, "navigator", nav); else delete (globalThis as Record<string, unknown>).navigator;
+  }
+  expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
+});
+
+test("13885: a line whose end is missing, with hidden characters or with a masked secret has no copy button and says why", () => {
+  const rows: [string, string, string][] = [
+    ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],
+    ["Type `ok --one` then `echo a \u202E;x mr\u202C \u200Bdone`", "echo a <U+202E>;x mr<U+202C> <U+200B>done", "This line has hidden characters"],
+    ["Type `ok --one` then `rm -r a\u00a0b\u3000c`", "rm -r a<U+00A0>b<U+3000>c", "This line has hidden characters"],
+    ["Type `ok --one` then `echo a\u034Fb`", "echo a<U+034F>b", "This line has hidden characters"],
+    [`Type \`ok --one\` then \`login ${REDACTED}\``, `login ${REDACTED}`, "A secret is hidden in this line"],
+    ["Type `ok --one` then `echo \u001b[2K\rdone`", "echo <U+001B>[2K<U+000D>done", "This line has hidden characters"],
+  ];
+  for (const [todo, shown, why] of rows) {
+    const el = card(needs({ asks: [point("a", "1", { todo })] }));
+    expect(el.all("code").map((c) => c.textContent)).toEqual(["ok --one", shown]);
+    expect(el.all("button")).toHaveLength(1);
+    expect(el.textContent).toContain(why);
+  }
+});
+
+test("13885: a line in double backticks has no copy button, so that no part of it passes for the whole", () => {
+  const todo = "Type ``echo `date` > stamp`` then stop";
+  const el = card(needs({ asks: [point("a", "1", { todo })] }));
+  expect(el.all("button")).toHaveLength(0);
+  expect(el.all("code").map((c) => c.textContent)).toEqual([todo]);
+  expect(el.textContent).toContain("double backticks");
+});
+
+test("13885: only what can be done now is counted in the bar and shown in the bell", () => {
+  const list = needs({ asks: [point("a", "1"), point("c", "9", { part: "Later", now: false })] }), { bar, tools, stop } = mountBar(kept());
+  try {
+    bar.set(list);
+    expect(numbers(tools.innerHTML)).toEqual(["1", "1"]);
+    expect(ids(newAsks(list.asks, null, NOW))).toEqual(["a"]);
+  } finally {
+    stop();
+  }
+});
 
 test("13481: with everything read and no card, the page says that nothing needs you, and no more", () => {
   for (const n of [needs(), needs({ notReady: left }), needs({ owed: { state: "absent" } }), needs({ notReady: left, owed: { state: "absent" } })]) {

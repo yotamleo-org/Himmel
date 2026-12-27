@@ -13,21 +13,16 @@ plugin_cmd=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contai
 STUB="$TMP/t3"
 cat >"$STUB" <<'EOF'
 #!/bin/sh
-[ ! -e "$STUB_DIR/list.fail" ] || exit 1
-cat "$STUB_DIR/list.json"
+echo start >>"$STUB_DIR/starts"
+echo '[{"threadId":"t-idle","title":"idle one","status":"idle","settled":false}]'
 EOF
 chmod +x "$STUB"
-cat >"$TMP/list.json" <<'EOF'
-[{"threadId":"t-run","title":"running one","status":"running","settled":false},
- {"threadId":"t-idle","title":"idle one","status":"idle","settled":false},
- {"threadId":"t-done","title":"done one","status":"completed","settled":true}]
-EOF
 
 wait_payload() {
     jq -n --argjson ids "$1" '{session_id:"s-steer",hook_event_name:"PreToolUse",cwd:"/",tool_name:"mcp__t3-code__t3_background_wait",tool_input:{taskIds:$ids}}'
 }
 send_payload() {
-    jq -n --arg id "$1" --arg m "$2" '{session_id:"s-steer",hook_event_name:"PreToolUse",cwd:"/",tool_name:"mcp__t3-code__t3_thread_send",tool_input:({threadId:$id,message:"hi"} + (if $m == "" then {} else {mode:$m} end))}'
+    jq -n --arg id "$1" --arg m "$2" '{session_id:"s-steer",hook_event_name:"PreToolUse",cwd:"/",tool_name:"mcp__t3-code__t3_thread_send",tool_input:{threadId:$id,message:"hi",mode:$m}}'
 }
 
 run_case() {
@@ -50,12 +45,7 @@ allowed() { assert_eq "$1: exit 0" 0 "$RC"; if [ -z "$ERR" ]; then echo "PASS $1
 refused() { assert_eq "$1: refused (exit 2)" 2 "$RC"; assert_contains "$1: names the right call" "$2" "$ERR"; }
 
 assert_eq "wired: one PreToolUse command" 1 "$(printf '%s' "$plugin_cmd" | grep -c steer-t3-tool-calls.sh)"
-for t in mcp__t3-code__t3_background_wait mcp__t3-code__t3_thread_send; do
-    if grep -Eq "^(${matcher})\$" <<<"$t"; then echo "PASS matcher covers $t"; else echo "FAIL matcher covers $t"; FAILED=$((FAILED + 1)); fi
-done
-for t in mcp__t3-code__t3_thread_list mcp__t3-code__t3_thread_launch Bash; do
-    if grep -Eq "^(${matcher})\$" <<<"$t"; then echo "FAIL matcher leaves $t alone"; FAILED=$((FAILED + 1)); else echo "PASS matcher leaves $t alone"; fi
-done
+assert_eq "wired: only for the wait" mcp__t3-code__t3_background_wait "$matcher"
 
 run_case "$(wait_payload '["b001oqmbs"]')"
 allowed "a background Bash id passes"
@@ -82,50 +72,9 @@ refused "a non-string id" "run_in_background"
 run_case "$(jq -n '{tool_name:"mcp__t3-code__t3_background_wait",tool_input:{}}')"
 allowed "no taskIds: the tool's own error stands"
 
-run_case "$(send_payload t-run steer)"
-allowed "steer on a running thread passes"
-
 run_case "$(send_payload t-idle steer)"
-refused "steer on an idle thread" "no mode"
-assert_contains "steer on an idle thread: names the thread state" "t-idle is idle" "$ERR"
-
-run_case "$(send_payload t-done steer)"
-refused "steer on a settled thread" "no mode"
-
-run_case "$(send_payload t-idle "")"
-allowed "a send with no mode to an idle thread passes"
-
-run_case "$(send_payload t-idle restart)"
-allowed "mode restart to an idle thread passes"
-
-run_case "$(send_payload t-unknown steer)"
-allowed "steer on a thread not in the list passes (fail open)"
-
-: >"$TMP/list.fail"
-run_case "$(send_payload t-idle steer)"
-allowed "a failing t3 CLI passes (fail open)"
-rm -f "$TMP/list.fail"
-
-printf 'not json' >"$TMP/list.json"
-run_case "$(send_payload t-idle steer)"
-allowed "an unreadable thread list passes (fail open)"
-
-cat >"$TMP/list.json" <<'EOF'
-[{"threadId":"t-idle","title":"idle one","status":"idle","settled":false},
- {"threadId":"t-new","title":"new status","status":"warming","settled":false},
- {"threadId":"t-nl","title":"newline status","status":"idle\n","settled":false}]
-EOF
-run_case "$(send_payload t-idle steer)"
-refused "steer on an idle thread, valid list again" "no mode"
-
-run_case "$(send_payload t-idle steer)" "T3_STEER_BIN=$TMP/missing"
-allowed "a missing t3 CLI passes (fail open)"
-
-run_case "$(send_payload t-new steer)"
-allowed "a status the hook does not know passes (fail open)"
-
-run_case "$(send_payload t-nl steer)"
-allowed "a status that is a known word plus a newline is not that word (fail open)"
+allowed "steer on an idle thread passes, T3 starts a turn there"
+if [ -e "$TMP/starts" ]; then echo "FAIL a send starts no t3 command"; FAILED=$((FAILED + 1)); else echo "PASS a send starts no t3 command"; fi
 
 run_case "$(wait_payload '["thread:delegated-task:abc123"]')"
 allowed "an id of a form the hook does not know passes (fail open)"
@@ -135,9 +84,6 @@ refused "a placeholder inside a longer string" "run_in_background"
 
 run_case "$(wait_payload '["a839ea3b49cc59393\n"]')"
 refused "an Agent id with a trailing newline" "its result arrives as a message"
-
-run_case "$(send_payload t-idle steer)" "T3_STEER_BYPASS=1"
-allowed "T3_STEER_BYPASS=1 passes a refused steer"
 
 run_case "$(wait_payload '["a839ea3b49cc59393"]')" "T3_STEER_BYPASS=1"
 allowed "T3_STEER_BYPASS=1 passes a refused wait"

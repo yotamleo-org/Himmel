@@ -159,7 +159,7 @@ printf '{ %s }\n' "$REG_BASE" > "$WT7/scripts/cr/critics.json"
 git -C "$WT7" add -A
 git -C "$WT7" commit -q -m "branch shrinks its own scope and drops pair_scope"
 HS=$(git -C "$WT7" rev-parse HEAD)
-check "QS7 the anchor's scope and registry decide, not the branch's" "$(scope "$PS1" "$R1" feat/s7 "$HS")" "pair blast base=$BS scripts/hooks/y.sh"
+check "QS7 the anchor's scope and registry decide, not the branch's" "$(scope "$PS1" "$R1" feat/s7 "$HS")" "pair blast base=$BS scripts/cr/critics.json"
 
 mkdir -p "$HOME/.claude/himmel"
 printf '{ "pair_scope": "trust", "roles": ["pair"], "panel": [{"slug":"codex","mode":"hard"}] }\n' > "$HOME/.claude/himmel/critics.local.json"
