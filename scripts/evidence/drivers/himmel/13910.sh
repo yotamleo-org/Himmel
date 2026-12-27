@@ -18,6 +18,7 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-13910.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 chmod 700 "$w"
+export HIMMEL_SECRETS_KEYRING=off
 
 cat >"$w/serve.ts" <<'TS'
 import { join } from "node:path";
@@ -27,9 +28,9 @@ const home = join(w, "home"), bucket = join(w, "handovers", "someone", "himmel")
 const s = startServer({
   onIdle: () => {}, port: 0, token, root: join(w, "root"), projectRoot: join(w, "project"),
   env: {
-    PATH: process.env.PATH, HOME: home, NODE_ENV: "test", HIMMEL_SECRETS_KEYRING: "off", TRACKER: "jira", JIRA_PROJECT_KEY: "PROJ",
-    HIMMEL_JIRA_MIRROR: join(home, ".himmel", "state", "jira-mirror", "PROJ"), HIMMEL_BUCKET_DIR: bucket,
-    HIMMEL_CHIEF_DOC: join(bucket, "PROJ-nextleg-2026-10-01A-chief.md"), HANDOVER_DIR: join(w, "handovers"),
+    ...process.env, HOME: home, NODE_ENV: "test", TRACKER: "jira", JIRA_PROJECT_KEY: "PROJ",
+    HIMMEL_JIRA_MIRROR: join(w, "mirror", "PROJ"), HIMMEL_BUCKET_DIR: bucket,
+    HIMMEL_CHIEF_DOC: join(bucket, "PROJ-chief.md"), HANDOVER_DIR: join(w, "handovers"),
     CONFIG_UI_IDLE_MS: "600000", GH_CMD: join(w, "no-gh"),
   },
 });
@@ -41,8 +42,8 @@ import { mkdirSync, openSync, closeSync, readFileSync, statSync, utimesSync, wri
 import { join } from "node:path";
 const [, , repo, w] = process.argv;
 const token = "e".repeat(64), canary = "blaubeerkuchen-kanarie-4711-zwetschge";
-const home = join(w, "home"), bucket = join(w, "handovers", "someone", "himmel");
-const mirror = join(home, ".himmel", "state", "jira-mirror", "PROJ");
+const bucket = join(w, "handovers", "someone", "himmel");
+const mirror = join(w, "mirror", "PROJ");
 for (const d of [mirror, bucket, join(w, "root"), join(w, "project")]) mkdirSync(d, { recursive: true });
 const ticket = (n: number, title: string) => ["---", `key: "PROJ-${n}"`, 'type: "Story"', 'status: "In Progress"', 'statusCategory: "In Progress"',
   'priority: "Medium"', "labels: []", 'fixVersions: ["v1.1.2"]', "parent: null", 'created: "2026-10-01T00:00:00.000Z"',
@@ -51,7 +52,7 @@ const one = join(mirror, "PROJ-101.md");
 writeFileSync(one, ticket(101, `first title ${canary}`));
 writeFileSync(join(mirror, "PROJ-102.md"), ticket(102, "untouched ticket"));
 writeFileSync(`${mirror}.versions.tsv`, "v1.1.2\tfalse\t\n");
-writeFileSync(join(bucket, "PROJ-nextleg-2026-10-01A-chief.md"), "# chief\n\n## Live state\n\n- PROJ-101 waits\n- PROJ-102 waits\n");
+writeFileSync(join(bucket, "PROJ-chief.md"), "# chief\n\n## Live state\n\n- PROJ-101 waits\n- PROJ-102 waits\n");
 writeFileSync(join(bucket, "owed.jsonl"), `${JSON.stringify({ op: "add", id: "O1", actor: "operator", kind: "proof", key: "PROJ-101", text: `prove PROJ-101 ${canary}` })}\n`);
 
 let bad = 0;
