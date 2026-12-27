@@ -6000,6 +6000,11 @@ EOF
 
 check_c123_harness_sources() {
     _c123_rules
+    local facts
+    if [ -f "$REPO_ROOT/scripts/lib/station-facts-block.sh" ]; then
+        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) || true
+        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "Review the station facts and run bash scripts/station-facts.sh --install"
+    fi
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then

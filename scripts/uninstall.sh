@@ -2498,6 +2498,14 @@ EOF
         echo "  kept (not in ledger): $_p — revoke it in Claude Code if you want it gone"
       fi
     else
+      if [ -f "$_p" ] && grep -qF 'HIMMEL:station-facts' "$_p"; then
+        if [ "$_dry" -eq 1 ]; then
+          echo "DRY: would remove station facts from $_p"
+        elif ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p"; then
+          fail_step "[6/8] could not remove station facts from $_p"
+          continue
+        fi
+      fi
       _block_unit=""
       if [ "$LEDGER_OK" -eq 1 ]; then
         _block_unit="$(prov_read_units --path "$_p" --kind block | head -n1)"
