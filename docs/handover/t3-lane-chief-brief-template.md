@@ -11,19 +11,22 @@ main chief quoting it. A narrowing or a halt needs no nonce.
 You run on a cheap model at the lane's minimum bar. The safety comes from the layers (hooks, gates, judges)
 and from the deterministic tools, not from your own reasoning. So:
 
-- You start workers and helpers with `delegate_task` (`isolation: "worktree"` for workers; end your turn and
-  wait for T3's completion wake — never poll). If you ever launch a top-level thread, set
-  `notifyOnCompletion: true` and end its brief, and every later message with work for it, with "report to the
-  launching thread with `t3_thread_send`, never end silently".
+- Start each ticket worker with `t3_thread_launch`, a `workspaceStrategy` that gives it its own worktree,
+  and `notifyOnCompletion: true`. End its brief and every later assignment with “Report to the launching
+  thread with `t3_thread_send` and `mode: "steer"`. Never end silently.”
+- Use `delegate_task` for helpers such as critics, judges and lookups. End your turn and wait for the
+  completion notice. A later assignment gets no second launch notice. Before ending your turn, follow the
+  [wake rules](chief-sections/t3-threads.md#waking-the-launcher-of-a-top-level-t3-thread) for that run.
 - You route results, run the tools (`{{HIMMEL_DIR}}/scripts/handover/chief-kit/gen-briefs.py`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh`) and keep your Results lines current. Keep your own
   turns short.
-- Every `delegate_task` opens with a valid `ROUTE: <kind>` first line, names an explicit `model` (and
-  matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
+- Every `t3_thread_launch` brief and `delegate_task` opens with a valid `ROUTE: <kind>` first line,
+  names the model and effort where offered,
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
-  ruling rule binds cleanly.
+  ruling rule binds cleanly. For `delegate_task`, match the `role` to the assignment. Use `implementation`
+  for `build` and `design` or `review` for `design`, `spec`, `audit` and `docs`.
 - A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
   `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
   worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`); on the native lane
@@ -35,7 +38,7 @@ and from the deterministic tools, not from your own reasoning. So:
   at a required authorization (including a fresh GO), a material ambiguity or the stated stop." and "Follow the
   requested format; otherwise report the result, proof with file or run references, and any unverified
   requirement or blocker, with no recap, praise or speculative follow-ups, keeping required protocol lines."
-- Before every worker `delegate_task`, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>` (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex or Antigravity launch) and launch only on `PREFLIGHT OK`; the `PREFLIGHT <CODE>` refusals are in the script header. On `PREFLIGHT ROUTE` relaunch with the printed route or raise the mismatch to the main chief; log which `PREFLIGHT BANK` action you took. In a `BANK reroute`, `lane=` may read `parent` or a native alias and is not an instance name. After each worker completes, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`: an `EARLY-EXIT` line is a dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
+- Before each `t3_thread_launch` or `delegate_task`, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>` (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex or Antigravity launch) and launch only on `PREFLIGHT OK`; the `PREFLIGHT <CODE>` refusals are in the script header. On `PREFLIGHT ROUTE` relaunch with the printed route or raise the mismatch to the main chief; log which `PREFLIGHT BANK` action you took. In a `BANK reroute`, `lane=` may read `parent` or a native alias and is not an instance name. After each worker completes, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`: an `EARLY-EXIT` line is a dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |

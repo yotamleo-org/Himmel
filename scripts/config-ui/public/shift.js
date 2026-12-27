@@ -108,7 +108,7 @@ function chiefsHtml(v) {
 function waitingHtml(v) {
   const unread = v.owedUnread ? none(`What you owe could not be read (${v.owedUnread}): this list may be short.`) : "";
   if (!v.waiting.length) return unread || none("Nothing is waiting on you.");
-  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)}${w.since ? ` <span class="ro">waiting ${esc(waited(w.since, v.shift))}</span>` : ""}${w.action ? ` <span class="sub">${esc(w.action)}.</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="#/status?view=needs">Status, Needs you</a>.</p>`;
+  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)}${w.since ? ` <span class="ro">waiting ${esc(waited(w.since, v.shift))}</span>` : ""}${w.action ? ` <span class="sub">${esc(w.action)}${w.action.endsWith(".") ? "" : "."}</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="#/status?view=needs">Status, Needs you</a>.</p>`;
 }
 
 const boardNotes = (v) => [

@@ -796,6 +796,29 @@ test("10947: the Shift list is the hand-built list: one row per HANDOFF ask with
   }
 });
 
+test("live Waiting preserves the Status order and the finding covered by an operator step", () => {
+  const ask = { id: "o1", key: "ACME-1", text: "Restore access", due: "2026-12-01", todo: "Approve access", why: "Your account", covers: [], also: ["An operator-critical finding"] };
+  const needs = { asks: [ask, { ...ask, id: "o2", key: null, text: "Renew" }], owed: { state: "ok" as const } };
+  const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [], needs });
+  expect(v.waiting.map((w) => w.ticket)).toEqual(needs.asks.map((a) => a.key));
+  expect(v.waiting[0].detail).toContain(ask.also[0]);
+  expect(v.waiting[0].action).toBe(ask.todo);
+});
+
+test("Waiting shows imported actions in plain words and warns only about missing questions", () => {
+  const ask = { id: "n1", key: null, text: "Check the calendar", part: "Now", now: true, due: "", todo: "Run `calendar --month`␤then confirm", why: "", covers: [], also: [] };
+  const page = (reading: ("questions" | "github")[]) => viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [],
+    needs: { asks: [ask], owed: { state: "ok", reading } } });
+  expect(renderShift(page(["github"]), {})).toContain("Run calendar --month then confirm");
+  expect(page(["github"]).owedUnread).toBeNull();
+  expect(page(["github", "questions"]).owedUnread).toContain("questions");
+  for (const command of ["`git add .`.", "git add .", "`git add .`"]) {
+    ask.todo = command;
+    expect(page([]).waiting[0].action).toBe("git add .");
+    expect(renderShift(page([]), {})).toContain("git add .</span>");
+  }
+});
+
 const cpRegistry = (entries: Record<string, Record<string, unknown>>) => {
   const dir = tmp();
   writeFileSync(join(dir, "chief-target.json"), JSON.stringify({ v: 1, chiefs: entries, epochs: {} }));
