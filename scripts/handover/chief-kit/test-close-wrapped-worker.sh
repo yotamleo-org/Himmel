@@ -71,6 +71,8 @@ if [ -z "$REPO_ROOT" ]; then
 fi
 pre_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && pre_handovers=present
+CWD_REPO="$W/cwd-repo"
+{ git init -q "$CWD_REPO" && cd "$CWD_REPO"; } || { echo "FAIL - no-leak: cannot enter a fresh repo at $CWD_REPO"; exit 1; }
 
 mkcmdline() {
     local pid="$1"; shift
@@ -2665,15 +2667,6 @@ rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 rm -f "$O9662" "$R9662"
 
-post_handovers=absent
-[ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
-if [ "$pre_handovers" = present ]; then
-    echo "SKIP: cannot judge no-leak: $REPO_ROOT/handovers was there before this suite started"
-    check "no-leak: the handovers/ dir that was there is still there" "$post_handovers" "present"
-else
-    check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "absent"
-fi
-
 echo "----"
 PKEY=ACME-9848
 PDOC="$W/$PKEY-N990-proof.md"; PFLEET="$W/proof-fleet.json"
@@ -3103,6 +3096,16 @@ check "R8 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
 mkdir -p "$W/empty-proc" || { echo "FAIL - R6 reap-window: cannot create the empty process table fixture"; fails=$((fails+1)); }
 lib_rc=0; (. "$HERE/../../lib/proc-descendants.sh"; CLAUDE_SESSIONS_PROC="$W/empty-proc" proc_descendants_live 5100) >/dev/null 2>&1 || lib_rc=$?
 check "R6 reap-window: a process table that does not list the pid reads as unreadable, not as empty -> rc 2" "$lib_rc" "2"
+
+post_handovers=absent
+[ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
+check "no-leak: this suite made no handovers/ dir in the repo it runs from" "$([ -e "$CWD_REPO/handovers" ] && echo present || echo absent)" "absent"
+if [ "$pre_handovers" = present ]; then
+    echo "SKIP: cannot judge no-leak: $REPO_ROOT/handovers was there before this suite started"
+    check "no-leak: the handovers/ dir that was there is still there" "$post_handovers" "present"
+else
+    check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "absent"
+fi
 
 if [ "$fails" -eq 0 ]; then
     echo "ALL OK"

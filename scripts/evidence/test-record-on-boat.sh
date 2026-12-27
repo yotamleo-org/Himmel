@@ -38,7 +38,7 @@ esac
 SH
 GL_SHA="$(printf 'a%.0s' $(seq 64))"
 mkdir -p "$FIX/scripts/vm/ci-runner"
-printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\n' "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
+printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$GL_SHA" "$GL_SHA" "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
 cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 #!/usr/bin/env bash
 [ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
@@ -93,6 +93,7 @@ case "$verb" in
                 q="'\\''"
                 : > "$SUITE/stored"
                 [ "$#" != 8 ] || [ "$6 $7" != "bash -c" ] || printf "bash -c '%s'" "${last//\'/$q}" > "$SUITE/stored"
+                [ "$mode" != tool ] || { printf '{"exitCode":2,"stderr":"noise\\nEVIDENCE-REFUSED tool-checksum bun\\n"}\n'; exit 1; }
                 if [ "$mode" = stop ]; then kill -TERM "$PPID"; exit 1; fi
                 rm -rf "$SUITE/remote"
                 : > "$SUITE/out"
@@ -171,6 +172,9 @@ for m in sum norecord rc media nomutant nullmedia; do
     reset "$m"; run
     if [ "$RC" -ne 0 ] && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14032 S2 $m: no record that passes, the sandbox stays and is named"; else bad "14032 S2 $m (rc=$RC; steps: $(steps); got: $(head3))"; fi
 done
+
+reset tool; run
+if [ "$RC" -eq 2 ] && grep -qx 'EVIDENCE-REFUSED tool-checksum bun' <<<"$OUT" && grep -q '^pool acquire' "$SUITE/calls" && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14245 S2 a tool the machine refused is named, and no record is kept"; else bad "14245 S2 (rc=$RC; steps: $(steps); got: $(head3))"; fi
 
 refused_before() {
     run

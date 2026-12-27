@@ -112,6 +112,8 @@ boat push "$id" "$out/stage" --to "$BOX/in" </dev/null >"$out/push.log" 2>&1 || 
 boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup.json" 2>&1 && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
 
 boat exec "$id" --json --timeout 600 -- bash -c "$script" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
+reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
+[ -z "$reason" ] || refuse "$reason"
 
 boat info "$id" --json </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
 boat history "$id" --mode sync,detached --limit 100 --json </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"

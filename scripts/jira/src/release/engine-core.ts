@@ -42,8 +42,9 @@ const f = (ctx: Ctx, name: string) => join(ctx.dir, name);
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 
 const seq = (prefix: string, ids: Iterable<string>) => {
-  const re = new RegExp(`^${prefix}-(\\d+)$`);
-  const n = Math.max(0, ...[...ids].map((id) => Number(re.exec(id)?.[1] ?? 0)));
+  const head = `${prefix}-`;
+  const num = (tail: string) => (/^\d+$/.test(tail) ? Number(tail) : 0);
+  const n = Math.max(0, ...[...ids].map((id) => (id.startsWith(head) ? num(id.slice(head.length)) : 0)));
   return `${prefix}-${String(n + 1).padStart(4, '0')}`;
 };
 

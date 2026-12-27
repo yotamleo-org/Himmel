@@ -71,6 +71,7 @@ case "$verb:$mode" in
     *) [ -n "$mode" ] && [ -n "$jobs" ] && [ -f "$list" ] && [ -n "$out" ] || die "run needs --mode, --base, --head, --list, --jobs and --out" ;;
 esac
 [ "$mode" != batch ] || enabled || exit 3
+[ "$mode:$order" != all:boat ] || [ "$(left_out)" = boat ] || { echo "pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off" >&2; exit 3; }
 [ "$mode" = judge ] || [[ "$base $head" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || die "--base and --head take full commit ids"
 case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
 . "$HIMMEL_REPO/scripts/lib/git-clean.sh" || exit 2
@@ -261,9 +262,19 @@ judge_js() {
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
+        function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
+        BEGIN {
+            # Match the Node build command in impacted-suites.sh.
+            if (index(own, "/marketplace/plugins/luna-mcp/tests/") == 1 && own ~ /[.]test[.]ts$/) {
+                built = own
+                sub("/tests/", "/dist/tests/", built)
+                sub(/[.]ts$/, ".js", built)
+            }
+        }
+        { gsub(/\033\[[0-9;]*m/, "") }
         /^(ℹ|#) fail [1-9]/ || /^ *[1-9][0-9]* fail$/ || (/^ *Tests +/ && /[1-9][0-9]* failed/) { failed = 1 }
         /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
-        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
+        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && (ends(own) || ends(built)) { ended++ }
         sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
         sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
             sum = 0

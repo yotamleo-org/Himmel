@@ -164,7 +164,7 @@ end_all() {
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         if no_process && left=$(timed_jobs) && [ -z "$left" ]; then
             clear=$((clear + 1))
-            [ -n "$found" ] && [ "$clear" = 1 ] || return 0
+            [ "$clear" = 1 ] || return 0
         else
             found+=${left:-}
             clear=0
@@ -348,6 +348,14 @@ batch() {
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
+build_for() {
+    grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
+        die "cannot build $2 for $1"
+}
+build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
+build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
+
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"
 while IFS=$'\t' read -r _ suite sign; do
     jobs=$((jobs + 1))
@@ -367,8 +375,8 @@ lane() {
         [ -f "$group" ] && mkdir "$group.taken" 2>/dev/null || continue
         while IFS=$'\t' read -r n sign suite; do
             options=()
-            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters")
-            job "$n" js "$suite" env HIMMEL_REPO="$anchor" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
+            job "$n" js "$suite" env HIMMEL_REPO="$anchor" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
         done <"$group"
     done
 }
@@ -407,12 +415,14 @@ kill "$clock"
 wait "$clock" 2>/dev/null
 
 end_all
-after=$(tree_on_disk after) || after=none
+left="" after=none
+left=$(sudo -n test ! -L "$co" && sudo -n find "$co" -mindepth 2 -name .git -print -quit) || left="?"
+[ -n "$left" ] || after=$(tree_on_disk after) || after=none
 if [[ "$after" =~ ^[0-9a-f]{40}$ ]]; then
     measured_git after git diff --name-only --no-renames -z "$before" "$after" |
         jq -Rs 'split("\u0000") | map(select(. != "")) | .[:20]' >"$own/frame/changed" || die "cannot compare the checkout"
 else
-    echo '["the checkout can no longer be read"]' >"$own/frame/changed"
+    jq -cn --arg left "${left#"$co"/}" '[if $left == "" or $left == "?" then "it can no longer be read" else "a test left a repository there: " + $left end]' >"$own/frame/changed" || die "cannot name the change"
 fi
 
 pack() { gzip -c | base64 | tr -d '\n' >"$own/frame/data"; }
