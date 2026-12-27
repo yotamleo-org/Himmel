@@ -3,6 +3,7 @@
 # Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
 # shellcheck disable=SC2016
 set -uo pipefail
+umask 022
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -193,6 +194,43 @@ grep -v '^ok ' "$WORK/out"
 check "ledger-identity: every case holds" rc_is 0
 check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
 
+echo "== own limits and price, without namespaces =="
+ol="$WORK/own"
+mkdir -p "$ol/state/runs" "$ol/gates"
+: >"$ol/state/starts.jsonl"
+echo '{"gate":"oc3","decision":"yes","account_id":"acct_1","plan":"paid20","plan_key":"plan_mid","date":"2026-12-19T09:00:00Z","recorded_by":"operator"}' >"$ol/gates/oc3.json"
+own() {
+    env BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+        bash -c '. "$0/boat-gates.sh" && . "$0/boat-ledger.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+answered() { [ "$rc:$(cat "$WORK/out")" = "$1" ]; }
+admit() { own boat_admission "$1" '{}' 1797768000 '{}' '{}' '{}'; }
+echo '{"trial":{"share":1,"active":3,"usd_hour":0.1},"plan_mid":{"share":1,"active":7,"usd_hour":0.2}}' >"$ol/boat-limits.json"
+own boat_price trial; check "own-limits: the price is the plan's own" answered "0:0.1"
+own boat_price paid20; check "own-limits: the smaller paid plan's price is under the key of its yes" answered "0:0.2"
+own boat_reservation 3600 0.5 0.1; check "own-limits: the reservation is priced by it" jq -e '.usd == 0.05' "$WORK/out"
+own boat_minute_cap trial '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a smaller plan's wave waits at the 80 percent that stops its start" answered "0:9"
+own boat_minute_cap paid100 '{"share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: an oc6 plan's wave waits at its own share" answered "0:12"
+own boat_minute_cap paid100 '{"share":0.5}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a smaller share lowers the minute cap" answered "0:6"
+own boat_minute_cap paid100 '{"share":0.25,"minute_share":1}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: a larger minute share goes before the general one too" answered "0:12"
+started_under() { own boat_admission paid20 "{\"canStart\":true,\"billingStatus\":\"active\",\"nextStartDollars\":0,\"sandboxPlanKey\":\"$1\"}" 1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'; }
+started_under plan_big; check "own-limits: a start under another plan than the money yes names is refused" answered "4:plan-mismatch"
+started_under plan_mid; check "own-limits: the named plan passes that check" answered "4:missing-counter"
+own boat_minute_cap paid100 '{"share":1,"minute_share":0.25}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: the minute's own share goes before the general one" answered "0:3"
+echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
+booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
+booked 0.05; check "own-limits: a price raised since the booking is refused" answered "4:price-changed"
+booked 0.1; check "own-limits: the booked price passes that check" answered "4:account-cannot-start"
+echo '{"trial":{"share":1,"active":3}}' >"$ol/boat-limits.json"
+booked 0.1; check "own-limits: a price removed since the booking is refused" answered "4:price-changed"
+own boat_price trial; check "own-limits: no price is refused, the file and the field named" answered "1:own-limits: $ol/boat-limits.json has no usd_hour for trial"
+echo '{}' >"$ol/boat-limits.json"
+admit trial; check "own-limits: a trial with no entry is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
+admit paid20; check "own-limits: a smaller paid plan with no entry is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for plan_mid"
+rm "$ol/boat-limits.json"
+admit trial; check "own-limits: a trial with no settings file is refused" answered "4:own-limits: $ol/boat-limits.json has no entry for trial"
+
 echo "== guard-proof preflight =="
 gp="$WORK/gp"
 mkdir -p "$gp/state" "$gp/evidence" "$gp/inputs"
@@ -209,8 +247,15 @@ check "trial-guard-proof-refused: no run log, no state" test ! -e "$gp/run.log" 
 guard_run --plan paid20 --guard-proof
 check "paid20-guard-proof-passes-the-preflight: it reaches the config check" said "run config missing or malformed"
 
+if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+    mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1
+    BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+    check "skip-without-namespaces: the run without them passes" rc_is 0
+    check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
+fi
+
 if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  [SKIP] fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit

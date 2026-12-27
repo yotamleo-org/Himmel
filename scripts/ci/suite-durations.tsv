@@ -282,7 +282,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	0
 scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
-scripts/cleanup/test-reap-mcp-orphans.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
 scripts/cloud/test-check-env.sh	0
 scripts/cloud/test-package-skills.sh	0
@@ -472,7 +471,7 @@ scripts/handover/chief-kit/test-action-zero.sh	7
 scripts/handover/chief-kit/test-append-results.sh	51
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	299
+scripts/handover/chief-kit/test-auto-go-d.sh	178
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board-section.sh	3
 scripts/handover/chief-kit/test-board.sh	94
@@ -490,7 +489,8 @@ scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-c.sh	232
 scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
-scripts/handover/chief-kit/test-chief-wait-pool.sh	450
+scripts/handover/chief-kit/test-chief-wait-pool.sh	361
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh	384
 scripts/handover/chief-kit/test-chief-wait-r0.sh	362
 scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
@@ -505,11 +505,12 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	237
+scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
+scripts/handover/chief-kit/test-headed-arm-worker-f.sh	148
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
@@ -557,8 +558,10 @@ scripts/handover/chief-kit/test-status-drift.sh	85
 scripts/handover/chief-kit/test-model-check-report.sh	9
 scripts/handover/chief-kit/test-succession-tracker.sh	8
 scripts/handover/chief-kit/test-tick-b.sh	305
+scripts/handover/chief-kit/test-tick-credit.sh	10
 scripts/handover/chief-kit/test-tick-deadwin.sh	10
 scripts/handover/chief-kit/test-tick-fields.sh	285
+scripts/handover/chief-kit/test-tick-fields-b.sh	294
 scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-pool-stale.sh	136
@@ -765,7 +768,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	18
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	192
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	279
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	145
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	160
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	88
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	196
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
@@ -1171,6 +1177,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
+scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
@@ -1406,7 +1413,7 @@ scripts/handover/chief-kit/test-critic-policy.sh	11
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
-scripts/handover/chief-kit/test-silent-go-merge.sh	29
+scripts/handover/chief-kit/test-silent-go-merge.sh	213
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	105
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	178
 scripts/handover/chief-kit/test-tick-fields-late.sh	241
@@ -1586,6 +1593,8 @@ scripts/evidence/test-secret-scan.sh	11
 scripts/evidence/test-verify.sh	56
 scripts/guardrails/test-adopter-corpus-zero-refusals.sh	14
 scripts/handover/chief-kit/test-auto-go-e.sh	211
+scripts/handover/chief-kit/test-auto-go-f.sh	139
+scripts/handover/chief-kit/test-auto-go-g.sh	225
 scripts/handover/chief-kit/test-chief-duty-sweep.sh	69
 scripts/handover/chief-kit/test-chief-load-row.sh	10
 scripts/handover/chief-kit/test-chief-wait-ask-drift.sh	22
