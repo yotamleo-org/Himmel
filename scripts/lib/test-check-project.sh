@@ -4,7 +4,8 @@
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
-W=$(mktemp -d "${TMPDIR:-/tmp}/check-project.XXXXXX") || exit 1
+. "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+W=$(himmel_tmp_mkdir check-project) || exit 1
 W=$(cd "$W" && pwd -P)
 MADE=""
 cleanup() {
