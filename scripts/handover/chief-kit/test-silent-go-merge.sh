@@ -666,12 +666,19 @@ check "(gs4) not-adopted is SKIPPED" "1/0" "$(out "^SKIPPED pr=77 .* class=trust
 rm -f "$STUB/trust-404"; git -C "$CO" remote set-url origin https://github.com/owner/repo; touch "$STUB/trust-down"; srun --dry-run
 heldas "(gs4) a failing trust check is held" 77 class-unknown
 
-for files in 'scripts/a/run.sh' 'docs/a/test_a.sh\nscripts/a/test-a.sh' 'notes.md' 'scripts/a/test-a.sh\tscripts/a/a.sh'; do
+for files in 'scripts/a/run.sh' 'docs/a/test_a.sh\nscripts/a/test-a.sh' 'docs/guide.md' 'notes.md' 'scripts/a/test-a.sh\tscripts/a/a.sh'; do
     sreset; good 77; printf '%b\n' "$files" > "$STUB/gh/pr-77/files"; srun
-    check "(gs5) no press for: $files" "0/1" "$(presses)/$rc"
+    check "(gs5) one code press for: $files" "1/1/0" "$(out "^MERGED pr=77 head=$(H 77) class=code$")/$(presses)/$rc"
 done
 sreset; good 77; echo 2 > "$STUB/gh/pr-77/count"; srun
 heldas "(gs5) a short listing" 77 class-unknown
+
+sreset; good 77; good 78; echo docs/guide.md > "$STUB/gh/pr-77/files"
+: > "$SH/.himmel/state/cp/off.code"; srun
+check "(gs17) off.code holds docs and lets the tests PR through" "1/1/1" \
+    "$(out "^HELD pr=77 .* class=code reason=off.code$")/$(n "$STUB/presses" "^78 ")/$(presses)"
+rm -f "$SH/.himmel/state/cp/off.code"; : > "$SH/.himmel/state/cp/off.tests"; srun
+check "(gs17) lifting off.code lets docs through even under off.tests" "1/2" "$(n "$STUB/presses" "^77 ")/$(presses)"
 
 for stop in off.merge off.tests off.pr-77; do
     sreset; good 77; : > "$SH/.himmel/state/cp/$stop"; srun

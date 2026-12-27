@@ -1693,7 +1693,7 @@ pr_files() (
 )
 
 # shellcheck disable=SC2034
-MERGE_CLASSES="tests"
+MERGE_CLASSES="tests code"
 
 pr_class() (
     LC_ALL=C

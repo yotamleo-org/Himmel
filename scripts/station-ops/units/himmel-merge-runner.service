@@ -1,5 +1,5 @@
 [Unit]
-Description=himmel merge runner: merge a test-only PR that has a signed GO (one pass)
+Description=himmel merge runner: merge an ordinary PR that has a signed GO (one pass)
 
 [Service]
 Type=oneshot

@@ -40,7 +40,7 @@ bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --dry-run --pr <n> 
 
 End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal, or a merge whose owed lines were not all recorded (exit 29), is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, run `bash scripts/handover/chief-kit/stop.sh pr <n> "<reason>"` before you sign and `bash scripts/handover/chief-kit/stop.sh off pr <n> "<reason>"` when you press.
 
-**Classes.** The live list is `MERGE_CLASSES` in `scripts/lib/go-gate.sh`, now `tests`: every changed file is test material and none is under `docs/`.
+**Classes.** The timer checks trust paths first. For ordinary PRs, `MERGE_CLASSES` in `scripts/lib/go-gate.sh` admits `tests` when every file is test material outside `docs/` and `code` for everything else, including docs. Both names of a renamed file count.
 
 **To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts). Set and lift a merge or PR stop with `bash scripts/handover/chief-kit/stop.sh` (`merge`, `pr <n>`, `ticket <KEY>`, `status`, `off`).
 A `merge` stop tells running and waiting threads and the `--tell` targets and names the other open ones; a thread that waits for an answer to a question or an approval is never written to; threads started by other threads (sub-chiefs, workers) are not listed and not told.
@@ -49,7 +49,7 @@ The stop holds `merge-on-green.sh` and the merge runner. It does not hold `depen
 | To stop | Use |
 |---|---|
 | Every merge (the freeze) | `off.merge`: the timer, and every press through `merge-on-green.sh` |
-| One class | `off.tests`: the timer only |
+| One class | `off.tests` or `off.code` stops the timer for that class only |
 | One PR | `off.pr-<n>`, created when you place the hold: the timer and every press. The number names no repository |
 | One ticket | the `held` label (or an operator label), or a `merge-hold:` line under `## Live state` in the live chief's doc |
 
@@ -65,7 +65,7 @@ To merge a held PR, remove the hold, then press. Lift another chief's hold only 
 4. Arm only when all three hold: the suite rows for the branch-owner check and the judge-pending read pass (`gs7`, `gs6`); the chief has created and removed a stop file from its own session and seen the scan's answer change; and a real worker whose command monitor was still running read `HELD worker-busy`, then `WOULD-MERGE` after it ended.
 5. `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`. `disarm --unit merge-runner` removes it.
 
-**Before a new class goes live,** create its stop file first: `off.code` exists before the PR that adds `code` to `MERGE_CLASSES` merges, and is removed only for that class's live proof.
+**Start with tests.** Create `~/.himmel/state/cp/off.code` before merging the change that admits code. Keep it through the first unattended tests merge. Check the runner log for a start and an end with exit 0 and the merge log for a single MERGED entry. Only then lift `off.code` for the first unattended code or docs merge and check both logs again.
 
 **19. suite evidence.** Every impacted suite of `origin/main..<head>` needs proof at the
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
