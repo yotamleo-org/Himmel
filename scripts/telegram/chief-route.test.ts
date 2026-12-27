@@ -10046,7 +10046,7 @@ test("an ask recorded for one chief is not answered by a yes sent to another chi
   const r = root(); const first = armInbox(r); const SECOND = "HIMMEL-nextleg-2026-09-22W-chief"; const second = armInbox(r, SECOND);
   expect((await route(["--chief", SECOND, "--kind", "chief-reply", "1", ASK_ONE], { r })).code).toBe(0);
   expect(await answer(r, first, "yes")).not.toContain("answers=");
-  await handleInbound(r, say(`/chief ${SECOND} yes`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${SECOND} yes`, { ts: Math.floor(Date.now() / 1000) + 1 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(second, "utf8").split("\n").filter(Boolean).at(-1)).toContain("answers=1");
 });
 

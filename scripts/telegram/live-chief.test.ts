@@ -42,7 +42,7 @@ function sender(results: Record<string, { ok: boolean; detail: string; settled?:
   return { sent, send };
 }
 
-async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
+async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
   const out: { text: string; name?: string }[] = [];
   await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, what, async (_c, text, name) => { out.push({ text, name }); }, send, { t3: cli });
   await chiefDeliveriesIdle();
@@ -505,7 +505,7 @@ describe("routing follows the live chief", () => {
     threads[0].settled = true;
     await recordAsk(r, 7, "Needs you: sign the notes.");
     const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
-    const out = await route(r, cli, send, plain("hi"));
+    const out = await route(r, cli, send, plain("hi"), { ts: Math.floor(Date.now() / 1000) + 1 });
     expect(out.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
     expect(sent[0].text).toContain("answers=1");
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
@@ -958,8 +958,8 @@ describe("a line T3 did not take", () => {
     const real = bus.atomicWrite; let full = false;
     const disk = spyOn(bus, "atomicWrite").mockImplementation((path, data) => (full ? Promise.reject(new Error("no space left")) : real(path, data)));
     try {
-      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { full = true; throw new Error("outbox down"); },
-        async () => ({ ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" }), { t3: s.ask });
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { throw new Error("outbox down"); },
+        async () => { full = true; return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" }; }, { t3: s.ask });
       await chiefDeliveriesIdle();
     } finally { disk.mockRestore(); }
     expect(full).toBe(true);
@@ -1528,7 +1528,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
 
   for (const [how, mark] of [["is set", "lockdown"], ["is set and lifted", "consoles/lockdown-seen"]]) {
     test(`a send that is under way does not arrive when a lockdown ${how} while T3 answers`, async () => {
-      const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `echo x > '${join(r, mark)}'` }); const { cli } = fakeT3([thread(OLD)]);
+      const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `echo ${Date.now() + 60_000} > '${join(r, mark)}'` }); const { cli } = fakeT3([thread(OLD)]);
       const said: string[] = [];
       await withEnv(env, async () => {
         await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async (_c, text) => { said.push(text); }, spawnT3Send, { t3: cli });
