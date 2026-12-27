@@ -106,6 +106,23 @@ got="$(printf '%s' "$PRE" | bash "$BRK/.codex/run-hook.sh" --sandbox allow.sh 2>
 is "$rc:$got" "0:" "control: unwritable log dir, allowed run stays silent"
 rm -rf "$BRK"
 
+if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+  mkdir "$T/bin" || exit 1
+  for helper in date grep; do
+    printf '#!/bin/sh\nexit 1\n' > "$T/bin/$helper"
+    chmod +x "$T/bin/$helper" || exit 1
+  done
+  cat > "$T/scripts/hooks/json.sh" <<'CHECK'
+printf 'notice\n{"permissionDecision" : "deny"}\n'
+CHECK
+  out="$(printf '%s' "$PRE" | PATH="$T/bin:$PATH" RUN_HOOK_CHAIN_RUN_LOG="$T/builtin.jsonl" \
+    bash "$T/.codex/run-hook.sh" --sandbox json.sh+allow.sh)"
+  if printf '%s' "$out" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null &&
+    jq -e '.exit == 2 and [.members[].member] == ["json.sh"] and (.members[0].elapsed | type == "number")' "$T/builtin.jsonl" >/dev/null; then
+    ok "Bash 5 records a JSON refusal and stops the chain even when date and grep fail"
+  else bad "lost refusal or timing record when date and grep fail"; fi
+fi
+
 if command -v node >/dev/null 2>&1; then
   got="$(LOGF="$LOG" REPO="$REPO" node --input-type=module -e '
     import { readFileSync } from "node:fs";
