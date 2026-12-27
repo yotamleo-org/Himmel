@@ -4021,7 +4021,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
                     hd_quoted=false
-                    hd_bare="<<-?[[:blank:]]*[^-[:blank:]'\"\\\\]"
+                    hd_bare="<<([^-[:blank:]'\"\\\\]|(-|-?[[:blank:]]+)[^[:blank:]'\"\\\\])"
                     [[ $cmd =~ $hd_bare ]] || hd_quoted=true
                     hd_text=$(printf '%s' "$hd_pos" | jq --argjson quoted "$hd_quoted" -r '
                         def body_ok: .text != null and (.text | contains("\\") | not);

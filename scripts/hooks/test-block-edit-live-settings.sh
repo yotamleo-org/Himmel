@@ -4411,6 +4411,12 @@ s_row "13928p3 spaces before the quoted word allow" "$HD_ALLOW" \
     "${S_PRE}git commit -F - <<  'EOF'"$'\n'"$S_BODY"$'\nEOF'
 s_row "13928p4 a later message file that replaces the written one denies" 2 \
     "cat > m.txt ${S_HD}git commit -F m.txt -F other.txt"
+s_row "13928p5 an unquoted word that starts with a dash after a space stays denied" 2 \
+    "${S_PRE}git commit -F - << -EOF"$'\n'"$S_BODY"$'\n-EOF'
+s_row "13928p6 the dash operator with a quoted word allows" "$HD_ALLOW" \
+    "${S_PRE}git commit -F - <<-'EOF'"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p7 a copy onto the live file inside such a body denies" 2 \
+    "${S_PRE}git commit -F - << -EOF"$'\n'"$S_BODY"$'\n$(cp x "$HOME/.claude/settings.json")\n-EOF'
 s_row "13928q a script fed to bash stays denied" 2 "bash ${S_HD}git log -1"
 s_row "13928r a write to the gemini config beside the commit denies" 2 \
     "${S_PRE}git commit -F - ${S_HD}cp s.sh ~/.gemini/config/hooks.json"
