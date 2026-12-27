@@ -4,6 +4,8 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## Dispatching workers
 
+Bigger work goes live in phases. Phase 1 is the smallest useful part, in hours. Before it goes live: tests green, a fault falls back to what worked before, and the way back is one tried step. Then it is repaired live while the next phase is built beside it. No soak time. The fallback goes when the work is declared finished. Guards are never looser than before.
+
 **Pre-dispatch trust-path check:** trace the planned scope and
 list the trust paths it will plausibly need (shared libraries, hooks, launchers,
 settings, or guardrail inventories). Put the exact paths, permitted operations,
@@ -15,6 +17,16 @@ worker's mid-flight inbox EXPANSION may be refused by the classifier and needs
 operator confirmation in-window, even with a valid RETASK token. Do not use
 repeated inbox revisions as a workaround; see
 [`../internals/retask-channel.md`](../../internals/retask-channel.md).
+
+**Addresses.** Take a thread's address from the current list of threads
+(T3's tool `t3_thread_list`), never from an older brief. A message to an
+archived or dormant thread, or to one of an earlier epoch, is refused and the
+refusal names the thread to write to; add a line `REASON: <why>` only if you
+really mean the old one
+([rules](../../internals/enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices)).
+A quiet thread is not given up: whoever finds one reads why it stopped, and its
+unfinished work is recovered. A short one is woken with a reason; a long one, or
+one of another account, is replaced by a fresh thread with a state file.
 
 When drafting the brief's **Ship:** item, spell the attestation trailers'
 grammar rather than paraphrasing it: the token is the FIRST word after the
@@ -76,18 +88,24 @@ runs two fleet admissions and each can wait its turn for the admission lock, for
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
 
-A launch whose brief's `Writes:` paths overlap a live hold is refused before
-anything is launched: `headed-arm.sh` exits 2, writes the holder line and the grant
-text to the worker log, and appends a `BLOCKED launch ... refused, not armed`
-bullet to the brief, which `tick.sh` surfaces. The generated launcher keeps
-stderr in `<stem>.launch.out`.
+**The code does not follow the shared-file rule below in three places yet.** Until it
+does, each refusal stands:
 
-Three rules govern the fan-out. **A shared file is shown, not held:**
-`next-dispatchable.sh` lists the ticket and prints `# overlap <KEY> <file> with
-<holder>` under it; the later PR merges the latest main in, and its description
-says which conflicts it resolved. **Single-writer** while workers run: many
-readers but exactly one writer per artifact, so a launch whose `Writes:` overlap
-a live hold is refused, as above. And **every dispatch names an
+- `gen-briefs.py` writes nothing when a worker's `Writes:` overlap a live worker's.
+  An `overlap_ok` ruling for that live worker lifts it; the holds `OFF` file does not.
+- `fill_plan.py` skips the ticket as `collides <holder>`. Nothing lifts it; dispatch
+  that ticket by hand.
+- `headed-arm.sh` refuses a launch whose `Writes:` overlap a live hold: it exits 2,
+  writes the holder line and the grant text to the worker log, and appends a
+  `BLOCKED launch` bullet to the brief. The holds `OFF` file lifts it
+  (`holds.py off --reason <text>` writes it).
+
+Two rules govern the fan-out. **A shared file never holds work back:** two
+workers in separate worktrees may write the same file; `next-dispatchable.sh`
+lists the ticket and prints `# overlap <KEY> <file> with <holder>` under it, and
+the later pull request takes main in and names the conflicts it solved. Only a
+more important waiting change goes first. One writer per working tree and per
+state document. And **every dispatch names an
 explicit model**: an unnamed one draws on the scarcer parent quota. Tier and
 effort guidance, including the chief's own wake-up budget, is in
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
@@ -539,11 +557,12 @@ the chief's own inbox instead of DMing the operator.
 and `capacity=`. On `capacity=UNDERFILLED:<slack>` (live below cap and no worker
 launched for `TICK_UNDERFILL_MIN` minutes, default 10), pull dispatchable work
 from the Jira backlog, not only the held queue, and launch up to `<slack>` workers.
+`bash scripts/handover/chief-kit/fleet-fill.sh --doc <chief doc> --workers-from <manifest> --plan-only`
+prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-wait.sh` wakes on it once per streak (`WAKE underfilled`) and prints
-`chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked, collision-checked
-list (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
-when short; `POOL-EMPTY` lists the tier-4 `NEXT-TIER` rows and means unblock
-collisions, draft specs for the next priority items, else idle);
+`chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
+list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
+when short; `POOL-EMPTY` lists the tier-4 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
 `chief-kit/gen-briefs.py` writes the briefs and launchers (nothing launches
 itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
 `--no-worktree` refuses a worker whose worktree does not exist and prints the

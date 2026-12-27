@@ -49,7 +49,7 @@ PATH_RE='(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|[)}])?/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]
 CMD_RE='(^|[;&|(]|\$\(|(then|do|else)[[:space:]])[[:space:]]*"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.(sh|py|ts|mjs|cjs|js)'
 ASSIGN_RE='[A-Za-z_][A-Za-z0-9_]*=|:-'
 raw_edges() {
-  local f="$1" dir raw tail target cand
+  local f="$1" dir raw tail target cand sibling
   dir="$(dirname "$f")"
   {
     grep -E '(^|[;&|({[:space:]])(\.|source|bash|sh|node|bun|tsx|deno|python|python3|pwsh|exec)[[:space:]]' "$ROOT/$f" 2>/dev/null \
@@ -72,7 +72,12 @@ raw_edges() {
       /scripts/*|scripts/*) target="$(normalize "${tail#/}")" ;;
       *) target="$(normalize "$dir/${tail#/}")" ;;
     esac
-    for cand in "$target" "$target.ts" "$target.js" "$target.mjs" "$target.cjs" "$target/index.js"; do
+    case "$target" in
+      *.js) sibling="${target%.js}.ts" ;;
+      *.mjs) sibling="${target%.mjs}.ts" ;;
+      *) sibling="$target" ;;
+    esac
+    for cand in "$target" "$sibling" "$target.ts" "$target.js" "$target.mjs" "$target.cjs" "$target/index.js"; do
       [ -f "$ROOT/$cand" ] && { printf '%s\n' "$cand"; break; }
     done
   done
@@ -98,6 +103,7 @@ pin_mismatch() {
 
 NOT_RUN="scripts/cr/pr-check-prepublish.sh -> marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs x1
 scripts/cr/pr-check-prepublish.sh -> scripts/testing/test-documented-commands.sh x1
+scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
 scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
@@ -118,14 +124,18 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
-scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x1
+scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
+scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
+scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
 scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
@@ -194,6 +204,15 @@ done
 n_specs="$(printf '%s\n' "$pathspec_block" | grep -oE "':\\(top\\)[^']+'" | grep -c .)"
 n_guarded="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -c .)"
 check "$n_specs" "$n_guarded" "cr_pathspecs has exactly one :(top) include per cr_guarded entry"
+js_missing=""
+js_beside=""
+for g in $cr_guarded; do
+  case "$g" in scripts/jira/src/*.ts) ;; *) continue ;; esac
+  case " $cr_guarded " in *" ${g%.ts}.js "*) ;; *) js_missing="$js_missing $g" ;; esac
+  [ ! -e "$ROOT/${g%.ts}.js" ] || js_beside="$js_beside ${g%.ts}.js"
+done
+check "$js_missing" "" "every guarded .ts file of the engine has its .js name in cr_guarded, which would load in its place"
+check "$js_beside" "" "no guarded .ts file of the engine has a .js file beside it, which would load in its place"
 
 fx="$(mktemp -d "${TMPDIR:-/tmp}/cr-closure.XXXXXX")" || exit 1
 mkdir -p "$fx/scripts/cr" "$fx/scripts/lib" "$fx/tools"
@@ -233,6 +252,18 @@ printf 'const { f } = await import("./dyn");\n' > "$fx/scripts/telegram/importer
 got="$(ROOT="$fx" edges scripts/lib/runner.sh | tr '\n' ' ')"
 check "$got" "scripts/telegram/r1.ts scripts/telegram/r2.ts scripts/telegram/r3.ts scripts/telegram/r4.ts scripts/telegram/r5.ts scripts/telegram/r6.ts " "edges() sees bun/tsx/deno/python/pwsh runners and a direct .ts call"
 check "$(ROOT="$fx" edges scripts/telegram/importer.ts)" "scripts/telegram/dyn.ts" "edges() sees a dynamic import()"
+mkdir -p "$fx/scripts/jira/src/release" "$fx/scripts/jira/src/commands"
+for n in release/one.ts release/two.ts release/both.ts release/both.js commands/three.ts commands/index.ts; do : > "$fx/scripts/jira/src/$n"; done
+sibling_edges() {
+  printf '%s\n' "$1" > "$fx/scripts/jira/src/release/importer.ts"
+  ROOT="$fx" edges scripts/jira/src/release/importer.ts
+}
+check "$(sibling_edges "import { a } from './one.js';")" "scripts/jira/src/release/one.ts" "edges() reads a .js import as the .ts file beside it when the .js file is missing"
+check "$(sibling_edges "const { b } = await import('./two.mjs');")" "scripts/jira/src/release/two.ts" "edges() reads a .mjs import as the .ts file beside it when the .mjs file is missing"
+check "$(sibling_edges "import { c } from './both.js';")" "scripts/jira/src/release/both.js" "edges() keeps the literal .js file when both exist"
+check "$(sibling_edges "import { d } from '../commands/three.js';")" "scripts/jira/src/commands/three.ts" "edges() reads a .js import through another folder as its .ts file"
+check "$(sibling_edges "import { e } from '../commands/index.js';")" "scripts/jira/src/commands/index.ts" "edges() reads a folder's index.js import as its index.ts"
+check "$(sibling_edges "import { f } from './gone.js';")" "" "edges() reports nothing when neither the .js nor the .ts file exists"
 check "$(edges scripts/telegram/chief-route.ts | grep -cxF scripts/jira/src/release/pinned.ts)" "1" "chief-route directly imports pinned.ts once"
 check "$(edges scripts/jira/src/release/pinned.ts)" "" "pinned.ts has no project dependencies"
 : > "$fx/scripts/lib/locked.sh"; chmod 000 "$fx/scripts/lib/locked.sh"
@@ -271,6 +302,9 @@ done <<< "$NOT_RUN"
 for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
   check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
 done
+data=scripts/himmelctl/test/test-standalone-bundle.sh
+# shellcheck disable=SC2016
+check "$(grep '^live_hard_standalone=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data") $(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF '$live_hard_standalone ')" "1 1" "runner data-only pin stays in live_hard: $data"
 
 while IFS= read -r pin; do
   dist_lines="$(grep -vE '^[[:space:]]*#' "$ROOT/${pin%%::*}" | grep -F 'jira/dist')"
@@ -285,16 +319,26 @@ prepublish="$DIR/pr-check-prepublish.sh"
 check "$(grep -cF 'node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"' "$prepublish")" 1 "prepublish uses anchor ticket policy"
 # shellcheck disable=SC2016
 check "$(grep -cF 'bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"' "$prepublish")" 1 "prepublish uses anchor command harness"
+check "$(grep -cF "bash \"\$main/scripts/guardrails/leak-classes.sh\"" "$prepublish") $(grep -cF "leak-classes.sh" "$prepublish")" "1 1" "prepublish runs the leak scan only from its copy of main"
+check "$(grep -cF "git archive \"\$base\" scripts/guardrails " "$prepublish") $(grep -cE "(^|[^[:alnum:]_])main=" "$prepublish")" "1 1" "prepublish fills that copy from the base alone"
 offbox="$DIR/pr-check-offbox.sh"
 while read -r sites target; do
   # shellcheck disable=SC2016
   check "$(grep -cF '"$HIMMEL_REPO/'"$target"'"' "$offbox") $(grep -cF "$target" "$offbox")" "$sites $sites" "offbox names $target only through the anchor"
 done <<'EOF'
-1 scripts/vm/boat/boat-pool.sh
+3 scripts/vm/boat/boat-pool.sh
+2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
 2 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
 EOF
+for new in scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
+  for list in core trust; do
+    file="$ROOT/scripts/ci/core-paths.txt"
+    [ "$list" = core ] || file="$ROOT/scripts/ci/ci-trust-paths.txt"
+    check "$(printf '%s\n' "$new" | grep -cEf <(grep -E '^[^#]' "$file"))" 1 "$new counts as $list"
+  done
+done
 
 reached="$(closure)"
 echo "closure ($(printf '%s\n' "$reached" | grep -c .) files reached from the runbook and scripts/cr):"
@@ -311,6 +355,18 @@ check "$(printf '%s\n' "$reached" | unreadable)" "" "every reached file was read
 
 escaped="$(printf '%s\n' "$reached" | outside "$cr_guarded")"
 check "$escaped" "" "every file reached on the no path lies inside cr_guarded"
+
+fx="$(. "$ROOT/scripts/lib/prim.sh" && tmpdir)" || exit 1
+{ mkdir -p "$fx/scripts/jira/dist" && : > "$fx/scripts/jira/dist/index.js"; } || exit 1
+unpinned=""
+while IFS= read -r f; do
+  case "$f" in scripts/jira/dist/*) continue ;; esac
+  grep -qF 'jira/dist' "$ROOT/$f" || continue
+  { mkdir -p "$fx/$(dirname "$f")" && cp "$ROOT/$f" "$fx/$f"; } || { echo "FAIL: cannot copy $f to the scratch folder"; exit 1; }
+  case "$(ROOT="$fx" edges "$f")" in *scripts/jira/dist/*) unpinned="$unpinned$f " ;; esac
+done <<< "$reached"
+rm -rf "$fx"
+check "$unpinned" "" "with a built scripts/jira/dist no reached file leads into it, DIST_PRIMARY pins aside"
 
 without_pinned="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -vxF scripts/jira/src/release/pinned.ts)"
 red="$(printf '%s\n' "$reached" | outside "$without_pinned")"

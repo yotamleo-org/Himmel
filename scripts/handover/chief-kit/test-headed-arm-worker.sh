@@ -101,6 +101,30 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
+if command -v flock >/dev/null 2>&1; then
+  rm -rf "${tmp:?}/pinned-fleet-slots"
+  fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
+  for i in $(seq 1 40); do
+    mkdir -p "$fleet_live_slots/live-$i"
+    printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
+    printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
+  done
+  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+  check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
+  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
+else
+  echo "SKIP - fleet isolation: fake live fleet row (fleet-manifest.sh needs util-linux flock, absent here)"
+fi
+s23_before="$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
+s23_log="$tmp/s23-work/log"; mkdir -p "$tmp/s23-work"
+rc=0; out="$(FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
+  HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" bash "$SCRIPT" --no-profile \
+  PROJ-3748-N7-fleet "$fleet_doc" "$tmp/s23-work/signal" "$PAST" "$s23_log" claude-sonnet-5-5 2>&1)" || rc=$?
+check 'S2.3: the launch with LOG under a work dir succeeds' 0 "$rc"
+check 'S2.3: a launch with LOG under a work dir leaves the bucket top level unchanged' "$s23_before" "$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 if [ "${1:-}" = --fleet-rows-only ]; then
   [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
   echo "FAIL - fleet rows ($fails failure(s))"; exit 1
@@ -913,7 +937,7 @@ bo_env() {
 }
 BO_LIB="$(cd "$HERE/../../lib" && pwd)"
 bo="$tmp/bo"; mkdir -p "$bo"
-BO_BANK="$bo/bank-preflight.sh"
+BO_BANK="$bo/usage-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
 printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
   'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"

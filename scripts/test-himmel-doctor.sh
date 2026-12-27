@@ -1878,6 +1878,53 @@ if grepq "$out" 'INFO C77-bridge-stale' && grepq "$out" -F 'unreadable' && ! gre
 else
     fail "C77 unreadable start time -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+c77_old="$(git -C "$t/repo" rev-parse HEAD)"
+printf 'y\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_AUTHOR_DATE='2026-10-28T10:00:00Z' GIT_COMMITTER_DATE='2026-10-28T10:00:00Z' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: newer lib change'
+fake_systemctl "$t/probe" enabled 424242 0 '@1893000000'
+mv "$t/probe/systemctl" "$t/probe/systemctl.base"
+cat > "$t/probe/systemctl" <<STUB
+case "\$*" in *ActiveEnterTimestampMonotonic*) cat "$t/mono"; exit 0 ;; esac
+exec "$t/probe/systemctl.base" "\$@"
+STUB
+chmod +x "$t/probe/systemctl"
+c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1; }
+echo 555 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+    pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
+else
+    fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+if ! grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line claims no owed restart without the marker"
+else
+    fail "C77 owed without marker -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+printf 'BEHIND:bridge_restart-waiting\n' > "$t/home/.himmel/state/station-sync.state"
+out="$(c77_run)"
+if grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line says a restart is owed"
+else
+    fail "C77 fix line (owed) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+rm -f "$t/home/.himmel/state/station-sync.state"
+printf '%s\n555\n' "$(git -C "$t/repo" rev-parse HEAD)" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> OK (the remembered commit has it)"
+else
+    fail "C77 remembered commit has it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 999 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> time rule when the running start is not the recorded one (restarted by hand)"
+else
+    fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-stale'; then
@@ -3166,6 +3213,23 @@ if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a 
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
+mkdir -p "$t/home/.himmel/state"; printf 'BEHIND:plugins,usage_stale\n' > "$t/home/ss.state"
+printf '{"version":1,"station":{"heal":"off"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" -F 'INFO C130-station-heal: Healing the station is switched off (no pulse has skipped a heal since) (setting station.heal); it stays behind on: plugins; switch it on: himmelctl config set station.heal on'; then pass "C130 heal off with no skip yet -> INFO saying so"; else fail "C130 heal off -> $(printf '%s' "$out" | grep C130)"; fi
+echo 1766551200 > "$t/home/.himmel/state/station-heal-off-since"
+out="$(c130_run)"
+if grepq "$out" 'INFO C130-station-heal: Healing the station is switched off since [0-9][0-9] Dec [0-9][0-9]:[0-9][0-9] '; then pass "C130 heal off -> INFO with the time it began"; else fail "C130 heal since -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"maybe"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*not on or off'; then pass "C130 an invalid station.heal -> WARN"; else fail "C130 heal invalid -> $(printf '%s' "$out" | grep C130)"; fi
+printf 'not json\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*cannot be read'; then pass "C130 an unreadable config -> WARN"; else fail "C130 heal unreadable -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"on"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if ! grepq "$out" 'C130-station-heal'; then pass "C130 heal on -> no line"; else fail "C130 heal on -> $(printf '%s' "$out" | grep C130)"; fi
+rm -f "$t/home/.himmel/config.json" "$t/home/.himmel/state/station-heal-off-since"; printf 'ok\n' > "$t/home/ss.state"
 rm -rf "$t"
 
 echo "== C131: the state database ledger, on fixtures built by the real himmel-state =="
@@ -3229,7 +3293,7 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

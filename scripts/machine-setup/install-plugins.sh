@@ -102,6 +102,12 @@ command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2
 
 # shellcheck source=../lib/provenance.sh
 . "$REPO_ROOT/scripts/lib/provenance.sh"
+# shellcheck source=scripts/lib/claude-version.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/claude-version.sh"
+if jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$TEMPLATE" >/dev/null 2>&1; then
+  chain_floor_install_gate install-plugins.sh "$DRY_RUN" || exit 1
+fi
 # shellcheck source=../lib/provenance-identity.sh
 . "$REPO_ROOT/scripts/lib/provenance-identity.sh"
 SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
