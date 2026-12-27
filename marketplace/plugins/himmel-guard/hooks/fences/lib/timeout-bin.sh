@@ -22,7 +22,7 @@ _timeout_bin_resolve() {
     if [ -z "$_TIMEOUT_BIN" ] && [ -x "$_s" ]; then
         _reason=""
         for _c in bash mktemp sleep cat rm; do
-            command -v "$_c" >/dev/null 2>&1 || _reason="bundled watchdog needs $_c"
+            command -v "$_c" >/dev/null 2>&1 || _reason="${_reason:-bundled watchdog needs} $_c"
         done
         if [ -z "$_reason" ]; then
             _TIMEOUT_BIN="$_s"
