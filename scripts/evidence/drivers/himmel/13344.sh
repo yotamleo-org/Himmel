@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: every brief writer is led to the family guide (dispatch section, lane chief template, AGENTS.md, brief drafter), the page has a note per current Claude model, and the GPT guide covers every routed GPT model with the UI checks kept in their own reference.
 # verify: fix
-# mutate: scripts/models/wording-sites.json::"id": "gemini4-prompt-design-carbon-length"
+# mutate: AGENTS.md::prompting-by-family.md
 # not-shown: that a live thread reads the guide, and whether the vendor guidance itself is right (https://developers.openai.com/api/docs/guides/prompt-guidance)
 set -u
 

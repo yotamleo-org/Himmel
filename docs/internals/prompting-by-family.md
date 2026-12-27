@@ -28,7 +28,8 @@ family's skill. A plain `codex` thread reads the file, as `AGENTS.md` asks.
 Anthropic's pages, read on 2026-12-27. For every model
 ([best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)):
 be explicit about what you want and say why; "change this" and "suggest changes" are
-different requests. Never ask for the reasoning in the reply: the request can be refused.
+different requests. Never ask the model to write out its own thinking in the reply: the
+request can be refused. A short reason for a finding or a verdict is fine to ask for.
 
 | Model | Put in the brief | Source |
 |---|---|---|
@@ -42,7 +43,7 @@ different requests. Never ask for the reasoning in the reply: the request can be
 | Family | Matches | Scaffold rule |
 |---|---|---|
 | Claude | `*claude*`, `*anthropic*` | Wrap the parts in XML tags. Keep the prefix (rules, format) byte-stable and put the variable diff last, so the prompt cache holds. End with one `IMPORTANT:` line on the exact output format. |
-| GPT | `gpt-6*`, `gpt-5*`, `gpt-4*`, `o1`, `o3`, `codex` (not `gpt-oss`) | Put the task in the developer message. Say the instructions are exhaustive and consistent, and never add a default that contradicts a later rule. Ask for only the format content. |
+| GPT | `gpt-6*`, `gpt-5*`, `gpt-4*`, `o1`, `o3`, `codex` (not `gpt-oss`) | Put standing rules in the developer message and the task in the user message. Say the instructions are exhaustive and consistent, and never add a default that contradicts a later rule. Ask for only the format content. |
 | Gemini | `*gemini*` | Use one delimiter kind. Put context first and the question last. State outright that zero findings is a valid answer, so it does not pad with style nits. Ask it to say when evidence is missing rather than guess. Do not ask for step-by-step reasoning. Gemini 4 caches implicitly (free) on prompts of 4,096 tokens or more, so keep the fixed part at the top and identical each call. |
 | Grok / Grok Build | `*grok*` | Use short numbered imperatives. Make the last steps a citation check: re-check every `file:line` cite against the diff, or a supplied-context line the change breaks, and drop a finding whose cite cannot be confirmed. |
 | Open | everything else, including `gpt-oss` and `composer*` | Rigid `FORMAT` framing, reproduce the headings exactly, output nothing else. |
