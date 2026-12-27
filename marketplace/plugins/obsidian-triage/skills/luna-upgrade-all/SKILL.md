@@ -99,10 +99,12 @@ operator to commit or stash first and then re-run `/luna-upgrade-all`.
 
 ## Step 3 — Apply
 
+Single-quote every vault path and file name in commands you run or give the operator, writing each `'` as `'\''` or stopping to explain why you cannot.
+
 On operator confirmation, run the engine's `apply` subcommand for that vault:
 
 ```bash
-bash "$ENGINE" apply --vault "<vault-path>" [--template-dir <path>]
+bash "$ENGINE" apply --vault '<vault-path>' [--template-dir <path>]
 ```
 
 The engine emits output signals on stdout — surface each one verbatim:
@@ -164,6 +166,15 @@ Surface the engine's `LOCAL-EDIT` lines and tell the operator:
 > that only differs by a trailing newline or JSON formatting is no longer
 > reported), then re-run `/luna-upgrade-all`.
 
+`apply` takes neither choice. Apply the operator's choices with the
+single-vault engine, one `--take` or `--keep` per file, then re-run:
+
+```bash
+bash "$HIMMEL/templates/luna-second-brain/scripts/upgrade.sh" \
+  --template-dir "$HIMMEL/templates/luna-second-brain" --vault-dir '<vault-path>' \
+  --take '<rel-to-take>' --keep '<rel-to-keep>' --yes
+```
+
 Continue to the next vault.
 
 ### Signal: `CONFLICT\t<vault>\t<sidecar>`
@@ -217,7 +228,7 @@ re-apply below does that.
 Wait for the operator to confirm they have committed, then re-invoke `apply`:
 
 ```bash
-bash "$ENGINE" apply --vault "<vault-path>" [--template-dir <path>]
+bash "$ENGINE" apply --vault '<vault-path>' [--template-dir <path>]
 ```
 
 On the re-apply, the `_CLAUDE.md` now merges cleanly → the engine should emit
@@ -232,7 +243,7 @@ whether to try again or skip this vault.
 At any point, the operator can undo a completed apply with:
 
 ```bash
-bash "$ENGINE" restore --vault "<vault-path>" [--from <UTC-ts>] [--list]
+bash "$ENGINE" restore --vault '<vault-path>' [--from <UTC-ts>] [--list]
 ```
 
 - `--list` shows all matching backups for the vault with their from→to versions.
