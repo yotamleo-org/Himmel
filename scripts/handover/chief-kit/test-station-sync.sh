@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -108,7 +109,10 @@ contains "3 config ui step" "$calls" "update --only config_ui"
 check "3 config ui step runs once" "$(printf '%s\n' "$calls" | grep -c -- '--only config_ui')" 1
 lacks "3 config ui alone runs no jira step" "$calls" "--only jira_cli"
 run "$W/ver-current" docs/x.md
-check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vc bypass_daemon)" 0
+check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vcE 'bypass_daemon|cgroup_watch')" 0
+check "3 docs only still asks the memory watcher's step, once" "$(printf '%s\n' "$calls" | grep -c -- '--only cgroup_watch')" 1
+SS_T_FAIL=cgroup_watch run "$W/ver-current" docs/x.md
+check "3 a watcher that was not restarted is in the state" "$(cat "$SS_STATE")" "BEHIND:cgroup_watch-failed"
 contains "3 docs only still checks versions" "$calls" "update --versions"
 
 run "$W/ver-behind" docs/x.md
@@ -212,6 +216,7 @@ cat > "$W/update-failstep" <<'EOF2'
 echo "update $*" >> "$SS_CALLS"
 if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
 [ "$1 $2" != "--only bypass_daemon" ] || exit 0
+[ "$1 $2" != "--only cgroup_watch" ] || exit 0
 exit 1
 EOF2
 chmod +x "$W/update-failstep"
@@ -391,6 +396,34 @@ sync_again
 check "a7 the merge has arrived: one restart" "$(restarts)" 1
 check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
 
+fresh_bridge; phead > "$REC"
+gh_merge main "" scripts/lib/unnamed.sh
+out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 2>&1)"; rc=$?
+check "a7b the --pr run ends normally" "$rc" 0
+contains "a7b and holds for the missing merge commit" "$out" "SKIP bridge_restart merge-not-in-checkout"
+check "a7b empty merge commit does not store unnamed" "$(sed -n 3p "$REC")" ""
+sync_again
+check "a7b without unnamed, a checkout already matching the record clears the marker" "$(cat "$SS_STATE")" "ok"
+check "a7b and does not restart on the same commit" "$(restarts)" 0
+
+fresh_bridge
+pcommit scripts/lib/here.sh
+gh_merge main "" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c no record, merge in the checkout, GitHub names no commit: held" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+gh_merge main "$(phead)" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c once GitHub names the merge commit the hold ends: one restart" "$(restarts)" 1
+check "a7c the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pahead scripts/lib/norec.sh
+sync_again scripts/lib/norec.sh
+check "a2b with no record yet, merge-not-in-checkout does not write HEAD as loaded" "$(remembered)" ""
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a2b and once merged it still restarts" "$(restarts)" 1
+
 fresh_bridge
 pcommit docs/before.md
 pahead scripts/lib/awaited.sh; oid="$(pgit rev-parse refs/remotes/origin/main)"
@@ -522,7 +555,10 @@ check "R1-order bypass_daemon is the first step" "$(printf '%s\n' "$calls" | gre
 run_ghfail
 contains "R1b a failing gh still runs the step" "$calls" "update --only bypass_daemon"
 contains "R1b and names the gh failure" "$out" "STATION=failed:gh-pr-view"
+contains "R1b a failing gh still asks the memory watcher's step" "$calls" "update --only cgroup_watch"
 check "R1b current: the state reads unverified only" "$(cat "$SS_STATE")" "BEHIND:unverified"
+SS_T_FAIL=cgroup_watch run_ghfail
+check "R1b a watcher that was not restarted joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,cgroup_watch-failed"
 SS_UPDATE="$W/update-inactive" run_ghfail
 check "R1b inactive: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-inactive"
 SS_UPDATE="$W/update-failbypass" run_ghfail
@@ -834,6 +870,15 @@ rm -f "$HEAL_STAMP"
 heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
 lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
+lacks "R2d control: no marker, no watcher step" "$calls" "cgroup_watch"
+
+rm -f "$HEAL_STAMP"
+heal "BEHIND:cgroup_watch-failed" "$W/ver-current"
+contains "R2e a watcher that was not restarted is tried again" "$calls" "update --only cgroup_watch"
+check "R2e and the state reads ok after it" "$(cat "$SS_STATE")" "ok"
+rm -f "$HEAL_STAMP"
+SS_T_FAIL=cgroup_watch heal "BEHIND:cgroup_watch-failed" "$W/ver-current"
+check "R2e a second failure stays in the state" "$(cat "$SS_STATE")" "BEHIND:cgroup_watch-failed"
 
 . "$HERE/../../lib/state-health.sh" || exit 1
 
