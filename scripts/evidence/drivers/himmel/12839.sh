@@ -14,6 +14,7 @@ w="$(tmpdir)" || setup "no scratch directory"
 w="$(cd "$w" && pwd -P)" || setup "no scratch path"
 export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR T3CODE_HOME T3_USERDATA
+export GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z
 mkdir "$HOME" "$w/lists" || setup "no scratch home"
 printf '{}\n' >"$w/lists/work-import.json"
 printf '# nwo=example/project\n# scope=all\n# complete rows=0\n' >"$w/prs"
@@ -24,7 +25,7 @@ git -C "$w/repo" remote add origin https://github.com/example/project.git || set
 git -C "$w/repo" commit --allow-empty -qm start || setup "cannot commit"
 git -C "$w/repo" update-ref refs/remotes/origin/main HEAD || setup "no origin/main"
 git -C "$w/repo" worktree add -q -b fix/unclaimed "$w/linked" main || setup "cannot link checkout"
-GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git -C "$w/linked" commit --allow-empty -qm lost || setup "cannot make tip"
+git -C "$w/linked" commit --allow-empty -qm lost || setup "cannot make tip"
 tip="$(git -C "$w/linked" rev-parse HEAD)" || setup "cannot read tip"
 touch -t 202001010000 "$w/linked" "$w/linked/.git" || setup "cannot age checkout"
 node scripts/state/himmel-state.mjs enable >/dev/null || setup "no scratch database"
