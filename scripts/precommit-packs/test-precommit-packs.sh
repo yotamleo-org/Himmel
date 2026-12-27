@@ -362,11 +362,11 @@ HOME="$pchome" git -C "$mate" config core.hooksPath "native hooks"
 if [ "$have_gitleaks" = 1 ]; then
   printf 'clean\n' > "$mate/clean.txt"
   HOME="$pchome" git -C "$mate" add clean.txt
-  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: a teammate's commit" 2>&1)" \
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: a teammate's commit #1" 2>&1)" \
     || fail "team: a clone with the committed hooks could not commit: $lout"
   printf 'aws = "%s"\n' "$(aws_key)" > "$mate/fixture.txt"
   HOME="$pchome" git -C "$mate" add fixture.txt
-  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: add fixture" 2>&1)"; rc=$?
+  lout="$(HOME="$pchome" PATH="$work/bin:$native_free_path" git -C "$mate" -c commit.gpgsign=false commit -q -m "chore: add fixture #1" 2>&1)"; rc=$?
   if [ "$rc" -eq 0 ] || ! grepq "$lout" REDACTED; then
     fail "team: the clone's hooks did not block and redact a key: $lout"
   fi
