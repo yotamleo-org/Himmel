@@ -17,14 +17,14 @@ let problems: string[] = [];
 let scratchDir = "";
 test.afterEach(async () => { await h?.stop(); });
 
-type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
+type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string; body?: string };
 const DB: Spec[] = [
   { key: "PROJ-1", step: "agent/building" }, { key: "PROJ-2", step: "review/open", prs: [[12]] }, { key: "PROJ-3", step: "review/open", prs: [[13, true]] },
   { key: "PROJ-4", step: "todo/waits", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
   { key: "PROJ-6", step: "todo/waits", note: "Waiting for another change to merge" }, { key: "PROJ-7", step: "todo/ready" },
 ];
 const JIRA: Spec[] = [
-  { ...DB[0], title: "Draw the month", status: "In Progress", category: "In Progress" }, { ...DB[1], title: "Open the calendar on today", status: "In Review", category: "In Progress" },
+  { ...DB[0], title: "Draw the month", status: "In Progress", category: "In Progress" }, { ...DB[1], title: "Open the calendar on today", status: "In Review", category: "In Progress", body: "proof_target: microvm\n\nneeds_model_call: no" },
   { ...DB[2], title: "Move an event", status: "In Review", category: "In Progress" }, { ...DB[3], title: "Pick the colours", status: "To Do" },
   { ...DB[4], title: "Read an event file", status: "Done", category: "Done" }, { ...DB[5], title: "Send the weekly report", status: "To Do" }, { ...DB[6], title: "Keep reports for a year", status: "To Do" },
   { key: "PROJ-8", title: "Print the month", status: "In Review", category: "In Progress", blockedBy: ["PROJ-1"], step: "review/open", prs: [[15]] },
@@ -37,7 +37,7 @@ function writeIssue(dir: string, s: Spec) {
   const day = "2026-01-05T09:00:00.000+0000";
   writeFileSync(join(dir, "mirror", `${s.key}.md`), ["---", `key: "${s.key}"`, `type: "Task"`, `status: "${s.status}"`, `statusCategory: "${s.category ?? "To Do"}"`, `priority: "Medium"`, "labels: []",
     `fixVersions: ["${s.version ?? "v1.9.1"}"]`, "parent: null", `sector: "Calendar"`, `created: "${day}"`, `updated: "${day}"`, `resolution: ${s.status === "Done" ? '"Done"' : "null"}`, "links:", "  blocks: []",
-    `  blocked_by: ${JSON.stringify(s.blockedBy ?? [])}`, "  relates: []", "---", "", `# ${s.key}: ${s.title}`, "", "## Description", "", "x", ""].join("\n"));
+    `  blocked_by: ${JSON.stringify(s.blockedBy ?? [])}`, "  relates: []", "---", "", `# ${s.key}: ${s.title}`, "", "## Description", "", s.body ?? "x", ""].join("\n"));
 }
 function seedJira(dir: string): Record<string, string> {
   mkdirSync(join(dir, "mirror"), { recursive: true });
@@ -409,6 +409,14 @@ test("a ticket opens from a cell, links to Jira and its pull request, and Back r
   await expect(page.locator(".w21-cols")).toHaveCount(3);
   await page.goBack();
   await expect(page.locator('[data-row="0"]')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a ticket page says where its proof runs", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('[data-row="0"] button[data-stage="review"]').click();
+  await listed(page, "PROJ-2").getByRole("button", { name: "Open the calendar on today" }).click();
+  await expect(page.locator(".w21-sub")).toContainText("Proof runs in: microvm · no model call");
   expect(problems).toEqual([]);
 });
 
