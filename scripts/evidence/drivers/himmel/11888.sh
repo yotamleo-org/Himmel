@@ -14,7 +14,7 @@ root=$(fixture_root) || exit 2
 w=$(mktemp -d "$root/.ev11888-XXXXXX") || exit 2 # prim-ok: the fixture must not lie under a temp root the fence exempts
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" || exit 2
-g() { git -C "$w/primary" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false "$@"; }
+g() { git -C "$w/primary" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
 git init -q -b main "$w/primary" && g commit -q --allow-empty -m base && g worktree add -q "$w/wt" -b feat/x || exit 2
 bad=0
 
