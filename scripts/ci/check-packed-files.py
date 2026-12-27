@@ -4,7 +4,7 @@
 Runs in the current folder, like the secret scan. A tracked file passes when neither
 its name nor its first bytes say "packed", or when both say gz and it is one gz stream
 with a bare header (as `gzip -n` writes it) and at most MAX_TEXT_BYTES of text. Every
-other packed form is named and refused, and so is a gz whose contents are packed,
+other packed form it knows is named and refused, and so is a gz whose contents are packed,
 start like a program or document, or have a first line over FIRST_LINE_BYTES.
 
 Exit: 0 every file passes; 1 a file is refused; 2 the file list cannot be read.

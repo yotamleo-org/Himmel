@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: CI's secret scan and the commit check open gz files with one shared depth,
-# and check-packed-files.py refuses every other packed form. The scan commands are read from ci.yml and
+# and check-packed-files.py refuses every other packed form it knows. The scan commands are read from ci.yml and
 # .pre-commit-config.yaml; every value the scanner reacts to is made at run time. POSIX bash 3.2+.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
@@ -83,7 +83,7 @@ with open(path, "wb") as f:
     f.write(data)
 PY
 
-made_up="$(printf 'ghp_HIMMELFIXTURE%s' 'x3B9dFgK2vLa7mQp5Rt8YzN')"
+made_up="ghp_HIMMELFIXTURE$(printf 'a1b2c3d4e5%.0s' 1 2 3 | cut -c1-23)"
 
 new_repo() {
   d=$1

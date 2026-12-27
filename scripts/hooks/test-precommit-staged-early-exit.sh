@@ -181,7 +181,8 @@ expect_all_files "hud: pre-commit run --all-files with an unrelated file staged 
 
 echo "== cr-best-effort =="
 G="$REPO_ROOT/scripts/hooks/check-cr-best-effort.sh"
-BAD="Code""Rabbit is 1/hour account-wide. Queue the opens yourself."
+BAD="$(grep -m1 '^4\. ' "$REPO_ROOT/scripts/hooks/test-check-cr-best-effort.sh")"
+[ -n "$BAD" ] || { echo "FAIL the refused sentence is gone from test-check-cr-best-effort.sh" >&2; exit 1; }
 newrepo cr
 put docs/old.md "$BAD"; put docs/new.md fine; put keep.txt k; put .pre-commit-config.yaml c; commit
 expect "cr: bare run scans every tracked file" 1 bash "$G"
