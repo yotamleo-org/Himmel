@@ -6,6 +6,12 @@ on:
       - 'core/**'
       - '.github/workflows/core.yml'
       - 'scripts/himmel/test-core-version.sh'
+      - 'scripts/himmel/runtime-release.py'
+      - 'scripts/himmel/install-runtime.sh'
+      - 'scripts/himmel/launcher.sh'
+      - 'scripts/himmel/pointer.sh'
+      - 'scripts/himmel/test-runtime-install.sh'
+      - 'scripts/evidence/drivers/himmel/13805.sh'
       - 'scripts/himmel/test-config-sdk-resolve.sh'
       - 'scripts/lib/policy.mjs'
       - 'scripts/lib/policy-home.cjs'
@@ -67,6 +73,9 @@ jobs:
 
       - name: test-core-version
         run: bash scripts/himmel/test-core-version.sh
+
+      - name: Installed hook without an entry index
+        run: bash scripts/evidence/drivers/himmel/13805.sh
 
       - name: Go and Node give the same config answers
         run: |
@@ -167,15 +176,17 @@ jobs:
       - name: Tarballs and sha256
         run: |
           mkdir -p release
+          (cd dist && sha256sum -- himmel-*) > release/SHA256SUMS.bin
           for triple in linux-amd64 linux-arm64 darwin-arm64; do
             stage="release/himmel-$VERSION-$triple"
             mkdir -p "$stage"
             cp "dist/himmel-$triple" "$stage/himmel"
+            python3 scripts/himmel/runtime-release.py pack "$stage"
+            echo "$(sha256sum "$stage/manifest.json" | cut -d' ' -f1)  manifest-$triple" >> release/SHA256SUMS.bin
             tar -C release -czf "$stage.tar.gz" "himmel-$VERSION-$triple"
             rm -r "$stage"
           done
           (cd release && sha256sum -- *.tar.gz > SHA256SUMS)
-          (cd dist && sha256sum -- himmel-*) > release/SHA256SUMS.bin
           cat release/SHA256SUMS release/SHA256SUMS.bin
 
       - if: startsWith(github.ref, 'refs/tags/core/v')
@@ -217,5 +228,5 @@ jobs:
           flags=(--latest=false)
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --verify-tag --title "himmel ${TAG#core/}" \
-            --notes "himmel ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries inside the tarballs." \
+            --notes "himmel ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries and runtime manifests inside the tarballs." \
             "${flags[@]}" release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.bin

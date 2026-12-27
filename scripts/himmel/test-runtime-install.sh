@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # scripts/himmel/test-runtime-install.sh - the runtime installer, station record and maintainer pointer keep their contracts.
 # Promise: a runtime installed from a wrong digest, a half-written store, a racing install or an unapproved off-anchor revision would go unnoticed.
-# Platform guard: Linux/macOS bash 3.2+ (git, tar, sha256sum or shasum). Uses stub binaries, never a download.
+# Platform guard: Linux/macOS bash 3.2+ (git, tar, python3, jq, sha256sum or shasum). The hook proof also needs the Go version in core/go.mod.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh"
+# shellcheck source=fixtures/runtime.sh
+. "$HERE/fixtures/runtime.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+root="$(cd "$HERE/../.." && pwd -P)"
+if GOTOOLCHAIN=local go -C "$root/core" list -m >/dev/null 2>&1; then
+    EVIDENCE_REPO="$root" bash "$root/scripts/evidence/drivers/himmel/13805.sh" || exit 1
+else
+    echo "SKIP: the installed hook proof needs the Go version in core/go.mod"
+fi
 export HOME="$tmp/home"; mkdir -p "$HOME"
 unset HIMMEL_RUNTIME_HOME HIMMEL_RUNTIME_ARCHIVE_DIR HIMMEL_RUNTIME_TRIPLE
 fails=0; passes=0
@@ -29,16 +37,36 @@ mk_release() {
     mkdir -p "$dir/stage/himmel-$ver-$triple"
     printf '#!/bin/sh\n# build %s\necho runtime-%s\n' "$marker" "$marker" > "$dir/stage/himmel-$ver-$triple/himmel"
     chmod 755 "$dir/stage/himmel-$ver-$triple/himmel"
+    stub_manifest "$dir/stage/himmel-$ver-$triple" > "$dir/$ver.manifest" || exit 1
     tar -C "$dir/stage" -czf "$dir/himmel-$ver-$triple.tar.gz" "himmel-$ver-$triple"
     sha_of "$dir/stage/himmel-$ver-$triple/himmel"
     rm -rf "$dir/stage"
 }
-mk_pointer() { printf 'locked=1\nversion=%s\nsha256.%s=%s\n' "$2" "$triple" "$3" > "$1"; }
+mk_pointer() {
+    printf 'locked=1\nversion=%s\nsha256.%s=%s\nmanifest.%s=%s\n' "$2" "$triple" "$3" "$triple" "${4:-$key1}" > "$1"
+}
 INSTALL="$HERE/install-runtime.sh"
 rel="$tmp/rel"; mkdir -p "$rel"
 
 d1=$(mk_release "$rel" v1.0.0 one)
 d2=$(mk_release "$rel" v1.1.0 two)
+key1=$(cat "$rel/v1.0.0.manifest")
+key2=$(cat "$rel/v1.1.0.manifest")
+
+bundle="$tmp/himmel-v4-$triple"
+mkdir -p "$bundle" || exit 1
+cp "$HERE/launcher.sh" "$bundle/himmel" || exit 1
+(cd "$root" && python3 scripts/himmel/runtime-release.py pack "$bundle") || exit 1
+tar -C "$tmp" -czf "$rel/himmel-v4-$triple.tar.gz" "himmel-v4-$triple" || exit 1
+mk_pointer "$tmp/full" v4 "$(sha_of "$bundle/himmel")" "$(sha_of "$bundle/manifest.json")"
+bash "$INSTALL" --pointer "$tmp/full" --archive-dir "$rel" --home "$tmp/full-home" || exit 1
+stored=$(dirname "$(readlink "$tmp/full-home/active")")
+cmp "$stored/scripts/hooks/lib/hook-jq.sh" "$root/scripts/hooks/lib/hook-jq.sh" || flunk "release lost a guard helper"
+jq -e 'any(.groups[]; .id == "claude:PreToolUse:0" and any(.members[]; .guard == "block-git-stash"))' "$stored/registry/guards.index.json" >/dev/null || flunk "release index lost a guard"
+mk_pointer "$tmp/wrong" v4 "$(sha_of "$bundle/himmel")" "$key1"
+if bash "$INSTALL" --pointer "$tmp/wrong" --archive-dir "$rel" --home "$tmp/empty" || [ -L "$tmp/empty/active" ]; then
+    flunk "accepted the wrong manifest for a matching binary"
+fi
 
 h1="$tmp/h1"
 mk_pointer "$tmp/p-bad" v1.0.0 "$(printf '%064d' 7)"
@@ -51,26 +79,27 @@ mk_pointer "$tmp/p1" v1.0.0 "$d1"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h1" >/dev/null 2>&1; rc=$?
 check "corrected release: installs" "$rc" "0"
 home1=$(cd -P "$h1" && pwd)
-check "active is the content-addressed store file" "$(readlink "$h1/active")" "$home1/store/$d1/himmel"
-check "stored binary hashes to its directory" "$(sha_of "$h1/store/$d1/himmel")" "$d1"
-check "provenance names the digest" "$(grep -cx "sha256=$d1" "$h1/provenance/$d1")" "1"
+check "active is the content-addressed store file" "$(readlink "$h1/active")" "$home1/store/$key1/himmel"
+check "stored binary matches the pointer" "$(sha_of "$h1/store/$key1/himmel")" "$d1"
+check "the directory names the manifest digest" "$(sha_of "$h1/store/$key1/manifest.json")" "$key1"
+check "provenance names the digest" "$(grep -cx "sha256=$d1" "$h1/provenance/$key1")" "1"
 check "no previous link on a first install" "$([ -L "$h1/previous" ] && echo yes || echo no)" "no"
 
 bash "$INSTALL" --pointer "$tmp/p1" --archive "$rel/himmel-v1.0.0-$triple.tar.gz" --home "$h1" >/dev/null 2>&1; rc=$?
 check "reinstall of the active digest: ok" "$rc" "0"
 check "reinstall keeps one store entry" "$(entries "$h1/store")" "1"
 
-mk_pointer "$tmp/p2" v1.1.0 "$d2"
+mk_pointer "$tmp/p2" v1.1.0 "$d2" "$key2"
 bash "$INSTALL" --pointer "$tmp/p2" --archive-dir "$rel" --home "$h1" >/dev/null 2>&1; rc=$?
 check "upgrade: installs" "$rc" "0"
-check "upgrade: active is the new digest" "$(readlink "$h1/active")" "$home1/store/$d2/himmel"
-check "upgrade: previous is the old digest" "$(readlink "$h1/previous")" "$home1/store/$d1/himmel"
+check "upgrade: active is the new digest" "$(readlink "$h1/active")" "$home1/store/$key2/himmel"
+check "upgrade: previous is the old digest" "$(readlink "$h1/previous")" "$home1/store/$key1/himmel"
 check "upgrade: previous binary still runs" "$("$h1/previous")" "runtime-one"
 
 mk_pointer "$tmp/p-gone" v9.9.9 "$d2"
 bash "$INSTALL" --pointer "$tmp/p-gone" --archive-dir "$rel" --home "$h1" >/dev/null 2>&1; rc=$?
 check "missing archive: refused" "$rc" "1"
-check "missing archive: active untouched" "$(readlink "$h1/active")" "$home1/store/$d2/himmel"
+check "missing archive: active untouched" "$(readlink "$h1/active")" "$home1/store/$key2/himmel"
 
 printf 'locked=1\nversion=v1.1.0\nsha256.linux-amd64=%s\n' "$d2" > "$tmp/p-nodigest"
 HIMMEL_RUNTIME_TRIPLE=darwin-arm64 bash "$INSTALL" --pointer "$tmp/p-nodigest" --archive-dir "$rel" --home "$h1" >/dev/null 2>&1; rc=$?
@@ -90,7 +119,7 @@ done
 bad=0; for p in $pids; do wait "$p" || bad=$((bad+1)); done
 check "8 concurrent installs all succeed" "$bad" "0"
 home2=$(cd -P "$h2" && pwd)
-check "concurrent: active is the digest" "$(readlink "$h2/active")" "$home2/store/$d1/himmel"
+check "concurrent: active is the digest" "$(readlink "$h2/active")" "$home2/store/$key1/himmel"
 check "concurrent: one store entry" "$(entries "$h2/store")" "1"
 check "concurrent: binary intact" "$(sha_of "$h2/active")" "$d1"
 check "concurrent: no temp leftovers" "$(find "$h2" -name '.active.*' -o -name '.previous.*' -o -name 'himmel.new.*' -o -name '.prim-write.*' | wc -l | tr -d ' ')" "0"
@@ -109,9 +138,15 @@ check "racing two releases: both binaries retained" "$(entries "$h3/store")" "2"
 POINTER="$HERE/pointer.sh"
 printf '%s  himmel-linux-amd64\n%s  himmel-linux-arm64\n%s  himmel-darwin-arm64\n' "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))" "$(printf 'c%.0s' $(seq 64))" > "$tmp/SHA256SUMS.bin"
 bash "$POINTER" lock v3.0.0 "$tmp/SHA256SUMS.bin" --out "$tmp/locked.pointer" >/dev/null 2>&1; rc=$?
+check "pointer lock: a missing manifest digest is refused" "$rc" "1"
+for platform in linux-amd64 linux-arm64 darwin-arm64; do
+    printf '%s  manifest-%s\n' "$key1" "$platform" >> "$tmp/SHA256SUMS.bin"
+done
+bash "$POINTER" lock v3.0.0 "$tmp/SHA256SUMS.bin" --out "$tmp/locked.pointer" >/dev/null 2>&1; rc=$?
 check "pointer lock: ok" "$rc" "0"
 check "pointer lock: names the version" "$(grep -cx 'version=v3.0.0' "$tmp/locked.pointer")" "1"
 check "pointer lock: locked flag" "$(grep -cx 'locked=1' "$tmp/locked.pointer")" "1"
+check "pointer lock: manifest digest" "$(grep -cx "manifest.darwin-arm64=$key1" "$tmp/locked.pointer")" "1"
 check "pointer lock: three digests" "$(grep -c '^sha256\.' "$tmp/locked.pointer")" "3"
 check "pointer lock: darwin digest" "$(grep -cx "sha256.darwin-arm64=$(printf 'c%.0s' $(seq 64))" "$tmp/locked.pointer")" "1"
 printf '%s  himmel-linux-amd64\n' "$(printf 'a%.0s' $(seq 64))" > "$tmp/short.sums"
@@ -169,14 +204,14 @@ check "a directory at active: previous is not rewritten" "$(readlink "$h3/previo
 
 h4="$tmp/h4"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1
-rm -f "$h4/store/$d1/himmel"; mkdir "$h4/store/$d1/himmel"
+rm -f "$h4/store/$key1/himmel"; mkdir "$h4/store/$key1/himmel"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1; rc=$?
 check "a directory at the stored binary: refused" "$rc" "1"
-rmdir "$h4/store/$d1/himmel"
+rmdir "$h4/store/$key1/himmel"
 printf 'outside\n' > "$tmp/outside"; chmod 600 "$tmp/outside"
-ln -s "$tmp/outside" "$h4/store/$d1/himmel"
+ln -s "$tmp/outside" "$h4/store/$key1/himmel"
 bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1; rc=$?
-check "a symlink at the stored binary: replaced by a real file" "$rc$([ -L "$h4/store/$d1/himmel" ] && echo L || echo F)" "0F"
+check "a symlink at the stored binary: replaced by a real file" "$rc$([ -L "$h4/store/$key1/himmel" ] && echo L || echo F)" "0F"
 check "a symlink at the stored binary: its target keeps its mode" "$(find "$tmp/outside" -perm 600 | wc -l | tr -d ' ')" "1"
 
 echo "passes=$passes fails=$fails"

@@ -7,6 +7,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh"
+# shellcheck source=fixtures/runtime.sh
+. "$HERE/fixtures/runtime.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
@@ -23,7 +25,7 @@ triple="$os-$arch"
 LAUNCH="$HERE/launcher.sh"
 
 install_stub() {
-    local home=$1 stage="$tmp/stage.$RANDOM" digest
+    local home=$1 stage="$tmp/stage.$RANDOM" digest manifest
     mkdir -p "$stage/himmel-v1.0.0-$triple"
     cat > "$stage/himmel-v1.0.0-$triple/himmel" <<'STUB'
 #!/bin/sh
@@ -40,11 +42,13 @@ case "${STUB_MODE:-ok}" in
 esac
 STUB
     chmod 755 "$stage/himmel-v1.0.0-$triple/himmel"
+    manifest=$(stub_manifest "$stage/himmel-v1.0.0-$triple") || exit 1
     tar -C "$stage" -czf "$stage/rel.tar.gz" "himmel-v1.0.0-$triple"
     digest=$(sha_of "$stage/himmel-v1.0.0-$triple/himmel")
     printf 'locked=1\nversion=v1.0.0\nsha256.%s=%s\n' "$triple" "$digest" > "$stage/pointer"
+    printf 'manifest.%s=%s\n' "$triple" "$manifest" >> "$stage/pointer"
     bash "$HERE/install-runtime.sh" --pointer "$stage/pointer" --archive "$stage/rel.tar.gz" --home "$home" >/dev/null 2>&1 || { echo "FAIL: stub install" >&2; exit 1; }
-    echo "$digest"
+    echo "$manifest"
 }
 
 run() {
@@ -95,6 +99,11 @@ check "cut-off decision on a non-blocking event: allowed" "$rc" "0"
 run ok
 check "no event: usage error" "$rc" "2"
 
+cp "$home/store/$digest/manifest.json" "$tmp/original"
+printf ' ' >> "$home/store/$digest/manifest.json"
+run ok PreToolUse hook pre
+check "a modified manifest: denied before a new session can pin it" "$rc" "42"
+cp "$tmp/original" "$home/store/$digest/manifest.json"
 printf 'tampered' >> "$home/store/$digest/himmel"
 run ok PreToolUse hook pre
 check "a file that no longer matches its digest: denied" "$rc" "42"
