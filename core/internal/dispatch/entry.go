@@ -285,7 +285,12 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	if bound <= 0 {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
-	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
+	stop := time.Now().Add(bound)
+	out, compared, answered := r.answerInGo(m, bound)
+	files = append(files, compared...)
+	if !answered {
+		out = chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), time.Until(stop))
+	}
 	if out.Held {
 		out.Kind = chain.Timeout
 		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())

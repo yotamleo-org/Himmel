@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Promise: a check ported into the Go program never falls behind its bash file, a file that one reads, or the pinned shfmt.
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
+node - "$root" <<'EOF'
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const root = process.argv[2];
+const { sourcedClosure } = require(path.join(root, 'scripts/hooks/hook-integrity.js'));
+const LIST = 'core/internal/guards/ported.sha256';
+const STALE = 'this check is ported into the Go program; change the port and compare again, then renew this sum';
+const PIN = 'the pinned shfmt and the parser of the Go program differ; set both to one release and compare the ported checks again';
+const read = (rel) => fs.readFileSync(path.join(root, rel));
+const sum = (kind, ...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash(kind)).digest('hex');
+
+const red = new Map();
+const ports = new Map();
+let files = 0, port = '', shfmt = '';
+for (const line of read(LIST).toString().split('\n')) {
+  if (!line || line.startsWith('#')) continue;
+  const check = /^check (\S+\.sh)$/.exec(line);
+  const row = /^([0-9a-f]{64}) ([0-9a-f]{40}) (\S+)$/.exec(line);
+  const pin = /^shfmt (\d+\.\d+\.\d+)$/.exec(line);
+  if (check && !ports.has(check[1])) ports.set(port = check[1], new Map());
+  else if (row && port && !ports.get(port).has(row[3])) { ports.get(port).set(row[3], row); files += 1; }
+  else if (pin && !shfmt) shfmt = pin[1];
+  else red.set(`${LIST}: ${line}`, 'no check, no sums with their path and no shfmt version, or there twice');
+}
+if (!ports.size) red.set(LIST, 'lists no check');
+
+for (const [name, sums] of ports) {
+  const say = (what) => red.set(`${name}: ${what}`, STALE);
+  if (!sums.has(`scripts/hooks/${name}`)) say(`scripts/hooks/${name}`);
+  for (const [rel, [, sha256, blob]] of sums) {
+    let body;
+    try { body = read(rel); } catch { say(rel); continue; }
+    if (sum('sha256', body) !== sha256 || sum('sha1', `blob ${body.length}\0`, body) !== blob) say(rel);
+    if (!rel.endsWith('.sh')) continue;
+    const { libs, unresolved } = sourcedClosure(path.join(root, rel), root);
+    if (unresolved.length) say(`${rel} reads in ${unresolved.join(' | ')}`);
+    for (const lib of libs) if (!sums.has(path.relative(root, lib))) say(path.relative(root, lib));
+  }
+}
+
+for (const [rel, pattern] of [
+  ['.github/ci-image/Dockerfile', /^ARG SHFMT_VERSION=(\S+)$/m],
+  ['.github/workflows/ci.yml', /SHFMT_VER=([0-9.]+)/],
+  ['core/go.mod', /^\s*mvdan\.cc\/sh\/v3 v(\S+)$/m],
+]) {
+  const found = pattern.exec(read(rel).toString());
+  if (!shfmt || !found || found[1] !== shfmt) red.set(rel, PIN);
+}
+
+// The list names the pinned release; the program that is built has to hold it,
+// whatever go.mod replaces.
+const { execFileSync } = require('node:child_process');
+const go = (...args) => execFileSync('go', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'go-ports-'));
+try {
+  const program = path.join(dir, 'himmel');
+  go('-C', path.join(root, 'core'), 'build', '-p', '4', '-o', program, './cmd/himmel');
+  const named = /^\s*mvdan\.cc\/sh\/v3 v(\S+)$/m.exec(read('core/go.mod').toString())?.[1];
+  const dep = /^\tdep\tmvdan\.cc\/sh\/v3\tv([^\s]+).*(?:\n\t=>\t\S+\tv([^\s]+))?/m.exec(go('version', '-m', program));
+  const built = dep?.[2] ?? dep?.[1];
+  if (!named || built !== named) red.set('the built program', `holds parser ${built}, core/go.mod names ${named}`);
+  else console.log(`ok   the built program holds parser ${built}, the one core/go.mod names`);
+} catch (error) {
+  if (error.code === 'ENOENT' && error.syscall === 'spawnSync go') console.log('SKIP the parser inside the built program: no go on PATH');
+  else red.set('the built program', String(error.stderr || error.message).trim());
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+for (const [name, why] of red) console.log(`FAIL ${name}: ${why}`);
+if (!red.size) console.log(`ok   ${files} files of ${ports.size} checks and shfmt ${shfmt} are those the Go program was compared with`);
+process.exit(red.size ? 1 : 0);
+EOF

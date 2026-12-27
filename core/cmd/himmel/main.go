@@ -21,7 +21,7 @@ const (
 	exitUsage = 2
 )
 
-const usage = "usage: himmel <command> [flags]\n\ncommands:\n  debug shell [--ast]   read Bash from stdin and print its model or typed AST\n  version [--json]   build, triple, shell parser, schemas and index formats\n  config resolve     effective guard modes and policy limits\n  config validate    validate a control document\n  hook               answer one hook event (exit 0 allow, 42 deny, with --report 44 undecided)\n"
+const usage = "usage: himmel <command> [flags]\n\ncommands:\n  debug shell [--ast]   read Bash from stdin and print its model or typed AST\n  version [--json]   build, triple, shell parser, schemas and index formats\n  config resolve     effective guard modes and policy limits\n  config validate    validate a control document\n  state              how often each ported check answered in Go\n  hook               answer one hook event (exit 0 allow, 42 deny, with --report 44 undecided)\n"
 
 func main() {
 	os.Exit(run(os.Args[1:], cli.HookIO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Env: os.Environ(), Start: time.Now()}))
@@ -42,6 +42,8 @@ func run(args []string, streams cli.HookIO) int {
 		err = debugShell(args[1:], streams.Stdin, stdout)
 	case "version":
 		err = cli.RunVersion(args[1:], stdout)
+	case "state":
+		err = cli.RunState(args[1:], streams.Env, stdout)
 	case "config":
 		err = cli.RunConfig(args[1:], stdout)
 	default:

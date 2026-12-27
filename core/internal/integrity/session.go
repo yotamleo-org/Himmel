@@ -161,6 +161,16 @@ func (s *SessionRecord) file(path string, needsPin bool) (*reading, error) {
 	return r, nil
 }
 
+// Same reports whether a project file has these bytes, by the sum that the
+// comparison with the session record computes.
+func (s *SessionRecord) Same(rel, blob string) (Identity, bool) {
+	r, err := s.file(filepath.Join(s.project, rel), false)
+	if err != nil || r.digest != blob {
+		return Identity{}, false
+	}
+	return r.Identity, true
+}
+
 func (s *SessionRecord) Holds(rel string) bool {
 	return s.pins[rel] != ""
 }

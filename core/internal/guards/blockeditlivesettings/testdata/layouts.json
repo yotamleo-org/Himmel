@@ -1,0 +1,42 @@
+{
+ "plain": {
+  "dirs": [
+   "home/.claude/sessions",
+   "home/.gemini/config",
+   "home/.t3/userdata",
+   "work/src",
+   "tmp/run",
+   "main/.claude/plans",
+   "home/.t3/userdata/providers/antigravity/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/antigravity-acp/brain/0a1b2c3d-1111-4222-8333-444455556666",
+   "home/.t3/userdata/providers/antigravity/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/antigravity-acp/worktrees/0a1b2c3d-1111-4222-8333-444455556666/src"
+  ],
+  "files": {
+   "main/README.md": "read me\n",
+   "main/.claude/settings.json": "{}\n",
+   "main/.claude/settings.local.json": "{}\n",
+   "main/.git/worktrees/work/commondir": "../..\n",
+   "main/.git/worktrees/work/gitdir": "@ROOT@/work/.git\n",
+   "main/.git/worktrees/work/HEAD": "ref: refs/heads/work\n",
+   "main/scripts/harnesses/one.json": "{}\n",
+   "work/.git": "gitdir: @ROOT@/main/.git/worktrees/work\n",
+   "work/.claude/settings.json": "{}\n",
+   "work/notes.txt": "notes\n",
+   "other/.claude/settings.json": "{}\n",
+   "home/.claude/settings.json": "{}\n",
+   "home/.claude/projects/p/log.jsonl": "{}\n",
+   "home/.t3/userdata/settings.json": "{}\n",
+   "odd name's/.claude/settings.json": "{}\n"
+  },
+  "links": {
+   "work/to-file": "@ROOT@/main/.claude/settings.json",
+   "work/to-folder": "@ROOT@/main/.claude",
+   "work/to-plain": "@ROOT@/work/notes.txt",
+   "work/to-self": "@ROOT@/work/to-self"
+  },
+  "repos": {
+   "main": "main",
+   "other": "main",
+   "odd name's": "main"
+  }
+ }
+}
