@@ -108,7 +108,7 @@ export interface CreateOptions {
 export type CreateResult =
   | { disposition: 'created'; key: string }
   | { disposition: 'duplicate'; key: string }
-  | { disposition: 'checked' };
+  | { disposition: 'checked'; backlog: boolean };
 
 export class CreateRefused extends Error {}
 
@@ -345,6 +345,10 @@ function sizeGateOf(size: string | undefined): { labels: string[]; afterCreated:
   };
 }
 
+function filesToBacklog(versions: string[], options: CreateOptions, rules?: RulesPlacement): boolean {
+  return !versions.length && (options.backlog === true || (rules?.placement.target === null && rules.placement.propose === undefined));
+}
+
 export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
   if (!run.check) refuseTestJiraPost('create');
   checkFlagCombinations(options);
@@ -391,7 +395,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (home.action === 'warn') console.error(home.message);
 
   if (duplicateOf !== undefined) {
-    if (run.check) return { disposition: 'checked' };
+    if (run.check) return { disposition: 'checked', backlog: false };
     const head = markdownToAdf(`Re-raised as a residual of ${options.residualOf}: ${title}`);
     const detail = (fields['description'] as { content?: unknown[] } | undefined)?.content ?? [];
     await request('POST', `/issue/${duplicateOf}/comment`, { body: { ...head, content: [...head.content, ...detail] } });
@@ -416,7 +420,9 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   preflightIntake(intake, fields, title, testProject);
   if (options.checkDuplicates && !testProject) await refuseOpenDuplicate(project, title, options);
   await applyReadiness(options, body.adf, fields, project, intake);
-  if (run.check) return { disposition: 'checked' };
+  const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];
+  const backlog = filesToBacklog(filedAll, options, rules);
+  if (run.check) return { disposition: 'checked', backlog };
 
   const writer = createWriterOf(options, { placed: fields['fixVersions'] !== undefined, inherited: inherited ?? closedParent?.fixVersion, residual, bugDefault, rules: rules?.target !== undefined });
   const result = await postIssue(fields, writer);
@@ -431,11 +437,10 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (rules) console.error(placementLine(key, rules));
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 
-  const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];
   const filedInto = filedAll[0] ?? null;
   await runSteps(key, afterCreateSteps(options, key, title, {
     overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules,
-    arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
+    backlog, arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
   }));
   return { disposition: 'created', key };
 }
@@ -479,7 +484,7 @@ function afterCreateSteps(
   o: {
     overrideReason?: string; admission?: Awaited<ReturnType<typeof checkIntakeGate>>;
     words?: VerifiedWords; wordsInto: string | null; rules?: RulesPlacement;
-    arrival: { versions: string[]; mechanism: string };
+    backlog: boolean; arrival: { versions: string[]; mechanism: string };
   },
 ): Step[] {
   const { overrideReason, admission, words, rules } = o;
@@ -524,7 +529,7 @@ function afterCreateSteps(
       for (const line of lines) console.error(line);
     }]);
   }
-  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
+  if (o.backlog) {
     steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;

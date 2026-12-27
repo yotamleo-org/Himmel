@@ -53,7 +53,10 @@ registerHooks({
 JS
 cat > "$w/run.mjs" <<'JS'
 import { Command } from 'commander';
+import { markdownToAdf } from './scripts/jira/src/adf.ts';
+import { PLAIN_BLOCK_TEMPLATE } from './scripts/jira/src/plain-block.ts';
 const [verb, priority, options] = process.argv.slice(2);
+const description = markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled').replace('## Proof\n', '## Proof\nRepro: unverified — stand-in ticket\n'));
 let current = priority;
 const writes = [];
 globalThis.fetch = async (input, init) => {
@@ -71,7 +74,7 @@ globalThis.fetch = async (input, init) => {
   if (path.includes('/comment')) return json({ comments: [] });
   if (path.includes('/transitions')) return json({ transitions: [{ id: '31', name: 'Done' }] });
   return json({ fields: { summary: 'a stand-in ticket', issuetype: { name: 'Bug' }, priority: { name: current },
-    labels: ['standalone'], status: { name: 'Backlog' }, description: null } });
+    labels: ['standalone'], status: { name: 'Backlog' }, description } });
 };
 process.exit = (code) => { throw new Error(`exit ${code}`); };
 const said = [];

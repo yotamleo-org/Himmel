@@ -551,8 +551,8 @@ describe('jira move --backlog and the operator decision', () => {
     register(p);
     await p.parseAsync(['node', 'jira', ...argv]);
   };
-  const move = (...a: string[]) => cli(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--sector', 'Ship loop', '--parent', 'ACME-9',
-    '--backlog', '--proposed-version', 'backlog', '--why', 'waits for a later release', '--dry-run', ...a]);
+  const file = (...a: string[]) => cli(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--sector', 'Ship loop', '--parent', 'ACME-9', '--dry-run', ...a]);
+  const move = (...a: string[]) => file('--backlog', '--proposed-version', 'backlog', '--why', 'waits for a later release', ...a);
   const writes = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
   const errors = () => vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n');
   const logs = () => vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join('\n');
@@ -616,6 +616,27 @@ describe('jira move --backlog and the operator decision', () => {
     expect(vi.mocked(process.exit).mock.calls[0]?.[0]).toBe(1);
     expect(errors()).toMatch(/High or security Bug enters the backlog only by an operator decision: pass --decision/);
     expect(writes()).toEqual([]);
+  });
+
+  it.each([
+    ['High', { priority: 'High', labels: [] as string[] }, [] as string[]],
+    ['High Bug with a proposed version', { priority: 'High', labels: [] as string[] }, ['--proposed-version', 'v1.1.3']],
+    ['security', { priority: 'Medium', labels: ['security'] }, [] as string[]],
+  ])('refuses implicit backlog placement (%s) before any write', async (_name, src, extra) => {
+    source = src;
+    await expect(file(...extra)).rejects.toThrow(/^exit /);
+    expect(vi.mocked(process.exit).mock.calls[0]?.[0]).toBe(1);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([
+    ['High', ['--priority', 'High']],
+    ['Medium', [] as string[]],
+  ])('accepts ordinary filing of a %s Bug', async (priority, extra) => {
+    source.priority = priority;
+    await file(...extra);
+    expect(logs()).toContain('(checks passed)');
   });
 
   it('refuses an incomplete source read before moving a Bug to backlog', async () => {

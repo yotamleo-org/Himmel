@@ -240,14 +240,14 @@ export function registerMove(program: Command): void {
           };
           stepLabel = 'CHECK target create';
           try {
-            if (options.backlog) {
+            const checked = await runCreate(target, { check: true });
+            if (checked.disposition === 'checked' && checked.backlog) {
               if (/^bug$/i.test(src.fields.issuetype.name) && (!src.fields.priority?.name || !Array.isArray(src.fields.labels))) {
                 throw new Error(`Cannot check ${srcKey} for backlog placement: missing source priority or labels.`);
               }
               assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
                 priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
             }
-            await runCreate(target, { check: true });
           } catch (e) {
             console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
             process.exit(1);
