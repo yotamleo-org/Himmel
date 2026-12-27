@@ -23,10 +23,11 @@ want() {
     jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}' \
         | (cd "$cwd" && HOME="$w/home" bash "$tree/scripts/hooks/block-write-into-main-checkout.sh" >/dev/null 2>&1)
     rc=$?
+    local shown=${cmd//$w/<scratch>}
     if [ "$rc" = "$want_rc" ]; then
-        echo "ok   rc=$rc  [${cwd##*/}] $cmd"
+        echo "ok   rc=$rc  [${cwd##*/}] $shown"
     else
-        echo "BAD  rc=$rc (want $want_rc)  [${cwd##*/}] $cmd"
+        echo "BAD  rc=$rc (want $want_rc)  [${cwd##*/}] $shown"
         bad=1
     fi
 }
