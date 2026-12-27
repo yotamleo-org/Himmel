@@ -2671,6 +2671,13 @@ EOF
 }
 
 sync_probe_tools() {
+    local rc=0
+    _sync_probe_tools "$1" || rc=$?
+    _report_behind_pin rtk "$1"
+    return "$rc"
+}
+
+_sync_probe_tools() {
     local mode="$1" registry guard upgrader entries drift_out
     local name unattended line latest inst manual out rc failed=0
     registry="${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}"
@@ -2719,7 +2726,15 @@ PY
             *)
                 inst="${line#*"$name": }"
                 if [ -z "$line" ]; then
-                    inst="not reported by the drift guard (gh unavailable?)"
+                    if [ "$name" = rtk ] && ! command -v rtk >/dev/null 2>&1; then
+                        inst="not installed"
+                    elif ! command -v gh >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not installed"
+                    elif ! gh auth status >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not signed in"
+                    else
+                        inst="latest release not checked: the drift check printed no line for $name"
+                    fi
                 fi
                 _probe_tool_row "$name" skipped "$inst"
                 case "$line" in
@@ -3487,6 +3502,89 @@ _node_vs_pin() {
     echo match
 }
 
+_tool_pin() {
+    local var
+    case "$1" in
+        bun)  [ ! -f "$ROOT/.bun-version" ] || tr -d '[:space:]' < "$ROOT/.bun-version"; return 0 ;;
+        node) var=NODE_VERSION ;;
+        uv)   var=UV_VERSION ;;
+        rtk)  var=RTK_VERSION ;;
+        *)    return 0 ;;
+    esac
+    local pins="$ROOT/scripts/machine-setup/installer-pins.sh"
+    [ ! -f "$pins" ] || sed -n "s/^$var=\"\([0-9][0-9.]*\)\".*/\1/p" "$pins" | head -1
+}
+
+_pin_command() {
+    local tool="$1" want="$2" found real dir os arch owner
+    found="$(command -v "$tool")"
+    real="$(_cli_realpath "$found" 2>/dev/null || echo "$found")"
+    owner="$(_cli_owner "$real")"
+    dir="$(dirname "$found")"
+    os="$(uname -s 2>/dev/null)"
+    arch="$(uname -m 2>/dev/null)"
+    case "$owner" in
+        brew) echo "brew upgrade $tool"; return 0 ;;
+        pacman)
+            if [ "$tool" = node ]; then echo "sudo pacman -Syu nodejs"; else echo "sudo pacman -Syu $tool"; fi
+            return 0 ;;
+    esac
+    case "$tool" in
+        bun)
+            if [ "$owner" = npm ]; then
+                echo "npm install -g bun@$want"
+            elif [ "$dir" = "$HOME/.bun/bin" ]; then
+                echo "curl -fsSL https://bun.sh/install | bash -s bun-v$want"
+            else
+                echo "curl -fsSL https://bun.sh/install | BUN_INSTALL=\"$(dirname "$dir")\" bash -s bun-v$want"
+            fi ;;
+        uv)
+            echo "curl -LsSf https://astral.sh/uv/$want/install.sh | UV_INSTALL_DIR=\"$dir\" sh" ;;
+        rtk)
+            if [ "$os" = Linux ] && command -v dpkg >/dev/null 2>&1 && dpkg -S "$found" >/dev/null 2>&1; then
+                echo "bash \"$ROOT/scripts/machine-setup/upgrade-rtk.sh\""
+                return 0
+            fi
+            case "$os:$arch" in
+                Darwin:arm64)  arch=aarch64-apple-darwin ;;
+                Darwin:*)      arch=x86_64-apple-darwin ;;
+                *:aarch64|*:arm64) arch=aarch64-unknown-linux-gnu ;;
+                *)             arch=x86_64-unknown-linux-musl ;;
+            esac
+            echo "curl -fsSL https://github.com/rtk-ai/rtk/releases/download/v$want/rtk-$arch.tar.gz | tar -xzf - -C \"$dir\" rtk" ;;
+        node)
+            case "$found" in
+                */.nvm/*) echo ". \"\$HOME/.nvm/nvm.sh\" && nvm install $want && nvm alias default $want"; return 0 ;;
+                *fnm*)    echo "fnm install $want && fnm default $want"; return 0 ;;
+            esac
+            local prefix sudo=""
+            prefix="$(dirname "$dir")"
+            [ "$prefix" != /usr ] || prefix=/usr/local
+            [ -w "$prefix/bin" ] || sudo="sudo "
+            if [ "$os" = Darwin ]; then os=darwin; else os=linux; fi
+            case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=x64 ;; esac
+            echo "curl -fsSL https://nodejs.org/dist/v$want/node-v$want-$os-$arch.tar.gz | ${sudo}tar -xzf - -C \"$prefix\" --strip-components 1" ;;
+    esac
+}
+
+_report_behind_pin() {
+    local tool="$1" mode="$2" want have cmd
+    command -v "$tool" >/dev/null 2>&1 || return 0
+    want="$(_tool_pin "$tool")"
+    [ -n "$want" ] || return 0
+    have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
+    [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
+    cmd="$(_pin_command "$tool" "$want")"
+    echo "    $tool $have is behind its pin $want — not installed by the update. Run: $cmd"
+    if [ "$tool" = node ]; then
+        echo "    after moving node, re-check the guardrail-mode block: a node move can leave its baked path in ~/.claude/settings.json stale."
+    fi
+    [ "$mode" = "apply" ] || return 0
+    PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
+    [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
+    _probe_tool_row "$tool" skipped "have $have, wanted $want — run: $cmd"
+}
+
 report_toolchain() {
     local mode="$1"
     echo ""
@@ -3522,15 +3620,6 @@ report_toolchain() {
             echo "    node $node_ver is ahead of pin (.nvmrc $pin) — report only; the pin was not moved."
         elif [ "$verdict" = "behind" ]; then
             echo "    node $node_ver is behind pin (.nvmrc $pin) — NOT moving it automatically."
-            if [ -f "$HOME/.nvm/nvm.sh" ]; then
-                echo "    fix (nvm): . \"\$HOME/.nvm/nvm.sh\" && nvm install $pin && nvm alias default $pin"
-            elif command -v fnm >/dev/null 2>&1; then
-                echo "    fix (fnm): fnm install $pin && fnm default $pin"
-            else
-                echo "    fix: install node $pin via your version manager (or https://nodejs.org), then re-run."
-            fi
-            echo "    after moving node by hand, re-check the guardrail-mode block just below — a node move is"
-            echo "    exactly what can leave its baked path in ~/.claude/settings.json stale."
         else
             echo "    node $node_ver matches the .nvmrc pin ($pin)."
         fi
@@ -3546,28 +3635,19 @@ report_toolchain() {
     fi
 
     if command -v bun >/dev/null 2>&1; then
-        local bun_ver bun_path bun_owner bun_fix bun_pin=""
+        local bun_ver bun_pin
         bun_ver="$(bun --version 2>/dev/null)"
-        bun_path="$(_cli_realpath "$(command -v bun)" 2>/dev/null || command -v bun)"
-        bun_owner="$(_cli_owner "$bun_path")"
-        [ -f "$ROOT/.bun-version" ] && bun_pin="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
-        case "$bun_owner" in
-            pacman) bun_fix="sudo pacman -Syu bun" ;;
-            brew)   bun_fix="brew upgrade bun" ;;
-            npm)    bun_fix="npm install -g bun@${bun_pin:-<the .bun-version pin>}" ;;
-            *)      bun_fix="bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned bun${bun_pin:+ $bun_pin})" ;;
-        esac
-        if [ -z "$bun_pin" ] || [ "$bun_ver" = "$bun_pin" ]; then
-            echo "    bun $bun_ver${bun_pin:+ matches the .bun-version pin} — report only."
+        bun_pin="$(_tool_pin bun)"
+        if [ -z "$bun_pin" ] || [ "$(_node_vs_pin "$bun_ver" "$bun_pin")" != behind ]; then
+            echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
             if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi
-        else
-            echo "    bun $bun_ver differs from the .bun-version pin ($bun_pin) — NOT self-upgrading (the built-in updater installs an unverified latest build)."
-            echo "    fix: $bun_fix   (bun is at $bun_path${bun_owner:+, owned by $bun_owner})"
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "pinned $bun_pin, have $bun_ver — run: $bun_fix"; fi
         fi
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
     fi
+
+    local t
+    for t in node uv bun; do _report_behind_pin "$t" "$mode"; done
     return 0
 }
 

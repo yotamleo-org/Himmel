@@ -849,8 +849,11 @@ unconditional rather than drift-driven:
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs; prints the `nvm`/`fnm` fix instead) and
-  self-upgrades npm/bun in place via their own built-in updaters. If `bun` is
+  current node the instant this runs). It installs neither bun, uv, rtk nor
+  node: each one that is older than the version Himmel pins gets one row with
+  the version you have, the version wanted and a command for your system,
+  chosen by how the tool was installed (Homebrew, pacman, npm, nvm, fnm or
+  the tool's own release). A tool at or past its pin gets no command. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.
