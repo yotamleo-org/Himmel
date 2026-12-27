@@ -345,4 +345,81 @@ wait "$collect_pid" 2>/dev/null
 assert_has "live: the report stays when collect is ended" "$(cat "$TMP/live.out")" "pr-check: round 1 of 3 on feat/x"
 kill "$(cat "$PANEL_GC_FILE")" 2>/dev/null
 
+mkdir -p "$ANCHOR/scripts/lib"
+echo a > "$ANCHOR/scripts/lib/review-default-base.sh"
+for case_id in scripts/cr/orphan-check.sh scripts/ci/tree-invariant-suites.txt scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh behind; do
+    edited=$case_id
+    [ "$case_id" != behind ] || edited=scripts/cr/orphan-check.sh
+    new_repo
+    mkdir -p "$TMP/work/scripts/cr" "$TMP/work/scripts/lib" "$TMP/work/scripts/ci"
+    echo a > "$TMP/work/scripts/lib/review-default-base.sh"
+    echo a > "$TMP/work/scripts/ci/tree-invariant-suites.txt"
+    cp "$ANCHOR/stub.sh" "$TMP/work/scripts/cr/panel-first-pass.sh"
+    cp "$ANCHOR/stub.sh" "$TMP/work/scripts/check-ci.sh"
+    echo a > "$TMP/work/scripts/cr/orphan-check.sh"
+    cat > "$TMP/work/scripts/cr/impacted-suites.sh" <<'LIST'
+#!/usr/bin/env bash
+echo "branch-list $*" >> "$LOG"
+LIST
+    git -C "$TMP/work" add scripts
+    git -C "$TMP/work" commit -q -m old-main
+    git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+    if [ "$case_id" != behind ]; then
+        git -C "$TMP/work" checkout -q -b newer-main
+        cp "$ANCHOR/scripts/cr/impacted-suites.sh" "$TMP/work/scripts/cr/impacted-suites.sh"
+        cp "$ANCHOR/scripts/lib/review-default-base.sh" "$TMP/work/scripts/lib/review-default-base.sh"
+        git -C "$TMP/work" commit -q -am checkout-list
+        git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+        git -C "$TMP/work" checkout -q feat/x
+    fi
+    echo "# edit" >> "$TMP/work/$edited"
+    git -C "$TMP/work" commit -q -am edit
+    git -C "$TMP/work" push -q origin feat/x
+    for mode in "" --prepublish; do
+        : > "$LOG"
+        STUB_HIMMEL_DIR="$TMP/work" run_collect $mode
+        calls=$(cat "$LOG")
+        case "$case_id" in behind)
+            assert_has "C5 the checkout's list is behind${mode:+ ($mode)}: the branch's copy lists" "$calls" "branch-list origin/main.."
+            assert_lacks "C5 the checkout's list is behind${mode:+ ($mode)}: the checkout's copy stays out" "$calls" "impacted-suites origin/main.." ;;
+        scripts/cr/orphan-check.sh | scripts/ci/*)
+            assert_has "C1 the branch changes $edited${mode:+ ($mode)}: main's copy lists" "$calls" "impacted-suites origin/main.."
+            assert_lacks "C1 the branch changes $edited${mode:+ ($mode)}: the branch's copy stays out" "$calls" "branch-list" ;;
+        *)
+            assert_has "C2 the branch changes $edited${mode:+ ($mode)}: its own copy lists, as before" "$calls" "branch-list origin/main.." ;;
+        esac
+    done
+done
+
+stub_id=scripts/cr/test-example.sh
+auto_suites() {
+    local h
+    new_repo
+    h=$(git -C "$TMP/work" rev-parse HEAD)
+    git -C "$TMP/work" update-ref refs/remotes/origin/main "$h"
+    mkdir -p "$TMP/work/.git/fast-local"
+    {
+        printf 'schema\t2\nstatus\tcomplete\nhead\t%s\nmb\t%s\nsuites_blob\t%s\nlister\t%s\n' "$h" "$h" "$(printf '%s\n' "$stub_id" | git hash-object --stdin)" "$stub_id" \
+            | awk -F '\t' -v k="${2:-}" -v v="${3:-}" '$1 !~ ("^(" k ")$") {print; next} v!="" {print $1 "\t" v}'
+        printf '%s\t%s\t-\t1\t-\t-\n' "$stub_id" "$1"
+    } > "$TMP/work/.git/fast-local/$h.tsv"
+    if [ -n "${RACE:-}" ]; then
+        awk -F '\t' -v OFS='\t' -v id="$stub_id" '$1=="lister" {$2=id} $2=="pass" {$2="fail"} {print}' "$TMP/work/.git/fast-local/$h.tsv" > "$TMP/newer"
+        printf '#!/usr/bin/env bash\n[ "$*" != "hash-object --stdin" ] || [ ! -f %q ] || mv %q %q\nexec %q "$@"\n' \
+            "$TMP/newer" "$TMP/newer" "$TMP/work/.git/fast-local/$h.tsv" "$(command -v git)" > "$ANCHOR/bin/git"
+        chmod +x "$ANCHOR/bin/git"
+    fi
+    STUB_PANEL_CLEAN=1 run_collect --prepublish --auto-finish-clean
+    rm -f "$ANCHOR/bin/git"
+    cat "$TMP/suites.seen"
+}
+assert_eq "C3 the record says pass: auto-finish writes PASS" "SUITE $stub_id = PASS" "$(auto_suites pass)"
+assert_eq "C3 a pass in a partial record: auto-finish writes PASS" "SUITE $stub_id = PASS" "$(auto_suites pass status partial)"
+assert_eq "C4 the record says fail: auto-finish writes CI" "SUITE $stub_id = CI" "$(auto_suites fail)"
+for k in lister mb head schema status suites_blob; do
+    assert_eq "C4 a pass in a record with another $k: auto-finish writes CI" "SUITE $stub_id = CI" "$(auto_suites pass "$k" other)"
+done
+assert_eq "C4 a record of only mb, lister and a pass row: auto-finish writes CI" "SUITE $stub_id = CI" "$(auto_suites pass 'schema|status|head|suites_blob')"
+assert_eq "C6 a record replaced while collect reads it: head lines and rows come from one copy" "SUITE $stub_id = CI" "$(RACE=1 auto_suites pass lister other)"
+
 exit $((FAILED > 0 ? 1 : 0))
