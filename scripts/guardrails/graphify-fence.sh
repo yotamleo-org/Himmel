@@ -320,6 +320,7 @@
 #       (the fragments resolve to no valid `.graphify-backend` -> deny), never a
 #       bypass; the command-token path already denies earlier at tokenization -
 #       only the cwd-fallback can carry such a name in.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 set -f
 

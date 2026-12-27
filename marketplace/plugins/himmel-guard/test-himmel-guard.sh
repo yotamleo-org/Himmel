@@ -37,6 +37,18 @@ for pair in \
     if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
 done
 
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/lang-probe.sh" LANG_SEEN="$tmp/lang-seen" \
+        bash "$GUARD/hooks/translate-tool-call.sh" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"

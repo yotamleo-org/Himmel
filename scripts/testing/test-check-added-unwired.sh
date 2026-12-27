@@ -17,6 +17,18 @@ pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
+cat > "$T/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$T/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$T/lang-probe.sh" LANG_SEEN="$T/lang-seen" \
+        bash "$CHECK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$T/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else no "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
 WF_RUN='name: ci
 on: push
 jobs:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # translate-tool-call.sh <guard.sh>: runs <guard.sh> on the hook payload in Claude's shape.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -u
 
 wired_by_project() {

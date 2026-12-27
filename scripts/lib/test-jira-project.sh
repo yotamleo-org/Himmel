@@ -36,6 +36,18 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want '$2' got '$3'"; fi
 }
 
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+trap 'printf %s "${LANG-unset}" >"$LANG_SEEN"' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/lang-probe.sh" LANG_SEEN="$tmp/lang-seen" \
+        bash "$LIB" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+check "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 echo "== project key =="
 fixture 'JIRA_PROJECT_KEY=CONFKEY
 ' 'JIRA_PROJECT_KEY=DOTKEY
