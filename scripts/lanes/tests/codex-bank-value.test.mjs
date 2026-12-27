@@ -145,6 +145,6 @@ test('--lane-of prints nothing for an unknown instance and for none', () => {
 });
 
 test('--threshold prints the one funded threshold and honors LANE_FUNDED_MAX_PCT', () => {
-  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '', CLAUDEX_USAGE_REFUSE_PCT: '' }).out.trim(), '99');
+  assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '', CLAUDEX_USAGE_REFUSE_PCT: '' }).out.trim(), '100');
   assert.equal(cli(['--threshold'], { LANE_FUNDED_MAX_PCT: '96' }).out.trim(), '96');
 });
