@@ -89,7 +89,8 @@ const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, op
   if (value.length < 4 || /^[A-Za-z][a-z]{0,10}$/.test(value) || (/tokens/i.test(lead) && /^[\d.]+$/.test(value))) return item;
   return open ? open + "***" + close : "***";
 });
-const mask = (_m, name, value) => name + "***" + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
+const ARROW = "\uFDD3";
+const mask = (_m, name, value) => name + "***" + (value === ">" ? ARROW : "") + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
 
 function redact(text) {
   return String(text)
@@ -98,7 +99,7 @@ function redact(text) {
     .replace(TWICE, "$1***")
     .replace(LIST_OPENS, hideItems)
     .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
-    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*(?:=>|[=:])\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, mask)
+    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, mask)
     .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, mask)
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|gh[pos]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|github_pat_(?=[A-Za-z0-9]{20})|xox[abp]-|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]))[-_A-Za-z0-9]{12,}/g, "***")
     .replace(REST, "$1***")
@@ -108,7 +109,9 @@ function redact(text) {
     .replace(REST_WIDE, "$1***")
     .replace(KEPT, "$1***")
     .replace(VOICED, "$1***")
-    .split(MORE).join("");
+    .replace(/(=\*{3}\uFDD3\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')\uFDD3]+)/g, "$1***")
+    .split(MORE).join("")
+    .split(ARROW).join("");
 }
 
 function scan(settings, repoRoot, opts) {
