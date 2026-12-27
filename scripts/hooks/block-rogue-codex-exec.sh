@@ -211,7 +211,7 @@ _scan_script() {
 CMD_OPS="$CMD"
 case "$CMD" in *command*) CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD" ;; esac
 OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"
-    case "$CMD_OPS" in */*) printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}" ;; esac)"
+    [[ $CMD_OPS != */* ]] || printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
 _n=0
 _t=0
 while IFS= read -r _m; do
