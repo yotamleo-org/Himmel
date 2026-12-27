@@ -4677,9 +4677,22 @@ unset MG_BASE
 
 pair_reviewed CM3
 pair_edit
-stub_judge_go "$tmp"
+mv "$tmp/scripts/cr/review-round.sh" "$tmp/scripts/cr/review-round.real.sh"
+cat > "$tmp/scripts/cr/review-round.sh" <<'EOS'
+#!/usr/bin/env bash
+if [ "${1:-}" = judge-go ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 5
+    printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"%s","head":"%s","status":"ok","source":"judge:jTEST/GO"}\n' "$3" "$5" >> "$common/cr-critic-scores.jsonl" || exit 5
+    printf 'jTEST/GO\n'
+    exit 0
+fi
+exec bash "${BASH_SOURCE[0]%/*}/review-round.real.sh" "$@"
+EOS
 pair_clears "CM3 a judge GO after the two reviews keeps the pair" "pair=met:google,openai"
 pair_merge_has "CM3 the merge gate keeps the pair from the judge-GO carry row" "NOTE: k=2 met (google,openai)"
+grep -v '"kind":"judge-go"' "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/no-go.jsonl" && mv "$tmp/no-go.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
+if grep -qF '(carried by clear-cr-marker)' "$tmp/.git/cr-critic-scores.jsonl"; then pass; else fail "CM3 the carry row is still there without the GO"; fi
+pair_merge_has "CM3 the same carry row without a confirmable judge GO is refused" "HOLD: k=2 pair not met"
 rm -rf "$tmp"
 
 pair_reviewed CM4
