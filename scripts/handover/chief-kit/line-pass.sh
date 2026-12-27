@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # line-pass.sh [--dry-run] - one short wake to ~/.himmel/state/line/chief-thread for every READY that waits; runs after each state feed.
-# --answers runs a separate, explicit pass over answered questions. It sends only a pointer.
+# --answers runs a separate, explicit pass over answered questions. It sends only a pointer. Exit 9 when question rows are off.
 # New row: one LINE. Oldest woken 15 min ago: one LINE STALE per 15 min. Off: ~/.himmel/state/cp/off.line-pass. Exit 1: send or mark failed.
 set -uo pipefail
 

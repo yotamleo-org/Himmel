@@ -69,6 +69,7 @@ RUN
 step "import" row import-runs "$w"
 [ "$rc" = 0 ] || fail "import failed"
 step "repeat" row import-runs "$w"
+[ "$rc" = 0 ] || fail "repeat import failed"
 case "$out" in *"1 read, 0 written"*) ;; *) fail "repeat changed history" ;; esac
 result="$(state row list '{"type":"run","ticket":"DEMO-7"}')" || fail "list failed"
 case "$result" in *'"state":"red"'*'"test-a.sh":"FAIL"'*) ;; *) fail "missing suite verdict" ;; esac

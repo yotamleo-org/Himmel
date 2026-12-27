@@ -572,11 +572,12 @@ function readGoSteps(db, ticket, number) {
 
 export const rowKey = (b) => `row-${b.id}-${b.prev}-${b.state}`;
 
-export function listRows(db, { type = null, id = null, ticket = null, commit = null } = {}) {
+export function listRows(db, { type = null, id = null, ticket = null, commit = null, asker = null, states = null } = {}) {
   return db.prepare(`SELECT * FROM rows WHERE (? IS NULL OR type=?) AND (? IS NULL OR id=?)
     AND (? IS NULL OR json_extract(body,'$.ticket')=?) AND (? IS NULL OR json_extract(body,'$.commit')=?)
+    AND (? IS NULL OR json_extract(body,'$.asker')=?) AND (? IS NULL OR state IN (SELECT value FROM json_each(?)))
     ORDER BY opened, event_id`)
-    .all(type, type, id, id, ticket, ticket, commit, commit).map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    .all(type, type, id, id, ticket, ticket, commit, commit, asker, asker, states ? 1 : null, JSON.stringify(states)).map((r) => ({ ...r, body: JSON.parse(r.body) }));
 }
 
 const WAITING = ['open', 'claimed'];

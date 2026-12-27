@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # row.sh - `ready <pr>` records a finished builder's READY as a row; `chief <threadId>` names the thread line-pass.sh wakes.
 # ask <class> <question> <recommendation> <what waits> | take|release <id> | answer <id> <text> | mine | waits
-# Exit 0 recorded, 2 usage, 3 refused, 4 conflict, 9 not recorded (send READY as a message). A row is a note: no gate reads it.
+# Exit 0 recorded, 1 invalid question data or retask token, 2 usage, 3 refused, 4 conflict, 9 not recorded (send READY as a message). A row is a note: no gate reads it.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

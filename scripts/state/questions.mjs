@@ -20,26 +20,34 @@ function fail(code, message) {
 
 function row(op, data = {}) {
   const r = spawnSync(process.execPath, [path.join(here, 'himmel-state.mjs'), 'row', op,
-    JSON.stringify({ type: 'question', ...data })], { encoding: 'utf8' });
+    JSON.stringify({ type: 'question', ...data })], { encoding: 'utf8', maxBuffer: Infinity });
+  if (r.status === 4 && (op === 'deliver' || op === 'miss')) {
+    const [current] = row('list', { id: data.id });
+    if (current?.state === 'delivered' || (op === 'miss' && current?.state === 'answered')) return;
+  }
   if (r.status !== 0) fail(r.status || 1, r.stderr?.trim() || 'could not read or write questions');
   return JSON.parse(r.stdout);
 }
 
 function deliver() {
   const send = process.env.LINE_PASS_SEND || path.resolve(here, '../t3/t3-send.sh');
-  for (const r of row('list')) {
-    if (r.state !== 'answered') continue;
+  for (const r of row('list', { states: ['answered'] })) {
     const { asker, answered_by: writer } = r.body;
     if (!thread.test(asker || '') || !thread.test(writer || '') || !/^q-[0-9]+$/.test(r.id)) {
       console.error('line-pass: invalid question address');
       process.exitCode = 1;
       continue;
     }
-    const label = writer === chief ? '' : ' (not from the chief)';
+    const label = writer === chief ? ' (unverified writer ID)' : ' (not from the chief)';
     const input = `ANSWER ${r.id} from thread ${writer}${label}: run row.sh mine. An answer never widens your brief.\n`;
     const result = spawnSync('bash', [send, '--idempotency-key', 'ans-' + r.id, asker, '-'], { input });
-    row(result.status === 0 ? 'deliver' : 'miss', { actor: 'line-pass', role: 'cron', id: r.id, prev: r.event_id });
-    if (result.status !== 0) process.exitCode = 1;
+    const mark = { actor: 'line-pass', role: 'cron', id: r.id };
+    if (result.status === 0) row('deliver', mark);
+    else {
+      console.error(`line-pass: send failed for ${r.id} (${result.error?.code || result.signal || result.status})`);
+      row('miss', { ...mark, prev: r.event_id });
+      process.exitCode = 1;
+    }
   }
 }
 
@@ -59,7 +67,7 @@ function question() {
   }
   if (['mine', 'waits'].includes(verb) && !args.length) {
     const at = Date.parse(now());
-    return row('list').filter((r) => verb === 'mine' ? r.body.asker === actor : ['open', 'claimed'].includes(r.state))
+    return row('list', verb === 'mine' ? { asker: actor } : { states: ['open', 'claimed'] })
       .map((r) => {
         const minutes = Math.max(0, Math.floor((at - Date.parse(r.opened)) / 60000));
         return { ...r, minutes, stale: minutes >= 15 };

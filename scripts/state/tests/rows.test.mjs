@@ -284,8 +284,57 @@ test('the question commands derive level and writer, respect claims and deliver 
   assert.equal(pass(0).status, 9);
 });
 
+test('a large unrelated history cannot block mine, waits or delivery', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const db = D.openWriter(s.dbPath);
+  try {
+    db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1200)
+      INSERT INTO rows(type,id,state,opened,changed,body,event_id)
+      SELECT 'question','old-'||i,'delivered','t','t',?,(SELECT max(id) FROM events) FROM n`)
+      .run(JSON.stringify({ asker: 'old', text: 'a'.repeat(950) }));
+  } finally { db.close(); }
+  const { id } = s.rowOk('open', ask('visible?'));
+  const run = (file, verb) => spawnSync('bash', [path.join(kit, file), verb], {
+    env: { ...s.env, T3_THREAD_ID: ASKER, LINE_PASS_SEND: '/dev/null' }, encoding: 'utf8',
+  });
+  const history = spawnSync('bash', [path.join(kit, 'row.sh'), 'mine'], {
+    env: { ...s.env, T3_THREAD_ID: 'old' }, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
+  });
+  assert.equal(history.status, 0, history.stderr);
+  assert.equal(JSON.parse(history.stdout).length, 1200);
+  for (const verb of ['waits', 'mine']) {
+    const r = run('row.sh', verb);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).map((q) => q.id), [id]);
+  }
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  assert.equal(run('line-pass.sh', '--answers').status, 0);
+  assert.equal(s.rowOk('list', { id })[0].state, 'delivered');
+});
+
+test('a concurrent miss cannot undo a successful notice or skip the next answer, and writer names are claims', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  const line = path.join(s.home, '.himmel/state/line');
+  fs.mkdirSync(line, { recursive: true });
+  fs.writeFileSync(path.join(line, 'chief-thread'), 'chief-t');
+  const answers = ['first?', 'second?'].map((text) => {
+    const { id } = s.rowOk('open', ask(text));
+    return s.rowOk('answer', { id, actor: 'chief-t', role: 'worker', data: { answer: 'yes' } });
+  });
+  const miss = { id: answers[0].id, prev: answers[0].event_id, actor: 'line-pass', role: 'cron' };
+  fs.writeFileSync(send, `if [ ! -e "$HOME/calls" ]; then node "$CLI" row miss '${JSON.stringify(miss)}' || exit 1; fi
+cat >> "$HOME/calls"\n`);
+  const result = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env: { ...s.env, CLI, LINE_PASS_SEND: send }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(s.rowOk('list', {}).map((q) => q.state), ['delivered', 'delivered']);
+  assert.match(fs.readFileSync(path.join(s.home, 'calls'), 'utf8'), /chief-t.*unverified/);
+});
+
 test('row readers stay in the reviewed files, including indirect readers', () => {
-  const pattern = 'state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh|FROM rows|JOIN rows|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
+  const pattern = 'state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
   const allowed = new Set([
     'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
     'scripts/cr/pr-check-context.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
@@ -295,14 +344,20 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
     'scripts/state/state-ledger.sh', 'scripts/verify/live-target.mjs',
   ]);
-  const unexpected = (dir) => execFileSync('git', ['-C', dir, 'grep', '-IlE', pattern, '--', 'scripts', 'marketplace'], { encoding: 'utf8' })
+  const reader = new RegExp(pattern + '|\\b(?:from|join)\\s+["`\\[]?rows\\b', 'i');
+  const unexpected = (dir) => execFileSync('git', ['-C', dir, 'grep', '-IilE', pattern + '|rows', '--', 'scripts', 'marketplace'], { encoding: 'utf8' })
     .trim().split('\n').filter((file) => /\.(sh|ts|mjs|js|cjs|py)$/.test(file)
-      && !/\/(test-|tests\/|fixtures\/|evidence\/)|\.test\./.test(file) && !allowed.has(file));
+      && !/\/(test-|tests\/|fixtures\/|evidence\/)|\.test\./.test(file) && !allowed.has(file)
+      && reader.test(fs.readFileSync(path.join(dir, file), 'utf8')));
   const fixture = fs.mkdtempSync(path.join(SCRATCH, 'reader-'));
   execFileSync('git', ['init', '-q', fixture]);
   fs.mkdirSync(path.join(fixture, 'scripts'));
   fs.writeFileSync(path.join(fixture, 'scripts/gate.mjs'), "import { listRows } from './state/db.mjs';");
   execFileSync('git', ['-C', fixture, 'add', 'scripts/gate.mjs']);
   assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs']);
+  for (const sql of ['select * from rows', 'SELECT * FROM\n rows']) {
+    fs.writeFileSync(path.join(fixture, 'scripts/gate.mjs'), sql);
+    assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs']);
+  }
   assert.deepEqual(unexpected(path.resolve(STATE, '../..')), []);
 });

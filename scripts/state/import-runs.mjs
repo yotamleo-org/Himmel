@@ -70,7 +70,7 @@ export function foldRuns(text, nowSec = Math.floor(Date.now() / 1000)) {
           signal = String(endEv.signal ?? '');
         } else {
           state = endEv.state === 'green' ? 'green' : endEv.state === 'red' ? 'red' : 'noresult';
-          if (endEv.rc !== undefined && endEv.rc !== null && String(endEv.rc).trim() !== '' && Number.isSafeInteger(Number(endEv.rc))) rc = Number(endEv.rc);
+          if (Number.isSafeInteger(endEv.rc) || (typeof endEv.rc === 'string' && /^-?\d+$/.test(endEv.rc) && Number.isSafeInteger(Number(endEv.rc)))) rc = Number(endEv.rc);
           if (typeof endEv.place === 'string' && endEv.place) place = endEv.place;
           if (typeof endEv.sha256 === 'string' && SHA64.test(endEv.sha256)) sha256 = endEv.sha256;
           if (typeof endEv.log === 'string' && endEv.log) logFile = path.basename(endEv.log);

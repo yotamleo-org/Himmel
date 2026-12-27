@@ -216,3 +216,11 @@ test('foldRuns marks a run dirty when sent commits differ from one another', asy
   assert.equal(r.fields.dirty, true);
   assert.equal(r.fields.commit, SHA_B);
 });
+
+test('a boolean exit code cannot become an integer result', () => {
+  const s = sandbox([evStart('bad-rc'), { id: 'bad-rc', ev: 'end', at: T0 + 1, state: 'red', rc: true }]);
+  s.ok('enable');
+  s.ok('row', 'import-runs', s.runsDir);
+  const [r] = JSON.parse(s.ok('row', 'list', '{"type":"run"}'));
+  assert.equal(r.body.rc, undefined);
+});

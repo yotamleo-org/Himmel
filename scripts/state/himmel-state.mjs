@@ -254,7 +254,7 @@ function cmdRow([, op, json, ...rest]) {
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    out(JSON.stringify(D.listRows(db, a)));
+    process.stdout.write(JSON.stringify(D.listRows(db, a)) + '\n');
     return 0;
   }
   const values = Object.values(a.data ?? {});
@@ -457,5 +457,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try { code = main(process.argv.slice(2)); } catch (e) {
     if (e instanceof StateDbError) { err(e.message); code = e.code === 'usage' ? 2 : e.exitCode; } else { err(e?.message ?? String(e)); code = 1; }
   }
-  process.exit(code);
+  process.exitCode = code;
 }
