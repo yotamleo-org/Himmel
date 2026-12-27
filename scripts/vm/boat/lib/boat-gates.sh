@@ -224,7 +224,7 @@ boat_start_gates_missing() {
 boat_paid100_pair_missing() {
     local money="$1" account="$2"
     [ -n "$money" ] || { printf 'oc6'; return 0; }
-    jq -e --argjson money "$money" '.extra_starts == "fail" and .auto_topup == "off"
+    jq -e --argjson money "$money" '(.extra_starts == "fail" or .extra_starts == "wallet") and .auto_topup == "off"
         and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' <<<"$account" >/dev/null 2>&1 || { printf 'oc1'; return 0; }
     return 1
 }

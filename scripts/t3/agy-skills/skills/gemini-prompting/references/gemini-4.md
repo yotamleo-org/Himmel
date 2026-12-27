@@ -41,7 +41,9 @@ Match prompt granularity to the Gemini tier instead of reusing one template acro
   deep thinking budget exploring hypotheses and checking edge cases before answering. Avoid
   step-by-step procedural hand-holding; state the systemic goal, hard invariants, security
   boundaries, and verifiable acceptance checks. Best for async, high-complexity audits,
-  long-horizon refactors, and escalation when Neon at `high` or `xhigh` gets stuck.
+  long-horizon refactors, and escalation when Neon at `high` or `xhigh` gets stuck. Do not set a
+  word or page count: [Google says](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon)
+  Carbon does not follow length targets. Name the content instead.
   > *Worked brief:* "Audit `scripts/hooks/guard-t3-route.sh` for bypasses against our lane policy in `scripts/lanes/route.mjs` and `scripts/lanes/lanes.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
 - **Gemini 4 Neon (`gemini-4-neon`) — modular decomposition and orchestration.** Neon balances
   reasoning depth and throughput, making it ideal for multi-file coding, heavy multimodal/data
@@ -87,7 +89,9 @@ These are vendor figures, so keep open-ended autonomous `build` work on Neon or 
   that asks for raw-text JSON tool calls can return `MALFORMED_FUNCTION_CALL`.
 - **Context windows:** Hosted Gemini 4 and Helium models support a 1M unified context window (input +
   thinking + output), whereas Neon in Antigravity runs with up to a 512K window. Give today's date
-  for time-sensitive tasks (Neon's and Helium's knowledge cutoff is March 2026).
+  for time-sensitive tasks (knowledge cutoff March 2026 per the
+  [Neon](https://deepmind.google/models/model-cards/gemini-4-neon/) and
+  [Helium](https://deepmind.google/models/model-cards/gemini-helium/) model cards).
 
 ## Examples for further reading
 
