@@ -14,7 +14,7 @@ unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY H
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 w=$(cd "$w" && pwd) || exit 2
-trap 'rm -rf "$w"' EXIT
+trap 'rm -rf "$w" 2>/dev/null' EXIT
 mkdir -p "$w/home" "$w/handovers" "$w/repo" "$w/bin" || exit 2
 cp -R scripts docs "$w/repo/" || exit 2
 repo="$w/repo"
