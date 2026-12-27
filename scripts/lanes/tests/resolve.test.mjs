@@ -575,9 +575,7 @@ test('every structured context in the registry is valid and carries no legacy de
   }
   assert.deepEqual(REG.lanes.find((l) => l.id === 'haiku').context, { windowTokens: 1000000, overflow: 'hard-limit' });
   for (const id of ['codex', 'codex-exec', 'hermes-oneshot']) {
-    const { tiers, ...window } = REG.lanes.find((l) => l.id === id).context;
-    assert.deepEqual(window, { windowTokens: 900000, overflow: 'compact-continue' });
-    assert.equal(tiers !== undefined, id === 'codex-exec', `${id} tiers declaration`);
+    assert.deepEqual(REG.lanes.find((l) => l.id === id).context, { windowTokens: 900000, overflow: 'compact-continue' });
   }
 });
 

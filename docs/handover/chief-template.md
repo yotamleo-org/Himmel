@@ -7,8 +7,7 @@
 > Handover root: **`{{HANDOVER_ROOT}}`**; bucket **`{{BUCKET}}`** (at
 > `{{STATE_DIR}}`); you ship from and always run in
 > **`{{REPO}}`**. The project this console is FOR is **`{{PROJECT}}`**: dispatch a
-> worker into it with `WORKER_SESSION_REPO=<path>`. Handover at **400 turns / 120 M cache-read**, whichever
-> first; never for context fill. Report at MILESTONES only.
+> worker into it with `WORKER_SESSION_REPO=<path>`. Handover: **400 turns / 120 M cache-read**. Report MILESTONES only.
 
 ## ACTION ZERO — before anything else
 
