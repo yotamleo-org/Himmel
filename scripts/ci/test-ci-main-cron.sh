@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-main-cron.sh -- regression suite for main CI
-# runs on a cron (plus workflow_dispatch) instead of on every merge push.
+# running after a merge, on a cron and on workflow_dispatch.
 #
 # Asserts, over .github/workflows/ci.yml (comment-stripped):
-#   - no `push:` trigger (main push runs were ~52/day, half cancelled);
+#   - a `push:` trigger (test-ci-push-concurrency.sh holds its branch and group);
 #   - two schedule crons: the nightly `17 7 * * *` and a main-sweep cron whose
 #     hours leave no gap above 7 h;
 #   - the cadence is documented next to the cron;
 #   - nightly-only behaviour (windows workers, extended-tier issue,
 #     guard-corpus-full) is keyed on the nightly cron's github.event.schedule,
 #     never on a bare event_name == 'schedule' that the main cron would also hit;
-#   - the selector-miss ledger no longer keys on `push`;
+#   - no step or job is gated on `push` (a push run does what the sweep does);
 #   - the cron run prints the merge range since the previous main run.
 #
 # Usage: bash scripts/ci/test-ci-main-cron.sh
@@ -27,8 +27,8 @@ stripped="$(sed 's/^[[:space:]]*#.*$//; s/[[:space:]][[:space:]]*#.*$//' "$CI_YM
 
 on_block="$(awk '/^on:/ {f=1; next} f && /^[^ ]/ {f=0} f' <<< "$stripped")"
 
-if grep -q '^  push:' <<< "$on_block"; then bad "ci.yml still has a push: trigger"
-else ok "ci.yml has no push: trigger"; fi
+if grep -q '^  push:' <<< "$on_block"; then ok "push trigger present"
+else bad "ci.yml has no push: trigger"; fi
 if grep -q '^  pull_request:' <<< "$on_block"; then ok "pull_request trigger kept"
 else bad "pull_request trigger is gone"; fi
 if grep -q '^  workflow_dispatch:' <<< "$on_block"; then ok "workflow_dispatch trigger kept"
@@ -77,7 +77,8 @@ nightly="$(grep -c "github.event.schedule == '17 7 \* \* \*'" <<< "$stripped")"
 if [ "$nightly" -ge 3 ]; then ok "nightly gates keyed on the nightly cron ($nightly sites)"
 else bad "only $nightly nightly-cron gates (expected >= 3)"; fi
 
-if grep -q "github.event_name == 'push'" <<< "$stripped"; then bad "a gate still keys on event_name == 'push'"
+gates="$(grep -E '^[[:space:]]*(- )?if:' <<< "$stripped")"
+if grep -q "github.event_name == 'push'" <<< "$gates"; then bad "a gate still keys on event_name == 'push'"
 else ok "no gate keys on event_name == 'push'"; fi
 
 if grep -q 'git log --oneline' <<< "$stripped"; then ok "cron run prints the merge range"

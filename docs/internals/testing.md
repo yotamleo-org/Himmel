@@ -355,7 +355,7 @@ fails the check when:
 - a suite ran red;
 - a suite was left unrun.
 
-The main cron sweep (`ci.yml` has no push-to-main trigger),
+The push run on main, the main cron sweep,
 a `workflow_dispatch` and the nightly schedule keep the full sweep. When a main
 sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
