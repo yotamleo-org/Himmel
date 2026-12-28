@@ -2639,6 +2639,7 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
           restore\ *)
             case "$_adopter_path" in
               */.claude/commands/*) _adopter_other="${_adopter_path%/.claude/commands/*}" ;;
+              */.gitignore|*/.worktreeinclude) _adopter_other="${_adopter_path%/*}" ;;
               */scripts/*) _adopter_other="${_adopter_path%/scripts/*}" ;;
               *) _adopter_other="${_adopter_path%/*}" ;;
             esac
