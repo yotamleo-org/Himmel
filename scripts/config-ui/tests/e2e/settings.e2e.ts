@@ -344,7 +344,7 @@ test("Hook wiring names whose hook runs are measured", async ({ page }) => {
   await expect(hooks).toContainText("Which Claude Code hook is wired where");
 });
 
-test("J3. saving the VM mode keeps both rented services, and a wrong vm.places entry refuses the save with its reason", async ({ page }) => {
+test("J3. saving the VM mode keeps both rented services, and a wrong vm.places entry shows its reason instead of the form",async ({ page }) => {
   await open(page);
   const file = join(h.home, ".himmel", "config.json");
   const places = [{ kind: "boat" }, { kind: "instabox", org: "acme", snapshot: "base", repository: "https://github.com/acme/demo", policyDir: "/srv/policy", atOnce: 1, startsPerDay: 1 }];
@@ -373,8 +373,7 @@ test("J3. saving the VM mode keeps both rented services, and a wrong vm.places e
   const wrong = [{ kind: "boat" }, { kind: "cloudbox" }];
   seed(wrong);
   vm = await card();
-  await vm.locator('[data-vm="mode"]').selectOption("none", SETUP_WAIT);
-  await vm.locator('[data-act="vm-save"]').click();
   await expect(vm).toContainText("vm.places[1].kind: must be one of", SETUP_WAIT);
+  await expect(vm.locator('[data-act="vm-save"]')).toHaveCount(0);
   expect(stored()).toEqual({ mode: "local", places: wrong });
 });
