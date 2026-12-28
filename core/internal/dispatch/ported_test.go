@@ -87,7 +87,7 @@ func (p *portTrial) record() {
 	index := fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":"PreToolUse","members":[%s]}]}`, strings.Join(members, ","))
 	p.write("scripts/himmel/phase/chain.json", index)
 	p.write("scripts/himmel/phase/chain.checks", list)
-	p.write(pinRel, fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='chain %s %s'\n", 0,
+	p.write(pinRel, fmt.Sprintf(pinShell+"\nexport PHASE_PIN_PROGRAM=%064d\nexport PHASE_PIN_WRAPPER=%s\nexport PHASE_PIN_ENTRY='chain %s %s'\n", 0,
 		sumOf(p.read(wrapperRel)), sumOf([]byte(index)), sumOf([]byte(list))))
 	pins := map[string]string{}
 	err := filepath.WalkDir(p.dir, func(path string, d fs.DirEntry, err error) error {
