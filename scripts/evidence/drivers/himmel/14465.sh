@@ -5,7 +5,8 @@
 set -u
 # not-shown: a real install (https://github.com/yotamleo-org/Himmel); the record of the two other projects is made up and the plugin steps are skipped
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+scrub() { sed "s|$w|<scratch>|g"; }
+fail() { echo "EVIDENCE-CLAIM fails: $1" | scrub; exit 1; }
 setup() { echo "setup: $1"; exit 2; }
 
 command -v jq >/dev/null 2>&1 || setup "jq is absent"
@@ -45,7 +46,7 @@ printf 'mine\nnode_modules\n' > "$other/.gitignore"
 record replace file "$other/.gitignore" --pre-file "$w/before" --backup --post-file "$other/.gitignore"
 run
 echo "with another project's file still to restore: rc $rc"
-printf '%s\n' "$out" | grep -E 'still to restore|Halted at' | head -n 3
+printf '%s\n' "$out" | grep -E 'still to restore|Halted at' | head -n 3 | scrub
 [ "$rc" -eq 2 ] || fail "a file still to restore elsewhere does not leave the run incomplete"
 printf '%s\n' "$out" | grep -qF "run: cd $other && " || fail "the other project's folder is not named with the command"
 printf '%s\n' "$out" | grep -q '^\[8/8\]' || fail "the last step did not run"
