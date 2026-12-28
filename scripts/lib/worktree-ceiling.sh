@@ -41,6 +41,18 @@ _wtc_value() {
 wtc_ceiling() { _wtc_value HIMMEL_WORKTREE_CEILING "$WTC_DEFAULT_CEILING"; }
 wtc_alarm() { _wtc_value HIMMEL_WORKTREE_ALARM "$WTC_DEFAULT_ALARM"; }
 
+wtc_prune_allowed() {
+    local file out
+    [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || return 1
+    file="$(_himmel_config_dir)/config.json"
+    [ -f "$file" ] || [ -L "$file" ] || return 0
+    out=$([ -e "$file" ] && _himmel_policy_json "$file" DOCTORCAD_WORKTREE_PRUNE) || {
+        printf 'worktree-ceiling: %s cannot be read; no worktree clean-up\n' "$file" >&2
+        return 1
+    }
+    [ "$out" != DOCTORCAD_WORKTREE_PRUNE=off ]
+}
+
 wtc_live_count() {
     local list t3 t3p
     list=$(set -o pipefail; git -C "${1:-.}" worktree list --porcelain -z | tr '\0' '\n') || return 1
@@ -86,6 +98,7 @@ _wtc_main() {
         alarm) wtc_alarm; echo ;;
         count) wtc_live_count "$primary" ;;
         check) wtc_check "$primary" "$label" ;;
+        prune-allowed) wtc_prune_allowed ;;
         enabled)
             if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled worktree_ceiling; then
                 echo disabled
@@ -93,7 +106,7 @@ _wtc_main() {
                 echo enabled
             fi
             ;;
-        *) echo "usage: worktree-ceiling.sh ceiling|alarm|count|check|enabled [--primary DIR] [--label NAME]" >&2; return 2 ;;
+        *) echo "usage: worktree-ceiling.sh ceiling|alarm|count|check|prune-allowed|enabled [--primary DIR] [--label NAME]" >&2; return 2 ;;
     esac
 }
 

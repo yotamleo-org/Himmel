@@ -154,7 +154,9 @@ cmd_run_hourly() {
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR state-feed: cannot resolve the repo" >&2; return 1; }
     mkdir -p "$STATE_DIR" || return 1
     prs="$STATE_DIR/wt-prs"
-    if [ -z "$(find "$prs" -size +0 -mmin -$((ttl / 60)) 2>/dev/null)" ]; then
+    if ! bash "$ROOT/scripts/lib/worktree-ceiling.sh" prune-allowed; then
+        echo "state-feed: worktree clean-up is off (DOCTORCAD_WORKTREE_PRUNE); no prune this hour"; prs=""
+    elif [ -z "$(find "$prs" -size +0 -mmin -$((ttl / 60)) 2>/dev/null)" ]; then
         if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then
             :
         else

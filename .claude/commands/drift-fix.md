@@ -44,8 +44,11 @@ step 1A exists to fix.
 ## 1A. Catch this machine up first
 
 ```bash
-bash scripts/himmel-update.sh
+bash scripts/himmel-update.sh --skip hermes,env_migration,codex
 ```
+
+`--skip` leaves three steps to a person: the Hermes pull, the `.env` key
+migration and the Codex refresh, whose hooks a person has to approve.
 
 **Why here, and why before reading drift.** There are two separate kinds of
 staleness and only one of them is a `BEHIND` row:
@@ -59,7 +62,7 @@ staleness and only one of them is a `BEHIND` row:
   merged bump is exactly this case.
 
 `himmel-update.sh` is the engine for that second kind (graphify,
-qmd, the marketplaces, hermes, the jira dist). Running it first means step 2
+qmd, the marketplaces, the jira dist). Running it first means step 2
 reads drift against a machine that is actually current — and its own
 `--only <item>` flag is how you re-run a single step that did not land.
 
@@ -206,8 +209,8 @@ Handle the exit code — do not paper over any of them:
 no release, use the tag's date (an annotated tag's tagger date, else its commit's committer date).
 
 If every entry came back rc 1, rc 3 or rc 5, nothing changed: report why, remove the
-worktree (`bash scripts/worktree.sh prune` or `git worktree remove`),
-and stop. **Do not open an empty PR.** With `--dry-run`, add `--dry-run` to each
+worktree this run made (`git worktree remove <its path>`; never `worktree.sh prune`,
+which also removes other worktrees), and stop. **Do not open an empty PR.** With `--dry-run`, add `--dry-run` to each
 call and stop after this step.
 
 ## 5. Verify the bump against upstream
