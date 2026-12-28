@@ -40,6 +40,7 @@ pid_proven_by_id() {
     [ -n "$sid" ] && [ -n "$ps" ] || return 1
     grep -qxF -- "$sid" <<< "$ids" || return 1
     st=$(_sp_proc_start "$pid" "$proc") || return 1
+    if [ "$proc" = /proc ] && ! proc_has_procfs; then ps=$(_proc_trim "$ps" | tr -s ' ' '_'); fi
     [ "$st" = "$ps" ]
 }
 

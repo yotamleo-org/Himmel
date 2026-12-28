@@ -112,19 +112,28 @@ def proc_fields(pid):
     return state[0], int(_ps(pid, 'ppid')), '_'.join(_ps(pid, 'lstart').split())
 
 
+def _sysctl(name):
+    """One sysctl value. OSError when it cannot be had, so a failed lookup reads as unknown, never as another boot."""
+    try:
+        out = subprocess.run(['sysctl', '-n', name], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except subprocess.SubprocessError as error:
+        raise OSError('sysctl %s unavailable: %s' % (name, error))
+    if not out:
+        raise OSError('sysctl %s answered nothing' % name)
+    return out
+
+
 def boot_time():
-    out = subprocess.run(['sysctl', '-n', 'kern.boottime'], capture_output=True, text=True, timeout=10, check=True).stdout
-    return int(re.search(r'sec\s*=\s*(\d+)', out).group(1))
+    found = re.search(r'sec\s*=\s*(\d+)', _sysctl('kern.boottime'))
+    if not found:
+        raise OSError('sysctl kern.boottime answered no time')
+    return int(found.group(1))
 
 
 def boot_id():
     if has_procfs():
         return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
-    try:
-        out = subprocess.run(['sysctl', '-n', 'kern.bootsessionuuid'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        out = ''
-    return out.lower() or 'boot-%d' % boot_time()
+    return _sysctl('kern.bootsessionuuid').lower()
 
 
 def uptime_ticks():

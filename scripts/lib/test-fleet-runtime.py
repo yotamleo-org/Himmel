@@ -3461,8 +3461,13 @@ class PortableProcessQueries(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.lib = rt_lib()
-        if subprocess.run(['sysctl', '-n', 'kern.boottime'], capture_output=True).returncode != 0:
-            boot = mock.patch.object(self.lib, 'boot_time', return_value=1_700_000_000)
+        self.real_boot_id = self.lib.boot_id
+        try:
+            has_boot = subprocess.run(['sysctl', '-n', 'kern.bootsessionuuid'], capture_output=True).returncode == 0
+        except OSError:
+            has_boot = False
+        if not has_boot:
+            boot = mock.patch.object(self.lib, 'boot_id', return_value='00000000-0000-4000-8000-000000000001')
             boot.start()
             self.addCleanup(boot.stop)
         self.child = subprocess.Popen(['sleep', '30'])
@@ -3513,7 +3518,27 @@ class PortableProcessQueries(unittest.TestCase):
     def test_the_boot_id_is_one_the_boot_record_accepts(self):
         done = subprocess.CompletedProcess([], 0, '1A2B3C4D-0000-4000-8000-ABCDEF012345\n', '')
         with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
-            self.assertTrue(self.lib.BOOT_ID.fullmatch(self.lib.boot_id()))
+            self.assertTrue(self.lib.BOOT_ID.fullmatch(self.real_boot_id()))
+
+    def test_a_boot_lookup_that_fails_once_never_reads_a_live_pid_as_dead(self):
+        real_run = subprocess.run
+        lookups = []
+
+        def run(cmd, *args, **kwargs):
+            if cmd[0] != 'sysctl':
+                return real_run(cmd, *args, **kwargs)
+            if cmd[-1] == 'kern.boottime':
+                return subprocess.CompletedProcess(cmd, 0, '{ sec = 1700000000, usec = 0 }\n', '')
+            lookups.append(cmd)
+            if len(lookups) == 2:
+                raise subprocess.TimeoutExpired(cmd, 10)
+            return subprocess.CompletedProcess(cmd, 0, '00000000-0000-4000-8000-000000000002\n', '')
+
+        with mock.patch.object(self.lib, 'boot_id', self.real_boot_id), mock.patch.object(self.lib.subprocess, 'run', run):
+            owner = self.lib.identity(self.child.pid)
+            del lookups[:]
+            self.assertEqual(self.lib.process_state(owner), 'unknown')
+            self.assertEqual(len(lookups), 2)
 
     def test_without_proc_a_session_scan_with_no_time_left_starts_no_ps(self):
         with mock.patch.object(self.lib.subprocess, 'run') as run:
