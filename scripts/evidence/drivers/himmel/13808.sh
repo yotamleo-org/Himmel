@@ -44,7 +44,7 @@ echo "first run: adopt.sh exit $rc"
 [ "$rc" != 0 ] && [ -e "$STAND_IN_HIT" ] || fail "the first run did not stop at the plugin step: $(tail -n 3 <<<"$out")"
 out="$(run)"
 rc=$?
-echo "second run: adopt.sh exit $rc, the text says: $(grep -E 'Commit it once with|already had uncommitted edits' <<<"$out" | head -n 1)"
+echo "second run: adopt.sh exit $rc, the text says: $(grep -Eo 'Commit it once with:|already had uncommitted edits' <<<"$out" | head -n 1)"
 [ "$rc" = 0 ] || fail "the second run failed: $(tail -n 3 <<<"$out")"
 grep -q 'Commit it once with:' <<<"$out" || fail "the second run offers no install commit"
 echo "EVIDENCE-CLAIM holds"
