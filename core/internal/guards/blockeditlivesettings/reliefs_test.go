@@ -32,11 +32,8 @@ func TestSameAnswerOnReliefs(t *testing.T) {
 	} {
 		c := scripttest.Case{Name: row.name, Tool: "Bash", Command: &row.command}
 		got, want := w.Go(c), w.Shell(t, c, time.Minute)
-		if want.Refuse != row.refuse {
-			t.Errorf("%s: the script refuses %v, want %v: %.200q", row.name, want.Refuse, row.refuse, want.Message)
-		}
-		if got != want {
-			t.Errorf("%s: answers differ\n script %+v\n go     %+v", row.name, want, got)
+		if want.Refuse != row.refuse || got != want {
+			t.Errorf("%s: refused: script %v, go %v, want %v", row.name, want.Refuse, got.Refuse, row.refuse)
 		}
 	}
 }
