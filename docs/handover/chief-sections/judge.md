@@ -203,7 +203,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
   the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
   classifier and the merge proof whenever a head's only GO is a no-op and refuses (exit 10) unless both
-  hold; `merge-on-green.sh` asks again at the merge (exit 17). A record with no `delta-main:` line is from
+  hold; `merge-on-green.sh` asks again at the merge (exit 17). The merge command also refuses when the merged main commit is not in the base GitHub names for the pull request, or when that base cannot be read or is not held here (`git fetch origin`); `go.sh` and `write-verdict.sh` do not ask. A record with no `delta-main:` line is from
   before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
   refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
   `git fetch origin`. When only conflict-free merges of `origin/main` separate a head from the judged one,
