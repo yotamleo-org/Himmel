@@ -944,8 +944,8 @@ published_head() {
     refs="$(public_refs "$1")" || return 1
     ! published_by "$1" "$2" "$refs" || return 0
     url="$(public_url "$1")" &&
-        heads="$(awk '$2 ~ /^refs\/heads\// { print $1 }' <<<"$refs" | git -C "$1" cat-file --batch-check)" && [[ "$heads" == *" missing"* ]] &&
-        GIT_TERMINAL_PROMPT=0 git -C "$1" fetch -q --no-tags --no-write-fetch-head "$url" 'refs/heads/*' >/dev/null 2>&1 &&
+        heads="$(awk '$2 ~ /^refs\/heads\// { print $1 }' <<<"$refs" | git -C "$1" cat-file --batch-check | awk '$2 == "missing" { print $1 }')" && [ -n "$heads" ] &&
+        GIT_TERMINAL_PROMPT=0 git -C "$1" fetch -q --no-tags --no-write-fetch-head --stdin "$url" <<<"$heads" >/dev/null 2>&1 &&
         published_by "$1" "$2" "$refs"
 }
 
