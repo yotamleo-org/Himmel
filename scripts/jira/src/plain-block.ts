@@ -123,8 +123,9 @@ const INTERNAL_NAME = /`|(?:^|\s)--[a-z]|\b[a-z]+_[a-z_]+\b|\b(?:scripts|docs|sr
  * Sector, a user-facing one is a plain sentence. Epic and Subtask are exempt.
  * `sectors` is the valid list when the project uses sectors, else the user's area list.
  */
-export function titleVerdict(type: string, title: string, sectors: readonly string[] = effectiveAreas()): PlainVerdict {
+export function titleVerdict(type: string, title: string, given?: readonly string[]): PlainVerdict {
   if (isWarnOnlyType(type)) return { action: 'ok', message: '' };
+  const sectors = given ?? effectiveAreas();
   const t = title.trim();
   const found: string[] = [];
   if (!t) found.push('the title is empty');

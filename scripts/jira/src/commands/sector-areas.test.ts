@@ -184,7 +184,17 @@ describe('sector areas', () => {
     expect(() => resolveSector('Visibility', options)).toThrow(/Unknown sector/);
     expect(titleVerdict('Task', 'Billing: invoices send', options).action).toBe('ok');
     expect(titleVerdict('Task', 'Billing: invoices send').action).toBe('ok');
+    expect(titleVerdict('Task', 'Visibility: graphs show').action).toBe('warn');
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('setup says which proposed names create and edit would refuse', async () => {
+    addArea('Billing');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runSetup({ dryRun: true, sectors: 'billing,Only' });
+    const said = log.mock.calls.flat().join('\n');
+    log.mockRestore();
+    expect(said).toContain('create and edit will refuse: Only.');
   });
 
   it.each([

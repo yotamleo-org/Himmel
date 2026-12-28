@@ -49,6 +49,14 @@ export function configSnippet(value: string): string {
 
 export type SetupOptions = { dryRun?: boolean; yes?: boolean; optOut?: boolean; sectors?: string };
 
+/** A customised area list is what create and edit accept, so an option outside it would be unusable through them. */
+function noteUnlisted(sectors: string[]): void {
+  const { areas, customised } = areasState();
+  const missing = customised ? sectors.filter((s) => !areas.some((a) => a.toLowerCase() === s.toLowerCase())) : [];
+  if (missing.length === 0) return;
+  console.log(`\nNot on your area list, so create and edit will refuse: ${missing.join(', ')}. Add each with \`jira sector areas add\`.`);
+}
+
 export async function runSetup(o: SetupOptions, ask: (q: string) => Promise<string> = promptLine): Promise<void> {
   if (o.optOut) {
     console.log(
@@ -65,6 +73,7 @@ export async function runSetup(o: SetupOptions, ask: (q: string) => Promise<stri
   console.log(SECTOR_EXPLANATION + '\n');
   console.log(`Proposed sectors${o.sectors ? '' : ' (your area list; edit it with `jira sector areas`, or override with --sectors "A,B,C")'}:`);
   for (const s of sectors) console.log(`  - ${s}`);
+  noteUnlisted(sectors);
   console.log('\nJira calls:');
   for (const c of setupCalls(sectors)) {
     console.log(`  ${c.method} ${c.path}${c.body ? ' ' + JSON.stringify(c.body) : ''}`);
