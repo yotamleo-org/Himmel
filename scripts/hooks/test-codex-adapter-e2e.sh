@@ -317,7 +317,7 @@ refuses() {
 }
 cp "$REPO/scripts/chokepoints.json" "$FIX/scripts/"
 refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
-refuses block-jira-compound-write.sh $'cat > /tmp/b.md <<\'EOF\'\nbody\nEOF\nnode scripts/jira/dist/index.js create --type Task --title x --desc-file /tmp/b.md'
+refuses block-jira-compound-write.sh $'cat > b.md <<\'EOF\'\nbody\nEOF\nnode scripts/jira/dist/index.js create --type Task --title x --desc-file b.md'
 refuses block-tail-pipe-on-gates.sh 'bash scripts/check-ci.sh | tail'
 refuses block-chokepoint-env-prefix.sh 'HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh'
 refuses block-write-into-main-checkout.sh "echo x > $FIX/stray.txt"
