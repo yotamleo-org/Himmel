@@ -120,7 +120,7 @@ adaptation; a skip is not evidence that the replay corpus passes.
 Run the local drift/profile/prerequisite check with:
 
 ```sh
-bash scripts/quiet-run.sh suite -- bash marketplace/plugins/pstack/test-vendor.sh
+bash scripts/quiet-run.sh suite -- node --test scripts/lanes/tests/pstack-plugin.test.mjs
 ```
 
 For re-sync: read the pinned upstream license and execution/IO surfaces first;
