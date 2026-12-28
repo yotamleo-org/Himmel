@@ -2605,6 +2605,7 @@ BOAT
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
     scan=scripts/sample/test-scan.sh
+    : > "$wb/anchor/scripts/ci/suite-reasons.tsv"
     ws_new() { wb_new && printf '%s\trun\t1\n' "$scan" > scripts/ci/final-check-scans.txt && echo work >> scripts/sample/code && commit scan && : > "$LOG"; }
     ws_new && wb_anchored check --tests github && wb_certified && mr_sent 1 && grep -Fxq "sent boat $scan " "$LOG" && wb_only_shellcheck
     wb_row "WS1 GitHub runs the tests: the listed scan is sent to the rented machine before the push"
@@ -2612,13 +2613,13 @@ BOAT
     ws_new && wb_anchored check --tests github && wb_certified && grep -Fxq "ran boat $near" "$wcert" && mr_verify && [ "$rc" = 0 ]
     wb_row "WS6 a listed scan the change also selects: certified, and verify accepts it"
     scan=scripts/sample/test-scan.sh
-    ws_new && { MR_RED=$scan wb_anchored check --tests github; [ "$rc" = 1 ]; } && [ ! -e "$wcert" ] && [[ "$out" == *"whole-tree scan without a pass: $scan"* ]]
+    ws_new && { MR_RED=$scan wb_anchored check --tests github; [ "$rc" = 1 ]; } && mr_sent 1 && [ ! -e "$wcert" ] && [[ "$out" == *"whole-tree scan without a pass: $scan"* ]]
     wb_row "WS2 a red scan refuses the certificate and is named"
     ws_new && MR_LEFT=off wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
     wb_row "WS3 no rented machine is set: a note, no start, certified"
-    ws_new && MR_RC=4 wb_anchored check --tests github && wb_certified && [[ "$out" == *'NOTE scans: not run before the push, a path of this change may not be sent'* ]]
+    ws_new && MR_RC=4 wb_anchored check --tests github && wb_certified && mr_sent 1 && [[ "$out" == *'NOTE scans: not run before the push, a path of this change may not be sent'* ]]
     wb_row "WS4 a change that may not be sent: a note, certified"
-    ws_new && { MR_RC=75 wb_anchored check --tests github; [ "$rc" != 0 ]; } && [ ! -e "$wcert" ]
+    ws_new && { MR_RC=75 wb_anchored check --tests github; [ "$rc" != 0 ]; } && mr_sent 1 && [ ! -e "$wcert" ] && [[ "$out" == *'FAIL suites: no result from a test machine'* ]]
     wb_row "WS5 the machine gives no answer: no certificate"
     cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay "$wb/anchor/.git"
     mr_real_sender() {
