@@ -671,8 +671,8 @@ and greps it for the banner after the process exits. A hit overrides rc to
 **126** (a new code, distinct from the watchdog's 124/125), prints a
 `TRUNCATED` advisory to stderr with the captured `(N/max)`, and logs a
 `"truncated"` ledger row instead of `"complete"` — a truncated run can no
-longer read as a clean pass anywhere downstream (`hermes-critic.sh` already
-treats any non-zero `invoke.sh` rc as a failed route and falls back).
+longer read as a clean pass anywhere downstream (the retired `hermes-critic.sh`
+treated any non-zero `invoke.sh` rc as a failed route and fell back; the CR critic path no longer calls hermes).
 `scripts/hermes/test-invoke.sh` feeds a captured banner through a stub and
 asserts rc 126 + the ledger outcome.
 

@@ -140,8 +140,7 @@ any other repo is unclassified and refused (the matrix default for an
 unclassified corpus is deny). A `HANDOVER_DIR`, `LUNA_VAULT` or `LUNA_VAULT_PATH`
 set from any source that does not resolve also refuses. Native is
 untouched. Vault content stays native. Wired today: the `claude-headless.sh` chokepoint (used by the automated review
-floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests) and the
-`hermes-critic.sh --route claude` pass. Other sites are follow-up.
+floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests). Other sites are follow-up.
 
 ## Audit: headless call sites
 
@@ -157,7 +156,7 @@ misfits are flagged only.
 |---|---|---|---|
 | `scripts/lib/claude-headless.sh` (the chokepoint's own `CMD=(... -p ...)`) | `-p` | The one shared dispatch primitive every other `-p` call site below routes through | Fits |
 | `scripts/cr/claude-floor-review.sh` (via `claude-headless.sh`) | `-p`, `--permission-mode acceptEdits` | Automated review floor reviewer — one scoped worker call, opt-in fallback when every non-Claude critic is exhausted | Fits |
-| `scripts/cr/hermes-critic.sh` | `-p`, `--permission-mode plan --max-turns 1` | Automated review critic pass — one scoped review call | Fits |
+| `scripts/cr/hermes-critic.sh` (removed; historical) | `-p`, `--permission-mode plan --max-turns 1` | Automated review critic pass — one scoped review call | Fits |
 | `.claude/commands/plugin-eval.md:63` | `-p` | On-demand `claude plugin eval` run, preflighted against the subscription usage budget | Fits |
 | `scripts/codex/hook-smoke-demo.sh` | `-p` | Hook-chain smoke demo, gated on the subscription usage budget, one read-only turn | Fits |
 | `scripts/lanes/profile-context-probe.mjs:292` | `-p --max-turns 1 --permission-mode dontAsk` | One-shot profile measurement probe, plus a `/context` call per profile for the post-cap skill listing | Fits |

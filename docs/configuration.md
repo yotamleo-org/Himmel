@@ -971,6 +971,15 @@ is never replaced or committed by the installer. A project that has `codex` on `
 at install time gets no overlay and keeps codex `hard` and `required: true`. To make
 codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
 
+**Rows whose provider has no launcher.** The supported providers are `openai-codex`,
+`claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.
+A row's effective provider is its `route_provider` when it has one, else its `provider`.
+For a `critics.local.json` row whose effective provider is none of these,
+`critic-first-pass.sh` skips that critic with exit 5 and the line `no launcher for it`; the
+panel carries on with its remaining critics. Drop the row (`"drop": true`) or give it a
+supported effective provider. `critic-panel.sh --check` reports such a row as `dead` and
+exits 1.
+
 A repo with no code review at all says so explicitly:
 
 ```json

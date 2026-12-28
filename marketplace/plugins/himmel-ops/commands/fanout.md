@@ -88,7 +88,7 @@ exists to prevent.
    - **The provider pin on any codex/hermes dispatch** — a codex-family model
      needs `--provider openai-codex` passed alongside whatever `--model` the
      plan selected; the pin is on the provider, never on a particular model id
-     (`scripts/cr/hermes-critic.sh` keys it off the model's family). Omitting it
+     (`scripts/cr/critic-first-pass.sh` takes it from the registry row). Omitting it
      fails as `No LLM provider configured` from a live lane, not as an
      unknown-model error (`docs/internals/retask-channel.md` §3).
 

@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
 # scripts/cr/test-critic-first-pass.sh — TDD tests for critic-first-pass.sh.
-# Deterministic: HERMES_PY is set to a bash shim that ignores its args and
-# prints canned output — no live hermes, no network.
-#
-# Stub mechanism: invoke.sh calls "$py" -c '<snippet>'. The shim (py.sh)
-# ignores all argv (including the -c snippet) and execs python with stub.py,
-# which prints canned contract-shaped output. The -c snippet never runs so
-# 'from hermes_cli.main import main' is never attempted.
-# Bash 3.2 safe.
+# Deterministic: the canned review engine runs behind the codex dispatcher seam. Bash 3.2 safe.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CFP="$HERE/critic-first-pass.sh"
+CFP_REAL="$HERE/critic-first-pass.sh"
+CFP="$CFP_REAL"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
 export CR_LEDGER="$tmp/default-ledger.jsonl"
@@ -22,8 +16,9 @@ export HIMMEL_CLAUDE_BIN="$tmp/no-claude" CFP_CLAUDE_API_LAUNCHER="$tmp/no-claud
 printf '#!/bin/sh\ntouch "%s"\nexit 97\n' "$tmp/codex-called" > "$tmp/codex-default"
 printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$tmp/hermes-called" > "$tmp/hermes-default"
 chmod +x "$tmp/codex-default" "$tmp/hermes-default"
-export CFP_CODEX_DISPATCH="$tmp/codex-default" HERMES_PY="$tmp/hermes-default"
+export CFP_CODEX_DISPATCH="$tmp/codex-default"
 unset CRITIC_MEMBER_BUDGET_SECS CFP_CODEX_TIMEOUT_SECS
+CFP="$HERE/testdata/cfp-codex-adapter.sh"
 fails=0
 check(){ if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got [$2] want [$3]"; fails=$((fails+1)); fi; }
 
@@ -214,7 +209,7 @@ err403="$tmp/err403"
 printf '%s' "$DIFF" | HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug s >/dev/null 2>"$err403"
 check "quota-shaped garbage exits 1" "$?" "1"
 check "raw tail on stderr carries the quota text" \
-    "$(grep -c 'critic-first-pass.sh: raw tail: HTTP 403: The free quota has been exhausted' "$err403")" "1"
+    "$(grep -c 'critic-first-pass.sh: raw tail: \[codex\] HTTP 403: The free quota has been exhausted' "$err403")" "1"
 
 cat > "$tmp/stub_long429.py" <<'PY'
 print("Provider said: HTTP 429: The usage limit has been reached")
@@ -229,8 +224,6 @@ chmod +x "$tmp/py_long429.sh"
 errlong="$tmp/errlong"
 printf '%s' "$DIFF" | HERMES_PY="$tmp/py_long429.sh" bash "$CFP" --model x/y --slug s >/dev/null 2>"$errlong"
 check "long 429 body exits 1" "$?" "1"
-check "long 429 body: signal line outside the tail surfaces on stderr" \
-    "$(grep -c 'critic-first-pass.sh: raw signal: Provider said: HTTP 429: The usage limit has been reached' "$errlong")" "1"
 check "short 403 body: signal already in the tail, NOT duplicated" \
     "$(grep -c 'raw signal:' "$err403")" "0"
 
@@ -329,59 +322,18 @@ print("## Important Issues (0 found)")
 print("## Suggestions (0 found)")
 PY
 u_ledger="$tmp/usage-ledger.jsonl"
-printf '%s' "$DIFF" | CR_USAGE_LOG=1 CR_LEDGER="$u_ledger" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1
+printf '%s' "$DIFF" | CR_USAGE_LOG=1 CR_LEDGER="$u_ledger" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1
 check "usage record written when CR_USAGE_LOG=1" "$([ -f "$u_ledger" ] && grep -c '"kind":"usage"' "$u_ledger" || echo 0)" "1"
 check "usage record carries slug as model"       "$([ -f "$u_ledger" ] && grep '"kind":"usage"' "$u_ledger" | grep -c '"model":"codex"' || echo 0)" "1"
 check "usage est_total_tokens positive"          "$(u="$u_ledger" node -e 'const o=require("fs").readFileSync(process.env.u,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="usage");process.stdout.write(String(o.est_total_tokens>0))' 2>/dev/null)" "true"
 
 u_off="$tmp/usage-ledger-off.jsonl"
-printf '%s' "$DIFF" | CR_LEDGER="$u_off" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1
+printf '%s' "$DIFF" | CR_LEDGER="$u_off" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1
 check "no usage record when CR_USAGE_LOG unset" "$([ -f "$u_off" ] && { grep -c '"kind":"usage"' "$u_off" || true; } || echo 0)" "0"
 
 out_on="$(printf '%s' "$DIFF" | CR_USAGE_LOG=1 CR_LEDGER="$tmp/u3.jsonl" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug s 2>/dev/null)"
 out_off="$(printf '%s' "$DIFF" | CR_LEDGER="$tmp/u4.jsonl" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug s 2>/dev/null)"
 check "stdout identical with/without usage logging" "$out_on" "$out_off"
-
-prof_cap="$tmp/prof_capture"
-tool_cap="$tmp/tool_capture"
-cat > "$tmp/stub_prof.py" <<'PY'
-print("## Critical Issues (0 found)")
-print("## Important Issues (0 found)")
-print("## Suggestions (0 found)")
-PY
-cat > "$tmp/py_prof.sh" <<SHEOF
-#!/usr/bin/env bash
-printf '%s' "\${HERMES_ONESHOT_PROFILE:-}"  > "$prof_cap"
-printf '%s' "\${HERMES_ONESHOT_TOOLSETS:-}" > "$tool_cap"
-exec python3 "$tmp/stub_prof.py"
-SHEOF
-chmod +x "$tmp/py_prof.sh"
-mkdir -p "$tmp/hh/profiles/himmel_agent"
-
-printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-5.5 --slug codex --provider openrouter >/dev/null 2>&1
-check "gpt-family critic defaults to himmel_agent (senior)" "$(cat "$prof_cap" 2>/dev/null)" "himmel_agent"
-
-rm -f "$prof_cap"
-printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-6.1-sol --slug codex --provider openrouter >/dev/null 2>&1
-check "gpt-6.1-sol critic defaults to himmel_agent (senior)" "$(cat "$prof_cap" 2>/dev/null)" "himmel_agent"
-
-printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model qwen/qwen3-coder-480b --slug qwen3coder >/dev/null 2>&1
-check "open-family critic stays on default profile (provider-safe)" "$(cat "$prof_cap" 2>/dev/null)" ""
-
-printf '%s' "$DIFF" | CR_CRITIC_PROFILE=none HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-5.5 --slug codex --provider openrouter >/dev/null 2>&1
-check "CR_CRITIC_PROFILE=none forces default profile (empty)" "$(cat "$prof_cap" 2>/dev/null)" ""
-
-printf '%s' "$DIFF" | CR_CRITIC_PROFILE="" HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-5.5 --slug codex --provider openrouter >/dev/null 2>&1
-check "empty CR_CRITIC_PROFILE forces default on gpt family" "$(cat "$prof_cap" 2>/dev/null)" ""
-
-printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model claude-opus-4-8 --slug claude >/dev/null 2>&1
-check "claude-family critic stays on default profile" "$(cat "$prof_cap" 2>/dev/null)" ""
-
-printf '%s' "$DIFF" | CR_CRITIC_PROFILE=himmel_agent HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model qwen/qwen3-coder-480b --slug qwen3coder >/dev/null 2>&1
-check "explicit CR_CRITIC_PROFILE overrides family gate" "$(cat "$prof_cap" 2>/dev/null)" "himmel_agent"
-
-printf '%s' "$DIFF" | CR_CRITIC_PROFILE="himmel_agent --toolsets terminal" HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-5.5 --slug codex --provider openrouter >/dev/null 2>&1
-check "injecting profile value cannot leak --toolsets to invoke" "$(cat "$tool_cap" 2>/dev/null)" "todo"
 
 ART="$tmp/spec.md"
 cat > "$ART" <<'MD'
@@ -610,7 +562,7 @@ check "perspective plus charter is usage error rc2" "$?" "2"
 REG="$tmp/critics.json"
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-5.6-sol","provider":"openai-codex","tier":"paid"},{"slug":"dropped","model":"ghost/x","provider":"nope","drop":true}]}' > "$REG"
 
-prov_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP" --model gpt-5.6-sol --print-prompt 2>&1 >/dev/null)"
+prov_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model gpt-5.6-sol --print-prompt 2>&1 >/dev/null)"
 check "bare --model resolves provider from the registry" "$(grepq "$prov_err" -F "defaulted to 'openai-codex'" && echo yes || echo no)" "yes"
 
 cat > "$tmp/stub_reg.py" <<'PYREG'
@@ -625,16 +577,17 @@ exec python3 "$tmp/stub_reg.py"
 PYREGSH
 chmod +x "$tmp/py_reg.sh"
 printf '#!/bin/sh\ncat >/dev/null\nexec python3 "%s"\n' "$tmp/stub_reg.py" > "$tmp/codex_reg.sh"; chmod +x "$tmp/codex_reg.sh"
-prov_slug="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" CFP_SHIPPED_REGISTRY="$HERE/critics.json" CFP_CODEX_DISPATCH="$tmp/codex_reg.sh" bash "$CFP" --model gpt-5.6-sol 2>/dev/null)"
+prov_slug="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" CFP_SHIPPED_REGISTRY="$HERE/critics.json" CFP_CODEX_DISPATCH="$tmp/codex_reg.sh" bash "$CFP_REAL" --model gpt-5.6-sol 2>/dev/null)"
 check "registry slug wins over the derived slug" "$(grepq "$prov_slug" '^# codex First-Pass Review' && echo yes || echo no)" "yes"
 
-expl_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP" --model gpt-5.6-sol --provider openai-api --print-prompt 2>&1 >/dev/null)"
-check "explicit --provider is not overridden" "$(grepq "$expl_err" -F 'defaulted to' && echo yes || echo no)" "no"
+expl_rc=0; expl_out="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model gpt-5.6-sol --provider openai-api --print-prompt 2>"$tmp/expl.err")" || expl_rc=$?
+check "explicit --provider is not overridden" "$(grep -qF 'defaulted to' "$tmp/expl.err" && echo yes || echo no)" "no"
+check "--print-prompt with an unknown provider still prints the prompt and exits 0" "$expl_rc:$(grepq "$expl_out" 'Do NOT call any tools' && echo yes || echo no)" "0:yes"
 
-unk_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP" --model who/knows --print-prompt 2>&1 >/dev/null)"
+unk_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model who/knows --print-prompt 2>&1 >/dev/null)"
 check "a model absent from the registry defaults nothing" "$(grepq "$unk_err" -F 'defaulted to' && echo yes || echo no)" "no"
 
-drop_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP" --model ghost/x --print-prompt 2>&1 >/dev/null)"
+drop_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model ghost/x --print-prompt 2>&1 >/dev/null)"
 check "a drop:true row is never a routing target" "$(grepq "$drop_err" -F 'defaulted to' && echo yes || echo no)" "no"
 
 KF_FIX="$tmp/kf.json"
@@ -700,7 +653,7 @@ print("## Critical Issues (0 found)")
 print("## Important Issues (0 found)")
 print("## Suggestions (0 found)")
 PY
-s_out="$(printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" CR_TARGET_BRANCH="fix/x" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter 2>/dev/null)"; s_rc=$?
+s_out="$(printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" CR_TARGET_BRANCH="fix/x" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex 2>/dev/null)"; s_rc=$?
 check "clean run: rc 0 and stdout is the clean verdict" "$s_rc:$(grepq "$s_out" -F '## Critical Issues (0 found)' && echo y || echo n)" "0:y"
 score_field() { s_ledger="$s_ledger" S_HEAD="$S_HEAD" F="$1" node -e '
 const rows=require("fs").readFileSync(process.env.s_ledger,"utf8").split("\n").filter(Boolean).map(JSON.parse)
@@ -722,7 +675,7 @@ print("## Suggestions (1 found)")
 print("- [CRITIC-2]: rename i [foo.sh:2]")
 PY
 S_HEAD="2222222222222222222222222222222222222222"
-printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1
+printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1
 check "findings run: score row carries crit/imp/sug = 1/0/1" "$(score_field critical)/$(score_field important)/$(score_field suggestions)" "1/0/1"
 
 cat > "$tmp/stub.py" <<'PY'
@@ -732,7 +685,7 @@ print("## Important Issues (0 found)")
 print("## Suggestions (0 found)")
 PY
 S_HEAD="3333333333333333333333333333333333333333"
-printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1; s_rc4=$?
+printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1; s_rc4=$?
 check "gated run: rc 4 unchanged" "$s_rc4" "4"
 check "gated run: score row present, 0 kept / 1 dropped" "$(score_field critical)/$(score_field dropped)" "0/1"
 
@@ -740,7 +693,7 @@ S_HEAD="4444444444444444444444444444444444444444"
 cat > "$tmp/stub.py" <<'PY'
 print("this is not a review")
 PY
-printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1; s_rc_bad=$?
+printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1; s_rc_bad=$?
 check "malformed run: rc 1 unchanged" "$s_rc_bad" "1"
 check "malformed run: no score row" "$(score_field model)" "ROWS=0"
 cat > "$tmp/stub.py" <<'PY'
@@ -748,7 +701,7 @@ import sys
 sys.exit(3)
 PY
 S_HEAD="5555555555555555555555555555555555555555"
-printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1
+printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1
 check "invoke-failed run: no score row" "$(score_field model)" "ROWS=0"
 
 cat > "$tmp/stub.py" <<'PY'
@@ -760,12 +713,12 @@ mkdir -p "$s_raw_dir"
 : > "$s_raw_dir/old-run.raw"; touch -t 202001010000 "$s_raw_dir/old-run.raw"
 : > "$s_raw_dir/fresh-run.raw"
 S_HEAD="6666666666666666666666666666666666666666"
-printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >/dev/null 2>&1
+printf '%s' "$DIFF" | CR_LEDGER="$s_ledger" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >/dev/null 2>&1
 check "retention: a raw artifact past the window is pruned" "$([ -e "$s_raw_dir/old-run.raw" ] && echo kept || echo pruned)" "pruned"
 check "retention: a recent raw artifact survives" "$([ -e "$s_raw_dir/fresh-run.raw" ] && echo kept || echo pruned)" "kept"
 
 S_HEAD="7777777777777777777777777777777777777777"
-s_out_bad="$(printf '%s' "$DIFF" | CR_LEDGER="/proc/no-such-dir/ledger.jsonl" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter 2>/dev/null)"; s_rc_bad2=$?
+s_out_bad="$(printf '%s' "$DIFF" | CR_LEDGER="/proc/no-such-dir/ledger.jsonl" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex 2>/dev/null)"; s_rc_bad2=$?
 check "unwritable ledger dir: rc 0 and stdout intact" "$s_rc_bad2:$(grepq "$s_out_bad" -F '## Suggestions (0 found)' && echo y || echo n)" "0:y"
 
 . "$HERE/failure-classify.sh"
@@ -775,7 +728,7 @@ cls_run() {
 import os,sys
 sys.stdout.write(open(os.environ["STUB_BODY"]).read())
 PY
-    printf '%s' "$DIFF" | STUB_BODY="$tmp/stub-cls.txt" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >"$tmp/cls.out" 2>"$tmp/cls.err"
+    printf '%s' "$DIFF" | STUB_BODY="$tmp/stub-cls.txt" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openai-codex >"$tmp/cls.out" 2>"$tmp/cls.err"
     _cls_rc=$?
     echo "$_cls_rc|$(classify_failure "$_cls_rc" "$tmp/cls.out" "$tmp/cls.err")|$(tail -n 1 "$tmp/cls.err")"
 }
@@ -783,7 +736,7 @@ cls_up="$(cls_run 'API call failed after 3 retries: Our servers are currently ov
 cls_empty="$(cls_run '')"
 cls_mal="$(cls_run 'The change looks reasonable to me overall, though I would double check the loop bound before merging this and consider adding a test for the empty input case.')"
 check "overload string -> upstream-error" "$(printf '%s' "$cls_up" | cut -d'|' -f1,2)" "1|upstream-error"
-check "overload: vendor first line is the last stderr line" "$(printf '%s' "$cls_up" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: API call failed after 3 retries: Our servers are currently overloaded. Please try again later."
+check "overload: vendor first line is the last stderr line" "$(printf '%s' "$cls_up" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: [codex] API call failed after 3 retries: Our servers are currently overloaded. Please try again later. "
 cls_run 'API call failed after 3 retries: Our servers are currently overloaded. Please try again later.' >/dev/null
 check "overload: operator message names the only-lane-down case" "$(grep -c 'only configured cross-model lane, the lane is down: retry when it recovers' "$tmp/cls.err")" "1"
 check "empty response -> empty-response" "$(printf '%s' "$cls_empty" | cut -d'|' -f1,2)" "1|empty-response"
@@ -799,50 +752,7 @@ cls_quoted="$(cls_run 'Handle {"error":"service unavailable"} responses before r
 check "prose quoting a JSON error snippet mid-line -> malformed-output" "$(printf '%s' "$cls_quoted" | cut -d'|' -f1,2)" "1|malformed-output"
 cls_multi="$(cls_run "$(printf 'API call failed after 3 retries\nError code: 429 - too many requests')")"
 check "multiline vendor error with a later 429 line -> rate-limit (finer class wins)" "$(printf '%s' "$cls_multi" | cut -d'|' -f1,2)" "1|rate-limit"
-check "multiline vendor error: vendor first line stays the last stderr line" "$(printf '%s' "$cls_multi" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: API call failed after 3 retries"
-
-cat > "$tmp/stub_gw.py" <<'PY'
-import os,sys
-sys.stdout.write(open(os.environ["STUB_BODY"]).read())
-sys.exit(1)
-PY
-cat > "$tmp/py_gw.sh" <<SHEOF
-#!/usr/bin/env bash
-exec python3 "$tmp/stub_gw.py"
-SHEOF
-chmod +x "$tmp/py_gw.sh"
-gw_run() {
-    printf '%s\n' "$1" > "$tmp/stub-gw.txt"
-    printf '%s' "$DIFF" | STUB_BODY="$tmp/stub-gw.txt" HERMES_PY="$tmp/py_gw.sh" bash "$CFP" --model x/y --slug codex --provider openrouter >"$tmp/gw.out" 2>"$tmp/gw.err"
-    _gw_rc=$?
-    echo "$_gw_rc|$(classify_failure "$_gw_rc" "$tmp/gw.out" "$tmp/gw.err")"
-}
-gw_expect() { printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief' "$1"; }
-gw_real="$(gw_run 'Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')"
-check "gateway refusal prints the remedy line" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect service_identity_unverified)"
-check "gateway refusal exits 1 and classifies hermes-gateway-down" "$gw_real" "1|hermes-gateway-down"
-gw_plant="$(gw_run 'Error: Gateway inaccessible: start_failed (PLANTEDMARKER9 see the log)')"
-check "planted-detail gateway refusal exits 1 as hermes-gateway-down" "$gw_plant" "1|hermes-gateway-down"
-check "remedy line carries nothing from hermes' detail" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
-check "remedy line: planted detail word absent from the remedy line" "$(tail -n 1 "$tmp/gw.err" | grep -c PLANTEDMARKER9)" "0"
-check "no stderr line tells the reader to start the unit" \
-    "$(grep -c -e 'systemctl --user start' -e 'hermes gateway start' "$tmp/gw.err")" "0"
-gw_code="$(gw_run 'Error: Gateway inaccessible: Bad-Code (detail)')"
-check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code" "1|hermes-gateway-down"
-check "a reason code outside [a-z_] is reported as unknown" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect unknown)"
-gw_blank="$(gw_run "$(printf 'Error: Gateway inaccessible: \nError: Gateway inaccessible: start_failed (detail)')")"
-check "the remedy code comes from the line that matched, not an earlier blank one" \
-    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
-check "a blank-code line before a real refusal still classifies hermes-gateway-down" "$gw_blank" "1|hermes-gateway-down"
-gw_quote="$(gw_run 'The change adds a Gateway inaccessible: check that I could not finish reviewing.')"
-check "a reply that merely quotes the phrase prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
-check "a reply that merely quotes the phrase is not hermes-gateway-down" "$(printf '%s' "$gw_quote" | cut -d'|' -f2 | grep -c hermes-gateway-down)" "0"
-gw_auth="$(gw_run 'Error: 401 unauthorized: please log in again')"
-check "an auth failure still classifies auth" "$gw_auth" "1|auth"
-check "an auth failure prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+check "multiline vendor error: vendor first line stays the last stderr line" "$(printf '%s' "$cls_multi" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: [codex] API call failed after 3 retries Error code: 429 - too many requests "
 
 h256(){ python3 -I -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
 BIG="$DIFF
@@ -923,27 +833,28 @@ check "H10993 control: rc 1 with empty output is still retried 3 times" "$(grep 
 
 cat > "$tmp/py_eff.sh" <<PYEFF
 #!/usr/bin/env bash
-printf '%s' "\${HERMES_ONESHOT_REASONING:-<none>}" > "$tmp/eff.cap"
+eff="<none>"; prev=""; for a in "\$@"; do [ "\$prev" = --reasoning-effort ] && eff="\$a"; prev="\$a"; done
+printf '%s' "\$eff" > "$tmp/eff.cap"
 exec python3 "$tmp/stub_reg.py"
 PYEFF
 chmod +x "$tmp/py_eff.sh"
 EFF_REG="$tmp/eff-critics.json"
-printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openrouter","effort":"high","mode":"hard"},{"slug":"noeff","model":"p/noeff","provider":"openrouter","mode":"hard"},{"slug":"badeff","model":"p/badeff","provider":"openrouter","effort":"turbo","mode":"hard"}]}' > "$EFF_REG"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high","mode":"hard"},{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"badeff","model":"p/badeff","provider":"openai-codex","effort":"turbo","mode":"hard"}]}' > "$EFF_REG"
 NOEFF_SHIPPED="$tmp/noeff-shipped.json"
-printf '%s' '{"panel":[{"slug":"noeff","model":"p/noeff","provider":"openrouter","mode":"hard"},{"slug":"codex","model":"gpt-6.2-sol","provider":"openrouter","mode":"hard"}]}' > "$NOEFF_SHIPPED"
+printf '%s' '{"panel":[{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"}]}' > "$NOEFF_SHIPPED"
 EFF_LEDGER="$tmp/eff-ledger.jsonl"
 eff_score() { L="$EFF_LEDGER" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o?("effort" in o?o.effort:"absent"):"norow")' 2>/dev/null; }
 
 rm -f "$tmp/eff.cap" "$EFF_LEDGER"
-eff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openrouter >/dev/null 2>&1 || eff_rc=$?
-check "hermes path: the row's effort reaches hermes" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
-check "hermes path: the run still completes" "$eff_rc" "0"
+eff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || eff_rc=$?
+check "codex path: the row's effort reaches the dispatcher" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+check "codex path: the run still completes" "$eff_rc" "0"
 check "score row records the effort that ran" "$(eff_score)" "high"
 
 rm -f "$tmp/eff.cap"
 noeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$NOEFF_SHIPPED" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model p/noeff --slug noeff --provider openai-codex >/dev/null 2>"$tmp/noeff.err" || noeff_rc=$?
 check "a row with no effort fails closed (rc 2)" "$noeff_rc" "2"
-check "a row with no effort never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "a row with no effort never reaches a launcher" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 check "the refusal names the row and the field" "$(grepq "$(cat "$tmp/noeff.err")" -F "'noeff'" && grepq "$(cat "$tmp/noeff.err")" -F 'effort' && echo yes || echo no)" "yes"
 
 rm -f "$tmp/eff.cap"
@@ -951,65 +862,65 @@ badeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY=
 check "a row whose effort is not a level fails closed (rc 2)" "$badeff_rc" "2"
 
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a merged row without effort falls to the shipped registry's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
 rm -f "$tmp/eff.cap" "$EFF_LEDGER"
-printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openrouter >/dev/null 2>&1; pos_rc=$?
-check "the positive run on the line above exits 0" "$pos_rc" "0"
-check "an unregistered model passes no effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "<none>"
-check "an unregistered model's score row has no effort" "$(eff_score)" "absent"
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "an unregistered model on the codex route fails closed (rc 2)" "$pos_rc" "2"
+check "an unregistered model never reaches the dispatcher" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "an unregistered model leaves no score row" "$(eff_score)" ""
 
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug unknownslug --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug unknownslug --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a registered model under an unknown slug still gets its row's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
-printf '%s' '{"panel":[{"slug":"a","model":"shared/m","provider":"openrouter","effort":"high"},{"slug":"b","model":"shared/m","provider":"openrouter","effort":"low"},{"slug":"c","model":"same/m","provider":"openrouter","effort":"high"},{"slug":"d","model":"same/m","provider":"openrouter","effort":"high"}]}' > "$tmp/shared.json"
+printf '%s' '{"panel":[{"slug":"a","model":"shared/m","provider":"openai-codex","effort":"high"},{"slug":"b","model":"shared/m","provider":"openai-codex","effort":"low"},{"slug":"c","model":"same/m","provider":"openai-codex","effort":"high"},{"slug":"d","model":"same/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/shared.json"
 rm -f "$tmp/eff.cap"
 amb_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/amb.err" || amb_rc=$?
 check "an unknown slug over a model shared by rows with different efforts fails closed (rc 2)" "$amb_rc" "2"
 check "the ambiguity refusal says --slug must pick a row" "$(grepq "$(cat "$tmp/amb.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
-check "the ambiguity refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "the ambiguity refusal never reaches a launcher" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 rm -f "$tmp/eff.cap"
 bare_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m >/dev/null 2>"$tmp/bare.err" || bare_rc=$?
 check "a bare --model over a shared model is ambiguous even though provider inference picks a row (rc 2)" "$bare_rc" "2"
-check "the bare --model refusal is the ambiguity refusal and never reaches hermes" "$(grepq "$(cat "$tmp/bare.err")" -F 'so --slug must say which' && [ ! -e "$tmp/eff.cap" ] && echo yes || echo no)" "yes"
-printf '%s' '{"panel":[{"slug":"e","model":"inh/m","provider":"openrouter","effort":"high"},{"slug":"f","model":"inh/m","provider":"openrouter"},{"slug":"h","model":"arr/m","provider":"openrouter","effort":"high"},{"slug":"g","model":"arr/m","provider":"openrouter","effort":["high"]}]}' > "$tmp/inherit.json"
-printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openrouter","effort":"high"}]}' > "$tmp/inherit-ship.json"
+check "the bare --model refusal is the ambiguity refusal and never reaches a launcher" "$(grepq "$(cat "$tmp/bare.err")" -F 'so --slug must say which' && [ ! -e "$tmp/eff.cap" ] && echo yes || echo no)" "yes"
+printf '%s' '{"panel":[{"slug":"e","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"f","model":"inh/m","provider":"openai-codex"},{"slug":"h","model":"arr/m","provider":"openai-codex","effort":"high"},{"slug":"g","model":"arr/m","provider":"openai-codex","effort":["high"]}]}' > "$tmp/inherit.json"
+printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/inherit-ship.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "shared-model rows that resolve to one effort, one inherited from the shipped row, are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 rm -f "$tmp/eff.cap"
 arr_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model arr/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/arr.err" || arr_rc=$?
 check "an effort written as an array is not read as the level it holds (rc 2)" "$arr_rc" "2"
 check "the array refusal is the ambiguity refusal" "$(grepq "$(cat "$tmp/arr.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
-printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openrouter","effort":"low"},{"slug":"f","model":"inh/m","provider":"openrouter","effort":"high"},{"slug":"y","model":"inh/m","provider":"openrouter","effort":"medium"}]}' > "$tmp/ship-order.json"
-printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openrouter"}]}' > "$tmp/merged-noeff.json"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"low"},{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"medium"}]}' > "$tmp/ship-order.json"
+printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex"}]}' > "$tmp/merged-noeff.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-order.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-order.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "the shipped row with the exact slug wins over an earlier row with the same model" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
-printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openrouter","effort":"high"},{"slug":"y","model":"inh/m","provider":"openrouter","effort":"high"}]}' > "$tmp/ship-same.json"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/ship-same.json"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a renamed row inherits the one effort every shipped row of its model names" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
-printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openrouter","effort":"high"},{"slug":"y","model":"inh/m","provider":"openrouter","effort":"low"}]}' > "$tmp/ship-differ.json"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"low"}]}' > "$tmp/ship-differ.json"
 check "the fixtures this block writes parse as registries of usable rows" "$(for f in shared inherit inherit-ship ship-order merged-noeff ship-same ship-differ; do node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel;if(!Array.isArray(p)||!p.length||!p.every(r=>r&&r.slug&&r.model&&r.provider))process.exit(1)' "$tmp/$f.json" || echo "bad:$f"; done)" ""
 check "the disagreement fixture holds two rows of one model with distinct valid efforts" "$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel.filter(r=>r.model==="inh/m");process.stdout.write(p.length+":"+new Set(p.map(r=>r.effort)).size+":"+p.every(r=>["low","high"].includes(r.effort)))' "$tmp/ship-differ.json")" "2:2:true"
 rm -f "$tmp/eff.cap"
 differ_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-differ.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1 || differ_rc=$?
 check "a renamed row over shipped rows that disagree on effort fails closed (rc 2)" "$differ_rc" "2"
-check "that refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "that refusal never reaches a launcher" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 rm -f "$tmp/eff.cap"
-printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openrouter >/dev/null 2>&1; pos_rc=$?
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
 check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "rows sharing a model and an effort are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
 
-printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openrouter","effort":"turbo"}]}' > "$tmp/turbo.json"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"turbo"}]}' > "$tmp/turbo.json"
 rm -f "$tmp/eff.cap"
 turbo_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/turbo.json" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || turbo_rc=$?
 check "an invalid effort is not masked by a valid shipped one (rc 2)" "$turbo_rc" "2"
@@ -1018,7 +929,7 @@ printf '%s' 'not json' > "$tmp/garbage.json"
 rm -f "$tmp/eff.cap"
 garbage_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/garbage.json" CRITICS_BASE_JSON="$tmp/garbage.json" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || garbage_rc=$?
 check "an unreadable registry fails closed (rc 2)" "$garbage_rc" "2"
-check "an unreadable registry never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "an unreadable registry never reaches a launcher" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
 
 cat > "$tmp/claude-effort-launcher.sh" <<'CLEOF'
 #!/usr/bin/env bash
@@ -1047,238 +958,26 @@ lint_out="$(REG_FILE="$HERE/critics.json" node -e '
 check "critics.json: every dispatched row names a model and an effort level" "$lint_out" "clean"
 check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
 
-BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
 unset CRITIC_LAUNCH_RECEIPTS CR_CRITIC_PROFILE
-gitc() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git "$@"; }
-RPY=""
-if python3 -m venv --without-pip "$tmp/rcpt-venv" >/dev/null 2>&1; then RPY="$tmp/rcpt-venv/bin/python"; fi
-check "receipt rows: a python3 that can make a venv is here (these rows are never skipped)" "$([ -n "$RPY" ] && echo yes || echo no)" "yes"
-RH="$tmp/rcpt-home"
-mkdir -p "$RH/hermes-agent/hermes_cli" "$RH/profiles/himmel_agent" "$tmp/no-hermes-home"
-printf '__version__ = "9.8.7"\n' > "$RH/hermes-agent/hermes_cli/__init__.py"
-cat > "$RH/hermes-agent/hermes_cli/main.py" <<'PYEOF'
-import glob, json, os, shutil, sys, time
-REVIEW = """## Critical Issues (1 found)
-- [CRITIC-1]: off-by-one in loop bound [foo.sh:3]
-## Important Issues (0 found)
-## Suggestions (0 found)
-"""
-def main():
-    env = os.environ
-    if env.get("SI_RUNS"):
-        with open(env["SI_RUNS"], "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(sys.argv) + "\n")
-    if "--usage-file" in sys.argv and env.get("SI_USAGE"):
-        shutil.copyfile(env["SI_USAGE"], sys.argv[sys.argv.index("--usage-file") + 1])
-    rdir = env.get("CRITIC_LAUNCH_RECEIPTS", "")
-    if env.get("SI_BLOCK_TMP"):
-        for p in glob.glob(os.path.join(rdir, "*.launch.json")):
-            os.mkdir(p + ".tmp")
-    if env.get("SI_READONLY"):
-        os.chmod(rdir, 0o555)
-    hold = env.get("SI_HOLD")
-    if hold:
-        open(hold + ".started." + str(os.getpid()), "w").close()
-        for _ in range(400):
-            if not os.path.exists(hold):
-                break
-            time.sleep(0.05)
-    if env.get("SI_OUT"):
-        with open(env["SI_OUT"], encoding="utf-8") as fh:
-            sys.stdout.write(fh.read())
-    else:
-        sys.stdout.write(REVIEW)
-    sys.exit(int(env.get("SI_RC", "0")))
-PYEOF
-jv() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
 jl() { node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
-rcpt_run() {
-    local _d="$1"; shift
-    rr_rc=0
-    printf '%s' "${RR_DIFF-$DIFF}" | CRITIC_LAUNCH_RECEIPTS="$_d" HERMES_PY="${RR_PY-$RPY}" HERMES_HOME="${RR_HOME-$RH}" \
-        CRITICS_JSON="${RR_REG-$EFF_REG}" CFP_SHIPPED_REGISTRY="${RR_SHIPPED-$EFF_REG}" bash "$CFP" "$@" >"$tmp/rr.out" 2>"$tmp/rr.err" || rr_rc=$?
-}
-plain_run() {
-    pr_rc=0
-    printf '%s' "$DIFF" | HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
-        bash "$CFP" "$@" >"$tmp/pr.out" 2>"$tmp/pr.err" || pr_rc=$?
-}
-lsd() { find "$1" ! -path "$1" -prune 2>/dev/null | sed 's|.*/||'; }
-names() { lsd "$1" | LC_ALL=C sort | tr '\n' ' '; }
-pid_of() { lsd "$1" | sed -n 's/^codex\.\([0-9][0-9]*\)\..*/\1/p' | LC_ALL=C sort -u | tr '\n' ' '; }
 wait_for() {
     local _n=$(( $1 * 10 )); shift
     while [ "$_n" -gt 0 ]; do "$@" && return 0; sleep 0.1; _n=$((_n - 1)); done
     return 1
 }
-CODEX_ARGS=(--model gpt-6.2-sol --slug codex --provider openrouter)
-plain_run "${CODEX_ARGS[@]}"
-check "receipt rows: the plain codex launch through the stand-in reviews" "$pr_rc:$(grep -c '\[codex-1\]' "$tmp/pr.out")" "0:1"
-cp "$tmp/pr.out" "$tmp/plain.out"
-
-d="$tmp/rcpt-1"; mkdir -p "$d"
-SI_RC=7 SI_RUNS="$tmp/si-runs-1" rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-check "I1 Test: three attempts of a failing launch leave three begin marks, three launch files and three receipts named .1, .2 and .3 under one pid, each receipt with the tool's rc" \
-    "$(names "$d")|$(for n in 1 2 3; do jv "$d/codex.$p.$n.json" 'd.rc'; done)" \
-    "codex.$p.1.begin codex.$p.1.json codex.$p.1.launch.json codex.$p.2.begin codex.$p.2.json codex.$p.2.launch.json codex.$p.3.begin codex.$p.3.json codex.$p.3.launch.json |777"
-check "I1 Test: each of the three receipts holds spawned true and its own attempt name" \
-    "$(for n in 1 2 3; do jv "$d/codex.$p.$n.json" '[d.rc,d.spawned,d.attempt,d.slug,d.path,d.v]'; done)" \
-    "[7,true,\"codex.$p.1\",\"codex\",\"hermes\",1][7,true,\"codex.$p.2\",\"codex\",\"hermes\",1][7,true,\"codex.$p.3\",\"codex\",\"hermes\",1]"
-check "I1 Test: the stand-in ran three times and the script failed open" "$(grep -c . "$tmp/si-runs-1" 2>/dev/null):$rr_rc" "3:1"
-check "I1 Test: a begin mark holds what was asked and no more" "$(jv "$d/codex.$p.1.begin" 'd')" \
-    "{\"v\":1,\"slug\":\"codex\",\"attempt\":\"codex.$p.1\",\"path\":\"hermes\",\"handed_provider\":\"openrouter\",\"asked\":{\"model\":\"gpt-6.2-sol\",\"provider\":\"openrouter\",\"profile\":\"himmel_agent\"}}"
-check "I1 Test: a receipt has the fourteen keys of its kind" "$(jv "$d/codex.$p.1.json" 'Object.keys(d)')" \
-    '["v","slug","attempt","path","spawned","tool_version","tool_version_source","handed_provider","asked","passed","reported","usage","lane_job_id","rc"]'
-check "I1 Test: the receipt carries the launch file's passed settings and tool version" \
-    "$(jv "$d/codex.$p.1.json" '[d.passed,d.tool_version,d.tool_version_source,d.lane_job_id,d.usage]')" \
-    '[{"model":"gpt-6.2-sol","provider":"openrouter","effort":"high","profile":"himmel_agent"},"9.8.7","checkout",null,null]'
-
-d="$tmp/rcpt-2"; mkdir -p "$d"
-RR_PY="" RR_HOME="$tmp/no-hermes-home" rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-check "receipt: a launch whose invoke.sh exits before hermes starts has a begin mark, a receipt with spawned false, no launch file, and null passed, reported and usage" \
-    "$(names "$d")|$(jv "$d/codex.$p.1.json" '[d.spawned,d.passed,d.reported,d.usage,d.tool_version,d.tool_version_source,d.rc]')" \
-    "codex.$p.1.begin codex.$p.1.json codex.$p.2.begin codex.$p.2.json codex.$p.3.begin codex.$p.3.json |[false,null,null,null,null,\"checkout\",3]"
-
-d="$tmp/rcpt-3"; mkdir -p "$d"; hold="$tmp/hold-3"; : > "$hold"
-SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
-    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
-kpid=$!
-started() { ls "$hold".started.* >/dev/null 2>&1; }
-wait_for 20 started && kill_started=yes || kill_started=no
-kill -9 "$kpid" 2>/dev/null; wait "$kpid" 2>/dev/null
-at_kill="$(names "$d")"
-rm -f "$hold"
-has_spawned() { [ "$(jv "$d/codex.$kpid.1.launch.json" '"spawned" in d')" = true ]; }
-wait_for 10 has_spawned && kill_spawned=yes || kill_spawned=no
-check "receipt: a launch killed while the stand-in sleeps leaves a begin mark and a launch file and no receipt" \
-    "$kill_started:$kill_spawned:$at_kill|$(names "$d")" "yes:yes:codex.$kpid.1.begin codex.$kpid.1.launch.json |codex.$kpid.1.begin codex.$kpid.1.launch.json "
-
-d="$tmp/rcpt-4"; mkdir -p "$d"; hold="$tmp/hold-4"; : > "$hold"
-SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
-    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
-cpid1=$!
-SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
-    bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
-cpid2=$!
-two_begun() { [ "$(lsd "$d" | grep -c '\.begin$')" -eq 2 ]; }
-wait_for 20 two_begun
-both_at_once="$(lsd "$d" | grep '\.json$' | grep -vc '\.launch\.json$')"
-rm -f "$hold"
-wait "$cpid1" 2>/dev/null; c1rc=$?
-wait "$cpid2" 2>/dev/null; c2rc=$?
-first="$cpid1"; second="$cpid2"
-[ "$(printf '%s\n%s\n' "$cpid1" "$cpid2" | LC_ALL=C sort | head -n 1)" = "$cpid1" ] || { first="$cpid2"; second="$cpid1"; }
-check "receipt: two concurrent launches of one slug leave two begin marks and two receipts" \
-    "$c1rc:$c2rc:$both_at_once|$(names "$d")" \
-    "0:0:0|codex.$first.1.begin codex.$first.1.json codex.$first.1.launch.json codex.$second.1.begin codex.$second.1.json codex.$second.1.launch.json "
-check "receipt: each of the two concurrent attempts has its own receipt" \
-    "$(jv "$d/codex.$cpid1.1.json" '[d.attempt,d.spawned,d.rc]')$(jv "$d/codex.$cpid2.1.json" '[d.attempt,d.spawned,d.rc]')" \
-    "[\"codex.$cpid1.1\",true,0][\"codex.$cpid2.1\",true,0]"
-
-d="$tmp/rcpt-5a"; mkdir -p "$d"
-rcpt_run "$d" --model gpt-6.2-sol --slug codex
-p="$(pid_of "$d")"; p="${p% }"
-got5="$(jv "$d/codex.$p.1.json" '[d.handed_provider,d.asked.provider]')"
-d="$tmp/rcpt-5b"; mkdir -p "$d"
-rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-got5="$got5$(jv "$d/codex.$p.1.json" '[d.handed_provider,d.asked.provider]')"
-d="$tmp/rcpt-5c"; mkdir -p "$d"
-HIMMEL_API_LANE=off rcpt_run "$d" --model claude-opus-5-5 --slug claude --provider api
-got5="$got5$(jv "$d/$(lsd "$d" | grep '^claude\.[0-9]*\.1\.json$' | head -n 1)" '[d.handed_provider,d.asked.provider,d.path,d.asked.profile,d.spawned,d.rc]')"
-printf '%s' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"api","effort":"high"}]}' > "$tmp/alias-reg.json"
-d="$tmp/rcpt-5d"; mkdir -p "$d"
-HIMMEL_API_LANE=off RR_REG="$tmp/alias-reg.json" rcpt_run "$d" --model claude-opus-5-5 --slug claude
-got5="$got5$(jv "$d/$(lsd "$d" | grep '^claude\.[0-9]*\.1\.json$' | head -n 1)" '[d.handed_provider,d.asked.provider,d.path]')"
-check "receipt: handed_provider is the --provider argument as received, empty included, and asked.provider is the registry default after aliasing" "$got5" \
-    '["","openrouter"]["openrouter","openrouter"]["api","claude-api","claude-api",null,false,5]["","claude-api","claude-api"]'
-
-d="$tmp/rcpt-6"; mkdir -p "$d"
-rcpt_run "$d" --model gpt-6.2-sol --slug codex --no-such-flag; stop_a="$rr_rc"
-RR_SHIPPED="$NOEFF_SHIPPED" rcpt_run "$d" --model p/noeff --slug noeff --provider openai-codex; stop_b="$rr_rc"
-check "receipt: a stop before the retry loop (a bad argument) leaves the directory empty" "$stop_a:$stop_b:$(names "$d")" "2:2:"
-
-d="$tmp/rcpt-7-not-there"
-rm -f "$tmp/si-runs-7"
-SI_RUNS="$tmp/si-runs-7" rcpt_run "$d" "${CODEX_ARGS[@]}"
-check "receipt: with CRITIC_LAUNCH_RECEIPTS naming a directory that cannot be written the script exits 2 naming the file and the stand-in is never run" \
-    "$rr_rc:$(grep -c "^critic-first-pass.sh: cannot write $d/codex\.[0-9][0-9]*\.1\.begin\$" "$tmp/rr.err"):$([ -e "$tmp/si-runs-7" ] && echo ran || echo clean):$(cat "$tmp/rr.out")" "2:1:clean:"
-
-d="$tmp/rcpt-8"; mkdir -p "$d"
-SI_READONLY=1 rcpt_run "$d" "${CODEX_ARGS[@]}"
-chmod 755 "$d"
-p="$(pid_of "$d")"; p="${p% }"
-check "receipt: a directory the stand-in makes read-only while it runs leaves the review text and the exit code as without the directory, and a stderr line naming the file" \
-    "$rr_rc:$(cmp -s "$tmp/rr.out" "$tmp/plain.out" && echo same || echo differs):$(grep -c "cannot write $d/codex\.$p\.1\." "$tmp/rr.err")" "0:same:1"
-
-d="$tmp/rcpt-9"; mkdir -p "$d"
-SI_BLOCK_TMP=1 rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-check "receipt: a launch file whose second write alone fails leaves no receipt and a first-write launch file, with the review text and the exit code unchanged" \
-    "$rr_rc:$(cmp -s "$tmp/rr.out" "$tmp/plain.out" && echo same || echo differs):$(names "$d")|$(jv "$d/codex.$p.1.launch.json" 'Object.keys(d)')|$(grep -c "^invoke.sh: cannot write $d/codex\.$p\.1\.launch\.json\$" "$tmp/rr.err")" \
-    "0:same:codex.$p.1.begin codex.$p.1.launch.json codex.$p.1.launch.json.tmp |[\"v\",\"tool_version\",\"tool_version_source\",\"passed\"]|1"
-
-d="$tmp/rcpt-10"; mkdir -p "$d"
-CANARY_DIFF='diff --git a/foo.sh b/foo.sh
-index 0000000..1111111 100644
---- a/foo.sh
-+++ b/foo.sh
-@@ -1,2 +1,3 @@
- line
-+echo CANARY-DIFF-7f3a
-+another line'
-printf '%s\n' '## Critical Issues (1 found)' '- [CRITIC-1]: CANARY-ANSWER-91bc off-by-one [foo.sh:3]' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$tmp/canary-answer.txt"
-node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));d.failure="CANARY-USAGE-55d2";d.session_id="local-standin-7";fs.writeFileSync(process.argv[2],JSON.stringify(d))' \
-    "$HERE/../eval/review-panel/testdata/receipts/hermes-usage.json" "$tmp/canary-usage.json"
-RR_DIFF="$CANARY_DIFF" SI_OUT="$tmp/canary-answer.txt" SI_USAGE="$tmp/canary-usage.json" CFP_TEST_CANARY=CANARY-ENV-c0de rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-check "I7 Test: the canary run answered, and its receipt holds the usage the stand-in reported" \
-    "$rr_rc:$(grep -c 'CANARY-ANSWER-91bc' "$tmp/rr.out"):$(jv "$d/codex.$p.1.json" '[d.usage.input_tokens,d.usage.reasoning_tokens,d.reported.model,d.reported.session_id]')" \
-    '0:1:[7865,0,"gpt-6.2-sol","local-standin-7"]'
-check "I7 Test: a canary string placed in the diff and in the stand-in's answer is in no file of the directory" \
-    "$(names "$d")|$(grep -r -l 'CANARY' "$d" 2>/dev/null | wc -l | tr -d '[:space:]')" "codex.$p.1.begin codex.$p.1.json codex.$p.1.launch.json |0"
-
-base_tree="$tmp/base-tree"; mkdir -p "$base_tree" "$tmp/i6-tmp"
-base_ok=no
-if gitc -C "$HERE/../.." cat-file -e "$BASE_REV^{commit}" 2>/dev/null; then
-    gitc -C "$HERE/../.." archive "$BASE_REV" -- scripts | tar -x -C "$base_tree" && base_ok=yes
-fi
-check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
-for which in base new; do
-    if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
-    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" HIMMEL_FLOW_RUNS_LEDGER="$tmp/i6-tmp/flow-runs.jsonl" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
-        bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
-done
-rm -f "$tmp/i6-tmp/flow-runs.jsonl"
-i6_strip() { python3 -I -c 'import json,sys
-for l in open(sys.argv[1]):
-    print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
-i6_ok=yes
-i6_strip "$tmp/i6-new.argv" > "$tmp/i6-new.argv.nogate" || i6_ok=no
-i6_strip "$tmp/i6-base.argv" > "$tmp/i6-base.argv.nogate" || i6_ok=no
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset no file is written and the argv the stand-in receives is byte-equal to the base commit's apart from the three gate bullets and the two bullets the acceptance tie-break rewrote" \
-    "$([ "$i6_ok" = yes ] && [ -s "$tmp/i6-new.argv" ] && cmp -s "$tmp/i6-new.argv.nogate" "$tmp/i6-base.argv.nogate" && echo same || echo differs):$(grep -c -e '--usage-file' -e '--receipt-file' "$tmp/i6-new.argv"):$(names "$tmp/i6-tmp")" "same:0:"
-check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.out" ] && cmp -s "$tmp/i6-new.out" "$tmp/i6-base.out" && echo same || echo differs)" "same"
-
+CODEX_ARGS=(--model gpt-6.2-sol --slug codex --provider openai-codex)
 pl() {
     local _reg="$1"; shift
     pl_rc=0
-    pl_out="$(CRITICS_JSON="$_reg" CFP_SHIPPED_REGISTRY="${PL_SHIPPED-$EFF_REG}" HERMES_PY="$RPY" HERMES_HOME="${PL_HOME-$RH}" SI_RUNS="$tmp/si-runs-pl" \
+    pl_out="$(CRITICS_JSON="$_reg" CFP_SHIPPED_REGISTRY="${PL_SHIPPED-$EFF_REG}" \
         bash "$CFP" --print-launch "$@" <&- 2>"$tmp/pl.err")" || pl_rc=$?
 }
-rm -f "$tmp/si-runs-pl"
 pl "$EFF_REG" "${CODEX_ARGS[@]}"
-codex_answer="$pl_out"
-check "print-launch: a codex row prints path hermes with the row's effort, provider and profile, with stdin closed, and the stand-in is never run" \
-    "$pl_rc:$(printf '%s\n' "$pl_out" | grep -c .):$(jl "$pl_out" '[Object.keys(d),d.path,d.provider,d.profile,d.effort]'):$([ -e "$tmp/si-runs-pl" ] && echo ran || echo clean)" \
-    '0:1:[["path","provider","profile","profile_passed","effort"],"hermes","openrouter","himmel_agent","high"]:clean'
-check "print-launch: the profile passed is the asked one when the hermes home holds it" "$(jl "$pl_out" 'd.profile_passed')" '"himmel_agent"'
-PL_HOME="$tmp/no-hermes-home" pl "$EFF_REG" "${CODEX_ARGS[@]}"
-check "print-launch: a hermes home with no himmel_agent profile answers profile himmel_agent and profile_passed default" \
-    "$pl_rc:$(jl "$pl_out" '[d.profile,d.profile_passed]')" '0:["himmel_agent","default"]'
-pl "$EFF_REG" "${CODEX_ARGS[@]}"
+check "print-launch: a codex row prints path codex-cli with the row's effort, provider and a null profile, with stdin closed" \
+    "$pl_rc:$(printf '%s\n' "$pl_out" | grep -c .):$(jl "$pl_out" '[Object.keys(d),d.path,d.provider,d.profile,d.effort]')" \
+    '0:1:[["path","provider","profile","effort"],"codex-cli","openai-codex",null,"high"]'
+pl "$EFF_REG" --model gpt-6.2-sol --slug codex --provider openrouter
+check "print-launch: an unknown provider exits 5 and prints no answer" "$pl_rc:$pl_out" "5:"
 
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude
 closed="$pl_rc:$pl_out:$(grep -c 'claude critic SKIPPED' "$tmp/pl.err")"
@@ -1300,29 +999,24 @@ check "print-launch: with --print-prompt it exits 2 naming both flags and prints
     "$pl_pair_rc:$pl_pair_out:$(grep -c -E -- '--print-launch.*--print-prompt' "$tmp/pl-pair.err")" "2::1"
 
 pl "$EFF_REG" --model gpt-6.2-sol --slug codex --provider ""
-check "print-launch: an empty --provider prints the registry row's provider" "$pl_rc:$(jl "$pl_out" 'd.provider')" '0:"openrouter"'
+check "print-launch: an empty --provider prints the registry row's provider" "$pl_rc:$(jl "$pl_out" 'd.provider')" '0:"openai-codex"'
 
 pl "$tmp/turbo.json" "${CODEX_ARGS[@]}"
 check "print-launch: an unknown effort level exits 2" "$pl_rc:$pl_out" "2:"
 
-PL_SHIPPED="$NOEFF_SHIPPED" pl "$EFF_REG" --model p/noeff --slug noeff --provider openrouter
+PL_SHIPPED="$NOEFF_SHIPPED" pl "$EFF_REG" --model p/noeff --slug noeff --provider openai-codex
 check "print-launch: a row with no effort exits 2 with the line the launch prints for it and no answer" \
     "$pl_rc:$pl_out:$(grep 'refusing to run' "$tmp/pl.err")" "2::$(grep 'refusing to run' "$tmp/noeff.err")"
 check "print-launch: the refusal line compared above is the launch's own, not an empty one" "$(grep -c "row 'noeff' has no effort" "$tmp/noeff.err")" "1"
 
-pl "$EFF_REG" --model who/knows --slug whoknows --provider openrouter
-check "print-launch: a slug and model with no registry row prints effort null" "$pl_rc:$(jl "$pl_out" '[d.path,d.provider,d.profile,d.effort]')" '0:["hermes","openrouter","default",null]'
+pl "$EFF_REG" --model who/knows --slug whoknows --provider openai-codex
+check "print-launch: a codex launch with no registry row exits 2 and prints no answer" "$pl_rc:$pl_out" "2:"
+
+pl "$EFF_REG" --model who/knows --slug whoknows
+check "print-launch: a non-Claude model with no provider exits 2 and prints no answer, like the launch" "$pl_rc:$pl_out:$(grep -c 'no launcher to run' "$tmp/pl.err")" "2::1"
 
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude --provider claude-subscription
 check "print-launch: a Claude launch answers no profile_passed key" "$pl_rc:$(jl "$pl_out" '"profile_passed" in d')" '0:false'
-
-d="$tmp/rcpt-i9"; mkdir -p "$d"; rm -f "$tmp/si-runs-i9"
-SI_RUNS="$tmp/si-runs-i9" rcpt_run "$d" "${CODEX_ARGS[@]}"
-p="$(pid_of "$d")"; p="${p% }"
-check "I9 Test: for a hermes row the --print-launch answer equals path, asked.provider, asked.profile and passed.effort of the receipt a stand-in launch of the same row leaves" \
-    "$(jv "$d/codex.$p.1.json" '[d.path,d.asked.provider,d.asked.profile,d.passed.effort]')" "$(jl "$codex_answer" '[d.path,d.provider,d.profile,d.effort]')"
-check "I9 Test: the answer's provider, profile and effort are on the argv the stand-in logged" \
-    "$(jv "$tmp/si-runs-i9" '["hermes"].concat(["--provider","-p","--reasoning"].map(f=>d[d.indexOf(f)+1]))')" "$(jl "$codex_answer" '[d.path,d.provider,d.profile,d.effort]')"
 
 unset CRITIC_LAUNCH_RECEIPTS CR_CRITIC_PROFILE CR_CLAUDE_CRITIC_EFFORT
 PV="$tmp/pv"; mkdir -p "$PV/judge-bin"
@@ -1666,6 +1360,110 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; t18_rc=$?
     check "T18 nothing survives a TERM from timeout (calls:rc:leftovers)" "$(calls):$t18_rc:$(leftovers "$CX/t18")" "1:124:"
 fi
+rc_names() { (cd "$1" && find . -type f | sed 's|^\./||; s|\.[0-9][0-9]*\.\([123]\)\.|.P.\1.|' | LC_ALL=C sort | tr '\n' ' '); }
+rc_js() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
+rc_one() { find "$1" -name "*.$2.json" ! -name '*.launch.json' | head -n 1; }
+
+d="$CX/rcpt-retry"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" CODEX_BIN="$CX/ver" STUB_RC=1 STUB_OUT= --
+check "receipt: three failing attempts leave a begin, a launch file and a receipt each, under one process id" \
+    "$cx_rc:$(calls):$(rc_names "$d"):$(find "$d" -type f | sed 's|.*/codex\.||; s|\..*||' | sort -u | wc -l | tr -d ' ')" \
+    "1:3:codex.P.1.begin codex.P.1.json codex.P.1.launch.json codex.P.2.begin codex.P.2.json codex.P.2.launch.json codex.P.3.begin codex.P.3.json codex.P.3.launch.json :1"
+check "receipt: each attempt records its number and exit code" \
+    "$(for a in 1 2 3; do rc_js "$(rc_one "$d" "$a")" '[d.attempt.split(".").pop(),d.rc,d.spawned]'; done)" \
+    '["1",1,true]["2",1,true]["3",1,true]'
+r1="$(rc_one "$d" 1)"
+check "receipt: the begin mark holds what was asked" "$(rc_js "${r1%.json}.begin" '[Object.keys(d),d.handed_provider,d.asked]')" \
+    '[["v","slug","attempt","path","handed_provider","asked"],"openai-codex",{"model":"gpt-6.2-sol","provider":"openai-codex","profile":null}]'
+check "receipt: the fourteen keys" "$(rc_js "$r1" 'Object.keys(d).sort()')" \
+    '["asked","attempt","handed_provider","lane_job_id","passed","path","rc","reported","slug","spawned","tool_version","tool_version_source","usage","v"]'
+
+d="$CX/rcpt-nostart"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_RC=96 STUB_OUT= --
+check "receipt: a refused dispatch records spawned false" "$cx_rc:$(rc_js "$(rc_one "$d" 1)" '[d.spawned,d.rc]')" "1:[false,96]"
+
+d="$CX/rcpt-two"; mkdir -p "$d"
+two() {
+    printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CR_LEDGER="$CX/ledger.jsonl" CFP_CODEX_DISPATCH="$CX/stub" \
+        STUB_LOG="$CX/log-two$1" STUB_OUT="$CX/review" STUB_SLEEP=1 CRITIC_LAUNCH_RECEIPTS="$d" \
+        bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+}
+two a & two_a=$!
+two b & two_b=$!
+wait "$two_a"; two_a=$?
+wait "$two_b"; two_b=$?
+check "receipt: two concurrent launches leave a receipt each" \
+    "$two_a:$two_b:$(rc_names "$d")" \
+    "0:0:codex.P.1.begin codex.P.1.begin codex.P.1.json codex.P.1.json codex.P.1.launch.json codex.P.1.launch.json "
+
+d="$CX/rcpt-canary"; mkdir -p "$d"
+printf '%s\n' '## Critical Issues (1 found)' '- [CRITIC-1]: CANARY-ANSWER-91bc off-by-one [foo.sh:3]' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/canary"
+CX_DIFF="$DIFF
++echo CANARY-DIFF-7f3a" cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_OUT="$CX/canary" CFP_TEST_CANARY=CANARY-ENV-c0de --
+grep -r -q 'CANARY' "$d"; canary_rc=$?
+check "receipt: no file holds text from the diff, the answer or the environment (grep 1: every file read, no match)" \
+    "$cx_rc:$(has "$CX/out" 'CANARY-ANSWER-91bc'):$(rc_names "$d"):$canary_rc" \
+    "0:yes:codex.P.1.begin codex.P.1.json codex.P.1.launch.json :1"
+
+printf '%s\n' '#!/usr/bin/env bash' "chmod 555 \"\$RC_DIR\"" "exec \"\$RC_STUB\" \"\$@\"" > "$CX/stub-ro"
+printf '%s\n' '#!/usr/bin/env bash' "for f in \"\$RC_DIR\"/*.launch.json; do mkdir \"\$f.tmp\"; done" "exec \"\$RC_STUB\" \"\$@\"" > "$CX/stub-block"
+chmod +x "$CX/stub-ro" "$CX/stub-block"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip - receipt: unwritable and read-only directory cases (root writes through mode 555)"
+else
+    d="$CX/rcpt-ro"; mkdir -p "$d"; chmod 555 "$d"
+    cx CRITIC_LAUNCH_RECEIPTS="$d" --
+    chmod 755 "$d"
+    check "receipt: an unwritable directory exits 2 and runs no launcher" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+
+    d="$CX/rcpt-midro"; mkdir -p "$d"
+    cx CRITIC_LAUNCH_RECEIPTS="$d" CFP_CODEX_DISPATCH="$CX/stub-ro" RC_DIR="$d" RC_STUB="$CX/stub" --
+    chmod 755 "$d"
+    check "receipt: a directory turned read-only during the run keeps the review and exit code and names the file" \
+        "$cx_rc:$(has "$CX/out" '[codex-1]'):$(has "$CX/err" "critic-first-pass.sh: cannot write $d/codex.")" "0:yes:yes"
+fi
+
+d="$CX/rcpt-block"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" CFP_CODEX_DISPATCH="$CX/stub-block" RC_DIR="$d" RC_STUB="$CX/stub" --
+l1="$(find "$d" -type f -name '*.launch.json' | head -n 1)"
+check "receipt: a failed second write of the launch file leaves the first and no receipt" \
+    "$cx_rc:$(has "$CX/out" '[codex-1]'):$(rc_names "$d")$(rc_js "$l1" 'Object.keys(d).sort()')" \
+    '0:yes:codex.P.1.begin codex.P.1.launch.json ["passed","tool_version","tool_version_source","v"]'
+
+real_rcpt() {
+    local dir="$1" reg="$2"; shift 2
+    printf '%s' "$DIFF" | env CRITICS_JSON="$reg" CFP_SHIPPED_REGISTRY="$reg" CR_LEDGER="$CX/ledger.jsonl" CFP_CODEX_DISPATCH="$CX/stub" \
+        STUB_LOG="$CX/log-real" STUB_OUT="$CX/review" HIMMEL_API_LANE=off CRITIC_LAUNCH_RECEIPTS="$dir" \
+        bash "$HERE/critic-first-pass.sh" "$@" >"$CX/real.out" 2>/dev/null
+}
+printf '%s' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"api","effort":"high"}]}' > "$CX/alias-reg.json"
+d="$CX/rcpt-h1"; mkdir -p "$d"; real_rcpt "$d" "$CX_REG" --model gpt-6.2-sol --slug codex
+handed="$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider]')"
+d="$CX/rcpt-h2"; mkdir -p "$d"; real_rcpt "$d" "$CX_REG" --model claude-opus-5-5 --slug claude --provider api
+handed="$handed$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider,d.path,d.spawned,d.rc]')"
+d="$CX/rcpt-h3"; mkdir -p "$d"; real_rcpt "$d" "$CX/alias-reg.json" --model claude-opus-5-5 --slug claude
+handed="$handed$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider,d.path]')"
+check "receipt: handed_provider is the --provider argument as received, empty included, and asked.provider is the registry default after aliasing" \
+    "$handed" '["","openai-codex"]["api","claude-api","claude-api",false,5]["","claude-api","claude-api"]'
+
+d="$CX/rcpt-i9"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" --
+check "I9: the codex --print-launch answer equals path, asked.provider, asked.profile and passed.effort of the receipt, and that effort is on the argv" \
+    "$(rc_js "$(rc_one "$d" 1)" '[d.path,d.asked.provider,d.asked.profile,d.passed.effort]'):$(has "$L.argv" high)" \
+    "$(node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify([d.path,d.provider,d.profile,d.effort]))' "$pl4"):yes"
+
+d="$CX/rcpt-badarg"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" -- --no-such-flag
+check "receipt: a bad-argument stop leaves the directory empty" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+
+if [ -n "$_TIMEOUT_BIN" ]; then
+    d="$CX/rcpt-kill"; mkdir -p "$d"
+    printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$CX/log-kill" STUB_SLEEP=5 CR_LEDGER="$CX/ledger.jsonl" CRITIC_LAUNCH_RECEIPTS="$d" \
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; kill_rc=$?
+    check "receipt: a killed launch exits 124 and leaves the begin mark and the launch file, no receipt" \
+        "$kill_rc:$(rc_names "$d")" "124:codex.P.1.begin codex.P.1.launch.json "
+fi
+
 mkdir -p "$CX/t18b" "$CX/t18bin"
 await_file() { local _i=0; while [ ! -e "$1" ] && [ ! -e "${2:-$1}" ] && [ "$_i" -lt 600 ]; do sleep 0.05; _i=$((_i + 1)); done; [ -e "$1" ]; }
 cat > "$CX/t18bin/rm" <<'SH'
@@ -1829,6 +1627,20 @@ cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/quoted.err" --
 check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
     "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the quote'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
+
+unk_tmpl() { printf '%s' "$DIFF" | HERMES_PY="$tmp/hermes-default" bash "$CFP_REAL" "$@"; }
+rm -f "$tmp/hermes-called"
+unk_rc=0; unk_err="$(unk_tmpl --model x/y --slug s --provider openrouter 2>&1 >/dev/null)" || unk_rc=$?
+check "an unknown provider is a clean skip with exit 5" "$unk_rc" "5"
+check "the unknown-provider skip names the provider and says there is no launcher" "$(grepq "$unk_err" -F "unknown provider 'openrouter'" && grepq "$unk_err" -F "no launcher" && echo yes || echo no)" "yes"
+check "an unknown provider never invokes hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
+unk2_rc=0; unk_tmpl --model x/y --slug s --provider hermes >/dev/null 2>&1 || unk2_rc=$?
+check "the provider name hermes is unknown too (exit 5, hermes not run)" "$unk2_rc:$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "5:never"
+unk3_rc=0; unk3_err="$(unk_tmpl --model x/y --slug s 2>&1 >/dev/null)" || unk3_rc=$?
+check "no provider at all fails closed with exit 2 and runs no launcher" "$unk3_rc:$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "2:never"
+check "the no-provider refusal says there is no launcher" "$(grepq "$unk3_err" -F 'no provider' && echo yes || echo no)" "yes"
+check "--print-prompt still builds a prompt with no provider" "$(printf '%s' "$DIFF" | bash "$CFP_REAL" --model x/y --slug s --print-prompt 2>/dev/null | grep -c 'Do NOT call any tools')" "1"
+check "no hermes reference is left in the first-pass script" "$(grep -ci hermes "$CFP_REAL")" "0"
 
 T70="$tmp/t70"; mkdir -p "$T70/bin"
 printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) : > "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' "$T70/refused" "$(command -v mktemp)" > "$T70/bin/mktemp"

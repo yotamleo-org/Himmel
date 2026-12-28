@@ -2,13 +2,12 @@
 
 Hermes ([NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent))
 is a self-hosted, terminal-native AI agent with its own provider chain, profiles,
-memory, and pre-tool guards. himmel drives it in **two tiers** (config lives
+memory, and pre-tool guards. himmel drives it in one tier (config lives
 OUTSIDE this repo, so hermes is part of himmel even when a checkout doesn't show
 it):
 
 | Tier | What it does | Status |
 |------|--------------|--------|
-| **CR critic** | Independent model-family reviewer over a branch diff, wired into `/pr-check` (`scripts/cr/hermes-critic.sh` → `scripts/hermes/invoke.sh`; `critic-first-pass.sh` uses hermes only for rows on providers other than `openai-codex`, claude and gemini — the codex row runs `scripts/codex/dispatch-codex-exec.sh` review mode). No free critic is registered (`scripts/cr/critics.json`); the panel defaults straight to the paid `codex`/`gpt-6.2-sol` anchor — set `CR_PROFILE=none` for claude-only. There is no standing `claude` row. The `claude_floor` field of `critics.json` runs one Claude critic (`claude-opus-5-6`, effort `medium`, the official claude binary read-only, not hermes) only when codex ran out of quota, and the panel sends a loud alert each time; an adopter can re-add a `claude` row in `critics.local.json` (provider `claude-api`, per-token key through `scripts/api-lane/claude-api.sh`, or `claude-subscription`, behind usage-preflight and the native-auth pin). The API lane is used by the eval only, so a closed lane sends no refused alert for a critic. A missing key, closed lane, exhausted credit or non-PROCEED usage is a clean skip (`critic-first-pass.sh` exit 5), never a red panel. It is same-family, so it never counts toward `CR_REQUIRE_CROSS_MODEL`. Tune with `CR_CLAUDE_CRITIC_EFFORT` / `CR_CLAUDE_CRITIC_MAX_USD`; turn the floor off with `"claude_floor": null` in `critics.local.json`. Fail-closed verdict, fail-open transport. Routes + the proven invocation: [CR critic: routes + proven invocation](#cr-critic-routes--proven-invocation). | **Working — the production hermes lane today.** |
 | **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 
 See the [tool-adoption rubric](tool-adoption/rubric.md)
@@ -21,7 +20,7 @@ OUTSIDE this repo, so a machine rebuild reproduces it from here.
 himmel ships **no base-hermes installer** and never writes your hermes identity
 (`SOUL.md`, `config.yaml`, `.env`, profiles). You install and configure hermes
 itself with hermes's own tooling; himmel only adds the optional `himmel_agent`
-profile on top. There are four steps: steps 1–3 give you the working CR-critic tier, and
+profile on top. There are four steps: steps 1–3 set up hermes, and
 step 4 is the alpha main tier.
 
 ### 1. Install hermes (upstream)
@@ -57,7 +56,7 @@ hermes config set model.default <provider/model>
 The `model:` block in `config.yaml` is `{default, provider, base_url}`, with an
 ordered `fallback_providers:` list for resilience. himmel's live route is in
 [Provider routes](#provider-routes) below; the main tier runs with no fallback
-(see the Profiles section). For himmel's **automated review paid-escalation** lane (`codex` / `gpt-6.2-sol`), log in to
+(see the Profiles section). To use the Codex provider, log in to
 Codex once:
 
 ```bash
@@ -76,7 +75,7 @@ export both vars in the shell that launches Claude:
   provisioner and `invoke.sh`'s profile lookup. Fallback: `~/.hermes` for
   the provisioner, `~/.local/share/hermes` for
   `invoke.sh` and `parity_guard`.
-- **`HERMES_PY`:** the venv python; used by the CR lane (`scripts/hermes/invoke.sh`).
+- **`HERMES_PY`:** the venv python; used by `scripts/hermes/invoke.sh`.
   Fallback: the interpreter the upstream launcher reports, else
   `<home>/hermes-agent/venv/bin/python` (`scripts/lib/resolve-hermes-py.sh`).
 - **`HERMES_INVOKE_TIMEOUT`:** wall-clock watchdog budget in seconds for
@@ -91,21 +90,19 @@ export HERMES_HOME="$HOME/.hermes"
 export HERMES_PY="$HERMES_HOME/hermes-agent/venv/bin/python"
 ```
 
-Smoke-test the automated review's sanctioned script (spends your provider's free credits, not paid
-budget):
+Smoke-test the install:
 
 ```bash
 bash scripts/hermes/invoke.sh "Reply with exactly: OK"
 ```
 
-A clean `OK` means `/pr-check`'s hermes critic is wired. That is the whole
-working setup: the CR-critic tier needs nothing further.
+A clean `OK` means hermes itself answers.
 
 ### 4. (Optional, alpha) add the `himmel_agent` main tier
 
 The full-control orchestrator tier is **experimental**. Its `parity_guard`
 tests green for the guard-parity set, but it still has less live mileage than
-the Claude/himmel path. It is not required for the CR-critic tier. If you want it,
+the Claude/himmel path. If you want it,
 provision the additive profile per [Profiles](#profiles-your-default--himmels-himmel_agent-main-tier)
 below.
 
@@ -122,8 +119,7 @@ below.
 > **Alpha.** The `himmel_agent` main tier is **experimental**. Its
 > `parity_guard` now tests green for the guard-parity set in
 > [`docs/internals/lane-parity.md`](internals/lane-parity.md), but it still has
-> less live mileage than the Claude/himmel path. The working, production hermes
-> lane today is the **CR critic** tier (top of this doc). Use
+> less live mileage than the Claude/himmel path. Use
 > `himmel_agent` knowingly.
 
 Hermes supports named **profiles** (`hermes profile create|list|use|show`), each
@@ -180,57 +176,6 @@ will answer. So couple them structurally instead:
 
 In short: never pair a free model with write/git/PR control.
 
-## CR critic: routes + proven invocation
-
-`scripts/cr/hermes-critic.sh` reviews a branch diff with a model family that did
-**not** produce it. Two reviewer routes:
-
-| Route | Reviewer | Cost |
-|---|---|---|
-| `hermes` (**default**) | `scripts/hermes/invoke.sh` with the `scripts/cr/critics.json` `codex` row's model (`gpt-6.2-sol` on `openai-codex`) unless `--model` or `HERMES_CRITIC_MODEL` names another | codex subscription, no Claude usage budget (see below) |
-| `claude` (opt-in) | `claude -p` print-mode, `--permission-mode plan --output-format json --max-turns 1 --strict-mcp-config` in a scratch cwd | **spends the Claude subscription usage budget** — gated by `scripts/lib/usage-preflight.sh`: a `SKIPPED-BANK` verdict refuses the route (exit 3, fall back to another reviewer); `BANK-STALE` / `BANK-UNKNOWN` are fail-open |
-
-Route selection: an explicit `--route` / `CRITIC_ROUTE` always wins; otherwise
-it is derived from `--implementer`:
-
-| `--implementer` | Route | Why |
-|---|---|---|
-| *(none)* | `hermes` | default: no Claude usage budget spend |
-| `hermes` | `claude` | hermes wrote it, so Claude reviews it |
-| `codex` | `hermes` | cross-family **only while the hermes reviewer is not codex** |
-| `claude` | `hermes` | cross-family, but a **claude-family hermes reviewer leaves no cross-family route, so the script exits 2** instead of returning a verdict that looks cross-family and is not; pass `--route` to override deliberately |
-| `other` | `hermes` | cross-family |
-
-**The `codex → hermes` cell is same-family by default.** With no `--model` and
-no `HERMES_CRITIC_MODEL`, the hermes reviewer runs the critics.json pin
-`gpt-6.2-sol`, which is codex, so a codex implementer falls back to `claude`.
-The script infers the reviewer family from the resolved model id
-(`gpt-*`/`o<N>*`/`codex*` → codex). Pin the answer with
-**`HERMES_CRITIC_FAMILY`** when that inference stops holding; pin the model itself
-with `HERMES_CRITIC_MODEL` (`--provider openai-codex` is then applied only for
-codex-family ids).
-
-**Invocation** (the route was live-verified 2026-08-22 with a real JSON
-verdict, exit 1, no `rc=3`):
-
-```bash
-HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python" \
-  timeout 300 bash scripts/cr/hermes-critic.sh \
-    --repo . --base origin/main --goal "review this diff"
-```
-
-- `HERMES_PY`: the hermes venv interpreter; needed when
-  `resolve-hermes-py.sh` cannot find it under `HERMES_HOME`.
-- `node` must be on `PATH` (the verdict parser).
-- Exit `0` pass / `1` findings / `2` usage / `3` transport (fail-open: fall
-  back to another review route). `rc=3` also logs the first ~300 chars of the
-  raw model response to stderr, which is what makes a dead-model default
-  (the 2026-06-12 nemotron one) diagnosable in one run instead of an hour.
-
-Tests: `bash scripts/cr/test-hermes-critic.sh` is fully stubbed (`HERMES_PY` for
-the default route, a `claude` shim on `PATH` for `--route claude`), so it never
-spends the subscription usage budget. It is in the `run-shell-tests.sh` SKIP_LIST; run it directly.
-
 ## `himmel_agent` SOUL markers (559)
 
 The `himmel_agent` SOUL
@@ -284,8 +229,7 @@ missing.
 ## Provider routes
 
 The live route is Codex via the `openai-codex` provider, today `gpt-6.1-sol` for
-the impl profiles; the CR critic pins its own model, `gpt-6.2-sol`,
-independently (see the tier table above). Verify the live model with
+the impl profiles. Verify the live model with
 `hermes profile list` (Model column) or `hermes model`.
 
 ### Context-window budgeting for multi-model lanes
@@ -400,18 +344,6 @@ bash scripts/hermes/invoke.sh --model qwen3-coder-plus "say PONG"
 Expect `PONG`. If it errors on codex, the alias didn't take: check the block
 is top-level and the key is in `.env`. Do **not** use the `-p` profile route:
 one-shot auto-detect on `-m` re-overrides a profile's provider.
-
-### Consumers
-
-The shipped automated review panel has no free critic row; its required
-cross-model anchor is the paid `codex` row. The shipped
-`scripts/cr/critics.json` carries UNIVERSAL defaults; when a free critic you add
-runs out of YOUR account's free quota, record the swap in the gitignored
-`scripts/cr/critics.local.json` overlay (auto-picked-up);
-do not edit the shipped registry for account state (an earlier change did, and was reverted).
-Free-quota exhaustion is why a quota guard is tracked
-separately — it needs a dynamic API pull (dashboard screenshots are not
-automatable).
 
 ## Verify after a rebuild (zero inference cost)
 

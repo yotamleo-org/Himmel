@@ -730,9 +730,9 @@ is `proposed` until it has a recorded run.
 The `hermes-oneshot` lane takes its model from the `himmel_agent` hermes
 profile's default rather than from a pin in this repo. That default is
 `gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
-when the temporary ox-alpha trial ended. Hermes-routed critics do not ride the
-profile default: `hermes-critic.sh` pins the `scripts/cr/critics.json` codex
-model (`gpt-6.2-sol`; `--model` or `HERMES_CRITIC_MODEL` overrides it).
+when the temporary ox-alpha trial ended. Hermes-routed critics did not ride the
+profile default: the retired `hermes-critic.sh` pinned the `scripts/cr/critics.json` codex
+model (`gpt-6.2-sol`); that script and its `HERMES_CRITIC_MODEL` override were removed (historical).
 
 From 2026-08-22 the default was `stealth/ox-alpha` (provider `nous`,
 `https://inference-api.nousresearch.com/v1`), free and front-tier; before that
@@ -749,7 +749,7 @@ himmel_agent`:
 | Small prompt (~1.0 KB) — 3 runs | 12.4 / 12.7 / 14.7 s — **p50 12.7s, p95 14.7s** |
 | CR-sized prompt (~45 KB real diff) — 2 runs | 58.8 / 64.9 s |
 | Context accept probes (synthetic, ~4 chars/token) | 300K OK (43.0s), 600K OK (49.1s), **900K accepted (35.5s)** — no rejection, no `context_length_exceeded` at any size; acceptance only, see the caveat below |
-| JSON-verdict reliability (`scripts/cr/hermes-critic.sh --model ""`) — 3 runs | **3/3** valid fail-closed verdicts, rc=0, full key set; 108.2 / 57.3 / 82.8 s — **p95 108.2s** |
+| JSON-verdict reliability (retired `scripts/cr/hermes-critic.sh --model ""`, historical) — 3 runs | **3/3** valid fail-closed verdicts, rc=0, full key set; 108.2 / 57.3 / 82.8 s — **p95 108.2s** |
 | Tool-call behaviour under the profile SOUL | correct — `--toolsets coding`, listed `scripts/cr` and answered `COUNT=50`, exactly matching `ls -1 \| wc -l`; 29.3s; no refusal or format quirk |
 
 Notes a future reader needs:
@@ -779,10 +779,10 @@ Notes a future reader needs:
   its own explicit sign-off, not a side effect of a lanes.json/docs pass.
   Tracked as a planned follow-up (agreed-rate data for the eventual promotion
   call needs this wired in first; until then `/cr-scores` has nothing to
-  report for hermes — `hermes-critic.sh` is not invoked by any live
-  `/pr-check` path today).
-- **The critic pin is what routes a critic.** `hermes-critic.sh` passes no
-  `-p`, so it runs under whichever profile hermes has active, but it pins the
+  report for hermes — the retired `hermes-critic.sh` was never invoked by a live
+  `/pr-check` path, and is now removed).
+- **The critic pin is what routes a critic.** The retired `hermes-critic.sh` (removed; historical) passed no
+  `-p`, so it ran under whichever profile hermes had active, but it pinned the
   model from `critics.json`; switching the active profile no longer changes
   the critic's model. The doctor no longer compares the hermes profile
   default with `lanes.json`: check C21 was retired with the other hermes
@@ -1351,7 +1351,7 @@ fallback to the full set) and the profile is picked from the role:
 | `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
-| `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
+| `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` (removed; historical) | `bare` (floor plugins only) |
 
 `role-profile.sh` precedence: explicit `profile:` line, then chief doc, then a
 doc carrying a `RETASK token` or `your RETASK nonce is` (`worker-impl`), else `user`. Sites that deliberately

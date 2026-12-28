@@ -81,7 +81,7 @@ exec python3 "$PLAN_STUB_PY"
 PY
 chmod +x "$PLAN_PY"
 plan_rc=0
-plan_out="$(CRITIC_FIRST_PASS="$HERE/critic-first-pass.sh" HERMES_PY="$PLAN_PY" bash "$AC" --artifact "$PLAN" --charter "$CH" --model x/y --slug plancritic 2>/dev/null)" || plan_rc=$?
+plan_out="$(CRITIC_FIRST_PASS="$HERE/testdata/cfp-codex-adapter.sh" HERMES_PY="$PLAN_PY" bash "$AC" --artifact "$PLAN" --charter "$CH" --model x/y --slug plancritic 2>/dev/null)" || plan_rc=$?
 check "all-dropped plan review exits 4 with evidence on stdout" "$plan_rc" "4"
 check_contains "plan review surfaces Dropped Citations" "$plan_out" "## Dropped Citations (1 dropped)"
 check_contains "plan review preserves rejected finding" "$plan_out" "migration ordering can lose state"

@@ -137,20 +137,11 @@ check "3: paid member invoked (override forces full panel)" "$(grep -cF -- "$PAI
 check "3: NO triviality skip line under override=full" "$(printf '%s\n' "$err3" | grep -cF 'triviality-gate verdict=trivial')" "0"
 check_contains "3: both members responded (2/2)" "$out3" "(2/2 critics responded)"
 
-CHK_INVOKE="$tmp/chk-invoke.sh"
-cat > "$CHK_INVOKE" <<'EOS'
-#!/usr/bin/env bash
-m=""
-while [ $# -gt 0 ]; do case "$1" in --model) m="$2"; shift 2;; --prompt-file) shift 2;; *) shift;; esac; done
-printf 'ok\n'; exit 0
-EOS
-chmod +x "$CHK_INVOKE"
-
 if [ -n "$_TIMEOUT_BIN" ]; then
-    chk_out="$(CR_PROFILE="free,paid" CRITICS_JSON="$JSON" CRITIC_INVOKE="$CHK_INVOKE" \
+    chk_out="$(CR_PROFILE="free,paid" CRITICS_JSON="$JSON" \
         "$_TIMEOUT_BIN" 15 bash "$PANEL" --check --all-tiers </dev/null 2>&1)"; chk_rc=$?
     check "4: --check terminates (not 124 timeout)" "$([ "$chk_rc" != "124" ] && echo ok)" "ok"
-    check_contains "4: --check --all-tiers probes the paid row (gate not applied)" "$chk_out" "row paidcrit: ok"
+    check_contains "4: --check --all-tiers reaches the paid row (gate not applied)" "$chk_out" "row paidcrit: dead (no launcher for provider 'test')"
     check "4: --check emits NO triviality skip line" "$(printf '%s\n' "$chk_out" | grep -cF 'triviality-gate')" "0"
 else
     skip "4: no timeout binary"
