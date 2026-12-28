@@ -1076,19 +1076,20 @@ function rebuild(f: FoldState): void {
   all.sort(byTime);
   for (const l of all) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
 }
-const FOLD_LIMIT = 80 * 1024 * 1024, REPLAY_LIMIT = 2 * 1024 * 1024, CHAR_BYTES = 2, EVENT_BYTES = 240;
+const FOLD_LIMIT = 160 * 1024 * 1024, RAW_LIMIT = 80 * 1024 * 1024, REPLAY_LIMIT = 2 * 1024 * 1024, CHAR_BYTES = 2, EVENT_BYTES = 240;
 const linesHeld = (f: FoldState): number => (f.lean ? 0 : CHAR_BYTES * [...f.files.values()].reduce((n, file) => n + file.st.offset, 0));
 function dropReplay(f: FoldState): void {
   f.lean = true;
   for (const file of f.files.values()) file.lines = [];
 }
 function shed(limit: number): void {
+  const rawLimit = Math.min(limit, RAW_LIMIT);
   let total = 0;
   for (const f of folds.values()) total += linesHeld(f) + f.held;
-  if (total > limit) {
+  if (total > rawLimit) {
     const oldest = [...folds].sort(([, a], [, b]) => a.maxTs - b.maxTs);
     for (const [, f] of oldest) {
-      if (total <= limit) break;
+      if (total <= rawLimit) break;
       total -= linesHeld(f);
       dropReplay(f);
     }
@@ -1151,6 +1152,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
       rebuild(f);
     }
     else {
+      if (f.out) f.view = ownCopy(f.view);
       for (;;) {
         let next: Head | undefined;
         for (const h of heads) if (h.i < h.lines.length && (!next || h.lines[h.i].ts < next.lines[next.i].ts)) next = h;
@@ -1160,7 +1162,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
         if (next.i >= next.lines.length && !(await refill(next))) return again();
       }
     }
-    f.out = { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+    f.out = { view: f.view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }
   folds.set(journal, f);
   shed(limit);

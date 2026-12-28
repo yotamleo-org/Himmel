@@ -27,9 +27,7 @@ for (let i = 0; i < 320; i++) appendFileSync(journal, block);
 appendFileSync(journal, line({ id: "last", role: "assistant", content: [], usage: { input_tokens: 17, output_tokens: 3 } }));
 if (statSync(journal).size <= 330_000_000) throw new Error("short fixture");
 
-const env = { PATH: process.env.PATH, HOME: home, HIMMEL_SECRETS_KEYRING: "off",
-  CLAUDE_SESSIONS_PROC: join(home, "proc"), CONFIG_UI_ORPHAN_LOOPS: "/usr/bin/true" };
-const s = startServer({ port: 0, readOnly: true, fleetScript: script, env });
+const s = startServer({ port: 0, readOnly: true, fleetScript: script });
 try {
   const res = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": s.token } });
   const { sessions: rows } = await res.json();
@@ -48,4 +46,5 @@ try {
   }
 } finally { s.stop(); }
 TS
-HOME="$work" bun "$work/read.ts" "$work"
+export HIMMEL_SECRETS_KEYRING=off
+HOME="$work" CLAUDE_SESSIONS_PROC="$work/proc" CONFIG_UI_ORPHAN_LOOPS=/usr/bin/true bun "$work/read.ts" "$work"

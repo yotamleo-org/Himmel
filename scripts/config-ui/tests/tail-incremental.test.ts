@@ -151,6 +151,20 @@ test("twenty sessions with nothing new: the second round reads no byte", async (
   expect(await taken(round)).toBe(0);
 });
 
+test("sixty tool histories above the raw replay budget keep their offsets", async () => {
+  const files = herd(60);
+  const input = { command: "git diff " + "x".repeat(3000) };
+  const journal = Array.from({ length: 240 }, (_, n) => JSON.stringify({
+    type: "assistant", timestamp: stamp(n), message: { id: `m${n}`, role: "assistant",
+      content: [{ type: "tool_use", id: `t${n}`, name: "Bash", input }] },
+  }) + "\n").join("");
+  for (const f of files) writeFileSync(f, journal);
+  const round = async () => { for (const f of files) await fold(f); };
+  expect(await taken(round)).toBe(files.length * Buffer.byteLength(journal));
+  expect(foldStats.held).toBeGreaterThan(80 * 1024 * 1024);
+  expect(await taken(round)).toBe(0);
+});
+
 test("twenty sessions and one new line: the second round reads exactly that line", async () => {
   const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
   await round();
