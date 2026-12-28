@@ -25,6 +25,13 @@ ROOT = Path(__file__).resolve().parents[2]
 WRITER =ROOT / 'scripts/handover/chief-kit/fleet-manifest.sh'
 ENTRYPOINTS = Path(os.environ.get('FLEET_RUNTIME_ENTRYPOINTS', ROOT))
 
+def rt_lib():
+    spec = importlib.util.spec_from_file_location('portable_fleet_runtime', ROOT / 'scripts/lib/fleet_runtime.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 LOSS_TRIGGER = r'''_lt_n=$(( $(cat "$_lt_marks/passes" 2>/dev/null || echo 0) + 1 ))
 printf '%s\n' "$_lt_n" > "$_lt_marks/passes"
 cat "/proc/$$/environ" > "$_lt_marks/environ.$_lt_n" 2>/dev/null
@@ -1024,8 +1031,10 @@ exit 1''')
             (self.bucket / 'end-worker').touch()
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
-                stat = Path('/proc', str(worker_pid), 'stat')
-                if not stat.exists() or stat.read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+                try:
+                    if rt_lib().proc_fields(worker_pid)[0] == 'Z':
+                        break
+                except FileNotFoundError:
                     break
                 time.sleep(.02)
             else:
@@ -1285,7 +1294,7 @@ exit 1''')
         self.addCleanup(stranger.wait)
         self.addCleanup(stranger.kill)
         control = json.loads((self.bucket / 'fleet-control.json').read_text())
-        stat = Path('/proc', str(stranger.pid), 'stat').read_text().rsplit(')', 1)[1].split()
+        stat = {19: rt_lib().proc_fields(stranger.pid)[2]}
         control['attempts']['first']['owner'] = dict(control['attempts']['first']['owner'], pid=stranger.pid, start=stat[19])
         (self.bucket / 'fleet-control.json').write_text(json.dumps(control))
         p = self.call('runtime', 'admit', '--doc', self.doc, '--manifest', self.m, '--name', 'api-managed', '--join-attempt', 'first', ok=False)
@@ -1326,7 +1335,7 @@ exit 1''')
     def test_api_call_from_a_worker_whose_attempt_is_no_longer_live_is_refused(self):
         self.live_worker()
         gone = subprocess.Popen(['sleep', '30'])
-        stat = Path('/proc', str(gone.pid), 'stat').read_text().rsplit(')', 1)[1].split()
+        stat = {19: rt_lib().proc_fields(gone.pid)[2]}
         gone.kill()
         gone.wait()
         control = json.loads((self.bucket / 'fleet-control.json').read_text())
@@ -1660,7 +1669,7 @@ exit 1''')
 
     def test_current_boot_without_dashes_is_never_a_past_boot(self):
         self.prior_boot_wrapped_attempt()
-        current = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        current = rt_lib().boot_id()
         self.forge(boot=current.replace('-', ''))
         p = self.admit_same_doc(self.listing_env(current), False)
         self.assertIn('family already owns worker or ticket', p.stderr)
@@ -1762,7 +1771,7 @@ exit 1''')
         self.rt('begin')
         self.rt('commit')
         recorded = [json.loads(line) for line in self.boot_record().read_text().splitlines()]
-        self.assertEqual(recorded, [{'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip()}])
+        self.assertEqual(recorded, [{'host': socket.gethostname(), 'boot': rt_lib().boot_id()}])
 
     def ended_launched_attempt(self):
         self.active()
@@ -2226,7 +2235,7 @@ exit 1''')
         self.stuck()
         self.forge(boot='another-boot')
         self.refused_settle('not proven dead')
-        self.forge(boot=(Path('/proc/sys/kernel/random/boot_id').read_text().strip()), host='another-host')
+        self.forge(boot=(rt_lib().boot_id()), host='another-host')
         self.refused_settle('not proven dead')
         self.forge(host=socket.gethostname(), start='0')
         self.settle()
@@ -2984,7 +2993,7 @@ exit 1''')
         return child.pid
 
     def partial(self, pid, **fields):
-        record = {'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'pid': pid}
+        record = {'host': socket.gethostname(), 'boot': rt_lib().boot_id(), 'pid': pid}
         record.update(fields)
         return record
 
@@ -3442,6 +3451,68 @@ class KeyHeld(unittest.TestCase):
         child.kill()
         child.wait()
         self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+
+class PortableProcessQueries(unittest.TestCase):
+    """The process identity reads answer without /proc, as on macOS; PROC_QUERY_PORTABLE=1 forces that path on any host."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {'PROC_QUERY_PORTABLE': '1'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.lib = rt_lib()
+        if subprocess.run(['sysctl', '-n', 'kern.boottime'], capture_output=True).returncode != 0:
+            boot = mock.patch.object(self.lib, 'boot_time', return_value=1_700_000_000)
+            boot.start()
+            self.addCleanup(boot.stop)
+        self.child = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(self.child.wait)
+        self.addCleanup(self.child.kill)
+
+    def test_the_portable_path_is_the_one_under_test(self):
+        self.assertFalse(self.lib.has_procfs())
+
+    def test_a_live_pid_has_a_stable_one_word_start_and_its_parent(self):
+        state, ppid, start = self.lib.proc_fields(self.child.pid)
+        self.assertEqual(ppid, os.getpid())
+        self.assertTrue(start and not start.split()[1:])
+        self.assertEqual(self.lib.identity(self.child.pid)['start'], start)
+        self.assertEqual(self.lib.identity(self.child.pid)['boot'], self.lib.boot_id())
+
+    def test_an_exited_pid_is_dead_not_unknown(self):
+        found = self.lib.identity(self.child.pid)
+        owner = dict(found, boot=self.lib.boot_id())
+        self.assertEqual(self.lib.process_state(owner), 'live')
+        self.child.kill()
+        self.child.wait()
+        self.assertEqual(self.lib.process_state(owner), 'dead')
+
+    def test_a_reused_pid_with_another_start_is_dead(self):
+        owner = dict(self.lib.identity(self.child.pid), start='Thu_Jan_1_00:00:00_1970')
+        self.assertEqual(self.lib.process_state(owner), 'dead')
+
+    def test_a_lookup_that_fails_while_the_pid_lives_is_unknown_never_dead(self):
+        owner = self.lib.identity(self.child.pid)
+        with mock.patch.object(self.lib.subprocess, 'run', side_effect=OSError('no ps')):
+            self.assertEqual(self.lib.process_state(owner), 'unknown')
+
+    def test_ancestors_walk_up_through_ps(self):
+        self.assertIn(os.getppid(), self.lib.ancestors())
+
+    def test_without_proc_a_named_claude_session_is_judged_from_the_command_line_only(self):
+        table = ' 4242 S /opt/bin/claude -n alpha --x\n 4243 Z claude -n alpha\n 4244 S node claude -n alpha\n'
+        done = subprocess.CompletedProcess([], 0, table, '')
+        with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
+            self.assertEqual(self.lib.named_claude_pids('alpha'), [4242])
+            self.assertEqual(self.lib.named_claude_pids('beta'), [])
+            self.assertTrue(self.lib.named_session_alive('alpha', '/doc', time.monotonic() + 5))
+            self.assertFalse(self.lib.named_session_alive('beta', '/doc', time.monotonic() + 5))
+        with mock.patch.object(self.lib.subprocess, 'run', side_effect=OSError('no ps')):
+            self.assertTrue(self.lib.named_session_alive('beta', '/doc', time.monotonic() + 5))
+
+    def test_without_proc_an_unreadable_environment_scan_never_reports_complete(self):
+        record = dict(name='n', doc='/d', attempt_id='a')
+        self.assertEqual(self.lib.launch_candidates(record, time.monotonic() + 5), ([], [], False))
 
 
 if __name__ == '__main__':

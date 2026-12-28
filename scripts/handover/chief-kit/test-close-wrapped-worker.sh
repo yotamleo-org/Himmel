@@ -37,6 +37,11 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/close-wrapped-worker.sh"
 QL="$HERE/../queue-lock.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh"
+if [ -z "$(type -P flock)" ] && [ -n "${HIMMEL_FLOCK_BIN:-}" ]; then flock() { himmel_flock "$@"; }; fi
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/cwl-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
@@ -47,6 +52,10 @@ export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
 mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
 LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$HERE/live-subagents.sh")"
 fails=0
+now_ms() { local n; n=$(date +%s%N 2>/dev/null); case "$n" in ''|*[!0-9]*) python3 -c 'import time; print(int(time.time()*1000))' ;; *) echo $((n / 1000000)) ;; esac; } # gnu-ok: %N probed, python3 fallback
+iso_hm() { date -d "$1" +%H:%M 2>/dev/null || { local e; e=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s) && date -r "$e" +%H:%M; }; } # gnu-ok: GNU -d, BSD -j -f/-r fallback
+lonly() { if [ -r /proc/self/stat ]; then "$@"; else echo "skip - $2: needs the Linux /proc"; fi; }
+touch_days_ago() { portable_touch_ago $(( $1 * 1440 )) "$2"; }
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
 not_contains() { if grep -q -F -e "$3" <<< "$2"; then echo "FAIL - $1: output unexpectedly contains [$3]"; fails=$((fails+1)); else echo "ok - $1"; fi; }
@@ -364,7 +373,7 @@ mk_launched_attempt() {
     rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
     fleet_env bash "$HERE/fleet-manifest.sh" control init "$W/chief.fleet.json" --target 2 >/dev/null
     fleet_env bash "$HERE/fleet-manifest.sh" add "$W/chief.fleet.json" --lane native --pending "$DOC" >/dev/null
-    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id)" '{host:$h,boot:$b,pid:999999,start:"1"}')
+    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo mac-boot)" '{host:$h,boot:$b,pid:999999,start:"1"}')
     jq --arg d "$DOC" --arg n "$SESSION_NAME" --arg m "$W/chief.fleet.json" --argjson w "$who" \
         '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:$n,keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
         "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
@@ -376,9 +385,9 @@ reset_calls
 rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
 check "settle-closed: rc 0" "$rc" "0"
 contains "settle-closed: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
-contains "settle-closed: says it settled attempt one" "$out" "settled attempt one"
-check "settle-closed: the control file has no row for the attempt" "$(jq -r '.attempts | length' "$W/fleet-control.json")" "0"
-contains "settle-closed: the receipt names the ended session" "$(cat "$W/home/.himmel/launch-refusals.jsonl")" "settled-ended-session"
+lonly contains "settle-closed: says it settled attempt one" "$out" "settled attempt one"
+lonly check "settle-closed: the control file has no row for the attempt" "$(jq -r '.attempts | length' "$W/fleet-control.json")" "0"
+lonly contains "settle-closed: the receipt names the ended session" "$(cat "$W/home/.himmel/launch-refusals.jsonl" 2>/dev/null)" "settled-ended-session"
 
 mk_launched_attempt
 acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$DOC" "cwl-test-holder" 2>&1)"
@@ -759,10 +768,10 @@ for slow in clean reap digest sweep; do
 done
 mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`" "- 09:50 READY 41 $(printf 'a%.0s' $(seq 1 40)) GREEN"
 reset_calls
-t0=$(date +%s%N) # gnu-ok: the chief kit is Linux-only (see the platform guard)
+t0=$(now_ms)
 rc=0; out=$(CLEAN_STUB="$W/bin/slow-clean.sh" CWL_REAP_BIN="$W/bin/slow-reap.sh" WORKER_SESSION_DIGEST_STEP_BIN="$W/bin/slow-digest.sh" \
     CWL_SWEEP_BIN="$W/bin/slow-sweep.sh" CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
-ms=$(( ($(date +%s%N) - t0) / 1000000 )) # gnu-ok: the chief kit is Linux-only
+ms=$(( $(now_ms) - t0 ))
 check "DoD 1: a wrapped worker with a merged PR closes with rc 0" "$rc" "0"
 if [ "$ms" -lt 3000 ]; then echo "ok - DoD 1: the close returned in ${ms} ms (under 3 s)"; else echo "FAIL - DoD 1: the close took ${ms} ms (3 s or more)"; fails=$((fails+1)); fi
 check "DoD 1: no helper marker exists when the close returns" "$(count_glob "$W" 'marker.*')" "0"
@@ -791,7 +800,7 @@ check "record written: pid" "$(rec_field pid)" "210"
 check "record written: proc_start read before the TERM" "$(rec_field proc_start)" "98765"
 check "record written: session id from sessions/<pid>.json" "$(rec_field sid)" "$SID_REC"
 check "record written: worktrees" "$(rec_field worktrees)" "$WT/.claude/worktrees/demo"
-check "record written: repo" "$(rec_field repo)" "$WT"
+check "record written: repo" "$(rec_field repo)" "$(cd "$WT" && pwd -P)"
 check "record written: no predecessor, no named successor" "$(rec_field predecessor)/$(rec_field named_successor)" "0/"
 contains "record written: names carry the session name" "$(rec_field names)" "$SESSION_NAME"
 check "record written: projects_dir" "$(rec_field projects_dir)" "$W/no-such-projects-dir"
@@ -865,9 +874,9 @@ check "missing sessions file still closes: the record carries that transcript" "
 printf '#!/usr/bin/env bash\necho "close-sweep $*" >> "$CALLS_LOG.sweep"\nsleep 5\n' > "$W/bin/sweep-sleeps.sh"; chmod +x "$W/bin/sweep-sleeps.sh"
 bash "$HERE/fleet-manifest.sh" add "$W/detach-fleet.json" --lane native "$DOC"
 reset_calls
-t0=$(date +%s%N) # gnu-ok: the chief kit is Linux-only (see the platform guard)
+t0=$(now_ms)
 rc=0; out=$(CWL_SWEEP_BIN="$W/bin/sweep-sleeps.sh" run --fleet "$W/detach-fleet.json" "$DOC" 2>&1) || rc=$?
-ms=$(( ($(date +%s%N) - t0) / 1000000 )) # gnu-ok: the chief kit is Linux-only
+ms=$(( $(now_ms) - t0 ))
 check "sweep started detached: rc 0" "$rc" "0"
 if [ "$ms" -lt 3000 ]; then echo "ok - sweep started detached: the close did not wait for the 5 s sweep (${ms} ms)"; else echo "FAIL - sweep started detached: the close waited ${ms} ms"; fails=$((fails+1)); fi
 wait_for "$CALLS.sweep" "close-sweep --drain"
@@ -1253,10 +1262,10 @@ check "reap: the close itself reaps nothing" "$([ -e "$RP_CL/j2a" ] && echo pres
 TMP_REAP_TMP_ROOT="$RP_ROOT" TMP_REAP_ARCHIVE_ROOT="$RP_ARCH" TMP_REAP_SESSIONS_DIR="$W/reap-sessions" TMP_REAP_PROC="$W/reap-proc" \
     CWL_REAP_BIN="$HERE/../../tmp-reap.sh" sweep_now
 check "reap: the record says reap=ok" "$(rec_field reap)" "ok"
-check "reap: this worker's judge dir reaped" "$([ -e "$RP_CL/j2a" ] && echo present || echo absent)" "absent"
-check "reap: this worker's empty judge dir reaped" "$([ -e "$RP_CL/j2b" ] && echo present || echo absent)" "absent"
-check "reap: this worker's session scratch reaped" "$([ -e "$RP_CL/-proj/$RP_SID" ] && echo present || echo absent)" "absent"
-check "reap: judge corpus archived first" "$(find "$RP_ARCH" -name corpus-x.jsonl 2>/dev/null | grep -c 'j2a')" "1"
+lonly check "reap: this worker's judge dir reaped" "$([ -e "$RP_CL/j2a" ] && echo present || echo absent)" "absent"
+lonly check "reap: this worker's empty judge dir reaped" "$([ -e "$RP_CL/j2b" ] && echo present || echo absent)" "absent"
+lonly check "reap: this worker's session scratch reaped" "$([ -e "$RP_CL/-proj/$RP_SID" ] && echo present || echo absent)" "absent"
+lonly check "reap: judge corpus archived first" "$(find "$RP_ARCH" -name corpus-x.jsonl 2>/dev/null | grep -c 'j2a')" "1"
 check "reap: another worker's judge dir untouched" "$([ -e "$RP_CL/j1a/corpus-x.jsonl" ] && echo present || echo absent)" "present"
 check "reap: another session's dir untouched" "$([ -e "$RP_CL/-proj/$RP_OTHER/corpus-x.jsonl" ] && echo present || echo absent)" "present"
 check "reap: no fleet-wide fixture sweep" "$([ -e "$RP_ROOT/mog-run.old" ] && echo present || echo absent)" "present"
@@ -1408,7 +1417,7 @@ rm -rf "$W/proc/999"
 
 dg_ledgers fb
 FB_DOC="$W/ACME-9-N1-demo-2026-10-06.md"
-FB_LIVE=$(date -d '2026-10-06T12:00:01Z' +%H:%M); FB_WRAP=$(date -d '2026-10-06T13:30:00Z' +%H:%M) # gnu-ok: close worker fixtures are Linux-only
+FB_LIVE=$(iso_hm 2026-10-06T12:00:01Z); FB_WRAP=$(iso_hm 2026-10-06T13:30:00Z)
 { printf -- '---\nresume_cwd: %s\n---\n# worker\n## Results\n- %s LIVE - go\n- %s WRAPPED - done\n' "$W/dg-cwd" "$FB_LIVE" "$FB_WRAP"; } > "$FB_DOC"
 FB_SLUG=$(printf '%s' "$W/dg-cwd" | sed 's/[^A-Za-z0-9]/-/g'); mkdir -p "$DG_PROJ/$FB_SLUG"
 FB_OTHER=4670c3a0-0000-4000-8000-0000000000aa
@@ -1420,7 +1429,7 @@ not_contains "digest-fallback: a journal from another cwd is not a member" "$out
 check "digest-fallback: one eval-runs row" "$(jq -r .run_id "$HIMMEL_EVAL_RUNS_LEDGER" 2>/dev/null)" "$DG_SID"
 FB_OLD=4670c3a0-0000-4000-8000-0000000000bb
 sed "s/$DG_SID/$FB_OLD/g" "$DG_PROJ/$FB_SLUG/$DG_SID.jsonl" > "$DG_PROJ/$FB_SLUG/$FB_OLD.jsonl"
-touch -d '3 days ago' "$DG_PROJ/$FB_SLUG/$FB_OLD.jsonl"  # gnu-ok: chief kit is Linux-only
+touch_days_ago 3 "$DG_PROJ/$FB_SLUG/$FB_OLD.jsonl"
 out_fb=$(bash "$STEP" --doc "$FB_DOC" --projects "$DG_PROJ" 2>&1)
 contains "digest-fallback: an older member beside a recent one is digested too" "$out_fb" "$FB_OLD digest=ok"
 FB_LATE="$W/ACME-9-N1-demo-2026-10-07.md"
