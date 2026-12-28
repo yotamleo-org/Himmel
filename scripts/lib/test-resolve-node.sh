@@ -17,6 +17,10 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 UTILS_ROOT="$(mktemp -d)"
 trap 'rm -rf "$UTILS_ROOT"' EXIT
+REAL_VOLTA="${VOLTA_HOME:-${HOME:-}/.volta}"
+REAL_ASDF="${ASDF_DATA_DIR:-${HOME:-}/.asdf}"
+REAL_MISE="${MISE_DATA_DIR:-${HOME:-}/.local/share/mise}"
+export VOLTA_HOME="$UTILS_ROOT/no-volta" ASDF_DATA_DIR="$UTILS_ROOT/no-asdf" MISE_DATA_DIR="$UTILS_ROOT/no-mise"
 UTILS_DIR="$UTILS_ROOT/utils"
 mkdir -p "$UTILS_DIR"
 for _t in sort tail; do
@@ -134,6 +138,61 @@ PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/probe" RESOLVE_NODE_NVM_ROOT="$t
 _got="$d $dirs $newest $save_ifs $nvm_root $fnm_root $fnm_newest"
 if [ "$_got" = "keep-d keep-dirs keep-newest keep-ifs keep-root keep-fnm keep-fn" ]; then pass "caller's same-named variables untouched by an in-shell call"; else fail "caller variables clobbered: '$_got'"; fi
 rm -rf "$tmp"
+
+echo "== 14007: volta, asdf and mise, in a made-up home =="
+tmp="$(mktemp -d "$UTILS_ROOT/resolve-node-test.XXXXXX")" || exit 1
+found() {
+    env -u VOLTA_HOME -u ASDF_DATA_DIR -u MISE_DATA_DIR -u FNM_DIR HOME="$tmp/home" PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="${PROBE:-}" RESOLVE_NODE_NVM_ROOT="${NVM:-$tmp/none}" \
+        "$BASH" -c ". \"$LIB\"; resolve_node"
+}
+for manager in volta asdf mise; do
+    case "$manager" in
+        volta) root="$tmp/home/.volta/tools/image/node" shim="$tmp/home/.volta/bin" var=VOLTA_HOME ;;
+        asdf) root="$tmp/home/.asdf/installs/nodejs" shim="$tmp/home/.asdf/shims" var=ASDF_DATA_DIR ;;
+        mise) root="$tmp/home/.local/share/mise/installs/node" shim="$tmp/home/.local/share/mise/shims" var=MISE_DATA_DIR ;;
+    esac
+    rm -rf "${tmp:?}/home"
+    make_fake_node "$shim"
+    out="$(found)"; rc=$?
+    if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "14007 $manager stand-in alone is not taken"; else fail "14007 $manager stand-in alone is not taken -> rc=$rc out='$out'"; fi
+    make_fake_node "$root/8.9.0/bin"
+    make_fake_node "$root/20.5.0/bin"
+    out="$(found)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "$root/20.5.0/bin/node" ]; then pass "14007 $manager found in a made-up home, newest first"; else fail "14007 $manager found in a made-up home, newest first -> rc=$rc out='$out'"; fi
+    make_fake_node "$tmp/probe"
+    out="$(PROBE="$tmp/probe" found)"
+    make_fake_node "$tmp/nvm/v18.0.0/bin"
+    after_nvm="$(NVM="$tmp/nvm" found)"
+    if [ "$out" = "$tmp/probe/node" ] && [ "$after_nvm" = "$tmp/nvm/v18.0.0/bin/node" ]; then pass "14007 $manager comes after the known places"; else fail "14007 $manager comes after the known places -> probe='$out' nvm='$after_nvm'"; fi
+    moved="$tmp/moved-$manager"
+    case "$manager" in
+        volta) make_fake_node "$moved/tools/image/node/22.0.0/bin"; want="$moved/tools/image/node/22.0.0/bin/node" ;;
+        asdf) make_fake_node "$moved/installs/nodejs/22.0.0/bin"; want="$moved/installs/nodejs/22.0.0/bin/node" ;;
+        mise) make_fake_node "$moved/installs/node/22.0.0/bin"; want="$moved/installs/node/22.0.0/bin/node" ;;
+    esac
+    out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" "$BASH" -c "$var=\"$moved\"; . \"$LIB\"; resolve_node")"
+    if [ "$out" = "$want" ]; then pass "14007 $manager folder follows $var"; else fail "14007 $manager folder follows $var -> out='$out'"; fi
+done
+rm -rf "$tmp"
+
+if [ -n "${RESOLVE_NODE_REAL_MANAGER:-}" ]; then
+    case "$RESOLVE_NODE_REAL_MANAGER" in
+        volta) home="$REAL_VOLTA" var=VOLTA_HOME ;;
+        asdf) home="$REAL_ASDF" var=ASDF_DATA_DIR ;;
+        mise) home="$REAL_MISE" var=MISE_DATA_DIR ;;
+        *) home='' var=VOLTA_HOME; fail "unknown RESOLVE_NODE_REAL_MANAGER" ;;
+    esac
+    bare="$UTILS_ROOT/bare"; mkdir -p "$bare"
+    out="$(cd "$bare" && PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$UTILS_ROOT/none" FNM_DIR="$UTILS_ROOT/none" "$BASH" -c "$var=\"$home\"; . \"$LIB\"; resolve_node")"
+    if [ -n "$out" ] && version="$(cd "$bare" && PATH="$UTILS_DIR" "$out" --version)"; then
+        case "$out" in
+            "$home"/*) pass "14007 real $RESOLVE_NODE_REAL_MANAGER is found without its folder on PATH ($out $version)" ;;
+            *) fail "14007 real $RESOLVE_NODE_REAL_MANAGER is found without its folder on PATH -> outside its folder: '$out'" ;;
+        esac
+    else
+        fail "14007 real $RESOLVE_NODE_REAL_MANAGER is found without its folder on PATH -> '$out' does not run"
+    fi
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

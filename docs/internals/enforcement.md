@@ -786,14 +786,22 @@ own hooks keep their entries.
   broken text or a field the plain form does not have), a failed
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
   itself, and any end but a silent exit 0 of a guard that must run.
-- **An end without a verdict refuses.** For `--chain … --each` `run-node.sh` waits for
-  node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends a
-  finished pass with 90 and a finished refusal with 92, and `run-node.sh` makes 0 and
-  2 of them. Any other end, a plain 0 or 2 included, becomes exit 2 with a text. The
-  runner removes the variable before it starts a guard; without it, it ends with 0 and
-  2. `run-node.sh` passes every stop it can catch on, such as a TERM, and the runner then ends
-  its running guard. A SIGKILL on node leaves that guard running, as with an entry of its own. When no
-  node is found, the chain refuses too and says so.
+- **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
+  waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
+  with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
+  makes 0, 1 and 2 of them. Any other end, a plain 0 or 2 included, is an end without an
+  answer. The runner removes the variable before it starts a guard; without it, it ends
+  with the codes of its checks. `run-node.sh` passes every stop it can catch on, such as a
+  TERM. The `--each` runner then ends its running guard. A SIGKILL on node leaves that guard
+  running, as with an entry of its own.
+- **What an end without an answer means depends on the event.** The same holds when node is
+  not found, when `resolve-node.sh` or the runner's file is missing, and when node cannot run.
+  Before a tool call the exit is 2. At any other named event, and at every `--lifecycle`
+  start, it is 1, so the harness shows the text and goes on. With no readable event it is 2.
+  `run-node.sh` reads the event from the input itself, writes one sentence that begins with
+  `himmel:` to stderr, and adds a line to `himmel-node.log` in the Claude folder. For another
+  program than the runner only "cannot start" and "ended by a signal" count; else its own
+  code stays.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
@@ -822,9 +830,8 @@ own hooks keep their entries.
   a `Bash` call. The guard for all tools keeps `Monitor` in its own entry, so it
   runs twice there. That entry alone sees a WebSocket watch, and it alone sees that
   the tool is not `Bash`.
-- **`guard-readiness-tools.sh` stays the first member.** Without a Node binary
-  `run-node.sh` reads the options up to the first path to decide whether it
-  refuses.
+- **`guard-readiness-tools.sh` stays the first member.** Without a Node binary no
+  member runs: the launcher refuses the call, with or without `HIMMEL_READINESS`.
 - `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
   ways, names a guard that is missing from the chain, and runs a table of every way a
   guard can end against one entry of its own, read as Claude Code and as Codex.
@@ -940,8 +947,7 @@ The invariant is structurally pinned, not prose-enforced: `scripts/hooks/bench-h
 Every chained hook above is launched through `scripts/lib/run-node.sh`, which
 Claude Code runs under `/bin/sh` — dash on Debian/Ubuntu — so a bash-only
 expansion anywhere in that call chain aborts the file with dash's
-"Bad substitution" and takes the FAIL-OPEN path: exit 0, nothing on
-stdout/stderr, no guardrail fires. The first fix removed the bashism in
+"Bad substitution" before any guardrail fires. The first fix removed the bashism in
 `run-node.sh` itself; the second found the same class one file downstream
 (`resolve-node.sh`, which `run-node.sh` sources) — invisible to both the
 literal-bashism grep (scoped to the wrong file) and the busybox-based control

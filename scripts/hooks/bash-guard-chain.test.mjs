@@ -327,7 +327,7 @@ test('before: without a node the chain refuses, in readiness mode and outside it
   const payload = { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project };
   assert.equal((await run(PRE.command(), payload, { dir, ...t, env: { ...t.env, HIMMEL_READINESS: '1' } })).status, 2);
   const r = await run(PRE.command(), payload, { dir, ...t });
-  assert.deepEqual([r.status, r.stdout, /node was not found.*by hand in a terminal.*resolve-node\.sh/.test(r.stderr)], [2, '', true], r.stderr);
+  assert.deepEqual([r.status, r.stdout, /^himmel: Node was not found, .*a person installs or repairs Node in a terminal\.$/m.test(r.stderr)], [2, '', true], r.stderr);
 });
 test('before: a refusal after an allow wins, and an allow alone is relayed unchanged', async () => {
   const allow = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a"}}';
@@ -784,7 +784,7 @@ test('fault: a guard is not skipped as foreign when that question failed', async
   assert.equal(r.status, 2, JSON.stringify(r));
   assert.match(r.stderr, /DENY reports\.sh \(the question whether this is a himmel project failed\)/);
 });
-const NO_VERDICT = (code) => `run-node.sh: the guard chain ended without a verdict (exit ${code}); the call was not run. Try it once more, then tell the chief\n`;
+const NO_VERDICT = (code) => `himmel: The checks ended without an answer (code ${code}), so this call was not run. Wait a minute and try once more, then tell the chief. A person sees with \`node --version\` in a terminal whether Node starts.\n`;
 const SHELLS = ['sh', 'dash', 'bash'].filter((sh) => spawnSync(sh, ['-c', 'exit 0']).status === 0);
 const launched = (sh, plugin, words) => `${sh} "${plugin}/hooks/run-node.sh" "${plugin}/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=120 --each ${words}`;
 test('no verdict: a runner killed by SIGKILL refuses the call, through the real entry', async () => {

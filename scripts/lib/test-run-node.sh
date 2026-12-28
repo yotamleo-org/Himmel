@@ -10,6 +10,8 @@ RUN="$REPO_ROOT/scripts/lib/run-node.sh"
 # shellcheck source=host-caps.sh
 . "$REPO_ROOT/scripts/lib/host-caps.sh"
 
+export VOLTA_HOME=/nonexistent/volta ASDF_DATA_DIR=/nonexistent/asdf MISE_DATA_DIR=/nonexistent/mise
+
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
@@ -64,14 +66,17 @@ out="$(printf 'PAYLOAD-123' | PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bi
 if [ "$out" = "PAYLOAD-123" ]; then pass "stdin -> '$out'"; else fail "stdin -> '$out'"; fi
 rm -rf "$tmp"
 
-echo "== run-node: no node -> silent, exit 0, one log line =="
+CALL='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
+STOP='{"hook_event_name":"Stop"}'
+
+echo "== run-node: no node before a tool call -> exit 2, one sentence, one log line =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-nonode.XXXXXX")"; cdir="$tmp/claude"
-out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" CLAUDE_DIR="$cdir" bash "$RUN" "$tmp/hook.js" 2>"$tmp/err.txt")"
+out="$(printf '%s' "$CALL" | PATH="$UTILS_DIR" HOME="$tmp/home" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" CLAUDE_DIR="$cdir" bash "$RUN" "$tmp/hook.js" 2>"$tmp/err.txt")"
 rc=$?
 err="$(cat "$tmp/err.txt")"
 logc=0; [ -f "$cdir/himmel-node.log" ] && logc="$(wc -l < "$cdir/himmel-node.log" | tr -d ' ')"
-if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -z "$err" ] && [ "$logc" = "1" ]; then
-    pass "no-node -> rc0, silent, 1 log line"
+if [ "$rc" -eq 2 ] && [ -z "$out" ] && case "$err" in "himmel: Node was not found, "*) true ;; *) false ;; esac && [ "$logc" = "1" ]; then
+    pass "no-node -> rc2, the sentence, 1 log line"
 else
     fail "no-node -> rc=$rc out='$out' err='$err' logc=$logc"
 fi
@@ -223,7 +228,7 @@ cat > "$ltmp/hostile/scripts/lib/resolve-node.sh" <<EOF
 : > "$ltmp/PWNED"
 resolve_node() { return 1; }
 EOF
-lane_out="$(cd "$ltmp" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
+lane_out="$(cd "$ltmp" && printf '%s' "$CALL" | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
     CLAUDE_PLUGIN_ROOT="$ltmp/plugin" CLAUDE_PROJECT_DIR="$ltmp/hostile" \
     CLAUDE_DIR="$ltmp/claude" \
     sh -c "sh \"$ltmp/plugin/hooks/run-node.sh\" hook.js" 2>&1)"
@@ -233,10 +238,10 @@ if [ -e "$ltmp/PWNED" ]; then
 else
     pass "damaged plugin install did not source the repo under review"
 fi
-if [ "$lane_rc" -eq 0 ] && [ -z "$lane_out" ]; then
-    pass "damaged plugin install fails open (rc=0, silent)"
+if [ "$lane_rc" -eq 2 ] && case "$lane_out" in "himmel: A file of himmel is missing or can't be read ("*) true ;; *) false ;; esac; then
+    pass "damaged plugin install refuses the call (rc=2, the file sentence)"
 else
-    fail "damaged plugin install did not fail open -> rc=$lane_rc out='$lane_out'"
+    fail "damaged plugin install did not refuse -> rc=$lane_rc out='$lane_out'"
 fi
 
 echo "== run-node: the wired \`command -p sh\` launcher resolves under a HOSTILE PATH =="
@@ -558,36 +563,216 @@ EOF
     done
 fi
 
-echo "== run-node: HIMMEL_READINESS=1 and no usable node -> exit 2 (the fail-closed marker), any other value stays fail-open =="
-fc="$UTILS_ROOT/failclosed"; rm -rf "$fc"; mkdir -p "$fc/plugin/hooks" "$fc/claude"
+echo "== run-node: no usable node refuses a tool call, with or without HIMMEL_READINESS =="
+fc="$UTILS_ROOT/failclosed"; rm -rf "$fc"; mkdir -p "$fc/plugin/hooks" "$fc/claude" "$fc/home"
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-node.sh" "$fc/plugin/hooks/run-node.sh"
+no_node() {
+    local payload="$1"; shift
+    out="$(printf '%s' "$payload" | PATH="$UTILS_DIR" HOME="$fc/home" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" bash "$RUN" "$@" 2>"$fc/err.txt")"
+    rc=$?; err="$(cat "$fc/err.txt")"
+}
+no_resolver() {
+    local payload="$1"; shift
+    rc=0; out="$(printf '%s' "$payload" | env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" sh "$fc/plugin/hooks/run-node.sh" hook.js "$@" 2>&1)" || rc=$?
+}
+node_said() { case "$1" in "himmel: Node was not found, "*) return 0 ;; *) return 1 ;; esac; }
+file_said() { case "$1" in "himmel: A file of himmel is missing or can't be read ("*) return 0 ;; *) return 1 ;; esac; }
 for marker in 1 0 "" yes "1 "; do
     : > "$fc/claude/himmel-node.log"
-    out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS="$marker" bash "$RUN" "$fc/hook.js" --optional --fail-closed-when HIMMEL_READINESS=1 "$fc/guard.sh" 2>"$fc/err.txt")"
-    rc=$?; err="$(cat "$fc/err.txt")"; logc="$(wc -l < "$fc/claude/himmel-node.log" | tr -d ' ')"
-    if [ "$marker" = 1 ]; then
-        if [ "$rc" -eq 2 ] && [ -z "$out" ] && [ -n "$err" ] && [ "$logc" = 1 ]; then pass "no node, marker 1 -> rc2, reason on stderr, 1 log line"
-        else fail "no node, marker 1 -> rc=$rc out='$out' err='$err' logc=$logc"; fi
-    else
-        if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -z "$err" ]; then pass "no node, marker '$marker' -> rc0, silent (fail-open kept)"
-        else fail "no node, marker '$marker' -> rc=$rc out='$out' err='$err'"; fi
-    fi
+    HIMMEL_READINESS="$marker" no_node "$CALL" "$fc/hook.js" --optional --fail-closed-when HIMMEL_READINESS=1 "$fc/guard.sh"
+    logc="$(wc -l < "$fc/claude/himmel-node.log" | tr -d ' ')"
+    if [ "$rc" -eq 2 ] && [ -z "$out" ] && node_said "$err" && [ "$logc" = 1 ]; then pass "no node, marker '$marker' -> rc2, the sentence, 1 log line"
+    else fail "no node, marker '$marker' -> rc=$rc out='$out' err='$err' logc=$logc"; fi
 done
-rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh 2>&1)" || rc=$?
-if [ "$rc" -eq 2 ] && case "$out" in *"no usable node while HIMMEL_READINESS=1"*) true ;; *) false ;; esac; then pass "resolver missing, marker 1 -> rc2 with a reason"; else fail "resolver missing, marker 1 -> rc=$rc out='$out'"; fi
-rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js 2>&1)" || rc=$?
-if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "resolver missing, marker 1 but not the readiness guard (a Stop-hook shape) -> rc0, silent"; else fail "resolver missing, marker 1, no --fail-closed-when -> rc=$rc out='$out'"; fi
-out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 bash "$RUN" "$fc/hook.js" "$fc/other.sh" --fail-closed-when HIMMEL_READINESS=1 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "no node, marker 1, the pair only as literal hook arguments -> rc0, silent"; else fail "no node, marker 1, pair after the hook script -> rc=$rc out='$out'"; fi
-out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 bash "$RUN" "$fc/hook.js" --fail-closed-when HIMMEL_WORKER=1 "$fc/other.sh" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "no node, marker 1, a different --fail-closed-when marker -> rc0, silent"; else fail "no node, marker 1, other --fail-closed-when -> rc=$rc out='$out'"; fi
-rc=0; out="$(env -u CLAUDE_PROJECT_DIR -u HIMMEL_READINESS CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" sh "$fc/plugin/hooks/run-node.sh" hook.js 2>&1)" || rc=$?
-if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "resolver missing, no marker -> rc0, silent"; else fail "resolver missing, no marker -> rc=$rc out='$out'"; fi
+HIMMEL_READINESS=1 no_resolver "$CALL" --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh
+if [ "$rc" -eq 2 ] && file_said "$out"; then pass "resolver missing, marker 1 -> rc2 with a reason"; else fail "resolver missing, marker 1 -> rc=$rc out='$out'"; fi
+HIMMEL_READINESS=1 no_resolver "$STOP"
+if [ "$rc" -eq 1 ] && file_said "$out"; then pass "resolver missing, marker 1 at a Stop -> rc1 with a reason"; else fail "resolver missing, marker 1, Stop -> rc=$rc out='$out'"; fi
+HIMMEL_READINESS=1 no_node "$CALL" "$fc/hook.js" "$fc/other.sh" --fail-closed-when HIMMEL_READINESS=1
+if [ "$rc" -eq 2 ] && node_said "$err"; then pass "no node, marker 1, the pair only as literal hook arguments -> rc2"; else fail "no node, marker 1, pair after the hook script -> rc=$rc err='$err'"; fi
+HIMMEL_READINESS=1 no_node "$CALL" "$fc/hook.js" --fail-closed-when HIMMEL_WORKER=1 "$fc/other.sh"
+if [ "$rc" -eq 2 ] && node_said "$err"; then pass "no node, marker 1, a different --fail-closed-when marker -> rc2"; else fail "no node, marker 1, other --fail-closed-when -> rc=$rc err='$err'"; fi
+HIMMEL_READINESS='' no_resolver "$CALL"
+if [ "$rc" -eq 2 ] && file_said "$out"; then pass "resolver missing, no marker -> rc2"; else fail "resolver missing, no marker -> rc=$rc out='$out'"; fi
 if [ "$(id -u)" != 0 ]; then
     cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/resolve-node.sh" "$fc/plugin/hooks/resolve-node.sh"; chmod 000 "$fc/plugin/hooks/resolve-node.sh"
-    rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh 2>&1)" || rc=$?
+    HIMMEL_READINESS=1 no_resolver "$CALL" --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh
     chmod 644 "$fc/plugin/hooks/resolve-node.sh"
-    if [ "$rc" -eq 2 ] && case "$out" in *"no usable node while HIMMEL_READINESS=1"*) true ;; *) false ;; esac; then pass "resolver unreadable, marker 1 -> rc2 with a reason"; else fail "resolver unreadable, marker 1 -> rc=$rc out='$out'"; fi
+    if [ "$rc" -eq 2 ] && file_said "$out"; then pass "resolver unreadable, marker 1 -> rc2 with a reason"; else fail "resolver unreadable, marker 1 -> rc=$rc out='$out'"; fi
+fi
+
+echo "== 14007: every early end answers by the event =="
+E="$UTILS_ROOT/14007"; mkdir -p "$E"
+read -r -a LSH <<< "${LAUNCHER_SH:-sh}"
+EARLY_ENDS='nowhere no-resolver wrong-binary missing-dependency signal too-old ran-nothing no-runner'
+mk_end() {
+    t="$E/$1"; rm -rf "$t"; mkdir -p "$t/hooks" "$t/claude" "$t/home"
+    cp "$RUN" "$t/hooks/run-node.sh"
+    : > "$t/hooks/run-hook-with-bash.js"
+    cat > "$t/hooks/resolve-node.sh" <<EOF
+resolve_node() { printf '%s\n' '$t/node'; }
+EOF
+    local body='exit 0'
+    case "$1" in
+        nowhere) printf 'resolve_node() { return 1; }\n' > "$t/hooks/resolve-node.sh" ;;
+        no-resolver) rm -f "$t/hooks/resolve-node.sh" ;;
+        wrong-binary) printf '\177ELF\000\000\000\000' > "$t/node"; chmod +x "$t/node"; return 0 ;;
+        missing-dependency) body='echo "cannot load a library" >&2; exit 1' ;;
+        signal) body='kill -9 $$' ;;
+        too-old) body='echo "SyntaxError: Unexpected token" >&2; exit 1' ;;
+        no-runner) rm -f "$t/hooks/run-hook-with-bash.js" ;;
+    esac
+    printf '#!/bin/sh\n%s\n' "$body" > "$t/node"; chmod +x "$t/node"
+}
+reason_of() {
+    case "$1" in
+        nowhere) printf 'Node was not found' ;;
+        no-resolver|no-runner) printf "is missing or can't be read" ;;
+        *) printf 'ended without an answer (code ' ;;
+    esac
+}
+ask() {
+    local payload="$1"; shift
+    out="$(printf '%s' "$payload" | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" "${LSH[@]}" "$t/hooks/run-node.sh" "$t/hooks/run-hook-with-bash.js" "$@" 2>"$t/err.txt")"
+    rc=$?
+    err="$(cat "$t/err.txt")"
+}
+way_words() {
+    case "$1" in
+        alone) WORDS=(guard.sh) ;;
+        chain) WORDS=(--chain guard.sh) ;;
+        each) WORDS=(--chain --entry-timeout-s=120 --each guard.sh) ;;
+    esac
+}
+one_line() {
+    local line
+    [ "$(grep -c '^himmel: ' "$t/err.txt")" = 1 ] || return 1
+    line="$(grep '^himmel: ' "$t/err.txt")"
+    case "$line" in *"$(reason_of "$1")"*) return 0 ;; *) return 1 ;; esac
+}
+expect() {
+    local name="$1" want="$2"
+    if [ "$rc" -eq "$want" ] && [ -z "$out" ]; then pass "$name"; else fail "$name -> rc=$rc out='$out' err='$err'"; fi
+}
+for end in $EARLY_ENDS; do
+    mk_end "$end"
+    told=1
+    for way in alone chain each; do
+        way_words "$way"
+        ask "$CALL" "${WORDS[@]}"
+        expect "14007 $end $way PreToolUse refuses" 2
+        one_line "$end" || told=0
+        for event in PermissionRequest PostToolUse PreCompact SessionStart SessionEnd Stop; do
+            ask "{\"hook_event_name\":\"$event\"}" "${WORDS[@]}"
+            expect "14007 $end $way $event ends with 1" 1
+            { one_line "$end" && case "$err" in *'this hook did not run'*) true ;; *) false ;; esac; } || told=0
+        done
+    done
+    if [ "$told" = 1 ]; then pass "14007 $end names its reason in one line"; else fail "14007 $end names its reason in one line -> last err='$err'"; fi
+done
+if [ "$(id -u)" != 0 ]; then
+    mk_end no-runner; : > "$t/hooks/run-hook-with-bash.js"; chmod 000 "$t/hooks/run-hook-with-bash.js"
+    ask "$CALL" guard.sh
+    if [ "$rc" -eq 2 ] && one_line no-runner; then pass "14007 unreadable runner names its reason in one line"; else fail "14007 unreadable runner names its reason in one line -> rc=$rc err='$err'"; fi
+    chmod 644 "$t/hooks/run-hook-with-bash.js"
+fi
+
+mk_end nowhere
+ask '{"tool_name":"Bash"}' guard.sh; expect "14007 no event refuses" 2
+ask '' guard.sh; expect "14007 empty input refuses" 2
+ask '{"hook_event_name":"preToolUse"}' guard.sh; expect "14007 preToolUse refuses" 2
+ask '{"hook_event_name":"PreToolUse","tool_input":{"command":"echo \"hook_event_name\":\"Stop\""}}' guard.sh
+expect "14007 a tool call whose text names another event refuses" 2
+for event in Stop PreCompact; do
+    ask "{\"hook_event_name\":\"$event\",\"last\":\"PreToolUse \\\"hook_event_name\\\":\\\"PreToolUse\\\"\"}" guard.sh
+    expect "14007 $event with the word PreToolUse in its text ends with 1" 1
+done
+ask '{"hook_event_name":"SomethingNew"}' guard.sh; expect "14007 unknown event ends with 1" 1
+ask $'{ "hook_event_name" :\n\t "PreToolUse" }\r\n' guard.sh; expect "14007 white space around a PreToolUse key and value refuses" 2
+ask $'{"hook_event_name":\r\n  "Stop"}' guard.sh; expect "14007 white space around a Stop key and value ends with 1" 1
+ask '{}' --chain --lifecycle guard.sh; expect "14007 lifecycle with no event ends with 1" 1
+
+for end in $EARLY_ENDS; do
+    [ "$end" != no-runner ] || continue
+    mk_end "$end"
+    out="$(printf '%s' "$CALL" | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" "${LSH[@]}" "$t/hooks/run-node.sh" "$t/peer-marker.mjs" verify --key-file "$t/key" 2>/dev/null)"
+    rc=$?
+    case "$rc:$out" in
+        0:verified|1:unverified) fail "14007 peer mark kept at $end -> '$rc:$out'" ;;
+        *) pass "14007 peer mark kept at $end" ;;
+    esac
+done
+
+echo "== 14007: controls with a node that works =="
+if ! command -v node >/dev/null 2>&1; then
+    echo "  SKIP: no real node on PATH"
+else
+    G="$E/g"; mkdir -p "$G"
+    RUNNER="$REPO_ROOT/scripts/hooks/run-hook-with-bash.js"
+    guard() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$G/$1.sh"; chmod +x "$G/$1.sh"; }
+    guard allow 'cat >/dev/null'
+    guard refuse 'cat >/dev/null; echo no >&2; exit 2'
+    guard one 'cat >/dev/null; exit 1'
+    guard json 'cat >/dev/null; echo "{\"systemMessage\":\"a\"}"'
+    # shellcheck disable=SC2016
+    guard take 'cat > "$TAKE"'
+    # shellcheck disable=SC2016
+    guard seen 'cat >/dev/null; printf "%s" "${RUN_NODE_VERDICT-unset}" > "$TAKE"'
+    # shellcheck disable=SC2016
+    guard hang 'cat >/dev/null; echo $PPID > "$TAKE.new"; mv "$TAKE.new" "$TAKE"; sleep 5'
+    printf '%s' "$CALL" > "$G/call.json"
+    { printf '{"hook_event_name":"PreToolUse","pad":"'; head -c 5242880 /dev/zero | tr '\0' x; printf '"}\n\n'; } > "$G/big.json"
+    printf '{"hook_event_name":"PreToolUse","pad":"\377\376\200"}\n' > "$G/bytes.json"
+    words_for() {
+        local way="$1" g="$G/$2.sh"
+        case "$way" in
+            alone) WORDS=("$g") ;;
+            chain) WORDS=(--chain "$g") ;;
+            each) WORDS=(--chain --entry-timeout-s=120 --each "$g") ;;
+        esac
+    }
+    real() {
+        out="$(env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$G/claude" TAKE="$G/take" "${LSH[@]}" "$RUN" "$RUNNER" "${WORDS[@]}" < "$G/$1.json" 2>"$G/err.txt")"
+        rc=$?
+        err="$(cat "$G/err.txt")"
+    }
+    as_today() {
+        env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR TAKE="$G/want" node "$RUNNER" "${WORDS[@]}" < "$G/$1.json" >/dev/null 2>&1
+    }
+    check() {
+        local name="$1" want_rc="$2" want_out="$3" want_err="$4"
+        if [ "$rc" -eq "$want_rc" ] && [ "$out" = "$want_out" ] && [ "$err" = "$want_err" ]; then pass "$name"; else fail "$name -> rc=$rc out='$out' err='$err'"; fi
+    }
+    for way in alone chain each; do
+        words_for "$way" allow; real call; check "14007 control allow $way" 0 '' ''
+        words_for "$way" refuse; real call; check "14007 control refuse $way" 2 '' 'no'
+        words_for "$way" one; real call
+        want=1; [ "$way" != each ] || want=0
+        if [ "$rc" -eq "$want" ]; then pass "14007 control 1 $way"; else fail "14007 control 1 $way -> rc=$rc err='$err'"; fi
+        words_for "$way" json; real call; check "14007 control JSON $way" 0 '{"systemMessage":"a"}' ''
+        words_for "$way" take; rm -f "$G/take" "$G/want"; as_today big; real big
+        if [ "$rc" -eq 0 ] && [ -s "$G/want" ] && cmp -s "$G/take" "$G/want"; then pass "14007 control 5 MB input arrives whole $way"; else fail "14007 control 5 MB input arrives whole $way -> rc=$rc err='$err'"; fi
+        words_for "$way" take; rm -f "$G/take" "$G/want"; as_today bytes; real bytes
+        if [ "$rc" -eq 0 ] && [ -s "$G/want" ] && cmp -s "$G/take" "$G/want"; then pass "14007 control bytes that are no valid text arrive as today $way"; else fail "14007 control bytes that are no valid text arrive as today $way -> rc=$rc err='$err'"; fi
+        words_for "$way" seen; rm -f "$G/take"; real call
+        if [ "$rc" -eq 0 ] && [ "$(cat "$G/take" 2>/dev/null)" = unset ]; then pass "14007 control a check sees no RUN_NODE_VERDICT $way"; else fail "14007 control a check sees no RUN_NODE_VERDICT $way -> rc=$rc saw='$(cat "$G/take" 2>/dev/null)'"; fi
+
+        words_for "$way" hang; rm -f "$G/take"
+        env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$G/claude" TAKE="$G/take" "${LSH[@]}" "$RUN" "$RUNNER" "${WORDS[@]}" < "$G/call.json" >/dev/null 2>&1 &
+        launcher=$!
+        tries=0
+        while [ ! -f "$G/take" ] && [ "$tries" -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
+        kill -TERM "$launcher" 2>/dev/null
+        wait "$launcher"
+        rc=$?
+        node_pid="$(cat "$G/take" 2>/dev/null)"
+        if [ -n "$node_pid" ] && [ "$rc" -eq 2 ] && ! kill -0 "$node_pid" 2>/dev/null; then pass "14007 a stop leaves no Node, $way"; else fail "14007 a stop leaves no Node, $way -> rc=$rc node='$node_pid'"; fi
+    done
+    WORDS=(--optional "$G/absent.sh"); real big; check "14007 control input not read leaves stderr alone" 0 '' ''
+    printf 'process.stderr.write(process.env.RUN_NODE_VERDICT || "unset");\nprocess.exit(Number(require("fs").readFileSync(0, "utf8").trim()));\n' > "$G/other.js"
+    out="$(printf '7\n' | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR -u RUN_NODE_VERDICT "${LSH[@]}" "$RUN" "$G/other.js" 2>"$G/err.txt")"
+    rc=$?; err="$(cat "$G/err.txt")"
+    check "14007 control a second program keeps its code and reads its input itself" 7 '' 'unset'
 fi
 
 echo

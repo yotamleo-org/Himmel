@@ -53,5 +53,16 @@ resolve_node() {
         if [ -n "$_rn_fnm_newest" ] && [ -x "$_rn_fnm_newest" ]; then printf '%s\n' "$_rn_fnm_newest"; return 0; fi
     fi
 
+    for _rn_manager in volta asdf mise; do
+        case "$_rn_manager" in
+            volta) _rn_root="${VOLTA_HOME:-${HOME:-}/.volta}/tools/image/node" ;;
+            asdf) _rn_root="${ASDF_DATA_DIR:-${HOME:-}/.asdf}/installs/nodejs" ;;
+            mise) _rn_root="${MISE_DATA_DIR:-${HOME:-}/.local/share/mise}/installs/node" ;;
+        esac
+        [ -d "$_rn_root" ] || continue
+        _rn_newest="$(printf '%s\n' "$_rn_root"/*/bin/node | sort -V | tail -1)"
+        if [ -n "$_rn_newest" ] && [ -x "$_rn_newest" ]; then printf '%s\n' "$_rn_newest"; return 0; fi
+    done
+
     return 1
 }
