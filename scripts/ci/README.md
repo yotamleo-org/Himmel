@@ -244,9 +244,11 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
   flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
   day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
   a run older than the read window, and a next push more than 21 days late, are not seen.
-  A call that gets a 5xx or no answer (120 seconds) is tried three times. Runs that could not be
-  read (that, the call cap, or a rate limit) are left out and listed in the state until a later
-  collect has read them, however old they are; until then each collect exits 4 and the table's
+  A run already read is looked at again only when its branch has a later run.
+  A call that gets a 5xx or no answer (120 seconds) is tried three times. A collect stops reading
+  after 45 minutes so that the state is saved. Runs that could not be read (that, the call cap, or
+  a rate limit) are left out and listed in the state until a later collect has read them, however
+  old they are; until then each collect exits 4 and the table's
   first line says how many runs it is missing. A run whose next-push comparison fails that way
   keeps its events as compare-failed and is listed too.
 - `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether

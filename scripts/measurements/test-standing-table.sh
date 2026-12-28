@@ -403,11 +403,16 @@ mkdir -p "$STUB/bin"
 cat > "$STUB/bin/gh" <<'SH'
 #!/usr/bin/env bash
 ep="${*: -1}"
-run() { printf '{"id":%s,"run_attempt":1,"head_branch":"b%s","head_sha":"S%s","pull_requests":[{"number":%s}],"status":"completed","conclusion":"failure","created_at":"2026-12-01T%s:00:00Z","updated_at":"2026-12-01T%s:30:00Z","event":"pull_request"}' "$1" "$1" "$1" "$1" "$2" "$2"; }
+run() { printf '{"id":%s,"run_attempt":1,"head_branch":"b%s","head_sha":"S%s","pull_requests":[{"number":%s}],"status":"completed","conclusion":"failure","created_at":"2026-12-01T%s:00:00Z","updated_at":"2026-12-01T%s:30:00Z","event":"pull_request"}' "$1" "${3:-$1}" "$1" "${3:-$1}" "$2" "$2"; }
 case "$ep" in
-  */workflows/ci.yml/runs*event=pull_request*)
-    printf '{"total_count":2,"workflow_runs":[%s,%s]}' "$(run 11 10)" "$(run 12 11)" ;;
+  */workflows/ci.yml/runs*event=pull_request\&created=2026-12-01T*)
+    if [ -f "$STUB_DIR/later-12" ]; then
+      printf '{"total_count":3,"workflow_runs":[%s,%s,%s]}' "$(run 11 10)" "$(run 12 11)" "$(run 13 12 12)"
+    else
+      printf '{"total_count":2,"workflow_runs":[%s,%s]}' "$(run 11 10)" "$(run 12 11)"
+    fi ;;
   */workflows/ci.yml/runs*) printf '{"total_count":0,"workflow_runs":[]}' ;;
+  */compare/*) printf '{"files":[]}' ;;
   */jobs\?*)
     id=${ep#*actions/runs/}; id=${id%%/*}
     size=${ep#*per_page=}; size=${size%%&*}
@@ -497,13 +502,59 @@ else
 fi
 
 live "$TMP/live-redo" > /dev/null 2>&1; rc=$?
-touch "$STUB/drop-12"
+touch "$STUB/drop-12" "$STUB/later-12"
 out=$(live "$TMP/live-redo" 2>&1); rc2=$?
-rm -f "$STUB/drop-12"
+rm -f "$STUB/drop-12" "$STUB/later-12"
 if [ "$rc" -eq 0 ] && [ "$rc2" -eq 4 ] && [ "$(held_runs "$TMP/live-redo")" = 12.1 ]; then
   ok "S11: a run read before whose re-read fails is owed again and the night is red"
 else
   bad "S11: failed re-read rc=$rc rc2=$rc2" "$out"
+fi
+
+live "$TMP/live-cut" > /dev/null 2>&1; rc=$?
+touch "$STUB/later-12"
+out=$(live "$TMP/live-cut" --call-cap 8 2>&1); rc2=$?
+first=$(held_runs "$TMP/live-cut" 2>/dev/null)
+out2=$(live "$TMP/live-cut" 2>&1); rc3=$?
+rm -f "$STUB/later-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 8 reached' && [ "$rc3" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cut")" ]; then
+  ok "S11: a second look cut by the call cap leaves the run owed and the night red, and the next collect reads it"
+else
+  bad "S11: cut re-read rc=$rc rc2=$rc2 first=$first rc3=$rc3" "$out$out2"
+fi
+
+live "$TMP/live-seen" > /dev/null 2>&1; rc=$?
+touch "$STUB/drop-12"
+out=$(live "$TMP/live-seen" 2>&1); rc2=$?
+rm -f "$STUB/drop-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && grepq "$out" 'runs_read=0 '; then
+  ok "S11: a run already read is not looked at again while its branch has no later run"
+else
+  bad "S11: needless second look rc=$rc rc2=$rc2" "$out"
+fi
+
+out=$(PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("st", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+src = m.GhSource("o/r", 900)
+src.began -= m.READ_SECONDS * 0.8
+_, done, missed, stats = m.build_events(src, "2026-12-01", "2026-12-01", m.test_universe(sys.argv[2]), set(), set())
+early = src.calls
+src.jobs(12)
+src.began -= m.READ_SECONDS
+try:
+    src.jobs(11)
+    late = "read"
+except m.Unread:
+    late = "cut"
+print(len(done), sorted(missed), early, src.calls, late, stats["why"])
+' "$SCRIPT" "$REPO" 2>&1)
+if [ "$out" = "0 ['11.1', '12.1'] 4 5 cut the time to read is used up" ]; then
+  ok "S11: the runs are read for two thirds of the reading time only, and nothing is asked once all of it is gone"
+else
+  bad "S11: reading time" "$out"
 fi
 
 touch "$STUB/hang-12"
