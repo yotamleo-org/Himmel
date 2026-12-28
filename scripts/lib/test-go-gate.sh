@@ -25,6 +25,7 @@
 # Platform guard: POSIX bash 3.2+ (no hook
 # dispatch here).
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GO_GATE_SRC="${GO_GATE_SRC:-$HERE/go-gate.sh}"
@@ -1486,9 +1487,9 @@ while IFS=$'\t' read -r c start want _nearest; do
 done < "$FIX/cases.tsv"
 
 mkdir -p "$AT/bin" "$AT/home/$WORKER_HEX" "$AT/home/$CHIEF_HEX"
-cp "$(command -v bash)" "$AT/bin/agy"
-cp "$(command -v bash)" "$AT/bin/t3code"
-cp "$(command -v bash)" "$AT/bin/t3codex"
+stand_in_program "$(command -v bash)" "$AT/bin/agy"
+stand_in_program "$(command -v bash)" "$AT/bin/t3code"
+stand_in_program "$(command -v bash)" "$AT/bin/t3codex"
 chain_worker() {
     "$AT/bin/agy" -c "$1; rc=\$?; exit \$rc" agy --gemini-dir "$AT/home/$WORKER_HEX"
 }

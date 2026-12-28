@@ -1768,6 +1768,33 @@ if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 the bracket-slash scan pa
 OUT26="$(cd "$REPO_ROOT" && git ls-files -z '*.awk' '*.sh' '*.bash' ':!scripts/lint/test-shell-lint.sh' ':!scripts/ci/run-unchecked-mktemp-under-bwk.sh' | xargs -0 bash -c "$(declare -f awk_bracket_slash)"'; awk_bracket_slash "$@"' _)"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 no awk regex literal ends early at a / inside a bracket (BSD awk: write [^\\/])"; else fail "26 BSD awk rejects an unescaped / in a bracket (write [^\\/]), rc=$EC26" "$OUT26"; fi
 
+printf '\nCase 27: copied-program detection\n'
+mkdir -p "$TMP_ROOT/c27"
+cat > "$TMP_ROOT/c27/test-copy.sh" <<'SH'
+cp "$(command -v bash)" "$d/claude"
+cp -p /bin/sh "$d/hook"
+cp "$BASH" "$d/agy"
+cp -- /bin/sh "$d/dash"
+SH
+cat > "$TMP_ROOT/c27/test-link.sh" <<'SH'
+ln -s "$(command -v bash)" "$d/claude"
+cp "$d/stub" "$d/codex"
+cp "$d/bin/claude" "$d/claude.ok"
+SH
+cp "$TMP_ROOT/c27/test-copy.sh" "$TMP_ROOT/c27/tool.sh"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-copy.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 1 ]; then pass "27a a test file that copies a system program fails"; else fail "27a expected rc 1, got $EC27" "$OUT27"; fi
+assert_contains "27b [copied-program] cites the command -v copy" "[copied-program] line 1" "$OUT27"
+assert_contains "27c [copied-program] cites the /bin copy" "[copied-program] line 2" "$OUT27"
+assert_contains "27d [copied-program] cites the \$BASH copy" "[copied-program] line 3" "$OUT27"
+assert_contains "27e [copied-program] cites the copy behind --" "[copied-program] line 4" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-link.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27f a link and a copy of the test's own stub pass"; else fail "27f expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27g a link and a copy of the test's own stub are clean" "[copied-program]" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/tool.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27h a script that is not a test file passes"; else fail "27h expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27i a script that is not a test file is not held to the rule" "[copied-program]" "$OUT27"
+
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 printf '====================================\n'

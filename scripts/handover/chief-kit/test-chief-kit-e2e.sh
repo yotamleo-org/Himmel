@@ -25,6 +25,7 @@
 # reads pgrep, atq, /proc); this suite exits 0 elsewhere.
 KP=HIMMEL
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 if [ "$(uname -s)" != Linux ]; then
     echo "skip - chief-kit e2e is Linux-only (the kit reads /proc and pgrep)"
@@ -66,7 +67,7 @@ printf '#!/usr/bin/env bash\ncase "$*" in *"pr list"*) echo "[]" ;; *) exit 1 ;;
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/atq"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/bun"
 chmod +x "$W/bin/gh" "$W/bin/atq" "$W/bin/bun"
-cp "$(command -v bash)" "$W/bin/claude"
+stand_in_program "$(command -v bash)" "$W/bin/claude"
 export PATH="$W/bin:$PATH"
 printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' > "$W/bank.json"
 export TICK_BANK_CACHE_FILE="$W/bank.json" CADENCE_USAGE_CACHE="$W/bank.json" CADENCE_USAGE_SKIP_REFRESH=1
