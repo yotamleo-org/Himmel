@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: After enable, proof set and list work without an ingest lease on schema v1, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text.
+# evidence: After enable, proof set and list work without an ingest lease on schema v2, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text.
 # verify: feature
 # mutate: scripts/jira/src/proof-meta.ts::if (v === 'yes') return true;
 # not-shown: dispatcher and status page integration, a live Jira write or read (the CLI is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/), the commander flag wiring of create and edit, and actual model and VM execution (https://nodejs.org/api/sqlite.html)
@@ -8,7 +8,7 @@ set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 root="$(pwd -P)"
-echo "1. the state proof CLI on schema v1"
+echo "1. the state proof CLI on schema v2"
 node --input-type=module <<'JS' || exit 1
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -34,12 +34,12 @@ try {
   const rows = JSON.parse(cli('proof', 'list'));
   assert.deepEqual(rows.map(r => [r.ticket, r.needs_model_call, r.proof_target]), [['T-1', 0, 'sandbox'], ['T-2', 1, 'container']]);
   const db = D.openReader(path.join(state, 'himmel-state.db'));
-  assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '2');
   assert.deepEqual(D.ticketProofMeta(db, { needs_model_call: true, proof_target: 'container' }).map(r => r.ticket), ['T-2']);
   db.close();
 } catch (e) {
   console.log(e.message);
-  console.log('EVIDENCE-CLAIM fails: the v1 proof CLI or its recorded requirements did not match');
+  console.log('EVIDENCE-CLAIM fails: the proof CLI or its recorded requirements did not match');
   process.exitCode = 1;
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

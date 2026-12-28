@@ -8,7 +8,7 @@ fill_plan.py slots --doc D --manifest M --bucket B --primary P --kit K
 fill_plan.py ranks --record PATH                       prints the record's tracks and ranks as JSON
 It writes nothing: the ledger rows are the shell's. Exit: 0 a plan, `full` or `supply-short`; 3 a STOP; 4 slots none; 2 usage.
 Seams (a command line each): FLEET_FILL_PREFLIGHT_CMD, FLEET_FILL_SLOTS_CMD, FLEET_FILL_ROUTE_CMD, FLEET_FILL_WORKTREE_CMD,
-FLEET_FILL_HOLDS_CMD, FLEET_FILL_CHECKNAME_CMD, FLEET_FILL_THREADS_CMD; FLEET_FILL_POOL_DEADLINE; FLEET_FILL_ATTACH_TTL.
+FLEET_FILL_HOLDS_CMD, FLEET_FILL_CHECKNAME_CMD, FLEET_FILL_THREADS_CMD, FLEET_FILL_BUDGET_CMD; FLEET_FILL_POOL_DEADLINE; FLEET_FILL_ATTACH_TTL.
 """
 import argparse
 import importlib.util
@@ -203,6 +203,18 @@ def slot_math(args, doc_text, info, census):
               os.path.realpath(r['manifest']) == os.path.realpath(args.manifest)))
     own_free = max(0, min(share - own, num['slack'] - sum(c['free'] for c in chiefs)))
     return dict(num, chiefs=chiefs, mine=None, share=share, own=own, own_free=own_free, cap_k=num['target'])
+
+
+def read_budget(args, build, parked):
+    argv = seam('FLEET_FILL_BUDGET_CMD', ['node', os.path.join(args.kit, '..', '..', 'lanes', 'pool-budget.mjs')])
+    rc, out, err = run_cmd(argv + ['room', '--build', str(build), '--parked', str(parked)], 30)
+    try:
+        if rc != 0:
+            raise ValueError(rc)
+        data = json.loads(out)
+        return {side: {k: data[side][k] for k in ('used', 'cap', 'room', 'source')} for side in ('build', 'parked')}
+    except (ValueError, KeyError, TypeError):
+        raise Stop('pool-budget-unread', 'the build and parked caps are unreadable')
 
 
 def do_slots(args):
@@ -602,6 +614,10 @@ def do_run(args):
                 raise Stop('worktree-unread', 'ceiling or count unreadable')
             headroom = max(0, int(o1) - int(o2))
         hdr['headroom'] = headroom
+        budget = read_budget(args, m['occupied'], m['ciwait'])
+        build, parked = budget['build'], budget['parked']
+        build_room = m['own_free'] if build['source'] == 'default' else build['room']
+        m['build_full'] = build_room == 0
         pool = read_pool(args, m['own_free'], not unmanaged)
         if pool['stops']:
             for s in pool['stops']:
@@ -616,14 +632,19 @@ def do_run(args):
             hdr['overlay'] = fo.group(3)
         ranks = read_ranks(fo.group(2) if fo else '')
         slack = m['own_free']
-        batch = min(slack, headroom)
-        dpicks = min(slack, headroom, len(pool['cands']))
+        batch = min(slack, headroom, build_room)
+        dpicks = min(batch, len(pool['cands']))
         hdr['deadline_picks'] = dpicks
         hdr['deadline'] = args.start + pool_seconds() + 30 + 30 * dpicks
         if m['target'] > m['cap']:
             out.append('WARN cap-below-target target=%d cap=%d' % (m['target'], m['cap']))
         if headroom < slack:
             out.append('WARN worktree-ceiling headroom=%d' % headroom)
+        if build['room'] < slack:
+            out.append('WARN build-wip-cap build=%d/%d source=%s %s' % (
+                build['used'], build['cap'], build['source'], 'not-enforced' if build['source'] == 'default' else 'room=%d' % build['room']))
+        if parked['room'] == 0:
+            out.append('WARN parked-pr-cap parked=%d/%d source=%s' % (parked['used'], parked['cap'], parked['source']))
         plan(args, m, info, doc_text, lines, asked, registry, runs, done, reserved, refilled_before, bound, census, pool, ranks, batch, out, res, headroom, rows)
         return finish(res['state'], res['exit'])
     except Stop as s:
@@ -795,6 +816,8 @@ def plan(args, m, info, doc_text, lines, asked, registry, runs, done, reserved, 
         tail += ' held-tracks=%s' % ','.join(held_ids)
     if headroom == 0:
         tail += ' worktree-ceiling'
+    if m['build_full']:
+        tail += ' build-wip-cap'
     out.append(tail)
     for tid in held_ids:
         out.append('OPERATOR-ASK fill-order %s %s release-to-fill' % (tid, held_tracks[tid]))

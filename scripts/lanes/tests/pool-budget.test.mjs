@@ -161,6 +161,26 @@ test('PB2 caps', () => {
   }
 });
 
+test('PB2b room', () => {
+  const room = (args, env = {}) => run(MODULE, ['room', ...args], { env: { HIMMEL_CONFIG_DIR: fresh('x'), ...env } });
+  const ok = room(['--build', '18', '--parked', '4']);
+  assert.equal(ok.code, 0, ok.err);
+  assert.deepEqual(JSON.parse(ok.out), {
+    build: { used: 18, cap: 20, room: 2, source: 'default' },
+    parked: { used: 4, cap: 30, room: 26, source: 'default' },
+  });
+  const over = JSON.parse(room(['--build', '33', '--parked', '30'], { HIMMEL_BUILD_WIP_CAP: '30' }).out);
+  assert.deepEqual(over.build, { used: 33, cap: 30, room: 0, source: 'env' });
+  assert.equal(over.parked.room, 0);
+  const guarded = { HIMMEL_CONFIG_DIR: writeCfg({ policy: { HIMMEL_WORKTREE_CEILING: 0, workflowGuards: { worktree_ceiling: true } } }) };
+  assert.equal(room(['--build', '1', '--parked', '1'], guarded).code, 0, 'the worktree ceiling is not part of the room');
+  for (const bad of [[], ['--build', '1'], ['--build', '-1', '--parked', '1'], ['--build', 'x', '--parked', '1'], ['--build', '1', '--parked', '1', '--state', 'f'], ['--build', '1', '--build', '2', '--parked', '1']]) {
+    const r = room(bad);
+    assert.equal(r.code, 2, JSON.stringify(bad));
+    assert.equal(r.out, '');
+  }
+});
+
 test('PB3 floor first', () => {
   const s = st({
     tracks: [trk('hi', 0, 0), trk('lo', 1, 50)],

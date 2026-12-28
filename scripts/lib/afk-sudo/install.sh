@@ -70,16 +70,21 @@ enable_cmd() {
     done
     echo "SUDO_EDITOR=nano sudoedit $f   (no editor found; install one first: $(pkg_hint nano))"
 }
+lint_pin() {
+    local f=$1/../../handover/chief-kit/brief-lint.sh
+    [ -f "$f" ] || return 0
+    "$PYTHON" -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$f"
+}
 install_config() {
-    local src=$1 cfg=$2 added
+    local src=$1 cfg=$2 pin=${3:-} added
     if [ ! -e "$cfg" ] && [ ! -L "$cfg" ]; then
         install -o root -g "$ROOT_GROUP" -m 0644 "$src/afk-sudo.json.template" "$cfg" || return 1
-        return 0
+        [ -n "$pin" ] || return 0
     fi
     # shellcheck disable=SC2016 # python source, not shell
     added=$("$PYTHON" -I -c '
 import json, os, stat, sys, tempfile
-tpl_path, cfg_path = sys.argv[1:3]
+tpl_path, cfg_path, pin = sys.argv[1:4]
 owner = int(os.environ.get("AFK_OWNER_UID", "0")) if os.geteuid() != 0 else 0
 def refuse(why):
     sys.exit("install.sh: refusing " + cfg_path + ": " + why + " (the helper refuses it too); fix it first")
@@ -109,6 +114,10 @@ def fill(dst, src, prefix):
         elif isinstance(dst[k], dict) and isinstance(v, dict):
             fill(dst[k], v, prefix + k + ".")
 fill(cur, tpl, "")
+hu = cur.get("helper_update")
+if pin and isinstance(hu, dict) and hu.get("lint_sha256") != pin:
+    hu["lint_sha256"] = pin
+    added = [k for k in added if k != "helper_update.lint_sha256"] + ["helper_update.lint_sha256"]
 if added:
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg_path), prefix=".afk-sudo.")
     try:
@@ -135,9 +144,9 @@ if added:
     finally:
         os.close(dfd)
 print(" ".join(added))
-' "$src/afk-sudo.json.template" "$cfg") || { echo "install.sh: the new keys were not added to $cfg; it is left as it was" >&2; return 1; }
+' "$src/afk-sudo.json.template" "$cfg" "$pin") || { echo "install.sh: the new keys were not added to $cfg; it is left as it was" >&2; return 1; }
     if [ -n "$added" ]; then
-        echo "Added the new keys to $cfg (existing values untouched): $added"
+        echo "Set these keys in $cfg (other values untouched): $added"
     fi
 }
 install_notice_env() {
@@ -269,7 +278,8 @@ done
 tmp=$(mktemp "${TMPDIR:-/tmp}/afk-sudo.XXXXXX") || die "mktemp failed"
 trap 'rm -f "$tmp"' EXIT
 
-install_config "$src" "$CONFIG" || die "cannot install the config"
+pin=$(lint_pin "$src") || die "cannot hash brief-lint.sh"
+install_config "$src" "$CONFIG" "$pin" || die "cannot install the config"
 
 if [ ! -e "$SEED" ]; then
     (umask 077; "$PYTHON" -I -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())' > "$SEED.new") || die "cannot generate the seed"

@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — recheck the TLA+ models a change touches and replay them on the real code
-usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n> | --budget-s <n>] [--json] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 preexisting, model-only, inconclusive or error */
+usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n> | --budget-s <n>] [--anchor <rev>] [--require-box] [--json] | inputs --base <rev> --head <rev> --out <new dir> [--repo <dir>] [--bucket <dir>] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 preexisting, model-only, inconclusive or error */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { REPO, atStop, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './qa-lib.mjs';
 import { locked } from './qa-ledger.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { selectInput } from './qa-select.mjs';
 import { REGISTRY, auditBucket, loadRegistry, modelsFor, resolveInput, saveRegistry, sourcesOf } from './qa-registry.mjs';
-import { isConfirmed, replayer } from './qa-replay-side.mjs';
+import { isConfirmed, replayer, sandbox } from './qa-replay-side.mjs';
 import { checkModel, toolchain } from './qa-tlc.mjs';
 
 export const EXIT = { 'CLEAR-BOUNDED': 0, OUT: 0, CONFIRMED: 1, PREEXISTING: 2, 'MODEL-ONLY': 2, INCONCLUSIVE: 2 };
@@ -95,7 +95,7 @@ export function bundleFor({ model, matched, tlc, drift, steps, ctx, started, out
 const REPORT = { 0: { status: 'holds' }, 1: { status: 'witness' }, 3: { status: 'infra', infra: 'java-absent', detail: 'model-check-report.sh found no Java' } };
 
 export function withReport(direct, report) {
-  const kept = { log: direct.log, report_log: report.log, controls: direct.controls };
+  const kept = { log: direct.log, report_log: report.log, controls: direct.controls, started: direct.started };
   if (report.status === direct.status) return { ...direct, ...kept };
   if (report.status === 'infra') return { ...report, ...kept };
   return { status: 'infra', infra: 'tlc-error', detail: `the direct TLC run says ${direct.status} and model-check-report.sh says ${report.status}`, ...kept };
@@ -123,9 +123,18 @@ function modelsAt(repo, commit, models, dir) {
   return dir;
 }
 
-async function checkAll({ picked, registry, ctx, out, work }) {
+/** A run for a change reads this repository's model files from main's commit, never from the change. */
+function mainModels(ctx, models, dir) {
+  if (ctx.anchor) return modelsAt(ctx.repo, ctx.anchor, models, dir);
+  if (!models.some((m) => Object.keys(m.sha256).some((p) => p.startsWith('scripts/')))) return dir;
+  return modelsAt(REPO, commitOf(REPO, 'HEAD'), models, dir);
+}
+
+const changedModelFiles = (model, ctx) => (ctx.base === null ? [] : Object.keys(model.sha256).filter((p) => p.startsWith('scripts/') && blobOf(ctx.repo, ctx.base, p) !== blobOf(ctx.repo, ctx.head, p)));
+
+async function checkAll({ picked, registry, ctx, out, work, requireBox }) {
   const tools = await toolchain(registry.tlc, work);
-  const root = modelsAt(ctx.repo, ctx.head, picked.map((p) => p.model), join(work, 'head-models'));
+  const root = mainModels(ctx, picked.map((p) => p.model), join(work, 'main-models'));
   const checks = await mapLimit(picked, 2, async ({ model }) => {
     const started = new Date();
     const dir = join(work, 'tlc', model.id);
@@ -133,14 +142,14 @@ async function checkAll({ picked, registry, ctx, out, work }) {
     if (ctx.pr === null || !model.report_target || direct.status === 'infra') return { started, tlc: direct };
     return { started, tlc: withReport(direct, await reportModel({ model, bucket: ctx.bucket, root, pr: ctx.pr, dir })) };
   });
-  const replay = replayer({ repo: ctx.repo, base: ctx.base, head: ctx.head, work, settings: registry.replay, until: ctx.until });
+  const replay = replayer({ repo: ctx.repo, base: ctx.base, head: ctx.head, work, settings: registry.replay, until: ctx.until, requireBox });
   const bundles = [];
   for (const [i, { model, matched }] of picked.entries()) {
     const { started, tlc } = checks[i];
     const steps = await replay(model);
     const dir = join(out, model.id);
     const b = bundleFor({ model, matched, tlc, drift: driftOf(model, ctx.repo, ctx.head), steps, ctx, started, out: dir });
-    bundles.push({ id: model.id, verdict: b.verdict, reason: b.reason, infra: b.infra ?? steps.map((s) => s.infra ?? s.base?.infra).find(Boolean) ?? null, bundle: join(dir, 'bundle.json') });
+    bundles.push({ id: model.id, verdict: b.verdict, reason: b.reason, infra: b.infra ?? steps.map((s) => s.infra ?? s.base?.infra).find(Boolean) ?? null, bundle: join(dir, 'bundle.json'), started: tlc.started === true, file: tlc.file ?? null, files: tlc.started ? model.sha256 : null, changed: changedModelFiles(model, ctx) });
   }
   return bundles;
 }
@@ -160,7 +169,7 @@ function context(o) {
   if (o.pr !== undefined && !/^[1-9][0-9]*$/.test(o.pr)) fail('--pr is a pull request number');
   if (o['budget-s'] !== undefined && (o.pr !== undefined || !/^[1-9][0-9]*$/.test(o['budget-s']))) fail('--budget-s is a number of seconds and does not go with --pr');
   const until = o['budget-s'] ? Date.now() + Number(o['budget-s']) * 1000 : Infinity;
-  const ctx = { until, repo, base: input.base, head: input.head, paths: input.paths, pr: o.pr ? Number(o.pr) : null, bucket: o.bucket ? resolve(o.bucket) : handoverBucket() };
+  const ctx = { until, repo, base: input.base, head: input.head, paths: input.paths, pr: o.pr ? Number(o.pr) : null, bucket: o.bucket ? resolve(o.bucket) : handoverBucket(), anchor: o.anchor ? commitOf(repo, o.anchor) : null };
   if (o.files) {
     if (o.files.length > 0 && git(repo, ['status', '--porcelain', '--', ...o.files.map((f) => `:(literal)${f}`)]) !== '') fail('commit the listed files first: the evidence is bound to a commit');
     ctx.head = commitOf(repo, 'HEAD');
@@ -194,7 +203,7 @@ function claim(dir) {
 }
 
 async function run(argv) {
-  const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'out', 'registry', 'pr', 'budget-s'], list: ['files', 'model'], bool: ['json'] });
+  const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'out', 'registry', 'pr', 'budget-s', 'anchor'], list: ['files', 'model'], bool: ['json', 'require-box'] });
   const registry = loadRegistry(o.registry);
   const ctx = context(o);
   const picked = choose(registry, ctx.paths, o.model);
@@ -207,7 +216,8 @@ async function run(argv) {
     const work = mkdtempSync(join(scratch, 'qa-work-'));
     atStop.add(() => { for (const d of o.out ? [work] : [work, out]) rmSync(d, { recursive: true, force: true, maxRetries: 5 }); });
     try {
-      result.models = await checkAll({ picked, registry, ctx, out, work });
+      if (o['require-box'] && sandbox({ writable: [work], readable: [] }) === null) fail('no box without a network can be made here: nothing of the change was started');
+      result.models = await checkAll({ picked, registry, ctx, out, work, requireBox: o['require-box'] === true });
       result.verdict = overall(result.models.map((m) => m.verdict));
       result.exit = EXIT[result.verdict];
       result.out = out;
@@ -219,6 +229,34 @@ async function run(argv) {
     process.stdout.write(`qa-model-replay: verdict=${result.verdict} exit=${result.exit} models=${result.models.length}${result.out ? ` out=${result.out}` : ''}\n`);
   }
   return result.exit;
+}
+
+/** Copies out exactly the files that the covering models' entries name outside this repository, each only with its registered sum. */
+function inputs(argv) {
+  const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'registry', 'out'] });
+  if (!o.base || !o.head || !o.out) fail('inputs needs --base, --head and --out');
+  const registry = loadRegistry(o.registry);
+  const picked = modelsFor(registry, selectInput(o, resolve(o.repo ?? process.cwd())).paths);
+  const bucket = o.bucket ? resolve(o.bucket) : handoverBucket();
+  const out = resolve(o.out);
+  claim(out);
+  try {
+    for (const { model } of picked) {
+      for (const [pattern, want] of Object.entries(model.sha256)) {
+        if (pattern.startsWith('scripts/')) continue;
+        const path = resolveInput(pattern, bucket) ?? fail(`${pattern} is not on this machine`);
+        const bytes = readFileSync(path);
+        if (sha256(bytes) !== want) fail(`${pattern} is not the registered version`);
+        const to = join(out, relative(bucket, path));
+        mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+        writeFileSync(to, bytes, { mode: 0o600 });
+      }
+    }
+  } catch (e) {
+    rmSync(out, { recursive: true, force: true });
+    throw e;
+  }
+  return 0;
 }
 
 function audit(argv) {
@@ -266,6 +304,7 @@ async function sync(argv) {
 }
 
 await cli(import.meta, (argv) => {
+  if (argv[0] === 'inputs') return inputs(argv.slice(1));
   if (argv[0] === 'audit') return audit(argv.slice(1));
   if (argv[0] === 'sync') return sync(argv.slice(1));
   return run(argv);
