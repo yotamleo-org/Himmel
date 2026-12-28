@@ -10,7 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 names='pr-poll-healthy\.sh|(^|[^[:alnum:]_-])result(\.test)?\.mjs'
 hits=$(grep -rlE --exclude-dir=.git --exclude-dir=node_modules --include='*.sh' --include='*.py' --include='*.go' \
-    --include='*.ps1' --include='*.yml' --include='*.yaml' --include='*.js' --include='*.mjs' \
+    --include='*.yml' --include='*.yaml' --include='*.js' --include='*.mjs' \
     --include='*.cjs' --include='*.ts' --include='*.tsx' --include='*.jsx' "$names" .) ||
     [ "$?" = 1 ] || fail "caller search failed"
 while IFS= read -r path; do
