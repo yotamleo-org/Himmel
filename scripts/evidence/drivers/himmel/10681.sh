@@ -33,6 +33,9 @@ done < <(grep -n '^ *- name: Install fish (for remote-setup guide syntax checks)
 echo "   install steps in jobs:$jobs"
 for job in shell suite; do
   case "$jobs" in *" $job "*) ;; *) fail "job $job has no fish install step" ;; esac
+  first="$(awk -v job="  $job:" '$0 == job { f = 1; next } f && /^  [a-z_-]+:$/ { exit } f && /^ *- name: Install fish/ { print "install" } f && /bash scripts\/ci\/run-shell-tests\.sh/ { print "run"; exit }' "$wf" | head -n 1)"
+  [ "$first" = install ] || fail "job $job does not install fish before it runs its suites"
 done
+echo "   in both jobs the step stands before the suite runner"
 
 echo "EVIDENCE-CLAIM holds"
