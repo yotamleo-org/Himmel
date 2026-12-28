@@ -64,7 +64,7 @@ check "no changed guard replays nothing" '[ "$RC" -eq 0 ] && grep -q "no guard c
 git switch -qc loosen
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >scripts/hooks/word-guard.sh
 git commit -qam loosen
-if bash "$HERE/../lib/sandbox-run.sh" -- true >/dev/null 2>&1; then
+if command -v bwrap >/dev/null 2>&1 || command -v sandbox-exec >/dev/null 2>&1; then
     SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
     check "a loosened guard is reported" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
     check "the replay prints no command" '! grep -qE "forbidden-word |made-up-dir" <<<"$SAID"'

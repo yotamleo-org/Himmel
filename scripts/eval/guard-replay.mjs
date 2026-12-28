@@ -260,7 +260,7 @@ function run(opt, env) {
     const lot = join(lots, `${name}.jsonl`);
     writePrivate(lot, `${rows.join('\n')}\n`);
     console.log(`== ${name}: ${rows.length} rows`);
-    const r = spawnSync('python3', [DIFF, '--base', `${base}:${path}`, '--head', `${head}:${path}`, '--corpus', lot, '--repo', repo, '--jobs', String(opt.jobs ?? 2), '--timeout-run', '60'],
+    const r = spawnSync('python3', [DIFF, '--base', `sha:${base}:${path}`, '--head', `sha:${head}:${path}`, '--corpus', lot, '--repo', repo, '--jobs', String(opt.jobs ?? 2), '--timeout-run', '60'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     process.stdout.write((r.stdout ?? '').replace(/ (?:base|head)-stderr=.*$/gm, ''));
     for (const line of (r.stderr ?? '').split('\n')) if (/^guard-corpus diff: (?:setup|run) error|^guard-corpus diff: cannot/.test(line)) console.log(line);
