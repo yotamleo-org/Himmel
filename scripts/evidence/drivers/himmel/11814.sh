@@ -33,18 +33,24 @@ drift() {
     bash "$repo/scripts/check-plugin-drift.sh" --model-wording 2>&1
 }
 
+one_finding() {
+  local rc
+  out="$(drift)"; rc=$?
+  printf '%s\n' "$out" | head -4 | cut -c1-150
+  [ "$rc" -eq 2 ] || fail "expected drift, got exit $rc"
+  [ "$(grep -c ': DRIFT ' <<< "$out")" -eq 1 ] || fail "expected exactly one drift finding"
+}
+
 echo "1. a new id in a model list"
 printf 'claude-opus-9-9\t1\t2\t3\t4\t5\n' >> "$w/root/scripts/lanes/lib/model-prices.tsv"
-out="$(drift)"
-printf '%s\n' "$out" | head -4 | cut -c1-150
+one_finding
 grep -q '^  claude-opus-9-9: DRIFT ' <<< "$out" || fail "no drift finding for a new model id"
 grep -q -- '- floor-opus5-literal ' <<< "$out" || fail "the finding does not list the opus wording sites"
 
 echo "2. a changed guide page"
 cp scripts/lanes/lib/model-prices.tsv "$w/root/scripts/lanes/lib/model-prices.tsv"
 printf 'guide v2\n' > "$w/page"
-out="$(drift)"
-printf '%s\n' "$out" | head -4 | cut -c1-150
+one_finding
 grep -q '^  opus-guide: DRIFT ' <<< "$out" || fail "no drift finding for a changed page"
 grep -q -- '- floor-opus5-literal ' <<< "$out" || fail "the page finding does not list the opus wording sites"
 

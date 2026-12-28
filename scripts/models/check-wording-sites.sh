@@ -73,7 +73,7 @@ for name in files:
     for number, line in enumerate(lines, 1):
         covered = [(at, at + len(a)) for a in listed.get(name, []) for at in [line.find(a)] if at >= 0]
         end = 0
-        for sentence in re.split(r'(?<=[.!?])\s+', line):
+        for sentence in re.split(r'(?<=[.!?])[*_`~]*\s+', line):
             start = line.index(sentence, end)
             end = start + len(sentence)
             if any(start < b and a < end for a, b in covered):

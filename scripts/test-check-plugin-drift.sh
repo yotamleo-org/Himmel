@@ -1603,6 +1603,13 @@ if [ "$fork_rc" -eq 3 ] && grepq "$fork_out" 'adapter registry .*not found.*UNCH
 printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json"],"pages":[]}}' > "$W17/reg.json"
 fork_out="$(FORK_LIST_FAIL=1 DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
 if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" '^== model wording' && grepq "$fork_out" ': DRIFT .*new model id'; then ok "model wording: a full run reports a new id and exits 2"; else bad "model wording: full run exit $fork_rc, expected 2 with a finding; $fork_out"; fi
+printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json","absent.json"],"pages":[]}}' > "$W17/reg.json"
+fork_out="$(DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" 'absent.json: .*UNCHECKED' && grepq "$fork_out" 'some checks were also INCOMPLETE'; then
+  ok "model wording: drift and a missing list both reach the summary"
+else
+  bad "model wording: combined result exit $fork_rc, expected drift with an incomplete notice; $fork_out"
+fi
 FORK_OWNER="$(python3 - "$ROOT/.github/workflows/fork-drift.yml" "$ROOT/scripts/upstreams.json" "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17" <<'PY'
 import json, re, subprocess, sys
 wf, reg, adapters, w = sys.argv[1:5]

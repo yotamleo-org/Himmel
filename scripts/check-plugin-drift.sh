@@ -261,7 +261,8 @@ check_model_wording() {
 import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
-ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(-\d+)+|(gpt)-\d+[a-z]*(\.\d+)?(-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(?:-\d+)+|claude-(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?'
+                r'|(gpt)-\d+[a-z]*(?:\.\d+)?(?:-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
 
 try:
     conf = None
@@ -296,7 +297,7 @@ def model_id(text):
     found = ID.fullmatch(name)
     if not found:
         return None
-    return name, found.group(1) or found.group(3) or found.group(6)
+    return name, next(family for family in found.groups() if family)
 
 def listing(families):
     rows = [(i, f) for i, f, fams in sites if set(fams) & set(families)]
@@ -334,12 +335,12 @@ def fetch(url):
             res = subprocess.run(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
                                   '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
         except (OSError, subprocess.SubprocessError):
-            return False, b''
+            return False, None
         status = res.stdout.rsplit(' ', 1)[-1]
         if status in ('301', '308', '404', '410'):
             return True, b''
         if res.returncode or status.startswith('3'):
-            return False, b''
+            return False, None
         media_type = res.stdout.rsplit(' ', 1)[0].split(';', 1)[0].strip().lower()
         if media_type not in ('text/markdown', 'text/plain'):
             return True, b''
@@ -347,7 +348,7 @@ def fetch(url):
             with open(body_path, 'rb') as fh:
                 return False, fh.read()
         except OSError:
-            return False, b''
+            return False, None
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
     fetched = list(pool.map(lambda page: fetch(page.get('url', '')), pages))
@@ -361,7 +362,7 @@ for page, (gone, body) in zip(pages, fetched):
               f'then set this page\'s url and sha256 in scripts/upstreams.json){rows}')
         drift = True
         continue
-    if not body or not page.get('sha256'):
+    if body is None or not page.get('sha256'):
         print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
         incomplete = True
         continue
@@ -1300,12 +1301,13 @@ esac
 
 echo ""
 echo "== model wording (registry ids and prompting guides) =="
-check_model_wording
+wording=$(check_model_wording)
 case $? in
   0) ;;
-  2) drift=1 ;;
+  2) drift=1; if [[ "$wording" == *UNCHECKED* ]]; then incomplete=1; fi ;;
   *) incomplete=1 ;;
 esac
+printf '%s\n' "$wording"
 
 echo ""
 if [ "$drift" -ne 0 ]; then

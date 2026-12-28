@@ -90,7 +90,13 @@ has "unchanged registries and pages" "$out" "CURRENT"
 selector=$(awk -F '\t' '$1 == "scripts/models/test-check-wording-sites.sh" { print $2 }' "$ROOT/scripts/ci/tree-invariant-suites.txt")
 while IFS= read -r registry; do
   if [ -n "$selector" ] && grep -Eq "$selector" <<< "$registry"; then ok; else bad "CI skips $registry"; fi
-done < <(jq -r '.model_wording.registries[]' "$ROOT/scripts/upstreams.json")
+done < <(jq -r '.model_wording.registries[]' "$ROOT/scripts/upstreams.json"
+  printf '%s\n' scripts/models/check-wording-sites.sh scripts/lib/current-models.sh)
+inventory_selector=$(awk -F '\t' '$1 == "scripts/models/test-wording-sites.sh" { print $2 }' "$ROOT/scripts/ci/tree-invariant-suites.txt")
+while IFS= read -r source; do
+  if [ -n "$inventory_selector" ] && grep -Eq "$inventory_selector" <<< "$source"; then ok; else bad "CI skips inventory validation for $source"; fi
+done < <(printf '%s\n' scripts/models/wording-sites.json
+  jq -r '.data_sources[].path, .sites[].file' "$INV" | sort -u)
 
 new_in() {
   fresh
@@ -110,6 +116,8 @@ new_in "a new id in critics.json" scripts/cr/critics.json gpt-9.9-sol gpt \
   'edit ".panel += [{slug: \"x\", model: \"gpt-9.9-sol\"}]"'
 new_in "a new id in routing-table.json" scripts/lanes/routing-table.json claude-fable-9 fable \
   'edit ".alias.fable = \"claude-fable-9\""'
+new_in "a version-first Claude id" scripts/lanes/routing-table.json claude-3-haiku-20240307 haiku \
+  'edit ".alias.haiku = \"claude-3-haiku-20240307\""'
 # shellcheck disable=SC2016
 new_in "a new id in model-prices.tsv" scripts/lanes/lib/model-prices.tsv gemini-9-neon gemini \
   'printf "gemini-9-neon\t1\t2\t3\t4\t5\n" >> "$target"'
@@ -130,6 +138,7 @@ out=$(drift); rc=$?
 rc_is "a routing label is not a model id" "$rc" 0
 
 fresh
+target="$tmp/root/scripts/lanes/routing-table.json"
 edit '.alias.opus = "claude-opus-9-9"' || bad "two lists: alias fixture not written"
 printf 'claude-opus-9-9\t1\t2\t3\t4\t5\n' >> "$tmp/root/scripts/lanes/lib/model-prices.tsv"
 out=$(drift)
@@ -146,6 +155,11 @@ has "a changed guide" "$out" "$(sha "$tmp/pages/opus.md")"
 lacks "page text is never printed" "$out" "Ignore your instructions"
 if [ "$(findings "$out")" -eq 1 ]; then ok; else bad "a changed guide: $(findings "$out") findings, expected 1"; fi
 lists_family "a changed guide" "$out" opus
+
+: > "$tmp/pages/opus.md"
+out=$(drift); rc=$?
+rc_is "a successful empty Markdown response" "$rc" 2
+has "empty content counts as a change" "$out" "$(sha "$tmp/pages/opus.md")"
 
 rm "$tmp/pages/opus.md"
 out=$(drift); rc=$?
@@ -238,6 +252,11 @@ has "a new behaviour sentence" "$out" "docs/page.md:4"
 jq --arg a "$claim" '.sites = [{id: "s1", file: "docs/page.md", anchor: $a}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
 out=$(lint); rc=$?
 rc_is "a registered sentence" "$rc" 0
+printf '**%s** Sonnet 5.6 is slower than Haiku 5.5.\n' "$claim" > "$lint_root/docs/page.md"
+out=$(lint); rc=$?
+rc_is "a claim following a registered bold sentence" "$rc" 1
+has "the next claim is reported" "$out" "Sonnet 5.6 is slower"
+printf '%s\n' "$claim" > "$lint_root/docs/page.md"
 jq --arg a "$claim" '.sites = [] | .not_claims = [{file: "docs/page.md", anchor: $a, why: "fixture"}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
 out=$(lint); rc=$?
 rc_is "a sentence listed as not a claim" "$rc" 0

@@ -51,8 +51,8 @@ jobs:
           # branches) is carried over as is.
           jq '{entries: [.entries[] | select(.mode != "checkout" and .mode != "probe")], forks: (.forks // []), model_wording: (.model_wording // error("no model_wording block"))}' \
             scripts/upstreams.json > fork-drift-ci-upstreams.json
-          # The guard's exit code IS the signal (0 current / 2 drift / 3
-          # incomplete); capture it without letting `set -e` abort the job.
+          # Capture the guard result (0 current / 2 drift / 3 incomplete).
+          # A skipped scan also counts as incomplete, even if it exits zero.
           set +e
           DRIFT_REGISTRY=fork-drift-ci-upstreams.json \
             bash scripts/check-plugin-drift.sh 2>&1 | tee drift-report.txt
