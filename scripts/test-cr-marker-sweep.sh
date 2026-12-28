@@ -31,7 +31,10 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-TMP_ROOT=$(mktemp -d)
+TMP_ROOT=$(mktemp -d) || { echo "setup: mktemp -d failed" >&2; exit 1; }
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 TMP_ROOT_UNIX="$TMP_ROOT"
 
 REPO="$TMP_ROOT/repo"

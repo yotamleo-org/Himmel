@@ -53,8 +53,8 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
-export HOME="$TMP_ROOT/home"
-export FRG_CHECK_HOME=1
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
+export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
 mkdir -p "$HOME"
 unset T3CODE_HOME T3_USERDATA
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
@@ -133,7 +133,6 @@ run_wt() {
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
-        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "${RUN_REPO:-$REPO}" || exit 1
         set +e

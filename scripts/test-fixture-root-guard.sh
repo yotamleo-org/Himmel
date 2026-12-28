@@ -21,6 +21,7 @@ fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL
 ROOT=$(himmel_tmp_mkdir frg) || exit 1
 OUTSIDE=$(himmel_tmp_mkdir frg-out) || exit 1
 ROOT=$(realpath "$ROOT") || exit 1
+export HOME="$ROOT/home" TMPDIR="$ROOT" HIMMEL_WORKTREE_LOG_DIR="$ROOT/worktree-logs"; mkdir -p "$HOME" || exit 1
 OUTSIDE=$(realpath "$OUTSIDE") || exit 1
 trap 'rm -rf "$ROOT" "$OUTSIDE"' EXIT
 cd "$ROOT" || exit 1

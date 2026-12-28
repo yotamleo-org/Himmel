@@ -36,7 +36,7 @@ trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd)"
 . "$HERE/../../lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$HERE/../../.." "$W/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
 SCRIPT="$W/np/scripts/handover/chief-kit/wrap-merged.sh"
-export HOME="$W/home"
+export HOME="$W/home" TMPDIR="$W" HIMMEL_WORKTREE_LOG_DIR="$W/worktree-logs"
 SENT="$HOME/.himmel/state/jira-mirror/HIMMEL.versions.tsv"
 mkdir -p "${SENT%/*}"
 printf 'v1.0.1\ttrue\t2026-10-01\nv1.1.0\ttrue\t2026-10-15\nv1.1.3\tfalse\t2026-12-01\nv1.1.4\tfalse\t2027-01-01\n' > "$SENT"

@@ -611,6 +611,48 @@ else
     fail "KO: a caller that passes 1 does not get a scratch file as ignorable: $ko_out"
 fi
 
+cleanup_without_home() {
+    local f name rc
+    for f in "$@"; do
+        # shellcheck disable=SC2016
+        grep -Eq '^ *[A-Z_]+="\$SCRIPT_DIR/worktree\.sh"|^[^#]*bash "[^"]*/worktree\.sh" prune' "$f"
+        rc=$?
+        if [ "$rc" -gt 1 ]; then printf '%s (not read)\n' "${f##*/}"; continue; fi
+        [ "$rc" -eq 0 ] || continue
+        for name in HOME TMPDIR HIMMEL_WORKTREE_LOG_DIR; do
+            grep -Eq "^[^#]*export ([^#]* )?$name=" "$f" || printf '%s: %s\n' "${f##*/}" "$name"
+        done
+    done
+}
+hm_dir="$TMPDIR_ROOT/own-home"
+mkdir -p "$hm_dir"
+# shellcheck disable=SC2016
+hm_call='CLEAN_GARDEN="$SCRIPT_DIR/worktree.sh"'
+printf '%s\n' "$hm_call" > "$hm_dir/test-forgets.sh"
+printf 'echo "bash scripts/worktree.sh prune"\n' > "$hm_dir/test-mentions.sh"
+# shellcheck disable=SC2016
+printf 'export HOME="$T/home"\n%s\n' "$hm_call" > "$hm_dir/test-no-log-folder.sh"
+# shellcheck disable=SC2016
+printf 'export T3CODE_HOME="$T/t3" HIMMEL_WORKTREE_LOG_DIR="$T/logs"\nbash "$S/%s" prune\n' worktree.sh > "$hm_dir/test-other-home.sh"
+# shellcheck disable=SC2016
+printf 'export HOME="$T/home" TMPDIR="$T/tmp" HIMMEL_WORKTREE_LOG_DIR="$T/logs"\n%s\n' "$hm_call" > "$hm_dir/test-remembers.sh"
+hm_out=$(cleanup_without_home "$hm_dir"/test-*.sh "$hm_dir/test-absent.sh" 2>/dev/null)
+if [ "$hm_out" = "$(printf '%s\n' 'test-forgets.sh: HOME' 'test-forgets.sh: TMPDIR' 'test-forgets.sh: HIMMEL_WORKTREE_LOG_DIR' 'test-no-log-folder.sh: TMPDIR' 'test-no-log-folder.sh: HIMMEL_WORKTREE_LOG_DIR' 'test-other-home.sh: HOME' 'test-other-home.sh: TMPDIR' 'test-absent.sh (not read)')" ]; then
+    pass "HOME: the check names the made-up tests without a home, temp folder or log folder, and one it cannot read"
+else
+    fail "HOME: the check named: $hm_out"
+fi
+hm_files=()
+while IFS= read -r hm_f; do
+    hm_files+=("$SCRIPT_DIR/../../$hm_f")
+done < <(git -C "$SCRIPT_DIR/../.." ls-files -- '*test-*.sh')
+hm_out=$(cleanup_without_home ${hm_files[@]+"${hm_files[@]}"})
+if [ "${#hm_files[@]}" -gt 0 ] && [ -z "$hm_out" ]; then
+    pass "HOME: every suite that names the clean-up program sets a home, temp folder and log folder (read from its text, not every spelling)"
+else
+    fail "HOME: ${#hm_files[@]} suites read, without a home, temp folder or log folder of their own: $hm_out"
+fi
+
 echo ""
 echo "Results: $_pass passed, $_fail failed"
 [ "$_fail" -eq 0 ]
