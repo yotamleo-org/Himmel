@@ -50,7 +50,7 @@ Flags:
                       Off by default — the adoption verdict stays open; installs
                       the CLI only, never over a foreign one (graphify-bin.sh).
   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
-                      pre-push) in --target. On by default so a fresh adopt is
+                      pre-push) in --target. Hooks are installed by default so a fresh adopt is
                       gated from its first commit; mirrors uninstall.sh. A target
                       with its own .pre-commit-config.yaml gets the framework
                       hooks (config untouched); one without gets himmel's native
@@ -651,34 +651,48 @@ ensure_worktrees_ignored() {
 
 SHARED_FILES=(.gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt)
 USER_EDITED=""
-INSTALL_PENDING=0
-shared_file_hashes() {
-  local f
-  for f in "${SHARED_FILES[@]}"; do
-    case " $USER_EDITED " in *" $f "*) continue ;; esac
-    [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
-  done
-  return 0
-}
+INSTALL_RECORDS=""
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+install_file_record() {
+  local f="$1" mode=100644 hash
+  [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]] || return 1
+  [[ ! -x "$TARGET/$f" ]] || mode=100755
+  hash=$(git -C "$TARGET" hash-object --no-filters -- "$f") || return 1
+  printf '%s %s %s\n' "$f" "$mode" "$hash"
+}
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  local marker f hash; marker="$(install_marker)"
+  local marker f record previous
+  marker="$(install_marker)"
+  if [[ -f "$marker" ]]; then
+    INSTALL_RECORDS=$(cat "$marker")
+    if [[ -n "$INSTALL_RECORDS" && "$INSTALL_RECORDS" != *" "* ]]; then
+      if previous=$(for f in "${SHARED_FILES[@]}"; do install_file_record "$f" || exit 1; done) &&
+          [[ "$previous" != *" 100755 "* && "$(awk '{print $3}' <<< "$previous")" == "$INSTALL_RECORDS" ]]; then
+        INSTALL_RECORDS="$previous"
+      fi
+    fi
+  fi
   for f in "${SHARED_FILES[@]}"; do
     [[ -n "$(git -C "$TARGET" status --porcelain -- "$f")" ]] || continue
-    hash=""
-    [[ -f "$TARGET/$f" ]] && hash="$(git -C "$TARGET" hash-object -- "$f")"
-    if [[ -n "$hash" && -f "$marker" ]] && grep -qxF "$hash" "$marker" && git -C "$TARGET" diff --cached --quiet -- "$f"; then
+    if record=$(install_file_record "$f") && grep -qxF "$record" <<< "$INSTALL_RECORDS" && git -C "$TARGET" diff --cached --quiet -- "$f"; then
       continue
     fi
     USER_EDITED="${USER_EDITED:+$USER_EDITED }$f"
   done
 }
-record_stopped_install() {
-  [[ $INSTALL_PENDING -eq 1 && $DRY_RUN -eq 0 && -e "$TARGET/.git" ]] || return 0
-  shared_file_hashes > "$(install_marker)"
+save_install_marker() {
+  [[ $DRY_RUN -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  local f
+  for f in "${SHARED_FILES[@]}"; do
+    if [[ " $USER_EDITED " == *" $f "* || " $* " != *" $f "* ]]; then
+      awk -v path="$f" '$1 == path' <<< "$INSTALL_RECORDS"
+    elif [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]]; then
+      install_file_record "$f"
+    fi
+  done > "$(install_marker)"
 }
 
 commit_install() {
@@ -689,8 +703,8 @@ commit_install() {
   case "$branch" in main|master) ;; *) return 0 ;; esac
   if [[ -n "$USER_EDITED" ]]; then
     echo "  $USER_EDITED already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
-    echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
-    [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
+    echo "  Move your edits to a work branch, then re-run on $branch: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
+    save_install_marker "${SHARED_FILES[@]}"
     return 0
   fi
   local -a paths=()
@@ -710,7 +724,7 @@ commit_install() {
     if [[ $COMMIT_INSTALL -ne 1 ]]; then
       echo "  The install is uncommitted on $branch, which the git gates now refuse commits on."
       echo "  Commit it once with: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
-      [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
+      save_install_marker "${SHARED_FILES[@]}"
       return 0
     fi
   fi
@@ -1568,8 +1582,6 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
-    INSTALL_PENDING=1
-    trap record_stopped_install EXIT
     copy_portable
     seed_merge_trust_paths
     seed_claude_only_critics
@@ -1586,6 +1598,7 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
       wire_merge_gate "$merge_container_created"
     fi
+    save_install_marker .claude/settings.json scripts/ci/ci-trust-paths.txt
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio
@@ -1626,7 +1639,6 @@ do_core() {
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
     commit_install
-    INSTALL_PENDING=0
     given_items_from_files
     record_given_project
   fi

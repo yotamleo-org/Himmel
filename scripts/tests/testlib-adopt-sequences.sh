@@ -52,6 +52,7 @@ if [ -n "${STUB_FAIL_AT:-}" ] && [ "$n" -eq "$STUB_FAIL_AT" ]; then
   echo "stub: injected failure at call $n" >&2; exit 1
 fi
 if [ -n "${STUB_FAIL_INSTALL:-}" ] && [ "${1:-} ${2:-}" = "plugin install" ]; then
+  if [ "$STUB_FAIL_INSTALL" = edit ]; then printf 'private/\n' > "$HOME/proj/.gitignore"; fi
   echo "stub: injected install failure" >&2; exit 1
 fi
 [ -s "$st/plugins.json" ] || echo '[]' > "$st/plugins.json"
@@ -278,7 +279,7 @@ v_commit_offered() {
 
 v_stopped() {
   local label="$1" rc
-  ( cd "$X/home/proj" && STUB_FAIL_INSTALL=1 bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  ( cd "$X/home/proj" && STUB_FAIL_INSTALL="${2:-1}" bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
   rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'stub: injected install failure' "$X/adopt.out"; then row ok "$label: adopt stopped at the plugin step (rc=$rc)"
   else row bad "$label: adopt did not stop at the plugin step (rc=$rc)"; fi
@@ -357,6 +358,12 @@ run_seq() {
       RP*) v_refused project "$id#$i $verb" "${verb#RP}" ;;
       C)  v_commit_offered "$id#$i C" ;;
       PF) v_stopped "$id#$i PF" ;;
+      PE) v_stopped "$id#$i PE" edit ;;
+      COPY) cp "$X/home/proj/scripts/ci/ci-trust-paths.txt" "$X/home/proj/.gitignore" || exit 1 ;;
+      SAVE) cp "$X/home/proj/.gitignore" "$X/ignore.saved" || exit 1 ;;
+      UNDO) cp "$X/ignore.saved" "$X/home/proj/.gitignore" || exit 1 ;;
+      EXEC) chmod +x "$X/home/proj/.gitignore" || exit 1 ;;
+      LEGACY) git -C "$X/home/proj" hash-object -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt > "$X/home/proj/.git/himmel-install-pending" || exit 1 ;;
       E)  printf 'my-private-notes/\n' >> "$X/home/proj/.gitignore" ;;
       H*) v_commit_held "$id#$i $verb" "${verb#H}" ;;
       K)  if ! { git -C "$X/home/proj" add .gitignore && git -C "$X/home/proj" -c user.email=t -c user.name=t commit -q --no-verify -m ignore; }; then row bad "$id#$i K: fixture commit failed"; fi ;;

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # evidence: after an install that stopped at the plugin step, the next run of adopt.sh still offers the install commit.
 # verify: fix
-# mutate: scripts/adopt.sh::record_stopped_install EXIT
+# mutate: scripts/adopt.sh::    save_install_marker .claude/settings.json scripts/ci/ci-trust-paths.txt
 # not-shown: user scope, a shared file the user edited, and a real Claude Code (https://code.claude.com/docs/en/setup)
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS STAND_IN_FAIL
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -32,7 +33,12 @@ chmod +x "$w/bin/claude"
 export STAND_IN_HIT="$w/failed-install" PATH="$w/bin:$PATH" STAND_IN_TEMPLATE="$src/docs/setup/settings-template.json"
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
-git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "cannot make the checkout a repository"
+if ! git -C "$src" rev-parse --git-dir >/dev/null 2>&1; then
+    mkdir "$w/source" || fail "cannot create the source directory"
+    cp -R "$src/." "$w/source/" || fail "cannot copy the source"
+    src="$w/source"
+    git -C "$src" init -q || fail "cannot make the scratch copy a repository"
+fi
 git init -q "$w/project" || fail "cannot make the target project"
 git -C "$w/project" symbolic-ref HEAD refs/heads/main || fail "cannot name the branch"
 git -C "$w/project" -c user.name=ev -c user.email=t commit -q --allow-empty -m start || fail "cannot commit"
