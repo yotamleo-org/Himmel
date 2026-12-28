@@ -2982,11 +2982,20 @@ else
     fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
-      while IFS= read -r _rel; do
-        case "$_rel" in ''|/*|..|../*|*/..|*/../*) continue ;; esac
-        remove_if_empty "$_proj/$_rel"
-      done < <(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
-        "$(prov_ledger_path)" 2>/dev/null | LC_ALL=C sort -ur)
+      if _made="$(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
+        "$(prov_ledger_path)" 2>/dev/null)"; then
+        _real="$(cd "$_proj" && pwd -P)"
+        while IFS= read -r _rel; do
+          case "$_rel" in ''|/*|..|../*|*/..|*/../*) continue ;; esac
+          if [ -d "$_proj/$_rel" ] && [ "$(cd "$_proj/$_rel" && pwd -P)" != "$_real/$_rel" ]; then
+            echo "  kept: $_proj/$_rel — reached through a symlink"
+            continue
+          fi
+          remove_if_empty "$_proj/$_rel"
+        done < <(printf '%s\n' "$_made" | LC_ALL=C sort -ur)
+      else
+        fail_step "[8/8] leftovers: the install record could not be read — the folders install made were left"
+      fi
     fi
   fi
 fi

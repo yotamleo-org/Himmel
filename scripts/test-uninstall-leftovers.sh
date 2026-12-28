@@ -80,6 +80,34 @@ if install_and_uninstall foreign_files; then
   there "b: a file of the user's named like a stamp stays" "$HOME/.himmel/state/mine-built-tree"
 fi
 
+linked_parent() {
+  mkdir -p "$X/home/proj/elsewhere/afk"
+  mv "$X/home/proj/scripts" "$X/scripts-aside"
+  ln -s elsewhere "$X/home/proj/scripts"
+}
+new_case
+if install_and_uninstall linked_parent; then
+  there "d: an empty folder reached through a link stays" "$X/home/proj/elsewhere/afk"
+fi
+
+lost_record() {
+  mkdir -p "$X/stuck-bin"
+  cat > "$X/stuck-bin/jq" <<EOF
+#!/bin/sh
+case "\$*" in *made_dirs*) exit 1 ;; esac
+exec $(command -v jq) "\$@"
+EOF
+  chmod +x "$X/stuck-bin/jq"
+  STUB_BIN="$X/stuck-bin"
+}
+new_case
+if install_and_uninstall lost_record; then
+  if [ "$un_rc" -ne 0 ] && grep -q 'install record could not be read' "$X/un.out"; then
+    ok "e: a record that cannot be read leaves the uninstall incomplete"
+  else bad "e: rc $un_rc, no incomplete step for the record: $(tail -n 8 "$X/un.out")"; fi
+fi
+STUB_BIN=""
+
 stuck_folder() {
   own_leftovers
   mkdir -p "$X/stuck-bin"
