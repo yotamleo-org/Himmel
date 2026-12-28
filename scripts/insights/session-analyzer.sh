@@ -58,7 +58,7 @@ Genuine Blocks is the precision gate that keeps the friction ranking trustworthy
 (per the Self-Evolving-Agents lens: an optimization loop without a precision gate
 optimizes noise).
 
-bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
+Requires Bash 3.2 or later on macOS or Linux.
 HELP
             exit 0
             ;;
