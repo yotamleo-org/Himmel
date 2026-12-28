@@ -285,6 +285,9 @@ case "$verb" in
                 # preserved, letting a test simulate an empty pre-merge base
                 # (fail-closed path) rather than silently defaulting.
                 printf '%s' "${STUB_BASE_PREMERGE-${STUB_BASE-main}}" ;;
+            baseRefOid)
+                [ "${STUB_BASE_OID_FAIL:-0}" = "1" ] && { echo "gh: base query failed" >&2; exit 1; }
+                printf '%s' "${STUB_BASE_OID-}" ;;
             "state,headRefOid")
                 # merge-on-green's between-rounds re-read, before
                 # it watches a DEADLINE-PENDING check-ci again — the PR must
@@ -3002,7 +3005,12 @@ mog_carry_setup() {
     vf="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts/J/delta-noop-$GO_SHA.md"
     mkdir -p "$(dirname "$vf")"
     # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "$GO_OLD" > "$vf"
+    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "${MOG_CARRY_JUDGED:-$GO_OLD}" > "$vf"
+    if [ -n "${MOG_CARRY_MAIN:-}" ]; then
+        printf 'delta-main: %s\n' "$MOG_CARRY_MAIN" >> "$vf"
+        printf '#!/usr/bin/env bash\necho %s\n' "$MOG_CARRY_MAIN" > "$1/scripts/cr/review-round.sh"
+        printf '#!/usr/bin/env bash\necho none\n' > "$1/scripts/handover/chief-kit/delta-class.sh"
+    fi
     printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" J "$3"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "delta-noop-$GO_SHA" < "$vf")" >> "$vf"
 }
 mog_carry_run() {
@@ -3017,6 +3025,21 @@ assert_audit_has "13392 V11: audited as a policy refusal" "REFUSED reason=policy
 no_merge_call "13392 V11: no merge call"
 MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_carry_run 0 "13392 W3: the judge's own GO at the head beside that carry record → merged"
 assert_audit_has "13392 W3: MERGED recorded" "MERGED repo="
+mog_base_run() {
+    local judged
+    judged=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") || { fail "$2 (setup: judged head)"; return; }
+    MOG_CARRY_JUDGED="$judged" MOG_CARRY_MAIN="$judged" MOG_NOGO="J,GO,2026-11-02T00:00:00Z,,$judged" mog_carry_run "$1" "$2"
+}
+STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") mog_base_run 0 "14127 base 1: the merge command answers 0"
+assert_audit_has "14127 base 1: MERGED recorded" "MERGED repo="
+STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^") mog_base_run 17 "14127 base 2: the merge command answers 17"
+assert_err_has "14127 base 2: stderr names the base" "is not in the base GitHub names for this pull request"
+no_merge_call "14127 base 2: no merge call"
+STUB_BASE_OID_FAIL=1 mog_base_run 17 "14127 base 3: the merge command answers 17"
+assert_err_has "14127 base 3: stderr names the base" "is not in the base GitHub names for this pull request"
+no_merge_call "14127 base 3: no merge call"
+MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_nogo_run 0 "14127 base 4: an approval at the head merges"
+assert_gh_lacks "14127 base 4: no base read without a carry record" "--json baseRefOid"
 MOG_NOGO="" mog_nogo_run 17 "13392 P2: a trust-reviewed GO whose judge has neither a GO nor a carry record at the head → exit 17"
 assert_err_has "13392 P2: stderr says why" 'rules **GO** for head'
 assert_audit_has "13392 P2: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
