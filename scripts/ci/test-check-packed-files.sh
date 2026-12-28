@@ -354,6 +354,20 @@ for _ in range(40):
     print("-----BEGIN " + name, base64.encodebytes(random.getrandbits(56000).to_bytes(7000, "big")).decode() + "-----END " + name, sep="\n")' > "$d/a.txt"
   text_check 1 "no block of 9,500 bytes is cut in two" "streams, 40 finds"
 
+  new_repo "$tmp/gap"
+  printf 'api_key =\n' > "$d/a.txt"
+  printf '%s\n' "$half" > "$d/b.txt"
+  git -C "$d" add -A || exit 1
+  text_check 0 "nothing is found across two files" ", 0 finds"
+
+  new_repo "$tmp/utf16"
+  python3 -I -c 'import sys
+for name, form in (("le.txt", "utf-16-le"), ("be.txt", "utf-16-be")):
+    open(sys.argv[1] + "/" + name, "wb").write(("\ufeffvalue " + sys.argv[2] + "\n").encode(form))' "$d" "$made_up" || exit 1
+  git -C "$d" add -A || exit 1
+  text_check 1 "UTF-16 text, little endian" "FOUND 'le.txt' line 1: "
+  text_check 1 "UTF-16 text, big endian" "FOUND 'be.txt' line 1: "
+
   new_repo "$tmp/packed"
   for path in node_modules/a.gz vendor/bundle/a.gz; do
     mkdir -p "$d/${path%/*}"

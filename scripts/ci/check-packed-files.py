@@ -14,7 +14,8 @@ The scanner cuts a stream at a blank line, or anywhere when none comes within 25
 so the text goes in as pieces under that size, and each piece overlaps the one before by
 at least OVERLAP_BYTES: a value up to that length is whole in one of them.
 Each stream ends with a made-up value, and only its find proves that all of it was read.
-A file with NUL bytes is read with a space for each of them, and counted by its ending.
+A file with NUL bytes is read twice, without them (UTF-16 text) and with a space for each,
+and counted by its ending.
 A refused packed file and a link are not read, only counted.
 Of a go.sum line that is exactly module, version and checksum, the checksum is left out.
 
@@ -57,6 +58,7 @@ FIRST_LINE_BYTES = 25_000
 STREAM_BYTES = 8 * 1024 * 1024
 PIECE_BYTES = 24_000
 OVERLAP_BYTES = 10_000
+GAP = b"\n" * 8
 FOUND = 3
 GO_SUM_LINE = re.compile(rb"^(\S+ \S+) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
 END_MARK = b"1234567890:" + b"Ab1_-" * 7 + b"\n"
@@ -137,13 +139,13 @@ def pieces(text):
 
 def finds_in(scanner, files):
     """(path, line, rule) for each find in these (path, text) pairs, read as one stream."""
-    parts, starts, sources, line = [b"\n\n"], [], [], 3
+    parts, starts, sources, line = [GAP], [], [], 1 + len(GAP)
     for path, text in files:
         for first, piece in pieces(text):
             starts.append(line)
             sources.append((path, first))
-            parts.append(piece + b"\n\n")
-            line += piece.count(b"\n") + 2
+            parts.append(piece + GAP)
+            line += piece.count(b"\n") + len(GAP)
     run = subprocess.run([scanner, "stdin", "--config", ".gitleaks.toml", "--redact", "--no-banner", "--log-level", "error",
                           "--exit-code", str(FOUND), "--report-format", "json", "--report-path", "-"],
                          input=b"".join(parts) + END_MARK, capture_output=True, check=False)
@@ -183,6 +185,9 @@ def read_text(scanner, entries):
             continue
         if b"\0" in data:
             with_nul[ending] += 1
+            bare = data.replace(b"\0", b"")
+            streams[-1].append((path, bare))
+            size += len(bare)
             data = data.replace(b"\0", b" ")
         else:
             count += 1
