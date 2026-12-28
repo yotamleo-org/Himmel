@@ -4,7 +4,7 @@
 # checks the newest user message is the file's bytes and a run started, then settles it.
 set -u
 
-usage() { echo "usage: t3-roundtrip-vm.sh --send-real <sender command> <msg-file>" >&2; exit 2; }
+usage() { echo "usage: t3-roundtrip-vm.sh --send-real <sender command> <msg-file>  (end the file without a line break: T3 drops a final one)" >&2; exit 2; }
 [ $# -eq 3 ] && [ "$1" = --send-real ] && [ -f "$3" ] || usage
 SENDER="$2"
 MSG="$3"
