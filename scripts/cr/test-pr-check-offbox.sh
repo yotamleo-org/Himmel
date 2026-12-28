@@ -1844,7 +1844,7 @@ case_programs_apart() {
 }
 own_git() {
     program "$M1/tools/git" 'machine="'"$M1"'"
-case "$HOME" in
+case "$HOME${HIMMEL_TMP_ROOT:+/batch}" in
     "$machine"/users/*/*) ;;
     "$machine"/users/* | */measure)
         case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
