@@ -282,7 +282,7 @@ start feat/s
 assert_eq "$rc" 0 "substance: a round starts on a good packet ($out)"
 ask
 assert_eq "$rc" 0 "substance: a real command whose effect is in the log goes through ($out)"
-for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h'; do
+for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h' 'x-tool -h --head abc'; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is refused"
@@ -316,6 +316,14 @@ assert_eq "$rc" 0 "substance: a fixed waiver word goes through ($out)"
 judge feat/s 20
 assert_eq "$(($(grep -c . "$ledger") - before))" 1 "ledger: one row for one packet at one head"
 assert_has "$(tail -n 1 "$ledger")" '"waiver": "text-only"' "ledger: the row names the waiver word"
+
+branch feat/code main scripts/x.sh
+for w in text-only tests-only; do
+    printf 'real use: none, because %s\n' "$w" > "$repo/review-packet.md"
+    out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+    assert_eq "$rc" 1 "substance: $w does not waive a code change"
+    assert_has "$out" "does not cover scripts/x.sh" "substance: $w names the file"
+done
 
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'

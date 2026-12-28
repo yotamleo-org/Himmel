@@ -2,7 +2,8 @@
 """real-use.py - a review round and a judge start only when the change's packet names a real use of
 the feature at this head and a run line for every test file the change adds or alters. The real use
 is no help call and no test suite, its log shows the quoted effect, and a waiver is a fixed word.
-Every packet judged leaves one row in ~/.himmel/state/real-use.jsonl.
+Every packet judged leaves one row in ~/.himmel/state/real-use.jsonl; a ledger that cannot be written
+is noted and never changes the verdict.
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
@@ -22,7 +23,9 @@ PACKET = 'review-packet.md'
 MARKER = 'scripts/cr/real-use.py'
 FIXED_WAIVERS = ('tests-only', 'text-only', 'after-merge')
 FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s)(?=`?\s*(?:$|[:;,(]))' % '|'.join(FIXED_WAIVERS), re.I)
-HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h`?$')
+HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h(?=`?$|\s+-)')
+WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt)$|^docs/'),
+                 'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
@@ -188,6 +191,18 @@ def test_run_faults(lines, tests):
     return faults
 
 
+def waiver_faults(lines, base, head):
+    words = [m.group(1).lower() for m in map(FIXED_NONE.match, lines or []) if m]
+    rc, names = git('diff', '--name-only', '--no-renames', base, head)
+    faults = []
+    for word in words:
+        covers = WAIVER_COVERS.get(word)
+        other = [n for n in names.split('\n') if covers and (rc != 0 or not covers.search(n))]
+        if other:
+            faults.append('real use: "%s" does not cover %s: start the feature itself' % (word, other[0]))
+    return faults
+
+
 def record(head, branch, text, lines, faults):
     waived = [line for line in lines or [] if NONE.match(line)]
     fixed = [m.group(1).lower() for m in map(FIXED_NONE.match, waived) if m]
@@ -248,6 +263,8 @@ def main():
     substance = git('cat-file', '-e', first + '^')[0] == 0 and holds_substance(first + '^')
     faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance) \
         + test_run_faults(found.get('test runs'), tests)
+    if substance:
+        faults += waiver_faults(found.get('real use'), base, head)
     record(head, a.branch, text, found.get('real use'), faults)
     if not faults:
         return 0
