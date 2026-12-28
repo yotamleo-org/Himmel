@@ -15,6 +15,7 @@ bank_status_core_mjs="$repo_root/scripts/lanes/bank-status-core.mjs"
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
+lacks_line() { local rc=0; grep -qE "$2" "$1" || rc=$?; [ "$rc" -eq 1 ] || fail "$3 (grep rc=$rc)"; }
 
 node_bin=$(command -v node)
 
@@ -516,7 +517,7 @@ printf 'OTHER_KEY=keepme\n' >> "$confQ"
 run_cfg_q set commit.tracker none
 [ "$CFG_RC" -eq 0 ] || fail "caseQ: set commit.tracker none should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 grep -qE '^TRACKER=none$' "$confQ" || fail "caseQ: himmel.conf should carry TRACKER=none (got: $(cat "$confQ" 2>&1))"
-grep -q '^TICKET_ID_REQUIRED=' "$confQ" && fail "caseQ: tracker none must drop TICKET_ID_REQUIRED (got: $(cat "$confQ"))"
+lacks_line "$confQ" '^TICKET_ID_REQUIRED='"caseQ: tracker none must drop TICKET_ID_REQUIRED (got: $(cat "$confQ"))"
 grep -qE '^OTHER_KEY=keepme$' "$confQ" || fail "caseQ: a line other than the commit rules must survive (got: $(cat "$confQ" 2>&1))"
 cp "$confQ" "$confQ.before"
 run_cfg_q set commit.ticketIdRequired on
@@ -585,7 +586,7 @@ CFG_OUT=$(HOME="$_hQ5" USERPROFILE="$(winpath "$_hQ5")" HIMMELCTL_CACHE_DIR="$(w
 CFG_RC=$?
 set -e
 [ "$CFG_RC" -eq 0 ] || fail "caseQ5: set commit.tracker none should exit 0 (got rc=$CFG_RC): $CFG_OUT"
-grep -qE '^[[:space:]]*TICKET_ID_(REQUIRED|PATTERN)=' "$fxQ5/.env" && fail "caseQ5: tracker none must drop the legacy .env TICKET_ID_* lines"
+lacks_line "$fxQ5/.env" '^[[:space:]]*TICKET_ID_(REQUIRED|PATTERN)='"caseQ5: tracker none must drop the legacy .env TICKET_ID_* lines"
 cmp -s "$work/envQ5.expected" "$fxQ5/.env" || fail "caseQ5: every other legacy .env line must survive unchanged"
 _mQ5=$(stat -c %a "$fxQ5/.env" 2>/dev/null || stat -f %Lp "$fxQ5/.env")
 [ "$_mQ5" = 600 ] || fail "caseQ5: the legacy .env must keep mode 600 (got $_mQ5)"
@@ -628,7 +629,7 @@ run_cfg_q6 set status.operatorView maybe
 grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: a refused set leaves himmel.conf as it was"
 run_cfg_q6 reset status.operatorView
 [ "$CFG_RC" -eq 0 ] || fail "caseQ7: reset status.operatorView should exit 0 (got rc=$CFG_RC): $CFG_OUT"
-grep -q 'HIMMEL_STATUS_OPERATOR_VIEW' "$_hQ6/.himmel/himmel.conf" && fail "caseQ7: reset takes the key out of himmel.conf"
+lacks_line "$_hQ6/.himmel/himmel.conf" 'HIMMEL_STATUS_OPERATOR_VIEW'"caseQ7: reset takes the key out of himmel.conf"
 echo "ok: caseQ7 status.operatorView set/get/reset round-trips HIMMEL_STATUS_OPERATOR_VIEW and refuses other values"
 
 fxR="$work/fixtureR"; build_fixture "$fxR"
@@ -731,7 +732,7 @@ CFG_RC=$?
 set -e
 [ "$CFG_RC" -eq 0 ] || fail "caseS: a local override should still take the write (got rc=$CFG_RC): $CFG_OUT"
 grep -qxF 'JIRA_TEST_PROJECT=HTEST' "$_hS/.himmel/himmel.conf.local" || fail "caseS: himmel.conf.local should carry JIRA_TEST_PROJECT=HTEST (got: $(cat "$_hS/.himmel/himmel.conf.local"))"
-grep -q '^JIRA_TEST_PROJECT=' "$_hS/.himmel/himmel.conf" && fail "caseS: himmel.conf must not gain the key when the override file owns it"
+lacks_line "$_hS/.himmel/himmel.conf" '^JIRA_TEST_PROJECT='"caseS: himmel.conf must not gain the key when the override file owns it"
 grep -qxF 'JIRA_EMAIL=keep@example.invalid' "$_hS/.himmel/himmel.conf" || fail "caseS: himmel.conf must keep its other lines"
 
 run_cfg_s live-test-ok.json live-test-none.json set jira.testProject HTEST

@@ -65,6 +65,7 @@ EOF
 chmod +x "$W/alert" "$W/git"
 export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
+export HANDOVER_DIR="$W/bucket"
 echo aaa > "$W/head"; : > "$W/difflist"
 
 fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
@@ -655,5 +656,23 @@ lacks "45 and it is not read as no copy" "$(cat "$H/jira_copy.json" 2>/dev/null)
 printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
 fresh; PULSE_BOARD="$W/board-env" run_pulse
 contains "46 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
+
+fresh; out="$(PULSE_REPO="$W/nj" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+contains "47 a project key that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
+contains "47 and names the lookup" "$out" "cannot look up the project key"
+lacks "47 and reads no owed events" "$calls" "owed "
+fresh; HANDOVER_DIR="$W/no-such-handovers" run_pulse
+contains "48 a handover folder that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
+contains "48 and names the lookup" "$out" "cannot look up the handover folder"
+lacks "48 and reads no owed events" "$calls" "owed "
+
+mkdir -p "$PULSE_STATE_DIR/usage/.lock"
+fresh; run_pulse
+contains "49 a locked usage store is a skip with its reason" "$(cat "$H/usage.json" 2>/dev/null)" '"note":"skipped:store-locked"'
+rm -rf "$PULSE_STATE_DIR/usage"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/chief-target.kept"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "50 a heal with no chief doc is a skip with its reason" "$(cat "$H/station_heal.json" 2>/dev/null)" '"note":"skipped:no-chief-doc"'
+mv "$W/chief-target.kept" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
