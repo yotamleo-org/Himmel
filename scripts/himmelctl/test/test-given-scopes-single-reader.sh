@@ -33,7 +33,6 @@ REGISTRY_OTHER_FACT='marketplace/plugins/handover/.claude-plugin/plugin.json
 marketplace/plugins/himmel-pa/src/paths.mjs
 scripts/eval/judge-accuracy/judge_accuracy.py
 scripts/eval/prose-ablation/marks/P2-handover-plugin.tsv
-scripts/handover/arm-resume.sh
 scripts/handover/artifact-sync.sh
 scripts/handover/auto-commit.sh
 scripts/handover/chief-kit/close-facts.sh

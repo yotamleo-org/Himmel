@@ -216,29 +216,7 @@ for _s in scripts/handover/chief/chief.sh scripts/luna/pipeline-cadence.sh; do
     check "lazy mode is never decided from a raw scan of the argument text: $_s" "$(grep -c 'case " \$\* " in' "$ROOT/$_s")" "0"
 done
 echo ""
-echo "=== 3c. arm-resume.sh's relaunch entry (cron backend, dry run) ==="
-AFX="$TMP/arm"; mkdir -p "$AFX/bin" "$AFX/home" "$AFX/ho" "$AFX/repo"
-git init -q "$AFX/repo"
-printf '#!/bin/sh\nexit 0\n' > "$AFX/bin/claude"; chmod +x "$AFX/bin/claude"
-printf '#!/bin/sh\ncase "$1" in -l) cat "%s/store" 2>/dev/null ;; -) cat > "%s/store" ;; esac\nexit 0\n' "$AFX" "$AFX" > "$AFX/bin/crontab"
-chmod +x "$AFX/bin/crontab"
-printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# t\n' "$AFX/repo" > "$AFX/ho/h.md"
-soon=$(python3 -I -c 'import datetime; print((datetime.datetime.now() + datetime.timedelta(minutes=20)).strftime("%H:%M"))')
-arm_dry() {
-    env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
-        HOME="$AFX/home" HANDOVER_DIR="$AFX/ho" PATH="$AFX/bin:$PATH" OSTYPE=darwin23 \
-        bash "$ROOT/scripts/handover/arm-resume.sh" --time "$soon" --handover "$AFX/ho/h.md" --dry-run "$@" 2>&1
-}
-aout="$(arm_dry)"
-has "arm-resume: the relaunch entry exports both caps and the session TMPDIR" "$aout" "export $DEPTH $CONC $BACK $SESS"
-has "arm-resume: the relaunch entry keeps claude's own scratch in /tmp" "$aout" "$CCTMP && export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
-lacks "arm-resume: an Opus relaunch keeps the Agent tool" "$aout" "--disallowedTools"
-aout="$(arm_dry --model haiku)"
-has "arm-resume: a Haiku relaunch names its model" "$aout" "--model haiku --autocompact"
-lacks "arm-resume: a Haiku relaunch keeps the Agent tool (G8b)" "$aout" "--disallowedTools"
-
-echo ""
-echo "=== 3d. pipeline-cadence.sh's generated claude runner ==="
+echo "=== 3c. pipeline-cadence.sh's generated claude runner ==="
 PC="$ROOT/scripts/luna/pipeline-cadence.sh"
 pc_runner() {
     ( set +u
@@ -279,7 +257,7 @@ site_check() {
         }
     ' "$1"
 }
-SITES="scripts/handover/headed-arm.sh scripts/handover/arm-resume.sh scripts/handover/chief/chief.sh"
+SITES="scripts/handover/headed-arm.sh scripts/handover/chief/chief.sh"
 for s in $SITES; do
     why="$(site_check "$ROOT/$s")"; src=$?
     check "sites: $s sets the caps on every launch env line${why:+ ($why)}" "$src" "0"

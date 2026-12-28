@@ -55,8 +55,6 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed

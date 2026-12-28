@@ -34,7 +34,7 @@ else bad "baseline diff gave '$got' (want empty)"; fi
 
 mkdir -p "$TMP/logs"
 : > "$TMP/logs/scripts_sci_stest-macos-breakage.sh.log"
-: > "$TMP/logs/scripts_shandover_stest-arm-resume.sh.log"
+: > "$TMP/logs/scripts_shandover_stest-hop.sh.log"
 : > "$TMP/logs/test-127-3.sh.log"
 : > "$TMP/logs/test-slowpoke.sh.log"
 sfl() ( cd "$ROOT/scripts/ci" && bash "$SCRIPT" suites-from-logs "$@" )
@@ -44,7 +44,7 @@ if [ "$rc" = 3 ] && [ -z "$got" ] && grep -q 'run-complete' "$TMP/sfl-nosent.err
 else bad "no-sentinel: rc=$rc out='$got' err='$(cat "$TMP/sfl-nosent.err")'"; fi
 : > "$TMP/logs/.run-complete"
 got="$(sfl "$TMP/logs" 2>"$TMP/sfl.err" | tr '\n' ' ')"
-if [ "$got" = "scripts/ci/test-macos-breakage.sh scripts/handover/test-arm-resume.sh " ]; then
+if [ "$got" = "scripts/ci/test-macos-breakage.sh scripts/handover/test-hop.sh " ]; then
   ok "suites-from-logs keeps tracked suites (incl. one in a subdirectory) and drops self-test fixture logs"
 else bad "suites-from-logs gave '$got'"; fi
 if grep -q 'dropped 2' "$TMP/sfl.err" && grep -q 'test-127-3.sh' "$TMP/sfl.err" && grep -q 'test-slowpoke.sh' "$TMP/sfl.err"; then

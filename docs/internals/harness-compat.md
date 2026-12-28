@@ -946,7 +946,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | graph-refresh | `.claude/commands/graph-refresh.md` | yes | no | an operator job; manual-only |
 | guard-fp-eval | `.agents/skills/guard-fp-eval/SKILL.md` | yes | no | an operator job with no Claude command; its folder is its own source |
 | handover | `marketplace/plugins/handover/skills/handover/SKILL.md` | yes | yes |  |
-| handover-arm-resume | `.claude/commands/handover-arm-resume.md` | no | no | claude-only (claude-session): arms a timed Claude Code relaunch; manual-only |
 | handover-commit | `.claude/commands/handover-commit.md` | yes | yes | manual-only |
 | handover-flush | `.claude/commands/handover-flush.md` | yes | yes |  |
 | handover-link | `.claude/commands/handover-link.md` | yes | yes |  |

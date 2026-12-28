@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
-# auto-arm-on-subagent-cap.sh — PostToolUse hook: auto-arm a resume when the
-# usage cap surfaces as a subagent (Agent tool) result text.
+# auto-arm-on-subagent-cap.sh — PostToolUse hook: stop once when the usage cap
+# surfaces as a subagent (Agent tool) result text, so the session writes its
+# handover while it still can.
 #
 # WHY: The PreToolUse hook auto-arm-on-cap.sh detects the cap through the
 # statusline usage cache. But when the cap hits MID-AGENT-WAVE the session's
 # own tool calls keep succeeding while the SUBAGENTS return
 # "You have hit your session limit" as their tool RESULT text. The PreToolUse
 # hook never fires on a successful call and the statusline cache (frozen at
-# session start on this setup) reads low — so the cap can land with NO armed
-# resume and NO handover (observed 2026-06-10/11, chunk-3 session).
+# session start on this setup) reads low — so the cap can land with NO handover
+# (observed 2026-06-10/11, chunk-3 session).
 #
 # This hook closes that gap: it fires AFTER every Agent tool call, scans the
-# result for the session-limit sentinel strings, and if found triggers the
-# same arm + one-shot-block path as auto-arm-on-cap.sh.
+# result for the session-limit sentinel strings, and if found writes a status
+# snapshot and blocks once. Nothing is scheduled: no resume starts by itself.
 #
 # Detection sentinels (case-insensitive, substring match on raw result text):
 #   "You have hit your session limit"    — primary subagent cap string
 #   "usage limit reached"                — alternate Claude cap phrasing
 # Deliberately NO broader "claude usage limit" variant: a research subagent
 # whose legitimate result text merely DISCUSSES Claude usage limits must not
-# trip a spurious one-shot block + arm (verification CR on PR #452).
+# trip a spurious one-shot block.
 #
 # Input: PostToolUse JSON on stdin:
 #   { "session_id": "...", "tool_name": "Agent",
@@ -29,18 +30,17 @@
 #
 # Output / exit semantics (same WATCHDOG contract as auto-arm-on-cap.sh):
 #   - exit 0 → allow / no action (disabled, wrong tool, no sentinel, already
-#               fired this session, arm succeeded).
-#   - exit 1 → allow; stderr surfaces. Watchdog MALFUNCTION (missing arm bin,
-#               snapshot unwritable everywhere, py-armor missing, arm failed).
+#               fired this session).
+#   - exit 1 → allow; stderr surfaces. Watchdog MALFUNCTION (snapshot
+#               unwritable everywhere, py-armor missing).
 #   - exit 2 → block this one tool call; stderr fed to the model. Cap detected
-#               — resume armed (or already armed); write a handover NOW. One-
-#               shot per session to avoid blocking every remaining subagent.
+#               — write a handover NOW. One-shot per session to avoid blocking
+#               every remaining subagent.
 #
 # Env knobs (all optional):
 #   AUTO_ARM_DISABLE=1           kill switch (shared with auto-arm-on-cap.sh)
 #   AUTO_ARM_SUBAGENT_DISABLE=1  extra kill switch for this hook only
 #   AUTO_ARM_STATE_DIR           throttle/fired marker dir (default /tmp/claude)
-#   AUTO_ARM_BIN                 arm-resume.sh override (tests stub this)
 #   CLAUDE_PROJECT_DIR           project root (library lookup + git state)
 set -euo pipefail
 
@@ -67,7 +67,6 @@ if ! { [ -r "$_py_lib" ] && . "$_py_lib"; } 2>/dev/null; then
 fi
 
 STATE_DIR="${AUTO_ARM_STATE_DIR:-/tmp/claude}"
-ARM_BIN="${AUTO_ARM_BIN:-$hook_dir/../handover/arm-resume.sh}"
 
 [ -z "$payload" ] && exit 0
 
@@ -185,20 +184,20 @@ write_snapshot() {
     {
         echo "---"
         echo "type: handover"
-        echo "task: auto-arm subagent-cap snapshot (in-flight subagent hit session limit)"
+        echo "task: subagent-cap snapshot (in-flight subagent hit session limit)"
         echo "created: $ts"
-        echo "armed-by: auto-arm-on-subagent-cap hook"
+        echo "written-by: auto-arm-on-subagent-cap hook"
         [ -n "$cwd_repo" ] && echo "resume_cwd: $cwd_repo"
         echo "---"
         echo
-        echo "# Auto-armed resume — subagent hit usage cap mid-wave"
+        echo "# Subagent hit usage cap mid-wave"
         echo
         echo "The auto-arm-on-subagent-cap hook detected the session-limit"
         echo "sentinel in an Agent tool result. The main-loop is still responsive but"
         echo "subagents are capped — further Agent dispatches will fail with the same"
-        echo "message until the cap resets."
+        echo "message until the cap resets. No resume is scheduled."
         echo
-        echo "## Mechanical state at arm time"
+        echo "## Mechanical state"
         echo
         echo "- repo: ${cwd_repo:-unknown}"
         echo "- branch: ${branch:-unknown}"
@@ -211,10 +210,9 @@ write_snapshot() {
         echo
         echo "## Resume instructions"
         echo
-        echo "1. Run /handover-resume-armed to surface the origin session's transcript + stop point."
-        echo "2. Check TaskList / the session's task tracking for in-flight work."
-        echo "3. Check git status across .claude/worktrees/ for uncommitted work."
-        echo "4. A richer operator-facing handover may exist next to this file"
+        echo "1. Check TaskList / the session's task tracking for in-flight work."
+        echo "2. Check git status across .claude/worktrees/ for uncommitted work."
+        echo "3. A richer operator-facing handover may exist next to this file"
         echo "   (the origin session was told to write one when this fired)."
     } > "$1" 2>/dev/null
 }
@@ -234,31 +232,12 @@ if ! write_snapshot "$snapshot"; then
     fi
 fi
 
-if [ ! -f "$ARM_BIN" ]; then
-    warn "MALFUNCTION: arm-resume not found at $ARM_BIN; snapshot written to $snapshot but NOT armed"
-    exit 1
-fi
-set +e
-arm_out=$(bash "$ARM_BIN" --dedup-any --time smart --handover "$snapshot" 2>&1)
-arm_rc=$?
-set -e
-
-case "$arm_rc" in
-    0|3)
-        touch "$fired_marker" 2>/dev/null || true
-        armed_word="RESUME ARMED (--time smart)"
-        [ "$arm_rc" = "3" ] && armed_word="a resume is ALREADY armed (dedup)"
-        {
-            echo "auto-arm-on-subagent-cap: in-flight subagent returned session-limit sentinel — ${armed_word}."
-            echo "Status snapshot: $snapshot"
-            echo "ACTION REQUIRED: write a full handover NOW (it will be picked up on resume),"
-            echo "finish or park the in-flight step, then wind down. This block fires once;"
-            echo "your next tool call will proceed."
-        } >&2
-        exit 2
-        ;;
-    *)
-        warn "MALFUNCTION: arm-resume.sh failed (rc=$arm_rc); snapshot at $snapshot. Output: $arm_out"
-        exit 1
-        ;;
-esac
+touch "$fired_marker" 2>/dev/null || true
+{
+    echo "auto-arm-on-subagent-cap: in-flight subagent returned session-limit sentinel."
+    echo "Status snapshot: $snapshot"
+    echo "ACTION REQUIRED: write a full handover NOW, finish or park the in-flight step,"
+    echo "then wind down. No resume is scheduled: someone resumes this work by hand after"
+    echo "the reset. This block fires once; your next tool call will proceed."
+} >&2
+exit 2

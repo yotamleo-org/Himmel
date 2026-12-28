@@ -109,16 +109,14 @@ orchestration
 (`Clippings/_evidence/telegram-1781861527-tweet-from-x-com-i-status-2067677007140278630.md`)
 is the external articulation. _Shipped:_ himmel already implements this as the
 **where-are-we ledger** (injected by
-`scripts/hooks/inject-where-are-we.sh`) plus next-session handover snapshots and
-the scheduled-resume chain (`scripts/handover/arm-resume.sh` +
-`scripts/lib/scheduler-backend.sh`).
+`scripts/hooks/inject-where-are-we.sh`) plus next-session handover snapshots.
 
 ## 7. Concurrency
 
 The **machine-aware concurrency budget** (the ADR migrated out of
 himmel `docs/` to the state repo per the "Where artifacts land" rule) gates the
 himmel-OWNED dispatch points (`/afk-shift`, subagent fan-out scripts,
-arm-resume scheduling). The GA Workflow tool's 16-concurrent / 1000-total caps
+scheduled runs). The GA Workflow tool's 16-concurrent / 1000-total caps
 are Anthropic-enforced internals: a **fixed ceiling the machine budget lives
 UNDER**, never a consumer of it.
 
@@ -153,5 +151,5 @@ Each doctrine claim → its pointer → resolved (clip/path exists as of 2026-07
 | §5 | token-pause ~85%, kill-after-3, >1h judge | luna `Clippings/_evidence/@Av1dlive – 2026-06-17T235945+0200.md` | ✔ clip exists |
 | §5 | shipped verifier topology | `scripts/cr/critic-panel.sh`; `scripts/cr/pr-check-ref/45-step4.5-ledger.md` (4.6/4.7) | ✔ paths exist |
 | §6 | durability = checkpoint/resume | luna `Clippings/_evidence/telegram-1781861527-tweet-from-x-com-i-status-2067677007140278630.md` (Inngest) | ✔ clip exists |
-| §6 | shipped durability | `scripts/hooks/inject-where-are-we.sh`; `scripts/handover/arm-resume.sh`; `scripts/lib/scheduler-backend.sh` | ✔ paths exist |
+| §6 | shipped durability | `scripts/hooks/inject-where-are-we.sh`; `scripts/lib/scheduler-backend.sh` | ✔ paths exist |
 | §7 | machine-aware budget; Workflow caps = ceiling | machine-aware budget ADR (now in the state repo, not himmel `docs/`) | ✔ ticket record |

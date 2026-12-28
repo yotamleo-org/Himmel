@@ -13,7 +13,7 @@ Creates a numbered session file. Append-only — never overwrites.
 4. Create `next-session-N.md` with:
    - Frontmatter `resume_cwd: <repo-root>` (Template Placeholders,
      `references/resolution.md`) — **always set, never omitted** — so
-     `arm-resume.sh` resolves the correct work repo without falling back to
+     the next session resolves the correct work repo without falling back to
      auto-detection (see `references/v2-schema.md` § `next-session-*.md`
      frontmatter).
    - Bullet summary of session work
@@ -48,8 +48,7 @@ Load latest session: <state-root>/{<bucket>/}<type-path>/#N-<slug>/next-session-
   `next-session-N.md`: state/recovery first, then the ordered task list. Never
   split state and orders across `next-session-N.md` + `next-session-N+1.md` —
   the relaunch loads ONE file, so the other half is orphaned, and the numbering
-  stops counting workers. If the file is getting long, keep it long. `arm-resume.sh`
-  refuses rc 17 when it is pointed at the second half of a split worker.
+  stops counting workers. If the file is getting long, keep it long.
 - Session files are append-only — never delete or rename `next-session-*.md`.
 - To resume: load the highest-numbered `next-session-*.md` in the target dir.
 

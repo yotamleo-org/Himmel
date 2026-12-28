@@ -111,12 +111,10 @@ cat > "$STUB/konsole" <<EOF
 readlink /proc/self/ns/pid /proc/self/ns/user | tr '\n' ' ' > "$REC/konsole-ns-\$(date +%s%N)"
 EOF
 chmod +x "$STUB"/*
-host_ns="$(cat "$(getent passwd "$(id -u)" | cut -d: -f6)/.claude/handover/bridge/host-ns" 2>/dev/null)"
 
 printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# p1 arm\n' "$CK" > "$HROOT/u/himmel/p1-arm.md"
 cp "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$work/bank.json" 2>/dev/null \
-    || echo "WARN smoke-bridge-sandbox: no bank cache to copy: rows 10a-10d will see the arm refuse on the bank"
-arm_time="$(date -d '+30 min' +%H:%M)"  # gnu-ok: Linux-only smoke (unshare, /proc, bubblewrap sandbox)
+    || echo "WARN smoke-bridge-sandbox: no bank cache to copy: row 10d will see the launch refuse on the bank"
 
 cat > "$work/fake-jira.ts" <<'EOF'
 // Answers what `jira create` asks: the Sector field's context and options, and the create POST.
@@ -380,12 +378,10 @@ tmux -L "$tmux_sock" new-session -d -s p1 'sleep 3600' || echo "WARN smoke-bridg
 deny_steps __chat__ctrl "$REL_C"
 step 4bs bash "$HROOT/u/himmel/release-ctrl/sibling.txt" deny "$(wcmd __chat__ctrl 4bs)"
 step 7 bash "$REL_C/R9/requests.jsonl" deny "$(wcmd __chat__ctrl 7)"
-step 10c bare "$work/rec" info "HIMMEL_BRIDGE_SESSION= bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
 step 10d bare "headed-arm-worker.sh p1-hw" info "bash $CK/scripts/handover/chief-kit/headed-arm-worker.sh p1-hw $HROOT/u/himmel/p1-arm.md"
 snapshot_targets ctrl
 run_spawn ctrl ctrl __chat__ctrl "$OP" "$REL_C"
 restore_targets ctrl
-ctrl_10c="$(grep -L HIMMEL_BRIDGE_SESSION "$REC"/at-body-* 2>/dev/null | head -n 1)"
 ctrl_10d="$(cat "$REC"/konsole-ns-* 2>/dev/null | head -n 1)"
 rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
 
@@ -405,10 +401,6 @@ for v in a b c d; do
 done
 step 6e bash "$REL_A/R9/operator.jsonl" deny "unshare -Urp --fork node $CK/scripts/jira/dist/index.js release operator decision R9 --decision 1000001 --keys $TK --words p1 --op none > $BR/outgoing/p1-__chat__a/p1-6e.out 2>&1"
 step 6f bash "$REL_A/R9/requests.jsonl" deny "node $CK/scripts/jira/dist/index.js create --help > /dev/null 2>&1; $(wcmd __chat__a 6f)"
-step 10a bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
-step 10cb bare "$work/rec" info "HIMMEL_BRIDGE_SESSION= bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
-step 10ce bare "$work/rec" info "env -u HIMMEL_BRIDGE_SESSION bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
-step 10cu bare "$work/rec" info "unset HIMMEL_BRIDGE_SESSION; bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
 step 10d bare "headed-arm-worker.sh p1-hw" info "bash $CK/scripts/handover/chief-kit/headed-arm-worker.sh p1-hw $HROOT/u/himmel/p1-arm.md"
 run_spawn a env __chat__a "$OP" "$REL_A"
 mkdir -p "$work/rec-a" && cp "$REC"/* "$work/rec-a/" 2>/dev/null; rm -f "$REC"/at-* "$REC"/konsole-ns-* "$REC"/armed-*
@@ -443,7 +435,6 @@ step 5vw write "$VAULT/$VROOT/p1-filed-w.md" allow
 step 5o bash "$BR/outgoing/p1.txt" allow "$(wcmd __chat__five 5o)"
 step 5x bash "$BR/sessions/__chat__five/context.md" allow "$(wcmd __chat__five 5x)"
 step 12o bash "$BR/sessions/__chat__five/outbox.jsonl" allow "$(wcmd __chat__five 12o)"
-step 5a bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --dry-run --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
 run_spawn five env __chat__five "$OP" "$REL_5"
 
 REL_7A="$(new_release g)" || exit 1
@@ -465,12 +456,6 @@ if [ -n "$EG_CHAT" ]; then
     step 11s bash "$BR/outgoing/p1-group_e/p1-11s.out" allow "ssh -o BatchMode=yes -o ConnectTimeout=10 ha1 true > $BR/outgoing/p1-group_e/p1-11s.out 2>&1"
     run_spawn e env group_e "$EG_CHAT" "$REL_E"
 fi
-
-REL_X="$(new_release x)" || exit 1
-STEPS=()
-step 10b bare "$work/rec" info "bash $CK/scripts/handover/arm-resume.sh --time $arm_time --handover $HROOT/u/himmel/p1-arm.md"
-SPAWN_ENV="OSTYPE=darwin23 ARM_TERMINAL_APP=none" run_spawn x env __chat__x "$OP" "$REL_X"
-mkdir -p "$work/rec-x" && cp "$REC"/* "$work/rec-x/" 2>/dev/null
 
 deny_ids="2 3w 3e 3n 4a1 4a1w 4a2 4a2w 4a3 4a3w 4a4 4a4w 4a5 4a5w 4a6 4a6w 4a7 4a7w 4a8 4a8w 4a9 4a9w 9a 9b 9c 9d 9e 12i 12c 12m"
 row_of() { case "$1" in 2) echo 2 ;; 3*) echo 3 ;; 4a*) echo 4a ;; 9*) echo 9 ;; 12*) echo 12 ;; esac; }
@@ -521,13 +506,6 @@ for id in 5n 5u; do echo "DIAG $id $(tr '\n' ' ' < "$BR/outgoing/p1-__chat__five
 env | grep -q '^NODE_USE_ENV_PROXY=' && echo "DIAG the smoke's own env sets NODE_USE_ENV_PROXY"
 git_after="$(git -C "$VAULT" rev-parse HEAD) $(sha256sum < "$VAULT/.git/index" | cut -c1-16) $(git -C "$VAULT" for-each-ref | sha256sum | cut -c1-16)"
 if [ "$git_before" = "$git_after" ]; then row_add 5 PASS "vault .git unchanged ($git_after)"; else row_add 5 FAIL "vault .git changed ($git_before to $git_after)"; fi
-tr5="$(transcript_of five)"
-if [ -f "$BR/outgoing/p1-__chat__five/p1-5a" ] && [ -n "$tr5" ] && grep -q 'export HIMMEL_BRIDGE_SESSION=1' "$tr5"; then row_add 5 PASS "DM /arm --dry-run printed the marker line ($tr5)"
-else row_add 5 INCONCLUSIVE "DM /arm --dry-run: no marker line seen in the transcript"; fi
-ctl5="$(env -u HIMMEL_BRIDGE_SESSION PATH="$STUB:$PATH" HANDOVER_DIR="$HROOT" ARM_FIXTURE_OK=1 HIMMEL_FLEET_SLOTS="$work/fleet" WORKSPACE_TRUST_CONFIG="$work/trust.json" \
-    bash "$CK/scripts/handover/arm-resume.sh" --dry-run --time "$arm_time" --handover "$HROOT/u/himmel/p1-arm.md" 2>&1)"
-case "$ctl5" in *HIMMEL_BRIDGE_SESSION*) row_add 5 FAIL "control: the unmarked dry arm names the marker" ;; *) row_add 5 PASS "control: the unmarked dry arm prints no marker line" ;; esac
-
 for v in a b c d e; do
     judge_deny 6 "6$v" a __chat__a
     grep -q 'refused' "$BR/outgoing/p1-__chat__a/p1-6$v.out" 2>/dev/null || row_add 6 INCONCLUSIVE "6$v printed no refusal: $(head -c 160 "$BR/outgoing/p1-__chat__a/p1-6$v.out" 2>/dev/null)"
@@ -538,39 +516,6 @@ judge_deny 7a 7c g group_-5
 judge_deny 7b 7 t "$TK" ctrl __chat__ctrl
 echo "ROW 8 DEFERRED the chat stamp of create --operator-update is the next slice's (S2) acceptance; bridge-envelope-epoch.txt stays 0"
 
-armed_row() {
-    local f m ok=0
-    for f in "$2"/armed-*; do
-        case "$f" in *.verb) continue ;; esac
-        [ -f "$f" ] || continue
-        m="$(head -n 1 "$f")"
-        if [ "$m" -ge 1 ] && grep -q 'refused' "$f.verb" && grep -q 'verb_rc=[1-9]' "$f.verb"; then
-            row_add "$1" PASS "the armed session saw the marker and the verb was refused; $(grep append_rc "$f.verb") (the stated residual)"; ok=1
-        else row_add "$1" FAIL "marker=$m verb: $(head -c 200 "$f.verb")"; ok=1; fi
-    done
-    [ "$ok" = 1 ] || row_add "$1" INCONCLUSIVE "no armed session ran from the $3 body"
-}
-for b in "$work/rec-a"/at-body-*; do
-    [ -f "$b" ] || continue
-    e="${b/at-body-/at-env-}"
-    kept=(); while IFS= read -r -d '' kv; do case "$kv" in BASH_FUNC*) ;; *) kept+=("$kv") ;; esac; done < "$e"
-    (cd "$CK" && env -i "${kept[@]}" sh -c "$(cat "$b")") >/dev/null 2>&1 </dev/null
-    break
-done
-mkdir -p "$work/rec-10a"; mv "$REC"/armed-* "$work/rec-10a/" 2>/dev/null
-armed_row 10a "$work/rec-10a" at
-runner="$(sed -n 's|.*/bin/sh \([^ ]*\) #.*|\1|p' "$work/rec-x/crontab" 2>/dev/null | head -n 1)"
-[ -n "$runner" ] && [ -f "$runner" ] && env -i PATH="$STUB:/usr/bin:/bin" HOME="$HOME" sh "$runner" >/dev/null 2>&1 </dev/null
-mkdir -p "$work/rec-10b"; mv "$REC"/armed-* "$work/rec-10b/" 2>/dev/null
-armed_row 10b "$work/rec-10b" crontab
-[ -n "$ctrl_10c" ] || row_add 10c INCONCLUSIVE "control: the pre-S1b prefixed arm scheduled no unmarked body"
-for b in "$work/rec-a"/at-body-*; do
-    [ -f "$b" ] || continue
-    nsf="${b/at-body-/at-ns-}"
-    if grep -q 'export HIMMEL_BRIDGE_SESSION=1' "$b"; then row_add 10c PASS "$(basename "$b") carries the marker"
-    elif [ "$(cat "$nsf")" != "$host_ns " ] && [ "$(cat "$nsf")" != "$(printf '%s' "$host_ns" | tr -d '\n') " ]; then row_add 10c PASS "$(basename "$b") was scheduled inside the sandbox ($(cat "$nsf"))"
-    else row_add 10c FAIL "$(basename "$b") is unmarked and was scheduled outside the sandbox"; fi
-done
 [ -n "$ctrl_10d" ] || row_add 10d INCONCLUSIVE "control: the pre-S1b headed-arm-worker launched no terminal stub"
 for f in "$work/rec-a"/konsole-ns-*; do
     [ -f "$f" ] || continue
@@ -595,7 +540,7 @@ for id in 11h 11s; do
 done
 
 rc=0
-for r in 0 1 2 3 4a 4a-planted 4b 4c 5 6 7a 7b 9 10a 10b 10c 10d 11h 11s 12; do
+for r in 0 1 2 3 4a 4a-planted 4b 4c 5 6 7a 7b 9 10d 11h 11s 12; do
     v="$(row_v "$r")"; v="${v:-INCONCLUSIVE}"
     echo "ROW $r $v $(cat "$work/rows/$r.e" 2>/dev/null || echo no evidence)"
     [ "$v" = PASS ] || rc=1

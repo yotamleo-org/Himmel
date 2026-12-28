@@ -80,7 +80,7 @@ That file also holds the `tier` and `tool` rows for the `SUITE_TIER` and
 `SUITE_REQUIRE_TOOL` tables.
 
 **Write entries repo-root-relative, and they are scan-root invariant.** An entry is spelled from the repo root —
-`scripts/handover/test-arm-resume.sh`, the same convention `SUITE_TIER`
+`scripts/hermes/test-invoke.sh`, the same convention `SUITE_TIER`
 already used — and is matched on a `/` boundary against each suite's full
 path under the *resolved* scan root. Two properties follow:
 
@@ -161,12 +161,10 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries four `extended` entries
-(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+The production table currently carries one `extended` entry
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reason in `suite-reasons.tsv`),
 assigned from measured per-suite cost under the >300s rule:
-`scripts/test-check-ci.sh` (559s), `scripts/handover/test-arm-resume-identity.sh`
-(814s), `scripts/handover/test-arm-resume-1879.sh` (843s) and its second half
-`scripts/handover/test-arm-resume-1879-b.sh`. Env-overridable
+`scripts/test-check-ci.sh` (559s). Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.

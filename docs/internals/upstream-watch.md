@@ -28,9 +28,7 @@ matches the registry entry whose `path` is THIS checkout (resolved via the
 script's own `resolve_himmel_root`, which honours `UPSTREAM_WATCH_HIMMEL_ROOT`
 for tests) and uses that entry's `bucket_name` (falling back to the registry
 key) plus its `user` (falling back to `user_slug()` when the entry carries
-none). This mirrors — in the forward direction — the reverse (bucket → path)
-lookup `arm-resume.sh` does for its own registry fallback
-(`scripts/handover/arm-resume.sh`, the `bucket_name` match).
+none).
 
 **Path matching:** a registry path matches when it equals this checkout after
 trailing-slash stripping, or when both name the same file (`stat` dev+ino, read

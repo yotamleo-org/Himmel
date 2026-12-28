@@ -145,9 +145,6 @@ assert "missing file yields empty" test -z "$m"
 echo "[test-py-armor] consumer integration — adopters source the lib + call the armor"
 repo_root="$(cd "$SCRIPT_DIR/../.." && pwd)"
 for f in \
-  scripts/handover/resume-slot.sh \
-  scripts/handover/cap-reset-time.sh \
-  scripts/handover/arm-resume.sh \
   scripts/hooks/block-edit-on-main.sh \
   scripts/hooks/auto-arm-on-cap.sh
 do

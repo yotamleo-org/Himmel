@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# test-worker-lifecycle.sh -- regression suite for the pre-arm
-# live-worker guard, stale-running reconciliation, and shared-lock cleanup.
+# test-worker-lifecycle.sh -- regression suite for stale-running
+# reconciliation and shared-lock cleanup.
 # PID liveness is fully stubbed.
 
 set -uo pipefail
-KP=ACME
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ARM="$SCRIPT_DIR/arm-resume.sh"
 RECONCILE="$SCRIPT_DIR/reconcile-workers.sh"
 LOCK="$SCRIPT_DIR/../lib/shared-branch-lock.sh"
 
@@ -34,20 +32,6 @@ assert_file_contains() {
 
 TMP="$(mktemp -d -t worker-lifecycle.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
-export UNGUARDED_LAUNCH_OK=1
-
-FLEET_PS_STUB="$TMP/no-fleet-ps.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'true' > "$FLEET_PS_STUB"
-chmod +x "$FLEET_PS_STUB"
-export FLEET_PS_CMD="$FLEET_PS_STUB"
-
-export XDG_RUNTIME_DIR="$TMP/xdg"
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-. "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
-fleet_slots_assert_isolated "$TMP" || exit 1
-export FLEET_CAP_OK=1
-reset_fleet_slots() { rm -rf "${XDG_RUNTIME_DIR:?}/himmel-fleet-$(id -u)"; }
 
 export WORKER_BRIDGE_ROOT="$TMP/bridge"
 mkdir -p "$WORKER_BRIDGE_ROOT/claudex-sessions"
@@ -66,134 +50,6 @@ EOF
 chmod +x "$PID_STUB"
 export WORKER_PID_ALIVE_CMD="$PID_STUB"
 
-WORK_REPO="$TMP/work-repo"
-mkdir -p "$WORK_REPO"
-git init -q "$WORK_REPO"
-HANDOVER_DIR="$TMP/state/handovers"
-mkdir -p "$HANDOVER_DIR"
-git init -q "$TMP/state"
-HANDOVER="$HANDOVER_DIR/acme-1463.md"
-cat > "$HANDOVER" <<EOF
----
-resume_cwd: $WORK_REPO
----
-# $KP-1463 test handover
-EOF
-
-export HANDOVER_DIR
-export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
-export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
-export SKILL_TELEMETRY_DIR="$TMP/telemetry"
-export ARM_SHIPPED_OK=1
-export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
-export ARM_BRIDGE_LIVE=0
-export ARM_MAX_SLOTS=0
-export ARM_TEMP_CWD_OK=1
-
-SCHED_STUB="$TMP/sched-stub"
-mkdir -p "$SCHED_STUB"
-cat > "$SCHED_STUB/schtasks" <<EOF
-#!/usr/bin/env bash
-db="$TMP/sched-stub.tasks"
-cmd="\${1:-}"; shift || true
-tn=""
-while [ \$# -gt 0 ]; do
-    case "\$1" in
-        /tn)   tn="\${2:-}"; shift 2 ;;
-        /tn=*) tn="\${1#/tn=}"; shift ;;
-        *)     shift ;;
-    esac
-done
-case "\$cmd" in
-    /query)
-        [ -f "\$db" ] || exit 0
-        while IFS= read -r t; do
-            [ -n "\$t" ] && printf '"\\\\%s","2026-01-01","Ready"\\n' "\$t"
-        done < "\$db"
-        exit 0 ;;
-    /create|/delete)
-        if [ -f "\$db" ]; then
-            grep -vFx "\$tn" "\$db" > "\$db.tmp" 2>/dev/null || : > "\$db.tmp"
-            mv "\$db.tmp" "\$db"
-        fi
-        [ "\$cmd" = /create ] && printf '%s\\n' "\$tn" >> "\$db"
-        exit 0 ;;
-    *) exit 0 ;;
-esac
-EOF
-chmod +x "$SCHED_STUB/schtasks"
-cat > "$SCHED_STUB/powershell" <<'EOF'
-#!/usr/bin/env bash
-exit 1
-EOF
-chmod +x "$SCHED_STUB/powershell"
-AT_DB="$TMP/at-jobs"
-mkdir -p "$AT_DB"
-cat > "$SCHED_STUB/at" <<EOF
-#!/usr/bin/env bash
-db="$AT_DB"
-if [ "\${1:-}" = "-c" ]; then
-    # at -c <job-id> -- print back the recorded job body. list_existing
-    # greps this for the leading "# \$TASK_NAME" marker line.
-    cat "\$db/\${2:-}" 2>/dev/null
-    exit 0
-fi
-# Otherwise a submission (\`at -t <stamp>\`, job body on stdin). Record it
-# under an incrementing id so atq/'at -c'/atrm below can round-trip it.
-next=1
-[ -f "\$db/.next-id" ] && next=\$(cat "\$db/.next-id")
-cat > "\$db/\$next"
-echo \$((next + 1)) > "\$db/.next-id"
-exit 0
-EOF
-cat > "$SCHED_STUB/atq" <<EOF
-#!/usr/bin/env bash
-db="$AT_DB"
-for f in "\$db"/[0-9]*; do
-    [ -f "\$f" ] || continue
-    printf '%s\tThu Jan  1 00:00:00 2026 a testuser\n' "\$(basename "\$f")"
-done
-exit 0
-EOF
-cat > "$SCHED_STUB/atrm" <<EOF
-#!/usr/bin/env bash
-f="$AT_DB/\${1:-}"
-[ -f "\$f" ] || exit 1
-rm -f "\$f"
-EOF
-cat > "$SCHED_STUB/claude" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-chmod +x "$SCHED_STUB/at" "$SCHED_STUB/atq" "$SCHED_STUB/atrm" "$SCHED_STUB/claude"
-
-CRON_STORE="$TMP/cron.store"; : > "$CRON_STORE"
-cat > "$SCHED_STUB/crontab" <<EOF
-#!/bin/sh
-case "\$1" in
-  -l) if [ -s "$CRON_STORE" ]; then cat "$CRON_STORE"; exit 0; else exit 1; fi ;;
-  -)  cat > "$CRON_STORE" ;;
-  *)  exit 0 ;;
-esac
-EOF
-chmod +x "$SCHED_STUB/crontab"
-export ARM_RUNNER_DIR="$TMP/arm-runners" ARM_TERMINAL_APP=none
-
-REAL_MKTEMP="$(command -v mktemp)"
-cat > "$SCHED_STUB/mktemp" <<EOF
-#!/usr/bin/env bash
-if [ -n "\${MKTEMP_FAIL_RECONCILE:-}" ]; then
-    for a in "\$@"; do
-        case "\$a" in
-            *arm-resume.reconcile-err.*) exit 1 ;;
-        esac
-    done
-fi
-exec "$REAL_MKTEMP" "\$@"
-EOF
-chmod +x "$SCHED_STUB/mktemp"
-
-NEAR_HHMM=$(node -e 'const d = new Date(Date.now() + 5 * 60 * 1000); process.stdout.write(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))')
 
 _set_mtime_seconds_ago() {
     node -e '
@@ -207,51 +63,6 @@ _stat_mtime_ms() {
     node -e 'process.stdout.write(String(require("fs").statSync(process.argv[1]).mtimeMs))' "$1"
 }
 
-LIVE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-live"
-mkdir -p "$LIVE_DIR"
-cat > "$LIVE_DIR/meta.json" <<'EOF'
-{
-  "status": "running",
-  "pid": 111,
-  "started_at": "2026-08-03T00:00:00Z",
-  "lane": "claudex",
-  "task_name": "live-guard"
-}
-EOF
-reset_fleet_slots
-out=$(PATH="$SCHED_STUB:$PATH" LIVE_PIDS=111 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-assert_rc "T1 live worker blocks arm" 10 "$rc"
-assert_contains "T1 refusal lists task" "task=live-guard pid=111" "$out"
-assert_contains "T1 refusal names override" "ARM_WITH_LIVE_WORKERS=1" "$out"
-assert_file_contains "T1 live metadata remains running" '"status": "running"' "$LIVE_DIR/meta.json"
-
-OLD_CENSUS_PATH_FILE="$TMP/old-census-path"
-SECURE_STDERR_TMP="$TMP/secure-stderr"
-mkdir -p "$SECURE_STDERR_TMP"
-out=$(OLD_CENSUS_PATH_FILE="$OLD_CENSUS_PATH_FILE" TMPDIR="$SECURE_STDERR_TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS=111 bash -c '
-old="/tmp/arm-resume.census-err.$$"
-printf "%s\n" "$old" > "$OLD_CENSUS_PATH_FILE"
-if ! (set -o noclobber; printf "old-path-sentinel\n" > "$old"); then
-    echo "T1a setup: $old already exists and noclobber refused the write" >&2
-    exit 1
-fi
-exec bash "$@"
-' _ "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-OLD_CENSUS_PATH=$(<"$OLD_CENSUS_PATH_FILE")
-assert_rc "T1a occupied old census path does not break census" 10 "$rc"
-assert_contains "T1a census still lists live worker" "task=live-guard pid=111" "$out"
-assert_file_contains "T1a old census path is not clobbered" "old-path-sentinel" "$OLD_CENSUS_PATH"
-if [ -z "$(ls -A "$SECURE_STDERR_TMP" 2>/dev/null)" ]; then pass "T1a secure stderr files cleaned on refusal"; else fail "T1a secure stderr files leaked"; fi
-rm -f "$OLD_CENSUS_PATH"
-
-reset_fleet_slots
-out=$(MKTEMP_FAIL_RECONCILE=1 PATH="$SCHED_STUB:$PATH" LIVE_PIDS=111 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-assert_rc "T1b mktemp failure refuses arm" 2 "$rc"
-assert_contains "T1b mktemp failure is diagnosable" "mktemp failed for worker reconcile stderr" "$out"
-rm -rf "$LIVE_DIR"
 
 DEAD_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-dead"
 mkdir -p "$DEAD_DIR"
@@ -265,12 +76,10 @@ cat > "$DEAD_DIR/meta.json" <<'EOF'
   "preserve_me": "yes"
 }
 EOF
-reset_fleet_slots
-out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS='' RECONCILE_GRACE_SECS=0 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
+out=$(LIVE_PIDS='' RECONCILE_GRACE_SECS=0 bash "$RECONCILE" 2>&1)
 rc=$?
-assert_rc "T2 dead row is reconciled and arm proceeds" 0 "$rc"
+assert_rc "T2 dead row is reconciled" 0 "$rc"
 assert_contains "T2 reconciliation is reported" "reconcile-workers: orphaned codex/dead-row pid=222" "$out"
-assert_contains "T2 scheduler was still armed" "RESUME ARMED" "$out"
 assert_file_contains "T2 metadata marked orphaned" '"status": "orphaned"' "$DEAD_DIR/meta.json"
 assert_file_contains "T2 unrelated metadata preserved" '"preserve_me": "yes"' "$DEAD_DIR/meta.json"
 rm -rf "$DEAD_DIR"
@@ -333,13 +142,10 @@ cat > "$UNPROBEABLE_DIR/meta.json" <<EOF
 EOF
 SHARED_BRANCH_LOCK_HOLDER_PID=888 bash "$LOCK" acquire "$LOCK_REPO" "feat/unprobeable" codex >/dev/null 2>&1
 UNPROBEABLE_LOCK=$(git -C "$LOCK_REPO" rev-parse --path-format=absolute --git-common-dir)/himmel-shared-branch/feat-unprobeable.lock
-reset_fleet_slots
-out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS='' UNPROBEABLE_PIDS=888 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-assert_rc "T4 unprobeable worker blocks arm" 10 "$rc"
+out=$(LIVE_PIDS='' UNPROBEABLE_PIDS=888 bash "$RECONCILE" 2>&1)
 assert_contains "T4 census failure warns" "WARN reconcile-workers: unprobeable codex/census-failed pid=888" "$out"
+out=$(LIVE_PIDS='' UNPROBEABLE_PIDS=888 bash "$RECONCILE" --list-live 2>&1)
 assert_contains "T4 census summary marks unprobeable" "task=census-failed pid=888 state=unprobeable" "$out"
-assert_contains "T4 guard says possibly alive" "live or unprobeable (possibly alive)" "$out"
 assert_file_contains "T4 unprobeable metadata remains running" '"status":"running"' "$UNPROBEABLE_DIR/meta.json"
 if [ -d "$UNPROBEABLE_LOCK" ]; then pass "T4 unprobeable lock retained"; else fail "T4 unprobeable lock was removed"; fi
 bash "$LOCK" release "$LOCK_REPO" "feat/unprobeable" >/dev/null 2>&1
@@ -359,19 +165,6 @@ out=$(LIVE_PIDS='' UNPROBEABLE_PIDS='' bash "$RECONCILE" --list-live 2>&1)
 assert_contains "T5 missing-pid row remains guard-visible" "task=meta-write-failed pid=absent state=unprobeable" "$out"
 rm -rf "$MARKER_DIR"
 
-BYPASS_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-bypass"
-mkdir -p "$BYPASS_DIR"
-cat > "$BYPASS_DIR/meta.json" <<'EOF'
-{"status":"running","pid":777,"lane":"codex","task_name":"bypass-live"}
-EOF
-reset_fleet_slots
-out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS=777 ARM_WITH_LIVE_WORKERS=1 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" --force 2>&1)
-rc=$?
-assert_rc "T6 explicit bypass still arms" 0 "$rc"
-assert_contains "T6 bypass warning is loud" "WARN arm-resume: ARM_WITH_LIVE_WORKERS=1" "$out"
-assert_contains "T6 bypass warning lists worker" "task=bypass-live pid=777" "$out"
-assert_contains "T6 bypass reaches scheduler success" "RESUME ARMED" "$out"
-assert_file_contains "T6 live bypass metadata remains running" '"status":"running"' "$BYPASS_DIR/meta.json"
 
 CEIL_OLD_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-ceil-old"
 mkdir -p "$CEIL_OLD_DIR"
@@ -489,26 +282,6 @@ assert_contains "T8b ceiling stat failure is diagnosable" "ERR reconcile-workers
 assert_contains "T8b stat-failed row remains unprobeable" "unprobeable codex/stat-failure" "$out"
 assert_not_contains "T8b stat failure does not authorize orphaning" "orphaned codex/stat-failure" "$out"
 
-MALFORMED_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-malformed"
-mkdir -p "$MALFORMED_DIR"
-printf '{not valid json' > "$MALFORMED_DIR/meta.json"
-reset_fleet_slots
-out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS='' bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-assert_rc "T9 malformed meta refuses without override" 2 "$rc"
-assert_contains "T9 refusal names the offending meta path" "claudex-malformed/meta.json" "$out"
-rm -f "$TMP/sched-stub.tasks"
-: > "$CRON_STORE"
-rm -rf "$AT_DB"
-mkdir -p "$AT_DB"
-reset_fleet_slots
-out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS='' ARM_WITH_LIVE_WORKERS=1 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
-rc=$?
-assert_rc "T9 override warns and proceeds" 0 "$rc"
-assert_contains "T9 override warning is loud" "WARN arm-resume: ARM_WITH_LIVE_WORKERS=1" "$out"
-assert_contains "T9 override still names the offending meta path" "claudex-malformed/meta.json" "$out"
-assert_contains "T9 override reaches scheduler success" "RESUME ARMED" "$out"
-rm -rf "$MALFORMED_DIR"
 
 T10_TERMINAL_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t10-terminal"
 T10_LIVE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t10-live"

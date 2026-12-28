@@ -316,7 +316,7 @@ verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused"
 
 callers_ok=1
 for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
-         scripts/handover/arm-resume.sh scripts/handover/chief/chief.sh; do
+         scripts/handover/chief/chief.sh; do
   if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
     callers_ok=0; echo "  $f carries layer logic"
   fi

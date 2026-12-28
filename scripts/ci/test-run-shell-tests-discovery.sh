@@ -59,19 +59,19 @@ sb18=$(mktemp -d "${TMPDIR:-/tmp}/cr-2260-skiplist.XXXXXX") || {
   sb18=""
 }
 if [ -n "$sb18" ]; then
-mkdir -p "$sb18/scripts/handover" "$sb18/scripts/xhandover" "$sb18/scripts/nested"
+mkdir -p "$sb18/scripts/hermes" "$sb18/scripts/xhermes" "$sb18/scripts/nested"
 
-cat > "$sb18/scripts/handover/test-arm-resume.sh" <<EOF
+cat > "$sb18/scripts/hermes/test-invoke.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-skiplisted"
 exit 0
 EOF
-cat > "$sb18/scripts/handover/test-2260-control.sh" <<EOF
+cat > "$sb18/scripts/hermes/test-2260-control.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-control"
 exit 0
 EOF
-cat > "$sb18/scripts/xhandover/test-arm-resume.sh" <<EOF
+cat > "$sb18/scripts/xhermes/test-invoke.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-boundary"
 exit 0
@@ -81,7 +81,7 @@ cat > "$sb18/scripts/nested/test-plugin-test.sh" <<EOF
 : > "$sb18/ran-namesake"
 exit 0
 EOF
-chmod +x "$sb18/scripts/handover"/*.sh "$sb18/scripts/xhandover"/*.sh "$sb18/scripts/nested"/*.sh
+chmod +x "$sb18/scripts/hermes"/*.sh "$sb18/scripts/xhermes"/*.sh "$sb18/scripts/nested"/*.sh
 
 probe18() {
   rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary" "$sb18/ran-namesake"
@@ -90,7 +90,7 @@ probe18() {
   ran18_control=no;    [ -e "$sb18/ran-control" ]    && ran18_control=yes
   ran18_boundary=no;   [ -e "$sb18/ran-boundary" ]   && ran18_boundary=yes
   ran18_namesake=no;   [ -e "$sb18/ran-namesake" ]   && ran18_namesake=yes
-  skipline18=$(grep -F '[SKIP]' <<< "$out18" | grep -F 'handover/test-arm-resume.sh')
+  skipline18=$(grep -F '[SKIP]' <<< "$out18" | grep -F 'hermes/test-invoke.sh')
   return 0
 }
 
@@ -107,7 +107,7 @@ if [ "$ran18_skiplisted" = no ]; then
 else
   fail "2260/18a: sentinel present — the SKIP_LISTed suite ran under a full scan; output: $out18a"
 fi
-if grepq "$skipline18a" -F "$sb18/scripts/handover/test-arm-resume.sh" \
+if grepq "$skipline18a" -F "$sb18/scripts/hermes/test-invoke.sh" \
    && grepq "$skipline18a" -F 'superseded by its two --only wrappers'; then
   pass "2260/18a: full scan — loud [SKIP] line names the suite AND carries its ledger reason"
 else
@@ -120,7 +120,7 @@ else
 fi
 
 echo "== Case 18b: scoped scan skips the same suite identically (the regression) =="
-probe18 "$sb18/scripts/handover"
+probe18 "$sb18/scripts/hermes"
 out18b=$out18; rc18b=$rc18; skipline18b=$skipline18
 if [ "$rc18b" -eq 0 ]; then
   pass "2260/18b: scoped scan -> exit 0"
@@ -146,15 +146,15 @@ else
 fi
 
 echo "== Case 18c: a path-component near-miss is not skipped =="
-probe18 "$sb18/scripts/xhandover"
+probe18 "$sb18/scripts/xhermes"
 if [ "$ran18_boundary" = yes ] && [ -z "$skipline18" ]; then
-  pass "2260/18c: 'xhandover/test-arm-resume.sh' RAN — the entry matches on a '/' boundary, not a substring"
+  pass "2260/18c: 'xhermes/test-invoke.sh' RAN — the entry matches on a '/' boundary, not a substring"
 else
   fail "2260/18c: the near-miss suite was skipped (ran=$ran18_boundary skipline='$skipline18'); output: $out18"
 fi
 
 echo "== Case 18d: trailing-slash scoped root gives the same verdict =="
-probe18 "$sb18/scripts/handover/"
+probe18 "$sb18/scripts/hermes/"
 if [ "$ran18_skiplisted" = no ] && [ "$skipline18" = "$skipline18a" ]; then
   pass "2260/18d: trailing-slash scoped root — identical [SKIP] verdict"
 else
@@ -162,19 +162,19 @@ else
 fi
 
 echo "== Case 18e: --list reports the same scoped skip =="
-out18e=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts/handover" 2>&1); rc18e=$?
+out18e=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts/hermes" 2>&1); rc18e=$?
 if [ "$rc18e" -eq 0 ] \
-   && grepq "$out18e" -F "[SKIP] $sb18/scripts/handover/test-arm-resume.sh" \
-   && grepq "$out18e" -F "[RUN ] $sb18/scripts/handover/test-2260-control.sh"; then
+   && grepq "$out18e" -F "[SKIP] $sb18/scripts/hermes/test-invoke.sh" \
+   && grepq "$out18e" -F "[RUN ] $sb18/scripts/hermes/test-2260-control.sh"; then
   pass "2260/18e: --list over the scoped root plans the skip and the control identically"
 else
   fail "2260/18e: --list plan disagrees (rc=$rc18e); output: $out18e"
 fi
 
 echo "== Case 18h: a symlinked scan root gives the same verdict =="
-ln -s "$sb18/scripts/handover" "$sb18/link-handover" 2>/dev/null || true
-if [ -L "$sb18/link-handover" ]; then
-  probe18 "$sb18/link-handover"
+ln -s "$sb18/scripts/hermes" "$sb18/link-hermes" 2>/dev/null || true
+if [ -L "$sb18/link-hermes" ]; then
+  probe18 "$sb18/link-hermes"
   if [ "$ran18_skiplisted" = no ] && [ -n "$skipline18" ]; then
     pass "2260/18h: symlinked scan root — SKIP_LISTed suite still did not execute"
   else
@@ -186,13 +186,13 @@ if [ -L "$sb18/link-handover" ]; then
     fail "2260/18h: the unlisted control did not run under the symlinked root; output: $out18"
   fi
 else
-  [ -e "$sb18/link-handover" ] && rm -rf "$sb18/link-handover"
+  [ -e "$sb18/link-hermes" ] && rm -rf "$sb18/link-hermes"
   echo "  SKIP  2260/18h: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
 echo "== Case 18k: a symlinked scan root discovers and runs its suites =="
-if [ -L "$sb18/link-handover" ]; then
-  probe18 "$sb18/link-handover"
+if [ -L "$sb18/link-hermes" ]; then
+  probe18 "$sb18/link-hermes"
   if [ "$rc18" -eq 0 ]; then
     pass "2508/18k: symlinked scan root -> exit 0"
   else
@@ -213,15 +213,15 @@ else
 fi
 
 echo "== Case 18l: --list over a symlinked scan root plans the same suites as the physical root =="
-if [ -L "$sb18/link-handover" ]; then
-  out18l=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/link-handover" 2>&1); rc18l=$?
+if [ -L "$sb18/link-hermes" ]; then
+  out18l=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/link-hermes" 2>&1); rc18l=$?
   # shellcheck disable=SC2001  # ${var//pattern/} can't take $sb18's own "/"s
-  plan18e=$(sed "s#$sb18/scripts/handover/##g" <<< "$out18e" | grep -E '^\[(SKIP|RUN )\]')
+  plan18e=$(sed "s#$sb18/scripts/hermes/##g" <<< "$out18e" | grep -E '^\[(SKIP|RUN )\]')
   # shellcheck disable=SC2001  # see above
-  plan18l=$(sed "s#$sb18/link-handover/##g" <<< "$out18l" | grep -E '^\[(SKIP|RUN )\]')
+  plan18l=$(sed "s#$sb18/link-hermes/##g" <<< "$out18l" | grep -E '^\[(SKIP|RUN )\]')
   if [ "$rc18l" -eq 0 ] \
-     && grepq "$out18l" -F "[SKIP] $sb18/link-handover/test-arm-resume.sh" \
-     && grepq "$out18l" -F "[RUN ] $sb18/link-handover/test-2260-control.sh" \
+     && grepq "$out18l" -F "[SKIP] $sb18/link-hermes/test-invoke.sh" \
+     && grepq "$out18l" -F "[RUN ] $sb18/link-hermes/test-2260-control.sh" \
      && [ "$plan18l" = "$plan18e" ]; then
     pass "2508/18l: --list over the symlinked root plans the same suites, through the link path, as --list over the physical root"
   else

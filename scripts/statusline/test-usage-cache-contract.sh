@@ -26,13 +26,11 @@ export CLAUDE_USAGE_PROBE_BIN="/nonexistent/claude-for-contract-test"
 STATUSLINE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PRODUCER="$STATUSLINE_DIR/usage-cache-producer.sh"
 COMPOSER="$STATUSLINE_DIR/hud-custom-lines.sh"
-CAP_RESET="$STATUSLINE_DIR/../handover/cap-reset-time.sh"
 AUTO_ARM="$STATUSLINE_DIR/../hooks/auto-arm-on-cap.sh"
-RESUME_SLOT="$STATUSLINE_DIR/../handover/resume-slot.sh"
 PREFLIGHT="$STATUSLINE_DIR/../lib/usage-preflight.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "FATAL: jq required for this test"; exit 1; }
-for f in "$PRODUCER" "$CAP_RESET" "$AUTO_ARM" "$RESUME_SLOT" "$PREFLIGHT"; do
+for f in "$PRODUCER" "$AUTO_ARM" "$PREFLIGHT"; do
   [ -f "$f" ] || { echo "FATAL: missing script under contract: $f"; exit 1; }
 done
 
@@ -97,15 +95,6 @@ ARM_STUB="$STUB_DIR/arm-stub.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "$@" >> "${ARM_LOG_PATH}"' 'exit 0' > "$ARM_STUB"
 chmod +x "$ARM_STUB"
 
-run_test "(1) cap-reset-time.sh reads the produced cache -> valid HH:MM (five-hour + seven-day)" '
-  W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-contract-test\"}}" > "$HOME/.claude.json";
-  produce_cache "$W" 63.4 12.7 || exit 1;
-  out=$(bash "$CAP_RESET" --cache "$W/cache.json" --max-age 0) || exit 1;
-  grepq "$out" -E "^([01][0-9]|2[0-3]):[0-5][0-9]$" || exit 1;
-  out7=$(bash "$CAP_RESET" --window seven-day --cache "$W/cache.json" --max-age 0) || exit 1;
-  grepq "$out7" -E "^([01][0-9]|2[0-3]):[0-5][0-9]$" || exit 1;
-'
 
 run_test "(2a) auto-arm-on-cap.sh below threshold: utilization read is non-null, no MALFUNCTION, no arm" '
   W=$(mktemp -d); produce_cache "$W" 63.4 12.7 || exit 1;
@@ -119,7 +108,7 @@ run_test "(2a) auto-arm-on-cap.sh below threshold: utilization read is non-null,
   exit 0;
 '
 
-run_test "(2b) auto-arm-on-cap.sh above threshold: utilization parsed from produced cache -> arm fires (rc=2 one-shot block)" '
+run_test "(2b) auto-arm-on-cap.sh above threshold: utilization parsed from produced cache -> one-shot block (rc=2)" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-contract-test\"}}" > "$HOME/.claude.json";
   produce_cache "$W" 95 12.7 || exit 1;
@@ -128,30 +117,19 @@ run_test "(2b) auto-arm-on-cap.sh above threshold: utilization parsed from produ
   rc=$?;
   [ "$rc" -eq 2 ] || exit 1;
   grep -q "MALFUNCTION" "$W/stderr.log" && exit 1;
-  grep -q "RESUME ARMED" "$W/stderr.log" || exit 1;
-  [ -f "$W/arm.log" ] || exit 1;
+  grep -q "No resume is scheduled" "$W/stderr.log" || exit 1;
+  [ -e "$W/arm.log" ] && exit 1;
   exit 0;
 '
 
-run_test "(3) resume-slot.sh --cache --max-age 0: shape guard passes, emits a slot" '
-  W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-contract-test\"}}" > "$HOME/.claude.json";
-  produce_cache "$W" 63.4 12.7 || exit 1;
-  out=$(bash "$RESUME_SLOT" --cache "$W/cache.json" --max-age 0 2>"$W/stderr.log") || exit 1;
-  [ -n "$out" ] || exit 1;
-  grep -q "schema mismatch" "$W/stderr.log" && exit 1;
-  exit 0;
-'
 
-run_test "(4) consumers UNCHANGED premise: cache byte-identical across all three consumer reads" '
+run_test "(4) consumers UNCHANGED premise: cache byte-identical across a consumer read" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-contract-test\"}}" > "$HOME/.claude.json";
   produce_cache "$W" 63.4 12.7 || exit 1;
   before=$(cat "$W/cache.json");
-  bash "$CAP_RESET" --cache "$W/cache.json" --max-age 0 >/dev/null || exit 1;
   S="$W/state"; mkdir -p "$S"; H="$W/handovers"; mkdir -p "$H";
   run_arm_hook "$S" "$W/cache.json" "$W/arm.log" "$H" "$W/stderr.log" || exit 1;
-  bash "$RESUME_SLOT" --cache "$W/cache.json" --max-age 0 >/dev/null || exit 1;
   [ "$(cat "$W/cache.json")" = "$before" ] || exit 1;
 '
 
@@ -191,17 +169,6 @@ run_test "(4c) partial fetch cannot make stale seven_day fresh" '
   grep -q "FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0/4" "$W/pf.err" || exit 1;
 '
 
-run_test "(7a) cap-reset-time.sh treats an account-mismatched cache as UNKNOWN (same exit 3 as a missing resets_at)" '
-  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7a.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
-  produce_cache "$W" 63.4 12.7 || exit 1;
-  export HOME="$W/home-b"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
-  out=$(bash "$CAP_RESET" --cache "$W/cache.json" --max-age 0 2>"$W/stderr.log"); rc=$?;
-  [ "$rc" -eq 3 ] || exit 1;
-  [ -z "$out" ] || exit 1;
-  grep -qi "account" "$W/stderr.log" || exit 1;
-'
 
 run_test "(7b) auto-arm-on-cap.sh treats an account-mismatched cache as unreadable usage -> quiet no-op, never arms" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7b.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
@@ -217,17 +184,6 @@ run_test "(7b) auto-arm-on-cap.sh treats an account-mismatched cache as unreadab
   exit 0;
 '
 
-run_test "(7c) resume-slot.sh treats an account-mismatched cache as unusable (same exit 2/empty-stdout shape as its die() contract)" '
-  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7c.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
-  produce_cache "$W" 63.4 12.7 || exit 1;
-  export HOME="$W/home-b"; mkdir -p "$HOME";
-  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
-  out=$(bash "$RESUME_SLOT" --cache "$W/cache.json" --max-age 0 2>"$W/stderr.log"); rc=$?;
-  [ "$rc" -eq 2 ] || exit 1;
-  [ -z "$out" ] || exit 1;
-  grep -q "ERR resume-slot: usage cache account does not match the current session" "$W/stderr.log" || exit 1;
-'
 
 run_test "(7d) usage-preflight.sh treats an account-mismatched cache as BANK-UNKNOWN (same emit() shape as no usable primary)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7d.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";

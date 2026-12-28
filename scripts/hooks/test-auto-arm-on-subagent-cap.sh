@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Smoke tests for scripts/hooks/auto-arm-on-subagent-cap.sh.
 #
-# Stubs arm-resume.sh via AUTO_ARM_BIN; never touches the real scheduler.
 # Each test feeds a PostToolUse JSON payload on stdin.
 set -u -o pipefail
 
@@ -94,27 +93,22 @@ cap_payload() {
 
 echo "Test 1: kill switch AUTO_ARM_DISABLE=1 — quiet no-op regardless of cap sentinel"
 S="$TMP/s1"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 printf '%s\n' "$(cap_payload 'sid-001')" | \
     AUTO_ARM_DISABLE=1 \
     AUTO_ARM_STATE_DIR="$S" AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 assert_rc "disabled hook exits 0" 0 $?
-assert_file "no arm call when disabled" absent "$ARM_LOG"
 
 echo "Test 1b: AUTO_ARM_SUBAGENT_DISABLE=1 — hook-only kill switch"
-rm -f "$ARM_LOG"
 printf '%s\n' "$(cap_payload 'sid-001b')" | \
     AUTO_ARM_SUBAGENT_DISABLE=1 \
     AUTO_ARM_STATE_DIR="$S" AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 assert_rc "subagent-disable exits 0" 0 $?
-assert_file "no arm call with subagent disable" absent "$ARM_LOG"
 
 echo "Test 1c: disabled hook drains a large stdin payload without SIGPIPE'ing the writer"
-rm -f "$ARM_LOG"
 big_payload=$(printf '%*s' 500000 '' | tr ' ' 'x')
 printf '%s\n' "$big_payload" | \
     AUTO_ARM_DISABLE=1 \
@@ -122,42 +116,29 @@ printf '%s\n' "$big_payload" | \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 assert_rc "disabled hook drains large stdin, no SIGPIPE" 0 $?
-assert_file "no arm call when disabled (large payload)" absent "$ARM_LOG"
 
 echo "Test 1d: subagent-disable drains a large stdin payload without SIGPIPE"
-rm -f "$ARM_LOG"
 printf '%s\n' "$big_payload" | \
     AUTO_ARM_SUBAGENT_DISABLE=1 \
     AUTO_ARM_STATE_DIR="$S" AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 assert_rc "subagent-disable drains large stdin, no SIGPIPE" 0 $?
-assert_file "no arm call with subagent disable (large payload)" absent "$ARM_LOG"
 
 echo "Test 2: non-Agent tool — quiet no-op"
 S="$TMP/s2"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-002","tool_name":"Bash","tool_response":{"type":"tool_result","content":"You have hit your session limit"}}'
 assert_rc "non-Agent tool exits 0" 0 $?
-assert_file "no arm call for non-Agent tool" absent "$ARM_LOG"
 
 echo "Test 3: Agent tool result WITHOUT cap sentinel — quiet no-op"
 S="$TMP/s3"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-003","tool_name":"Agent","tool_response":{"type":"tool_result","content":"Task completed successfully. All tests passed."}}'
 assert_rc "no-sentinel run exits 0" 0 $?
-assert_file "no arm call without sentinel" absent "$ARM_LOG"
 
-echo "Test 4: primary sentinel 'You have hit your session limit' — arm fires, one-shot block"
+echo "Test 4: primary sentinel 'You have hit your session limit' — one-shot block"
 S="$TMP/s4"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" "$(cap_payload 'sid-004')"
 assert_rc "primary-sentinel run exits 2 (one-shot block)" 2 $?
-assert_file "arm stub invoked" present "$ARM_LOG"
-assert_grep "arm invoked with --time smart" "--time smart" "$ARM_LOG"
-assert_grep "arm invoked with --handover" "--handover" "$ARM_LOG"
-handover_arg=$(LC_ALL=C sed -E 's/.*--handover ([^ ]+).*/\1/' "$ARM_LOG" | head -1)
-assert_file "snapshot passed to arm exists" present "$handover_arg"
 snap_count=$(count_glob "$HANDOVER_TEST_DIR" 'auto-arm-status-sub-*.md')
 if [ "$snap_count" = "1" ]; then
     echo "  PASS  exactly one status snapshot in handover root"
@@ -166,10 +147,11 @@ else
     echo "  FAIL  exactly one status snapshot in handover root (got $snap_count)"
     fail=$((fail+1))
 fi
+handover_arg=$(find "$HANDOVER_TEST_DIR" -maxdepth 1 -name 'auto-arm-status-sub-*.md' | head -1)
 assert_grep "snapshot has handover frontmatter" "type: handover" "$handover_arg"
 assert_grep "snapshot names the hook" "auto-arm-on-subagent-cap hook" "$handover_arg"
 assert_grep "stderr ACTION REQUIRED" "ACTION REQUIRED" "$STDERR_LOG"
-assert_grep "stderr RESUME ARMED" "RESUME ARMED" "$STDERR_LOG"
+assert_grep "stderr says nothing resumes by itself" "No resume is scheduled" "$STDERR_LOG"
 fired=$(count_glob "$S" 'auto-arm-fired-sub-*')
 if [ "$fired" = "1" ]; then
     echo "  PASS  fired marker written"
@@ -180,109 +162,48 @@ else
 fi
 
 echo "Test 5: one-shot — second Agent result in same session is a quiet pass"
-rm -f "$ARM_LOG"
 run_hook "$S" "$(cap_payload 'sid-004')"
 assert_rc "post-fire run exits 0 (one-shot held)" 0 $?
-assert_file "no second arm call" absent "$ARM_LOG"
 
-echo "Test 6: alternate sentinel 'usage limit reached' — arm fires"
+echo "Test 6: alternate sentinel 'usage limit reached' — blocks"
 S="$TMP/s6"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-006","tool_name":"Agent","tool_response":{"type":"tool_result","content":"Claude usage limit reached. Please try again later."}}'
 assert_rc "usage-limit-reached sentinel exits 2" 2 $?
-assert_file "arm call logged for alt sentinel" present "$ARM_LOG"
-rm -f "$ARM_LOG"
 
 echo "Test 7: legitimate result text DISCUSSING Claude usage limits — no false positive"
 S="$TMP/s7"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-007","tool_name":"Agent","tool_response":{"type":"tool_result","content":"Research summary: the Claude usage limit on the Pro tier resets every 5 hours; plan capacity accordingly."}}'
 assert_rc "discussion of usage limits exits 0 (no spurious block)" 0 $?
-assert_file "no arm call for mere mention" absent "$ARM_LOG"
-rm -f "$ARM_LOG"
 
 echo "Test 8: case-insensitive sentinel match (UPPERCASE)"
 S="$TMP/s8"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-008","tool_name":"Agent","tool_response":{"type":"tool_result","content":"YOU HAVE HIT YOUR SESSION LIMIT"}}'
 assert_rc "uppercase sentinel exits 2" 2 $?
-assert_file "arm call logged for uppercase sentinel" present "$ARM_LOG"
-rm -f "$ARM_LOG"
 
 echo "Test 9: content as JSON array (list of content blocks) — sentinel still detected"
 S="$TMP/s9"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-009","tool_name":"Agent","tool_response":{"type":"tool_result","content":[{"type":"text","text":"You have hit your session limit. Try again after reset."}]}}'
 assert_rc "array-content sentinel exits 2" 2 $?
-assert_file "arm call logged for array-content sentinel" present "$ARM_LOG"
-rm -f "$ARM_LOG"
 
-echo "Test 10: arm already exists (rc=3, dedup) — still a one-shot block"
-S="$TMP/s10"; mkdir -p "$S"
-rm -f "$ARM_LOG"
-run_hook_sid "$S" "sid-010" "You have hit your session limit" 3
-assert_rc "already-armed exits 2 (still tells the model)" 2 $?
-assert_grep "dedup message says ALREADY armed" "ALREADY armed" "$STDERR_LOG"
-fired=$(count_glob "$S" 'auto-arm-fired-sub-*')
-if [ "$fired" = "1" ]; then
-    echo "  PASS  fired marker written on dedup"
-    pass=$((pass+1))
-else
-    echo "  FAIL  fired marker written on dedup (got $fired)"
-    fail=$((fail+1))
-fi
-rm -f "$ARM_LOG"
-
-echo "Test 11: arm failure (rc=4) — exit 1 (visible, non-blocking), no fired marker"
-S="$TMP/s11"; mkdir -p "$S"
-H11="$TMP/handovers11"; mkdir -p "$H11"
-rm -f "$ARM_LOG"
-run_hook_sid "$S" "sid-011" "You have hit your session limit" 4
-assert_rc "arm-failed run exits 1 (surfaced, non-blocking)" 1 $?
-assert_grep "failure surfaced as MALFUNCTION" "MALFUNCTION" "$STDERR_LOG"
-fired=$(count_glob "$S" 'auto-arm-fired-sub-*')
-if [ "$fired" = "0" ]; then
-    echo "  PASS  no fired marker on arm failure (retry next call)"
-    pass=$((pass+1))
-else
-    echo "  FAIL  no fired marker on arm failure (got $fired)"
-    fail=$((fail+1))
-fi
-
-echo "Test 12: missing arm-resume binary — exit 1 (MALFUNCTION), snapshot still written"
-S="$TMP/s12"; mkdir -p "$S"
-rm -f "$ARM_LOG"
-printf '%s\n' "$(cap_payload 'sid-012')" | \
-    AUTO_ARM_STATE_DIR="$S" \
-    AUTO_ARM_BIN="$TMP/no-such-arm.sh" ARM_LOG_PATH="$ARM_LOG" \
-    HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
-    bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
-assert_rc "missing-arm exits 1 (surfaced)" 1 $?
-assert_grep "missing arm surfaced as MALFUNCTION" "MALFUNCTION" "$STDERR_LOG"
 
 echo "Test 13: empty stdin — quiet no-op (not a hook invocation)"
 S="$TMP/s13"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 printf '' | \
     AUTO_ARM_STATE_DIR="$S" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$HANDOVER_TEST_DIR" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
 assert_rc "empty-stdin exits 0" 0 $?
-assert_file "no arm call on empty stdin" absent "$ARM_LOG"
 
 echo "Test 14: malformed JSON payload — quiet no-op (fail-open)"
 S="$TMP/s14"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" 'not json {'
 assert_rc "malformed-json exits 0 (fail-open)" 0 $?
-assert_file "no arm call on malformed json" absent "$ARM_LOG"
 
 echo "Test 15: missing py-armor lib — MALFUNCTION exit 1 (non-blocking)"
 LIBLESS="$TMP/libless"; mkdir -p "$LIBLESS/hooks"
 cp "$HOOK" "$LIBLESS/hooks/"
 S="$TMP/s15"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 printf '%s\n' "$(cap_payload 'sid-015')" | \
     AUTO_ARM_STATE_DIR="$S" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -290,18 +211,14 @@ printf '%s\n' "$(cap_payload 'sid-015')" | \
     bash "$LIBLESS/hooks/auto-arm-on-subagent-cap.sh" >/dev/null 2>"$STDERR_LOG"
 assert_rc "missing-lib exits 1 (MALFUNCTION, non-blocking)" 1 $?
 assert_grep "missing lib surfaced as MALFUNCTION" "MALFUNCTION: cannot source py-armor.sh" "$STDERR_LOG"
-assert_file "no arm call with armor lib missing" absent "$ARM_LOG"
 
 echo "Test 16: per-session one-shot — different session under same marker key gets its own block"
 S="$TMP/s16"; mkdir -p "$S"
-rm -f "$ARM_LOG"
-run_hook_sid "$S" "session-alpha" "You have hit your session limit" 0
+run_hook_sid "$S" "session-alpha" "You have hit your session limit"
 assert_rc "session A gets the block (exit 2)" 2 $?
-rm -f "$ARM_LOG"
-run_hook_sid "$S" "session-alpha" "You have hit your session limit" 0
+run_hook_sid "$S" "session-alpha" "You have hit your session limit"
 assert_rc "session A re-check held (exit 0)" 0 $?
-assert_file "no second arm for session A" absent "$ARM_LOG"
-run_hook_sid "$S" "session-beta0" "You have hit your session limit" 3
+run_hook_sid "$S" "session-beta0" "You have hit your session limit"
 assert_rc "session B gets its own block (exit 2)" 2 $?
 fired=$(count_glob "$S" 'auto-arm-fired-sub-*')
 if [ "$fired" = "2" ]; then
@@ -312,16 +229,14 @@ else
     fail=$((fail+1))
 fi
 
-echo "Test 17: handover root unresolvable — snapshot falls back to state dir, arm still proceeds"
+echo "Test 17: handover root unresolvable — snapshot falls back to state dir, block still fires"
 S="$TMP/s17"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 printf '%s\n' "$(cap_payload 'sid-017')" | \
     AUTO_ARM_STATE_DIR="$S" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$TMP/no-such-root" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
-assert_rc "fallback run still exits 2 (armed)" 2 $?
-assert_file "arm still called on handover fallback" present "$ARM_LOG"
+assert_rc "fallback run still exits 2" 2 $?
 snap_count=$(count_glob "$S" 'auto-arm-status-sub-*.md')
 if [ "$snap_count" = "1" ]; then
     echo "  PASS  snapshot fell back to state dir"
@@ -330,7 +245,6 @@ else
     echo "  FAIL  snapshot fell back to state dir (got $snap_count)"
     fail=$((fail+1))
 fi
-rm -f "$ARM_LOG"
 
 echo "Test 18: acceptance scenario — low usage cache + Agent result carries sentinel"
 S="$TMP/s18"; mkdir -p "$S"
@@ -339,14 +253,12 @@ LOW_CACHE="$TMP/c18-low.json"
 cat > "$LOW_CACHE" <<'CEOF'
 {"five_hour":{"utilization":15,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":10,"resets_at":"2026-06-13T09:00:00+00:00"}}
 CEOF
-rm -f "$ARM_LOG"
 printf '%s\n' "$(cap_payload 'sid-018')" | \
     AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$LOW_CACHE" \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
     HANDOVER_DIR="$H18" CLAUDE_PROJECT_DIR="" \
     bash "$HOOK" >/dev/null 2>"$STDERR_LOG"
-assert_rc "acceptance: subagent-cap arm fires despite low cache (exits 2)" 2 $?
-assert_file "acceptance: arm called" present "$ARM_LOG"
+assert_rc "acceptance: subagent-cap blocks despite low cache (exits 2)" 2 $?
 snap_count=$(count_glob "$H18" 'auto-arm-status-sub-*.md')
 if [ "$snap_count" = "1" ]; then
     echo "  PASS  acceptance: snapshot written to handover root"
@@ -355,40 +267,31 @@ else
     echo "  FAIL  acceptance: snapshot written to handover root (got $snap_count)"
     fail=$((fail+1))
 fi
-handover_arg=$(LC_ALL=C sed -E 's/.*--handover ([^ ]+).*/\1/' "$ARM_LOG" | head -1)
+handover_arg=$(find "$H18" -maxdepth 1 -name 'auto-arm-status-sub-*.md' | head -1)
 assert_grep "acceptance: snapshot frontmatter type" "type: handover" "$handover_arg"
 assert_grep "acceptance: snapshot credits the hook" "auto-arm-on-subagent-cap hook" "$handover_arg"
-rm -f "$ARM_LOG"
 
 echo "Test 19: sentinel inside double quotes — no false positive"
 S="$TMP/s19"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-019","tool_name":"Agent","tool_response":{"type":"tool_result","content":"The hook fires on \"You have hit your session limit\" in the result text."}}'
 assert_rc "double-quoted sentinel exits 0 (no false positive)" 0 $?
-assert_file "no arm call for double-quoted sentinel" absent "$ARM_LOG"
 
 echo "Test 20: sentinel inside backticks — no false positive"
 S="$TMP/s20"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 # shellcheck disable=SC2016  # literal backticks inside the JSON payload — no expansion wanted
 run_hook "$S" "$(printf '{"session_id":"sid-020","tool_name":"Agent","tool_response":{"type":"tool_result","content":"Detection sentinels: `You have hit your session limit` and `usage limit reached`"}}')"
 assert_rc "backtick-quoted sentinel exits 0 (no false positive)" 0 $?
-assert_file "no arm call for backtick-quoted sentinel" absent "$ARM_LOG"
 
 echo "Test 21: genuine unquoted sentinel — still fires (regression guard)"
 S="$TMP/s21"; mkdir -p "$S"
-rm -f "$ARM_LOG"
 run_hook "$S" '{"session_id":"sid-021","tool_name":"Agent","tool_response":{"type":"tool_result","content":"You have hit your session limit. Please try again after the reset."}}'
 assert_rc "genuine unquoted sentinel exits 2 (arm fires)" 2 $?
-assert_file "arm call logged for genuine sentinel" present "$ARM_LOG"
-rm -f "$ARM_LOG"
 
 echo "Test 22: snapshot path resolves via HANDOVER_DIR (not cwd), even from a different cwd"
 S="$TMP/s22"; mkdir -p "$S"
 FAKE_CWD="$TMP/fake-worktree-cwd"; mkdir -p "$FAKE_CWD"
 mkdir -p "$FAKE_CWD/handovers"
 H22="$TMP/handovers22"; mkdir -p "$H22"
-rm -f "$ARM_LOG"
 (
     cd "$FAKE_CWD" || exit 1
     printf '%s\n' "$(cap_payload 'sid-022')" | \
@@ -414,7 +317,6 @@ else
     echo "  FAIL  no snapshot in fake cwd/handovers (got $snap_count_wrong — cwd-leak bug active)"
     fail=$((fail+1))
 fi
-rm -f "$ARM_LOG"
 
 echo "Test 23: Mode A snapshot resolves via hook_dir git root, not session cwd"
 S="$TMP/s23"; mkdir -p "$S"
@@ -428,7 +330,6 @@ done
 FAKE_REPO="$TMP/fake-git-repo"; mkdir -p "$FAKE_REPO"
 git init -q "$FAKE_REPO" 2>/dev/null || true
 mkdir -p "$FAKE_REPO/handovers"
-rm -f "$ARM_LOG"
 (
     cd "$FAKE_REPO" || exit 1
     printf '%s\n' "$(cap_payload 'sid-023')" | \
@@ -456,8 +357,9 @@ else
     echo "  FAIL  snapshot not found in the hook repo handovers (got $hook_snap_count in $HOOK_REPO/handovers)"
     fail=$((fail+1))
 fi
-rm -f "$ARM_LOG"
 
+echo "Test: no resume is scheduled -- the arm stub every run above was handed never ran"
+assert_file "the hook runs no arm script" absent "$TMP/arm-calls.log"
 echo
 echo "Results: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

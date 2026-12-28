@@ -218,11 +218,8 @@ scripts/guardrails/test-guard-gh.sh	mktemp	1
 scripts/guardrails/test-lesson-write-fence.sh	gnu-flag	1
 scripts/guardrails/test-lib.sh	mktemp	5
 scripts/guardrails/test-lint-fail-open.sh	mktemp	1
-scripts/handover/arm-resume.sh	errexit	1
-scripts/handover/arm-resume.sh	quote-break	1
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/cap-reset-time.sh	errexit	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	10	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
@@ -242,17 +239,9 @@ scripts/handover/hop.sh	gnu-flag	2
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/register-state.sh	errexit	1
-scripts/handover/resume-slot.sh	errexit	1
 scripts/handover/set-handover-dir.sh	errexit	1
 scripts/handover/test-append-cr-bugs.sh	mktemp	1
 scripts/handover/test-append-cr-findings.sh	mktemp	1
-scripts/handover/test-arm-resume-bank-refresh.sh	mktemp	1
-scripts/handover/test-arm-resume-identity.sh	mktemp	1
-scripts/handover/test-arm-resume-long-gap.sh	mktemp	1
-scripts/handover/test-arm-resume-proxy.sh	mktemp	1
-scripts/handover/test-arm-resume-queue-lock.sh	mktemp	1
-scripts/handover/test-arm-resume-source-key.sh	mktemp	1
-scripts/handover/test-arm-resume.sh	mktemp	1
 scripts/handover/test-auto-commit.sh	errexit	1
 scripts/handover/test-auto-commit.sh	mktemp	1
 scripts/handover/test-breadcrumb.sh	mktemp	1
@@ -260,7 +249,6 @@ scripts/handover/test-bug.sh	mktemp	1
 scripts/handover/test-bugs-dashboard.sh	mktemp	1
 scripts/handover/test-cache-health-line.sh	errexit	1
 scripts/handover/test-cache-health-line.sh	mktemp	1
-scripts/handover/test-cap-reset-time.sh	mktemp	1
 scripts/handover/test-flush.sh	errexit	1
 scripts/handover/test-flush.sh	mktemp	1
 scripts/handover/test-friction-gate-docs.sh	mktemp	1
@@ -279,7 +267,6 @@ scripts/handover/test-register-state.sh	mktemp	1
 scripts/handover/test-resolve-active-item.sh	mktemp	1
 scripts/handover/test-resume-armed.sh	mktemp	1
 scripts/handover/test-resume-context.sh	mktemp	1
-scripts/handover/test-resume-slot.sh	mktemp	1
 scripts/handover/test-resume.sh	mktemp	1
 scripts/handover/test-set-handover-dir.sh	mktemp	1
 scripts/handover/test-worker-lifecycle.sh	mktemp	1

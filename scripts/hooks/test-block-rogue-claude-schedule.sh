@@ -56,7 +56,7 @@ assert_rc "schtasks /create /tr claude.cmd"       2 "$(run_case "$(j_bash 'schta
 assert_rc "crontab install claude"                2 "$(run_case "$(j_bash 'echo "30 4 * * * /home/u/.local/bin/claude \"load h\"" | crontab -')")"
 assert_rc "at now claude"                         2 "$(run_case "$(j_bash 'echo "claude \"load h\"" | at now + 1 hour')")"
 
-assert_rc "sanctioned arm-resume.sh"              0 "$(run_case "$(j_bash 'bash scripts/handover/arm-resume.sh --time 04:30 --handover /c/h/next-session.md')")"
+assert_rc "the removed resume script exempts nothing" 2 "$(run_case "$(j_bash 'bash scripts/handover/arm-resume.sh; crontab /bin/claude')")"
 assert_rc "sanctioned pipeline-cadence arm"       0 "$(run_case "$(j_bash 'bash scripts/luna/pipeline-cadence.sh arm --harvest-time 02:00')")"
 assert_rc "schtasks /query (read, no create)"     0 "$(run_case "$(j_bash 'schtasks /query /tn HIMMEL-Pipeline-Harvest /fo LIST')")"
 assert_rc "schtasks /create non-claude task"      0 "$(run_case "$(j_bash 'schtasks /create /tn Backup /tr "robocopy C:\\a C:\\b" /sc DAILY /st 01:00 /f')")"
@@ -69,7 +69,7 @@ assert_rc "schtasks /create backup of .claude"    0 "$(run_case "$(j_bash 'schta
 assert_rc "sanctioned schedule-resume.sh"         0 "$(run_case "$(j_bash 'bash scripts/handover/schedule-resume.sh --time 04:30 --handover /c/h.md')")"
 assert_rc "non-Bash/PS tool ignored"              0 "$(run_case '{"tool_name":"Read","tool_input":{"file_path":"x"}}')"
 
-assert_rc "short-circuit literal-dot pin"         2 "$(run_case "$(j_bash 'schtasks /create /tn X /tr "C:/tmp/arm-resume_sh claude.exe" /sc ONCE /st 04:30 /f')")"
+assert_rc "short-circuit literal-dot pin"         2 "$(run_case "$(j_bash 'schtasks /create /tn X /tr "C:/tmp/pipeline-cadence_sh claude.exe" /sc ONCE /st 04:30 /f')")"
 assert_rc "mycrontab (no command position)"       0 "$(run_case "$(j_bash 'mycrontab claude.exe --version')")"
 assert_rc "crontab at end anchor + claude.exe"    2 "$(run_case "$(j_bash 'claude.exe --version; echo "0 4 * * * x" | crontab')")"
 assert_rc "; at 0430 claude.exe"                  2 "$(run_case "$(j_bash 'echo hi; at 0430 /usr/bin/claude.exe')")"
@@ -126,7 +126,7 @@ HIT="$(j_bash 'echo "0 4 * * * /usr/bin/claude x" | crontab -')"
 for answer in on off warn; do
     ask_case "$answer: a harmless command is not asked about" "$answer" "rc 0, asked 0, silent" "$(j_bash 'ls -la')"
     ask_case "$answer: damaged input is not asked about" "$answer" "rc 0, asked 0, silent" "not json"
-    ask_case "$answer: a sanctioned script is not asked about" "$answer" "rc 0, asked 0, silent" "$(j_bash 'bash scripts/handover/arm-resume.sh; crontab /bin/claude')"
+    ask_case "$answer: a sanctioned script is not asked about" "$answer" "rc 0, asked 0, silent" "$(j_bash 'bash scripts/luna/pipeline-cadence.sh; crontab /bin/claude')"
 done
 ask_case "on: a scheduled claude is asked about and refused" on "rc 2, asked 1, refusal" "$HIT"
 ask_case "off: a scheduled claude is asked about and passes" off "rc 0, asked 1, silent" "$HIT"

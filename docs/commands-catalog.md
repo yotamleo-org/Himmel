@@ -143,7 +143,6 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | Command | Description | Notes |
 |---|---|---|
 | /chief | Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor at 45 % fill — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
-| /handover-arm-resume | Schedule a timed claude relaunch on a handover. | Set the OS scheduler to relaunch claude at the given time with the given handover. Dedup-guarded. Direct at/crontab invoke. |
 | /handover-commit | Commit *.md changes in an external handover root. |  |
 | /handover-flush | Session-end sweep across handover/* branches. Use when ending a session with handover work open. |  |
 | /handover-link | Show where handover state is read and written. Use when handover state looks missing or misrouted. |  |
@@ -158,7 +157,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /context-hop | Hop to a fresh session near context limit. | Mid-session jump to a fresh claude session when context window is approaching the soft budget. Sibling of /handover-arm-resume. |
+| /context-hop | Hop to a fresh session near context limit. | Mid-session jump to a fresh claude session when context window is approaching the soft budget. It writes a snapshot and prints the command to run. |
 | /retitle | Suggest a /rename name. Use when the session name no longer fits the work. | Infer a himmel-canonical session name (TICKET-ID + meaningful name) from the current branch and print a ready-to-paste built-in /rename line. |
 | /afk-shift | AFK shift over Jira tickets. |  |
 | /clip-relevance-weekly | "Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing." | The runbook the weekly agent follows (`scripts/luna/clip-relevance-cadence.sh` fires it headless once scheduled, [cadences.md](cadences.md)); also runnable by hand. Reads the week's evidence clips and himmel's failure and review records through `clip-relevance-collect.py`, searches the repo and Jira for each candidate, writes one note to the state repo. Files no ticket. |

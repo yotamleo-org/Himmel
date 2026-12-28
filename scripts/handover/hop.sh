@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# hop.sh — invocable mid-session jump to a fresh claude session.
+# hop.sh — hand a session over to a fresh one.
 #
-# Sibling of scripts/handover/arm-resume.sh. arm-resume is *cron-armed*
+# Writes a context-hop snapshot and prints the command that starts the next
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,10 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" HANDOVER_DIR USER_SLUG
 
 MESSAGE=""
-DELAY_MINUTES=2
-MODE=schedule
 DRY_RUN=0
-FORCE=0
 HANDOVER_ROOT=""
 HOP_DOC=""
 NAMED_HANDOVER=""
@@ -33,19 +30,16 @@ fi
 
 usage() {
     cat <<'EOF'
-Usage: hop.sh [--message <text>] [--delay <minutes>] [--print] [--dry-run] [--force]
+Usage: hop.sh [--message <text>] [--print] [--dry-run]
               [--handover-root <dir>] [--doc <handover doc>] [--handover <file>]
 
-Mid-session jump to a fresh claude session. Writes a context-hop
-snapshot then either schedules a relaunch via arm-resume.sh (default)
-or prints the command to run manually (--print).
+Writes a context-hop snapshot under the resolved handover root
+(<HANDOVER_DIR or repo/handovers>/<USER_SLUG>/context-hop-<ts>.md) and prints
+the command that loads it in a fresh session. Nothing is scheduled.
+--print is accepted and is the only mode.
 
-Default: writes the snapshot under the resolved handover root
-(<HANDOVER_DIR or repo/handovers>/<USER_SLUG>/context-hop-<ts>.md), then
-schedules a relaunch in 2 minutes via arm-resume.sh.
-
---handover <file> skips the snapshot and relaunches straight at that existing
-handover (not combinable with --message).
+--handover <file> skips the snapshot and names that existing handover in the
+command (not combinable with --message).
 
 --doc <file> names the hopping session's own handover doc; the hopped-to
 session's plugin profile is derived from it (scripts/lanes/role-profile.sh).
@@ -57,12 +51,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --message)         MESSAGE="${2:-}"; shift 2 ;;
         --message=*)       MESSAGE="${1#--message=}"; shift ;;
-        --delay)           DELAY_MINUTES="${2:-}"; shift 2 ;;
-        --delay=*)         DELAY_MINUTES="${1#--delay=}"; shift ;;
-        --print)           MODE=print; shift ;;
-        --schedule)        MODE=schedule; shift ;;
+        --print)           shift ;;
         --dry-run)         DRY_RUN=1; shift ;;
-        --force)           FORCE=1; shift ;;
         --handover-root)   HANDOVER_ROOT="${2:-}"; shift 2 ;;
         --handover-root=*) HANDOVER_ROOT="${1#--handover-root=}"; shift ;;
         --handover)        NAMED_HANDOVER="${2:-}"; HANDOVER_GIVEN=1; shift; [ $# -gt 0 ] && shift ;;
@@ -73,11 +63,6 @@ while [ $# -gt 0 ]; do
         *)                 echo "ERR hop: unknown arg: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
-
-if ! [[ "$DELAY_MINUTES" =~ ^[0-9]+$ ]] || [ "$DELAY_MINUTES" -lt 1 ] || [ "$DELAY_MINUTES" -gt 60 ]; then
-    echo "ERR hop: --delay must be an integer in [1, 60], got: $DELAY_MINUTES" >&2
-    exit 1
-fi
 
 if [ "$HANDOVER_GIVEN" -eq 1 ]; then
     if [ ! -f "$NAMED_HANDOVER" ]; then
@@ -147,8 +132,6 @@ write_snapshot() {
         printf -- 'session_kind: context-hop snapshot\n'
         printf -- 'created_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf -- 'created_from_cwd: %s\n' "$(pwd)"
-        printf -- 'hop_mode: %s\n' "$MODE"
-        printf -- 'delay_minutes: %s\n' "$DELAY_MINUTES"
         printf -- '---\n\n'
         printf -- '# Context-hop snapshot\n\n'
         printf -- 'The previous session hopped here because its context window\n'
@@ -162,7 +145,7 @@ write_snapshot() {
         fi
         printf -- '## Origin\n\n'
         printf -- '- Hopped from: %s\n' "$(pwd)"
-        printf -- '- Origin repo (relaunch cwd): %s\n' "$ORIGIN_REPO"
+        printf -- '- Origin repo: %s\n' "$ORIGIN_REPO"
         printf -- '- Git state: %s\n' "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo not-a-git-repo) @ $(git rev-parse --short HEAD 2>/dev/null || echo no-head)"
         # shellcheck disable=SC2016  # backticks here are inline markdown, not shell substitution
         printf -- '- Open PRs: query via `gh pr list --author @me`\n'
@@ -185,21 +168,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY hop: snapshot body:"
         write_snapshot /dev/stdout | sed 's/^/    /'
     fi
-    case "$MODE" in
-        schedule)
-            local_hh_mm=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null \
-                || date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null \
-                || echo "now+${DELAY_MINUTES}m")
-            force_flag=""
-            [ "$FORCE" -eq 1 ] && force_flag=" --force"
-            echo "DRY hop: would invoke: bash scripts/handover/arm-resume.sh --time $local_hh_mm --handover '$SNAPSHOT' --cwd '$ORIGIN_REPO' --profile $hop_profile$force_flag"
-            ;;
-        print)
-            echo "DRY hop: would print operator command:"
-            # launch-guard-ok: printed hint, not an exec
-            echo "    claude --settings '$hop_settings' \"$RESUME_PROMPT\""
-            ;;
-    esac
+    echo "DRY hop: would print operator command:"
+    # launch-guard-ok: printed hint, not an exec
+    echo "    claude --settings '$hop_settings' \"$RESUME_PROMPT\""
     exit 0
 fi
 
@@ -214,55 +185,13 @@ if [ -z "$NAMED_HANDOVER" ]; then
     echo "hop: wrote snapshot: $SNAPSHOT"
 fi
 
-case "$MODE" in
-    schedule)
-        if hop_time=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null); then
-            :
-        elif hop_time=$(date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null); then
-            :
-        else
-            echo "ERR hop: could not compute now+${DELAY_MINUTES}min via date -d or date -v" >&2
-            exit 2
-        fi
-        echo "hop: scheduling relaunch at $hop_time (now + ${DELAY_MINUTES}min) via arm-resume.sh"
-        echo "hop: relaunched session will cd into origin repo: $ORIGIN_REPO"
-        arm_args=(--time "$hop_time" --handover "$SNAPSHOT" --cwd "$ORIGIN_REPO" --profile "$hop_profile")
-        [ "$FORCE" -eq 1 ] && arm_args+=(--force)
-        rc=0
-        bash "$ORIGIN_REPO/scripts/handover/arm-resume.sh" "${arm_args[@]}" || rc=$?
-        if [ "$rc" -ne 0 ]; then
-            echo "ERR hop: arm-resume.sh failed (rc=$rc) — snapshot written but no relaunch scheduled" >&2
-            echo "    Snapshot is still at: $SNAPSHOT" >&2
-            # launch-guard-ok: printed hint, not an exec
-            echo "    Resume manually: claude --settings '$hop_settings' \"$RESUME_PROMPT\"" >&2
-            exit "$rc"
-        fi
-        cat <<EOF
-
-================================================================
-  CONTEXT-HOP ARMED
-  Snapshot: $SNAPSHOT
-  Relaunch: $hop_time (now + ${DELAY_MINUTES}min)
-
-  PLEASE /exit YOUR CURRENT CLAUDE SESSION NOW.
-
-  The scheduler will spawn a NEW claude process at the scheduled
-  time. Closing now avoids two concurrent claude processes operating
-  on the same handover state (it does not change the next session's
-  prompt cache -- docs/internals/prompt-cache.md).
-================================================================
-EOF
-        ;;
-        # launch-guard-ok: deferred to follow-up g
-    print)
-        cat <<EOF
+cat <<EOF
 
 ================================================================
   CONTEXT-HOP SNAPSHOT WRITTEN
   Snapshot: $SNAPSHOT
 
-  No relaunch was scheduled (--print mode). To pick up in a fresh
-  terminal:
+  Nothing was scheduled. To pick up, run in $ORIGIN_REPO:
 
       claude --settings '$hop_settings' "$RESUME_PROMPT"
 
@@ -270,7 +199,5 @@ EOF
   NEW ONE so they don't compete on the same handover state.
 ================================================================
 EOF
-        ;;
-esac
 
 exit 0

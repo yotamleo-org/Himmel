@@ -124,15 +124,13 @@ assert_eq "R3b claude-headless enforces its mock seam and the four dispatch seam
     "$(_csg_registry_seams "$REGISTRY" scripts/lib/claude-headless.sh)"
 assert_eq "R_unguarded_worker headed-arm-worker.sh enforces the opt-out seam" "yes" \
     "$(case " $(_csg_registry_seams "$REGISTRY" scripts/handover/chief-kit/headed-arm-worker.sh) " in (*" UNGUARDED_LAUNCH_OK "*) echo yes ;; (*) echo no ;; esac)"
-assert_eq "R_unguarded_arm arm-resume.sh enforces the opt-out seam" "yes" \
-    "$(case " $(_csg_registry_seams "$REGISTRY" scripts/handover/arm-resume.sh) " in (*" UNGUARDED_LAUNCH_OK "*) echo yes ;; (*) echo no ;; esac)"
-for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/arm-resume.sh scripts/cr/claude-floor-review.sh; do
+for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/cr/claude-floor-review.sh; do
     for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES; do
         assert_eq "R_prompt_target $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
             "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
     done
 done
-for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/arm-resume.sh scripts/cr/claude-floor-review.sh; do
+for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/cr/claude-floor-review.sh; do
     for name in SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE; do
         assert_eq "R_supported_model $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
             "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"

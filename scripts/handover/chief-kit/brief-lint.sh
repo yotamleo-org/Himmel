@@ -404,7 +404,7 @@ for k in keys:
                 refusals.append('relaunch exemption for %s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, e))
         else:
             if why:
-                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; arm-resume.sh --tier worker skips this gate, '
+                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; start the worker as a T3 thread instead, '
                             'so use it only after confirming by hand that this doc has run and an open PR names %s '
                             '(gh pr list -R %s --state open --search "%s in:title"), never for a fresh brief'
                             % (why, k, (NWO_RE.match(origin).group(1) if NWO_RE.match(origin) else '<owner>/<repo>'), k))

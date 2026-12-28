@@ -701,18 +701,6 @@ class Runtime(unittest.TestCase):
         self.assertFalse((self.bucket / 'paid').exists())
         self.assertEqual(json.loads(self.m.read_text())['workers'], [])
 
-    def test_actual_arm_resume_pause_precedes_scheduler(self):
-        for name in ('at', 'crontab'):
-            self.stub(name, 'touch "$HOME/scheduler-called"\nexit 0')
-        when = time.strftime('%H:%M', time.localtime(time.time() + 600))
-        env = dict(self.launch_env(), PATH=str(self.bucket) + ':' + os.environ['PATH'],
-                   HANDOVER_DIR=str(self.bucket), ARM_RESUME_DOTENV_ROOT=str(self.bucket))
-        p = self.entry('scripts/handover/arm-resume.sh',
-                       ('--time', when, '--handover', self.doc, '--cwd', ROOT), env)
-        self.assertEqual(p.returncode, 22, p.stdout + p.stderr)
-        self.assertIn('fleet-paused', p.stderr)
-        self.assertFalse((self.bucket / 'scheduler-called').exists())
-
     def test_managed_target_counts_other_api_reservations(self):
         self.active()
         slots = self.bucket / 'slots'

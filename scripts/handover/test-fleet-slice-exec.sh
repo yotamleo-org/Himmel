@@ -268,7 +268,7 @@ iso_sh() {
 }
 iso_other() { grep -qE "${iso_pat}['\"]?[:=,]?[[:space:]]*['\"]off['\"]" "$1"; }
 konsole_word="KONSOLE_""CMD"
-iso_list="$( { git grep -l -e "$konsole_word" -- '*test*' ; ls scripts/handover/test-arm-resume*.sh; } | sort -u )"
+iso_list="$(git grep -l -e "$konsole_word" -- '*test*' | sort -u)"
 iso_bad=""
 iso_n=0
 for f in $iso_list; do
@@ -280,9 +280,6 @@ for f in $iso_list; do
   esac
 done
 chk iso "every listed suite ($iso_n files) sets HEADED_ARM_CPUSLICE=off" "" "$iso_bad"
-iso_has_base=no
-case "$iso_list" in *scripts/handover/test-arm-resume-base.sh*) iso_has_base=yes ;; esac
-chk iso "the list holds the arm-resume suites" yes "$iso_has_base"
 mkdir -p "$T/iso-mut"
 sed -e "s/^export ${iso_pat}=off/${iso_pat}=off/" scripts/handover/test-headed-arm.sh > "$T/iso-mut/test-headed-arm.sh"
 chk iso "mutation: an unexported assignment is not accepted" no "$(iso_sh "$T/iso-mut/test-headed-arm.sh" && echo yes || echo no)"

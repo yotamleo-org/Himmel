@@ -1,6 +1,6 @@
 # v2 Frontmatter Schema
 
-Every `master-plan.md` (epics), `brief.md` (tasks, standalones), and `context.md` (epics) carries v2 frontmatter. Other per-item files (`bugs.md`, `reviewer-notes.md`, `extra-rules.md`, `plan.md`) carry only `template_version`. `next-session-*.md` carries `template_version` **plus** `resume_cwd:` (see below) — it is the only non-v2 file with a second frontmatter key, because it is the file `arm-resume.sh` reads to resolve which repo an unattended resume runs in.
+Every `master-plan.md` (epics), `brief.md` (tasks, standalones), and `context.md` (epics) carries v2 frontmatter. Other per-item files (`bugs.md`, `reviewer-notes.md`, `extra-rules.md`, `plan.md`) carry only `template_version`. `next-session-*.md` carries `template_version` **plus** `resume_cwd:` (see below) — it is the only non-v2 file with a second frontmatter key, because it is the file a resume reads to resolve which repo an unattended resume runs in.
 
 ## v2 frontmatter block
 
@@ -47,8 +47,8 @@ resume_cwd: <repo-root>
 
 `resume_cwd:` is **always** set to `<repo-root>` (Template Placeholders,
 `references/resolution.md`) — the canonical absolute path of the target repo,
-forward slashes — never left out or blank. `arm-resume.sh` reads this key to
-resolve which repo an unattended resume runs in; omitting it falls through to
+forward slashes — never left out or blank. A resume reads this key to
+resolve which repo it runs in; omitting it falls through to
 auto-detecting the handover file's own git toplevel, which is wrong for a
 handover parked in a different repo (the state repo) than the work it
 describes, and — if that auto-detected repo is single-writer — a rc=14

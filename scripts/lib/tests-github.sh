@@ -66,7 +66,6 @@ tests_github_replay_gaps() {
 tests_github_rulings() {
     printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
         scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh
-    printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
 }
 
 tests_github_skips() {

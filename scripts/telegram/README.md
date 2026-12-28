@@ -379,13 +379,10 @@ that `run.ts` builds from the descriptor at spawn:
   `telegram.bridgeEgress` maps a chat id to the extra hosts its Bash may reach,
   e.g. `{"-100123": ["ha.lan"]}`; unset, no chat gets an extra host.
 - On a granted spawn (the operator's DM, every delivered line the operator's),
-  two commands run outside the sandbox, each with one allow rule and no env
-  prefix: `bash <primary>/scripts/handover/arm-resume.sh …` (DM `/arm`) and
+  one command runs outside the sandbox, with one allow rule and no env prefix:
   `node <primary>/scripts/jira/dist/index.js create …`, the only way the
-  release folder is written. `arm-resume.sh` writes `export
-  HIMMEL_BRIDGE_SESSION=1` into the session it schedules, so the operator fence
-  refuses that session's honest operator verbs. Every other `jira` verb stays
-  sandboxed. `headed-arm-worker.sh` is not excluded.
+  release folder is written. Every other `jira` verb stays sandboxed.
+  `headed-arm-worker.sh` is not excluded.
 
 Every root is realpathed at spawn and a symlinked root refuses the spawn.
 `scripts/telegram/smoke-bridge-sandbox.sh` (billed, `HIMMEL_BILLED_OK=1`) is the
@@ -401,8 +398,7 @@ array of chat ids, or `"*"` for every chat) spawns as it did before the envelope
 - unsandboxed Bash and full network.
 
 It keeps `HIMMEL_BRIDGE_SESSION=1`. The poller adds `HIMMEL_BRIDGE_LEGACY=1` beside the
-marker, so `arm-resume.sh` does not carry the marker into the session the chat
-arms. A marked ancestor without that flag still marks the arm.
+marker.
 
 A session with no stamped chat is never legacy. An absent key leaves every chat in
 the envelope. A malformed key, or a config that does not parse, logs a

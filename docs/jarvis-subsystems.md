@@ -73,10 +73,8 @@ steer the fleet by messaging the chief.
 
 ## Unattended runs: the driver
 
-- **Scheduled launch.** `scripts/handover/arm-resume.sh` starts a session from its
-  handover doc at a set time.
 - **Usage caps.** When a session nears its usage cap,
-  `scripts/hooks/auto-arm-on-cap.sh` schedules a relaunch for the reset.
+  `scripts/hooks/auto-arm-on-cap.sh` stops it once and asks for a handover.
 - **Shifts.** `/afk-shift` works through a ticket list while you are away and
   stops when it hits a blocker only you can resolve:
   [handover/afk-mode.md](handover/afk-mode.md).

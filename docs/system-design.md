@@ -85,7 +85,7 @@ flowchart TD
 
     subgraph MACH["machinery every session works inside"]
         GR["Guardrail layer<br/>hooks before and after every tool call, git gates<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json<br/>.pre-commit-config.yaml"]
-        HO["Handover system<br/>plain markdown per worker, queue lock, scheduled relaunch<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh<br/>scripts/handover/arm-resume.sh"]
+        HO["Handover system<br/>plain markdown per worker, queue lock<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh"]
         BK["Backends<br/>Jira on the CLI only, MCP for Confluence gaps, delegation lanes, optional Telegram bridge<br/>scripts/backends.json<br/>scripts/lanes/lanes.json"]
     end
 

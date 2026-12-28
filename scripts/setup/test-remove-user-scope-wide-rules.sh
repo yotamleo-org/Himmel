@@ -53,7 +53,7 @@ plant() {
     for x in cr-scores doc-freshness-advisory known-findings ledger-append orphan-check panel-first-pass pr-check-context pr-check-env write-verdicts; do
         kept+=("Bash(bash $P/scripts/cr/$x.sh:*)")
     done
-    kept+=("Bash(bash $P/scripts/cr/pr-check-step0.sh)" "Bash(bash $P/scripts/handover/arm-resume.sh:*)"
+    kept+=("Bash(bash $P/scripts/cr/pr-check-step0.sh)"
         "Bash(node $P/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs:*)" "Edit(/$P/.claude/worktrees/**)" "Edit(/$HO/**)"
         "ListAgents" "SendMessage" "mcp__plugin_qmd_qmd__get" "mcp__plugin_qmd_qmd__multi_get" "mcp__plugin_qmd_qmd__query" "mcp__plugin_qmd_qmd__status")
     KEPT_JSON="$(printf '%s\n' "${kept[@]}" | jq -R . | jq -s .)"

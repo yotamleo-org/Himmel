@@ -1566,7 +1566,7 @@ pw_refused "no route number" pw3d "--tests-by-github needs --route-id" GO "$SHA_
 PW_PR="--bind --pr 9845"
 pw_refused "--bind" pw3e "--tests-by-github goes with a judge's own GO only" GO "$SHA_A"
 
-rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/handover/test-arm-resume.sh
+rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/luna/test-pipeline-cadence.sh
 rw_note() { printf 'seen\n'; [ "$#" = 0 ] || printf 'note: suite-skip %s: %s\n' "$@"; }
 rw_ran="ran at $SHA_A on boat, green, log 0123abcd" rw_owed="not run at this version, owed before the merge: a green run at the head"
 rw_note "$rw_hop" "$rw_owed" "$rw_arm" "$rw_ran" > "$evd/rw1.md"

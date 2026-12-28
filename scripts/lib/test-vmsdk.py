@@ -2418,44 +2418,23 @@ class TestTriggerClaude(unittest.TestCase):
         for r in remotes:
             self.assertTrue(r.endswith(f"-{self.local.name}"))
 
-    def test_edited_content_never_mutates_queued_delivery(self):
+    def test_edited_content_never_mutates_earlier_delivery(self):
         """codex-adv CR round 2: a retry with EDITED content must target a NEW
-        guest path — the file an already-armed job points at is immutable.
-        Same content retries hit the same path (idempotent, byte-identical)."""
+        guest path. Same content retries hit the same path (idempotent,
+        byte-identical)."""
         vm = self._vm()
         remotes = []
         def fake_push(local, remote, **kw):
             remotes.append(remote)
             return f"/home/u/{remote.lstrip('~/')}"
         with mock.patch.object(vm, "push_file", side_effect=fake_push), \
-             mock.patch.object(vm, "run", return_value=(0, "armed")):
-            vm.trigger_claude(str(self.local), when="22:30")
-            vm.trigger_claude(str(self.local), when="22:30")
+             mock.patch.object(vm, "drive_claude", return_value=(0, "ok")):
+            vm.trigger_claude(str(self.local))
+            vm.trigger_claude(str(self.local))
             self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="23:30")
+            vm.trigger_claude(str(self.local))
         self.assertEqual(remotes[0], remotes[1])
         self.assertNotEqual(remotes[0], remotes[2])
-
-    def test_scheduled_edited_source_keeps_same_source_key(self):
-        """An edited source gets a new guest path, but the
-        arm-resume dedup key (--source-key) must stay stable so the re-arm
-        hits arm-resume's dedup instead of queuing a second guest job."""
-        import hashlib
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file", side_effect=lambda l, r, **kw: f"/home/u/{r.lstrip('~/')}"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-            self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="22:30")
-        tag = hashlib.sha1(str(Path(self.local).resolve()).encode()).hexdigest()[:8]
-        self.assertEqual(len(cmds), 2)
-        for c in cmds:
-            self.assertIn(f"--source-key {tag}", c)
-        self.assertNotEqual(cmds[0].split("--handover")[1], cmds[1].split("--handover")[1])
 
     def test_immediate_passes_timeout_and_cwd(self):
         vm = self._vm()
@@ -2465,103 +2444,6 @@ class TestTriggerClaude(unittest.TestCase):
         self.assertEqual(rc, 124)
         self.assertEqual(dc.call_args.kwargs.get("timeout"), 42)
         self.assertEqual(dc.call_args.kwargs.get("cwd"), "~/himmel")
-
-    def test_scheduled_arms_via_guest_arm_resume(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30")
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("arm-resume.sh", joined)
-        self.assertIn("--time 22:30", joined)
-        self.assertIn("--handover /home/u/handover-inbox/next-session-1.md", joined)
-        self.assertNotIn("--force", joined)
-
-    def test_scheduled_long_gap_forwards_flag(self):
-        """long_gap=True appends --long-gap to the guest arm-resume
-        command so a far --at TIME does not trip the long-gap guard (rc 9)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30", long_gap=True)
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("--long-gap", joined)
-        self.assertIn("--time 22:30", joined)
-
-    def test_long_gap_requires_scheduled_arm(self):
-        """long_gap without a when= is meaningless (no scheduler is armed) and
-        must raise a clean VMError rather than silently ignore the flag — and
-        must do so before the handover is pushed to the guest."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file") as pf:
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), long_gap=True)
-            pf.assert_not_called()
-        self.assertIn("long_gap", str(cm.exception))
-
-    def test_scheduled_without_cwd_omits_cwd_flag(self):
-        """No explicit cwd -> --cwd must be ABSENT so
-        arm-resume.sh's own priority (--cwd > resume_cwd: frontmatter >
-        auto-detect) runs, instead of an implicit default silently overriding
-        resume_cwd: / hard-failing a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh). The default
-        checkout is still used to LOCATE arm-resume.sh (a separate concern)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/Documents/github/himmel", joined)  # leak-allow: hostname assertion on the scheduled-arm default cwd
-        self.assertNotIn("--cwd", joined)
-
-    def test_scheduled_with_explicit_cwd_includes_cwd_flag(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30", cwd="~/himmel")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/himmel", joined)
-        self.assertIn("--cwd ~/himmel", joined)
-
-    def test_scheduled_arm_failure_raises(self):
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", return_value=(1, "at: no atd running")):
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), when="22:30")
-        self.assertIn("arm-resume", str(cm.exception))
-
-    def test_scheduled_arm_run_exception_wrapped_as_vmerror(self):
-        """A raw exception from self.run (e.g. a
-        socket timeout) during the arm-resume call must surface as a clean
-        VMError, not a raw traceback from the new CLI verb."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", side_effect=socket.timeout("timed out")):
-            with self.assertRaises(vmsdk.VMError):
-                vm.trigger_claude(str(self.local), when="22:30")
 
     def test_missing_handover_raises_vmerror_not_raw_exception(self):
         """Path(...).resolve() does not require
@@ -2594,32 +2476,23 @@ class TestTriggerCLI(unittest.TestCase):
         return mock.patch.dict(os.environ,
                                {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}, clear=False)
 
-    def test_trigger_parses_at_cwd_timeout(self):
+    def test_trigger_parses_cwd_timeout(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
              mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
+                               return_value=(0, "done")) as t:
             rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "22:30", "--cwd", "~/himmel", "--timeout", "60"])
+                             "--cwd", "~/himmel", "--timeout", "60"])
         self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="22:30", cwd="~/himmel", timeout=60)
+        t.assert_called_once_with("h.md", cwd="~/himmel", timeout=60)
 
-    def test_trigger_parses_long_gap(self):
-        """The bare --long-gap flag parses to long_gap=True
-        alongside --at and flows through to trigger_claude."""
+    def test_trigger_timed_flag_exit_2(self):
+        """--at went with the guest's timed resume: a usage error, never a
+        silent immediate run."""
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
-             mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "23:30", "--long-gap"])
-        self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="23:30", long_gap=True)
-
-    def test_trigger_long_gap_without_at_exit_2(self):
-        """Rejection path: --long-gap only modifies a scheduled arm, so without
-        --at it is a usage error (exit 2), not a silent no-op."""
-        with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--long-gap"])
+             mock.patch.object(vmsdk.VM, "trigger_claude") as t:
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at", "22:30"])
         self.assertEqual(rc, 2)
+        t.assert_not_called()
 
     def test_trigger_propagates_drive_rc(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
@@ -2634,7 +2507,7 @@ class TestTriggerCLI(unittest.TestCase):
 
     def test_trigger_missing_flag_value_exit_2(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at"])
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--cwd"])
         self.assertEqual(rc, 2)
 
     def test_trigger_environment_error_exit_1(self):

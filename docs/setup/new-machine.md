@@ -56,7 +56,6 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | Tool | How |
 |---|---|
-| `at` + `atd` running | `sudo apt install at && sudo systemctl enable --now atd` (or distro equivalent). Required by `scripts/handover/arm-resume.sh` for cron-armed Claude relaunches. |
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
 | `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.14.1. |
@@ -75,8 +74,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tools from Homebrew | Run `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's installer also installs the Xcode command line tools. |
 | `claude` | Install it with `curl -fsSL https://claude.ai/install.sh \| bash`. It lands in `~/.local/bin`. See [Put `~/.local/bin` on your `PATH`](#put-localbin-on-your-path-macos). |
 | git identity | A new Mac has none. See [Set a git identity](#set-a-git-identity-macos). |
-| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend-auto-arm-resume). |
-| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
+| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
+| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
 | `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
 | `bun` | Run `brew install bun`. Without bun, the install skips qmd search and prints `'bun' not found — qmd search will be skipped`. |
@@ -158,8 +157,7 @@ The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and 
 # 0. Prerequisites apt owns. node alone is NOT enough: Ubuntu's nodejs
 #    package has no npm, and the install preflight hard-fails without it.
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks at
-sudo systemctl enable --now atd          # arm-resume's scheduler backend
+sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks
 
 # 0b. npm 11+. Ubuntu's apt npm is 9.2.0, whose bundled registry key EXPIRED
 #     2025-01-29 — the pre-push `npm audit signatures` gate then refuses every
@@ -497,24 +495,6 @@ above): `claude plugin enable <name>` also needs `"<name>": true` under
 drops it back to the floor; `claude plugin disable <name>` mirrors this with
 `false` there, or the next reconcile brings it back.
 
-**arm-resume on Linux.** Needs `at` + a running `atd`. On Arch/CachyOS:
-`sudo pacman -S at && sudo systemctl enable --now atd`; `cronie` is the
-weaker fallback when `at` is absent (see
-[§4c](#4c-scheduler-backend-auto-arm-resume) above). The POSIX
-launcher in `scripts/handover/arm-resume.sh`'s `schedule_arm` submits an
-`at -t <timestamp>` heredoc job whose body is a plain `claude ... --model
-...` invocation: no controlling terminal, nothing opens a window.
-`--dry-run` is side-effect-free (it prints the exact job body and "dry-run
-complete (no changes made)" without touching the `at` queue) and is the safe
-way to see what an arm will actually run. Because the fired session has no
-TTY/stdin, any permission-gated action it hits resolves as a silent DENY at
-rc=0 after a ~3s stdin watchdog rather than hanging. Pass `--automerge` if
-the arm must push a dependency chain through green PRs unattended (it sets
-`ARMAUTOMERGE=1` + `CR_MERGE_GATE_OK=1` on the launched session); without it
-the script only WARNs and the dependency chain stops at the first green PR. `.env`'s
-`ARMAUTOMERGE` is only the **default** used when `--automerge` was not passed
-on this invocation; an explicit flag always wins over it.
-
 **Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
 `cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
 and `ProtectProc=invisible`. V8 needs memory that is both writable and
@@ -728,7 +708,7 @@ chose per worker, and it does not reliably change the context window. Set the mo
 it is observable, at arming.
 
 Context mode is an **arming-time** choice instead: `--context 1m|standard` on
-`scripts/handover/arm-resume.sh` (7th positional on `headed-arm.sh`), defaulting
+`headed-arm.sh` (its 7th positional), defaulting
 to `standard` for every arm, chief or not; a chief (armed
 through `chief.sh`, which has no `--context` flag of its own) can still
 opt into `1m` via `CHIEF_CONTEXT=1m` in the launching shell. The measured
@@ -1238,11 +1218,10 @@ opt-in default-OFF is preserved; uncomment one line to enable.
 `scripts/uninstall.sh` step `[6/8]` is the symmetric teardown: it removes exactly
 what setup/adopt wired (preserving your non-himmel keys); `--skip-settings` keeps it.
 
-### 4c. Scheduler backend (auto-arm resume)
+### 4c. Scheduler backend
 
-The usage-cap auto-resume (`auto-arm-on-cap` → `arm-resume.sh`) schedules a
-relaunch via the OS scheduler. The watchdog hook is wired above, but the
-*scheduler backend* it relies on must exist or the armed resume silently never
+Scheduled cadence jobs (`scripts/luna/pipeline-cadence.sh`) run through the OS
+scheduler. The *scheduler backend* must exist or a scheduled job silently never
 fires:
 
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
@@ -1251,7 +1230,7 @@ fires:
   On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
   **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
   crash under cronie on Arch/CachyOS" above.
-- **macOS:** uses `crontab`, which ships with the system. Armed resumes use cron
+- **macOS:** uses `crontab`, which ships with the system. Scheduled jobs use cron
   there, not `at`. There is nothing to install or enable. Cron cannot read
   `~/Documents`, `~/Desktop` or `~/Downloads`: see the macOS notes under
   [1. Required environment](#per-platform-additions).

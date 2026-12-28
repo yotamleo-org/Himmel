@@ -719,45 +719,6 @@ for tool in crontab at atrm atq; do
   [ "$(command -v "$tool")" = "$BIN/$tool" ] || { echo "FAIL - suite guard: $tool does not resolve to the recorder"; exit 1; }
 done
 calls_exact() { grep -c -x -- "$1" "$REC" || true; }
-at_jobs() { grep -c -E '^at -t [0-9]{8,12}$' "$REC" || true; }
-
-ARM="$root/scripts/handover/arm-resume.sh"
-ARMBIN="$TMP/armbin"
-mkdir -p "$ARMBIN" "$TMP/arm-dotenv" "$TMP/arm-work" "$TMP/arm-docs/handovers"
-git init -q "$TMP/arm-work"
-git init -q "$TMP/arm-docs"
-# shellcheck disable=SC2016 # the stub's own $1, expanded when it runs
-printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\nexit 0\n' >"$ARMBIN/claude"
-chmod +x "$ARMBIN/claude"
-REAL_NODE="$(PATH="${PATH#"$BIN":}" command -v node || true)"
-[ -n "$REAL_NODE" ] && ln -sf "$REAL_NODE" "$ARMBIN/node"
-printf '%s' '{"oauthAccount":{"accountUuid":"uuid-real-state-guard"}}' >"$TMP/claude-account.json"
-ARM_DOC="$TMP/arm-docs/handovers/handover-s1.md"
-printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# Test handover\n' "$TMP/arm-work" >"$ARM_DOC"
-ARM_TIME="$(python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))')"
-ARM_ENV=(env PATH="$ARMBIN:$PATH" FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_TERMINAL_APP=none ARM_TEMP_CWD_OK=1
-  ARM_RESUME_DOTENV_ROOT="$TMP/arm-dotenv" ARM_RESUME_LOG_DIR="$TMP/arm-logs" ARM_RUNNER_DIR="$TMP/arm-runners"
-  HIMMEL_FLEET_SLOTS="$TMP/fleet-slots" SKILL_TELEMETRY_DIR="$TMP/telemetry" WORKER_BRIDGE_ROOT="$TMP/worker-bridge"
-  WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json" HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
-  CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
-  CLAUDE_ACCOUNT_CONFIG="$TMP/claude-account.json" HANDOVER_DIR="$TMP/arm-docs/handovers")
-
-reset
-rc=0; "${ARM_ENV[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH1 a test's crontab arm exits 77" "$rc" 77
-eq "SCH1 a test's crontab arm installs nothing" "$(calls_exact 'crontab -')" 0
-if [ -e "$TMP/arm-runners" ]; then fail "SCH1 a refused arm created the runner dir"; else pass "SCH1 a refused arm left the runner dir uncreated"; fi
-reset
-as_session "${ARM_ENV[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1
-eq "SCH2 a real session's crontab arm installs its entry" "$(calls_exact 'crontab -')" 1
-reset
-rc=0; "${ARM_ENV[@]}" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH3 a test's at arm exits 77" "$rc" 77
-eq "SCH3 a test's at arm schedules no job" "$(at_jobs)" 0
-reset
-as_session "${ARM_ENV[@]}" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1
-eq "SCH4 a real session's at arm schedules its job" "$(at_jobs)" 1
-has "SCH4 the job body carries the resume marker" "$REC.atbody" "# HIMMEL-Resume-"
 
 CA_ACCESS="$TMP/ca-access.json"
 printf '{"allowFrom":["12345"]}\n' >"$CA_ACCESS"
@@ -812,8 +773,7 @@ mk_mirror() {
     case "${e##*/}" in handover | lib) ;; *) ln -s "$e" "$d/scripts/${e##*/}" ;; esac
   done
   for e in "$root"/scripts/lib/*; do case "${e##*/}" in test-run-guard | config-audit.sh) ;; *) ln -s "$e" "$d/scripts/lib/${e##*/}" ;; esac; done
-  for e in "$root"/scripts/handover/*; do [ "${e##*/}" = arm-resume.sh ] || ln -s "$e" "$d/scripts/handover/${e##*/}"; done
-  cp "$root/scripts/handover/arm-resume.sh" "$d/scripts/handover/arm-resume.sh"
+  for e in "$root"/scripts/handover/*; do ln -s "$e" "$d/scripts/handover/${e##*/}"; done
   cp "$root/scripts/lib/config-audit.sh" "$d/scripts/lib/config-audit.sh"
   [ "$mode" = crash ] && printf '#!/usr/bin/env bash\nexit 1\n' >"$d/scripts/lib/test-run-guard"
   return 0
@@ -825,15 +785,7 @@ rc=0; bash "$TMP/mir-crash/scripts/lib/test-run-guard" check mir "$FAKE_REAL/x" 
 eq "MIR the crash mirror's guard exits 1" "$rc" 1
 for mode in missing crash; do
   M="$TMP/mir-$mode"
-  [ "$mode" = missing ] && n_at=SCH5 n_cr=SCH6 n_ca=CAS3 || n_at=SCH7 n_cr=SCH8 n_ca=CAS4
-  reset
-  rc=0; "${ARM_ENV[@]}" bash "$M/scripts/handover/arm-resume.sh" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-  eq "$n_at a test's at arm still schedules with the guard $mode" "$(at_jobs)" 1
-  if [ "$rc" = 77 ]; then fail "$n_at the at arm was refused with the guard $mode"; else pass "$n_at the at arm is not refused with the guard $mode"; fi
-  reset
-  rc=0; "${ARM_ENV[@]}" OSTYPE=darwin23 bash "$M/scripts/handover/arm-resume.sh" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-  eq "$n_cr a test's crontab arm still installs with the guard $mode" "$(calls_exact 'crontab -')" 1
-  if [ "$rc" = 77 ]; then fail "$n_cr the crontab arm was refused with the guard $mode"; else pass "$n_cr the crontab arm is not refused with the guard $mode"; fi
+  [ "$mode" = missing ] && n_ca=CAS3 || n_ca=CAS4
   reset
   "${CA_ALERT[@]:0:${#CA_ALERT[@]}-1}" "$M/scripts/lib/config-audit.sh" >/dev/null 2>&1
   eq "$n_ca a test's config alert still sends with the guard $mode" "$(calls bun)" 1
@@ -842,57 +794,6 @@ done
 mkdir -p "$TMP/stubtools"
 cp "$BIN/sched-recorder" "$TMP/stubtools/crontab"
 cp "$BIN/sched-recorder" "$TMP/stubtools/at"
-STUB_ARM=("${ARM_ENV[@]}" PATH="$TMP/stubtools:$ARMBIN:$PATH")
-eq "SCH9 the stub at resolves to the stub dir" "$(PATH="$TMP/stubtools:$PATH" command -v at)" "$TMP/stubtools/at"
-reset
-rc=0; "${STUB_ARM[@]}" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH9 a test's at arm with a stub at is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-eq "SCH9 the stub at was reached" "$(at_jobs)" 1
-reset
-rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH10 a test's crontab arm with a stub crontab is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-eq "SCH10 the stub crontab was reached" "$(calls_exact 'crontab -')" 1
-
-reset
-rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RUNNER_DIR="$FAKE_REAL/arm-runners-real" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH11 a test's crontab arm with a stub crontab and a real runner dir exits 77" "$rc" 77
-if [ -e "$FAKE_REAL/arm-runners-real" ]; then fail "SCH11 the real runner dir was created"; else pass "SCH11 the real runner dir was not created"; fi
-eq "SCH11 the stub crontab was not reached" "$(calls_exact 'crontab -')" 0
-reset
-as_session "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RUNNER_DIR="$FAKE_REAL/arm-runners-real" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1
-eq "SCH12 a real session's arm with a real runner dir installs" "$(calls_exact 'crontab -')" 1
-rm -rf "$FAKE_REAL/arm-runners-real"
-
-awk '/^(_scheduler_remove_door|_crontab_delete|delete_existing)\(\) \{/ { p = 1 } p { print } /^\}/ { p = 0 }' "$ARM" >"$TMP/del.lib"
-eq "ARD0 the removal functions were taken from arm-resume.sh" "$(grep -c '^[a-z_]*() {' "$TMP/del.lib")" 3
-cat >"$TMP/del-run.sh" <<'EOF'
-#!/usr/bin/env bash
-SCRIPT_DIR="$1" PLATFORM=linux
-# read-sink-ok: $2 is the three functions this suite took from arm-resume.sh, never outside input
-. "$2"
-delete_existing "$3" "$4"
-echo "rc=$?"
-EOF
-printf '0 7 * * * run.sh # HIMMEL-Resume-ard\n' >"$TMP/cron-ard"
-ARD_DIR="$root/scripts/handover"
-reset
-bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" at-job-7 soft >"$TMP/ard.out" 2>&1
-eq "ARD1 a test's soft removal of an at job runs no atrm" "$(calls atrm)" 0
-has "ARD1 the soft refusal is a WARN and a non-zero return" "$TMP/ard.out" "rc=1"
-has "ARD1 the soft refusal prints a WARN" "$TMP/ard.out" "WARN"
-reset
-rc=0; bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" at-job-7 hard >"$TMP/ard.out" 2>&1 || rc=$?
-eq "ARD2 a test's hard removal of an at job exits 77" "$rc" 77
-eq "ARD2 and runs no atrm" "$(calls atrm)" 0
-reset
-CRON_LIST="$TMP/cron-ard" bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" '0 7 * * * run.sh # HIMMEL-Resume-ard' soft >"$TMP/ard.out" 2>&1
-eq "ARD3 a test's removal of a crontab line touches no crontab" "$(calls crontab)" 0
-reset
-as_session bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" at-job-7 soft >"$TMP/ard.out" 2>&1
-eq "ARD4 a real session's removal of an at job runs atrm" "$(calls_exact 'atrm 7')" 1
-reset
-CRON_LIST="$TMP/cron-ard" as_session bash "$TMP/del-run.sh" "$ARD_DIR" "$TMP/del.lib" '0 7 * * * run.sh # HIMMEL-Resume-ard' soft >"$TMP/ard.out" 2>&1
-eq "ARD5 a real session's removal of a crontab line rewrites the crontab" "$(calls_exact 'crontab -')" 1
 
 echo "== cadence crontab doors"
 CADENCE_ROWS=(
@@ -1106,10 +1007,6 @@ rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" apply --vault "$TMP/lu-hermetic" 
 eq "LU7 a temp vault with real backups is refused on apply" "$rc" 77
 rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" restore --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
 eq "LU8 a temp vault with real backups is refused on restore" "$rc" 77
-reset
-rc=0; "${STUB_ARM[@]}" OSTYPE=darwin23 ARM_RESUME_LOG_DIR="$FAKE_REAL/arm-logs-real" bash "$ARM" --time "$ARM_TIME" --handover "$ARM_DOC" >"$TMP/s.out" 2>&1 || rc=$?
-eq "SCH13 a stub crontab with a real log dir is refused" "$rc" 77
-if [ -e "$FAKE_REAL/arm-logs-real" ]; then fail "SCH13 the real log dir was created"; else pass "SCH13 the real log dir was not created"; fi
 
 VSC="$root/scripts/luna/vault-stall-cadence.sh"
 git init -q "$FAKE_REAL/vs-vault"
@@ -1156,9 +1053,6 @@ for mode in missing crash; do
     if [ "$rc" = 77 ]; then fail "FO the guard $mode refused ${id} disarm"; else pass "FO the guard $mode does not refuse ${id} disarm"; fi
     eq "FO the guard $mode lets ${id} disarm rewrite the crontab" "$(calls_exact 'crontab -')" 1
   done
-  reset
-  bash "$TMP/del-run.sh" "$M/scripts/handover" "$TMP/del.lib" at-job-7 soft >"$TMP/fo.out" 2>&1
-  eq "FO the guard $mode lets the arm-resume removal door run atrm" "$(calls_exact 'atrm 7')" 1
   for s in "${FO_SCRIPTS[@]}"; do
     rc=0
     case "$s" in

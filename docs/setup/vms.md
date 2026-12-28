@@ -687,28 +687,18 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
   `~/.claude`), not only `.env` files. Take the golden snapshot before you sign in or store a token,
   or remove those sign-ins before you snapshot or share the guest.
 
-**Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
-handover file from your machine to the guest and starts `claude` there. It needs three things:
+**Trigger.** `trigger HANDOVER [--cwd DIR] [--timeout N]` copies a
+handover file from your machine to the guest and runs `claude` there at once, with a time
+limit. It needs three things:
 
 - The handover file exists on your machine.
 - The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
   it), and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
   On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
   `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
-  On a Mac guest, `--at` runs from cron, which cannot read the Keychain login. Give the guest a
-  token, as in "macOS scheduled claude runs need a token" in
-  [Per-platform additions](new-machine.md#per-platform-additions).
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
-  pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
-  `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
-  `~/github` and pass `--cwd '~/github/himmel'`, because the scheduler cannot read `~/Documents`.
-  Keep the quotes. Without them your own shell turns `~` into your home folder on the host, and
-  that path does not exist on the guest. With them the guest expands `~` to its own home
-  folder.
-
-On a Mac guest, always pass `--at TIME`. Without it, `trigger` starts the session at once through
-the GNU `timeout` command, which macOS does not ship, so it stops with
-`command not found: timeout`. `--at` does not use it.
+  pass `--cwd DIR`, and quote a `~` path (`--cwd '~/github/himmel'`) so that the guest expands
+  it rather than your own shell.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start a **macOS guest** once two tart VMs are running. It counts every running tart VM, so a

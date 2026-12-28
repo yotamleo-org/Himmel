@@ -121,8 +121,8 @@ never the project file. Outside a git repo there is no project file.
   `load_dotenv` applies the same rule to the policy keys it serves, even
   one the process environment set, so `pr-check-env.sh` shows the project
   file's tightening the gate enforces.
-  A project `ARMAUTOMERGE=0` governs only the default `arm-resume.sh` reads
-  through `load_policy`. It does not stop `headed-arm.sh`, which launches
+  A project `ARMAUTOMERGE=0` governs only what
+  `merge-on-green.sh` reads through `load_policy`. It does not stop `headed-arm.sh`, which launches
   with `ARMAUTOMERGE=1`, or an `ARMAUTOMERGE=1` passed to `merge-on-green.sh`
   in its environment.
 - **Secret keys** are never read from the project file. A token written there

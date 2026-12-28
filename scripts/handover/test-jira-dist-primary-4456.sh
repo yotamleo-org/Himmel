@@ -57,17 +57,5 @@ hasnt "worktree dist ignored" "WORKTREE-DIST-MARK" "$out"
 has "primary dist still used" "PRIMARY-DIST-MARK" "$out"
 rm -rf "$WT/scripts/jira"
 
-echo "TEST 3: arm-resume.sh in a worktree refuses a Done ticket via the primary's dist"
-HO="$TMP_ROOT/handover.md"
-printf -- '---\nticket: ACME-9004\nresume_cwd: %s\n---\n\n# ACME-9004 thing\n' "$REPO" > "$HO"
-t=$(python3 -c "import datetime,time; print(datetime.datetime.fromtimestamp(time.time()+1800).strftime('%H:%M'))")
-STUBS="$TMP_ROOT/stubs"; mkdir -p "$STUBS"
-printf '#!/bin/sh\ncat >/dev/null\necho "job 1 at stub"\n' > "$STUBS/at"
-printf '#!/bin/sh\nexit 0\n' > "$STUBS/atq"; cp "$STUBS/atq" "$STUBS/atrm"; cp "$STUBS/atq" "$STUBS/crontab"
-chmod +x "$STUBS"/*
-rc=0; out=$(PATH="$STUBS:$PATH" FLEET_CAP_OK=1 ARM_FIXTURE_OK=1 GH_CMD=/nonexistent/gh bash "$WT/scripts/handover/arm-resume.sh" --time "$t" --handover "$HO" 2>&1) || rc=$?
-case "$rc" in 11) pass "rc=11 shipped-work refusal" ;; *) fail "want rc=11, got $rc" "$out" ;; esac
-has "ERR names the ticket" "ACME-9004" "$out"
-
 echo "test summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -gt 0 ] && exit 1 || exit 0

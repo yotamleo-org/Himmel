@@ -135,7 +135,7 @@ echo "=== DENY: chief-shaped + >=2 ship-flow families ==="
 
 RC1=$(run_hook env-chief-worktree-propen "$(payload general-purpose 'ship it' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
 assert_rc "env chief + worktree + gh pr create refuses" 2 "$RC1"
-assert_contains "deny names the exact arm-resume.sh replacement" "bash scripts/handover/arm-resume.sh --time smart --handover <path-to-mission-doc>" "$(combined_output env-chief-worktree-propen)"
+assert_contains "deny names the T3 thread replacement" "Start a T3 Code thread against it (t3_thread_launch" "$(combined_output env-chief-worktree-propen)"
 assert_contains "deny states in-process subagents die with the parent" "die with the parent" "$(combined_output env-chief-worktree-propen)"
 assert_contains "deny names CHIEF_DISPATCH_OK override" "CHIEF_DISPATCH_OK=1" "$(combined_output env-chief-worktree-propen)"
 if grepq "$(combined_output env-chief-worktree-propen)" -iE 'ruling|HIMMEL-[0-9]'; then

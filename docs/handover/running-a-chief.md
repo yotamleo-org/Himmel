@@ -212,13 +212,6 @@ newer: a scheduled launch on an older CLI refuses and names `claude update`
 A chief wants a real TTY. A session launched without one exits at the first
 idle cross-session message.
 
-<!-- mem:8d69de351916 -->
-A chief scheduled with `arm-resume.sh` to survive a reboot is itself launched by
-`at`: its stdin is the deleted at spool file (`ls -l /proc/<pid>/fd/0` shows
-it). Its first job is to hand off to a headed chief via
-`scripts/handover/headed-arm.sh`, before it launches any worker; otherwise the
-first worker `LIVE` or `READY` message is the idle message that ends it.
-
 ## ACTION ZERO
 
 The template's first section. The chief runs it before anything else and

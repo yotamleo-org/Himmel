@@ -384,7 +384,7 @@ echo "== Case 11: known slow suite budget and explicit override =="
 sb11=$(mktemp -d -t himmel-suite-budget.XXXXXX) || { fail "11: mktemp failed"; sb11=""; }
 if [ -n "$sb11" ]; then
 mkdir -p "$sb11/scripts/handover" "$sb11/bin"
-cat > "$sb11/scripts/handover/test-arm-resume-identity.sh" <<'SHEOF'
+cat > "$sb11/scripts/handover/test-pr-merge.sh" <<'SHEOF'
 #!/usr/bin/env bash
 command -p sleep 1
 exit 0
@@ -394,9 +394,9 @@ cat > "$sb11/bin/sleep" <<'SHEOF'
 printf '%s\n' "$1" > "$SLEEP_LOG"
 command -p sleep 5
 SHEOF
-chmod +x "$sb11/scripts/handover/test-arm-resume-identity.sh" "$sb11/bin/sleep"
+chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2350; [ "$(uname -s)" != "Darwin" ] || want11=4700
+want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
@@ -998,10 +998,6 @@ else
   check_timeout_2267 "scripts/hooks/test-block-destructive-commands-d.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879-b.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879-b.sh" "1700"
 
   check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"

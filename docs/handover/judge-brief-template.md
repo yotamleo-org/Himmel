@@ -39,7 +39,7 @@ finished answer looks like, not what the answer should be.
 handover root.** `headed-arm-worker.sh` refuses (exit 15) any worker or judge whose
 doc's `resume_cwd` resolves inside the handover root (symlinks followed) — the root commonly lives in an Obsidian vault, and a judge
 whose working tree is there hung it twice. Write `resume_cwd` as an absolute
-path (a leading `~` is not expanded by `arm-resume.sh`) and `mkdir -p` it
+path (a leading `~` is not expanded at launch) and `mkdir -p` it
 before launch: a `resume_cwd` that is not yet a directory is ignored and the
 judge falls back to the chief's own cwd. A judge that needs a real worktree
 uses one under the repo's `.claude/worktrees/` instead.

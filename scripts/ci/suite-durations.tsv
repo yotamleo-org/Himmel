@@ -577,23 +577,6 @@ scripts/handover/chief/test-chief-c.sh	480
 scripts/handover/chief/test-chief.sh	241
 scripts/handover/test-append-cr-bugs.sh	1
 scripts/handover/test-append-cr-findings.sh	0
-scripts/handover/test-arm-resume-1879-b.sh	166
-scripts/handover/test-arm-resume-1879.sh	216
-scripts/handover/test-arm-resume-at-pty.sh	12
-scripts/handover/test-arm-resume-bank-refresh.sh	3
-scripts/handover/test-arm-resume-base.sh	7
-scripts/handover/test-arm-resume-bus-rebind.sh	19
-scripts/handover/test-arm-resume-context.sh	27
-scripts/handover/test-arm-resume-cron.sh	41
-scripts/handover/test-arm-resume-fast.sh	345
-scripts/handover/test-arm-resume-long-gap.sh	9
-scripts/handover/test-arm-resume-profile.sh	5
-scripts/handover/test-arm-resume-proxy.sh	16
-scripts/handover/test-arm-resume-queue-lock.sh	87
-scripts/handover/test-arm-resume-seam-scrub.sh	16
-scripts/handover/test-arm-resume-source-key.sh	6
-scripts/handover/test-arm-resume-tier.sh	29
-scripts/handover/test-arm-resume-wrapper-coverage.sh	0
 scripts/handover/test-artifact-sync.sh	1
 scripts/handover/test-auto-commit.sh	3
 scripts/handover/test-breadcrumb.sh	3
@@ -601,7 +584,6 @@ scripts/handover/test-bug.sh	1
 scripts/handover/test-bugs-dashboard.sh	0
 scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-cache-health-line.sh	0
-scripts/handover/test-cap-reset-time.sh	3
 scripts/handover/test-compound-distill.sh	5
 scripts/handover/test-compound-extract.sh	1
 scripts/handover/test-fleet-slice-exec.sh	10
@@ -635,7 +617,6 @@ scripts/handover/test-resolve-active-item-report.sh	1
 scripts/handover/test-resolve-active-item.sh	1
 scripts/handover/test-resume-armed.sh	0
 scripts/handover/test-resume-context.sh	0
-scripts/handover/test-resume-slot.sh	4
 scripts/handover/test-resume.sh	2
 scripts/handover/test-retask-doc-bus.sh	0
 scripts/handover/test-ruling-bullet-docs.sh	1
@@ -1342,7 +1323,6 @@ scripts/handover/chief-kit/test-stuck-scan.sh	1
 scripts/handover/chief-kit/test-tick-busedge.sh	12
 scripts/handover/chief-kit/test-version-status-audit.sh	2
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	11
-scripts/handover/test-arm-resume-identity.sh	35
 scripts/handover/test-merge-on-green-jira-end-state.sh	14
 scripts/himmelctl/test/test-wizard-secrets-step.sh	2
 scripts/hooks/test-guard-worker-cache-ttl.sh	2

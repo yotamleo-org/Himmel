@@ -6,7 +6,7 @@ argument-hint: arm|status|disarm [--harvest-time HH:MM] [--synth-time HH:MM] [--
 
 Register the luna clip-pipeline's recurring maintenance runs with the OS
 scheduler (Linux/macOS user crontab). Follows the
-`arm-resume.sh` precedent: direct scheduler invoke, dedup
+Direct scheduler invoke, dedup
 guard, runner indirection (`.sh` with `printf %q`-quoted values, crontab
 entries marker-tagged `# HIMMEL-Pipeline-*`).
 

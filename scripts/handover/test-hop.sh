@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/handover/hop.sh.
 #
-# Covers the snapshot-writing path + dry-run output shape. Does NOT
-# exercise the live arm-resume call (--schedule) — that's covered by
-# arm-resume's own integration test + manual verification at PR time.
+# Covers the snapshot-writing path, the printed command, and that nothing is
+# scheduled.
 set -uo pipefail
 
 HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
@@ -66,8 +65,6 @@ assert_contains "T1 HOP_PROFILE overrides the inferred role" "/bare.json'" "$out
 out=$(env HOP_PROFILE=no-such-profile bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
 assert_rc "T1 unknown profile fails closed" 2 "$rc"
-out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --dry-run 2>&1)
-assert_contains "T2 schedule hop hands arm-resume the profile" "--profile chief" "$out"
 
 printf '# worker\n> profile: design\nRETASK token T-x\n' > "$TMP/design-worker.md"
 printf '# worker\nRETASK token T-x\n' > "$TMP/plain-worker.md"
@@ -85,20 +82,14 @@ assert_rc "T1b missing --doc is a usage error" 1 "$rc"
 
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "test" --dry-run 2>&1)
 rc=$?
-assert_rc "T2 schedule dry-run rc=0" 0 "$rc"
-assert_contains "T2 mentions arm-resume.sh" "arm-resume.sh" "$out"
+assert_rc "T2 default dry-run rc=0" 0 "$rc"
+assert_contains "T2 default mode prints the operator command" "claude --settings '" "$out"
+assert_not_contains "T2 nothing is scheduled" "would invoke" "$out"
 
-bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "test" --delay 0 --dry-run >/dev/null 2>&1
-rc=$?
-assert_rc "T3 delay=0 usage error" 1 "$rc"
-
-bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "test" --delay 999 --dry-run >/dev/null 2>&1
-rc=$?
-assert_rc "T4 delay=999 usage error" 1 "$rc"
-
-bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "test" --delay abc --dry-run >/dev/null 2>&1
-rc=$?
-assert_rc "T5 delay=abc usage error" 1 "$rc"
+for gone in --delay --schedule --force; do
+    bash "$HOP" --handover-root "$TMP/handovers/$SLUG" "$gone" --dry-run >/dev/null 2>&1
+    assert_rc "T3 $gone is gone with the timed relaunch" 1 "$?"
+done
 
 bash "$HOP" --handover-root "$TMP/does-not-exist" --dry-run >/dev/null 2>&1
 rc=$?
@@ -131,20 +122,8 @@ bash "$HOP" --help >/dev/null 2>&1
 rc=$?
 assert_rc "T10 --help rc=0" 0 "$rc"
 
-out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "cwd-test" --dry-run 2>&1)
-arm_line=$(printf '%s\n' "$out" | grep -E '^DRY hop: would invoke' | head -1)
-assert_contains "T11 dry-run passes --cwd to arm-resume" "--cwd '" "$arm_line"
-
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "origin-test" --dry-run 2>&1)
-assert_contains "T12 snapshot has 'Origin repo (relaunch cwd)' line" "Origin repo (relaunch cwd)" "$out"
-
-out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "no-force-test" --dry-run 2>&1)
-arm_line=$(printf '%s\n' "$out" | grep -E '^DRY hop: would invoke' | head -1)
-assert_not_contains "T13 dry-run without --force omits --force flag" " --force" "$arm_line"
-
-out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "force-test" --force --dry-run 2>&1)
-arm_line=$(printf '%s\n' "$out" | grep -E '^DRY hop: would invoke' | head -1)
-assert_contains "T14 dry-run with --force includes --force flag" " --force" "$arm_line"
+assert_contains "T12 snapshot has an 'Origin repo' line" "Origin repo:" "$out"
 
 mkdir -p "$TMP/state/tester"
 out=$(HANDOVER_DIR="$TMP/state" USER_SLUG=tester bash "$HOP" --message "h335" --print --dry-run 2>&1)
@@ -178,30 +157,15 @@ rc=$?
 assert_rc "T18 own-checkout .env resolves rc=0" 0 "$rc"
 assert_contains "T18 snapshot under own-checkout's HANDOVER_DIR, not the foreign CWD repo" "$own/state-fixture/ownslug/context-hop-" "$out"
 
-stubrepo="$TMP/stub-origin"
-mkdir -p "$stubrepo/scripts/handover" "$TMP/handovers/stub"
-( cd "$stubrepo" && git init -q )
-# shellcheck disable=SC2016 # the stub must expand STUB_ARM_RC itself, not this shell
-printf '#!/usr/bin/env bash\nexit "${STUB_ARM_RC:-0}"\n' > "$stubrepo/scripts/handover/arm-resume.sh"
-
-out=$(cd "$stubrepo" && STUB_ARM_RC=2 bash "$HOP" --handover-root "$TMP/handovers/stub" --message "rc-test" 2>&1)
-rc=$?
-assert_rc "T19 arm-resume rc=2 propagates" 2 "$rc"
-assert_contains "T19 diagnostic carries the real rc" "arm-resume.sh failed (rc=2)" "$out"
-assert_not_contains "T19 no CONTEXT-HOP ARMED banner on refusal" "CONTEXT-HOP ARMED" "$out"
-
-out=$(cd "$stubrepo" && STUB_ARM_RC=0 bash "$HOP" --handover-root "$TMP/handovers/stub" --message "rc-ok" 2>&1)
-rc=$?
-assert_rc "T20 arm-resume rc=0 → hop rc=0" 0 "$rc"
-assert_contains "T20 banner on success" "CONTEXT-HOP ARMED" "$out"
+out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "banner" 2>&1)
+assert_contains "T19 live default run says nothing was scheduled" "Nothing was scheduled" "$out"
 
 printf '# real handover\n' > "$TMP/real-handover.md"
 snap_before=$(find "$TMP/handovers/$SLUG" -name 'context-hop-*.md' | wc -l)
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover "$TMP/real-handover.md" --dry-run 2>&1)
 rc=$?
 assert_rc "T21 --handover dry-run rc=0" 0 "$rc"
-arm_line=$(printf '%s\n' "$out" | grep -E '^DRY hop: would invoke' | head -1)
-assert_contains "T21 arm command carries the exact handover path" "--handover '$TMP/real-handover.md'" "$arm_line"
+assert_contains "T21 command loads the named handover" "load $TMP/real-handover.md" "$out"
 assert_not_contains "T21 no snapshot path in the output" "context-hop-" "$out"
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover "$TMP/real-handover.md" --print --dry-run 2>&1)
 assert_contains "T21 print mode loads the named handover" "load $TMP/real-handover.md" "$out"
@@ -229,12 +193,6 @@ rc=$?
 assert_rc "T24 --handover with --message rc=1" 1 "$rc"
 assert_contains "T24 ERR explains" "ERR hop: --handover and --message are mutually exclusive" "$out"
 
-# shellcheck disable=SC2016 # the stub must expand its own vars
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$STUB_ARGV"\n' > "$stubrepo/scripts/handover/arm-resume.sh"
-out=$(cd "$stubrepo" && STUB_ARGV="$TMP/argv.txt" bash "$HOP" --handover-root "$TMP/handovers/stub" --handover "$TMP/real-handover.md" 2>&1)
-rc=$?
-assert_rc "T25 --handover schedule rc=0" 0 "$rc"
-assert_contains "T25 arm-resume received the path" "$TMP/real-handover.md" "$(cat "$TMP/argv.txt" 2>/dev/null)"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
