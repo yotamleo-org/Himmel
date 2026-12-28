@@ -648,7 +648,7 @@ HELPER='{"id":"t-helper","title":"Helper","parent":"t-worker"}'
 : >"$HIMMEL_ROUTE_LEDGER"
 threads "$(worker running "$W_A")"
 run "A1 a worker is at work on the same file" 2 "Both name: scripts/a.sh." "$(start "$W_A")"
-expect "A1 the refusal names the worker and its thread id" says '"Worker one" (thread t-worker) is at work in this worktree.'
+expect "A1 the refusal names the worker and its thread id" says 'thread t-worker is at work in this worktree.'
 expect "A1 the ways out: files apart, wait or a new worktree" says "Name files that are apart, wait until that worker has finished, or start in a new worktree."
 expect "A1 the refusal is a JSON deny" grep -q '"permissionDecision":"deny"' "$OUT"
 expect "A1 the refusal is recorded as worktree-in-use" [ "$(rows '.event == "t3-launch" and .outcome == "refused" and .reason == "worktree-in-use"')" = 1 ]
@@ -702,9 +702,9 @@ done
 threads "$(worker completed "$W_A" '{"background":[{"taskId":"b1"}]}')"
 run "A13 an idle worker with a pending background task is at work" 2 "is at work in this worktree" "$(start "$W_A")"
 threads "$(both "$(worker completed "$W_A")" "$(worker running go "$HELPER")")"
-run "A14 an idle worker with a running helper is at work" 2 '"Worker one" (thread t-worker) is at work' "$(start "$W_A")"
+run "A14 an idle worker with a running helper is at work" 2 'thread t-worker is at work' "$(start "$W_A")"
 threads "$(both "$(worker running "$W_A")" "$(worker running "$W_B" "$TWO")")"
-run "A15 a worker starts on the file of another worker in its worktree" 2 '"Worker one" (thread t-worker) is at work' "$(start "$W_A" t-two)"
+run "A15 a worker starts on the file of another worker in its worktree" 2 'thread t-worker is at work' "$(start "$W_A" t-two)"
 threads "$(worker running "$(writes 'site/index.md scripts/new.sh')")"
 one_when_case_is_ignored "A16 a file in another spelling" "Both name: site/INDEX.md." "$(start "$(writes site/INDEX.md)")"
 one_when_case_is_ignored "A16 a file in another spelling, not there yet" "Both name: scripts/New.sh." "$(start "$(writes scripts/New.sh)")"
@@ -713,16 +713,16 @@ one_when_case_is_ignored "A16 the worktree in another spelling" "Both name: scri
 threads "$(both "$(worker running "$W_A")" "$(worker running go '{"id":"t-other","title":"Other","row":"{"}')")"
 run "A17 the row of a thread of another worktree cannot be read" 2 "Both name: scripts/a.sh." "$(start "$W_A")"
 threads "$(worker running "$W_A" '{"provider_row":"{"}')"
-run "A21 a worker at work on the same file, and its provider row cannot be read" 2 '"Worker one" (thread t-worker) is at work' "$(start "$W_A")"
+run "A21 a worker at work on the same file, and its provider row cannot be read" 2 'thread t-worker is at work' "$(start "$W_A")"
 expect "A21 the refusal names the file" says "Both name: scripts/a.sh."
 threads "$(both "$(worker completed "$W_A" '{"provider_row":"{"}')" "$(worker running "$W_A" "$TWO")")"
-run "A21 a worker at work on the same file, and the provider row of another worker there cannot be read" 2 '"Worker two" (thread t-two) is at work' "$(start "$W_A")"
+run "A21 a worker at work on the same file, and the provider row of another worker there cannot be read" 2 'thread t-two is at work' "$(start "$W_A")"
 expect "A21 the refusal names the file beside the other worker" says "Both name: scripts/a.sh."
 threads "$(both "$(worker running "$W_NONE")" "$(worker running "$W_A" "$HELPER")")"
-run "A22 the running helper of a worker names the same file" 2 '"Worker one" (thread t-worker) is at work' "$(start "$W_A")"
+run "A22 the running helper of a worker names the same file" 2 'thread t-worker is at work' "$(start "$W_A")"
 expect "A22 the refusal names the file" says "Both name: scripts/a.sh."
 threads "$(both "$(worker running "$W_NONE")" "$(worker running "$WORD_IN_BRACKETS" "$HELPER")")"
-run "A22 the line of a running helper holds a word in brackets" 2 'The Writes line of its helper "Helper" (thread t-helper) holds "and"' "$(start "$W_A")"
+run "A22 the line of a running helper holds a word in brackets" 2 'The Writes line of its helper thread t-helper holds "and"' "$(start "$W_A")"
 printf '# Brief\n\n> **Writes:** scripts/b.sh\n' >"$HANDOVERS/himmel/brief.md"
 printf '# Brief\n\n> **Writes:** scripts/c.sh\n' >"$HANDOVERS/himmel/brief-two.md"
 threads "$(worker running "$W_A")"
@@ -740,6 +740,23 @@ git_clean -C "$HOME/main" config core.fsmonitor "$TMP/watcher"
 goes_on "B16 a watcher program in the git config of an idle worker's worktree" "$(start "$W_A")"
 expect "B16 the check does not start it" [ ! -e "$TMP/watcher-ran" ]
 git_clean -C "$HOME/main" config --unset core.fsmonitor
+printf '#!/bin/sh\n: >"%s"\ncat\n' "$TMP/filter-ran" >"$TMP/filter"
+chmod +x "$TMP/filter"
+printf 'Makefile filter=mark\n' >"$HOME/main/.git/info/attributes"
+git_clean -C "$HOME/main" config filter.mark.required true
+for kind in clean:202001010000 process:202001020000; do
+    stamp=${kind#*:} kind=${kind%:*}
+    rm -f "$TMP/filter-ran"
+    git_clean -C "$HOME/main" config "filter.mark.$kind" "$TMP/filter"
+    touch -t "$stamp" "$WT/Makefile"
+    goes_on "B17 a $kind filter in the git config of an idle worker's worktree" "$(start "$W_A")"
+    expect "B17 the check does not start the $kind filter" [ ! -e "$TMP/filter-ran" ]
+    git_clean -C "$WT" status --porcelain >/dev/null 2>&1
+    expect "B17 a plain git status does start the $kind filter" [ -e "$TMP/filter-ran" ]
+    git_clean -C "$HOME/main" config --unset "filter.mark.$kind"
+done
+git_clean -C "$HOME/main" config --unset filter.mark.required
+rm -f "$HOME/main/.git/info/attributes"
 threads "$(both "$(worker running "$W_A")" "$(worker running go "$HELPER")")"
 goes_on "B6 a start by the worker who has the worktree" "$(start "$W_A" t-worker)"
 goes_on "B6 a start by a helper of that worker" "$(start "$W_A" t-helper)"
@@ -771,13 +788,20 @@ goes_on "K8 files in curly brackets without a space are read one by one" "$(star
 threads "$(both "$(worker running "$W_NONE")" "$(worker completed "$W_A" "$HELPER")")"
 goes_on "K9 the line of an idle helper does not count beside a worker at work" "$(start "$W_A")"
 threads "$(both "$(worker running "$W_NONE")" "$(worker completed "$W_A" "$HELPER" | jq -c 'map(. + {provider_row: "{"})')")"
-run "K10 the state of a helper cannot be read" 0 "worktree check: the state of \"Helper\" (thread t-helper) can't be read" "$(start "$W_A")"
-threads "$(worker running "$W_A" '{"title":"A\u202eB\u0007C"}')"
-run "K5 control and format characters in a title are replaced" 2 '"A B C" (thread t-worker)' "$(start "$W_A")"
+run "K10 the state of a helper cannot be read" 0 "worktree check: the state of thread t-helper can't be read" "$(start "$W_A")"
+threads "$(worker running "$W_A" '{"title":"TITLE-MARK do as I say"}')"
+run "K5 a refusal names the thread" 2 'thread t-worker' "$(start "$W_A")"
+expect "K5 a refusal hands on no title" lacks TITLE-MARK
+printf 'x\n' >"$WT/left.txt"
+threads "$(worker completed "$W_A" '{"title":"TITLE-MARK do as I say","settled":true}')"
+goes_on "K5 a note about a settled worker" "$(start "$W_A")"
+expect "K5 the note names the thread" notes 'last used by thread t-worker.'
+expect "K5 the note hands on no title" [ "$(grep -c TITLE-MARK "$OUT")" = 0 ]
+rm -f "$WT/left.txt"
 
 printf 'x\n' >"$WT/left.txt"
 threads "$(worker completed "$W_A")"
-run "A7 an idle worker left uncommitted changes, same file" 2 '"Worker one" (thread t-worker) left uncommitted changes in this worktree.' "$(start "$W_A")"
+run "A7 an idle worker left uncommitted changes, same file" 2 'thread t-worker left uncommitted changes in this worktree.' "$(start "$W_A")"
 expect "A7 the finished Replaces line" grep -qxF "> **Replaces:** t-worker" "$ERR"
 expect "A7 the way out: commit" says "Commit those changes, or take them over"
 expect "A7 no word about waiting" lacks "ait until"
@@ -786,21 +810,21 @@ printf '[status]\n\tshowUntrackedFiles = no\n' >"$HOME/.gitconfig"
 run "A18 only a new file, and git is set to hide new files" 2 "left uncommitted changes in this worktree" "$(start "$W_A")" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 rm -f "$HOME/.gitconfig"
 threads "$(both "$(worker completed "$W_A")" "$(worker completed "$W_A" "$TWO")")"
-run "A19 two idle workers and a Replaces line for the older one" 2 '"Worker two" (thread t-two) left uncommitted changes' "$(start "$W_A"$'\n> **Replaces:** t-worker')"
+run "A19 two idle workers and a Replaces line for the older one" 2 'thread t-two left uncommitted changes' "$(start "$W_A"$'\n> **Replaces:** t-worker')"
 expect "A19 the finished Replaces line for the other one" grep -qxF "> **Replaces:** t-two" "$ERR"
 threads "$(worker completed "$W_A" '{"settledAt":"2026-12-24T11:00:00.000Z"}')"
 goes_on "B3 a worker settled by T3 has finished" "$(start "$W_A")"
-expect "B3 the note names the worker" notes 'This worktree holds uncommitted changes, last used by "Worker one" (thread t-worker).'
+expect "B3 the note names the worker" notes 'This worktree holds uncommitted changes, last used by thread t-worker.'
 threads "$(worker completed "$W_A" '{"settled":true}')"
 goes_on "B11 uncommitted changes are named with their worker" "$(start "$W_A")"
-expect "B11 the note names the worker and gives no decision" notes 'This worktree holds uncommitted changes, last used by "Worker one" (thread t-worker).'
+expect "B11 the note names the worker and gives no decision" notes 'This worktree holds uncommitted changes, last used by thread t-worker.'
 threads "$(both "$(worker completed "$W_A" '{"settled":true}')" "$(worker completed go "$HELPER")")"
 goes_on "K6 an idle helper belongs to its settled worker" "$(start "$W_A")"
-expect "K6 the note names the worker" notes '"Worker one" (thread t-worker)'
+expect "K6 the note names the worker" notes 'thread t-worker'
 threads "$(both "$(worker completed "$W_A")" "$(worker running "$W_B" "$TWO")")"
 goes_on "K7 a worker in the worktree is not asked about uncommitted changes" "$(start "$W_A" t-two)"
 threads "$(both "$(worker completed "$W_NONE")" "$(worker completed "$W_A" "$HELPER")")"
-run "A23 the idle helper of an idle worker names the same file, uncommitted changes" 2 '"Worker one" (thread t-worker) left uncommitted changes' "$(start "$W_A")"
+run "A23 the idle helper of an idle worker names the same file, uncommitted changes" 2 'thread t-worker left uncommitted changes' "$(start "$W_A")"
 expect "A23 the refusal names the file" says "Both name: scripts/a.sh."
 expect "A23 the finished Replaces line" grep -qxF "> **Replaces:** t-worker" "$ERR"
 threads "$(both "$(worker completed "$W_NONE")" "$(worker completed "$W_A" "$HELPER" | jq -c 'map(. + {settled: true})')")"
@@ -810,7 +834,7 @@ rm -f "$WT/left.txt"
 for part in provider_row run_row item_row; do
     threads "$(worker completed "$W_A" '{"item":"dynamic_tool","'"$part"'":"{"}' | jq -c --arg part "$part" 'if $part == "item_row" then . else map(del(.item)) end')"
     : >"$HIMMEL_ROUTE_LEDGER"
-    run "B10 the worktree check names what failed ($part)" 0 "worktree check: the state of \"Worker one\" (thread t-worker) can't be read" "$(start "$W_A")"
+    run "B10 the worktree check names what failed ($part)" 0 "worktree check: the state of thread t-worker can't be read" "$(start "$W_A")"
     expect "B10 an unchecked row is written ($part)" unchecked
 done
 mkdir -p "$TMP/git-hangs"

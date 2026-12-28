@@ -46,7 +46,7 @@ start scripts/a.sh
 rc=$?
 sed "s#$w#<scratch>#g" "$w/err"
 [ "$rc" = 2 ] || fail "the start was not refused (exit $rc)"
-grep -qF '"Worker one" (thread t-worker)' "$w/err" || fail "the refusal does not name the worker"
+grep -qF 'thread t-worker' "$w/err" || fail "the refusal does not name the worker"
 grep -qF 'scripts/a.sh' "$w/err" || fail "the refusal does not name the file"
 
 echo "== the worker at work names scripts/a.sh, the start names scripts/b.sh"

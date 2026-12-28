@@ -3870,7 +3870,8 @@ refusal prints, which has the thread id of that worker:
 ```
 
 If only settled or archived workers are left, the start goes on. If the worktree holds
-uncommitted changes, an `additionalContext` line names the worker who last used it.
+uncommitted changes, an `additionalContext` line names the thread of the worker who last
+used it.
 
 Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
 records it with the reason `worktree-in-use`. When the check has a fault, the start

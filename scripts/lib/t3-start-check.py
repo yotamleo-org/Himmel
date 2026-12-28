@@ -106,15 +106,15 @@ def caller_threads(con, session):
 
 def threads_in(con, same):
     found = {}
-    for thread_id, title, updated, archived, raw in con.execute(
-            "SELECT thread_id, title, updated_at, archived_at, payload_json FROM orchestration_v2_projection_threads "
+    for thread_id, updated, archived, raw in con.execute(
+            "SELECT thread_id, updated_at, archived_at, payload_json FROM orchestration_v2_projection_threads "
             "WHERE deleted_at IS NULL AND %s IS NOT NULL" % (FIELD % 'worktreePath')).fetchall():
         payload = parsed(raw)
         if payload is None or not same(payload.get('worktreePath')):
             continue
         override, lineage = payload.get('settledOverride'), payload.get('lineage')
         found[thread_id] = {
-            'id': thread_id, 'title': title or '', 'updated': updated or '', 'archived': archived is not None,
+            'id': thread_id, 'updated': updated or '', 'archived': archived is not None,
             'settled': override == 'settled' or (override is None and bool(payload.get('settledAt'))),
             'parent': lineage.get('parentThreadId') if isinstance(lineage, dict) else None,
             'active': payload.get('activeProviderThreadId')}
@@ -176,14 +176,32 @@ def latest(workers):
     return max(workers, key=lambda w: (w['updated'], w['id']))
 
 
+def git_answer(worktree, env, args, ok=(0,)):
+    left = max(1, ANSWER_WITHIN - (time.monotonic() - STARTED))
+    res = holds.run_bounded(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', worktree] + args, left, env=env)
+    if res is None or res[0] not in ok:
+        raise Fault('git status gives no answer in %s' % worktree)
+    return res[1]
+
+
+def without_repository_filters(worktree, env):
+    """env with every filter emptied that the repository's own git config names, so comparing a file starts none."""
+    fields = git_answer(worktree, env, ['config', '--show-scope', '-z', '--name-only', '--get-regexp', r'^filter\.'],
+                        ok=(0, 1)).split('\0')
+    names = sorted({key[len('filter.'):key.rindex('.')] for scope, key in zip(fields[::2], fields[1::2])
+                    if scope in ('local', 'worktree') and key.count('.') > 1})
+    pairs = [('filter.%s.%s' % (name, var), value)
+             for name in names for var, value in (('clean', ''), ('process', ''), ('required', 'false'))]
+    out = dict(env, GIT_CONFIG_COUNT=str(len(pairs)))
+    for i, (key, value) in enumerate(pairs):
+        out['GIT_CONFIG_KEY_%d' % i], out['GIT_CONFIG_VALUE_%d' % i] = key, value
+    return out
+
+
 def has_uncommitted(worktree):
     env = {k: v for k, v in os.environ.items() if k not in holds.GIT_SCRUB}
-    left = max(1, ANSWER_WITHIN - (time.monotonic() - STARTED))
-    res = holds.run_bounded(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', worktree,
-                             'status', '--porcelain', '--untracked-files=normal'], left, env=env)
-    if res is None or res[0] != 0:
-        raise Fault('git status gives no answer in %s' % worktree)
-    return bool(res[1].strip())
+    return bool(git_answer(worktree, without_repository_filters(worktree, env),
+                           ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty']).strip())
 
 
 def brief_text(message, root):
@@ -326,7 +344,7 @@ def visible(text):
 
 
 def worker_name(thread):
-    return '"%s" (thread %s)' % (visible(thread['title']), thread['id'])
+    return 'thread %s' % thread['id']
 
 
 def replaced(message):
