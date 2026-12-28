@@ -261,6 +261,7 @@ scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-c
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
 scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
