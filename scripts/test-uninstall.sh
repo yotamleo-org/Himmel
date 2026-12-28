@@ -1130,10 +1130,13 @@ ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
 ACCOUNT_BIN="$LINK_DIR/bin"
 mkdir -p "$ACCOUNT_BIN"
 printf '#!/usr/bin/env bash\n[ "$*" = -u ] && echo 4242\n' > "$ACCOUNT_BIN/id"
-printf '#!/usr/bin/env bash\n[ "$*" = "passwd 4242" ] && echo "fixture:x:4242:4242::%s:/bin/sh"\n' "$RH_REAL" > "$ACCOUNT_BIN/getent"
+cat > "$ACCOUNT_BIN/getent" <<'GETENT'
+#!/usr/bin/env bash
+[ "$*" = "passwd 4242" ] && printf 'fixture:x:4242:4242::%s:/bin/sh\n' "$FIXTURE_HOME"
+GETENT
 chmod +x "$ACCOUNT_BIN/id" "$ACCOUNT_BIN/getent"
 out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
-    HIMMELCTL_CACHE_DIR="$CACHE_LINK" PATH="$ACCOUNT_BIN:$HBIN" \
+    HIMMELCTL_CACHE_DIR="$CACHE_LINK" FIXTURE_HOME="$RH_REAL" PATH="$ACCOUNT_BIN:$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "dangling symlink cache path is removed: exits 0" 0 "$rc"
 assert_has "dangling symlink cache path is unlinked and reported" "removed symlink (link only): $CACHE_LINK" "$out"

@@ -14,7 +14,7 @@ repo="$(pwd)"
 w="$(mktemp -d "${TMPDIR:?}/ev-8849.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/station-cache" || fail "fixture folders"
-printf '%s' '{"panel":[{"slug":"stationonly","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$w/station-cache/critics.local.json"
+printf '%s' '{"panel":[{"slug":"stationonly","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$w/station-cache/critics.local.json" || fail "could not write station overlay"
 
 echo "1. bash scripts/cr/test-critic-panel.sh with the station cache dir and a worker session's variables inherited"
 rc=0
@@ -27,7 +27,7 @@ out="$(
 printf '%s\n' "$out" | grep -E '^(ok - O[0-9]|FAIL)'
 echo "   exit $rc"
 
-printf '%s\n' "$out" | grep -q '^FAIL - O1' && fail "the station overlay won over the suite's fixture overlay (row O1)"
+printf '%s\n' "$out" | grep -q '^FAIL - O1: local overlay used when present:' && fail "the station overlay won over the suite's fixture overlay (row O1)"
 printf '%s\n' "$out" | grep -q '^ok - O1: local overlay used when present' || fail "row O1 did not run and pass"
 [ "$rc" -eq 0 ] || fail "the suite failed under the inherited station cache directory"
 echo "EVIDENCE-CLAIM holds"
