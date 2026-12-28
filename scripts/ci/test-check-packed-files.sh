@@ -306,6 +306,8 @@ fake short 'echo "[]"; exit 3'
 text_check 2 "the scanner stops early" "did not read a stream to its end" "$tmp/short"
 fake words 'echo "no report"; exit 3'
 text_check 2 "the scanner gives no report" "the text was not read" "$tmp/words"
+fake shape 'echo null; exit 3'
+text_check 2 "the scanner gives a report of another shape" "the text was not read" "$tmp/shape"
 
 if [ -n "$have_scanner" ]; then
   new_repo "$tmp/forms"
@@ -353,6 +355,11 @@ name = "PRIVATE KEY-----"
 for _ in range(40):
     print("-----BEGIN " + name, base64.encodebytes(random.getrandbits(56000).to_bytes(7000, "big")).decode() + "-----END " + name, sep="\n")' > "$d/a.txt"
   text_check 1 "no block of 9,500 bytes is cut in two" "streams, 40 finds"
+  python3 -I -c 'import base64, random
+random.seed(13811)
+name = "PRIVATE KEY-----"
+print("words\n" * 3000 + "-----BEGIN " + name, base64.encodebytes(random.getrandbits(112000).to_bytes(14000, "big")).decode() + "-----END " + name, sep="\n")' > "$d/a.txt"
+  text_check 1 "a block longer than the overlap is a find" "FOUND 'a.txt' line 3001: private-key-longer-than-the-overlap"
 
   new_repo "$tmp/gap"
   printf 'api_key =\n' > "$d/a.txt"
@@ -379,12 +386,16 @@ for name, form in (("le.txt", "utf-16-le"), ("be.txt", "utf-16-be")):
   text_check 1 "a gz the scan alone leaves out, 2" "FOUND 'vendor/bundle/a.gz' line 2: "
   text_check 1 "a refused packed file is counted" "not text, not read: 1 .zip"
 
-  sum="$(printf 'A%.0s' {1..20})$(printf 'b7%.0s' {1..11})c="
+  sum="$(python3 -I -c 'import random, string
+random.seed(13811)
+print("".join(random.choice(string.ascii_letters + string.digits) for _ in range(43)) + "=")')"
   new_repo "$tmp/sums"
   mkdir "$d/m"
   printf 'a.org/token v1.0.0 h1:%s\n' "$sum" > "$d/m/go.sum"
   git -C "$d" add -A || exit 1
   text_check 0 "a go.sum line with its checksum" ", 0 finds"
+  printf 'token x h1:%s\n' "$sum" > "$d/m/go.sum"
+  text_check 1 "a line that is no module row keeps its value" "FOUND 'm/go.sum' line 1: "
   {
     printf 'a.org/%s v1.0.0 h1:%s\n' "$made_up" "$sum"
     printf 'a.org/a v1.0.0 h1:%s %s\n' "$sum" "$made_up"

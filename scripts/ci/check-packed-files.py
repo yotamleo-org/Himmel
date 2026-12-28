@@ -17,7 +17,8 @@ Each stream ends with a made-up value, and only its find proves that all of it w
 A file with NUL bytes is read twice, without them (UTF-16 text) and with a space for each,
 and counted by its ending.
 A refused packed file and a link are not read, only counted.
-Of a go.sum line that is exactly module, version and checksum, the checksum is left out.
+Of a go.sum line that is exactly module path, version and checksum, the checksum is left out.
+A private key block longer than the overlap is a find by itself, no piece would hold it whole.
 
 Exit: 0 every file passes; 1 a file is refused, or with --read-text has a find; 2 the file
 list or a file cannot be read, or a stream was not read to its end, or the arguments are
@@ -60,7 +61,9 @@ PIECE_BYTES = 24_000
 OVERLAP_BYTES = 10_000
 GAP = b"\n" * 8
 FOUND = 3
-GO_SUM_LINE = re.compile(rb"^(\S+ \S+) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
+GO_SUM_LINE = re.compile(rb"^([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[A-Za-z0-9._~+!-]+)*"
+                         rb" v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?(?:/go\.mod)?) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
+PRIVATE_KEY_BLOCK = re.compile(rb"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[^-]*-----END")
 END_MARK = b"1234567890:" + b"Ab1_-" * 7 + b"\n"
 
 
@@ -168,7 +171,7 @@ def by_ending(counter):
 
 
 def read_text(scanner, entries):
-    streams, size, count = [[]], 0, 0
+    streams, size, count, long_keys = [[]], 0, 0, []
     with_nul, other = collections.Counter(), collections.Counter()
     for meta, path in entries:
         if not meta.startswith("100"):
@@ -183,6 +186,9 @@ def read_text(scanner, entries):
         if packed:
             other[ending] += 1
             continue
+        plain = data.replace(b"\0", b"")
+        long_keys += [(path, plain.count(b"\n", 0, key.start()) + 1, "private-key-longer-than-the-overlap")
+                      for key in PRIVATE_KEY_BLOCK.finditer(plain) if len(key[0]) > OVERLAP_BYTES]
         if b"\0" in data:
             with_nul[ending] += 1
             bare = data.replace(b"\0", b"")
@@ -200,6 +206,7 @@ def read_text(scanner, entries):
         size += len(data)
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         finds = [find for part in pool.map(lambda files: finds_in(scanner, files), streams) for find in part]
+    finds += long_keys
     for path, line, rule in finds:
         print(f"FOUND {path!r} line {line}: {rule}")
     print(f"check-packed-files: {count} text files read in {len(streams)} streams, {len(finds)} finds")
@@ -217,7 +224,7 @@ def main():
     if sys.argv[1:2] == ["--read-text"] and len(sys.argv) == 3:
         try:
             return read_text(sys.argv[2], entries)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, TypeError, KeyError) as e:
             print(f"check-packed-files: the text was not read: {e}", file=sys.stderr)
             return 2
     if sys.argv[1:]:
