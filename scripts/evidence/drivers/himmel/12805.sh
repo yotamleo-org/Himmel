@@ -41,7 +41,8 @@ await tick({
     t3Threads: rows.map(([name, , pid]) => ({ threadId: `t-${name}`, pids: [pid] })),
   }),
   systemctl: (args: string[]) => {
-    if (args.some((a) => a.startsWith("MemoryMax="))) capped.push(args[args.indexOf("--runtime") + 1].replace(/^t3code-claude-|\.scope$/g, ""));
+    const unit = args[args.indexOf("--runtime") + 1];
+    if (unit.endsWith(".scope") && args.some((a) => a.startsWith("MemoryMax="))) capped.push(unit.replace(/^t3code-claude-|\.scope$/g, ""));
     return true;
   },
 });

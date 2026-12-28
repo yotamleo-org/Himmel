@@ -67,17 +67,24 @@ echo "T3: acquired stamp is numeric while held; owner-tokened release respects a
 CORPUS3="$WS/c3"; mkdir -p "$CORPUS3"
 OUT3="$CORPUS3/graphify-out"
 
-BIN3="$WS/bin3"; make_stub "$BIN3" 2
-: > "$WS/call.log"
+BIN3="$WS/bin3"; mkdir -p "$BIN3"
+cat > "$BIN3/graphify" <<STUB
+#!/usr/bin/env bash
+: > "$WS/t3.started"
+n=0
+while [ ! -e "$WS/t3.release" ] && [ "\$n" -lt 2400 ]; do sleep 0.05; n=\$((n + 1)); done
+exit 0
+STUB
+chmod +x "$BIN3/graphify"
 PATH="$BIN3:$PATH" bash "$SCRIPT" "$CORPUS3" > "$WS/t3.out" 2> "$WS/t3.err" &
 PID3=$!
 
 i=0
-while [ ! -d "$OUT3/.promote.lock" ] && [ "$i" -lt 200 ]; do
+while [ ! -e "$WS/t3.started" ] && kill -0 "$PID3" 2>/dev/null && [ "$i" -lt 2400 ]; do
   sleep 0.05
   i=$((i + 1))
 done
-if [ -d "$OUT3/.promote.lock" ]; then
+if [ -e "$WS/t3.started" ] && [ -d "$OUT3/.promote.lock" ]; then
   pass "T3 the wrapper acquired the lock"
 else
   fail "T3 setup: the wrapper never acquired the lock in time"
@@ -90,6 +97,7 @@ case "$stamp" in
 esac
 
 printf 'someone-elses-token\n' > "$OUT3/.promote.lock/owner"
+: > "$WS/t3.release"
 
 wait "$PID3"; rc3=$?
 [ "$rc3" -eq 0 ] && pass "T3 the wrapper still exits 0 (graphify itself succeeded)" \

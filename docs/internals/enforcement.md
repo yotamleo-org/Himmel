@@ -798,7 +798,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
@@ -2930,6 +2930,27 @@ Claude Code does not set today; the hook is then deleted. Bypass:
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell). Spec:
 `scripts/hooks/test-block-subagent-release-operator.sh`.
 
+It also denies a subagent `chief-target.sh pass-on`: only the main session of the
+primary chief hands its registration on. The same plain reads stay allowed.
+A direct call of `chief-target.sh` whose command word is not typed out is denied too,
+because the hook cannot tell whether it is a `pass-on`.
+
+### `chief-target.sh pass-on` — the chief hands its registration on
+
+`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+puts the new chief's entry in as primary and takes the outgoing chief's own entry
+out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
+proven by its T3 thread, and not with a setting that would choose T3's record or
+the list the script reads. `register`, `retire` and `pass-on` must be typed out in
+full; a variable, a wildcard or a brace list in a direct call is answered with
+"cannot be parsed". The script itself refuses when the registered primary
+chief is not the one `--from` names, and checks that T3 shows the new thread
+as launched by the primary chief's thread, not delegated or forked, not settled,
+with a turn that is running, waiting or completed and a latest turn that did not
+fail; it reads that one thread's record (`thread-list.sh --record`), for at most
+90 seconds. Anything it cannot read is a refusal and nothing is written. A chief
+that ended without passing on needs the operator's `register`.
+
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 
 Fires on Bash and on `Edit|Write|MultiEdit|NotebookEdit` (Codex: Bash and the
@@ -4712,7 +4733,7 @@ that cannot execute.
 **Retained usage budget policy:** when no lane is available (registry-
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
-and `IMPL_GUARD_WEEKLY_HARD` (default 85) refuse at their respective usage budget ceilings.
+and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
 A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
 a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
@@ -5595,7 +5616,7 @@ Fires on every tool call (matcher `*`), throttled to one real check per
 `stat()`). Reads the claude-statusline usage cache
 (`/tmp/claude/statusline-usage-cache.json`, the same source
 `resume-slot.sh` / `cap-reset-time.sh` consume). When any window's
-utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
+utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
@@ -5739,6 +5760,13 @@ removes it) rather than `/tmp`, so a machine that reboots inside the stale windo
 still reaches it. Among the SessionStart hooks the himmel-ops plugin's
 `hooks.json` adds, `inject-where-are-we.sh` injects the relevant slice of the where-are-we
 ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and warn-only.
+
+### `remarks-hook.sh` — what was typed to a chief and is not handled
+
+Default: ON, and silent in every session but a chief's. On startup, resume and
+compaction it runs `scripts/handover/chief-kit/remarks.py hook`, which keeps the
+typed messages in the private state repo and prints those nobody has handled
+with the open rows. It always ends 0.
 
 ### `qmd-staleness-notice.sh` — qmd index trust advisory
 

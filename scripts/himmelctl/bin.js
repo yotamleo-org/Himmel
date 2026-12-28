@@ -984,7 +984,7 @@ const SCOPE_HELP = {
 };
 
 const VAULT_HELP = {
-  none: 'no second brain on this machine; every vault question below is skipped',
+  none: 'skip companion vault setup and the Telegram bridge',
   'default-template': 'scaffold a fresh vault from templates/luna-second-brain',
   existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)',
 };
@@ -1558,6 +1558,31 @@ function applyGraphChoicesStep(graph, opts) {
   return { rc: 0 };
 }
 
+async function askPhiVault(ask) {
+  const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no');
+  let phiVaultPath;
+  let createSalusMarker;
+  if (phiVaultAns === 'yes') {
+    let p;
+    for (;;) {
+      p = await askPath(ask, '? personal/medical vault path\n> ', '');
+      if (p.trim() === '' || isValidPhiVaultPathAnswer(p)) break;
+      const badByte = phiVaultPathBadByte(p);
+      if (badByte) {
+        console.error(`  ! that path contains ${badByte.name}, which ${badByte.reason} — remove it and try again, or leave it blank to skip`);
+      } else {
+        console.error(`  ! '${p}' is not absolute (or '~'-prefixed) — a relative path can never match the PHI guards' absolute-path comparison; try again, or leave it blank to skip`);
+      }
+    }
+    if (p.trim() !== '') {
+      phiVaultPath = p;
+      const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
+      createSalusMarker = salusAns === 'yes';
+    }
+  }
+  return { phiVaultPath, createSalusMarker };
+}
+
 async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
   const ask = makeAsk(rl);
@@ -1570,8 +1595,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
 
   const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
+  const hasVault = vaultMode !== 'none';
   let vaultPath = '';
-  if (vaultMode !== 'none') {
+  if (hasVault) {
     vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
@@ -1632,32 +1658,16 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let luna;
   let secretsWalk;
   let bridge;
-  if (vaultMode !== 'none') {
+  let phiDeclared;
+  if (hasVault) {
     for (const line of adopterProfileLib.phiChecklistLines()) console.log(line);
     const phiAns = await askEnum(ask, '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)\n> ', ['yes', 'no'], 'no');
+    phiDeclared = phiAns === 'yes';
+  }
 
-    const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no');
-    let phiVaultPath;
-    let createSalusMarker;
-    if (phiVaultAns === 'yes') {
-      let p;
-      for (;;) {
-        p = await askPath(ask, '? personal/medical vault path\n> ', '');
-        if (p.trim() === '' || isValidPhiVaultPathAnswer(p)) break;
-        const badByte = phiVaultPathBadByte(p);
-        if (badByte) {
-          console.error(`  ! that path contains ${badByte.name}, which ${badByte.reason} — remove it and try again, or leave it blank to skip`);
-        } else {
-          console.error(`  ! '${p}' is not absolute (or '~'-prefixed) — a relative path can never match the PHI guards' absolute-path comparison; try again, or leave it blank to skip`);
-        }
-      }
-      if (p.trim() !== '') {
-        phiVaultPath = p;
-        const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
-        createSalusMarker = salusAns === 'yes';
-      }
-    }
-    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared: phiAns === 'yes', disarmCadence: disarmCadence, phiVaultPath: phiVaultPath, createSalusMarker: createSalusMarker };
+  const phi = await askPhiVault(ask);
+  if (hasVault) {
+    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared, disarmCadence, ...phi };
 
     const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
@@ -1680,8 +1690,8 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
     } else {
       bridge = defaultBridgeSectionAnswer();
     }
-  } else if (disarmCadence) {
-    luna = { disarmCadence: disarmCadence };
+  } else {
+    if (disarmCadence || phi.phiVaultPath) luna = Object.assign({ disarmCadence: disarmCadence }, phi);
   }
 
   secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP);
@@ -2860,15 +2870,15 @@ function previewLunaSections(answers) {
     }
     if (lunaSupplied) {
       console.log(`DRY: luna.phi.declared -> ${Boolean(luna.phiDeclared)} (~/.himmel/config.json)`);
-      if (luna.phiVaultPath) {
-        const phiVaultAbs = expandHome(luna.phiVaultPath);
-        console.log(`DRY: phi-roots -> append ${phiVaultAbs} (${phiRootsPath()})`);
-        if (luna.createSalusMarker) {
-          console.log(`DRY: .salus marker -> ${path.join(phiVaultAbs, '.salus')} (created only if the vault path exists at apply time)`);
-        }
-      }
     } else {
-      console.log('DRY: profile carries no luna section — luna.phi.declared would be left untouched on disk');
+      console.log('DRY: profile omits the PHI declaration — luna.phi.declared would be left untouched on disk');
+    }
+    if (luna.phiVaultPath) {
+      const phiVaultAbs = expandHome(luna.phiVaultPath);
+      console.log(`DRY: phi-roots -> append ${phiVaultAbs} (${phiRootsPath()})`);
+      if (luna.createSalusMarker) {
+        console.log(`DRY: .salus marker -> ${path.join(phiVaultAbs, '.salus')} (created only if the vault path exists at apply time)`);
+      }
     }
     if (answers.vm !== undefined && applyVmAnswer(JSON.parse(JSON.stringify(doc)), answers.vm)) {
       console.log(`DRY: vm.mode -> ${answers.vm.mode} (~/.himmel/config.json)`);
@@ -2947,41 +2957,41 @@ function applyLunaSectionsStep(answers) {
   if (lunaSupplied) {
     doc.luna.phi.declared = Boolean(luna.phiDeclared);
     supplied.add('luna.phi.declared');
-    if (luna.phiVaultPath) {
-      const phiVaultAbs = expandHome(luna.phiVaultPath);
-      let merged;
-      try {
-        merged = mergePhiRoot(phiVaultAbs);
-      } catch (e) {
-        console.error(`himmelctl: WARN: could not update phi-roots for ${phiVaultAbs}: ${e.message} — PHI root NOT recorded; existing entries left untouched`);
-        result.rc = 1;
-        merged = null;
-      }
-      if (merged) {
-        console.log(`himmelctl: ${merged.added ? 'added' : 'already present'} ${phiVaultAbs} in ${merged.file}`);
-        if (luna.createSalusMarker) {
-          if (fs.existsSync(phiVaultAbs)) {
-            const markerPath = path.join(phiVaultAbs, '.salus');
-            try {
-              fs.writeFileSync(markerPath, '', { flag: 'wx' });
-              prov(['create', 'file', markerPath, '--pre-absent', '--post-file', markerPath, '--scope', 'user', '--class', 'keep']);
-              console.log(`himmelctl: created ${markerPath}`);
-            } catch (e) {
-              if (e.code === 'EEXIST') {
-                console.log(`himmelctl: .salus marker already present at ${markerPath} — left untouched`);
-              } else {
-                console.error(`himmelctl: WARN: could not create .salus marker at ${phiVaultAbs}: ${e.message}`);
-                result.rc = 1;
-              }
+  } else {
+    console.log('himmelctl: profile omits the PHI declaration — luna.phi.declared left untouched on disk');
+  }
+  if (luna.phiVaultPath) {
+    const phiVaultAbs = expandHome(luna.phiVaultPath);
+    let merged;
+    try {
+      merged = mergePhiRoot(phiVaultAbs);
+    } catch (e) {
+      console.error(`himmelctl: WARN: could not update phi-roots for ${phiVaultAbs}: ${e.message} — PHI root NOT recorded; existing entries left untouched`);
+      result.rc = 1;
+      merged = null;
+    }
+    if (merged) {
+      console.log(`himmelctl: ${merged.added ? 'added' : 'already present'} ${phiVaultAbs} in ${merged.file}`);
+      if (luna.createSalusMarker) {
+        if (fs.existsSync(phiVaultAbs)) {
+          const markerPath = path.join(phiVaultAbs, '.salus');
+          try {
+            fs.writeFileSync(markerPath, '', { flag: 'wx' });
+            prov(['create', 'file', markerPath, '--pre-absent', '--post-file', markerPath, '--scope', 'user', '--class', 'keep']);
+            console.log(`himmelctl: created ${markerPath}`);
+          } catch (e) {
+            if (e.code === 'EEXIST') {
+              console.log(`himmelctl: .salus marker already present at ${markerPath} — left untouched`);
+            } else {
+              console.error(`himmelctl: WARN: could not create .salus marker at ${phiVaultAbs}: ${e.message}`);
+              result.rc = 1;
             }
-          } else {
-            console.log(`himmelctl: vault path ${phiVaultAbs} does not exist yet — .salus marker NOT created; create it manually once the vault exists (the phi-roots declaration above is recorded regardless)`);
           }
+        } else {
+          console.log(`himmelctl: vault path ${phiVaultAbs} does not exist yet — .salus marker NOT created; create it manually once the vault exists (the phi-roots declaration above is recorded regardless)`);
         }
       }
     }
-  } else {
-    console.log('himmelctl: profile carries no luna section — luna.phi.declared left untouched on disk');
   }
   const dispositions = adopterProfileLib.resolveCadenceDispositions(answers);
   if (dispositions.pipeline !== undefined) {
@@ -3450,7 +3460,7 @@ async function runPlan(answers, args, graph) {
     shimOk = applyHimmelctlPathShim(args);
     ensureBusStateDirs();
     if (rc !== 0) {
-      if (shimOk) console.error('himmelctl: install failed (see above), but the himmelctl launcher is on PATH — resolve the error, then run `himmelctl ensure` to resume.');
+      if (shimOk) console.error('himmelctl: install failed (see above), but the himmelctl launcher is on PATH — resolve the error, then run `himmelctl install` again.');
       return rc;
     }
     if (await interrupted()) return 130;
@@ -3615,7 +3625,6 @@ async function cmdInstall(args) {
       }
     }
     provOpen(args);
-    writeCache(answers);
   }
 
   if (answers.devOverlay && !contributeCheckoutOk()) {
@@ -3624,6 +3633,7 @@ async function cmdInstall(args) {
   }
 
   const rc = await runPlan(answers, args, graph);
+  if (rc === 0 && !args.dryRun && !args.declined) writeCache(answers);
   if (rc === 0 && !args.dryRun && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }

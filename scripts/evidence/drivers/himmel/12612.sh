@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: On a Mac whose login Keychain is locked, doctor reports the branch-protection check as an unverified INFO naming the Keychain, while a gh logged out everywhere or a non-Mac host still gets the WARN.
-# mutate: scripts/himmel-doctor.sh::case "$st" in *"not logged into any"*) return 1 ;; esac
+# mutate: scripts/himmel-doctor.sh::*"not logged into any"*) return 1
 # not-shown: a real locked macOS Keychain, which the DOCTOR_KEYCHAIN_STATE and DOCTOR_UNAME seams and a gh stub stand in for
 set -u
 
