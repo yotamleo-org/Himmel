@@ -2,6 +2,7 @@
 # selector: names tick.sh chief-wait.sh remote-setup.sh daily-tested.tsv suite-tiers.tsv tests-github.sh
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$HERE/../.." && pwd)"
 table=$HERE/daily-tested.tsv
@@ -14,7 +15,7 @@ fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 
 refs() {
     local dir=${1%/*} ref path
-    grep -ohE '(\$\{?[A-Za-z_]+\}?|scripts)(/\.\.)*/[A-Za-z0-9_./-]+\.(sh|py|js|mjs|cjs|ts)' "$root/$1" | while IFS= read -r ref; do
+    grep -ohE '(\$\{?[A-Za-z_]+\}?"?|scripts)(/\.\.)*/[A-Za-z0-9_./-]+\.(sh|py|js|mjs|cjs|ts)' "$root/$1" | while IFS= read -r ref; do
         case "$ref" in
             */scripts/* | scripts/*) path=scripts/${ref##*scripts/} ;;
             *) path=$(printf '%s\n' "$dir/${ref#*/}" | sed -E -e ':a' -e 's#[^/]+/\.\./##' -e 'ta') ;;
@@ -32,6 +33,9 @@ refs scripts/handover/chief-kit/chief-wait.sh > "$W/chief" || fail "chief-wait.s
 refs scripts/handover/chief-kit/tick.sh >> "$W/chief" || fail "tick.sh is not read"
 refs scripts/remote-setup/remote-setup.sh > "$W/remote" || fail "remote-setup.sh is not read"
 if grep -Fxq scripts/lib/gh-read.sh "$W/chief" && [ -s "$W/remote" ]; then pass "the calls of the tested programs are read"; else fail "the calls of the tested programs are not read"; fi
+
+mkdir -p "$W/calls/scripts/a" && printf '%s\n' "bash \"\$d\"/check.sh" > "$W/calls/scripts/a/p.sh" && : > "$W/calls/scripts/a/check.sh" || exit 1
+if [ "$(root=$W/calls refs scripts/a/p.sh)" = scripts/a/check.sh ]; then pass "a call with a quoted folder is read"; else fail "a call with a quoted folder is not read"; fi
 
 awk -F '\t' '$2 == "daily" {print $1}' "$tiers" > "$W/daily"
 [ -s "$W/daily" ] || fail "no daily suite was read from the tier file"
