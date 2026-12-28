@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the macOS cadence workflow installs fish and verifies it is on PATH in both of its shell-running jobs, so the remote-setup guide syntax check parses the guide in fish instead of skipping it.
+# verify: fix
 # not-shown: a live macos-cadence run on a hosted macOS runner, which needs a dispatch after the push
-# mutate: .github/workflows/macos-cadence.yml:145
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
