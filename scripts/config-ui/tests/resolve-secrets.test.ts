@@ -192,6 +192,7 @@ test("a key store that does not answer in time counts as unread", async () => {
   const noSuchName = join(dir, "empty.tsv"), silent = join(dir, "silent.tsv");
   writeFileSync(noSuchName, "");
   writeFileSync(`${silent}.silent`, "");
+  writeFileSync(`${silent}.hang`, "");
   expect(await Promise.all([failures(k.store), failures(silent), failures(noSuchName)])).toEqual([[3], [3], []]);
 });
 
