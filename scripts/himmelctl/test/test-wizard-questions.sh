@@ -231,7 +231,7 @@ printf '#!/usr/bin/env bash\necho adopt-started\n' > "$fixture5/scripts/adopt.sh
 chmod +x "$fixture5/scripts/adopt.sh"
 printf '%s\n' '[["[?] lanes ", "none"],["Proceed[?]", "y"]]' > "$work/case5-rules.json"
 env -i PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" TMPDIR="$work" \
-    HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+    HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=1HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
     HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
     HIMMELCTL_BIN_DIR="$HIMMELCTL_BIN_DIR" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_SECRETS_KEYRING=off \
     HIMMEL_PROVENANCE_DIR="$work/prov5" HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no-dotenv5" \

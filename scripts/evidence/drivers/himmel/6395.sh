@@ -28,7 +28,7 @@ apply() {
     export "HIMMEL_""LUNA_CONFIG_PATH"="$home/.him""mel/config.json" HIMMEL_POLICY_FOLLOWS_HOME=1 \
         HIMMEL_CONFIG_DIR="$home/.him""mel" HIMMEL_CONFIG_AUDIT_DIR="$w/audit" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-audit-env"
     HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
-        HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$fixture" HIMMELCTL_BASH=bash HIMMELCTL_BIN_DIR="$home/bin" \
+        HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=0HIMMELCTL_REPO_ROOT="$fixture" HIMMELCTL_BASH=bash HIMMELCTL_BIN_DIR="$home/bin" \
         node "$wizard" install --from-profile "$prof" </dev/null 2>&1
 }
 
