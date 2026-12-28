@@ -128,6 +128,7 @@ scripts/state/test-state-core.sh	long	14	over 5 seconds
 scripts/state/test-state-ingest.sh	long	57	over 5 seconds
 scripts/station-ops/test-bypass-launchd.sh	long	366	over 5 seconds
 scripts/t3/test-antigravity-design-manifest.sh	run	0
+scripts/t3/test-message-channels.sh	run	0
 scripts/telegram/test-message-classes.sh	long	34	over 5 seconds
 scripts/telegram/test-sender-routes.sh	long	35	over 5 seconds
 scripts/test-quiet-run.sh	long	67	over 5 seconds

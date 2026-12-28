@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: a CI red is recorded even outside the impacted set, and a short scan the final check left out is named for the list.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 root=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 work=$(mktemp -d "${TMPDIR:?}/cifail.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
