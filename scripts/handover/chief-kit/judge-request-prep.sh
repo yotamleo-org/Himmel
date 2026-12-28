@@ -109,11 +109,11 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
     [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
     grep -qE '^READY-CHECK (PASS|FAIL)' <<<"$READY" || die "ready-check ended without a result for PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
     JUDGED_RE='^\[FAIL\] ((4|16|18|22)[a-z]?\.|1\. .*mergeStateStatus=BLOCKED )'
-    CI_19_RE='^\[FAIL\] 19\. suite evidence: [0-9]+ suite\(s\) proven nowhere: ([^ ,]+ \(no settled CI run \(latest [^:]*: (none|[A-Z_]+/null( [0-9]+)?)\)\)(, |$))+$'
+    CI_19_RE='^\[FAIL\] 19\. suite evidence: [0-9]+ suite\(s\) proven nowhere: ([^ ,]+ \(no settled CI run \(latest [^:]*: (none|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?( [0-9]+)?)\)\)(, |$))+$'
     ci_only_pending() {
         case "$1" in
             '[FAIL] 2. statusCheckRollup: no checks reported yet'*) return 0 ;;
-            '[FAIL] 2. statusCheckRollup: not-green — '*) ! grep -oE '=[^=,]*(, |$)' <<<"$1" | grep -qvE '^=(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED|EXPECTED)(, )?$' ;;
+            '[FAIL] 2. statusCheckRollup: not-green — '*) ! grep -oE '=[^=,]*(, |$)' <<<"$1" | grep -qvE '^=(PENDING|EXPECTED|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?)(, )?$' ;;
             *) return 1 ;;
         esac
     }
