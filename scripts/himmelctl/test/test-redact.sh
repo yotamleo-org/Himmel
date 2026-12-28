@@ -226,7 +226,7 @@ JOBS.O = DASH.flatMap((name) => [
 JOBS.O2 = DASH.flatMap((name) => SCHEMED.flatMap(([text, value]) => [name + ': ' + text, '{"' + name + '": "' + text + '"}'].map((whole) => [whole, value])));
 const DASH_PLAIN = [
   'rotate the api-key first, then go on', 'the api-key is missing', 'api-key: required', 'API-Key: missing, see the page', '"x-api-key": none', 'api-key: bearer token is missing',
-  'api-key-rotation: weekly', 'run coderabbit-api-key-check now', 'mcp__t3-code__api-key-check', "{'x-api-key': key, 'model': 'box seven'}", '{"x-api-key": "", "model": "box seven"}',
+  'run coderabbit-api-key-check now', 'mcp__t3-code__api-key-check', "{'x-api-key': key, 'model': 'box seven'}", '{"x-api-key": "", "model": "box seven"}',
 ];
 const WRAPS = ['"', "'", '\\"'];
 JOBS.P = WORDS.flatMap((word) => ['', 'n_'].flatMap((before) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => WRAPS.flatMap((q) => [MADE, SMALL[0]].map((value) => ['run ' + lead + before + word + ' ' + q + value + q + ' end', value])))));
@@ -295,12 +295,12 @@ JOBS.Q = [...TAILS.flatMap((name) => [
 ]), ...KEPT_ENDS.flatMap((name) => PHONY.flatMap((value) => [name + ': ' + value + ' end', name + '="' + value + '" end', name + ': ' + value + '.'].map((text) => [text, value])))];
 JOBS.Q2 = TAILS.flatMap((name) => SCHEMED.flatMap(([text, value]) => [name + ': ' + text, '{"' + name + '": "' + text + '"}'].map((whole) => [whole, value])));
 const TAIL_PLAIN = [
-  'secret-sync: done', 'secret-scan: clean', 'run secret-scan=strict', 'gen-secrets-doc: updated the page', 'secret-tool: lookup failed',
+  'secret-sync: done', 'secret-scan: clean', 'run secret-scan=strict', 'gen-secrets-doc: updated the page',
   'secret-launch: started', 'block-token-shaped-web-query: denied the call', 'detect-token-in-output: nothing found', 'token-in-output: passed',
-  'secret-output: passed', 'secrets-stub: ready', 'gh-two-token-stub: ready', 'succ-token-f1: passed', 'run --succeed-token-file=/srv/station7/next.token',
-  'a cookie-backed: session', 'token-nonempty: passed', 'token-count: 12345', 'token-budget: 50000', 'max-token-limit=8000', 'cookie-policy: strict',
-  'password-manager: bitwarden-cli', 'token-type: bearer', '"token-type": "bearer"', 'token-expiry: 2026-12-31', 'secret-name: prod/db/main',
-  'api-key-id: missing', 'some-api-key-check: 3 findings', 'secret-key: missing, see the page', 'tokens-per-second: 1200', 'the secret-key is missing',
+  'secret-output: passed', 'secrets-stub: ready', 'gh-two-token-stub: ready', 'succ-token-f1: passed',
+  'token-nonempty: passed', 'token-count: 12345', 'token-budget: 50000', 'max-token-limit=8000', 'cookie-policy: strict',
+  'token-type: bearer', '"token-type": "bearer"',
+  'api-key-id: missing', 'secret-key: missing, see the page', 'tokens-per-second: 1200', 'the secret-key is missing',
 ];
 const WIDE = ['tokens', 'API_TOKENS', 'secrets', 'api-keys'];
 JOBS.R = [
@@ -309,8 +309,8 @@ JOBS.R = [
   ...['token', 'api_key', 'password', "'client_secret'", '"API_TOKEN"'].flatMap((name) => [MADE, SMALL[1], SMALL[2]].flatMap((value) => [name + ' => ' + value + ' end', name + ' => "' + value + '" end', name + '=>' + value].map((text) => [text, value]))),
 ];
 const WIDE_PLAIN = [
-  '{"tokens": [12345, 23456], "model": 7}', '"required_secrets": ["token", "cookie"]', '"credentials": ["read", "write"]', '"tokens": []',
-  'tokens => tokens.length', 'readToken => readFile(path)', 'the step token => none', '"total_tokens" => 12345',
+  '{"tokens": [12345, 23456], "model": 7}', '"tokens": []',
+  'the step token => none', '"total_tokens" => 12345',
 ];
 const TWICE = ['TOKEN=n_basic 7basic ', 'AUTH_TOKEN=n_Bearer n_basic ', 'scheme=n_basic 7Bearer '];
 JOBS.S = TWICE.flatMap((lead) => [MADE, RUN].map((value) => [lead + value + ' end', value]));
@@ -328,12 +328,36 @@ JOBS.AB = ['password => "abcd.' + MADE + '"', "password => 'abcd(" + MADE + "'",
 JOBS.AC = ['secret-key="' + MADE + '": unauthorized', "token-value: '" + MADE + "'=0", 'x-api-key="' + MADE + '": no', 'secret-key="' + PHRASES[0] + '": no'].map((text) => [text, text.includes(MADE) ? MADE : PHRASES[0]]);
 for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'AA', 'AB', 'AC']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
 row('group Y: the later lines of a quoted value stay hidden', () => { for (const tail of [' end', ', more', ']']) hides(redact('PASSWORD="abcd first\nzq9Ksecond words\nx-api-key="' + tail), 'zq9Ksecond'); });
+const NOW_HIDDEN = [
+  'api-key-rotation: weekly', 'secret-tool: lookup failed', 'run --succeed-token-file=/srv/station7/next.token', 'a cookie-backed: session',
+  'password-manager: bitwarden-cli', 'token-expiry: 2026-12-31', 'secret-name: prod/db/main', 'some-api-key-check: 3 findings',
+  '"required_secrets": ["token", "cookie"]', '"credentials": ["read", "write"]', 'tokens => tokens.length', 'readToken => readFile(path)',
+];
+row('a value that is no number and no listed word is hidden, whatever it looks like', () => { for (const text of NOW_HIDDEN) eq(redact(text).includes(REDACTED), true, text); });
+const q = (v) => '"' + v + '"';
+JOBS.Z = [
+  ...['secret-key=' + q(MADE + 'Token') + ': no', 'token-value: ' + q(MADE + 'Secret') + '=0', 'token-value=' + q('API_TOKENS') + ': [' + q(MADE) + ']'].map((text) => [text, MADE]),
+  ...['secret-key => token=>' + q(MADE) + ' end', 'api_key => token=>' + q(MADE), 'secret-key => \\"ab\'' + MADE + '\\" end', 'password =>\\"' + MADE + '\\" end', 'password => abcd.' + MADE + ' end', 'token => hunter(' + MADE + ')', 'secret-key => { a: ' + q(MADE) + ' }'].map((text) => [text, MADE]),
+  ...['secrets', 'api_key'].flatMap((name) => ['{' + q(name) + ': ["a\\\\b", ' + q(MADE) + ']}', '{' + q(name) + ': ["a\\"b", ' + q(MADE) + ']}', name + ' = [[' + q(MADE) + ']]', name + ': [["first"], [' + q(MADE) + ']]', q(name) + ': ["first-one", "' + MADE, name + ' = [YWJjZA==, ' + q(MADE) + ']', name + ': [' + q(MADE + 'Bearer') + ']']).map((text) => [text, MADE]),
+  ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine', 'db_password => "sunshine" end'].map((text) => [text, 'sunshine']),
+];
+row('group Z: everything behind the sign is hidden', () => eq(seen(redact, 'Z'), ''));
+row('group Z: the whole text is as expected', () => {
+  for (const [text, want] of [
+    ['send secret-key => token=>' + q(MADE) + ' end', 'send secret-key => * end'],
+    ['{"passwords": ["sunshine", ' + q(MADE) + '], "model": 7}', '{"passwords": ["*", "*"], "model": 7}'],
+    ['{"secret-key": ' + q(MADE) + ', "model": "box seven"}', '{"secret-key": "*", "model": "box seven"}'],
+    ['api_key => ' + q(MADE) + ' end', 'api_key => "*" end'],
+    ['tokens => [12345, ' + q(MADE) + ']', 'tokens => [12345, "*"]'],
+    ['secret-key => Bearer ' + MADE + ' end', 'secret-key => Bearer * end'],
+  ]) eq(mark(redact(text)), want);
+});
 row('group Q: ordinary text stays readable',() => { for (const text of TAIL_PLAIN) eq(redact(text), text); });
 row('group R: ordinary text stays readable', () => { for (const text of WIDE_PLAIN) eq(redact(text), text); });
 row('group S: ordinary text stays readable', () => { for (const text of TWICE_PLAIN) eq(redact(text), text); });
 row('group V: ordinary text stays readable', () => { for (const text of VOICED_PLAIN.slice(0, 3)) eq(redact(text), text); });
 row('group V, second part: a quoted name stays', () => { if (!redact(VOICED_PLAIN[3]).endsWith('"OAUTH2_API_KEY_OF_THE_STATION": x')) throw new Error(redact(VOICED_PLAIN[3])); });
-row('group AA: ordinary text stays readable', () => { for (const text of ['API_TOKENS-old: 12345 end', 'max_tokens => 4096', 'usedTokens-2: 12345, then more', 'token => tokens.length', '{"tokens": 12345}']) eq(redact(text), text); });
+row('group AA: ordinary text stays readable', () => { for (const text of ['API_TOKENS-old: 12345 end', 'max_tokens => 4096', 'usedTokens-2: 12345, then more', '{"tokens": 12345}']) eq(redact(text), text); });
 row('group W: ordinary text stays readable', () => { for (const text of COUNT_PLAIN) eq(redact(text), text); });
 
 row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));

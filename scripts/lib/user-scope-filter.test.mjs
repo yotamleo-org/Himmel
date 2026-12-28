@@ -145,7 +145,7 @@ test('group R is hidden in a hook command, and ordinary text stays readable', ()
     ...['token', 'api_key', 'password', 'secret-key'].flatMap((name) => [name + ' => ' + MADE_14243 + ' end', name + ' => "' + MADE_14243 + '" end', name + '=>' + MADE_14243].map((text) => [text, MADE_14243])),
   ];
   assert.equal(readable(rows), '');
-  assert.ok(filter.redact('"required_secrets": ["read", "write"]').endsWith('"read", "write"]'));
+  assert.equal(filter.redact('"required_secrets": ["read", "write"]').includes('read'), false);
   for (const plain of ['run the check => done', 'list = ["' + MADE_14243.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
 });
 
@@ -170,4 +170,18 @@ test('an arrow behind a dashed name is hidden in a hook command', () => {
   ].map((text) => [text, MADE_14243]);
   assert.equal(readable(rows), '');
   for (const plain of ['run the check => done', 'count => 12345']) assert.equal(filter.redact(plain), plain);
+});
+
+test('everything behind the sign of a secret name is hidden in a hook command', () => {
+  const q = (v) => '"' + v + '"';
+  const M = MADE_14243;
+  const rows = [
+    ...['secret => token=>' + q(M) + ' end', 'secret-key => \\"ab\'' + M + '\\" end', 'password =>\\"' + M + '\\" end', 'password => abcd.' + M + ' end', 'token => hunter(' + M + ')'].map((text) => [text, M]),
+    ...['secrets', 'api_key'].flatMap((name) => ['{' + q(name) + ': ["a\\\\b", ' + q(M) + ']}', '{' + q(name) + ': ["a\\"b", ' + q(M) + ']}', name + ' = [[' + q(M) + ']]', name + ': [["first"], [' + q(M) + ']]', q(name) + ': ["first-one", "' + M, name + ' = [YWJjZA==, ' + q(M) + ']', name + ': [' + q(M + 'Bearer') + ']']).map((text) => [text, M]),
+    ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine'].map((text) => [text, 'sunshine']),
+  ];
+  assert.equal(readable(rows), '');
+  assert.equal(filter.redact('send secret-key => token=>' + q(M) + ' end'), 'send secret-key =*** *** end');
+  assert.equal(filter.redact('send api_key => ' + q(M) + ' end'), 'send api_key =*** "***" end');
+  for (const plain of ['run the check => done', 'count => 12345', 'list = ["' + M.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
 });
