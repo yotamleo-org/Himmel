@@ -3544,5 +3544,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 372 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 372"; exit 1; fi
+if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

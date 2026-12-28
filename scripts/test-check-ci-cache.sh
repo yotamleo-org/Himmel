@@ -539,7 +539,10 @@ nocache "19h cache off, all green" off 0 'pass\tunit-tests'
 nocache "19i cache off, red macos-cadence with a pending required check" off 2 'pending\tunit-tests' "$MAC"
 if grep -- '--watch' "$CASE_DIR/calls.log" | grep -v -- '--fail-fast' >/dev/null; then pass "19i2 the second watch drops --fail-fast"; else fail "19i2 retry watch" "$(grep -- '--watch' "$CASE_DIR/calls.log")"; fi
 nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
-TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
+waitwatch() { local i; for ((i = 0; i < 300; i++)); do compgen -G "$TMPDIR/*.rc" >/dev/null && return 0; command sleep 0.1; done; }
+export -f waitwatch
+mkdir "$ROOT/19l"
+TMPDIR="$ROOT/19l" RUN_SLEEP=waitwatch TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
 TSV_ERR=1 nocache "19m cache off, the filter read unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
 NOCACHE_MODE=err nocache "19k cache off, unreadable rows stop the required-check gate before any watch" off 2 'pass\tunit-tests' "$MAC"
 NOCACHE_NOREQ=1 nocache "19n cache off, no required check, red macos-cadence is the only row" off 2 "$MAC"
