@@ -127,7 +127,7 @@ python3 scripts/cr/prefilter-rerank.py \
   --ledger "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
 ```
 
-The report joins on the full head and `finding_id`. A ledger `amend` applies in time order, and only to the finding with the same head, id, branch, artifact and perspective (an amend with no branch applies to every branch). It reads the one ledger file you pass, not the compacted archives.
+The report joins on the full head and `finding_id`. It expands an older abbreviated head only when the ledger contains one matching full head. A ledger `amend` applies in time order, and only to the finding with the same head, id, branch, artifact and perspective (an amend with no branch applies to every branch). It reads the one ledger file you pass, not the compacted archives.
 
 The top-level `precision`, `recall`, `fp_cut_pct` (disproved findings the model would have demoted) and `critical_defect_recall` cover all severities, treat `agreed`, `fixed` and `deferred` as real and `disproved` as a false positive. That is a proxy, stated in `proxy_definition`: an accepted or deferred finding is not a verified defect.
 
@@ -135,7 +135,7 @@ The top-level `precision`, `recall`, `fp_cut_pct` (disproved findings the model 
 - `suggestions.severity_only_baseline` pools `keep` and `demote`: the disproved rate you get with no model. Compare each group against it.
 - `actions_by_prediction` sets each prediction group, all severities, against the recorded `action` and `annotation`.
 - `counts.input_rows` equals `excluded_unkeyed + superseded_rows + shadow_rows`, and `shadow_rows` equals `joined` plus the excluded, unmatched, unresolved and `ambiguous` counts.
-- Collisions are not guessed. Ledger rows for one head and id that are distinct findings with different verdicts, and scored runs that predict differently for one head and id, count as `ambiguous`.
+- Collisions are not guessed. An ambiguous head prefix, conflicting verdicts or severities, an amendment that cannot distinguish findings on the same branch, or conflicting scored predictions count as `ambiguous`. The report leaves `critical_defect_recall` null when a scored ledger collision could hide a critical finding.
 
 #### Active mode
 

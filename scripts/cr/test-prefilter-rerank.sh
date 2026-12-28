@@ -814,6 +814,46 @@ else
     fail "eval reconciles exclusions, isolates suggestions and never guesses on collisions"
 fi
 
+if python3 - "$SCORER" "$P_DIR" <<'PY'
+import importlib.util, json, pathlib, sys
+spec = importlib.util.spec_from_file_location("offline_eval", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+folder = pathlib.Path(sys.argv[2])
+A, B = "a" * 40, "a" * 12 + "b" * 28
+def report(shadow, ledger):
+    paths = [folder / "legacy.jsonl", folder / "history.jsonl"]
+    for path, rows in zip(paths, (shadow, ledger)):
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return mod.eval_shadow(*paths)
+s = dict(head=A, finding_id="one", severity="sug", predicted_action="keep", calibration_status="calibrated")
+f = dict(kind="finding", head=A, finding_id="one", file="x", branch="work", severity="sug", verdict="agreed")
+a = dict(kind="amend", target_head=A, finding_id="one", ts="01", branch="work", set={"verdict":"fixed"})
+later = dict(a, ts="02", branch="", set={"verdict":"disproved"})
+r = report([dict(s, head=A[:12])], [f, later, a])
+assert r["counts"]["fp"] == 1, r
+r = report([dict(s, head=A[:12])], [f, dict(f, head=B)])
+assert r["counts"]["ambiguous"] == 1 and not r["counts"]["joined"], r
+r = report([s], [f, dict(f, file="y", verdict="disproved"), a])
+assert r["counts"]["ambiguous"] == 1, r
+crit = dict(f, severity="crit")
+r = report([dict(s, predicted_action="demote"), dict(s, finding_id="two", severity="crit")],
+           [crit, dict(f, file="y"), dict(crit, finding_id="two")])
+assert r["counts"]["ambiguous"] == 1 and r["critical_defect_recall"] is None, r
+r = report([dict(s, calibration_status="uncalibrated", action="keep_blocking"),
+            dict(s, ts="02", predicted_action="unscored", action="keep_unscored")], [f])
+assert r["actions_by_prediction"]["unscored"]["action"] == {"keep_unscored": 1}, r
+c = report([], [])["counts"]
+assert all(c[k] == 0 for k in ("input_rows", "shadow_rows", "excluded_unkeyed", "superseded_rows",
+           "excluded_unscored", "excluded_uncalibrated", "unmatched_in_ledger", "unresolved_verdict",
+           "ambiguous", "joined", "tp", "fp", "tn", "fn")), c
+PY
+then
+    ok "historical corrections, short heads and ambiguous critical predictions reconcile"
+else
+    fail "historical corrections, short heads and ambiguous critical predictions reconcile"
+fi
+
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
 else

@@ -2,6 +2,7 @@
 """Post-critic shadow-mode confidence annotator for code-review findings."""
 
 import argparse
+import bisect
 import collections
 import hashlib
 import importlib.util
@@ -485,33 +486,52 @@ def _amend_key(branch, head, r):
 
 def load_ledger_verdicts(ledger_path):
     rows = _read_jsonl(ledger_path)
-    amends = collections.defaultdict(dict)
-    for r in sorted(rows, key=lambda r: str(r.get("ts") or "")):
-        if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
-            amends[_amend_key(r.get("branch"), r.get("target_head") or r.get("head"), r)].update(r["set"])
+    amends = collections.defaultdict(list)
     instances = collections.defaultdict(dict)
     for r in rows:
-        if r.get("kind") != "finding":
-            continue
-        branch = r.get("branch") or ""
-        cur = dict(r)
-        cur.update(amends.get(_amend_key("", r.get("head"), r), {}))
-        if branch:
-            cur.update(amends.get(_amend_key(branch, r.get("head"), r), {}))
-        identity = _amend_key(branch, r.get("head"), r) + (r.get("file"), r.get("fingerprint"), r.get("model"))
-        instances[(_head_key(r.get("head")), r.get("finding_id"))][identity] = (
-            cur.get("verdict") or "",
-            _severity(cur.get("severity")),
-        )
+        if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
+            key = _amend_key("", r.get("target_head") or r.get("head"), r)
+            amends[key].append(r)
+        elif r.get("kind") == "finding":
+            key = _amend_key(r.get("branch"), r.get("head"), r)
+            identity = (r.get("file"), r.get("line"), r.get("fingerprint"), r.get("model"))
+            instances[key][identity] = r
+
+    outcomes = collections.defaultdict(set)
+    ambiguous = set()
+    for (branch, head, fid, artifact, perspective), findings in instances.items():
+        key = (head, fid)
+        changes = {}
+        for amend in sorted(amends.get(("", head, fid, artifact, perspective), ()),
+                            key=lambda r: str(r.get("ts") or "")):
+            if not amend.get("branch") or amend["branch"] == branch:
+                changes.update(amend["set"])
+        if len(findings) > 1 and changes:
+            ambiguous.add(key)
+        for row in findings.values():
+            verdict = changes.get("verdict", row.get("verdict")) or ""
+            severity = _severity(changes.get("severity", row.get("severity")))
+            outcomes[key].add((verdict, severity))
+
     found = {}
-    for key, by_identity in instances.items():
-        verdicts = {v for v, _ in by_identity.values()}
+    for key, values in outcomes.items():
         found[key] = {
-            "verdict": next(iter(verdicts)) if len(verdicts) == 1 else None,
-            "ambiguous": len(verdicts) > 1,
-            "severities": {sev for _, sev in by_identity.values() if sev},
+            "verdict": next(iter(values))[0] if len(values) == 1 else None,
+            "ambiguous": key in ambiguous or len(values) > 1,
+            "severities": {sev for _, sev in values if sev},
         }
     return found
+
+
+def _resolve_head(head, heads):
+    if not re.fullmatch(r"[a-f0-9]{7,39}", head):
+        return head, False
+    i = bisect.bisect_left(heads, head)
+    if i == len(heads) or not heads[i].startswith(head):
+        return head, False
+    if i + 1 < len(heads) and heads[i + 1].startswith(head):
+        return head, True
+    return heads[i], False
 
 
 def _ratio(num, den, scale=1.0, digits=4):
@@ -553,21 +573,30 @@ def _suggestion_report(table, not_suggestion, severity_unknown):
 def eval_shadow(shadow_path, ledger_path):
     verdicts = load_ledger_verdicts(ledger_path)
     groups = collections.defaultdict(list)
-    c = collections.Counter(input_rows=0, excluded_unkeyed=0, superseded_rows=0, ambiguous=0)
+    heads = sorted({head for head, _ in verdicts if len(head) == 40})
+    ambiguous_heads = set()
+    c = collections.Counter(input_rows=0, excluded_unkeyed=0, superseded_rows=0, shadow_rows=0,
+                            excluded_uncalibrated=0, excluded_unscored=0, unmatched_in_ledger=0,
+                            unresolved_verdict=0, ambiguous=0, joined=0, tp=0, fp=0, tn=0, fn=0)
     for r in sorted(_read_jsonl(shadow_path), key=lambda r: (_usable(r), str(r.get("ts") or ""))):
         c["input_rows"] += 1
         if not _head_key(r.get("head")) or r.get("finding_id") is None:
             c["excluded_unkeyed"] += 1
             continue
-        groups[(_head_key(r.get("head")), r.get("finding_id"))].append(r)
+        head, ambiguous = _resolve_head(_head_key(r.get("head")), heads)
+        if ambiguous:
+            ambiguous_heads.add(head)
+        groups[(head, r.get("finding_id"))].append(r)
     table = collections.defaultdict(collections.Counter)
     actions = collections.defaultdict(lambda: {"action": collections.Counter(), "annotation": collections.Counter()})
     not_suggestion = severity_unknown = crit_real = crit_kept = 0
+    critical_ambiguous = False
     for key, rows in groups.items():
         r = rows[-1]
         c["shadow_rows"] += 1
         c["superseded_rows"] += len(rows) - 1
-        peers = [x for x in rows if _usable(x) == _usable(r)]
+        peers = [x for x in rows if _usable(x) == _usable(r)
+                 and x.get("calibration_status") == r.get("calibration_status")]
         collided = _usable(r) and len({x["predicted_action"] for x in peers}) > 1
         led = verdicts.get(key)
         severities = (led and led["severities"]) or {_severity(x.get("severity")) for x in rows} - {None}
@@ -582,10 +611,12 @@ def eval_shadow(shadow_path, ledger_path):
         for field in ("action", "annotation"):
             actions[group][field][_agreed_value(peers, field)] += 1
 
-        if led is None:
-            outcome = "missing"
-        elif led["ambiguous"]:
+        if key[0] in ambiguous_heads or (led and led["ambiguous"]):
             outcome = "ambiguous"
+            if _usable(r) and ("crit" in severities or key[0] in ambiguous_heads):
+                critical_ambiguous = True
+        elif led is None:
+            outcome = "missing"
         else:
             outcome = led["verdict"] if led["verdict"] in TABLE_OUTCOMES else "unresolved"
         if severity == "sug":
@@ -599,12 +630,14 @@ def eval_shadow(shadow_path, ledger_path):
             c["excluded_uncalibrated"] += 1
         elif collided:
             c["ambiguous"] += 1
+            if "crit" in severities:
+                critical_ambiguous = True
         elif not _usable(r):
             c["excluded_unscored"] += 1
+        elif outcome == "ambiguous":
+            c["ambiguous"] += 1
         elif led is None:
             c["unmatched_in_ledger"] += 1
-        elif led["ambiguous"]:
-            c["ambiguous"] += 1
         elif led["verdict"] not in REAL_VERDICTS | FP_VERDICTS:
             c["unresolved_verdict"] += 1
         else:
@@ -620,7 +653,7 @@ def eval_shadow(shadow_path, ledger_path):
         "precision": _ratio(c["tp"], c["tp"] + c["fp"]),
         "recall": _ratio(c["tp"], c["tp"] + c["fn"]),
         "fp_cut_pct": _ratio(c["tn"], c["tn"] + c["fp"], scale=100.0, digits=2),
-        "critical_defect_recall": _ratio(crit_kept, crit_real),
+        "critical_defect_recall": None if critical_ambiguous else _ratio(crit_kept, crit_real),
         "critical_defects_joined": crit_real,
         "note": "real = agreed|fixed|deferred, false positive = disproved; calibrated rows only",
         "proxy_definition": PROXY_DEFINITION,
