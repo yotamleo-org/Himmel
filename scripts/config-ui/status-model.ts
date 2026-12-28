@@ -123,7 +123,7 @@ function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
     const id = `${p.pr}@${p.head}`, word = p.ci as keyof typeof stepOfRecord;
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
-  const signed = new Set(f.db.signed.map((s) => `${s.pr}@${s.head}`)), parked = new Set(f.db.parked.map((h) => `${h.repo}#${h.name}`.toLowerCase()));
+  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = new Set((f.db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
   const queued = new Set((f.db?.queue ?? []).map((q) => `${q.repo}#${q.pr}`.toLowerCase()));
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
