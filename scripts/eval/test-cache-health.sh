@@ -139,6 +139,11 @@ python3 -I "$W/badlock.py" "$PY" check --root "$R" --state-dir "$STATE" --now "$
 check "a lock call that fails exits 2" 2 $?
 has "a lock call that fails is reported" "cannot take the lock: [Errno 9]" "$W/run.out"
 hasnt "a lock call that fails is not read as another check" "another check" "$W/run.out"
+mkdir -p "$W/broken/lock"
+python3 -I "$PY" check --root "$R" --state-dir "$W/broken" --notify-cmd "$SEND" >"$W/run.out" 2>&1
+check "an unopenable lock exits 2" 2 $?
+has "a broken lock path is reported" "$W/broken/lock" "$W/run.out"
+hasnt "the lock error is handled" "Traceback" "$W/run.out"
 rm -rf "$W/dry-state"
 python3 -I "$PY" check --root "$R" --state-dir "$W/dry-state" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 [ ! -e "$W/dry-state" ] && pass "dry run creates no state directory" || fail "dry run created the state directory"

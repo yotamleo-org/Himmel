@@ -712,6 +712,11 @@ rc=0; out="$(JIRA_PROJECT_KEY=HIMMEL FAKE_JIRA_LOG="$TMP/jira4.log" python3 "$TM
 eq "sync: a lock call that fails exits 2" "$rc" "2"
 has "sync: a lock call that fails is reported" "$out" "cannot lock the ledger: [Errno 9]"
 hasnt "sync: a lock call that fails is not read as another sync" "$out" "another sync"
+mkdir -p "$TMP/broken/.sync.lock"
+rc=0; out="$(JIRA_PROJECT_KEY=HIMMEL FAKE_JIRA_LOG="$TMP/jira4.log" python3 "$REPORT" sync --ledger-dir "$TMP/broken" --jira-cmd "$FAKEJIRA" 2>&1)" || rc=$?
+eq "sync: an unopenable lock exits 2" "$rc" "2"
+has "sync: the broken lock path is reported" "$out" "$TMP/broken/.sync.lock"
+hasnt "sync: the lock error is handled" "$out" "Traceback"
 ing "$TMP/led-nojira" >/dev/null
 EMPTYCONF="$TMP/conf-empty"; NOGIT="$TMP/nogit-cwd"
 mkdir -p "$EMPTYCONF" "$NOGIT"

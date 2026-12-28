@@ -495,7 +495,12 @@ def cmd_sync(a):
         print("jira sync: 0 updated")
         return 0
     updated = failed = 0
-    with open(os.path.join(path, ".sync.lock"), "a") as lock:
+    try:
+        lock = open(os.path.join(path, ".sync.lock"), "a")
+    except OSError as e:
+        print("bug-origin-report: cannot open the ledger lock: %s" % e, file=sys.stderr)
+        return 2
+    with lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

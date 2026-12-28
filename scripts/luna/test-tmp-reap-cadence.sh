@@ -235,6 +235,9 @@ printf 'package BadLock; BEGIN { *CORE::GLOBAL::flock = sub { $! = 9; 0 } } 1;\n
 PERL5OPT="-I$TMP_ROOT/badlock -MBadLock" run lock -- true
 assert_rc "no flock: a lock call that fails exits 1" 1 "$RC"
 assert_contains "no flock: the failed lock call is reported" "cannot take the lock" "$OUT"
+TMP_REAP_CADENCE_LOCK="$TMP_ROOT/badlock" run lock -- true
+assert_rc "no flock: an unopenable lock exits 1" 1 "$RC"
+assert_contains "no flock: report the broken lock path" "cannot open $TMP_ROOT/badlock" "$OUT"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
