@@ -133,7 +133,17 @@ build_tools() {
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
-        printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq"
+        printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
+        mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
+        (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/)
+}
+pin_python() {
+    local name sum
+    mkdir -p "$ANCHOR/.github/ci-image" || return 1
+    for name in pre-commit cfgv identify; do
+        sum="$({ sha256sum "$WORK/tools/${name//-/}" 2>/dev/null || shasum -a 256 "$WORK/tools/${name//-/}"; } | cut -d ' ' -f 1)" && [ "${#sum}" = 64 ] &&
+            printf '%s==1.0.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%064d\n' "$name" "$sum" 0 || return 1
+    done >"$ANCHOR/.github/ci-image/requirements-ci.txt"
 }
 repin() {
     local sum
@@ -266,6 +276,7 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
     https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -346,7 +357,7 @@ case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;
 extend_anchor() {
     local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
     mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
-        cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" || return 1
+        cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" && pin_python || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
         sed "s/^\(ARG JQ_SHA256=\).*/\1$sum/" "$ANCHOR/.github/ci-image/Dockerfile" >"$ANCHOR/Dockerfile.new" && mv "$ANCHOR/Dockerfile.new" "$ANCHOR/.github/ci-image/Dockerfile" || return 1
     program "$ANCHOR/scripts/cr/impacted-suites.sh" 'case "$1:${2:-}" in
@@ -2017,6 +2028,7 @@ case_setup_git() {
     check "setup-git: control: a machine without settings counts" ran_at google
     check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
     mv "$M1/installed" "$CASE/installed"
+    check "setup-git: pre-commit is among the run's programs" grep -q '  ./bin/pre-commit$' "$CASE/installed"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do
         rm -rf "$M1/git-settings" "$M1/new-home" "$M1/ran" && mkdir -p "$M1/new-home/.config/git" && : >"$M1/git-settings" && : >"$M1/new-home/more" || exit 1

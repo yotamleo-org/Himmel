@@ -620,7 +620,7 @@ gx_setup() {
     # shellcheck disable=SC2034
     WORK=$ox
     build_answer && cp -R "$oxa" "$gxa" && mkdir -p "$gxa/scripts/vm/google" "$gxa/scripts/testing" "$gxa/.github/ci-image" &&
-        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
+        cp "$root/.github/ci-image/"{Dockerfile,requirements-ci.txt} "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
     cp "$root/scripts/vm/google/google-pool.sh" "$gxa/scripts/vm/google/google-pool.sh.real" || return 1
     for pool in google/google boat/boat; do cp "$ox/pool" "$gxa/scripts/vm/$pool-pool.sh" && cp "$ox/answer" "$gxa/scripts/vm/$pool-pool.sh.answer" || return 1; done
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'

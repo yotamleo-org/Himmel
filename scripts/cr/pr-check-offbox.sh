@@ -496,8 +496,19 @@ pin_rows() {
 pin_rows >"$tmp/payload/pins" &&
     [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
 
+python_rows() {
+    local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums
+    for name in pre-commit cfgv identify; do
+        version=$(awk -v want="$name==" 'index($1, want) == 1 { print substr($1, length(want) + 1) }' "$requirements") &&
+            sums=$(awk -v want="$name==" '/^[^ #]/ { on = index($1, want) == 1 } on && sub(/.*--hash=sha256:/, "") { print $1 }' "$requirements" | paste -sd, -) || return
+        file=${name//-/_}
+        printf '%s\t%s\thttps://files.pythonhosted.org/packages/py2.py3/%s/%s/%s-%s-py2.py3-none-any.whl\t%s\n' \
+            "${name//-/}" "$version" "${name:0:1}" "$file" "$file" "$version" "$sums"
+    done
+}
 more_pins() {
     local dockerfile="$HIMMEL_REPO/.github/ci-image/Dockerfile" jq_v gitleaks_v
+    python_rows || return
     jq_v=$(pin "$dockerfile" 'ARG JQ_VERSION')
     gitleaks_v=$(pin "$dockerfile" 'ARG GITLEAKS_VERSION')
     printf '%s\t%s\t%s\t%s\n' \
@@ -543,7 +554,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=6
+    local kind name pins=9
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -562,7 +573,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=8
+            pins=11
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"

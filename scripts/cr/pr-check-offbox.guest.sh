@@ -75,6 +75,15 @@ tree_on_disk() (
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
 if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
+    env="$run/bin/pre-commit-env"
+    cat >"$run/bin/pre-commit" <<'LAUNCH' && chmod 755 "$run/bin/pre-commit" || die "cannot set up pre-commit"
+#!/bin/sh
+exec "${0%/*}/pre-commit-env/bin/python" -m pre_commit "$@"
+LAUNCH
+    python3 -m venv --without-pip --system-site-packages "$env" && site=$("$env/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))') &&
+        unzip -q "$root/dl/precommit" -d "$site" && unzip -q "$root/dl/cfgv" -d "$site" && unzip -q "$root/dl/identify" -d "$site" &&
+        rm -f "$env"/bin/[Aa]ctivate* && grep -v '^command = ' "$env/pyvenv.cfg" >"$env/pyvenv.new" && mv "$env/pyvenv.new" "$env/pyvenv.cfg" &&
+        PYTHONDONTWRITEBYTECODE=1 "$run/bin/pre-commit" --version >/dev/null || die "cannot set up pre-commit"
     git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
     git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || die "the station's main commit is not public"
     if grep -q $'^java\t' "$payload/pins"; then
