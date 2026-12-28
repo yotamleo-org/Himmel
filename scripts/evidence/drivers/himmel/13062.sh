@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An X article backfill's re-probe pass now stops when the run budget is spent, says how many clips it did not re-probe, and the next run probes only those.
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::RUN_DEADLINE = started_at + BUDGET_S if args.apply and BUDGET_S > 0 else None
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::RUN_DEADLINE = started_at + BUDGET_S if args.apply
 set -u
 # not-shown: the live API at https://api.fxtwitter.com and the 1 s probe pacing; the probe here is a slow stub.
 
