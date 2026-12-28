@@ -16,7 +16,7 @@ checkout="$PWD"
 work="$(tmpdir)" || fail "no work directory"
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
-mkdir -p "$HOME/.config/himmel" "$HOME/.himmel" "$work/bin" || fail "no fixture home"
+mkdir -p "$HOME/.config/himmel" "$work/bin" || fail "no fixture home"
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 printf '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard","required":true}]}\n' > "$work/critics.json"
 export CRITICS_BASE_JSON="$work/critics.json" CRITICS_LOCAL_JSON="$work/no-overlay.json"
