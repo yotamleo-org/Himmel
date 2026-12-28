@@ -1164,6 +1164,12 @@ assert_rc "T3 wedged cache blocks once (exit 2)" 2 $?
 assert_file "T3 wedged cache starts no terminal Claude" absent "$ARM_LOG"
 assert_grep "T3 wedged cache names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
 assert_grep "T3 wedged cache asks for a wind-down wake" "Do not schedule another wake" "$STDERR_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 wedged cache asks a second time" 2 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 wedged cache asks a third time" 2 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 wedged cache then passes" 0 $?
 
 echo "Test 62: a timed resume's terminal session with an inherited T3 marker still arms"
 S="$TMP/s-t3-62"; mkdir -p "$S"

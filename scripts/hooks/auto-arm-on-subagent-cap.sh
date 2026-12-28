@@ -59,14 +59,11 @@ t3_wake_steps() {
     echo "Wake already scheduled for this window? Carry on and schedule no second one."
 }
 t3_note_ask() {
-    local n=""
-    if [ -r "$1.asks" ]; then IFS= read -r n < "$1.asks"; fi
-    case "$n" in ''|*[!0-9]*) n=0 ;; esac
-    if [ "$n" -ge 2 ]; then
-        : 2>/dev/null > "$1"
-        return
-    fi
-    printf '%s\n' "$((n + 1))" 2>/dev/null > "$1.asks"
+    local n=0
+    printf 'ask\n' 2>/dev/null >> "$1.asks" || return 1
+    while IFS= read -r _; do n=$((n + 1)); done < "$1.asks"
+    [ "$n" -lt 3 ] || : 2>/dev/null > "$1"
+    [ "$n" -le 3 ] || return 2
 }
 
 payload=""
@@ -258,14 +255,17 @@ if ! write_snapshot "$snapshot"; then
 fi
 
 if [ "$t3_thread" = 1 ]; then
-    if ! t3_note_ask "$fired_marker"; then
-        warn "cannot write the marker $fired_marker. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
+    ask=0
+    t3_note_ask "$fired_marker" || ask=$?
+    [ "$ask" != 2 ] || exit 0
+    if [ "$ask" != 0 ]; then
+        warn "cannot write the marker $fired_marker.asks. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
         exit 1
     fi
     {
         echo "auto-arm-on-subagent-cap: in-flight subagent returned session-limit sentinel. This is a T3 Code thread, so NO terminal Claude was started."
         echo "Status snapshot: $snapshot"
-        t3_wake_steps "2 minutes after the reset the Agent result names, 5 hours from now if it names none" "The usage window has reset. Continue from $snapshot"
+        t3_wake_steps "2 minutes after the reset the Agent result names, 5 hours from now if it names none" "The usage window has reset. Continue from the handover written before this wake, else from $snapshot"
     } >&2
     exit 2
 fi

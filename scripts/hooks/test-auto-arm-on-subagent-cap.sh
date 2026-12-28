@@ -472,6 +472,12 @@ CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
 assert_rc "T3 asks a third time" 2 $?
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
 assert_rc "T3 fourth sentinel passes" 0 $?
+S="$TMP/s-t3-many"; mkdir -p "$S"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-025')"
+asks=$(find "$S" -name 'auto-arm-fired-*.asks' | head -n 1)
+printf 'ask\nask\n' >> "$asks"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-025')"
+assert_rc "T3 a fourth ask made beside the third passes" 0 $?
 
 echo
 echo "Results: $pass passed, $fail failed"
